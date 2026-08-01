@@ -40,8 +40,6 @@ from libs.datetime_utils import naive_utc_now
 from models import Account, App, AppMode
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
-from services.agent.dsl_service import AgentDslService, AgentPackage
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.enterprise.rbac_service import RBACService
@@ -532,31 +530,18 @@ class AppDslService:
                 raw_agent_packages = data.get("agent_packages") or {}
                 if not isinstance(raw_agent_packages, Mapping):
                     raise ValueError("agent_packages must be a mapping")
-                graph_for_sync = AgentDslService.graph_without_package_bindings(graph) if raw_agent_packages else graph
                 draft_workflow = workflow_service.sync_draft_workflow(
                     app_model=app,
-                    graph=graph_for_sync,
+                    graph=graph,
                     features=workflow_data.get("features", {}),
                     unique_hash=unique_hash,
                     account=account,
                     environment_variables=environment_variables,
                     conversation_variables=conversation_variables,
                     session=self._session,
-                    commit=not raw_agent_packages,
-                    sync_agent_bindings=not raw_agent_packages,
+                    commit=True,
+                    sync_agent_bindings=False,
                 )
-                if raw_agent_packages:
-                    _, warnings = AgentDslService(self._session).import_workflow_packages(
-                        workflow=draft_workflow,
-                        portable_graph=graph,
-                        raw_packages=raw_agent_packages,
-                        account=account,
-                    )
-                    self._warnings.extend(warnings)
-                    WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
-                        session=self._session,
-                        draft_workflow=draft_workflow,
-                    )
             case AppMode.CHAT | AppMode.AGENT_CHAT | AppMode.COMPLETION:
                 # Initialize model config
                 model_config = data.get("model_config")
@@ -582,22 +567,7 @@ class AppDslService:
                         session=self._session,
                     )
             case AppMode.AGENT:
-                if app.app_model_config_with_session(session=self._session) is not None:
-                    raise ValueError("Agent DSL import only supports creating a new Agent App")
-                agent_data = data.get("agent")
-                raw_agent_packages = data.get("agent_packages")
-                if not isinstance(agent_data, Mapping) or not isinstance(raw_agent_packages, Mapping):
-                    raise ValueError("Missing Agent package data")
-                package_ref = agent_data.get("package_ref")
-                if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
-                    raise ValueError("Agent package_ref is missing or invalid")
-                package = AgentPackage.model_validate(raw_agent_packages[package_ref])
-                imported = AgentDslService(self._session).import_agent_app_package(
-                    app=app,
-                    account=account,
-                    package=package,
-                )
-                self._warnings.extend(imported.warnings)
+                pass
             case _:
                 raise ValueError("Invalid app mode")
         return app
@@ -645,17 +615,7 @@ class AppDslService:
                 session=session,
             )
         elif app_mode == AppMode.AGENT:
-            package_ref, packages = AgentDslService(session).export_agent_app(app=app_model)
-            export_data["agent"] = {"package_ref": package_ref}
-            export_data["agent_packages"] = {key: package.model_dump(mode="json") for key, package in packages.items()}
-            dependencies = AgentDslService(session).extract_package_dependencies(packages)
-            export_data["dependencies"] = [
-                jsonable_encoder(item.model_dump())
-                for item in DependenciesAnalysisService.generate_dependencies(
-                    tenant_id=app_model.tenant_id,
-                    dependencies=dependencies,
-                )
-            ]
+            pass
         else:
             cls._append_model_config_export_data(export_data, app_model, session=session)
 
@@ -682,10 +642,7 @@ class AppDslService:
             raise WorkflowNotFoundError("Missing draft workflow configuration, please check.")
 
         workflow_dict = workflow.to_dict(include_secret=include_secret)
-        graph, agent_packages = AgentDslService(session).export_workflow_packages(
-            workflow=workflow,
-            graph=workflow_dict.get("graph", {}),
-        )
+        graph = workflow_dict.get("graph", {})
         workflow_dict["graph"] = graph
         # TODO: refactor: we need a better way to filter workspace related data from nodes
         for node in workflow_dict.get("graph", {}).get("nodes", []):
@@ -719,11 +676,6 @@ class AppDslService:
 
         export_data["workflow"] = workflow_dict
         dependencies = cls._extract_dependencies_from_workflow(workflow)
-        dependencies.extend(AgentDslService(session).extract_package_dependencies(agent_packages))
-        if agent_packages:
-            export_data["agent_packages"] = {
-                key: package.model_dump(mode="json") for key, package in agent_packages.items()
-            }
         export_data["dependencies"] = [
             jsonable_encoder(d.model_dump())
             for d in DependenciesAnalysisService.generate_dependencies(

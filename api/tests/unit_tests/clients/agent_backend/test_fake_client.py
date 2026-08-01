@@ -1,5 +1,3 @@
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
-
 from clients.agent_backend import (
     AgentBackendModelConfig,
     AgentBackendRunRequestBuilder,
@@ -7,6 +5,7 @@ from clients.agent_backend import (
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
+from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 
 
 def _request():

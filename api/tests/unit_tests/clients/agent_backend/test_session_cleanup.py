@@ -3,8 +3,6 @@ from datetime import UTC, datetime
 from agenton.compositor import CompositorSessionSnapshot
 from agenton.compositor.schemas import LayerSessionSnapshot
 from agenton.layers.base import LifecycleState
-from dify_agent.protocol import RunStatusResponse
-
 from clients.agent_backend import (
     AgentBackendError,
     AgentBackendSessionCleanupPayload,
@@ -12,6 +10,7 @@ from clients.agent_backend import (
     RuntimeLayerSpec,
     cleanup_agent_backend_session,
 )
+from dify_agent.protocol import RunStatusResponse
 
 
 def _payload() -> AgentBackendSessionCleanupPayload:

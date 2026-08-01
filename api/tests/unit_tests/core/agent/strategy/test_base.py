@@ -2,7 +2,6 @@ from collections.abc import Generator
 from unittest.mock import MagicMock
 
 import pytest
-
 from core.agent.strategy.base import BaseAgentStrategy
 
 

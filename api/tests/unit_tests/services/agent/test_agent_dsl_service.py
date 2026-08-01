@@ -4,6 +4,14 @@ from unittest.mock import Mock
 
 import pytest
 from pydantic import ValidationError
+from services.agent.dsl_entities import (
+    AGENT_NODE_JOB_DSL_KEY,
+    AGENT_PACKAGE_REF_KEY,
+    AgentPackage,
+    AgentPackageMetadata,
+    make_portable_agent_package,
+)
+from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
 
 from graphon.enums import BuiltinNodeTypes
 from models.agent import (
@@ -19,14 +27,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
-from services.agent.dsl_entities import (
-    AGENT_NODE_JOB_DSL_KEY,
-    AGENT_PACKAGE_REF_KEY,
-    AgentPackage,
-    AgentPackageMetadata,
-    make_portable_agent_package,
-)
-from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
 from services.entities.dsl_entities import DslImportWarning
 
 

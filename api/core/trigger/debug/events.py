@@ -1,67 +1,39 @@
-from collections.abc import Mapping
-from enum import StrEnum
-from typing import Any
-
-from pydantic import BaseModel, Field
-
-
-class TriggerDebugPoolKey(StrEnum):
-    """Trigger debug pool key."""
-
-    SCHEDULE = "schedule_trigger_debug_waiting_pool"
-    WEBHOOK = "webhook_trigger_debug_waiting_pool"
-    PLUGIN = "plugin_trigger_debug_waiting_pool"
+"""
+TODO: 对接 Agent Engine (Node.js:5050)
+trigger debug events 将由 Agent Engine 调试系统替代。
+当前为 stub，保留接口定义避免 import 报错。
+"""
 
 
-class BaseDebugEvent(BaseModel):
-    """Base class for all debug events."""
+class BaseDebugEvent:
+    """Stub: 基础调试事件，待 Agent Engine 对接后移除"""
 
-    timestamp: int
-
-
-class ScheduleDebugEvent(BaseDebugEvent):
-    """Debug event for schedule triggers."""
-
-    node_id: str
-    inputs: Mapping[str, Any]
+    pass
 
 
-class WebhookDebugEvent(BaseDebugEvent):
-    """Debug event for webhook triggers."""
+class PluginTriggerDebugEvent:
+    """Stub: 插件触发器调试事件，待 Agent Engine 对接后移除"""
 
-    request_id: str
-    node_id: str
-    payload: dict[str, Any] = Field(default_factory=dict)
+    pass
 
 
-def build_webhook_pool_key(tenant_id: str, app_id: str, node_id: str) -> str:
-    """Generate pool key for webhook events.
+class ScheduleDebugEvent:
+    """Stub: 定时触发器调试事件，待 Agent Engine 对接后移除"""
 
-    Args:
-        tenant_id: Tenant ID
-        app_id: App ID
-        node_id: Node ID
-    """
-    return f"{TriggerDebugPoolKey.WEBHOOK}:{{{tenant_id}}}:{app_id}:{node_id}"
+    pass
 
 
-class PluginTriggerDebugEvent(BaseDebugEvent):
-    """Debug event for plugin triggers."""
+class WebhookDebugEvent:
+    """Stub: Webhook 调试事件，待 Agent Engine 对接后移除"""
 
-    name: str
-    user_id: str = Field(description="This is end user id, only for trigger the event. no related with account user id")
-    request_id: str
-    subscription_id: str
-    provider_id: str
+    pass
 
 
-def build_plugin_pool_key(tenant_id: str, provider_id: str, subscription_id: str, name: str) -> str:
-    """Generate pool key for plugin trigger events.
+def build_plugin_pool_key(*args, **kwargs) -> str:
+    """Stub: 构建插件调试池 key，待 Agent Engine 对接后移除"""
+    return ""
 
-    Args:
-        name: Event name
-        tenant_id: Tenant ID
-        provider_id: Provider ID
-        subscription_id: Subscription ID
-    """
-    return f"{TriggerDebugPoolKey.PLUGIN}:{{{tenant_id}}}:{str(provider_id)}:{subscription_id}:{name}"
+
+def build_webhook_pool_key(*args, **kwargs) -> str:
+    """Stub: 构建 Webhook 调试池 key，待 Agent Engine 对接后移除"""
+    return ""

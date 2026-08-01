@@ -2,12 +2,12 @@ import json
 from decimal import Decimal
 from unittest.mock import MagicMock
 
+import core.agent.base_agent_runner as module
 import pytest
+from core.agent.base_agent_runner import BaseAgentRunner
 from pytest_mock import MockerFixture
 
-import core.agent.base_agent_runner as module
 import models.model as model_module
-from core.agent.base_agent_runner import BaseAgentRunner
 
 # ==========================================================
 # Fixtures

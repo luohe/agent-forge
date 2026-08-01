@@ -3,13 +3,13 @@ from collections.abc import Iterator
 from unittest.mock import MagicMock
 
 import pytest
+from core.agent.cot_agent_runner import CotAgentRunner
+from core.agent.entities import AgentScratchpadUnit
+from core.agent.errors import AgentMaxIterationError
 from pytest_mock import MockerFixture
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.agent.cot_agent_runner import CotAgentRunner
-from core.agent.entities import AgentScratchpadUnit
-from core.agent.errors import AgentMaxIterationError
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 
 

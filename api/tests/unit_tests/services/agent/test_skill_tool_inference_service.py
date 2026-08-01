@@ -5,13 +5,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy.orm import Session
-
 from services.agent.skill_tool_inference_service import (
     SkillToolInferenceError,
     SkillToolInferenceService,
 )
 from services.agent_drive_service import AgentDriveError
+from sqlalchemy.orm import Session
 
 _MOD = "services.agent.skill_tool_inference_service"
 
@@ -141,6 +140,7 @@ def test_binary_skill_md_maps_to_404(sqlite_session: Session):
 
 def test_invoke_maps_missing_default_model_to_400(monkeypatch):
     import services.agent.skill_tool_inference_service as module
+
     from core.errors.error import ProviderTokenNotInitError
 
     fake_manager = MagicMock()

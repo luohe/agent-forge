@@ -6,6 +6,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
+
 from models.agent_config_entities import AgentSoulConfig
 
 

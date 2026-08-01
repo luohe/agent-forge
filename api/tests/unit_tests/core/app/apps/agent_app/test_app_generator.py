@@ -13,14 +13,14 @@ import contextlib
 import inspect
 import json
 
-import pytest
-from pytest_mock import MockerFixture
-
 import core.app.apps.agent_app.app_generator as module
+import pytest
 from core.app.apps.agent_app.app_generator import (
     AgentAppGenerator,
     AgentAppGeneratorError,
 )
+from pytest_mock import MockerFixture
+
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import AGENT_RUNTIME_EXIT_INTENT_ARG, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent

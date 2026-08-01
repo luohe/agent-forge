@@ -2,7 +2,6 @@ from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
-
 from controllers.console.agent import app_helpers
 
 

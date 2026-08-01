@@ -1,10 +1,10 @@
 from unittest.mock import patch
 
+import core.external_data_tool.api.api as api_module
 import pytest
+from core.external_data_tool.api.api import ApiExternalDataTool
 from sqlalchemy.orm import Session
 
-import core.external_data_tool.api.api as api_module
-from core.external_data_tool.api.api import ApiExternalDataTool
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 
 pytestmark = [

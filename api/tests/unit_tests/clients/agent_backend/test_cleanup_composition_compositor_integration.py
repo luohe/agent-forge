@@ -19,7 +19,6 @@ from agenton.layers.base import LifecycleState
 from agenton_collections.layers.plain import PLAIN_PROMPT_LAYER_TYPE_ID
 from agenton_collections.layers.plain.basic import PromptLayer
 from agenton_collections.layers.pydantic_ai import PYDANTIC_AI_HISTORY_LAYER_TYPE_ID, PydanticAIHistoryLayer
-
 from clients.agent_backend import AgentBackendRunRequestBuilder, RuntimeLayerSpec
 
 

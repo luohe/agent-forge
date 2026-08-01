@@ -12,9 +12,6 @@ from core.app.app_config.entities import (
     ModelConfigEntity,
     PromptTemplateEntity,
 )
-from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfigManager
-from core.app.apps.chat.app_config_manager import ChatAppConfigManager
-from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from core.helper import encrypter
 from core.prompt.simple_prompt_transform import SimplePromptTransform
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
@@ -26,7 +23,7 @@ from graphon.nodes import BuiltinNodeTypes
 from graphon.variables.input_entities import VariableEntity
 from models import Account
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
-from models.model import App, AppMode, AppModelConfig, IconType, load_annotation_reply_config
+from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
 
 
@@ -241,40 +238,11 @@ class WorkflowConverter:
     def _convert_to_app_config(
         self, app_model: App, app_model_config: AppModelConfig, *, session: Session
     ) -> EasyUIBasedAppConfig:
-        app_mode_enum = AppMode.value_of(app_model.mode)
-        app_config: EasyUIBasedAppConfig
-        effective_mode = (
-            AppMode.AGENT_CHAT
-            if app_model.is_agent_with_session(session=session) and app_mode_enum != AppMode.AGENT_CHAT
-            else app_mode_enum
+        # Legacy EasyUI-based app config managers (AgentChat, Chat, Completion) have been
+        # removed. Workflow conversion from these legacy modes is no longer supported.
+        raise ValueError(
+            f"Legacy EasyUI app config conversion is no longer supported for mode: {app_model.mode}"
         )
-        match effective_mode:
-            case AppMode.AGENT_CHAT:
-                app_model.mode = AppMode.AGENT_CHAT
-                annotation_reply = load_annotation_reply_config(session, app_model_config.app_id)
-                app_config = AgentChatAppConfigManager.get_app_config(
-                    app_model=app_model,
-                    app_model_config=app_model_config,
-                    annotation_reply=annotation_reply,
-                )
-            case AppMode.CHAT:
-                annotation_reply = load_annotation_reply_config(session, app_model_config.app_id)
-                app_config = ChatAppConfigManager.get_app_config(
-                    app_model=app_model,
-                    app_model_config=app_model_config,
-                    annotation_reply=annotation_reply,
-                )
-            case AppMode.COMPLETION:
-                annotation_reply = load_annotation_reply_config(session, app_model_config.app_id)
-                app_config = CompletionAppConfigManager.get_app_config(
-                    app_model=app_model,
-                    app_model_config=app_model_config,
-                    annotation_reply=annotation_reply,
-                )
-            case _:
-                raise ValueError("Invalid app mode")
-
-        return app_config
 
     def _convert_to_start_node(self, variables: list[VariableEntity]) -> _NodeType:
         """

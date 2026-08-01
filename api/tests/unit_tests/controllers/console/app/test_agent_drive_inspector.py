@@ -11,9 +11,6 @@ from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from flask import Flask
-
-from controllers.console.app import agent_drive_inspector as inspector
 from controllers.console.app.agent_drive_inspector import (
     AgentDriveDownloadApi,
     AgentDriveDownloadByAgentApi,
@@ -26,7 +23,10 @@ from controllers.console.app.agent_drive_inspector import (
     AgentDriveSkillListApi,
     AgentDriveSkillListByAgentApi,
 )
+from flask import Flask
 from services.agent_drive_service import AgentDriveError
+
+from controllers.console.app import agent_drive_inspector as inspector
 
 _MOD = "controllers.console.app.agent_drive_inspector"
 app = Flask(__name__)

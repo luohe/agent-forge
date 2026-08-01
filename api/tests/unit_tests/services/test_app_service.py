@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from services.agent.errors import AgentNameConflictError
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -16,7 +17,6 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from models import Account
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow
-from services.agent.errors import AgentNameConflictError
 from services.app_service import AppListParams, AppService, CreateAppParams
 
 

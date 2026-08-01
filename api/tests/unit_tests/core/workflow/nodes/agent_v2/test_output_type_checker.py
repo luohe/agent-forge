@@ -8,12 +8,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.output_type_checker import (
     OutputTypeCheckStatus,
     PerOutputTypeChecker,
 )
+
+from core.workflow.file_reference import build_file_reference
 from graphon.file import FileTransferMethod
 from models.agent_config_entities import (
     DeclaredArrayItem,

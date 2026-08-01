@@ -18,6 +18,7 @@ from inspect import unwrap
 from unittest.mock import Mock, patch
 
 import pytest
+from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -40,7 +41,6 @@ from controllers.service_api.app.error import (
     NotChatAppError,
     WorkflowVersionExecutionNotAllowedError,
 )
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import QuotaExceededError
 from enums.cloud_plan import CloudPlan
 from graphon.model_runtime.errors.invoke import InvokeError

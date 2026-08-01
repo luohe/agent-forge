@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from flask import Flask
 
 from controllers.web.completion import ChatApi, ChatStopApi, CompletionApi, CompletionStopApi
@@ -20,7 +21,6 @@ from controllers.web.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 

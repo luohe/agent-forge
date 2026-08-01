@@ -1,11 +1,11 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import core.app.apps.completion.app_config_manager as module
+from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from pytest_mock import MockerFixture
 
-import core.app.apps.completion.app_config_manager as module
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom
-from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from models.model import AppMode
 
 

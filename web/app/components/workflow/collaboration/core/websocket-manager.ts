@@ -51,6 +51,18 @@ export class WebSocketClient {
   }
 
   connect(appId: string): Socket {
+    if (!this.url) {
+      return {
+        connected: false,
+        id: undefined,
+        disconnect: () => {},
+        emit: () => {},
+        on: () => {},
+        off: () => {},
+        once: () => {},
+      } as unknown as Socket
+    }
+
     const existingSocket = this.connections.get(appId)
     if (existingSocket?.connected) return existingSocket
 

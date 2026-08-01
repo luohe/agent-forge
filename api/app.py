@@ -50,32 +50,22 @@ def log_startup_banner(host: str, port: int) -> None:
 
 # create app
 flask_app = None
-socketio_app = None
 
 if is_db_command():
     from app_factory import create_migrations_app
 
     app = create_migrations_app()
-    socketio_app = app
     flask_app = app
 else:
-    # Gunicorn and Celery handle monkey patching automatically in production by
-    # specifying the `gevent` worker class. Manual monkey patching is not required here.
-    #
-    # See `api/docker/entrypoint.sh` (lines 33 and 47) for details.
-    #
-    # For third-party library patching, refer to `gunicorn.conf.py` and `celery_entrypoint.py`.
-
     from app_factory import create_app
 
-    socketio_app, flask_app = create_app()
+    flask_app = create_app()
     app = flask_app
     celery = cast("Celery", app.extensions["celery"])
 
 if __name__ == "__main__":
     from gevent import pywsgi
-    from geventwebsocket.handler import WebSocketHandler
 
     log_startup_banner(HOST, PORT)
-    server = pywsgi.WSGIServer((HOST, PORT), socketio_app, handler_class=WebSocketHandler)
+    server = pywsgi.WSGIServer((HOST, PORT), flask_app)
     server.serve_forever()

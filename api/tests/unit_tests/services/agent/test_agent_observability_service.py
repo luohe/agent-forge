@@ -3,12 +3,12 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from services.agent import observability_service as observability_service_module
+from services.agent.observability_service import AgentLogQueryParams, AgentObservabilityService
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from graphon.enums import WorkflowNodeExecutionStatus
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
-from services.agent import observability_service as observability_service_module
-from services.agent.observability_service import AgentLogQueryParams, AgentObservabilityService
 
 
 def test_resolve_source_accepts_frontend_aliases() -> None:

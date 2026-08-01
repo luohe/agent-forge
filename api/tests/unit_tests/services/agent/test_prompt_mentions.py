@@ -10,8 +10,6 @@ from __future__ import annotations
 from urllib.parse import quote
 
 import pytest
-
-from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, WorkflowPreviousNodeOutputRef
 from services.agent.prompt_mentions import (
     MAX_MENTION_REF_ID_LENGTH,
     NODE_JOB_PROMPT_ALLOWED_KINDS,
@@ -27,6 +25,8 @@ from services.agent.prompt_mentions import (
     scrub_mention_markers,
     workflow_previous_node_output_refs_from_selectors,
 )
+
+from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, WorkflowPreviousNodeOutputRef
 
 # ── parse ─────────────────────────────────────────────────────────────────────
 

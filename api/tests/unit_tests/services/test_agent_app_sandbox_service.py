@@ -9,12 +9,8 @@ import pytest
 from agenton.compositor import CompositorSessionSnapshot
 from agenton.compositor.schemas import LayerSessionSnapshot
 from agenton.layers.base import LifecycleState
-from dify_agent.protocol import RuntimeLayerSpec, SandboxListResponse, SandboxReadResponse, SandboxUploadResponse
-from sqlalchemy import delete
-
 from core.app.apps.agent_app.session_store import AgentAppSessionScope, StoredAgentAppSession
-from core.db.session_factory import session_factory
-from models.agent import AgentRuntimeSession, AgentRuntimeSessionOwnerType, AgentRuntimeSessionStatus
+from dify_agent.protocol import RuntimeLayerSpec, SandboxListResponse, SandboxReadResponse, SandboxUploadResponse
 from services.agent_app_sandbox_service import (
     AgentAppSandboxService,
     AgentSandboxInspectorError,
@@ -23,6 +19,10 @@ from services.agent_app_sandbox_service import (
     _default_client_factory,
     _upload_download_response,
 )
+from sqlalchemy import delete
+
+from core.db.session_factory import session_factory
+from models.agent import AgentRuntimeSession, AgentRuntimeSessionOwnerType, AgentRuntimeSessionStatus
 
 
 def _snapshot(

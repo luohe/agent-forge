@@ -12,9 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import ANY, patch
 
 import pytest
-from flask import Flask
-
 from controllers.inner_api.plugin.agent_drive import AgentDriveCommitApi, AgentDriveManifestApi, AgentDriveSkillsApi
+from flask import Flask
 from services.agent_drive_service import AgentDriveError
 
 _MOD = "controllers.inner_api.plugin.agent_drive"

@@ -47,18 +47,10 @@ from . import (
     version,
     workflow_run_archive,
 )
-from .agent import composer as agent_composer
-from .agent import roster as agent_roster
 
 # Import app controllers
 from .app import (
     advanced_prompt_template,
-    agent,
-    agent_app_access,
-    agent_app_feature,
-    agent_app_sandbox,
-    agent_config_inspector,
-    agent_drive_inspector,
     annotation,
     app,
     audio,
@@ -128,7 +120,6 @@ from .explore import (
     trial,
 )
 from .snippets import snippet_workflow, snippet_workflow_draft_variable
-from .socketio import workflow as socketio_workflow
 
 # Import tag controllers
 from .tag import tags
@@ -136,7 +127,6 @@ from .tag import tags
 # Import workspace controllers
 from .workspace import (
     account,
-    agent_providers,
     endpoint,
     load_balancing_config,
     members,
@@ -156,15 +146,6 @@ __all__ = [
     "account",
     "activate",
     "advanced_prompt_template",
-    "agent",
-    "agent_app_access",
-    "agent_app_feature",
-    "agent_app_sandbox",
-    "agent_composer",
-    "agent_config_inspector",
-    "agent_drive_inspector",
-    "agent_providers",
-    "agent_roster",
     "annotation",
     "api",
     "apikey",
@@ -228,7 +209,6 @@ __all__ = [
     "snippet_workflow",
     "snippet_workflow_draft_variable",
     "snippets",
-    "socketio_workflow",
     "spec",
     "statistic",
     "tags",

@@ -63,16 +63,6 @@ export const ENTRY_NODE_TYPES = [
 export const BLOCKS = [
   {
     classification: BlockClassification.Default,
-    type: BlockEnum.Agent,
-    title: 'Agent',
-  },
-  {
-    classification: BlockClassification.Default,
-    type: BlockEnum.AgentV2,
-    title: 'Agent',
-  },
-  {
-    classification: BlockClassification.Default,
     type: BlockEnum.LLM,
     title: 'LLM',
   },

@@ -6,6 +6,13 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from core.workflow.nodes.agent_v2.ask_human_hitl import (
+    AskHumanFormBuildError,
+    ask_human_args_to_node_data,
+    build_ask_human_pause_reason,
+    build_delivery_methods,
+    parse_ask_human_args,
+)
 from dify_agent.layers.ask_human import AskHumanToolArgs
 from dify_agent.protocol import DeferredToolCallPayload
 
@@ -14,13 +21,6 @@ from core.workflow.human_input_adapter import (
     EmailDeliveryMethod,
     ExternalRecipient,
     InteractiveSurfaceDeliveryMethod,
-)
-from core.workflow.nodes.agent_v2.ask_human_hitl import (
-    AskHumanFormBuildError,
-    ask_human_args_to_node_data,
-    build_ask_human_pause_reason,
-    build_delivery_methods,
-    parse_ask_human_args,
 )
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,

@@ -5,6 +5,22 @@ from typing import cast
 from unittest.mock import MagicMock, patch
 
 from agenton.compositor import CompositorSessionSnapshot
+from clients.agent_backend import (
+    AgentBackendInternalEventType,
+    AgentBackendRunEventAdapter,
+    AgentBackendStreamError,
+    AgentBackendStreamInternalEvent,
+    FakeAgentBackendRunClient,
+    FakeAgentBackendScenario,
+    RuntimeLayerSpec,
+)
+from core.workflow.nodes.agent_v2.ask_human_resume import AskHumanResumeOutcome
+from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
+from core.workflow.nodes.agent_v2.session_store import (
+    StoredWorkflowAgentSession,
+    WorkflowAgentRuntimeSessionStore,
+    WorkflowAgentSessionScope,
+)
 from dify_agent.layers.ask_human import AskHumanToolResult
 from dify_agent.protocol import (
     CancelRunRequest,
@@ -17,28 +33,12 @@ from dify_agent.protocol import (
 )
 from pydantic_ai.messages import PartDeltaEvent, TextPartDelta
 
-from clients.agent_backend import (
-    AgentBackendInternalEventType,
-    AgentBackendRunEventAdapter,
-    AgentBackendStreamError,
-    AgentBackendStreamInternalEvent,
-    FakeAgentBackendRunClient,
-    FakeAgentBackendScenario,
-    RuntimeLayerSpec,
-)
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2 import DifyAgentNode
-from core.workflow.nodes.agent_v2.ask_human_resume import AskHumanResumeOutcome
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
-from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
-from core.workflow.nodes.agent_v2.session_store import (
-    StoredWorkflowAgentSession,
-    WorkflowAgentRuntimeSessionStore,
-    WorkflowAgentSessionScope,
-)
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from graphon.entities import GraphInitParams
 from graphon.entities.pause_reason import HitlRequired
@@ -186,7 +186,6 @@ class FileOutputBackendClient(FakeAgentBackendRunClient):
 
     def _events(self, run_id: str):
         from agenton.compositor import CompositorSessionSnapshot
-
         from clients.agent_backend.fake_client import _FIXED_TIME
 
         return (

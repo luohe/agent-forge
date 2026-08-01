@@ -6,6 +6,21 @@ from unittest.mock import MagicMock
 import pytest
 from agenton.compositor import CompositorSessionSnapshot
 from dify_agent.protocol import RuntimeLayerSpec
+from services.agent import composer_service, roster_service
+from services.agent.agent_soul_state import agent_soul_has_model
+from services.agent.composer_service import AgentComposerService
+from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.errors import (
+    AgentModelNotConfiguredError,
+    AgentNameConflictError,
+    AgentNotFoundError,
+    AgentVersionConflictError,
+    AgentVersionNotFoundError,
+    InvalidComposerConfigError,
+)
+from services.agent.roster_service import AgentRosterService
+from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.entities.agent_entities import AgentSoulConfig, ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from sqlalchemy.exc import IntegrityError
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
@@ -34,22 +49,7 @@ from models.agent_config_entities import (
 from models.enums import AppStatus, ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation, IconType
 from models.workflow import Workflow
-from services.agent import composer_service, roster_service
-from services.agent.agent_soul_state import agent_soul_has_model
-from services.agent.composer_service import AgentComposerService
-from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.errors import (
-    AgentModelNotConfiguredError,
-    AgentNameConflictError,
-    AgentNotFoundError,
-    AgentVersionConflictError,
-    AgentVersionNotFoundError,
-    InvalidComposerConfigError,
-)
-from services.agent.roster_service import AgentRosterService
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.app_service import AppListParams, AppService
-from services.entities.agent_entities import AgentSoulConfig, ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 
 
 class FakeScalarResult:
@@ -5055,8 +5055,9 @@ def test_dataset_rows_filters_malformed_ids(monkeypatch: pytest.MonkeyPatch):
         captured["ids"] = ids
         return [], 0
 
-    import services.dataset_service as dataset_service_module
     from services.agent.knowledge_datasets import get_tenant_knowledge_dataset_rows
+
+    import services.dataset_service as dataset_service_module
 
     monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
 

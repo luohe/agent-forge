@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-
 from services.agent_file_request_service import AgentFileDownloadRequestService, FileDownloadRequestError
 
 _MOD = "services.agent_file_request_service"

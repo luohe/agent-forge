@@ -55,8 +55,9 @@ const AgentLogDetail: FC<AgentLogDetailProps> = ({
         })
         setRunDetail(res)
         setList(res.iterations)
-      } catch (err) {
-        toast.error(`${err}`)
+      } catch {
+        setRunDetail(undefined)
+        setList([])
       }
     },
     [],

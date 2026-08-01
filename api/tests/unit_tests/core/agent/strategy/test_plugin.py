@@ -3,9 +3,8 @@
 from unittest.mock import MagicMock
 
 import pytest
-from pytest_mock import MockerFixture
-
 from core.agent.strategy.plugin import PluginAgentStrategy
+from pytest_mock import MockerFixture
 
 # ============================================================
 # Fixtures

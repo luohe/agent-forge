@@ -3,17 +3,13 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.agent_app.app_generator import AgentAppGenerator
-from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
-from core.app.apps.chat.app_generator import ChatAppGenerator
-from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -171,68 +167,7 @@ class AppGenerateService:
         rate_limit: RateLimit,
         request_id: str,
     ):
-        effective_mode = (
-            AppMode.AGENT_CHAT
-            if app_model.is_agent_with_session(session=session) and app_model.mode != AppMode.AGENT_CHAT
-            else app_model.mode
-        )
-        match effective_mode:
-            case AppMode.COMPLETION:
-                return rate_limit.generate(
-                    CompletionAppGenerator.convert_to_event_stream(
-                        CompletionAppGenerator().generate(
-                            session=session,
-                            app_model=app_model,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            streaming=streaming,
-                        ),
-                    ),
-                    request_id=request_id,
-                )
-            case AppMode.AGENT_CHAT:
-                return rate_limit.generate(
-                    AgentChatAppGenerator.convert_to_event_stream(
-                        AgentChatAppGenerator().generate(
-                            session=session,
-                            app_model=app_model,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            streaming=streaming,
-                        ),
-                    ),
-                    request_id,
-                )
-            case AppMode.AGENT:
-                return rate_limit.generate(
-                    AgentAppGenerator.convert_to_event_stream(
-                        AgentAppGenerator().generate(
-                            app_model=app_model,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            session=session,
-                            streaming=streaming,
-                        ),
-                    ),
-                    request_id,
-                )
-            case AppMode.CHAT:
-                return rate_limit.generate(
-                    ChatAppGenerator.convert_to_event_stream(
-                        ChatAppGenerator().generate(
-                            session=session,
-                            app_model=app_model,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            streaming=streaming,
-                        ),
-                    ),
-                    request_id=request_id,
-                )
+        match app_model.mode:
             case AppMode.ADVANCED_CHAT:
                 workflow_id = args.get("workflow_id")
                 workflow = cls._get_workflow(app_model, invoke_from, workflow_id, session=session)
@@ -345,7 +280,7 @@ class AppGenerateService:
                     request_id,
                 )
             case _:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
+                raise NotImplementedError(f"Unsupported app mode: {app_model.mode}")
 
     @staticmethod
     def _get_max_active_requests(app: App) -> int:
@@ -380,8 +315,6 @@ class AppGenerateService:
         streaming: bool = True,
     ):
         match app_model.mode:
-            case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
             case AppMode.ADVANCED_CHAT:
                 workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
                 return AdvancedChatAppGenerator.convert_to_event_stream(
@@ -408,10 +341,8 @@ class AppGenerateService:
                         session=session,
                     )
                 )
-            case AppMode.CHANNEL | AppMode.RAG_PIPELINE:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
             case _:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
+                raise NotImplementedError(f"Unsupported app mode: {app_model.mode}")
 
     @classmethod
     def generate_single_loop(
@@ -425,8 +356,6 @@ class AppGenerateService:
         streaming: bool = True,
     ):
         match app_model.mode:
-            case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
             case AppMode.ADVANCED_CHAT:
                 workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
                 return AdvancedChatAppGenerator.convert_to_event_stream(
@@ -453,39 +382,8 @@ class AppGenerateService:
                         session=session,
                     )
                 )
-            case AppMode.CHANNEL | AppMode.RAG_PIPELINE:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
             case _:
-                raise ValueError(f"Invalid app mode {app_model.mode}")
-
-    @classmethod
-    def generate_more_like_this(
-        cls,
-        app_model: App,
-        user: Account | EndUser,
-        message_id: str,
-        invoke_from: InvokeFrom,
-        *,
-        session: Session,
-        streaming: bool = True,
-    ) -> Mapping | Generator:
-        """
-        Generate more like this
-        :param app_model: app model
-        :param user: user
-        :param message_id: message id
-        :param invoke_from: invoke from
-        :param streaming: streaming
-        :return:
-        """
-        return CompletionAppGenerator().generate_more_like_this(
-            session=session,
-            app_model=app_model,
-            message_id=message_id,
-            user=user,
-            invoke_from=invoke_from,
-            stream=streaming,
-        )
+                raise NotImplementedError(f"Unsupported app mode: {app_model.mode}")
 
     @classmethod
     def _get_workflow(

@@ -598,22 +598,9 @@ class SnippetService:
             snippet.updated_by = account.id
             snippet.updated_at = datetime.now(UTC).replace(tzinfo=None)
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         with self._session_scope() as session:
             session.add(workflow)
             session.add(snippet)
-            if sync_agent_bindings:
-                session.flush()
-                WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-                    session=session,
-                    draft_workflow=workflow,
-                    account_id=account.id,
-                )
-                WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
-                    session=session,
-                    draft_workflow=workflow,
-                )
             self._commit_if_owned(session)
         return workflow
 
@@ -654,14 +641,6 @@ class SnippetService:
         with self._session_scope() as session:
             session.add(draft_workflow)
             session.flush()
-            from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
-            WorkflowAgentPublishService.restore_agent_node_bindings_to_draft(
-                session=session,
-                source_workflow=source_workflow,
-                draft_workflow=draft_workflow,
-                account_id=account.id,
-            )
             self._commit_if_owned(session)
         return draft_workflow
 
@@ -693,13 +672,6 @@ class SnippetService:
 
         SnippetService.validate_snippet_graph_forbidden_nodes(draft_workflow.graph_dict)
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
-        WorkflowAgentPublishService.validate_agent_nodes_for_publish(
-            session=session,
-            draft_workflow=draft_workflow,
-        )
-
         # Create new published workflow
         workflow = Workflow.new(
             tenant_id=snippet.tenant_id,
@@ -715,11 +687,6 @@ class SnippetService:
             kind=WorkflowKind.SNIPPET.value,
         )
         session.add(workflow)
-        WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
-            session=session,
-            draft_workflow=draft_workflow,
-            published_workflow=workflow,
-        )
 
         # Update snippet version
         snippet.version += 1

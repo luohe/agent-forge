@@ -4,6 +4,7 @@ from contextlib import contextmanager, nullcontext
 from unittest.mock import Mock, patch
 
 import pytest
+from services.workflow_collaboration_service import SYNC_REQUEST_TIMEOUT_SECONDS, WorkflowCollaborationService
 from socketio.exceptions import TimeoutError as SocketIOTimeoutError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -11,7 +12,6 @@ from sqlalchemy.orm import Session
 from models.base import TypeBase
 from models.model import App, AppMode, IconType
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
-from services.workflow_collaboration_service import SYNC_REQUEST_TIMEOUT_SECONDS, WorkflowCollaborationService
 
 
 @pytest.fixture

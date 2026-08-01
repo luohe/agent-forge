@@ -13,10 +13,10 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from core.app.apps.agent_app.app_generator import AgentAppGenerator
 
 import core.app.features.annotation_reply.annotation_reply as annotation_mod
 import core.moderation.input_moderation as input_moderation_mod
-from core.app.apps.agent_app.app_generator import AgentAppGenerator
 from core.app.entities.queue_entities import (
     QueueLLMChunkEvent,
     QueueMessageEndEvent,

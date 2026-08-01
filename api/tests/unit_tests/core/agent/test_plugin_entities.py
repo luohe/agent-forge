@@ -8,9 +8,6 @@ mocking; ensure entity invariants and validation rules remain stable.
 """
 
 import pytest
-from pydantic import ValidationError
-from pytest_mock import MockerFixture
-
 from core.agent.plugin_entities import (
     AgentFeature,
     AgentProviderEntityWithPlugin,
@@ -20,6 +17,9 @@ from core.agent.plugin_entities import (
     AgentStrategyProviderEntity,
     AgentStrategyProviderIdentity,
 )
+from pydantic import ValidationError
+from pytest_mock import MockerFixture
+
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolIdentity, ToolProviderIdentity
 

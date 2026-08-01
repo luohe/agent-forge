@@ -2,12 +2,12 @@ import contextlib
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
+import core.app.apps.completion.app_generator as module
 import pytest
+from core.app.apps.completion.app_generator import CompletionAppGenerator
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
-import core.app.apps.completion.app_generator as module
-from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from graphon.file import FILE_MODEL_IDENTITY

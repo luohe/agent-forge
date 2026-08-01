@@ -60,16 +60,6 @@ export const MAIN_NAV_ROUTES = [
     visibility: VISIBLE_TO_ALL,
   },
   {
-    key: 'roster',
-    href: '/agents',
-    label: 'Agents',
-    active: (path: string) => isPathUnderRoute(path, '/agents'),
-    icon: 'i-custom-vender-main-nav-roster',
-    activeIcon: 'i-custom-vender-main-nav-roster-active',
-    visibility: CAN_MANAGE_AGENTS,
-    feature: 'agentV2',
-  },
-  {
     key: 'datasets',
     href: '/datasets',
     labelKey: 'menus.datasets',

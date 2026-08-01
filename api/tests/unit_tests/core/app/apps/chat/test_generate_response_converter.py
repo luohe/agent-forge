@@ -1,6 +1,7 @@
 from collections.abc import Generator
 
 from core.app.apps.chat.generate_response_converter import ChatAppGenerateResponseConverter
+
 from core.app.entities.task_entities import (
     ChatbotAppBlockingResponse,
     ChatbotAppStreamResponse,

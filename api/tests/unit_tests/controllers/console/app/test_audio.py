@@ -8,6 +8,8 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
+from services.agent.composer_service import AgentComposerService
+from services.agent.errors import AgentVersionNotFoundError
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden, InternalServerError
 
@@ -35,8 +37,6 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from models import AppMode
 from models.agent import AgentConfigDraftType
 from models.agent_config_entities import AgentSoulConfig
-from services.agent.composer_service import AgentComposerService
-from services.agent.errors import AgentVersionNotFoundError
 from services.app_ref_service import AppRef, MessageRef
 from services.audio_service import AudioService
 from services.errors.app_model_config import AppModelConfigBrokenError

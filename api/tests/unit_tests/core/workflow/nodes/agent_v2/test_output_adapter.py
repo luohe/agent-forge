@@ -3,14 +3,14 @@ from unittest.mock import patch
 
 import pytest
 from agenton.compositor import CompositorSessionSnapshot
-
 from clients.agent_backend import (
     AgentBackendRunCancelledInternalEvent,
     AgentBackendRunFailedInternalEvent,
     AgentBackendRunSucceededInternalEvent,
 )
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
+
+from core.workflow.file_reference import build_file_reference
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables.segments import ArrayFileSegment, FileSegment

@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from core.app.apps.agent_app.app_generator import AgentAppGenerator, AgentAppGeneratorError, AgentAppNotPublishedError
+
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models.agent import AgentConfigDraft, AgentConfigDraftType, AgentScope, AgentSource
 from models.agent_config_entities import AgentSoulConfig

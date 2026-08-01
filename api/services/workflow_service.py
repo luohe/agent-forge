@@ -371,19 +371,7 @@ class WorkflowService:
                 workflow.environment_variables = environment_variables
                 workflow.conversation_variables = conversation_variables
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         session.flush()
-        if sync_agent_bindings:
-            WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-                session=session,
-                draft_workflow=workflow,
-                account_id=account.id,
-            )
-            WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
-                session=session,
-                draft_workflow=workflow,
-            )
 
         # commit db session changes
         if commit:
@@ -506,15 +494,7 @@ class WorkflowService:
         if is_new_draft:
             session.add(draft_workflow)
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         session.flush()
-        WorkflowAgentPublishService.restore_agent_node_bindings_to_draft(
-            session=session,
-            source_workflow=source_workflow,
-            draft_workflow=draft_workflow,
-            account_id=account.id,
-        )
 
         session.commit()
         app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=draft_workflow)
@@ -547,13 +527,6 @@ class WorkflowService:
 
         # validate graph structure
         self.validate_graph_structure(graph=draft_workflow.graph_dict)
-
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
-        WorkflowAgentPublishService.validate_agent_nodes_for_publish(
-            session=session,
-            draft_workflow=draft_workflow,
-        )
 
         # billing check
         if dify_config.BILLING_ENABLED:
@@ -588,11 +561,6 @@ class WorkflowService:
 
         # commit db session changes
         session.add(workflow)
-        WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
-            session=session,
-            draft_workflow=draft_workflow,
-            published_workflow=workflow,
-        )
 
         # trigger app workflow events
         app_published_workflow_was_updated.send(app_model, published_workflow=workflow)

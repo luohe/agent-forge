@@ -13,6 +13,14 @@ from collections.abc import Generator
 from unittest.mock import patch
 
 import pytest
+from services.agent_drive_service import (
+    AgentDriveError,
+    AgentDriveService,
+    DriveCommitItem,
+    DriveSkillMetadata,
+    normalize_drive_key,
+    parse_agent_drive_ref,
+)
 from sqlalchemy import delete, event, select
 from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
@@ -23,14 +31,6 @@ from models.agent import Agent, AgentDriveFile, AgentDriveFileKind, AgentScope, 
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.tools import ToolFile
-from services.agent_drive_service import (
-    AgentDriveError,
-    AgentDriveService,
-    DriveCommitItem,
-    DriveSkillMetadata,
-    normalize_drive_key,
-    parse_agent_drive_ref,
-)
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 AGENT = "22222222-2222-2222-2222-222222222222"

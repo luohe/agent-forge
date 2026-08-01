@@ -5,9 +5,9 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from flask import Flask
+from services.entities.agent_tool_inner import AgentToolInvokeResponse
 
 from controllers.inner_api import bp as inner_api_bp
-from services.entities.agent_tool_inner import AgentToolInvokeResponse
 from services.errors.agent_tool_inner import AgentToolInnerServiceError
 
 

@@ -12,9 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from pytest_mock import MockerFixture
-
 from core.agent.output_parser.cot_output_parser import CotAgentOutputParser
+from pytest_mock import MockerFixture
 
 
 @pytest.fixture

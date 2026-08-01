@@ -14,6 +14,8 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from core.moderation.keywords.keywords import KeywordsModeration
+from core.moderation.openai_moderation.openai_moderation import OpenAIModeration
 
 from core.moderation.base import (
     ModerationAction,
@@ -21,8 +23,6 @@ from core.moderation.base import (
     ModerationInputsResult,
     ModerationOutputsResult,
 )
-from core.moderation.keywords.keywords import KeywordsModeration
-from core.moderation.openai_moderation.openai_moderation import OpenAIModeration
 
 
 class TestKeywordsModeration:

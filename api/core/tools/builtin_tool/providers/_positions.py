@@ -1,20 +1,27 @@
-import os.path
+"""Stub: BuiltinToolProviderSort.
 
-from core.helper.position_helper import get_tool_position_map, sort_by_position_map
-from core.tools.entities.api_entities import ToolProviderApiEntity
+The real implementation was removed during AgentForge architecture simplification.
+This stub satisfies import requirements from:
+  - core.tools.tool_manager
+  - controllers.console.workspace.plugin
+  - services.tools.builtin_tools_manage_service
+"""
+
+from __future__ import annotations
+
+from typing import TypeVar
+
+T = TypeVar("T")
 
 
 class BuiltinToolProviderSort:
-    _position: dict[str, int] = {}
+    """Stub sort helper for built-in tool providers.
 
-    @classmethod
-    def sort(cls, providers: list[ToolProviderApiEntity]) -> list[ToolProviderApiEntity]:
-        if not cls._position:
-            cls._position = get_tool_position_map(os.path.join(os.path.dirname(__file__), ".."))
+    The original implementation sorted providers by a predefined position list.
+    Since all built-in providers have been removed, this is now a no-op passthrough.
+    """
 
-        def name_func(provider: ToolProviderApiEntity) -> str:
-            return provider.name
-
-        sorted_providers = sort_by_position_map(cls._position, providers, name_func)
-
-        return sorted_providers
+    @staticmethod
+    def sort(providers: list[T]) -> list[T]:
+        """Return providers as-is (no built-in position ordering needed)."""
+        return providers

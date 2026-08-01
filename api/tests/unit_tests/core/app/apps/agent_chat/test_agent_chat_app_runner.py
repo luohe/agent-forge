@@ -1,8 +1,8 @@
 import pytest
-from pytest_mock import MockerFixture
-
 from core.agent.entities import AgentEntity
 from core.app.apps.agent_chat.app_runner import AgentChatAppRunner
+from pytest_mock import MockerFixture
+
 from core.moderation.base import ModerationError
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPropertyKey

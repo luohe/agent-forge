@@ -4,16 +4,16 @@ import pytest
 from agenton.compositor import CompositorSessionSnapshot
 from agenton.compositor.schemas import LayerSessionSnapshot
 from agenton.layers.base import LifecycleState
+from core.workflow.nodes.agent_v2.session_store import (
+    StoredWorkflowAgentSession,
+    WorkflowAgentRuntimeSessionStore,
+    WorkflowAgentSessionScope,
+)
 from dify_agent.protocol import RuntimeLayerSpec
 
 from core.workflow.nodes.agent_v2.session_cleanup_layer import (
     WorkflowAgentSessionCleanupLayer,
     build_workflow_agent_session_cleanup_layer,
-)
-from core.workflow.nodes.agent_v2.session_store import (
-    StoredWorkflowAgentSession,
-    WorkflowAgentRuntimeSessionStore,
-    WorkflowAgentSessionScope,
 )
 from core.workflow.system_variables import build_system_variables
 from graphon.entities.pause_reason import SchedulingPause

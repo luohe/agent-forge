@@ -12,9 +12,9 @@ This module tests the sensitive word filtering functionality including:
 import time
 
 import pytest
+from core.moderation.keywords.keywords import KeywordsModeration
 
 from core.moderation.base import ModerationAction, ModerationInputsResult, ModerationOutputsResult
-from core.moderation.keywords.keywords import KeywordsModeration
 
 
 class TestConfigValidation:

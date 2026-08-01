@@ -4,8 +4,12 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-
 from core.agent.entities import AgentToolEntity
+from core.workflow.nodes.agent_v2.dify_tools_builder import (
+    WorkflowAgentDifyToolsBuilder,
+    WorkflowAgentDifyToolsBuildError,
+)
+
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -19,10 +23,6 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
 )
 from core.tools.tool_manager import ToolManager
-from core.workflow.nodes.agent_v2.dify_tools_builder import (
-    WorkflowAgentDifyToolsBuilder,
-    WorkflowAgentDifyToolsBuildError,
-)
 from models.agent_config_entities import AgentSoulToolsConfig
 
 

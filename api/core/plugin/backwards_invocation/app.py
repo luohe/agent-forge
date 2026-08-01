@@ -7,9 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
-from core.app.apps.chat.app_generator import ChatAppGenerator
-from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
@@ -87,7 +84,7 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
         conversation_id = conversation_id or ""
 
         match app.mode:
-            case AppMode.ADVANCED_CHAT | AppMode.AGENT_CHAT | AppMode.CHAT:
+            case AppMode.ADVANCED_CHAT:
                 if not query:
                     raise ValueError("missing query")
 
@@ -97,8 +94,6 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
                 if not workflow:
                     raise ValueError("unexpected app type")
                 return cls.invoke_workflow_app(app, workflow, user, stream, inputs, files)
-            case AppMode.COMPLETION:
-                return cls.invoke_completion_app(app, user, stream, inputs, files, session)
             case _:
                 raise ValueError("unexpected app type")
 
@@ -144,34 +139,6 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
                     pause_state_config=pause_config,
                     session=session,
                 )
-            case AppMode.AGENT_CHAT:
-                return AgentChatAppGenerator().generate(
-                    app_model=app,
-                    user=user,
-                    args={
-                        "inputs": inputs,
-                        "query": query,
-                        "files": files,
-                        "conversation_id": conversation_id,
-                    },
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    streaming=stream,
-                    session=session,
-                )
-            case AppMode.CHAT:
-                return ChatAppGenerator().generate(
-                    app_model=app,
-                    user=user,
-                    args={
-                        "inputs": inputs,
-                        "query": query,
-                        "files": files,
-                        "conversation_id": conversation_id,
-                    },
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    streaming=stream,
-                    session=session,
-                )
             case _:
                 raise ValueError("unexpected app type")
 
@@ -202,28 +169,6 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
             streaming=stream,
             call_depth=1,
             pause_state_config=pause_config,
-        )
-
-    @classmethod
-    def invoke_completion_app(
-        cls,
-        app: App,
-        user: EndUser | Account,
-        stream: bool,
-        inputs: Mapping,
-        files: list[dict],
-        session: Session,
-    ) -> Generator[Mapping | str, None, None] | Mapping:
-        """
-        invoke completion app
-        """
-        return CompletionAppGenerator().generate(
-            app_model=app,
-            user=user,
-            args={"inputs": inputs, "files": files},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=stream,
-            session=session,
         )
 
     @classmethod

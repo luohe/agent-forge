@@ -12,10 +12,6 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.db.session_factory import session_factory
 from core.file import remote_fetcher
-from core.helper.code_executor.code_executor import (
-    CodeExecutionError,
-    CodeExecutor,
-)
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
@@ -33,16 +29,6 @@ from core.workflow.node_runtime import (
     DifyToolNodeRuntime,
     build_dify_llm_file_saver,
 )
-from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
-from core.workflow.nodes.agent.plugin_strategy_adapter import (
-    PluginAgentStrategyPresentationProvider,
-    PluginAgentStrategyResolver,
-)
-from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
-from core.workflow.nodes.agent_v2 import DifyAgentNode
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
-from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
-from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
@@ -74,6 +60,34 @@ LATEST_VERSION = "latest"
 _START_NODE_TYPES: frozenset[NodeType] = frozenset(
     (BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES)
 )
+
+
+class _DisabledCodeExecutor:
+    """Stub code executor used after the sandbox service was removed.
+
+    The Code node still exists in graphon and requires a ``code_executor``
+    argument at construction time. This stub satisfies the protocol but
+    raises at runtime so callers get a clear error instead of an import
+    failure.
+    """
+
+    def execute(
+        self,
+        *,
+        language: CodeLanguage,
+        code: str,
+        inputs: Mapping[str, Any],
+    ) -> Mapping[str, Any]:
+        raise NotImplementedError(
+            "Code execution sandbox has been removed. "
+            "The Code node is not available in this deployment."
+        )
+
+    def is_execution_error(self, error: Exception) -> bool:
+        return False
+
+
+_DISABLED_CODE_EXECUTOR: CodeExecutorProtocol = _DisabledCodeExecutor()  # type: ignore[assignment]
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,24 +271,6 @@ def fetch_memory(
     return TokenBufferMemory(conversation=conversation, model_instance=model_instance)
 
 
-class DefaultWorkflowCodeExecutor:
-    def execute(
-        self,
-        *,
-        language: CodeLanguage,
-        code: str,
-        inputs: Mapping[str, Any],
-    ) -> Mapping[str, Any]:
-        return CodeExecutor.execute_workflow_code_template(
-            language=language,
-            code=code,
-            inputs=inputs,
-        )
-
-    def is_execution_error(self, error: Exception) -> bool:
-        return isinstance(error, CodeExecutionError)
-
-
 @final
 class DifyNodeFactory(NodeFactory):
     """
@@ -302,16 +298,15 @@ class DifyNodeFactory(NodeFactory):
         self.graph_init_params = graph_init_params
         self.graph_runtime_state = graph_runtime_state
         self._dify_context = self._resolve_dify_context(graph_init_params.run_context)
-        self._code_executor: CodeExecutorProtocol = DefaultWorkflowCodeExecutor()
         self._code_limits = CodeNodeLimits(
-            max_string_length=dify_config.CODE_MAX_STRING_LENGTH,
-            max_number=dify_config.CODE_MAX_NUMBER,
-            min_number=dify_config.CODE_MIN_NUMBER,
-            max_precision=dify_config.CODE_MAX_PRECISION,
-            max_depth=dify_config.CODE_MAX_DEPTH,
-            max_number_array_length=dify_config.CODE_MAX_NUMBER_ARRAY_LENGTH,
-            max_string_array_length=dify_config.CODE_MAX_STRING_ARRAY_LENGTH,
-            max_object_array_length=dify_config.CODE_MAX_OBJECT_ARRAY_LENGTH,
+            max_string_length=400_000,
+            max_number=9223372036854775807,
+            min_number=-9223372036854775807,
+            max_precision=20,
+            max_depth=5,
+            max_number_array_length=1000,
+            max_string_array_length=30,
+            max_object_array_length=30,
         )
         self._jinja2_template_renderer = CodeExecutorJinja2TemplateRenderer()
         self._template_transform_max_output_length = dify_config.TEMPLATE_TRANSFORM_MAX_LENGTH
@@ -356,10 +351,6 @@ class DifyNodeFactory(NodeFactory):
         )
 
         self._llm_credentials_provider, self._llm_model_factory = build_dify_model_access(self._dify_context)
-        self._agent_strategy_resolver = PluginAgentStrategyResolver()
-        self._agent_strategy_presentation_provider = PluginAgentStrategyPresentationProvider()
-        self._agent_runtime_support = AgentRuntimeSupport()
-        self._agent_message_transformer = AgentMessageTransformer()
 
     @staticmethod
     def _resolve_dify_context(run_context: Mapping[str, Any]) -> DifyRunContext:
@@ -396,7 +387,7 @@ class DifyNodeFactory(NodeFactory):
         node_type = node_data.type
         node_init_kwargs_factories: Mapping[NodeType, Callable[[], dict[str, object]]] = {
             BuiltinNodeTypes.CODE: lambda: {
-                "code_executor": self._code_executor,
+                "code_executor": _DISABLED_CODE_EXECUTOR,
                 "code_limits": self._code_limits,
             },
             BuiltinNodeTypes.TEMPLATE_TRANSFORM: lambda: {
@@ -453,7 +444,6 @@ class DifyNodeFactory(NodeFactory):
                 "tool_file_manager": self._bound_tool_file_manager_factory(),
                 "runtime": self._tool_runtime,
             },
-            BuiltinNodeTypes.AGENT: lambda: self._build_agent_node_init_kwargs(node_class=node_class),
         }
         node_init_kwargs = node_init_kwargs_factories.get(node_type, lambda: {})()
         constructor_node_data = resolved_node_data.model_dump(mode="python", by_alias=True)
@@ -478,48 +468,6 @@ class DifyNodeFactory(NodeFactory):
     @staticmethod
     def _resolve_node_class(*, node_type: NodeType, node_version: str) -> type[Node]:
         return resolve_workflow_node_class(node_type=node_type, node_version=node_version)
-
-    def _build_agent_node_init_kwargs(self, *, node_class: type[Node]) -> dict[str, object]:
-        if issubclass(node_class, DifyAgentNode):
-            from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendRunRequestBuilder
-            from clients.agent_backend.factory import create_agent_backend_run_client
-            from core.workflow.nodes.agent_v2.file_tenant_validator import AgentOutputFileTenantValidator
-            from core.workflow.nodes.agent_v2.output_failure_orchestrator import OutputFailureOrchestrator
-            from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
-            from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
-            from core.workflow.nodes.agent_v2.session_store import WorkflowAgentRuntimeSessionStore
-
-            return {
-                "binding_resolver": WorkflowAgentBindingResolver(),
-                "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
-                    credentials_provider=self._llm_credentials_provider,
-                    request_builder=AgentBackendRunRequestBuilder(),
-                ),
-                "agent_backend_client": create_agent_backend_run_client(
-                    base_url=dify_config.AGENT_BACKEND_BASE_URL,
-                    api_token=dify_config.AGENT_BACKEND_API_TOKEN,
-                    use_fake=dify_config.AGENT_BACKEND_USE_FAKE,
-                    fake_scenario=dify_config.AGENT_BACKEND_FAKE_SCENARIO,
-                    stream_read_timeout_seconds=dify_config.AGENT_BACKEND_STREAM_READ_TIMEOUT_SECONDS,
-                    stream_max_reconnects=dify_config.AGENT_BACKEND_STREAM_MAX_RECONNECTS,
-                    stream_run_timeout_seconds=dify_config.AGENT_BACKEND_RUN_TIMEOUT_SECONDS,
-                ),
-                "event_adapter": AgentBackendRunEventAdapter(),
-                # Agent Files §4.6: reback file outputs from the ToolFile row so
-                # downstream metadata is authoritative, not sandbox-provided.
-                "output_adapter": WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
-                # Stage 4 §5/§7: per-output validation + failure orchestration. The
-                # tenant validator resolves ToolFile (canonical) + UploadFile refs.
-                "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
-                "failure_orchestrator": OutputFailureOrchestrator(),
-                "session_store": WorkflowAgentRuntimeSessionStore(),
-            }
-        return {
-            "strategy_resolver": self._agent_strategy_resolver,
-            "presentation_provider": self._agent_strategy_presentation_provider,
-            "runtime_support": self._agent_runtime_support,
-            "message_transformer": self._agent_message_transformer,
-        }
 
     def _build_human_input_callback(
         self,

@@ -1,12 +1,12 @@
 from unittest.mock import MagicMock, patch
 
+import core.moderation.api.api as moderation_module
 import pytest
+from core.moderation.api.api import ApiModeration, ModerationInputParams, ModerationOutputParams
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-import core.moderation.api.api as moderation_module
 from core.extension.api_based_extension_requestor import APIBasedExtensionPoint
-from core.moderation.api.api import ApiModeration, ModerationInputParams, ModerationOutputParams
 from core.moderation.base import ModerationAction, ModerationInputsResult, ModerationOutputsResult
 from models.api_based_extension import APIBasedExtension
 

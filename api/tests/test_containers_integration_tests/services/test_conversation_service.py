@@ -7,10 +7,10 @@ from uuid import uuid4
 
 import pytest
 from agenton.compositor import CompositorSessionSnapshot
+from core.app.apps.agent_app.session_store import AgentAppRuntimeSessionStore
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.app.apps.agent_app.session_store import AgentAppRuntimeSessionStore
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models import AgentRuntimeSession, AgentRuntimeSessionOwnerType, AgentRuntimeSessionStatus, TenantAccountRole
 from models.account import Account, Tenant, TenantAccountJoin

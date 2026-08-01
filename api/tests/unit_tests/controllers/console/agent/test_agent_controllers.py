@@ -4,10 +4,6 @@ from typing import Any, cast
 from unittest.mock import MagicMock, Mock, call
 
 import pytest
-from flask import Flask
-from werkzeug.exceptions import InternalServerError, NotFound
-
-from controllers.console import console_ns
 from controllers.console.agent import composer as composer_controller
 from controllers.console.agent import roster as roster_controller
 from controllers.console.agent.composer import (
@@ -43,6 +39,11 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
+from flask import Flask
+from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
+from werkzeug.exceptions import InternalServerError, NotFound
+
+from controllers.console import console_ns
 from controllers.console.app import completion as completion_controller
 from controllers.console.app import message as message_controller
 from controllers.console.app.completion import AgentBuildChatFinalizeApi, AgentChatMessageApi, AgentChatMessageStopApi
@@ -54,7 +55,6 @@ from controllers.console.app.message import (
     AgentMessageSuggestedQuestionApi,
 )
 from models.agent import AgentConfigDraftType
-from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
 
 
 def _version_response(version_id: str = "version-1") -> dict:

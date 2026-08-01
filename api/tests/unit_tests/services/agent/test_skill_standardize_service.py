@@ -7,13 +7,13 @@ import zipfile
 from unittest.mock import MagicMock
 
 import pytest
+from services.agent.skill_standardize_service import SkillStandardizeService, slugify_skill_name
+from services.agent_drive_service import DriveSkillMetadata
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models.agent import Agent, AgentDriveFile, AgentDriveFileKind, AgentScope, AgentSource
 from models.tools import ToolFile
-from services.agent.skill_standardize_service import SkillStandardizeService, slugify_skill_name
-from services.agent_drive_service import DriveSkillMetadata
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _AGENT_ID = "22222222-2222-2222-2222-222222222222"

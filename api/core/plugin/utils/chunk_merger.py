@@ -1,7 +1,6 @@
 from collections.abc import Generator
 from dataclasses import dataclass, field
 
-from core.agent.entities import AgentInvokeMessage
 from core.tools.entities.tool_entities import ToolInvokeMessage
 
 
@@ -19,7 +18,7 @@ class FileChunk:
         self.data = bytearray(self.total_length)
 
 
-def merge_blob_chunks[T: ToolInvokeMessage | AgentInvokeMessage](
+def merge_blob_chunks[T: ToolInvokeMessage](
     response: Generator[T, None, None],
     max_file_size: int = 30 * 1024 * 1024,
     max_chunk_size: int = 8192,
@@ -84,7 +83,7 @@ def merge_blob_chunks[T: ToolInvokeMessage | AgentInvokeMessage](
                     ),
                     meta=resp.meta,
                 )
-                assert isinstance(merged_message, (ToolInvokeMessage, AgentInvokeMessage))
+                assert isinstance(merged_message, ToolInvokeMessage)
                 yield merged_message  # type: ignore
                 # Clean up the buffer
                 del files[chunk_id]

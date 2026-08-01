@@ -2,11 +2,11 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 
+import core.app.apps.completion.app_runner as module
 import pytest
+from core.app.apps.completion.app_runner import CompletionAppRunner
 from pytest_mock import MockerFixture
 
-import core.app.apps.completion.app_runner as module
-from core.app.apps.completion.app_runner import CompletionAppRunner
 from core.moderation.base import ModerationError
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 

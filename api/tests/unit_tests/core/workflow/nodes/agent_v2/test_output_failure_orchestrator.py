@@ -6,7 +6,6 @@ Stage 4 §7.
 from __future__ import annotations
 
 import pytest
-
 from core.workflow.nodes.agent_v2.output_failure_orchestrator import (
     FailedOutput,
     OutputFailureDecision,
@@ -14,6 +13,7 @@ from core.workflow.nodes.agent_v2.output_failure_orchestrator import (
     OutputFailureOrchestrator,
     retry_idempotency_key,
 )
+
 from models.agent_config_entities import (
     DeclaredOutputConfig,
     DeclaredOutputFailureStrategy,

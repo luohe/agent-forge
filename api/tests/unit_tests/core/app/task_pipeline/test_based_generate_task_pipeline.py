@@ -3,9 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from clients.agent_backend.errors import AgentBackendRunFailedError
 from sqlalchemy.orm import Session
 
-from clients.agent_backend.errors import AgentBackendRunFailedError
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import QueueErrorEvent

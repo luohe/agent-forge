@@ -3,10 +3,10 @@ import inspect
 import logging
 
 import pytest
+from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
-from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError

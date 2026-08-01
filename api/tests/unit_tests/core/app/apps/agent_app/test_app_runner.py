@@ -13,6 +13,20 @@ from unittest.mock import MagicMock
 
 import pytest
 from agenton.compositor import CompositorSessionSnapshot
+from clients.agent_backend import (
+    AgentBackendError,
+    AgentBackendRunEventAdapter,
+    AgentBackendRunFailedError,
+    AgentBackendRunFailedInternalEvent,
+    AgentBackendStreamInternalEvent,
+    FakeAgentBackendRunClient,
+    FakeAgentBackendScenario,
+)
+from core.app.apps.agent_app import app_runner as app_runner_module
+from core.app.apps.agent_app.app_runner import AgentAppRunner
+from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequestBuilder
+from core.app.apps.agent_app.session_store import AgentAppSessionScope, StoredAgentAppSession
+from core.workflow.nodes.agent_v2.ask_human_resume import AskHumanResumeOutcome
 from dify_agent.layers.ask_human import AskHumanToolResult
 from dify_agent.protocol import (
     AgentRunUsage,
@@ -35,19 +49,6 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 
-from clients.agent_backend import (
-    AgentBackendError,
-    AgentBackendRunEventAdapter,
-    AgentBackendRunFailedError,
-    AgentBackendRunFailedInternalEvent,
-    AgentBackendStreamInternalEvent,
-    FakeAgentBackendRunClient,
-    FakeAgentBackendScenario,
-)
-from core.app.apps.agent_app import app_runner as app_runner_module
-from core.app.apps.agent_app.app_runner import AgentAppRunner
-from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequestBuilder
-from core.app.apps.agent_app.session_store import AgentAppSessionScope, StoredAgentAppSession
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
@@ -56,7 +57,6 @@ from core.app.entities.queue_entities import (
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
 )
-from core.workflow.nodes.agent_v2.ask_human_resume import AskHumanResumeOutcome
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from models.agent_config_entities import AgentSoulConfig
 from models.model import MessageAgentThought

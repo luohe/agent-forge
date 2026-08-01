@@ -13,9 +13,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
-
-from controllers.console.app import agent as agent_controller
 from controllers.console.app.agent import (
     AgentDriveFilesByAgentApi,
     AgentSkillByAgentApi,
@@ -23,9 +20,12 @@ from controllers.console.app.agent import (
     AgentSkillUploadApi,
     AgentSkillUploadByAgentApi,
 )
-from models.model import AppMode
+from flask import Flask
 from services.agent.skill_package_service import SkillPackageError
 from services.agent_drive_service import AgentDriveError
+
+from controllers.console.app import agent as agent_controller
+from models.model import AppMode
 
 _MOD = "controllers.console.app.agent"
 app = Flask(__name__)

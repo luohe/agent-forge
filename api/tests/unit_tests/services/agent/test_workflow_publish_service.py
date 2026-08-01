@@ -2,12 +2,12 @@ from types import SimpleNamespace
 from unittest.mock import ANY, Mock
 
 import pytest
+from services.agent.dsl_service import AgentDslService
+from services.agent.workflow_publish_service import WorkflowAgentPublishService, _InlineAgentOwnershipError
 
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.workflow import Workflow, WorkflowType
-from services.agent.dsl_service import AgentDslService
-from services.agent.workflow_publish_service import WorkflowAgentPublishService, _InlineAgentOwnershipError
 
 
 def _workflow(*, workflow_id: str = "workflow-1", version: str = Workflow.VERSION_DRAFT) -> Workflow:

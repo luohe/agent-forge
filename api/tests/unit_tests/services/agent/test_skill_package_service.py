@@ -8,7 +8,6 @@ import zipfile
 import zlib
 
 import pytest
-
 from services.agent import skill_package_service as skill_package_service_module
 from services.agent.skill_package_service import NormalizedSkillPackage, SkillPackageError, SkillPackageService
 

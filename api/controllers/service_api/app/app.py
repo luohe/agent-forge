@@ -2,16 +2,13 @@ from typing import Any, cast
 
 from flask_restx import Resource
 from pydantic import Field
-from sqlalchemy.orm import Session
 
-from controllers.common.agent_app_parameters import get_published_agent_app_feature_dict_and_user_input_form
 from controllers.common.fields import Parameters
 from controllers.common.schema import register_response_schema_models
 from controllers.service_api import service_api_ns
-from controllers.service_api.app.error import AgentNotPublishedError, AppUnavailableError
+from controllers.service_api.app.error import AppUnavailableError
 from controllers.service_api.wraps import validate_app_token
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from extensions.ext_database import db
 from fields.base import ResponseModel
 from models.model import App, AppMode, load_annotation_reply_config
@@ -31,19 +28,6 @@ class AppMetaResponse(ResponseModel):
 
 
 register_response_schema_models(service_api_ns, Parameters, AppMetaResponse, AppInfoResponse)
-
-
-def _get_agent_app_feature_dict_and_user_input_form(
-    app_model: App,
-    *,
-    session: Session,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    try:
-        return get_published_agent_app_feature_dict_and_user_input_form(app_model, session=session)
-    except AgentAppNotPublishedError:
-        raise AgentNotPublishedError()
-    except AgentAppGeneratorError:
-        raise AppUnavailableError()
 
 
 @service_api_ns.route("/parameters")
@@ -81,12 +65,7 @@ class AppParameterApi(Resource):
         session = db.session()
         features_dict: dict[str, Any]
         user_input_form: list[dict[str, Any]]
-        if app_model.mode == AppMode.AGENT:
-            features_dict, user_input_form = _get_agent_app_feature_dict_and_user_input_form(
-                app_model,
-                session=session,
-            )
-        elif app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
+        if app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
             workflow = app_model.workflow_with_session(session=session)
             if workflow is None:
                 raise AppUnavailableError()

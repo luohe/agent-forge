@@ -6,8 +6,6 @@ import inspect
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from flask import Flask
-
 from controllers.inner_api.plugin.agent_config import (
     AgentConfigEnvApi,
     AgentConfigFilePullApi,
@@ -17,6 +15,7 @@ from controllers.inner_api.plugin.agent_config import (
     AgentConfigSkillInspectApi,
     AgentConfigSkillPullApi,
 )
+from flask import Flask
 from services.agent_config_service import AgentConfigServiceError
 
 MODULE = "controllers.inner_api.plugin.agent_config"

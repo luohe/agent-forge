@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import InvalidComposerConfigError
 from services.entities.agent_entities import ComposerSavePayload

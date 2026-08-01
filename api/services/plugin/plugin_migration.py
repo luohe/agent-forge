@@ -17,12 +17,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.agent.entities import AgentToolEntity
 from core.helper import marketplace
 from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
+from core.tools.entities.agent_tool_entity import AgentToolEntity
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_database import db
 from libs.pagination import paginate_query

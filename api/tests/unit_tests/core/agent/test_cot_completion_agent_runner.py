@@ -1,9 +1,9 @@
 import json
 
 import pytest
+from core.agent.cot_completion_agent_runner import CotCompletionAgentRunner
 from pytest_mock import MockerFixture
 
-from core.agent.cot_completion_agent_runner import CotCompletionAgentRunner
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     ImagePromptMessageContent,

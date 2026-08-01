@@ -2,6 +2,17 @@ from decimal import Decimal
 
 import pytest
 from agenton.compositor import CompositorSessionSnapshot
+from clients.agent_backend import (
+    AgentBackendAgentMessageDeltaInternalEvent,
+    AgentBackendDeferredToolCallInternalEvent,
+    AgentBackendInternalEventType,
+    AgentBackendRunCancelledInternalEvent,
+    AgentBackendRunEventAdapter,
+    AgentBackendRunFailedInternalEvent,
+    AgentBackendRunStartedInternalEvent,
+    AgentBackendRunSucceededInternalEvent,
+    AgentBackendStreamInternalEvent,
+)
 from dify_agent.protocol import (
     AgentRunUsage,
     DeferredToolCallPayload,
@@ -15,18 +26,6 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from pydantic_ai.messages import FinalResultEvent
-
-from clients.agent_backend import (
-    AgentBackendAgentMessageDeltaInternalEvent,
-    AgentBackendDeferredToolCallInternalEvent,
-    AgentBackendInternalEventType,
-    AgentBackendRunCancelledInternalEvent,
-    AgentBackendRunEventAdapter,
-    AgentBackendRunFailedInternalEvent,
-    AgentBackendRunStartedInternalEvent,
-    AgentBackendRunSucceededInternalEvent,
-    AgentBackendStreamInternalEvent,
-)
 
 
 def test_event_adapter_maps_run_started():

@@ -1,16 +1,18 @@
 from collections.abc import Mapping
 
-from core.helper.code_executor.code_executor import CodeExecutor, CodeLanguage
+from jinja2 import BaseLoader, Environment
 
 
 class Jinja2Formatter:
+    _env = Environment(loader=BaseLoader(), autoescape=False)
+
     @classmethod
     def format(cls, template: str, inputs: Mapping[str, str]) -> str:
         """
-        Format template
+        Format template using local Jinja2 (no sandbox required).
         :param template: template
         :param inputs: inputs
         :return:
         """
-        result = CodeExecutor.execute_workflow_code_template(language=CodeLanguage.JINJA2, code=template, inputs=inputs)
-        return str(result.get("result", ""))
+        tmpl = cls._env.from_string(template)
+        return tmpl.render(**inputs)

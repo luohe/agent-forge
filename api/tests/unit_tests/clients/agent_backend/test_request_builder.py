@@ -7,6 +7,24 @@ from agenton.layers import ExitIntent
 from agenton.layers.base import LifecycleState
 from agenton_collections.layers.plain import PLAIN_PROMPT_LAYER_TYPE_ID, PromptLayerConfig
 from agenton_collections.layers.pydantic_ai import PYDANTIC_AI_HISTORY_LAYER_TYPE_ID
+from clients.agent_backend import (
+    AGENT_SOUL_PROMPT_LAYER_ID,
+    DIFY_CORE_TOOLS_LAYER_ID,
+    DIFY_EXECUTION_CONTEXT_LAYER_ID,
+    DIFY_KNOWLEDGE_BASE_LAYER_ID,
+    DIFY_PLUGIN_TOOLS_LAYER_ID,
+    WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
+    WORKFLOW_USER_PROMPT_LAYER_ID,
+    AgentBackendAgentAppRunInput,
+    AgentBackendModelConfig,
+    AgentBackendOutputConfig,
+    AgentBackendRunRequestBuilder,
+    AgentBackendWorkflowNodeRunInput,
+    RuntimeLayerSpec,
+    extract_runtime_layer_specs,
+    redact_for_agent_backend_log,
+)
+from clients.agent_backend.request_builder import DIFY_DRIVE_LAYER_ID, DIFY_SHELL_LAYER_ID
 from dify_agent.layers.dify_core_tools import (
     DIFY_CORE_TOOLS_LAYER_TYPE_ID,
     DifyCoreToolConfig,
@@ -31,25 +49,6 @@ from dify_agent.protocol import (
     CreateRunRequest,
 )
 from pydantic import ValidationError
-
-from clients.agent_backend import (
-    AGENT_SOUL_PROMPT_LAYER_ID,
-    DIFY_CORE_TOOLS_LAYER_ID,
-    DIFY_EXECUTION_CONTEXT_LAYER_ID,
-    DIFY_KNOWLEDGE_BASE_LAYER_ID,
-    DIFY_PLUGIN_TOOLS_LAYER_ID,
-    WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
-    WORKFLOW_USER_PROMPT_LAYER_ID,
-    AgentBackendAgentAppRunInput,
-    AgentBackendModelConfig,
-    AgentBackendOutputConfig,
-    AgentBackendRunRequestBuilder,
-    AgentBackendWorkflowNodeRunInput,
-    RuntimeLayerSpec,
-    extract_runtime_layer_specs,
-    redact_for_agent_backend_log,
-)
-from clients.agent_backend.request_builder import DIFY_DRIVE_LAYER_ID, DIFY_SHELL_LAYER_ID
 
 
 def _run_input() -> AgentBackendWorkflowNodeRunInput:
@@ -521,9 +520,8 @@ def test_agent_app_request_builder_adds_knowledge_layer_when_configured():
 
 def test_ask_human_layer_injected_when_configured():
 
-    from dify_agent.layers.ask_human import DIFY_ASK_HUMAN_LAYER_TYPE_ID, DifyAskHumanLayerConfig
-
     from clients.agent_backend.request_builder import DIFY_ASK_HUMAN_LAYER_ID
+    from dify_agent.layers.ask_human import DIFY_ASK_HUMAN_LAYER_TYPE_ID, DifyAskHumanLayerConfig
 
     run_input = _run_input().model_copy(update={"ask_human_config": DifyAskHumanLayerConfig()})
     request = AgentBackendRunRequestBuilder().build_for_workflow_node(run_input)

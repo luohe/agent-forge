@@ -8,14 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from models.agent_config_entities import (
-    AgentConfigFileRefConfig,
-    AgentConfigSkillRefConfig,
-    AgentEnvVariableConfig,
-    AgentFileRefConfig,
-    AgentSoulConfig,
-)
 from services.agent.skill_package_service import SkillPackageError
 from services.agent_config_service import (
     AgentConfigService,
@@ -24,6 +16,14 @@ from services.agent_config_service import (
     AgentConfigVersionKind,
     ConfigPushPayload,
     ConfigPushSkillItem,
+)
+
+from models.agent_config_entities import (
+    AgentConfigFileRefConfig,
+    AgentConfigSkillRefConfig,
+    AgentEnvVariableConfig,
+    AgentFileRefConfig,
+    AgentSoulConfig,
 )
 
 MODULE = "services.agent_config_service"

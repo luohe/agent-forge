@@ -1,5 +1,3 @@
-import agentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
-import agentDefault from '@/app/components/workflow/nodes/agent/default'
 import assignerDefault from '@/app/components/workflow/nodes/assigner/default'
 import codeDefault from '@/app/components/workflow/nodes/code/default'
 import documentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -23,8 +21,6 @@ import variableAggregatorDefault from '@/app/components/workflow/nodes/variable-
 export const WORKFLOW_COMMON_NODES = [
   llmDefault,
   knowledgeRetrievalDefault,
-  agentDefault,
-  agentV2Default,
   questionClassifierDefault,
   ifElseDefault,
   iterationDefault,

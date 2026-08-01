@@ -6,11 +6,11 @@ import uuid
 from unittest.mock import ANY, Mock, patch
 
 import pytest
+from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from flask import Flask
 
 from controllers.service_api.app.app import AppInfoApi, AppMetaApi, AppParameterApi
 from controllers.service_api.app.error import AgentNotPublishedError, AppUnavailableError
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from models.account import TenantStatus
 from models.model import App, AppMode
 from tests.unit_tests.conftest import setup_mock_tenant_owner_execute_result

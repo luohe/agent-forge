@@ -16,7 +16,6 @@ from yarl import URL
 
 import contexts
 from configs import dify_config
-from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities import PluginCredentialType
 from core.helper.module_import_helper import load_single_subclass_from_source
@@ -31,6 +30,7 @@ from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
+from core.tools.entities.agent_tool_entity import AgentToolEntity
 from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (

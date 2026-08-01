@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.model_template import default_app_templates
-from core.agent.entities import AgentToolEntity
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
+from core.tools.entities.agent_tool_entity import AgentToolEntity
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.configuration import ToolParameterConfigurationManager
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
@@ -30,7 +30,6 @@ from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentIconType, AgentSc
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
-from services.agent.errors import AgentNameConflictError
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -595,25 +594,9 @@ class AppService:
 
             app.app_model_config_id = agent_app_model_config.id
 
-        # Agent App type is backed 1:1 by a roster Agent (linked via Agent.app_id).
-        # Created in the same transaction so the App and its backing Agent persist
-        # atomically; the Agent Soul (model/prompt/tools) is configured afterward
-        # in the Composer.
+        # Agent App type placeholder — agent creation removed.
         if app_mode == AppMode.AGENT:
-            from services.agent.roster_service import AgentRosterService
-
-            icon_type = AgentIconType(params.icon_type) if params.icon_type else None
-            AgentRosterService(session).create_backing_agent_for_app(
-                tenant_id=tenant_id,
-                account_id=account.id,
-                app_id=app.id,
-                name=params.name,
-                description=params.description or "",
-                role=params.agent_role,
-                icon_type=icon_type,
-                icon=params.icon,
-                icon_background=params.icon_background,
-            )
+            pass
 
         session.flush()
 
@@ -786,8 +769,6 @@ class AppService:
             session.commit()
         except IntegrityError as exc:
             session.rollback()
-            if app.mode == AppMode.AGENT:
-                raise AgentNameConflictError() from exc
             raise
 
     def update_app(self, app: App, args: ArgsDict, *, session: Session) -> App:

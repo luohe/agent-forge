@@ -21,7 +21,7 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user_id,
 )
-from core.agent.entities import AgentToolEntity
+from core.tools.entities.agent_tool_entity import AgentToolEntity
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.configuration import ToolParameterConfigurationManager
 from events.app_event import app_model_config_was_updated

@@ -10,9 +10,6 @@ from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
-from flask import Flask
-
-from controllers.console.app import agent_config_inspector as inspector
 from controllers.console.app.agent_config_inspector import (
     AgentConfigFileDownloadApi,
     AgentConfigFilePreviewApi,
@@ -28,7 +25,10 @@ from controllers.console.app.agent_config_inspector import (
     AgentConfigSkillUploadByAgentApi,
     console_ns,
 )
+from flask import Flask
 from services.agent_config_service import AgentConfigServiceError
+
+from controllers.console.app import agent_config_inspector as inspector
 
 _MOD = "controllers.console.app.agent_config_inspector"
 app = Flask(__name__)

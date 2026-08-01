@@ -5,12 +5,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from fields.agent_fields import AgentComposerCandidatesResponse
-from models.agent_config_entities import AgentSoulConfig, DeclaredOutputConfig, DeclaredOutputType
 from services.agent.composer_candidates import (
     MAX_CANDIDATES_PER_LIST,
     previous_node_output_candidates,
     soul_candidates,
 )
+
+from models.agent_config_entities import AgentSoulConfig, DeclaredOutputConfig, DeclaredOutputType
 
 _GRAPH = {
     "nodes": [

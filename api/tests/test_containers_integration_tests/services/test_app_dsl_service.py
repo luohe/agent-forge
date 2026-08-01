@@ -11,6 +11,8 @@ import pytest
 import yaml
 from faker import Faker
 from flask import Flask
+from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
+from services.agent.dsl_service import AgentDslService
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -38,8 +40,6 @@ from models.model import AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
 from services import app_dsl_service
 from services.account_service import AccountService, TenantService
-from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
-from services.agent.dsl_service import AgentDslService
 from services.app_dsl_service import (
     CHECK_DEPENDENCIES_REDIS_KEY_PREFIX,
     CURRENT_DSL_VERSION,

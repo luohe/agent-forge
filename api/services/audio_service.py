@@ -10,13 +10,10 @@ from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 
 from constants import AUDIO_EXTENSIONS
-from core.app.apps.agent_app.app_feature_projection import merge_agent_app_features
 from core.model_manager import ModelManager
 from graphon.model_runtime.entities.model_entities import ModelType
-from models.agent_config_entities import AgentSoulConfig
 from models.enums import MessageStatus
-from models.model import App, AppMode, Message, load_annotation_reply_config
-from services.agent.roster_service import AgentRosterService
+from models.model import App, AppMode, Message
 from services.app_ref_service import MessageRef
 from services.errors.audio import (
     AudioTooLargeServiceError,
@@ -64,20 +61,6 @@ class AudioService:
         Raises:
             SpeechToTextDisabledServiceError: If the effective feature configuration disables STT.
         """
-        if app_model.mode == AppMode.AGENT:
-            agent_soul = AgentRosterService(session).get_published_agent_soul_for_app(
-                tenant_id=app_model.tenant_id,
-                app_id=app_model.id,
-            )
-            if agent_soul is not None:
-                return cls.transcript_agent_asr(
-                    app_model=app_model,
-                    agent_soul=agent_soul,
-                    file=file,
-                    session=session,
-                    end_user=end_user,
-                )
-
         if app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
             workflow = app_model.workflow_with_session(session=session)
             if workflow is None:
@@ -93,33 +76,6 @@ class AudioService:
 
             if not app_model_config.speech_to_text_dict["enabled"]:
                 raise SpeechToTextDisabledServiceError()
-
-        return cls._invoke_speech_to_text(app_model=app_model, file=file, end_user=end_user)
-
-    @classmethod
-    def transcript_agent_asr(
-        cls,
-        app_model: App,
-        agent_soul: AgentSoulConfig,
-        file: FileStorage | None,
-        *,
-        session: Session,
-        end_user: str | None = None,
-    ) -> dict[str, str]:
-        """Transcribe Agent audio after applying Soul-first runtime feature projection.
-
-        Raises:
-            SpeechToTextDisabledServiceError: If the merged Agent feature configuration disables STT.
-        """
-        app_model_config = app_model.app_model_config_with_session(session=session)
-        annotation_reply = load_annotation_reply_config(session, app_model.id) if app_model_config else None
-        features = merge_agent_app_features(
-            agent_soul=agent_soul,
-            app_model_config=app_model_config,
-            annotation_reply=annotation_reply,
-        )
-        if not features.get("speech_to_text", {}).get("enabled"):
-            raise SpeechToTextDisabledServiceError()
 
         return cls._invoke_speech_to_text(app_model=app_model, file=file, end_user=end_user)
 

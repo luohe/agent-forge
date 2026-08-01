@@ -8,10 +8,8 @@ from werkzeug.exceptions import Unauthorized
 
 from constants import HEADER_NAME_APP_CODE
 from controllers.common import fields
-from controllers.common.agent_app_parameters import get_published_agent_app_feature_dict_and_user_input_form
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from extensions.ext_database import db
 from libs.passport import PassportService
 from libs.token import extract_webapp_passport
@@ -22,7 +20,7 @@ from services.feature_service import FeatureService
 from services.webapp_auth_service import WebAppAuthService
 
 from . import web_ns
-from .error import AgentNotPublishedError, AppUnavailableError
+from .error import AppUnavailableError
 from .wraps import WebApiResource
 
 logger = logging.getLogger(__name__)
@@ -80,17 +78,7 @@ class AppParameterApi(WebApiResource):
         session = db.session()
         features_dict: dict[str, Any]
         user_input_form: list[dict[str, Any]]
-        if app_model.mode == AppMode.AGENT:
-            try:
-                features_dict, user_input_form = get_published_agent_app_feature_dict_and_user_input_form(
-                    app_model,
-                    session=session,
-                )
-            except AgentAppNotPublishedError:
-                raise AgentNotPublishedError()
-            except AgentAppGeneratorError:
-                raise AppUnavailableError()
-        elif app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
+        if app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
             workflow = app_model.workflow_with_session(session=session)
             if workflow is None:
                 raise AppUnavailableError()

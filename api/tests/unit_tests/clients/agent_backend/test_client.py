@@ -2,6 +2,16 @@ from collections.abc import Callable, Iterator
 from typing import override
 
 import pytest
+from clients.agent_backend import (
+    AgentBackendHTTPError,
+    AgentBackendModelConfig,
+    AgentBackendRunRequestBuilder,
+    AgentBackendStreamError,
+    AgentBackendTransportError,
+    AgentBackendValidationError,
+    AgentBackendWorkflowNodeRunInput,
+    DifyAgentBackendRunClient,
+)
 from dify_agent.client import DifyAgentHTTPError, DifyAgentStreamError, DifyAgentTimeoutError, DifyAgentValidationError
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.protocol import (
@@ -12,17 +22,6 @@ from dify_agent.protocol import (
     RunEvent,
     RunStartedEvent,
     RunStatusResponse,
-)
-
-from clients.agent_backend import (
-    AgentBackendHTTPError,
-    AgentBackendModelConfig,
-    AgentBackendRunRequestBuilder,
-    AgentBackendStreamError,
-    AgentBackendTransportError,
-    AgentBackendValidationError,
-    AgentBackendWorkflowNodeRunInput,
-    DifyAgentBackendRunClient,
 )
 
 

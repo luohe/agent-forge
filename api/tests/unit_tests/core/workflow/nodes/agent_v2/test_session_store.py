@@ -14,15 +14,15 @@ import pytest
 from agenton.compositor import CompositorSessionSnapshot
 from agenton.compositor.schemas import LayerSessionSnapshot
 from agenton.layers.base import LifecycleState
-from dify_agent.protocol import RuntimeLayerSpec
-from sqlalchemy import delete
-
-from core.db.session_factory import session_factory
 from core.workflow.nodes.agent_v2.session_store import (
     StoredWorkflowAgentSession,
     WorkflowAgentRuntimeSessionStore,
     WorkflowAgentSessionScope,
 )
+from dify_agent.protocol import RuntimeLayerSpec
+from sqlalchemy import delete
+
+from core.db.session_factory import session_factory
 from models.agent import WorkflowAgentRuntimeSession, WorkflowAgentRuntimeSessionStatus
 
 

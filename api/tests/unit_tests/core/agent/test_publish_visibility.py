@@ -1,14 +1,15 @@
 from datetime import datetime
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from core.agent.publish_visibility import (
     PUBLISH_VISIBLE_APP_BACKED_REVISION_OPERATIONS,
     agent_has_workflow_callable_active_snapshot,
     workflow_callable_active_snapshot_filter,
 )
+from services.agent.roster_service import AgentRosterService
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from models.agent import (
     Agent,
     AgentConfigRevision,
@@ -21,7 +22,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
-from services.agent.roster_service import AgentRosterService
 
 
 def _agent_soul() -> AgentSoulConfig:

@@ -4,6 +4,8 @@ from collections.abc import Generator
 from unittest.mock import MagicMock, patch
 
 import pytest
+from services.agent_tool_inner_service import AgentToolInnerService
+from services.entities.agent_tool_inner import AgentToolInvokeRequest
 from sqlalchemy.orm import Session
 
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderType
@@ -15,8 +17,6 @@ from core.tools.errors import (
 )
 from models.enums import AppStatus
 from models.model import App, AppMode
-from services.agent_tool_inner_service import AgentToolInnerService
-from services.entities.agent_tool_inner import AgentToolInvokeRequest
 from services.errors.agent_tool_inner import AgentToolInnerServiceError
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
