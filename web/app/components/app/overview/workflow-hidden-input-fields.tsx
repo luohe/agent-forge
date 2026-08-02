@@ -9,7 +9,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import Input from '@/app/components/base/input'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 
 type WorkflowHiddenInputFieldsProps = {
   hiddenVariables: WorkflowHiddenStartVariable[]

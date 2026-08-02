@@ -26,7 +26,7 @@ vi.mock('@/app/components/apps/storage', () => ({
   useSetNeedRefreshAppList: () => mockSetNeedRefresh,
 }))
 
-vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
+vi.mock('@/app/components/workflow-shared/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({
     handleCheckPluginDependencies: mockHandleCheckPluginDependencies,
   }),

@@ -18,7 +18,6 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
-from core.helper.name_generator import generate_incremental_name
 from core.model_manager import ModelManager
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
@@ -48,7 +47,6 @@ from models.dataset import (
     Document,
     DocumentSegment,
     ExternalKnowledgeBindings,
-    Pipeline,
     SegmentAttachmentBinding,
 )
 from models.enums import (
@@ -63,7 +61,6 @@ from models.enums import (
 from models.model import UploadFile
 from models.provider_ids import ModelProviderID
 from models.source import DataSourceOauthBinding
-from models.workflow import Workflow
 from services.dataset_ref_service import DatasetRef, SegmentRef
 from services.document_indexing_proxy.document_indexing_task_proxy import DocumentIndexingTaskProxy
 from services.document_indexing_proxy.duplicate_document_indexing_task_proxy import DuplicateDocumentIndexingTaskProxy
@@ -75,10 +72,6 @@ from services.entities.knowledge_entities.knowledge_entities import (
     RetrievalModel,
     SegmentUpdateArgs,
 )
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    KnowledgeConfiguration,
-    RagPipelineDatasetCreateEntity,
-)
 from services.errors.account import NoPermissionError
 from services.errors.chunk import ChildChunkDeleteIndexError, ChildChunkIndexingError
 from services.errors.dataset import DatasetNameDuplicateError
@@ -87,13 +80,11 @@ from services.errors.file import FileNotExistsError
 from services.external_knowledge_service import ExternalDatasetService
 from services.feature_service import FeatureModel, FeatureService
 from services.file_service import FileService
-from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.tag_service import TagService
 from services.vector_service import VectorService
 from tasks.add_document_to_index_task import add_document_to_index_task
 from tasks.batch_clean_document_task import batch_clean_document_task
 from tasks.clean_notion_document_task import clean_notion_document_task
-from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
 from tasks.deal_dataset_vector_index_task import deal_dataset_vector_index_task
 from tasks.delete_segment_from_index_task import delete_segment_from_index_task
 from tasks.disable_segment_from_index_task import disable_segment_from_index_task
@@ -497,53 +488,10 @@ class DatasetService:
     @staticmethod
     def create_empty_rag_pipeline_dataset(
         tenant_id: str,
-        rag_pipeline_dataset_create_entity: RagPipelineDatasetCreateEntity,
+        rag_pipeline_dataset_create_entity: Any,
         session: Session,
     ):
-        if rag_pipeline_dataset_create_entity.name:
-            # check if dataset name already exists
-            if session.scalar(
-                select(Dataset)
-                .where(Dataset.name == rag_pipeline_dataset_create_entity.name, Dataset.tenant_id == tenant_id)
-                .limit(1)
-            ):
-                raise DatasetNameDuplicateError(
-                    f"Dataset with name {rag_pipeline_dataset_create_entity.name} already exists."
-                )
-        else:
-            # generate a random name as Untitled 1 2 3 ...
-            datasets = session.scalars(select(Dataset).where(Dataset.tenant_id == tenant_id)).all()
-            names = [dataset.name for dataset in datasets]
-            rag_pipeline_dataset_create_entity.name = generate_incremental_name(
-                names,
-                "Untitled",
-            )
-        if not current_user or not current_user.id:
-            raise ValueError("Current user or current user id not found")
-        pipeline = Pipeline(
-            tenant_id=tenant_id,
-            name=rag_pipeline_dataset_create_entity.name,
-            description=rag_pipeline_dataset_create_entity.description,
-            created_by=current_user.id,
-        )
-        session.add(pipeline)
-        session.flush()
-
-        dataset = Dataset(
-            tenant_id=tenant_id,
-            name=rag_pipeline_dataset_create_entity.name,
-            description=rag_pipeline_dataset_create_entity.description,
-            permission=rag_pipeline_dataset_create_entity.permission,
-            provider="vendor",
-            runtime_mode=DatasetRuntimeMode.RAG_PIPELINE,
-            icon_info=rag_pipeline_dataset_create_entity.icon_info.model_dump(),
-            created_by=current_user.id,
-            maintainer=current_user.id,
-            pipeline_id=pipeline.id,
-        )
-        session.add(dataset)
-        session.commit()
-        return dataset
+        raise NotImplementedError("RAG Pipeline removed")
 
     @staticmethod
     def get_dataset(dataset_id, session: Session) -> Dataset | None:
@@ -856,81 +804,7 @@ class DatasetService:
         """
         if dataset.runtime_mode != DatasetRuntimeMode.RAG_PIPELINE:
             return
-
-        pipeline = session.get(Pipeline, dataset.pipeline_id)
-        if not pipeline:
-            return
-
-        try:
-            rag_pipeline_service = RagPipelineService(session)
-            published_workflow = rag_pipeline_service.get_published_workflow(pipeline)
-            draft_workflow = rag_pipeline_service.get_draft_workflow(pipeline)
-
-            # update knowledge nodes
-            def update_knowledge_nodes(workflow_graph: str) -> str:
-                """Update knowledge-index nodes in workflow graph."""
-                data: dict[str, Any] = json.loads(workflow_graph)
-
-                nodes = data.get("nodes", [])
-                updated = False
-
-                for node in nodes:
-                    if node.get("data", {}).get("type") == "knowledge-index":
-                        try:
-                            knowledge_index_node_data = node.get("data", {})
-                            knowledge_index_node_data["embedding_model"] = dataset.embedding_model
-                            knowledge_index_node_data["embedding_model_provider"] = dataset.embedding_model_provider
-                            knowledge_index_node_data["retrieval_model"] = dataset.retrieval_model
-                            knowledge_index_node_data["chunk_structure"] = dataset.chunk_structure
-                            knowledge_index_node_data["indexing_technique"] = dataset.indexing_technique
-                            knowledge_index_node_data["keyword_number"] = dataset.keyword_number
-                            knowledge_index_node_data["summary_index_setting"] = dataset.summary_index_setting
-                            node["data"] = knowledge_index_node_data
-                            updated = True
-                        except Exception:
-                            logging.exception("Failed to update knowledge node")
-                            continue
-
-                if updated:
-                    data["nodes"] = nodes
-                    return json.dumps(data)
-                return workflow_graph
-
-            # Update published workflow
-            if published_workflow:
-                updated_graph = update_knowledge_nodes(published_workflow.graph)
-                if updated_graph != published_workflow.graph:
-                    # Create new workflow version
-                    workflow = Workflow.new(
-                        tenant_id=pipeline.tenant_id,
-                        app_id=pipeline.id,
-                        type=published_workflow.type,
-                        version=str(datetime.datetime.now(datetime.UTC).replace(tzinfo=None)),
-                        graph=updated_graph,
-                        features=published_workflow.features,
-                        created_by=updata_user_id,
-                        environment_variables=published_workflow.environment_variables,
-                        conversation_variables=published_workflow.conversation_variables,
-                        rag_pipeline_variables=published_workflow.rag_pipeline_variables,
-                        marked_name="",
-                        marked_comment="",
-                    )
-                    session.add(workflow)
-
-            # Update draft workflow
-            if draft_workflow:
-                updated_graph = update_knowledge_nodes(draft_workflow.graph)
-                if updated_graph != draft_workflow.graph:
-                    draft_workflow.graph = updated_graph
-                    session.add(draft_workflow)
-
-            # Commit all changes in one transaction
-            session.commit()
-
-        except Exception:
-            logging.exception("Failed to update pipeline knowledge base node data")
-            session.rollback()
-            raise
+        return
 
     @staticmethod
     def _handle_indexing_technique_change(dataset, data, filtered_data, session: Session):
@@ -1187,166 +1061,12 @@ class DatasetService:
     @staticmethod
     def update_rag_pipeline_dataset_settings(
         dataset: Dataset,
-        knowledge_configuration: KnowledgeConfiguration,
+        knowledge_configuration: Any,
         has_published: bool = False,
         *,
         session: Session,
     ):
-        if not current_user or not current_user.current_tenant_id:
-            raise ValueError("Current user or current tenant not found")
-        dataset = session.merge(dataset)
-        if not has_published:
-            dataset.chunk_structure = knowledge_configuration.chunk_structure
-            dataset.indexing_technique = IndexTechniqueType(knowledge_configuration.indexing_technique)
-            if knowledge_configuration.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                model_manager = ModelManager.for_tenant(tenant_id=current_user.current_tenant_id)
-                embedding_model = model_manager.get_model_instance(
-                    tenant_id=current_user.current_tenant_id,  # ignore type error
-                    provider=knowledge_configuration.embedding_model_provider or "",
-                    model_type=ModelType.TEXT_EMBEDDING,
-                    model=knowledge_configuration.embedding_model or "",
-                )
-                is_multimodal = DatasetService.check_is_multimodal_model(
-                    current_user.current_tenant_id,
-                    knowledge_configuration.embedding_model_provider,
-                    knowledge_configuration.embedding_model,
-                )
-                dataset.is_multimodal = is_multimodal
-                embedding_model_name = embedding_model.model_name
-                dataset.embedding_model = embedding_model_name
-                dataset.embedding_model_provider = embedding_model.provider
-                dataset_collection_binding = DatasetCollectionBindingService.get_dataset_collection_binding(
-                    embedding_model.provider,
-                    embedding_model_name,
-                    session,
-                )
-                dataset.collection_binding_id = dataset_collection_binding.id
-            elif knowledge_configuration.indexing_technique == IndexTechniqueType.ECONOMY:
-                dataset.keyword_number = knowledge_configuration.keyword_number
-            else:
-                raise ValueError("Invalid index method")
-            dataset.retrieval_model = knowledge_configuration.retrieval_model.model_dump()
-            # Update summary_index_setting if provided
-            if knowledge_configuration.summary_index_setting is not None:
-                dataset.summary_index_setting = knowledge_configuration.summary_index_setting
-            session.add(dataset)
-        else:
-            if dataset.chunk_structure and dataset.chunk_structure != knowledge_configuration.chunk_structure:
-                raise ValueError("Chunk structure is not allowed to be updated.")
-            action = None
-            if dataset.indexing_technique != knowledge_configuration.indexing_technique:
-                # if update indexing_technique
-                if knowledge_configuration.indexing_technique == IndexTechniqueType.ECONOMY:
-                    raise ValueError("Knowledge base indexing technique is not allowed to be updated to economy.")
-                elif knowledge_configuration.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                    action = "add"
-                    # get embedding model setting
-                    try:
-                        model_manager = ModelManager.for_tenant(tenant_id=current_user.current_tenant_id)
-                        embedding_model = model_manager.get_model_instance(
-                            tenant_id=current_user.current_tenant_id,
-                            provider=knowledge_configuration.embedding_model_provider,
-                            model_type=ModelType.TEXT_EMBEDDING,
-                            model=knowledge_configuration.embedding_model,
-                        )
-                        embedding_model_name = embedding_model.model_name
-                        dataset.embedding_model = embedding_model_name
-                        dataset.embedding_model_provider = embedding_model.provider
-                        dataset_collection_binding = DatasetCollectionBindingService.get_dataset_collection_binding(
-                            embedding_model.provider,
-                            embedding_model_name,
-                            session,
-                        )
-                        is_multimodal = DatasetService.check_is_multimodal_model(
-                            current_user.current_tenant_id,
-                            knowledge_configuration.embedding_model_provider,
-                            knowledge_configuration.embedding_model,
-                        )
-                        dataset.is_multimodal = is_multimodal
-                        dataset.collection_binding_id = dataset_collection_binding.id
-                        dataset.indexing_technique = IndexTechniqueType(knowledge_configuration.indexing_technique)
-                    except LLMBadRequestError:
-                        raise ValueError(
-                            "No Embedding Model available. Please configure a valid provider "
-                            "in the Settings -> Model Provider."
-                        )
-                    except ProviderTokenNotInitError as ex:
-                        raise ValueError(ex.description)
-            else:
-                # add default plugin id to both setting sets, to make sure the plugin model provider is consistent
-                # Skip embedding model checks if not provided in the update request
-                if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                    skip_embedding_update = False
-                    try:
-                        # Handle existing model provider
-                        plugin_model_provider = dataset.embedding_model_provider
-                        plugin_model_provider_str = None
-                        if plugin_model_provider:
-                            plugin_model_provider_str = str(ModelProviderID(plugin_model_provider))
-
-                        # Handle new model provider from request
-                        new_plugin_model_provider = knowledge_configuration.embedding_model_provider
-                        new_plugin_model_provider_str = None
-                        if new_plugin_model_provider:
-                            new_plugin_model_provider_str = str(ModelProviderID(new_plugin_model_provider))
-
-                        # Only update embedding model if both values are provided and different from current
-                        if (
-                            plugin_model_provider_str != new_plugin_model_provider_str
-                            or knowledge_configuration.embedding_model != dataset.embedding_model
-                        ):
-                            action = "update"
-                            model_manager = ModelManager.for_tenant(tenant_id=current_user.current_tenant_id)
-                            embedding_model = None
-                            try:
-                                embedding_model = model_manager.get_model_instance(
-                                    tenant_id=current_user.current_tenant_id,
-                                    provider=knowledge_configuration.embedding_model_provider,
-                                    model_type=ModelType.TEXT_EMBEDDING,
-                                    model=knowledge_configuration.embedding_model,
-                                )
-                            except ProviderTokenNotInitError:
-                                # If we can't get the embedding model, skip updating it
-                                # and keep the existing settings if available
-                                # Skip the rest of the embedding model update
-                                skip_embedding_update = True
-                            if not skip_embedding_update:
-                                if embedding_model:
-                                    embedding_model_name = embedding_model.model_name
-                                    dataset.embedding_model = embedding_model_name
-                                    dataset.embedding_model_provider = embedding_model.provider
-                                    dataset_collection_binding = (
-                                        DatasetCollectionBindingService.get_dataset_collection_binding(
-                                            embedding_model.provider,
-                                            embedding_model_name,
-                                            session,
-                                        )
-                                    )
-                                    dataset.collection_binding_id = dataset_collection_binding.id
-                                    is_multimodal = DatasetService.check_is_multimodal_model(
-                                        current_user.current_tenant_id,
-                                        knowledge_configuration.embedding_model_provider,
-                                        knowledge_configuration.embedding_model,
-                                    )
-                                    dataset.is_multimodal = is_multimodal
-                    except LLMBadRequestError:
-                        raise ValueError(
-                            "No Embedding Model available. Please configure a valid provider "
-                            "in the Settings -> Model Provider."
-                        )
-                    except ProviderTokenNotInitError as ex:
-                        raise ValueError(ex.description)
-                elif dataset.indexing_technique == IndexTechniqueType.ECONOMY:
-                    if dataset.keyword_number != knowledge_configuration.keyword_number:
-                        dataset.keyword_number = knowledge_configuration.keyword_number
-            dataset.retrieval_model = knowledge_configuration.retrieval_model.model_dump()
-            # Update summary_index_setting if provided
-            if knowledge_configuration.summary_index_setting is not None:
-                dataset.summary_index_setting = knowledge_configuration.summary_index_setting
-            session.add(dataset)
-            session.commit()
-            if action:
-                deal_dataset_index_update_task.delay(dataset.id, action)
+        raise NotImplementedError("RAG Pipeline removed")
 
     @staticmethod
     def delete_dataset(dataset_id, user, session: Session):

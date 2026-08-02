@@ -3,7 +3,7 @@ import type {
   BlockEnum,
   ConversationVariable,
   EnvironmentVariable,
-} from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/types'
 import type { CommonResponse } from '@/models/common'
 import type { FlowType } from '@/types/common'
 import type {

@@ -45,7 +45,7 @@ vi.mock('@langgenius/dify-ui/dialog', () => ({
 }))
 
 // Mock OptionCard component
-vi.mock('@/app/components/workflow/nodes/_base/components/option-card', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/option-card', () => ({
   default: ({
     title,
     onSelect,

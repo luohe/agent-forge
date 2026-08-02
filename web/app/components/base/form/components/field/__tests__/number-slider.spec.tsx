@@ -13,7 +13,7 @@ vi.mock('../../..', () => ({
   useFieldContext: () => mockField,
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/input-number-with-slider', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/input-number-with-slider', () => ({
   default: ({
     label,
     value,

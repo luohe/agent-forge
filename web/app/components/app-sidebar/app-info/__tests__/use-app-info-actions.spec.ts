@@ -104,13 +104,13 @@ vi.mock('@/utils/app-redirection', () => ({
   getRedirection: vi.fn(),
 }))
 
-vi.mock('@/app/components/workflow/collaboration/core/websocket-manager', () => ({
+vi.mock('@/app/components/workflow-shared/collaboration/core/websocket-manager', () => ({
   webSocketClient: {
     getSocket: (...args: unknown[]) => mockGetSocket(...args),
   },
 }))
 
-vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', () => ({
+vi.mock('@/app/components/workflow-shared/collaboration/core/collaboration-manager', () => ({
   collaborationManager: {
     onAppMetaUpdate: (...args: unknown[]) => mockOnAppMetaUpdate(...args),
   },

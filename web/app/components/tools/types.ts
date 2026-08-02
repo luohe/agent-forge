@@ -2,7 +2,7 @@ import type {
   DatasourceProviderType,
   ToolProviderType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { VarType } from '../workflow/types'
+import type { VarType } from '../workflow-shared/types'
 
 type LocalizedText<T = string> = {
   en_US: T

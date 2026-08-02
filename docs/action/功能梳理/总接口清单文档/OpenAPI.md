@@ -57,18 +57,18 @@ Blueprint: openapi
 |----------|---------|---------|---------|
 | AppFileUploadApi | POST /openapi/v1/apps/{app_id}/files | 上传文件用于应用输入变量 | controllers/openapi/files.py |
 
-## 7. 人工输入表单 (human_input_form.py)
+## 7. 人工输入表单 (human_input_form.py) ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |----------|---------|---------|---------|
-| OpenApiWorkflowHumanInputFormApi | GET /openapi/v1/apps/{app_id}/human-input-forms/{form_token} | 获取暂停中的人工输入表单定义 | controllers/openapi/human_input_form.py |
-| OpenApiWorkflowHumanInputFormSubmitApi | POST /openapi/v1/apps/{app_id}/human-input-forms/{form_token}:submit | 提交人工输入表单响应 | controllers/openapi/human_input_form.py |
+| OpenApiWorkflowHumanInputFormApi | GET /openapi/v1/apps/{app_id}/human-input-forms/{form_token} | 获取暂停中的人工输入表单定义 | ~~controllers/openapi/human_input_form.py~~ |
+| OpenApiWorkflowHumanInputFormSubmitApi | POST /openapi/v1/apps/{app_id}/human-input-forms/{form_token}:submit | 提交人工输入表单响应 | ~~controllers/openapi/human_input_form.py~~ |
 
-## 8. 工作流事件流 (workflow_events.py)
+## 8. 工作流事件流 (workflow_events.py) ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |----------|---------|---------|---------|
-| OpenApiWorkflowEventsApi | GET /openapi/v1/apps/{app_id}/tasks/{task_id}/events | 重连工作流运行的 SSE 事件流（支持状态快照和暂停续流） | controllers/openapi/workflow_events.py |
+| OpenApiWorkflowEventsApi | GET /openapi/v1/apps/{app_id}/tasks/{task_id}/events | 重连工作流运行的 SSE 事件流（支持状态快照和暂停续流） | ~~controllers/openapi/workflow_events.py~~ |
 
 ## 9. 工作空间管理 (workspaces.py)
 

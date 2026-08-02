@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import TracingPanel from '../tracing'
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
+vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: () => <div data-testid="block-icon" />,
 }))
 
@@ -13,7 +13,7 @@ vi.mock('@/app/components/base/icons/src/vender/line/arrows', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ title, value }: { title: React.ReactNode; value: string | object }) => (
     <div data-testid="code-editor">
       {title}

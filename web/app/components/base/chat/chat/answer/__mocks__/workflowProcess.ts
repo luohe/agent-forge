@@ -1,5 +1,5 @@
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
-import { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { WorkflowRunningStatus } from '@/app/components/workflow-shared/types'
 
 export const mockedWorkflowProcess = {
   status: WorkflowRunningStatus.Succeeded,

@@ -1,7 +1,7 @@
-import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscription } from '@/app/components/workflow-shared/block-selector/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
+import { TriggerCredentialType } from '@/app/components/workflow-shared/block-selector/types'
 import SubscriptionCard from '../subscription-card'
 
 const mockRefetch = vi.fn()

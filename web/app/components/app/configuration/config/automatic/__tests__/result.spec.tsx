@@ -33,7 +33,7 @@ vi.mock('../prompt-res-in-workflow', () => ({
 }))
 
 vi.mock(
-  '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor',
+  '@/app/components/workflow-shared/nodes/llm/components/json-schema-config-modal/code-editor',
   () => ({
     default: ({ value }: { value: string }) => <div data-testid="code-editor">{value}</div>,
   }),

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { FileEntity } from './types'
 import { useState } from 'react'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import { FileList } from './file-uploader-in-chat-input/file-list'
 

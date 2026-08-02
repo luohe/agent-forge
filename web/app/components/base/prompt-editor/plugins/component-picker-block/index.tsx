@@ -27,7 +27,7 @@ import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import VarReferenceVars, {
   VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
-} from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
+} from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-vars'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useBasicTypeaheadTriggerMatch } from '../../hooks'
 import { $splitNodeContainingQuery } from '../../utils'

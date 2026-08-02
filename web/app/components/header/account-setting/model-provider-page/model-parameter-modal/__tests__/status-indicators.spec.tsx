@@ -10,7 +10,7 @@ vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({ data: { plugins: installedPlugins } }),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/switch-plugin-version', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/switch-plugin-version', () => ({
   SwitchPluginVersion: ({ uniqueIdentifier }: { uniqueIdentifier: string }) => (
     <div>{`SwitchVersion:${uniqueIdentifier}`}</div>
   ),

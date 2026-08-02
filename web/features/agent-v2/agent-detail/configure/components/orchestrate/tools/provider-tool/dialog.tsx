@@ -2,7 +2,7 @@
 
 import type { ToolSettingTarget } from '../types'
 import type { Tool } from '@/app/components/tools/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AgentProviderTool } from '@/features/agent-v2/agent-composer/form-state'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useMemo } from 'react'

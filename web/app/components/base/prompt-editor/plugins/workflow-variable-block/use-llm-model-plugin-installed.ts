@@ -1,6 +1,6 @@
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
-import { BlockEnum } from '@/app/components/workflow/types'
-import { extractPluginId } from '@/app/components/workflow/utils/plugin'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
+import { extractPluginId } from '@/app/components/workflow-shared/utils/plugin'
 import { useProviderContextSelector } from '@/context/provider-context'
 
 export function useLlmModelPluginInstalled(

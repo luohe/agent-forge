@@ -6,7 +6,7 @@ import type {
   HandleToggleConditionLogicalOperator,
   HandleUpdateCondition,
   MetadataFilteringModeEnum,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import type { DataSet } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { intersectionBy } from 'es-toolkit/compat'
@@ -19,16 +19,16 @@ import { useContext } from 'use-context-selector'
 import { v4 as uuid4 } from 'uuid'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import MetadataFilter from '@/app/components/workflow/nodes/knowledge-retrieval/components/metadata/metadata-filter'
+import MetadataFilter from '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/metadata/metadata-filter'
 import {
   ComparisonOperator,
   LogicalOperator,
   MetadataFilteringVariableType,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import {
   getMultipleRetrievalConfig,
   getSelectedDatasetsMode,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/utils'
 import { userProfileIdAtom } from '@/context/account-state'
 import ConfigContext from '@/context/debug-configuration'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'

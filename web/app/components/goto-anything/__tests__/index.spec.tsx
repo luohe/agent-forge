@@ -146,7 +146,7 @@ vi.mock('../actions/commands/registry', () => ({
   },
 }))
 
-vi.mock('@/app/components/workflow/utils/node-navigation', () => ({
+vi.mock('@/app/components/workflow-shared/utils/node-navigation', () => ({
   selectWorkflowNode: vi.fn(),
 }))
 

@@ -1,7 +1,7 @@
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { FormData } from './form'
 import type { HumanInputFieldValue } from '@/app/components/base/chat/chat/answer/human-input-content/field-renderer'
-import type { UserAction } from '@/app/components/workflow/nodes/human-input/types'
+import type { UserAction } from '@/app/components/workflow-shared/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'

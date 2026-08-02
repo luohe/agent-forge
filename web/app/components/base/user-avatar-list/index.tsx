@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import { AvatarFallback, AvatarImage, AvatarRoot } from '@langgenius/dify-ui/avatar'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
-import { getUserColor } from '@/app/components/workflow/collaboration/utils/user-color'
+import { getUserColor } from '@/app/components/workflow-shared/collaboration/utils/user-color'
 import { userProfileIdAtom } from '@/context/account-state'
 
 type User = {

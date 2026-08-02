@@ -1,6 +1,6 @@
 import type { Viewport } from 'reactflow'
 import type { Metadata } from '@/app/components/base/chat/chat/type'
-import type { Edge, Node } from '@/app/components/workflow/types'
+import type { Edge, Node } from '@/app/components/workflow-shared/types'
 import type { VisionFile } from '@/types/app'
 
 type CompletionParamsType = {

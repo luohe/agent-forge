@@ -1,7 +1,7 @@
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import HumanInputFieldRenderer from '../field-renderer'
 

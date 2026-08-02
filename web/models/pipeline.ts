@@ -12,7 +12,7 @@ import type {
   EnvironmentVariable,
   Node,
   SupportUploadFileTypes,
-} from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/types'
 import type { TransferMethod } from '@/types/app'
 import type { NodeRunResult } from '@/types/workflow'
 import { BaseFieldType } from '@/app/components/base/form/form-scenarios/base/types'

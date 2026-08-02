@@ -40,14 +40,6 @@ function DatasetFirstEmptyState({
           description: t(($) => $['firstEmpty.createDescription'], { ns: 'dataset' }),
           target: STEP_BY_STEP_TOUR_TARGETS.knowledgeEmptyCreate,
         },
-        {
-          href: '/datasets/create-from-pipeline',
-          icon: <span aria-hidden className="i-custom-vender-pipeline-pipeline-line size-4" />,
-          id: 'pipeline',
-          title: t(($) => $['firstEmpty.pipelineTitle'], { ns: 'dataset' }),
-          description: t(($) => $['firstEmpty.pipelineDescription'], { ns: 'dataset' }),
-          target: STEP_BY_STEP_TOUR_TARGETS.knowledgeEmptyPipeline,
-        },
       ]
     : []
   const connectAction: EmptyCreateAction | undefined = canConnectExternalDataset

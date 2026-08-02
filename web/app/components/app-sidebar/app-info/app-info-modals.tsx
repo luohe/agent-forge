@@ -16,7 +16,7 @@ import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import Input from '@/app/components/base/input'
-import { DSLExportConfirmContent } from '@/app/components/workflow/dsl-export-confirm-modal'
+import { DSLExportConfirmContent } from '@/app/components/workflow-shared/dsl-export-confirm-modal'
 import dynamic from '@/next/dynamic'
 
 const SwitchAppModal = dynamic(() => import('@/app/components/app/switch-app-modal'), {
@@ -28,7 +28,7 @@ const CreateAppModal = dynamic(() => import('@/app/components/explore/create-app
 const DuplicateAppModal = dynamic(() => import('@/app/components/app/duplicate-modal'), {
   ssr: false,
 })
-const UpdateDSLModal = dynamic(() => import('@/app/components/workflow/update-dsl-modal'), {
+const UpdateDSLModal = dynamic(() => import('@/app/components/workflow-shared/update-dsl-modal'), {
   ssr: false,
 })
 

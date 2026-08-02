@@ -23,16 +23,12 @@ from . import (
     feature,
     files,
     forgot_password,
-    human_input_file_upload,
-    human_input_form,
     login,
     message,
     passport,
     remote_files,
     saved_message,
     site,
-    workflow,
-    workflow_events,
 )
 
 api.add_namespace(web_ns)
@@ -47,8 +43,6 @@ __all__ = [
     "feature",
     "files",
     "forgot_password",
-    "human_input_file_upload",
-    "human_input_form",
     "login",
     "message",
     "passport",
@@ -56,6 +50,4 @@ __all__ = [
     "saved_message",
     "site",
     "web_ns",
-    "workflow",
-    "workflow_events",
 ]

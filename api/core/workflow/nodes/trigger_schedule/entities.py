@@ -1,52 +1,46 @@
-from typing import Any, Literal, Union
+"""Stub entities for the removed trigger_schedule workflow node.
 
-from pydantic import BaseModel, Field
+Only the type shells are needed so that ``services.trigger.schedule_service``
+can import without error.  No real behaviour is provided.
+"""
 
-from core.trigger.constants import TRIGGER_SCHEDULE_NODE_TYPE
-from graphon.entities.base_node_data import BaseNodeData
-from graphon.enums import NodeType
+from __future__ import annotations
 
+from typing import Any
 
-class TriggerScheduleNodeData(BaseNodeData):
-    """
-    Trigger Schedule Node Data
-    """
-
-    type: NodeType = TRIGGER_SCHEDULE_NODE_TYPE
-    mode: str = Field(default="visual", description="Schedule mode: visual or cron")
-    frequency: str | None = Field(default=None, description="Frequency for visual mode: hourly, daily, weekly, monthly")
-    cron_expression: str | None = Field(default=None, description="Cron expression for cron mode")
-    visual_config: dict[str, Any] | None = Field(default=None, description="Visual configuration details")
-    timezone: str = Field(default="UTC", description="Timezone for schedule execution")
+from pydantic import BaseModel
 
 
 class ScheduleConfig(BaseModel):
+    """Validated schedule configuration."""
+
     node_id: str
     cron_expression: str
     timezone: str = "UTC"
 
 
 class SchedulePlanUpdate(BaseModel):
+    """Optional fields for updating an existing schedule plan."""
+
     node_id: str | None = None
     cron_expression: str | None = None
     timezone: str | None = None
 
 
 class VisualConfig(BaseModel):
-    """Visual configuration for schedule trigger"""
+    """Visual-mode schedule settings (hourly / daily / weekly / monthly)."""
 
-    # For hourly frequency
-    on_minute: int | None = Field(default=0, ge=0, le=59, description="Minute of the hour (0-59)")
+    on_minute: int | None = None
+    time: str | None = None
+    weekdays: list[str] | None = None
+    monthly_days: list[Any] | None = None
 
-    # For daily, weekly, monthly frequencies
-    time: str | None = Field(default="12:00 AM", description="Time in 12-hour format (e.g., '2:30 PM')")
 
-    # For weekly frequency
-    weekdays: list[Literal["sun", "mon", "tue", "wed", "thu", "fri", "sat"]] | None = Field(
-        default=None, description="List of weekdays to run on"
-    )
+class TriggerScheduleNodeData(BaseModel):
+    """Data block inside a schedule trigger node config."""
 
-    # For monthly frequency
-    monthly_days: list[Union[int, Literal["last"]]] | None = Field(
-        default=None, description="Days of month to run on (1-31 or 'last')"
-    )
+    mode: str = "cron"
+    timezone: str = "UTC"
+    cron_expression: str | None = None
+    frequency: str | None = None
+    visual_config: dict[str, Any] | None = None

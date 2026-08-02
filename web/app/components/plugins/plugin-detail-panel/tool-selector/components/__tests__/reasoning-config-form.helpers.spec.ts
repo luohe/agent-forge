@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
-import { VarType } from '@/app/components/workflow/types'
+import { VarType as VarKindType } from '@/app/components/workflow-shared/nodes/tool/types'
+import { VarType } from '@/app/components/workflow-shared/types'
 import {
   createFilterVar,
   createPickerProps,

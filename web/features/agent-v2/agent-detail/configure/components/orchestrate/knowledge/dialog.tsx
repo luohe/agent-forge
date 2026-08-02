@@ -7,8 +7,8 @@ import type {
   MetadataFilteringModeEnum,
   MultipleRetrievalConfig,
   SingleRetrievalConfig,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import type { ModelConfig } from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
+import type { ModelConfig } from '@/app/components/workflow-shared/types'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
 import type { DataSet, MetadataInDoc } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,18 +26,18 @@ import {
   useCurrentProviderAndModel,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import Field from '@/app/components/workflow/nodes/_base/components/field'
-import AddKnowledge from '@/app/components/workflow/nodes/knowledge-retrieval/components/add-dataset'
-import DatasetList from '@/app/components/workflow/nodes/knowledge-retrieval/components/dataset-list'
-import MetadataFilter from '@/app/components/workflow/nodes/knowledge-retrieval/components/metadata/metadata-filter'
-import RetrievalConfig from '@/app/components/workflow/nodes/knowledge-retrieval/components/retrieval-config'
+import Field from '@/app/components/workflow-shared/nodes/_base/components/field'
+import AddKnowledge from '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/add-dataset'
+import DatasetList from '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/dataset-list'
+import MetadataFilter from '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/metadata/metadata-filter'
+import RetrievalConfig from '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/retrieval-config'
 import {
   ComparisonOperator,
   LogicalOperator,
   MetadataFilteringVariableType,
   MetadataFilteringModeEnum as WorkflowMetadataFilteringModeEnum,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import { getMultipleRetrievalConfig } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
+import { getMultipleRetrievalConfig } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/utils'
 import { DATASET_DEFAULT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import {

@@ -5,7 +5,7 @@ vi.mock('../../../../readme-panel/entrance', () => ({
   ReadmeEntrance: () => <div data-testid="readme-entrance" />,
 }))
 
-vi.mock('@/app/components/workflow/block-selector/tool-picker', () => ({
+vi.mock('@/app/components/workflow-shared/block-selector/tool-picker', () => ({
   default: ({ trigger }: { trigger: React.ReactNode }) => (
     <div data-testid="tool-picker">{trigger}</div>
   ),

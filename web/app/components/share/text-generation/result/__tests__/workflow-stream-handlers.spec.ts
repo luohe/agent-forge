@@ -6,7 +6,7 @@ import {
   BlockEnum,
   NodeRunningStatus,
   WorkflowRunningStatus,
-} from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/types'
 import { withSelectorKey } from '@/test/i18n-mock'
 import {
   appendParallelNext,

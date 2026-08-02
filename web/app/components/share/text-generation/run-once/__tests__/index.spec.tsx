@@ -21,7 +21,7 @@ vi.mock('@/hooks/use-breakpoints', () => {
   }
 })
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ value, onChange }: { value?: string; onChange?: (val: string) => void }) => (
     <textarea
       data-testid="code-editor-mock"

@@ -70,13 +70,13 @@ vi.mock('@/context/permission-state', async () => {
   }))
 })
 
-vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', () => ({
+vi.mock('@/app/components/workflow-shared/collaboration/core/collaboration-manager', () => ({
   collaborationManager: {
     onAppStateUpdate: vi.fn(() => vi.fn()),
   },
 }))
 
-vi.mock('@/app/components/workflow/collaboration/core/websocket-manager', () => ({
+vi.mock('@/app/components/workflow-shared/collaboration/core/websocket-manager', () => ({
   webSocketClient: {
     getSocket: vi.fn(() => null),
   },

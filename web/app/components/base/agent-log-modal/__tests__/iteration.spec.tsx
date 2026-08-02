@@ -2,7 +2,7 @@ import type { AgentIteration } from '@/models/log'
 import { render, screen } from '@testing-library/react'
 import Iteration from '../iteration'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ title, value }: { title: React.ReactNode; value: string | object }) => (
     <div data-testid="code-editor">
       <div data-testid="code-editor-title">{title}</div>
@@ -11,7 +11,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', (
   ),
 }))
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
+vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: () => <div data-testid="block-icon" />,
 }))
 

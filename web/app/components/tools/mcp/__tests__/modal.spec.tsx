@@ -1,4 +1,4 @@
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'

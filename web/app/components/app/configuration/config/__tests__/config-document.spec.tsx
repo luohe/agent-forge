@@ -3,7 +3,7 @@ import type { FeatureStoreState } from '@/app/components/base/features/store'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import ConfigDocument from '../config-document'
 
 const mockUseContext = vi.fn()

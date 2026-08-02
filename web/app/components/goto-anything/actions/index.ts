@@ -4,7 +4,6 @@ import { slashCommandRegistry } from './commands/registry'
 import { slashAction } from './commands/slash'
 import { knowledgeAction } from './knowledge'
 import { pluginAction } from './plugin'
-import { ragPipelineNodesAction } from './rag-pipeline-nodes'
 import { workflowNodesAction } from './workflow-nodes'
 
 const defaultActions = {
@@ -14,8 +13,7 @@ const defaultActions = {
   plugin: pluginAction,
 } satisfies Record<string, ActionItem>
 
-export function createActions(isWorkflowPage: boolean, isRagPipelinePage: boolean) {
-  if (isRagPipelinePage) return { ...defaultActions, node: ragPipelineNodesAction }
+export function createActions(isWorkflowPage: boolean) {
   if (isWorkflowPage) return { ...defaultActions, node: workflowNodesAction }
   return defaultActions
 }

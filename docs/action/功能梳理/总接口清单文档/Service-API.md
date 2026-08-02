@@ -66,22 +66,22 @@ Blueprint: service_api
 | FileApi | /v1/files/upload | 上传文件（用于多模态对话） | controllers/service_api/app/file.py |
 | FilePreviewApi | /v1/files/{file_id}/preview | 预览/下载已上传文件 | controllers/service_api/app/file_preview.py |
 
-### 工作流
+### 工作流 ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| WorkflowRunApi | /v1/workflows/run | 执行工作流 | controllers/service_api/app/workflow.py |
-| WorkflowRunByIdApi | /v1/workflows/{workflow_id}/run | 按指定版本 ID 执行工作流 | controllers/service_api/app/workflow.py |
-| WorkflowRunDetailApi | /v1/workflows/run/{workflow_run_id} | 获取工作流运行详情 | controllers/service_api/app/workflow.py |
-| WorkflowTaskStopApi | /v1/workflows/tasks/{task_id}/stop | 停止工作流任务 | controllers/service_api/app/workflow.py |
-| WorkflowAppLogApi | /v1/workflows/logs | 获取工作流执行日志（分页+过滤） | controllers/service_api/app/workflow.py |
-| WorkflowEventsApi | /v1/workflow/{task_id}/events | 流式获取工作流执行事件（SSE 恢复） | controllers/service_api/app/workflow_events.py |
+| WorkflowRunApi | /v1/workflows/run | 执行工作流 | ~~controllers/service_api/app/workflow.py~~ |
+| WorkflowRunByIdApi | /v1/workflows/{workflow_id}/run | 按指定版本 ID 执行工作流 | ~~controllers/service_api/app/workflow.py~~ |
+| WorkflowRunDetailApi | /v1/workflows/run/{workflow_run_id} | 获取工作流运行详情 | ~~controllers/service_api/app/workflow.py~~ |
+| WorkflowTaskStopApi | /v1/workflows/tasks/{task_id}/stop | 停止工作流任务 | ~~controllers/service_api/app/workflow.py~~ |
+| WorkflowAppLogApi | /v1/workflows/logs | 获取工作流执行日志（分页+过滤） | ~~controllers/service_api/app/workflow.py~~ |
+| WorkflowEventsApi | /v1/workflow/{task_id}/events | 流式获取工作流执行事件（SSE 恢复） | ~~controllers/service_api/app/workflow_events.py~~ |
 
-### 人工输入表单
+### 人工输入表单 ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| WorkflowHumanInputFormApi | /v1/form/human_input/{form_token} | GET: 获取暂停的人工输入表单；POST: 提交表单 | controllers/service_api/app/human_input_form.py |
+| WorkflowHumanInputFormApi | /v1/form/human_input/{form_token} | GET: 获取暂停的人工输入表单；POST: 提交表单 | ~~controllers/service_api/app/human_input_form.py~~ |
 
 ### 标注
 
@@ -159,14 +159,14 @@ Blueprint: service_api
 | DatasetMetadataBuiltInFieldActionServiceApi | /v1/datasets/{dataset_id}/metadata/built-in/{action} | POST: 启用/禁用内置元数据字段 | controllers/service_api/dataset/metadata.py |
 | DocumentMetadataEditServiceApi | /v1/datasets/{dataset_id}/documents/metadata | POST: 批量更新文档元数据 | controllers/service_api/dataset/metadata.py |
 
-### RAG Pipeline（知识管道）
+### RAG Pipeline（知识管道） ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| DatasourcePluginsApi | /v1/datasets/{dataset_id}/pipeline/datasource-plugins | GET: 列出管道中配置的数据源插件节点 | controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py |
-| DatasourceNodeRunApi | /v1/datasets/{dataset_id}/pipeline/datasource/nodes/{node_id}/run | POST: 运行单个数据源节点 | controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py |
-| PipelineRunApi | /v1/datasets/{dataset_id}/pipeline/run | POST: 执行完整知识管道 | controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py |
-| KnowledgebasePipelineFileUploadApi | /v1/datasets/pipeline/file-upload | POST: 上传文件供知识管道使用 | controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py |
+| DatasourcePluginsApi | /v1/datasets/{dataset_id}/pipeline/datasource-plugins | GET: 列出管道中配置的数据源插件节点 | ~~controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py~~ |
+| DatasourceNodeRunApi | /v1/datasets/{dataset_id}/pipeline/datasource/nodes/{node_id}/run | POST: 运行单个数据源节点 | ~~controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py~~ |
+| PipelineRunApi | /v1/datasets/{dataset_id}/pipeline/run | POST: 执行完整知识管道 | ~~controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py~~ |
+| KnowledgebasePipelineFileUploadApi | /v1/datasets/pipeline/file-upload | POST: 上传文件供知识管道使用 | ~~controllers/service_api/dataset/rag_pipeline/rag_pipeline_workflow.py~~ |
 
 ---
 

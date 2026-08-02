@@ -1,8 +1,6 @@
 import type { FC } from 'react'
 import type {
   LegacyDataSourceInfo,
-  LocalFileInfo,
-  OnlineDocumentInfo,
   OnlineDriveInfo,
   SimpleDocumentDetail,
 } from '@/models/datasets'
@@ -37,10 +35,6 @@ const isOnlineDrive = (dataSourceType: DataSourceType | DatasourceType) => {
   return dataSourceType === DatasourceType.onlineDrive
 }
 
-const isCreateFromRAGPipeline = (createdFrom: string) => {
-  return createdFrom === 'rag-pipeline'
-}
-
 const getFileExtension = (fileName: string): string => {
   if (!fileName) return ''
   const parts = fileName.split('.')
@@ -54,11 +48,7 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
       <NotionIcon
         className="mr-1.5"
         type="page"
-        src={
-          isCreateFromRAGPipeline(doc.created_from)
-            ? (doc.data_source_info as OnlineDocumentInfo).page.page_icon
-            : (doc.data_source_info as LegacyDataSourceInfo).notion_page_icon
-        }
+        src={(doc.data_source_info as LegacyDataSourceInfo).notion_page_icon}
       />
     )
   }
@@ -67,9 +57,7 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
     return (
       <FileTypeIcon
         type={extensionToFileType(
-          isCreateFromRAGPipeline(doc.created_from)
-            ? (doc?.data_source_info as LocalFileInfo)?.extension
-            : ((doc?.data_source_info as LegacyDataSourceInfo)?.upload_file?.extension ?? fileType),
+          (doc?.data_source_info as LegacyDataSourceInfo)?.upload_file?.extension ?? fileType,
         )}
         className="mr-1.5"
       />

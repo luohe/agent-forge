@@ -11,8 +11,8 @@ import {
   WebhookLine,
   WindowCursor,
 } from '@/app/components/base/icons/src/vender/workflow'
-import BlockIcon from '@/app/components/workflow/block-icon'
-import { BlockEnum } from '@/app/components/workflow/types'
+import BlockIcon from '@/app/components/workflow-shared/block-icon'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import useTheme from '@/hooks/use-theme'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
 import { Theme } from '@/types/app'

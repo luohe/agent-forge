@@ -103,7 +103,7 @@ vi.mock('@langgenius/dify-ui/select', async () => {
   }
 })
 
-vi.mock('@/app/components/workflow/nodes/_base/components/before-run-form/bool-input', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
   default: ({
     name,
     value,

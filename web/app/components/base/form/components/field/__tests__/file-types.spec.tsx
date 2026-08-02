@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import FileTypesField from '../file-types'
 
 type FileTypeValue = {
@@ -22,7 +22,7 @@ vi.mock('../../..', () => ({
   useFieldContext: () => mockField,
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/file-type-item', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/file-type-item', () => ({
   default: ({
     type,
     onToggle,

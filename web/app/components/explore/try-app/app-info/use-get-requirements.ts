@@ -1,7 +1,7 @@
 import type { TryAppInfo } from '@/service/try-app'
 import type { AgentTool } from '@/types/app'
 import { uniqBy } from 'es-toolkit/compat'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import { MARKETPLACE_API_PREFIX } from '@/config'
 import { useGetTryAppFlowPreview } from '@/service/use-try-app'
 

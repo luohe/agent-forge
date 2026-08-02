@@ -1,4 +1,4 @@
-import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
+import type { TriggerLogEntity } from '@/app/components/workflow-shared/block-selector/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LogViewer from '../log-viewer'
@@ -22,7 +22,7 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ value }: { value: unknown }) => (
     <div data-testid="code-editor">{JSON.stringify(value)}</div>
   ),

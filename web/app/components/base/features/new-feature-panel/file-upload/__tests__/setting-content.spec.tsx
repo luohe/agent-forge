@@ -6,7 +6,7 @@ import { TransferMethod } from '@/types/app'
 import { FeaturesProvider } from '../../../context'
 import SettingContent from '../setting-content'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/file-upload-setting', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/file-upload-setting', () => ({
   default: ({
     payload,
     onChange,
@@ -42,7 +42,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/file-upload-setting', 
   ),
 }))
 
-vi.mock('@/app/components/workflow/types', () => ({
+vi.mock('@/app/components/workflow-shared/types', () => ({
   SupportUploadFileTypes: {
     image: 'image',
   },

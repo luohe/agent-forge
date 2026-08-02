@@ -1,12 +1,8 @@
 import type { SearchResult } from '../types'
 import {
-  findRagPipelineNodes,
-  registerRagPipelineNodeSearch,
-} from '@/app/components/rag-pipeline/goto-anything-search'
-import {
   findWorkflowNodes,
   registerWorkflowNodeSearch,
-} from '@/app/components/workflow/goto-anything-search'
+} from '@/app/components/workflow-shared/goto-anything-search'
 
 describe('workflow node search registry', () => {
   it('registers, searches, and unregisters workflow nodes', () => {
@@ -22,22 +18,5 @@ describe('workflow node search registry', () => {
     unregister()
 
     expect(findWorkflowNodes('llm')).toEqual([])
-  })
-})
-
-describe('RAG pipeline node search registry', () => {
-  it('registers, searches, and unregisters RAG pipeline nodes', () => {
-    const results: SearchResult[] = [
-      { id: 'rag-node-1', title: 'Retriever', type: 'workflow-node', data: {} as never },
-    ]
-    const search = vi.fn().mockReturnValue(results)
-    const unregister = registerRagPipelineNodeSearch(search)
-
-    expect(findRagPipelineNodes('retrieve')).toEqual(results)
-    expect(search).toHaveBeenCalledWith('retrieve')
-
-    unregister()
-
-    expect(findRagPipelineNodes('retrieve')).toEqual([])
   })
 })

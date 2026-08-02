@@ -390,9 +390,8 @@ class LLMGenerator:
             logger.info("Workflow instruction suggestions: failed to load knowledge bases", exc_info=True)
 
         try:
-            from core.workflow.generator.tool_catalogue import build_tool_catalogue, format_tool_catalogue
-
-            tool_text = format_tool_catalogue(build_tool_catalogue(tenant_id))
+            # tool_catalogue module removed with workflow engine
+            tool_text = ""
             if tool_text:
                 sample = "\n".join(tool_text.splitlines()[:_SUGGESTION_TOOL_SAMPLE_LINES])
                 sections.append("Installed tools:\n" + sample)

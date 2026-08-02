@@ -14,7 +14,6 @@ from models import Account, Tenant
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
 from services.feature_service import FeatureService
-from services.rag_pipeline.rag_pipeline import RagPipelineService
 
 logger = logging.getLogger(__name__)
 
@@ -109,9 +108,7 @@ def retry_document_indexing_task(dataset_id: str, document_ids: list[str], user_
                     session.commit()
 
                     if dataset.runtime_mode == "rag_pipeline":
-                        with session_factory.create_session() as rag_session:
-                            rag_pipeline_service = RagPipelineService(rag_session)
-                            rag_pipeline_service.retry_error_document(dataset, document, user)
+                        raise NotImplementedError("RAG Pipeline runtime removed")
                     else:
                         indexing_runner = IndexingRunner()
                         indexing_runner.run([document], session)

@@ -124,12 +124,8 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   // Route to document creation page
   const routeToDocCreate = useCallback(() => {
     if (!datasetACLCapabilities.canUse) return
-    if (dataset?.runtime_mode === 'rag_pipeline') {
-      router.push(`/datasets/${datasetId}/documents/create-from-pipeline`)
-      return
-    }
     router.push(`/datasets/${datasetId}/documents/create`)
-  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router])
+  }, [datasetACLCapabilities.canUse, datasetId, router])
 
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data

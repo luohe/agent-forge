@@ -9,7 +9,7 @@ const InSiteMessageNotification = dynamic(
 const PartnerStack = dynamic(() => import('@/app/components/billing/partner-stack'), { ssr: false })
 const ReadmePanel = dynamic(() => import('@/app/components/plugins/readme-panel'), { ssr: false })
 const WorkflowGeneratorMount = dynamic(
-  () => import('@/app/components/workflow/workflow-generator/mount'),
+  () => import('@/app/components/workflow-shared/workflow-generator/mount'),
   { ssr: false },
 )
 const GotoAnything = dynamic(

@@ -59,7 +59,7 @@ vi.mock('@/app/components/app/duplicate-modal', () => ({
     ) : null,
 }))
 
-vi.mock('@/app/components/workflow/update-dsl-modal', () => ({
+vi.mock('@/app/components/workflow-shared/update-dsl-modal', () => ({
   default: ({ onCancel, onBackup }: { onCancel: () => void; onBackup: () => void }) => (
     <div data-testid="import-dsl-modal">
       <button type="button" onClick={onCancel}>
@@ -72,7 +72,7 @@ vi.mock('@/app/components/workflow/update-dsl-modal', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/dsl-export-confirm-modal', () => ({
+vi.mock('@/app/components/workflow-shared/dsl-export-confirm-modal', () => ({
   DSLExportConfirmContent: ({
     onConfirm,
     onClose,

@@ -111,8 +111,7 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     router.replace(getDatasetRedirectionPath(datasetRes, datasetACLCapabilities))
   }, [datasetACLCapabilities, datasetRes, router, shouldRedirectUnauthorizedRoute])
 
-  const isPipelinePage =
-    pathname.endsWith('/pipeline') || pathname.includes('/create-from-pipeline')
+  const isPipelinePage = pathname.endsWith('/pipeline')
   const shouldShowLoading =
     (!datasetRes && !error) ||
     shouldRedirect ||

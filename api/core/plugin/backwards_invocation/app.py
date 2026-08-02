@@ -1,4 +1,3 @@
-import uuid
 from collections.abc import Generator, Mapping
 from typing import Any, cast
 
@@ -6,13 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import create_session
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
-from extensions.ext_database import db
 from models import Account, TenantAccountJoin
 from models.model import (
     App,
@@ -112,35 +106,7 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
         """
         invoke chat app
         """
-        match app.mode:
-            case AppMode.ADVANCED_CHAT:
-                workflow = cls._get_workflow(app)
-                if not workflow:
-                    raise ValueError("unexpected app type")
-
-                pause_config = PauseStateLayerConfig(
-                    session_factory=db.engine,
-                    state_owner_user_id=workflow.created_by,
-                )
-
-                return AdvancedChatAppGenerator().generate(
-                    app_model=app,
-                    workflow=workflow,
-                    user=user,
-                    args={
-                        "inputs": inputs,
-                        "query": query,
-                        "files": files,
-                        "conversation_id": conversation_id,
-                    },
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    workflow_run_id=str(uuid.uuid4()),
-                    streaming=stream,
-                    pause_state_config=pause_config,
-                    session=session,
-                )
-            case _:
-                raise ValueError("unexpected app type")
+        raise NotImplementedError("Workflow engine removed")
 
     @classmethod
     def invoke_workflow_app(
@@ -155,21 +121,7 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
         """
         invoke workflow app
         """
-        pause_config = PauseStateLayerConfig(
-            session_factory=db.engine,
-            state_owner_user_id=workflow.created_by,
-        )
-
-        return WorkflowAppGenerator().generate(
-            app_model=app,
-            workflow=workflow,
-            user=user,
-            args={"inputs": inputs, "files": files},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=stream,
-            call_depth=1,
-            pause_state_config=pause_config,
-        )
+        raise NotImplementedError("Workflow engine removed")
 
     @classmethod
     def _get_user(cls, user_id: str, app: App) -> EndUser | Account:

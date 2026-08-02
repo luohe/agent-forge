@@ -6,14 +6,14 @@ import type {
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { FileTreeIconType } from '@langgenius/dify-ui/file-tree'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
+import type { ToolDefaultValue } from '@/app/components/workflow-shared/block-selector/types'
 import type {
   MetadataFilteringConditions,
   MetadataFilteringModeEnum,
   MultipleRetrievalConfig,
   SingleRetrievalConfig,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import type { ModelConfig } from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
+import type { ModelConfig } from '@/app/components/workflow-shared/types'
 import type { DataSet } from '@/models/datasets'
 import type { RETRIEVE_TYPE } from '@/types/app'
 import type { I18nKeysWithPrefix } from '@/types/i18n'

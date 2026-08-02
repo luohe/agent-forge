@@ -1,4 +1,4 @@
-import { SupportUploadFileTypes } from '../../../workflow/types'
+import { SupportUploadFileTypes } from '../../../workflow-shared/types'
 import {
   checkHasContextBlock,
   checkHasHistoryBlock,

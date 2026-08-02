@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from celery import shared_task
 from sqlalchemy import select
@@ -25,7 +25,6 @@ from core.trigger.debug.events import PluginTriggerDebugEvent, build_plugin_pool
 from core.trigger.entities.entities import TriggerProviderEntity
 from core.trigger.provider import PluginTriggerProviderController
 from core.trigger.trigger_manager import TriggerManager
-from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from enums.quota_type import QuotaType
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import (
@@ -39,7 +38,6 @@ from models.model import App, EndUser
 from models.provider_ids import TriggerProviderID
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger, WorkflowTriggerLog
 from models.workflow import Workflow, WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun
-from services.async_workflow_service import AsyncWorkflowService
 from services.end_user_service import EndUserService
 from services.errors.app import QuotaExceededError
 from services.quota_service import QuotaService, unlimited
@@ -47,8 +45,48 @@ from services.trigger.app_trigger_service import AppTriggerService
 from services.trigger.trigger_provider_service import TriggerProviderService
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from services.trigger.trigger_subscription_operator_service import TriggerSubscriptionOperatorService
-from services.workflow.entities import PluginTriggerData, PluginTriggerDispatchData, PluginTriggerMetadata
-from services.workflow.queue_dispatcher import QueueDispatcherManager
+
+if TYPE_CHECKING:
+    pass
+
+
+# Stub types for removed workflow modules
+class PluginTriggerMetadata:
+    """Stub for removed services.workflow.entities.PluginTriggerMetadata"""
+    def __init__(self, **kwargs: Any) -> None:
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
+    def model_dump_json(self) -> str:
+        import json
+        return json.dumps(dict(self.__dict__))
+
+
+class PluginTriggerData:
+    """Stub for removed services.workflow.entities.PluginTriggerData"""
+    def __init__(self, **kwargs: Any) -> None:
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
+    def model_dump_json(self) -> str:
+        import json
+        return json.dumps(dict(self.__dict__))
+
+
+class PluginTriggerDispatchData:
+    """Stub for removed services.workflow.entities.PluginTriggerDispatchData"""
+    @classmethod
+    def model_validate(cls, data: Any) -> "PluginTriggerDispatchData":
+        obj = cls()
+        if isinstance(data, dict):
+            for k, v in data.items():
+                setattr(obj, k, v)
+        return obj
+
+    def __init__(self, **kwargs: Any) -> None:
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
 
 logger = logging.getLogger(__name__)
 
@@ -188,8 +226,7 @@ def _record_trigger_failure_log(
     )
     session.add(workflow_app_log)
 
-    dispatcher = QueueDispatcherManager.get_dispatcher(subscription.tenant_id)
-    queue_name = dispatcher.get_queue_name()
+    dispatcher_queue_name = "workflow_engine_removed"
 
     trigger_data = PluginTriggerData(
         app_id=plugin_trigger.app_id,
@@ -214,7 +251,7 @@ def _record_trigger_failure_log(
         inputs=json.dumps({}),
         status=WorkflowTriggerStatus.FAILED,
         error=error_message,
-        queue_name=queue_name,
+        queue_name=dispatcher_queue_name,
         retry_count=0,
         created_by_role=created_by_role,
         created_by=created_by,
@@ -309,19 +346,24 @@ def dispatch_triggered_workflow(
             logger.info("Tenant %s rate limited, skipping plugin trigger %s", subscription.tenant_id, plugin_trigger.id)
             return dispatched_count
 
-        node_data: TriggerEventNodeData = TriggerEventNodeData.model_validate(event_node)
+        # TriggerEventNodeData was removed with the workflow engine.
+        # Parse the event_node dict directly to extract parameters.
+        node_data_dict: dict = event_node if isinstance(event_node, dict) else {}
         invoke_response: TriggerInvokeEventResponse | None = None
 
         with session_factory.create_session() as session:
             try:
+                # Resolve parameters from the raw node config
+                raw_params = node_data_dict.get("parameters", {})
+                resolved_params = {}
+                if isinstance(raw_params, dict):
+                    resolved_params = raw_params
                 invoke_response = TriggerManager.invoke_trigger_event(
                     tenant_id=subscription.tenant_id,
                     user_id=user_id,
                     provider_id=TriggerProviderID(subscription.provider_id),
                     event_name=event_name,
-                    parameters=node_data.resolve_parameters(
-                        parameter_schemas=provider_controller.get_event_parameters(event_name=event_name)
-                    ),
+                    parameters=resolved_params,
                     credentials=subscription.credentials,
                     credential_type=CredentialType.of(subscription.credential_type),
                     subscription=subscription.to_entity(),
@@ -388,13 +430,12 @@ def dispatch_triggered_workflow(
                 if not end_user:
                     raise ValueError(f"End user not found for app {plugin_trigger.app_id}")
 
-                AsyncWorkflowService.trigger_workflow_async(session=session, user=end_user, trigger_data=trigger_data)
-                quota_charge.commit()
-                dispatched_count += 1
-                logger.info(
-                    "Triggered workflow for app %s with trigger event %s",
+                raise NotImplementedError("Workflow engine removed")
+            except NotImplementedError:
+                quota_charge.refund()
+                logger.warning(
+                    "Workflow engine removed, cannot trigger workflow for app %s",
                     plugin_trigger.app_id,
-                    event_name,
                 )
             except Exception:
                 quota_charge.refund()

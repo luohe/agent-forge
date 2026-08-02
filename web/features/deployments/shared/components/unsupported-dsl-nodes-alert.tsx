@@ -4,7 +4,7 @@ import type { SelectorParam, TFunction } from 'i18next'
 import type { UnsupportedDslNode } from '../domain/error'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 
 const workflowBlockTypeSelectors: Record<BlockEnum, SelectorParam<'workflow'>> = {
   [BlockEnum.Start]: ($) => $['blocks.start'],

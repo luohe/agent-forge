@@ -51,8 +51,6 @@ from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.utils.configuration import ToolParameterConfigurationManager
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
 from core.tools.utils.uuid_utils import is_valid_uuid
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from extensions.ext_database import db
 from graphon.runtime import VariablePool
 from models.provider_ids import ToolProviderID
@@ -185,7 +183,7 @@ class ToolManager:
         invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
         tool_invoke_from: ToolInvokeFrom = ToolInvokeFrom.AGENT,
         credential_id: str | None = None,
-    ) -> BuiltinTool | PluginTool | ApiTool | WorkflowTool | MCPTool:
+    ) -> BuiltinTool | PluginTool | ApiTool | MCPTool:
         """
         get the tool runtime
 
@@ -339,29 +337,7 @@ class ToolManager:
                     )
                 )
             case ToolProviderType.WORKFLOW:
-                workflow_provider_stmt = select(WorkflowToolProvider).where(
-                    WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id
-                )
-                with Session(db.engine, expire_on_commit=False) as session, session.begin():
-                    workflow_provider = session.scalar(workflow_provider_stmt)
-
-                if workflow_provider is None:
-                    raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-
-                controller = ToolTransformService.workflow_provider_to_controller(db_provider=workflow_provider)
-                controller_tools: list[WorkflowTool] = controller.get_tools(tenant_id=workflow_provider.tenant_id)
-                if controller_tools is None or len(controller_tools) == 0:
-                    raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-
-                return controller.get_tools(tenant_id=workflow_provider.tenant_id)[0].fork_tool_runtime(
-                    runtime=ToolRuntime(
-                        tenant_id=tenant_id,
-                        user_id=user_id,
-                        credentials={},
-                        invoke_from=invoke_from,
-                        tool_invoke_from=tool_invoke_from,
-                    )
-                )
+                raise NotImplementedError("Workflow engine removed")
             case ToolProviderType.APP:
                 raise NotImplementedError("app provider not implemented")
             case ToolProviderType.PLUGIN:
@@ -766,36 +742,8 @@ class ToolManager:
                         result_providers[f"api_provider.{user_provider.name}"] = user_provider
 
             if "workflow" in filters:
-                # get workflow providers
-                workflow_providers = session.scalars(
-                    select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)
-                ).all()
-
-                workflow_provider_controllers: list[WorkflowToolProviderController] = []
-                for workflow_provider in workflow_providers:
-                    try:
-                        workflow_controller: WorkflowToolProviderController = (
-                            ToolTransformService.workflow_provider_to_controller(db_provider=workflow_provider)
-                        )
-                        workflow_provider_controllers.append(workflow_controller)
-                    except Exception:
-                        # app has been deleted
-                        logger.exception("Failed to transform workflow provider %s to controller", workflow_provider.id)
-                        continue
-                # Batch get labels for workflow providers
-                if workflow_provider_controllers:
-                    workflow_controllers: list[ToolProviderController] = [
-                        cast(ToolProviderController, controller) for controller in workflow_provider_controllers
-                    ]
-                    labels = ToolLabelManager.get_tools_labels(workflow_controllers)
-
-                    for workflow_provider_controller in workflow_provider_controllers:
-                        provider_labels = labels.get(workflow_provider_controller.provider_id, [])
-                        user_provider = ToolTransformService.workflow_provider_to_user_provider(
-                            provider_controller=workflow_provider_controller,
-                            labels=provider_labels,
-                        )
-                        result_providers[f"workflow_provider.{user_provider.name}"] = user_provider
+                # Workflow tool providers are no longer supported (workflow engine removed)
+                pass
 
             if "mcp" in filters:
                 mcp_service = MCPToolManageService(session=session)

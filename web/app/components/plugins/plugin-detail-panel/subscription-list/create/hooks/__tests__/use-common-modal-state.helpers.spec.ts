@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { FormRefObject } from '@/app/components/base/form/types'
-import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscriptionBuilder } from '@/app/components/workflow-shared/block-selector/types'
 import { renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'

@@ -1,6 +1,6 @@
 'use client'
 
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AgentTool } from '@/features/agent-v2/agent-composer/form-state'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'

@@ -22,9 +22,9 @@ import type {
   MetadataFilteringConditions,
   MultipleRetrievalConfig,
   SingleRetrievalConfig,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import type { ModelConfig } from '@/app/components/workflow/types'
-import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
+import type { ModelConfig } from '@/app/components/workflow-shared/types'
+import { MetadataFilteringModeEnum } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import { DATASET_DEFAULT } from '@/config'
 import { getFileIconType } from '@/features/agent-v2/agent-detail/configure/components/orchestrate/files/file-icon'
 import { RETRIEVE_TYPE } from '@/types/app'

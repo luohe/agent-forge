@@ -5,7 +5,6 @@ from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.values import default_tool_label_name_list
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from extensions.ext_database import db
 from models.tools import ToolLabelBinding
 
@@ -34,7 +33,7 @@ class ToolLabelManager:
 
         labels = cls.filter_tool_labels(labels)
 
-        if isinstance(controller, ApiToolProviderController | WorkflowToolProviderController):
+        if isinstance(controller, ApiToolProviderController):
             provider_id = controller.provider_id
         else:
             raise ValueError("Unsupported tool type")
@@ -80,7 +79,7 @@ class ToolLabelManager:
         """
 
         match controller:
-            case ApiToolProviderController() | WorkflowToolProviderController():
+            case ApiToolProviderController():
                 provider_id = controller.provider_id
             case BuiltinToolProviderController():
                 return controller.tool_labels
@@ -114,7 +113,7 @@ class ToolLabelManager:
         provider_types: set[str] = set()
 
         for controller in tool_providers:
-            if not isinstance(controller, ApiToolProviderController | WorkflowToolProviderController):
+            if not isinstance(controller, ApiToolProviderController):
                 raise ValueError("Unsupported tool type")
             provider_ids.append(controller.provider_id)
             provider_types.add(controller.provider_type)

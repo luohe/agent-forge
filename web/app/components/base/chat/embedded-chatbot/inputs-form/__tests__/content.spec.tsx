@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-explicit-any */
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { useEmbeddedChatbotContext } from '../../context'
 import InputsFormContent from '../content'
 
@@ -19,7 +19,7 @@ vi.mock('@/next/navigation', () => ({
 vi.mock('@langgenius/dify-ui/toast', () => ({}))
 
 // Mock CodeEditor to trigger onChange easily
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({
     value,
     onChange,

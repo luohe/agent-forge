@@ -13,13 +13,13 @@ import type {
   VariableBlockType,
   WorkflowVariableBlockType,
 } from '../../../types'
-import type { NodeOutPutVar } from '@/app/components/workflow/types'
+import type { NodeOutPutVar } from '@/app/components/workflow-shared/types'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { renderHook } from '@testing-library/react'
 import * as React from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
-import { VarType } from '@/app/components/workflow/types'
+import { VarType } from '@/app/components/workflow-shared/types'
 import { CustomTextNode } from '../../custom-text/node'
 import { useExternalToolOptions, useOptions, usePromptOptions, useVariableOptions } from '../hooks'
 

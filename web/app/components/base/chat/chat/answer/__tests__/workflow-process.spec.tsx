@@ -1,11 +1,11 @@
 import type { WorkflowProcess } from '../../../types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { WorkflowRunningStatus } from '@/app/components/workflow-shared/types'
 import WorkflowProcessItem from '../workflow-process'
 
 // Mock TracingPanel as it's a complex child component
-vi.mock('@/app/components/workflow/run/tracing-panel', () => ({
+vi.mock('@/app/components/workflow-shared/run/tracing-panel', () => ({
   default: () => <div data-testid="tracing-panel">Tracing Panel</div>,
 }))
 

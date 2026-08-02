@@ -33,7 +33,7 @@ const mockOnMcpServerUpdate = vi.hoisted(() => vi.fn())
 const mockUnsubscribeMcpServerUpdate = vi.hoisted(() => vi.fn())
 const invalidateMCPServerDetailFns = vi.hoisted(() => [] as Array<ReturnType<typeof vi.fn>>)
 
-vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', () => ({
+vi.mock('@/app/components/workflow-shared/collaboration/core/collaboration-manager', () => ({
   collaborationManager: {
     onMcpServerUpdate: mockOnMcpServerUpdate,
   },

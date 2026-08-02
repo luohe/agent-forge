@@ -2,7 +2,7 @@ import type {
   WorkflowToolProviderOutputParameter,
   WorkflowToolProviderOutputSchema,
 } from '../types'
-import { VarType } from '@/app/components/workflow/types'
+import { VarType } from '@/app/components/workflow-shared/types'
 
 const validVarTypes = new Set<string>(Object.values(VarType))
 

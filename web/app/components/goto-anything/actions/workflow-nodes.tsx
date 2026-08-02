@@ -1,5 +1,5 @@
 import type { ActionItem } from './types'
-import { findWorkflowNodes } from '@/app/components/workflow/goto-anything-search'
+import { findWorkflowNodes } from '@/app/components/workflow-shared/goto-anything-search'
 
 export const workflowNodesAction: ActionItem = {
   key: '@node',

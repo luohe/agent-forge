@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import useGenGraph from '../../../app/components/workflow/workflow-generator/use-gen-graph'
+import useGenGraph from '../../../app/components/workflow-shared/workflow-generator/use-gen-graph'
 
 describe('useGenGraph', () => {
   beforeEach(() => {

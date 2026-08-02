@@ -34,11 +34,6 @@ vi.mock('react-i18next', async () => {
 
 const mockAppListInfiniteOptions = vi.hoisted(() => vi.fn((options: unknown) => options))
 const mockAppStarredListQueryOptions = vi.hoisted(() => vi.fn((options: unknown) => options))
-const mockUseWorkflowOnlineUsers = vi.hoisted(() =>
-  vi.fn((_options: unknown) => ({
-    onlineUsersMap: {},
-  })),
-)
 let stepByStepTourSessionState: StepByStepTourSessionState = {}
 
 const mockLearnDifyApp = vi.hoisted(
@@ -195,10 +190,6 @@ vi.mock('../hooks/use-dsl-drag-drop', () => ({
     mockOnDSLFileDropped = onDSLFileDropped
     return { dragging: mockDragging }
   },
-}))
-
-vi.mock('../hooks/use-workflow-online-users', () => ({
-  useWorkflowOnlineUsers: (options: unknown) => mockUseWorkflowOnlineUsers(options),
 }))
 
 const mockRefetch = vi.fn()
@@ -612,7 +603,6 @@ describe('List', () => {
       limit: 100,
       has_more: false,
     }
-    mockUseWorkflowOnlineUsers.mockClear()
     mockRefetchStarredAppList.mockClear()
     intersectionCallbacks.length = 0
     localStorage.clear()
@@ -1053,15 +1043,6 @@ describe('List', () => {
       await user.click(screen.getByRole('button', { name: 'Create Learn Dify template' }))
       expect(onCreateLearnDify).toHaveBeenCalledWith(mockLearnDifyApp)
     })
-
-    it('should pass workflow app ids to online users hook', () => {
-      renderList()
-
-      expect(mockUseWorkflowOnlineUsers).toHaveBeenCalledWith({
-        appIds: ['app-2'],
-        enabled: expect.any(Boolean),
-      })
-    })
   })
 
   describe('App Type Select', () => {
@@ -1328,7 +1309,7 @@ describe('List', () => {
     it('should render dragging state overlay when dragging', () => {
       mockDragging = true
       const { container } = renderList()
-      expect(container)!.toBeInTheDocument()
+      expect(container).toBeInTheDocument()
     })
   })
 
@@ -1506,7 +1487,7 @@ describe('List', () => {
     it('should handle error state in useEffect', () => {
       mockServiceState.error = new Error('Test error')
       const { container } = renderList()
-      expect(container)!.toBeInTheDocument()
+      expect(container).toBeInTheDocument()
     })
   })
 })

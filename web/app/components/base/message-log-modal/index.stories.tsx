@@ -4,8 +4,8 @@ import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { NodeTracing, NodeTracingListResponse } from '@/types/workflow'
 import { useEffect } from 'react'
 import { useStore } from '@/app/components/app/store'
-import { WorkflowContextProvider } from '@/app/components/workflow/context'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { WorkflowContextProvider } from '@/app/components/workflow-shared/context'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import MessageLogModal from '.'
 
 const SAMPLE_APP_DETAIL = {

@@ -31,7 +31,7 @@ vi.mock('@/app/components/app/store', () => ({
   useStore: vi.fn((selector) => selector({ appDetail: { id: 'app-id' } })),
 }))
 
-vi.mock('@/app/components/workflow/run/status', () => ({
+vi.mock('@/app/components/workflow-shared/run/status', () => ({
   default: ({
     status,
     time,
@@ -54,7 +54,7 @@ vi.mock('@/app/components/workflow/run/status', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ title, value }: { title: ReactNode; value: string | object }) => (
     <div data-testid="code-editor">
       {title}
@@ -67,7 +67,7 @@ vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({ formatTime: (ts: number, fmt: string) => `${ts}-${fmt}` }),
 }))
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
+vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: () => <div data-testid="block-icon" />,
 }))
 

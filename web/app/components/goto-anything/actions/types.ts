@@ -3,7 +3,7 @@ import type { DatasetListItemResponse } from '@dify/contracts/api/console/datase
 import type { ReactNode } from 'react'
 import type { TypeWithI18N } from '../../base/form/types'
 import type { Plugin } from '../../plugins/types'
-import type { CommonNodeType } from '../../workflow/types'
+import type { CommonNodeType } from '../../workflow-shared/types'
 
 type SearchResultType = 'app' | 'knowledge' | 'plugin' | 'workflow-node' | 'command' | 'recent'
 

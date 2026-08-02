@@ -1,9 +1,9 @@
-import type { InputVarType } from '@/app/components/workflow/types'
+import type { InputVarType } from '@/app/components/workflow-shared/types'
 import type { HumanInputFormData } from '@/types/workflow'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
+import { UserActionButtonType } from '@/app/components/workflow-shared/nodes/human-input/types'
 import { renderWithAccountProfile as render } from '@/test/console/account-profile'
 import { UnsubmittedHumanInputContent } from '../unsubmitted'
 

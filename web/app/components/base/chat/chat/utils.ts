@@ -1,6 +1,6 @@
 import type { InputForm } from './type'
 import { getProcessedFiles } from '@/app/components/base/file-uploader/utils'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 
 export const processOpeningStatement = (
   openingStatement: string,

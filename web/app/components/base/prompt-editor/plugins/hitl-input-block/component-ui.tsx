@@ -1,9 +1,9 @@
 'use client'
 import type { FC } from 'react'
 import type { WorkflowNodesMap } from '../workflow-variable-block/node'
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
-import type { Type } from '@/app/components/workflow/nodes/llm/types'
-import type { ValueSelector, Var } from '@/app/components/workflow/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
+import type { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import type { ValueSelector, Var } from '@/app/components/workflow-shared/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
@@ -14,7 +14,7 @@ import {
   isFileFormInput,
   isParagraphFormInput,
   isSelectFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 import ActionButton from '../../../action-button'
 import { VariableX } from '../../../icons/src/vender/workflow'
 import InputField from './input-field'

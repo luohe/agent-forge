@@ -14,7 +14,7 @@ vi.mock('../../..', () => ({
   useFieldContext: () => mockField,
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/option-card', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/option-card', () => ({
   default: ({
     title,
     selected,

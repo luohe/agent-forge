@@ -6,8 +6,8 @@ import { LexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { render } from '@testing-library/react'
 import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import {
   DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
   INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,

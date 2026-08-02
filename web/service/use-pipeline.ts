@@ -1,5 +1,5 @@
 import type { MutationOptions } from '@tanstack/react-query'
-import type { DataSourceItem } from '@/app/components/workflow/block-selector/types'
+import type { DataSourceItem } from '@/app/components/workflow-shared/block-selector/types'
 import type { IconInfo } from '@/models/datasets'
 import type {
   ConversionResponse,

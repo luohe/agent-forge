@@ -7,7 +7,7 @@ import type { CreateExternalAPIReq } from '@/app/components/datasets/external-ap
 import type { SettingsTab } from '@/app/components/header/account-setting/constants'
 import type { ModelLoadBalancingModalProps } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/model-load-balancing-modal'
 import type { UpdatePluginPayload } from '@/app/components/plugins/types'
-import type { InputVar } from '@/app/components/workflow/types'
+import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { ExpireNoticeModalPayloadProps } from '@/app/education-apply/expire-notice-modal'
 import type { ExternalDataTool } from '@/models/common'
 import type { ModerationConfig, PromptVariable } from '@/models/debug'

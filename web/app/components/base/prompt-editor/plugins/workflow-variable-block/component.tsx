@@ -1,6 +1,6 @@
 import type { UpdateWorkflowNodesMapPayload } from './index'
 import type { WorkflowNodesMap } from './node'
-import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow-shared/types'
 import {
   PreviewCard,
   PreviewCardContent,
@@ -16,11 +16,11 @@ import {
   isRagVariableVar,
   isSpecialVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
-import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+} from '@/app/components/workflow-shared/nodes/_base/components/variable/utils'
+import VarFullPathPanel from '@/app/components/workflow-shared/nodes/_base/components/variable/var-full-path-panel'
+import { VariableLabelInEditor } from '@/app/components/workflow-shared/nodes/_base/components/variable/variable-label'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { isExceptionVariable } from '@/app/components/workflow-shared/utils'
 import { useSelectOrDelete } from '../../hooks'
 import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND, UPDATE_WORKFLOW_NODES_MAP } from './index'
 import { WorkflowVariableBlockNode } from './node'

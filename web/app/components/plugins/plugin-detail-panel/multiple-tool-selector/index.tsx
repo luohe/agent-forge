@@ -1,6 +1,6 @@
 import type { Node } from 'reactflow'
-import type { ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { NodeOutPutVar } from '@/app/components/workflow/types'
+import type { ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type { NodeOutPutVar } from '@/app/components/workflow-shared/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import Divider from '@/app/components/base/divider'
 import { Infotip } from '@/app/components/base/infotip'
 import ToolSelector from '@/app/components/plugins/plugin-detail-panel/tool-selector'
-import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
+import { useMCPToolAvailability } from '@/app/components/workflow-shared/nodes/_base/components/mcp-tool-availability'
 import { useAllMCPTools } from '@/service/use-tools'
 
 type Props = Readonly<{

@@ -1,2 +1,0 @@
-class WorkflowAgentNodeValidationError(Exception):
-    pass

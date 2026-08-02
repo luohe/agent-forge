@@ -555,9 +555,6 @@ describe('List', () => {
       render(<List />)
 
       expect(screen.getByText('dataset.firstEmpty.title')).toBeInTheDocument()
-      expect(
-        screen.getByRole('link', { name: /dataset\.firstEmpty\.pipelineTitle/ }),
-      ).toHaveAttribute('href', '/datasets/create-from-pipeline')
     })
 
     it('should render a permission empty state without dataset creation permissions', async () => {

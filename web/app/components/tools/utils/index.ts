@@ -1,7 +1,7 @@
 import type { ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VisionFile } from '@/types/app'
-import { ToolType } from '../../workflow/block-selector/types'
+import { ToolType } from '../../workflow-shared/block-selector/types'
 
 export const getToolType = (type: string) => {
   switch (type) {

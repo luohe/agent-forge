@@ -4,8 +4,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { RiCloseLine, RiPlayLargeLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '@/app/components/app/store'
-import { WorkflowContextProvider } from '@/app/components/workflow/context'
-import Run from '@/app/components/workflow/run'
+import { WorkflowContextProvider } from '@/app/components/workflow-shared/context'
+import Run from '@/app/components/workflow-shared/run'
 import { useRouter } from '@/next/navigation'
 
 type ILogDetail = {

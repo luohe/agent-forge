@@ -1,14 +1,11 @@
 from dataclasses import dataclass
-from typing import Annotated, Literal, Self, override
+from typing import Annotated, Any, Literal, Self, override
 
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
-from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-from core.workflow.nodes.human_input.boundary import enrich_graph_pause_reasons
-from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.filters import ResponseStreamFilter
 from graphon.graph_engine.layers import GraphEngineLayer
 from graphon.graph_events import GraphEngineEvent, GraphRunPausedEvent
@@ -142,19 +139,20 @@ class PauseStatePersistenceLayer(GraphEngineLayer):
             serialized_response_stream_filter_state=self._response_stream_filter.dumps(),
         )
 
-        workflow_run_id = get_system_text(
-            self.graph_runtime_state.variable_pool,
-            SystemVariableKey.WORKFLOW_EXECUTION_ID,
-        )
+        # Extract workflow_run_id from variable pool using graphon's API
+        variable_pool = self.graph_runtime_state.variable_pool
+        workflow_run_id: str | None = None
+        try:
+            # Try standard system variable access
+            seg = variable_pool.get(["sys", "workflow_execution_id"])
+            if seg is not None:
+                workflow_run_id = str(seg.value) if seg.value else None
+        except Exception:  # noqa: S110
+            pass
         assert workflow_run_id is not None
-        # NOTE(QuantumGhost): Dify owns the pause-reason semantics that cross the
-        # persistence boundary. Graphon session ids are translated back to form ids
-        # here so repository/model layers only handle Dify-owned pause reasons.
-        pause_reasons = enrich_graph_pause_reasons(
-            reasons=event.reasons,
-            form_repository=HumanInputFormSubmissionRepository(),
-            variable_pool=self.graph_runtime_state.variable_pool,
-        )
+
+        # Pause reasons are passed through without enrichment since human_input module is removed
+        pause_reasons: list[Any] = list(event.reasons) if event.reasons else []
         repo = self._get_repo()
         repo.create_workflow_pause(
             workflow_run_id=workflow_run_id,

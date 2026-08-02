@@ -15,23 +15,23 @@ const renderToolItem = (item: ReactElement) => {
 
 let mcpAllowed = true
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: mcpAllowed,
   }),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-not-support-tooltip', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/mcp-tool-not-support-tooltip', () => ({
   default: () => <div data-testid="mcp-tooltip">mcp unavailable</div>,
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/install-plugin-button', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/install-plugin-button', () => ({
   InstallPluginButton: ({ onSuccess }: { onSuccess: () => void }) => (
     <button onClick={onSuccess}>install plugin</button>
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/switch-plugin-version', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/switch-plugin-version', () => ({
   SwitchPluginVersion: ({ onChange }: { onChange: () => void }) => (
     <button onClick={onChange}>switch version</button>
   ),

@@ -4,8 +4,8 @@ import type {
   WorkflowHiddenStartVariable,
   WorkflowLaunchInputValue,
 } from '@/app/components/app/overview/app-card-utils'
-import type { CollaborationUpdate } from '@/app/components/workflow/collaboration/types/collaboration'
-import type { InputVar, Variable } from '@/app/components/workflow/types'
+import type { CollaborationUpdate } from '@/app/components/workflow-shared/collaboration/types/collaboration'
+import type { InputVar, Variable } from '@/app/components/workflow-shared/types'
 import type { PublishWorkflowParams } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -27,9 +27,9 @@ import { buildInstalledAppPath } from '@/app/components/explore/installed-app/ro
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
 import { useConfigureButton } from '@/app/components/tools/workflow-tool/hooks/use-configure-button'
-import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
-import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
-import { WorkflowContext } from '@/app/components/workflow/context'
+import { collaborationManager } from '@/app/components/workflow-shared/collaboration/core/collaboration-manager'
+import { webSocketClient } from '@/app/components/workflow-shared/collaboration/core/websocket-manager'
+import { WorkflowContext } from '@/app/components/workflow-shared/context'
 import { appDefaultIconBackground } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'

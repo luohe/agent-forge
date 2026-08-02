@@ -1,6 +1,6 @@
 import type { HumanInputFormData } from '@/types/workflow'
 import { render, screen } from '@testing-library/react'
-import { DeliveryMethodType } from '@/app/components/workflow/nodes/human-input/types'
+import { DeliveryMethodType } from '@/app/components/workflow-shared/nodes/human-input/types'
 import HumanInputFormList from '../human-input-form-list'
 
 // Mock child components

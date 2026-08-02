@@ -6,7 +6,7 @@ import type {
   WorkflowToolProviderParameter,
   WorkflowToolProviderRequest,
 } from '../types'
-import { VarType } from '@/app/components/workflow/types'
+import { VarType } from '@/app/components/workflow-shared/types'
 import { buildWorkflowOutputParameters } from './utils'
 
 export const RESERVED_WORKFLOW_OUTPUTS: WorkflowToolProviderOutputParameter[] = [

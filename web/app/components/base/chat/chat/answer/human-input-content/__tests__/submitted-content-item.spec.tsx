@@ -1,7 +1,7 @@
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type { FileResponse } from '@/types/workflow'
 import { render, screen } from '@testing-library/react'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import SubmittedContentItem from '../submitted-content-item'
 

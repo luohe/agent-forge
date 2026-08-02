@@ -1,8 +1,8 @@
 import type { Node } from 'reactflow'
 import type { ReasoningConfigValue as ReasoningConfigValueShape } from './reasoning-config-form.helpers'
 import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema'
-import type { SchemaRoot } from '@/app/components/workflow/nodes/llm/types'
-import type { NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
+import type { SchemaRoot } from '@/app/components/workflow-shared/nodes/llm/types'
+import type { NodeOutPutVar, ValueSelector } from '@/app/components/workflow-shared/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import {
@@ -23,13 +23,13 @@ import { FormTypeEnum } from '@/app/components/header/account-setting/model-prov
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
-import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
-import FormInputBoolean from '@/app/components/workflow/nodes/_base/components/form-input-boolean'
-import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
+import CodeEditor from '@/app/components/workflow-shared/nodes/_base/components/editor/code-editor'
+import FormInputBoolean from '@/app/components/workflow-shared/nodes/_base/components/form-input-boolean'
+import FormInputTypeSwitch from '@/app/components/workflow-shared/nodes/_base/components/form-input-type-switch'
+import VarReferencePicker from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker'
+import { CodeLanguage } from '@/app/components/workflow-shared/nodes/code/types'
+import MixedVariableTextInput from '@/app/components/workflow-shared/nodes/tool/components/mixed-variable-text-input'
+import { VarType as VarKindType } from '@/app/components/workflow-shared/nodes/tool/types'
 import {
   createPickerProps,
   getFieldFlags,

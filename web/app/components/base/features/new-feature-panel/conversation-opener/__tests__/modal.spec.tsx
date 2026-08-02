@@ -1,8 +1,8 @@
 import type { OpeningStatement } from '@/app/components/base/features/types'
-import type { InputVar } from '@/app/components/workflow/types'
+import type { InputVar } from '@/app/components/workflow-shared/types'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import OpeningSettingModal from '../modal'
 
 const getPromptEditor = () => {

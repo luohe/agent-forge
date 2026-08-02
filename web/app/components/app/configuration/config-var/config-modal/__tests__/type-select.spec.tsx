@@ -5,7 +5,7 @@ import TypeSelector from '../type-select'
 
 vi.mock('@langgenius/dify-ui/select', () => import('@/__mocks__/base-ui-select'))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/input-var-type-icon', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/input-var-type-icon', () => ({
   default: ({ type }: { type: string }) => <span>{type}</span>,
 }))
 

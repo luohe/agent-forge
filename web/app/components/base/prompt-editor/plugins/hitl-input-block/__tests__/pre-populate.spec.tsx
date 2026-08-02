@@ -1,6 +1,6 @@
 import type { i18n as I18nType } from 'i18next'
 import type { ReactNode } from 'react'
-import type { Var } from '@/app/components/workflow/types'
+import type { Var } from '@/app/components/workflow-shared/types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
@@ -19,7 +19,7 @@ type VarReferencePickerProps = {
   filterVar: (v: Var) => boolean
 }
 
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference-picker', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
   default: (props: VarReferencePickerProps) => {
     mockVarReferencePicker(props)
     return (

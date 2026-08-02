@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from agenton.compositor import CompositorSessionSnapshot
+from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from dify_agent.protocol import RuntimeLayerSpec
 from services.agent import composer_service, roster_service
 from services.agent.agent_soul_state import agent_soul_has_model
@@ -23,7 +24,6 @@ from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.entities.agent_entities import AgentSoulConfig, ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from sqlalchemy.exc import IntegrityError
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from models.agent import (
     Agent,
     AgentConfigDraft,

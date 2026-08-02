@@ -2,10 +2,10 @@ import type { RefObject } from 'react'
 import type {
   FormInputItem,
   ParagraphFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import HITLInputComponent from '../component'
 
 const { mockUseSelectOrDelete } = vi.hoisted(() => ({

@@ -1,8 +1,8 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
 import type { GetVarType } from '../../types'
 import type { WorkflowNodesMap } from '../workflow-variable-block/node'
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
-import type { Var } from '@/app/components/workflow/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
+import type { Var } from '@/app/components/workflow-shared/types'
 import { DecoratorNode } from 'lexical'
 import HILTInputBlockComponent from './component'
 

@@ -3,12 +3,12 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { useChatWithHistoryContext } from '../../context'
 import InputsFormNode from '../index'
 
 // Mocks for components used by InputsFormContent (the real sibling)
-vi.mock('@/app/components/workflow/nodes/_base/components/before-run-form/bool-input', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
   default: ({ value, name }: { value: boolean; name: string }) => (
     <div data-testid="mock-bool-input" role="checkbox" aria-checked={value}>
       {name}
@@ -16,7 +16,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/before-run-form/bool-i
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ value, placeholder }: { value: string; placeholder?: React.ReactNode }) => (
     <div data-testid="mock-code-editor">
       <span>{value}</span>

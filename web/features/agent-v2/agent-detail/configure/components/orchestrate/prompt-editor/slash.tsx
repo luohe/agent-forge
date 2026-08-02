@@ -4,8 +4,8 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import type { AgentOrchestrateAddAction, AgentOrchestrateAddedItem } from '../add-actions-context'
 import type { Tool } from '@/app/components/tools/types'
-import type { ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type {
   AgentFileNode,
   AgentKnowledgeRetrievalItem,
@@ -21,9 +21,9 @@ import { getMarketplaceCategoryUrl } from '@/app/components/plugins/marketplace/
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { parseToolProviderType } from '@/app/components/tools/provider-type'
 import { CollectionType } from '@/app/components/tools/types'
-import BlockIcon from '@/app/components/workflow/block-icon'
-import { ToolType } from '@/app/components/workflow/block-selector/types'
-import { BlockEnum } from '@/app/components/workflow/types'
+import BlockIcon from '@/app/components/workflow-shared/block-icon'
+import { ToolType } from '@/app/components/workflow-shared/block-selector/types'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import { useGetLanguage } from '@/context/i18n'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-detail/configure/feature-flags'
 import {

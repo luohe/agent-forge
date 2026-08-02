@@ -1,31 +1,9 @@
-from graphon.entities.exc import BaseNodeError
+"""Stub exceptions for the removed trigger_schedule workflow node."""
 
 
-class ScheduleNodeError(BaseNodeError):
-    """Base schedule node error."""
-
-    pass
+class ScheduleConfigError(Exception):
+    """Raised when schedule configuration is invalid."""
 
 
-class ScheduleNotFoundError(ScheduleNodeError):
-    """Schedule not found error."""
-
-    pass
-
-
-class ScheduleConfigError(ScheduleNodeError):
-    """Schedule configuration error."""
-
-    pass
-
-
-class ScheduleExecutionError(ScheduleNodeError):
-    """Schedule execution error."""
-
-    pass
-
-
-class TenantOwnerNotFoundError(ScheduleExecutionError):
-    """Tenant owner not found error for schedule execution."""
-
-    pass
+class ScheduleNotFoundError(Exception):
+    """Raised when a schedule plan cannot be found."""

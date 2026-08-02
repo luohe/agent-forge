@@ -31,7 +31,6 @@ from core.tools.errors import (
     ToolProviderNotFoundError,
 )
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_value
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from extensions.ext_database import db
 from graphon.file import FileTransferMethod, FileType
 from models.enums import CreatorUserRole, MessageFileBelongsTo
@@ -175,7 +174,8 @@ class ToolEngine:
             # hit the callback handler
             workflow_tool_callback.on_tool_start(tool_name=tool.entity.identity.name, tool_inputs=tool_parameters)
 
-            if isinstance(tool, WorkflowTool):
+            # WorkflowTool depth tracking removed (workflow engine removed)
+            if hasattr(tool, "workflow_call_depth"):
                 tool.workflow_call_depth = workflow_call_depth + 1
 
             if tool.runtime and tool.runtime.runtime_parameters:

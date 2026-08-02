@@ -151,7 +151,6 @@ function LegacyList({
         keywords={keywords}
         tagFilterValue={tagFilterValue}
         onCreateDataset={() => push('/datasets/create')}
-        onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
         onConnectDataset={() => push('/datasets/connect')}
         onExternalApiClick={() => setShowExternalApiPanel(true)}
         onIncludeAllChange={toggleIncludeAll}

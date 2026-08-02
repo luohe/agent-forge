@@ -1,6 +1,6 @@
 'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
-import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscription } from '@/app/components/workflow-shared/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RiDeleteBinLine, RiEditLine, RiWebhookLine } from '@remixicon/react'

@@ -58,18 +58,18 @@ Blueprint: web
 | ForgotPasswordCheckApi | /api/forgot-password/validity | 验证密码重置令牌有效性 | controllers/web/forgot_password.py |
 | ForgotPasswordResetApi | /api/forgot-password/resets | 使用验证令牌重置密码 | controllers/web/forgot_password.py |
 
-## HITL 文件上传 (human_input_file_upload.py)
+## HITL 文件上传 (human_input_file_upload.py) ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| HumanInputFileUploadApi | /api/human-input-forms/files | HITL 人工输入表单文件上传（本地文件或远程 URL） | controllers/web/human_input_file_upload.py |
+| HumanInputFileUploadApi | /api/human-input-forms/files | HITL 人工输入表单文件上传（本地文件或远程 URL） | ~~controllers/web/human_input_file_upload.py~~ |
 
-## HITL 人工输入表单 (human_input_form.py)
+## HITL 人工输入表单 (human_input_form.py) ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| HumanInputFormUploadTokenApi | /api/form/human_input/<form_token>/upload-token | 为活跃的人工输入表单签发上传令牌 | controllers/web/human_input_form.py |
-| HumanInputFormApi | /api/form/human_input/<form_token> | 获取人工输入表单定义 (GET) / 提交人工输入表单 (POST) | controllers/web/human_input_form.py |
+| HumanInputFormUploadTokenApi | /api/form/human_input/<form_token>/upload-token | 为活跃的人工输入表单签发上传令牌 | ~~controllers/web/human_input_form.py~~ |
+| HumanInputFormApi | /api/form/human_input/<form_token> | 获取人工输入表单定义 (GET) / 提交人工输入表单 (POST) | ~~controllers/web/human_input_form.py~~ |
 
 ## 登录认证 (login.py)
 
@@ -116,15 +116,15 @@ Blueprint: web
 |---------|---------|---------|---------|
 | AppSiteApi | /api/site | 获取应用站点信息和配置（主题、图标、版权等） | controllers/web/site.py |
 
-## 工作流 (workflow.py)
+## 工作流 (workflow.py) ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| WorkflowRunApi | /api/workflows/run | 执行工作流 | controllers/web/workflow.py |
-| WorkflowTaskStopApi | /api/workflows/tasks/<task_id>/stop | 停止正在运行的工作流任务 | controllers/web/workflow.py |
+| WorkflowRunApi | /api/workflows/run | 执行工作流 | ~~controllers/web/workflow.py~~ |
+| WorkflowTaskStopApi | /api/workflows/tasks/<task_id>/stop | 停止正在运行的工作流任务 | ~~controllers/web/workflow.py~~ |
 
-## 工作流事件 (workflow_events.py)
+## 工作流事件 (workflow_events.py) ⛔ 已删除
 
 | 处理类名 | 接口路径 | 功能概述 | 入口文件 |
 |---------|---------|---------|---------|
-| WorkflowEventsApi | /api/workflow/<task_id>/events | 获取工作流执行事件流（SSE，用于恢复后的事件订阅） | controllers/web/workflow_events.py |
+| WorkflowEventsApi | /api/workflow/<task_id>/events | 获取工作流执行事件流（SSE，用于恢复后的事件订阅） | ~~controllers/web/workflow_events.py~~ |

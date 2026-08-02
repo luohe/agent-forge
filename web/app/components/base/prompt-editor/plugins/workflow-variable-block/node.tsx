@@ -1,6 +1,6 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
 import type { GetVarType, WorkflowVariableBlockType } from '../../types'
-import type { NodeOutPutVar } from '@/app/components/workflow/types'
+import type { NodeOutPutVar } from '@/app/components/workflow-shared/types'
 import { DecoratorNode } from 'lexical'
 import WorkflowVariableBlockComponent from './component'
 

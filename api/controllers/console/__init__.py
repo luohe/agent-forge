@@ -22,7 +22,6 @@ RESOURCE_MODULES = (
     "controllers.console.explore.completion",
     "controllers.console.explore.conversation",
     "controllers.console.explore.message",
-    "controllers.console.explore.workflow",
     "controllers.console.files",
     "controllers.console.remote_files",
 )
@@ -36,7 +35,6 @@ from . import (
     apikey,
     extension,
     feature,
-    human_input_form,
     init_validate,
     knowledge_fs_proxy,
     notification,
@@ -45,7 +43,6 @@ from . import (
     setup,
     spec,
     version,
-    workflow_run_archive,
 )
 
 # Import app controllers
@@ -57,21 +54,12 @@ from .app import (
     completion,
     conversation,
     conversation_variables,
-    generator,
     mcp_server,
     message,
     model_config,
     ops_trace,
     site,
     statistic,
-    workflow,
-    workflow_app_log,
-    workflow_comment,
-    workflow_draft_variable,
-    workflow_node_output_inspector,
-    workflow_run,
-    workflow_statistic,
-    workflow_trigger,
 )
 
 # Import auth controllers
@@ -95,19 +83,11 @@ from .datasets import (
     datasets,
     datasets_document,
     datasets_segments,
+    datasource_auth,
     external,
     hit_testing,
     metadata,
     website,
-)
-from .datasets.rag_pipeline import (
-    datasource_auth,
-    datasource_content_preview,
-    rag_pipeline,
-    rag_pipeline_datasets,
-    rag_pipeline_draft_variable,
-    rag_pipeline_import,
-    rag_pipeline_workflow,
 )
 
 # Import explore controllers
@@ -119,7 +99,6 @@ from .explore import (
     saved_message,
     trial,
 )
-from .snippets import snippet_workflow, snippet_workflow_draft_variable
 
 # Import tag controllers
 from .tag import tags
@@ -134,7 +113,6 @@ from .workspace import (
     models,
     plugin,
     rbac,
-    snippets,
     tool_providers,
     trigger_providers,
     workspace,
@@ -166,16 +144,13 @@ __all__ = [
     "datasets_document",
     "datasets_segments",
     "datasource_auth",
-    "datasource_content_preview",
     "email_register",
     "endpoint",
     "extension",
     "external",
     "feature",
     "forgot_password",
-    "generator",
     "hit_testing",
-    "human_input_form",
     "init_validate",
     "installed_app",
     "knowledge_fs_proxy",
@@ -196,19 +171,11 @@ __all__ = [
     "parameter",
     "ping",
     "plugin",
-    "rag_pipeline",
-    "rag_pipeline_datasets",
-    "rag_pipeline_draft_variable",
-    "rag_pipeline_import",
-    "rag_pipeline_workflow",
     "rbac",
     "recommended_app",
     "saved_message",
     "setup",
     "site",
-    "snippet_workflow",
-    "snippet_workflow_draft_variable",
-    "snippets",
     "spec",
     "statistic",
     "tags",
@@ -217,14 +184,5 @@ __all__ = [
     "trigger_providers",
     "version",
     "website",
-    "workflow",
-    "workflow_app_log",
-    "workflow_comment",
-    "workflow_draft_variable",
-    "workflow_node_output_inspector",
-    "workflow_run",
-    "workflow_run_archive",
-    "workflow_statistic",
-    "workflow_trigger",
     "workspace",
 ]

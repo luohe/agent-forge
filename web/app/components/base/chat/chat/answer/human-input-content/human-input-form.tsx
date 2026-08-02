@@ -2,7 +2,7 @@
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { HumanInputFieldValue } from './field-renderer'
 import type { HumanInputFormProps } from './type'
-import type { UserAction } from '@/app/components/workflow/nodes/human-input/types'
+import type { UserAction } from '@/app/components/workflow-shared/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
 import * as React from 'react'
 import { useCallback, useState } from 'react'

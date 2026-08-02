@@ -1,4 +1,4 @@
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ToolSettingsPanel } from '../tool-settings-panel'
@@ -21,7 +21,7 @@ vi.mock('@/app/components/base/tab-slider-plain', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/tool/components/tool-form', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/tool/components/tool-form', () => ({
   default: ({ schema }: { schema: Array<{ name: string }> }) => (
     <div data-testid="tool-form">{schema.map((item) => item.name).join(',')}</div>
   ),

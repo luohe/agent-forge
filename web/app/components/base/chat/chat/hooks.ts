@@ -21,7 +21,7 @@ import {
 } from '@/app/components/base/file-uploader/utils'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
-import { NodeRunningStatus, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { NodeRunningStatus, WorkflowRunningStatus } from '@/app/components/workflow-shared/types'
 import useTimestamp from '@/hooks/use-timestamp'
 import { useParams, usePathname } from '@/next/navigation'
 import { sseGet, ssePost } from '@/service/base'

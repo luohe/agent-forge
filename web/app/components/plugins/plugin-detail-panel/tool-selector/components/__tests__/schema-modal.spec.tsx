@@ -12,7 +12,7 @@ vi.mock('@langgenius/dify-ui/dialog', () => ({
 }))
 
 vi.mock(
-  '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor',
+  '@/app/components/workflow-shared/nodes/llm/components/json-schema-config-modal/visual-editor',
   () => ({
     default: ({ rootName }: { rootName: string }) => (
       <div data-testid="visual-editor">{rootName}</div>
@@ -21,7 +21,7 @@ vi.mock(
 )
 
 vi.mock(
-  '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/context',
+  '@/app/components/workflow-shared/nodes/llm/components/json-schema-config-modal/visual-editor/context',
   () => ({
     MittProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     VisualEditorContextProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,

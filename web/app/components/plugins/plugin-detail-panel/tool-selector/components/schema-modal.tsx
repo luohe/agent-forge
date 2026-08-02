@@ -1,12 +1,12 @@
 'use client'
-import type { SchemaRoot } from '@/app/components/workflow/nodes/llm/types'
+import type { SchemaRoot } from '@/app/components/workflow-shared/nodes/llm/types'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
-import VisualEditor from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor'
+import VisualEditor from '@/app/components/workflow-shared/nodes/llm/components/json-schema-config-modal/visual-editor'
 import {
   MittProvider,
   VisualEditorContextProvider,
-} from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/context'
+} from '@/app/components/workflow-shared/nodes/llm/components/json-schema-config-modal/visual-editor/context'
 
 type Props = Readonly<{
   isShow: boolean

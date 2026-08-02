@@ -1,7 +1,7 @@
 'use client'
 import type { ChangeEvent, FC } from 'react'
 import type { Item as SelectItem } from './type-select'
-import type { InputVar, InputVarType, MoreInfo } from '@/app/components/workflow/types'
+import type { InputVar, InputVarType, MoreInfo } from '@/app/components/workflow-shared/types'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { toast } from '@langgenius/dify-ui/toast'
 import * as React from 'react'

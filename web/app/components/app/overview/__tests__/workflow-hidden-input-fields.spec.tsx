@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import WorkflowHiddenInputFields from '../workflow-hidden-input-fields'
 
 describe('WorkflowHiddenInputFields', () => {

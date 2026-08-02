@@ -1,5 +1,5 @@
 'use client'
-import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscription } from '@/app/components/workflow-shared/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiCheckLine, RiDeleteBinLine, RiWebhookLine } from '@remixicon/react'
 import * as React from 'react'

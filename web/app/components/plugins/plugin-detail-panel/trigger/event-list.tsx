@@ -1,5 +1,5 @@
 import type { TriggerEvent } from '@/app/components/plugins/types'
-import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
+import type { TriggerProviderApiEntity } from '@/app/components/workflow-shared/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'

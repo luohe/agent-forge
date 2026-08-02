@@ -2,8 +2,8 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   MetadataFilteringConditions,
   MetadataFilteringModeEnum,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import type { ModelConfig as NodeModelConfig } from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
+import type { ModelConfig as NodeModelConfig } from '@/app/components/workflow-shared/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import type {

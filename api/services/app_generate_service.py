@@ -2,37 +2,25 @@ from __future__ import annotations
 
 import logging
 import threading
-import uuid
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
-from core.app.features.rate_limiting.rate_limit import rate_limit_context
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.db import session_factory
 from enums.quota_type import QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
-from models.model import Account, App, AppMode, EndUser
+from models.model import Account, App, EndUser
 from models.workflow import Workflow, WorkflowRun
-from services.errors.app import QuotaExceededError, WorkflowIdFormatError, WorkflowNotFoundError
+from services.errors.app import QuotaExceededError
 from services.errors.llm import InvokeRateLimitError
 from services.quota_service import QuotaService, unlimited
-from services.workflow_service import WorkflowService
-from tasks.app_generate.workflow_execute_task import AppExecutionParams, workflow_based_app_execution_task
 
 logger = logging.getLogger(__name__)
 
 SSE_TASK_START_FALLBACK_MS = 200
-
-if TYPE_CHECKING:
-    from controllers.console.app.workflow import LoopNodeRunPayload
 
 
 class AppGenerateService:
@@ -167,120 +155,7 @@ class AppGenerateService:
         rate_limit: RateLimit,
         request_id: str,
     ):
-        match app_model.mode:
-            case AppMode.ADVANCED_CHAT:
-                workflow_id = args.get("workflow_id")
-                workflow = cls._get_workflow(app_model, invoke_from, workflow_id, session=session)
-
-                if streaming:
-                    # Streaming mode: subscribe to SSE and enqueue the execution on first subscriber
-                    with rate_limit_context(rate_limit, request_id):
-                        payload = AppExecutionParams.new(
-                            app_model=app_model,
-                            workflow=workflow,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            streaming=True,
-                            call_depth=0,
-                            workflow_run_id=str(uuid.uuid4()),
-                        )
-                        payload_json = payload.model_dump_json()
-
-                    def on_subscribe():
-                        workflow_based_app_execution_task.delay(payload_json)
-
-                    on_subscribe = cls._build_streaming_task_on_subscribe(on_subscribe)
-                    generator = AdvancedChatAppGenerator()
-                    return rate_limit.generate(
-                        generator.convert_to_event_stream(
-                            generator.retrieve_events(
-                                AppMode.ADVANCED_CHAT,
-                                payload.workflow_run_id,
-                                on_subscribe=on_subscribe,
-                            ),
-                        ),
-                        request_id=request_id,
-                    )
-
-                # Blocking mode: run synchronously and return JSON instead of SSE
-                # Keep behaviour consistent with WORKFLOW blocking branch.
-                pause_config = PauseStateLayerConfig(
-                    session_factory=session_factory.get_session_maker(),
-                    state_owner_user_id=workflow.created_by,
-                )
-                advanced_generator = AdvancedChatAppGenerator()
-                return rate_limit.generate(
-                    advanced_generator.convert_to_event_stream(
-                        advanced_generator.generate(
-                            app_model=app_model,
-                            workflow=workflow,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            workflow_run_id=str(uuid.uuid4()),
-                            streaming=False,
-                            pause_state_config=pause_config,
-                            session=session,
-                        )
-                    ),
-                    request_id=request_id,
-                )
-            case AppMode.WORKFLOW:
-                workflow_id = args.get("workflow_id")
-                workflow = cls._get_workflow(app_model, invoke_from, workflow_id, session=session)
-                if streaming:
-                    with rate_limit_context(rate_limit, request_id):
-                        payload = AppExecutionParams.new(
-                            app_model=app_model,
-                            workflow=workflow,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            streaming=True,
-                            call_depth=0,
-                            root_node_id=root_node_id,
-                            workflow_run_id=str(uuid.uuid4()),
-                        )
-                        payload_json = payload.model_dump_json()
-
-                    def on_subscribe():
-                        workflow_based_app_execution_task.delay(payload_json)
-
-                    on_subscribe = cls._build_streaming_task_on_subscribe(on_subscribe)
-                    return rate_limit.generate(
-                        WorkflowAppGenerator.convert_to_event_stream(
-                            MessageBasedAppGenerator.retrieve_events(
-                                AppMode.WORKFLOW,
-                                payload.workflow_run_id,
-                                on_subscribe=on_subscribe,
-                            ),
-                        ),
-                        request_id,
-                    )
-
-                pause_config = PauseStateLayerConfig(
-                    session_factory=session_factory.get_session_maker(),
-                    state_owner_user_id=workflow.created_by,
-                )
-                return rate_limit.generate(
-                    WorkflowAppGenerator.convert_to_event_stream(
-                        WorkflowAppGenerator().generate(
-                            app_model=app_model,
-                            workflow=workflow,
-                            user=user,
-                            args=args,
-                            invoke_from=invoke_from,
-                            streaming=False,
-                            root_node_id=root_node_id,
-                            call_depth=0,
-                            pause_state_config=pause_config,
-                        ),
-                    ),
-                    request_id,
-                )
-            case _:
-                raise NotImplementedError(f"Unsupported app mode: {app_model.mode}")
+        raise NotImplementedError("Workflow engine removed")
 
     @staticmethod
     def _get_max_active_requests(app: App) -> int:
@@ -314,35 +189,7 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
-        match app_model.mode:
-            case AppMode.ADVANCED_CHAT:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
-                return AdvancedChatAppGenerator.convert_to_event_stream(
-                    AdvancedChatAppGenerator().single_iteration_generate(
-                        app_model=app_model,
-                        workflow=workflow,
-                        node_id=node_id,
-                        user=user,
-                        args=args,
-                        streaming=streaming,
-                        session=session,
-                    )
-                )
-            case AppMode.WORKFLOW:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
-                return AdvancedChatAppGenerator.convert_to_event_stream(
-                    WorkflowAppGenerator().single_iteration_generate(
-                        app_model=app_model,
-                        workflow=workflow,
-                        node_id=node_id,
-                        user=user,
-                        args=args,
-                        streaming=streaming,
-                        session=session,
-                    )
-                )
-            case _:
-                raise NotImplementedError(f"Unsupported app mode: {app_model.mode}")
+        raise NotImplementedError("Workflow engine removed")
 
     @classmethod
     def generate_single_loop(
@@ -350,40 +197,12 @@ class AppGenerateService:
         app_model: App,
         user: Account,
         node_id: str,
-        args: LoopNodeRunPayload,
+        args: Any,
         *,
         session: Session,
         streaming: bool = True,
     ):
-        match app_model.mode:
-            case AppMode.ADVANCED_CHAT:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
-                return AdvancedChatAppGenerator.convert_to_event_stream(
-                    AdvancedChatAppGenerator().single_loop_generate(
-                        app_model=app_model,
-                        workflow=workflow,
-                        node_id=node_id,
-                        user=user,
-                        args=args,
-                        streaming=streaming,
-                        session=session,
-                    )
-                )
-            case AppMode.WORKFLOW:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
-                return AdvancedChatAppGenerator.convert_to_event_stream(
-                    WorkflowAppGenerator().single_loop_generate(
-                        app_model=app_model,
-                        workflow=workflow,
-                        node_id=node_id,
-                        user=user,
-                        args=args,
-                        streaming=streaming,
-                        session=session,
-                    )
-                )
-            case _:
-                raise NotImplementedError(f"Unsupported app mode: {app_model.mode}")
+        raise NotImplementedError("Workflow engine removed")
 
     @classmethod
     def _get_workflow(
@@ -394,42 +213,7 @@ class AppGenerateService:
         *,
         session: Session,
     ) -> Workflow:
-        """
-        Get workflow
-        :param app_model: app model
-        :param invoke_from: invoke from
-        :param workflow_id: optional workflow id to specify a specific version
-        :return:
-        """
-        workflow_service = WorkflowService()
-
-        # If workflow_id is specified, get the specific workflow version
-        if workflow_id:
-            try:
-                _ = uuid.UUID(workflow_id)
-            except ValueError:
-                raise WorkflowIdFormatError(f"Invalid workflow_id format: '{workflow_id}'. ")
-            workflow = workflow_service.get_published_workflow_by_id(
-                app_model=app_model, workflow_id=workflow_id, session=session
-            )
-            if not workflow:
-                raise WorkflowNotFoundError(f"Workflow not found with id: {workflow_id}")
-            return workflow
-
-        if invoke_from == InvokeFrom.DEBUGGER:
-            # fetch draft workflow by app_model
-            workflow = workflow_service.get_draft_workflow(app_model=app_model, session=session)
-
-            if not workflow:
-                raise ValueError("Workflow not initialized")
-        else:
-            # fetch published workflow by app_model
-            workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
-
-            if not workflow:
-                raise ValueError("Workflow not published")
-
-        return workflow
+        raise NotImplementedError("Workflow engine removed")
 
     @classmethod
     def get_response_generator(
@@ -437,12 +221,4 @@ class AppGenerateService:
         app_model: App,
         workflow_run: WorkflowRun,
     ):
-        if workflow_run.status.is_ended():
-            # TODO(QuantumGhost): handled the ended scenario.
-            pass
-
-        generator = AdvancedChatAppGenerator()
-
-        return generator.convert_to_event_stream(
-            generator.retrieve_events(AppMode(app_model.mode), workflow_run.id),
-        )
+        raise NotImplementedError("Workflow engine removed")

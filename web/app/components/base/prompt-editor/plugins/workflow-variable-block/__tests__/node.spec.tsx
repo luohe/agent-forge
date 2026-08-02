@@ -1,8 +1,8 @@
 import type { Klass, LexicalEditor, LexicalNode } from 'lexical'
-import type { NodeOutPutVar } from '@/app/components/workflow/types'
+import type { NodeOutPutVar } from '@/app/components/workflow-shared/types'
 import { createEditor } from 'lexical'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { BlockEnum, VarType } from '@/app/components/workflow-shared/types'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from '../node'
 
 describe('WorkflowVariableBlockNode', () => {

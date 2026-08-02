@@ -5,8 +5,11 @@ from typing import Any, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from models.execution_extra_content import ExecutionContentType
+
+# Stub types for removed workflow human_input module
+FormInputConfig = Any
+UserActionConfig = Any
 
 
 class HumanInputFormDefinition(BaseModel):

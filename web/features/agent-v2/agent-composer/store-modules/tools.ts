@@ -6,7 +6,7 @@ import type {
   AgentTool,
 } from '../form-state'
 import type { DraftFieldUpdate } from './utils'
-import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
+import type { ToolDefaultValue } from '@/app/components/workflow-shared/block-selector/types'
 import { atom } from 'jotai'
 import { syncCliToolReferenceLabels } from '../reference-labels'
 import { agentComposerDraftAtom } from '../store'

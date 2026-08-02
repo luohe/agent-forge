@@ -1,7 +1,7 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useState } from 'react'
-import BlockIcon from '@/app/components/workflow/block-icon'
-import { BlockEnum } from '@/app/components/workflow/types'
+import BlockIcon from '@/app/components/workflow-shared/block-icon'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 
 type ContentWrapperProps = {
   nodeTitle: string

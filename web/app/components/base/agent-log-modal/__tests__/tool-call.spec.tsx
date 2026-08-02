@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import { useLocale } from '@/context/i18n'
 import ToolCallItem from '../tool-call'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ title, value }: { title: React.ReactNode; value: string | object }) => (
     <div data-testid="code-editor">
       <div data-testid="code-editor-title">{title}</div>
@@ -14,7 +14,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', (
   ),
 }))
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
+vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: ({ type }: { type: BlockEnum }) => <div data-testid="block-icon" data-type={type} />,
 }))
 

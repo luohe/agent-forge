@@ -4,8 +4,8 @@ import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { VarType as VarKindType } from '@/app/components/workflow-shared/nodes/tool/types'
 import ReasoningConfigForm from '../reasoning-config-form'
 
 vi.mock('@langgenius/dify-ui/select', async () => {
@@ -92,7 +92,7 @@ vi.mock('@/app/components/plugins/plugin-detail-panel/model-selector', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({
     onChange,
     placeholder,
@@ -109,7 +109,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', (
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/form-input-boolean', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/form-input-boolean', () => ({
   default: ({ onChange }: { onChange: (value: boolean) => void }) => (
     <button data-testid="boolean-input" onClick={() => onChange(true)}>
       Set Boolean
@@ -117,7 +117,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/form-input-boolean', (
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/form-input-type-switch', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/form-input-type-switch', () => ({
   default: ({ onChange }: { onChange: (value: VarKindType) => void }) => (
     <button data-testid="type-switch" onClick={() => onChange(VarKindType.variable)}>
       Switch Type
@@ -125,7 +125,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/form-input-type-switch
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference-picker', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
   default: ({
     onChange,
     value,
@@ -143,7 +143,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/tool/components/mixed-variable-text-input', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/tool/components/mixed-variable-text-input', () => ({
   default: ({ onChange }: { onChange: (value: string) => void }) => (
     <button data-testid="mixed-input" onClick={() => onChange('updated-text')}>
       Update Text

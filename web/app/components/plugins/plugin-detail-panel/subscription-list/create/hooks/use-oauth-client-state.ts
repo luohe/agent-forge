@@ -4,7 +4,7 @@ import type {
   TriggerOAuthClientParams,
   TriggerOAuthConfig,
   TriggerSubscriptionBuilder,
-} from '@/app/components/workflow/block-selector/types'
+} from '@/app/components/workflow-shared/block-selector/types'
 import type { ConfigureTriggerOAuthPayload } from '@/service/use-triggers'
 import { toast } from '@langgenius/dify-ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

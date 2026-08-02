@@ -6,7 +6,7 @@ import type { PluginDetail } from '@/app/components/plugins/types'
 import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { transformDataSourceToTool } from '@/app/components/workflow/block-selector/utils'
+import { transformDataSourceToTool } from '@/app/components/workflow-shared/block-selector/utils'
 import { useDataSourceList } from '@/service/use-pipeline'
 
 type Props = Readonly<{

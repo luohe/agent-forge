@@ -1,12 +1,12 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { GeneratorType } from '../../app/configuration/config/automatic/types'
-import type { FormInputItem } from '../../workflow/nodes/human-input/types'
-import type { Type } from '../../workflow/nodes/llm/types'
+import type { FormInputItem } from '../../workflow-shared/nodes/human-input/types'
+import type { Type } from '../../workflow-shared/nodes/llm/types'
 import type { AgentOutputTypeOptionValue } from './plugins/agent-output-block/utils'
 import type { Dataset } from './plugins/context-block'
 import type { RoleName } from './plugins/history-block'
 import type { RosterReferenceToken } from './plugins/roster-reference-block/utils'
-import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
+import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow-shared/types'
 
 export type Option = {
   value: string

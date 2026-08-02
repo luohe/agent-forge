@@ -54,43 +54,27 @@ vi.mock('../workflow-nodes', () => ({
   } satisfies ActionItem,
 }))
 
-vi.mock('../rag-pipeline-nodes', () => ({
-  ragPipelineNodesAction: {
-    key: '@node',
-    shortcut: '@node',
-    title: 'RAG Pipeline Nodes',
-    description: 'Search RAG nodes',
-    source: 'local',
-    search: vi.fn(() => []),
-  } satisfies ActionItem,
-}))
-
 vi.mock('../commands/registry')
 
 describe('createActions', () => {
   it('returns only global actions outside graph pages', () => {
-    expect(createActions(false, false)).toEqual(
+    expect(createActions(false)).toEqual(
       expect.objectContaining({ slash: expect.any(Object), app: expect.any(Object) }),
     )
-    expect(createActions(false, false)).not.toHaveProperty('node')
+    expect(createActions(false)).not.toHaveProperty('node')
   })
 
   it('uses the workflow-owned node action on workflow pages', () => {
-    expect((createActions(true, false) as Record<string, ActionItem>).node!.title).toBe(
+    expect((createActions(true) as Record<string, ActionItem>).node!.title).toBe(
       'Workflow Nodes',
     )
   })
 
-  it('uses the RAG-owned node action when both graph flags are true', () => {
-    expect((createActions(true, true) as Record<string, ActionItem>).node!.title).toBe(
-      'RAG Pipeline Nodes',
-    )
-  })
 })
 
 describe('getActionSearchTerm', () => {
   it('removes either the action key or shortcut', () => {
-    const action = createActions(false, false).knowledge
+    const action = createActions(false).knowledge
 
     expect(getActionSearchTerm('@knowledge vector store', action)).toBe('vector store')
     expect(getActionSearchTerm('@kb vector store', action)).toBe('vector store')
@@ -98,7 +82,7 @@ describe('getActionSearchTerm', () => {
 })
 
 describe('matchAction', () => {
-  const actions = createActions(false, false)
+  const actions = createActions(false)
 
   beforeEach(() => {
     vi.mocked(slashCommandRegistry.getAllCommands).mockReturnValue([])

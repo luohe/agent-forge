@@ -1,6 +1,6 @@
 import type { UpdateWorkflowNodesMapPayload } from '../workflow-variable-block'
 import type { WorkflowNodesMap } from '../workflow-variable-block/node'
-import type { ValueSelector, Var } from '@/app/components/workflow/types'
+import type { ValueSelector, Var } from '@/app/components/workflow-shared/types'
 import {
   PreviewCard,
   PreviewCardContent,
@@ -17,11 +17,11 @@ import {
   isGlobalVar,
   isRagVariableVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
-import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+} from '@/app/components/workflow-shared/nodes/_base/components/variable/utils'
+import VarFullPathPanel from '@/app/components/workflow-shared/nodes/_base/components/variable/var-full-path-panel'
+import { VariableLabelInEditor } from '@/app/components/workflow-shared/nodes/_base/components/variable/variable-label'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { isExceptionVariable } from '@/app/components/workflow-shared/utils'
 import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block'
 import { HITLInputNode } from './node'
 

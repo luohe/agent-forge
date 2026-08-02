@@ -16,12 +16,12 @@ vi.mock('@/next/link', () => ({
 }))
 
 describe('DatasetFirstEmptyState', () => {
-  it('links to pipeline creation when creation is available', () => {
+  it('links to dataset creation when creation is available', () => {
     render(<DatasetFirstEmptyState canConnectExternalDataset canCreateDataset />)
 
     expect(
-      screen.getByRole('link', { name: /dataset\.firstEmpty\.pipelineTitle/ }),
-    ).toHaveAttribute('href', '/datasets/create-from-pipeline')
+      screen.getByRole('link', { name: /dataset\.firstEmpty\.createTitle/ }),
+    ).toHaveAttribute('href', '/datasets/create')
   })
 
   it('exposes step-by-step tour targets for the empty knowledge actions', () => {
@@ -30,12 +30,6 @@ describe('DatasetFirstEmptyState', () => {
     expect(screen.getByRole('link', { name: /dataset\.firstEmpty\.createTitle/ })).toHaveAttribute(
       'data-step-by-step-tour-target',
       STEP_BY_STEP_TOUR_TARGETS.knowledgeEmptyCreate,
-    )
-    expect(
-      screen.getByRole('link', { name: /dataset\.firstEmpty\.pipelineTitle/ }),
-    ).toHaveAttribute(
-      'data-step-by-step-tour-target',
-      STEP_BY_STEP_TOUR_TARGETS.knowledgeEmptyPipeline,
     )
     expect(screen.getByRole('link', { name: /dataset\.connectDataset/ })).toHaveAttribute(
       'data-step-by-step-tour-target',
@@ -72,9 +66,6 @@ describe('DatasetFirstEmptyState', () => {
 
     expect(
       screen.queryByRole('link', { name: /dataset\.firstEmpty\.createTitle/ }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: /dataset\.firstEmpty\.pipelineTitle/ }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /dataset\.connectDataset/ })).toHaveAttribute(
       'href',

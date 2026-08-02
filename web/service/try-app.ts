@@ -1,5 +1,5 @@
 import type { ChatConfig } from '@/app/components/base/chat/types'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { ANNOTATION_DEFAULT, DEFAULT_AGENT_SETTING } from '@/config'
 import { PromptMode } from '@/models/debug'
 import { consoleClient } from '@/service/client'

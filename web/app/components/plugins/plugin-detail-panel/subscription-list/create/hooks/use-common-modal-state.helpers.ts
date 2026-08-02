@@ -2,7 +2,7 @@
 import type { SelectorParam } from 'i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import type { FormRefObject } from '@/app/components/base/form/types'
-import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscriptionBuilder } from '@/app/components/workflow-shared/block-selector/types'
 import type { BuildTriggerSubscriptionPayload } from '@/service/use-triggers'
 import { toast } from '@langgenius/dify-ui/toast'
 import { useEffect, useRef } from 'react'

@@ -1,7 +1,7 @@
 import type { ModelParameterRule } from '../../declarations'
-import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
+import type { Node, NodeOutPutVar } from '@/app/components/workflow-shared/types'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
 import ParameterItem from '../parameter-item'
 
 vi.mock('../../hooks', () => ({

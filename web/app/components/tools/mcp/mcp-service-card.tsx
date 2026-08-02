@@ -1,7 +1,7 @@
 'use client'
 import type { TFunction } from 'i18next'
 import type { FC, ReactNode } from 'react'
-import type { CollaborationUpdate } from '@/app/components/workflow/collaboration/types/collaboration'
+import type { CollaborationUpdate } from '@/app/components/workflow-shared/collaboration/types/collaboration'
 import type { AppDetailResponse } from '@/models/app'
 import type { AppSSO } from '@/types/app'
 import {
@@ -25,7 +25,7 @@ import CopyFeedback from '@/app/components/base/copy-feedback'
 import Divider from '@/app/components/base/divider'
 import { Mcp } from '@/app/components/base/icons/src/vender/other'
 import MCPServerModal from '@/app/components/tools/mcp/mcp-server-modal'
-import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
+import { collaborationManager } from '@/app/components/workflow-shared/collaboration/core/collaboration-manager'
 import { useDocLink } from '@/context/i18n'
 import { useInvalidateMCPServerDetail } from '@/service/use-tools'
 import { useMCPServiceCardState } from './hooks/use-mcp-service-card'
@@ -247,7 +247,7 @@ const MCPServiceCard: FC<IAppCardProps> = ({
   const emitMcpServerUpdate = async (data: Record<string, unknown>) => {
     try {
       const { webSocketClient } =
-        await import('@/app/components/workflow/collaboration/core/websocket-manager')
+        await import('@/app/components/workflow-shared/collaboration/core/websocket-manager')
       const socket = webSocketClient.getSocket(appId)
       if (!socket) return
 

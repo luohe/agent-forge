@@ -23,9 +23,9 @@ import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uplo
 import { StopCircle } from '@/app/components/base/icons/src/vender/solid/mediaAndDevices'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import Input from '@/app/components/base/input'
-import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
-import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
-import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+import BoolInput from '@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input'
+import CodeEditor from '@/app/components/workflow-shared/nodes/_base/components/editor/code-editor'
+import { CodeLanguage } from '@/app/components/workflow-shared/nodes/code/types'
 import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 
 type IRunOnceProps = {

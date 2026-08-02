@@ -9,7 +9,7 @@ import { useContext } from 'use-context-selector'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { Document } from '@/app/components/base/icons/src/vender/features'
 import { Infotip } from '@/app/components/base/infotip'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import ConfigContext from '@/context/debug-configuration'
 
 const ConfigDocument: FC = () => {

@@ -29,7 +29,6 @@ type Props = {
   keywords: string
   tagFilterValue: string[]
   onCreateDataset: () => void
-  onCreateFromPipeline: () => void
   onConnectDataset: () => void
   onExternalApiClick: () => void
   onIncludeAllChange: () => void
@@ -51,7 +50,6 @@ const DatasetListHeader = ({
   keywords,
   tagFilterValue,
   onCreateDataset,
-  onCreateFromPipeline,
   onConnectDataset,
   onExternalApiClick,
   onIncludeAllChange,
@@ -169,18 +167,6 @@ const DatasetListHeader = ({
                       />
                       <span className="min-w-0 flex-1 truncate px-1">
                         {t(($) => $['firstEmpty.createTitle'], { ns: 'dataset' })}
-                      </span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="h-8 gap-1 rounded-lg px-2 py-1 system-md-regular text-text-secondary"
-                      onClick={onCreateFromPipeline}
-                    >
-                      <span
-                        aria-hidden
-                        className="i-custom-vender-pipeline-pipeline-line size-4 shrink-0 text-text-secondary"
-                      />
-                      <span className="min-w-0 flex-1 truncate px-1">
-                        {t(($) => $['firstEmpty.pipelineTitle'], { ns: 'dataset' })}
                       </span>
                     </DropdownMenuItem>
                   </>

@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { ToolType } from '../../../workflow/block-selector/types'
+import { ToolType } from '../../../workflow-shared/block-selector/types'
 import Empty from '../empty'
 
 vi.mock('@/hooks/use-theme', () => ({ default: () => ({ theme: 'light' }) }))

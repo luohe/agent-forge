@@ -8,7 +8,7 @@ import {
 import { getToolType } from '@/app/components/tools/utils'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { renderWithNuqs } from '@/test/nuqs-testing'
-import { ToolType } from '../../workflow/block-selector/types'
+import { ToolType } from '../../workflow-shared/block-selector/types'
 import ProviderList from '../tool-provider-list'
 
 vi.mock('@/app/components/plugins/hooks', () => ({

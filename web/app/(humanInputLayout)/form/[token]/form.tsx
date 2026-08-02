@@ -1,5 +1,5 @@
 'use client'
-import type { FormInputItem, UserAction } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem, UserAction } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type { CustomConfigValueType, SiteInfo } from '@/models/share'
 import type { HumanInputFormError } from '@/service/use-share'
 import type { HumanInputResolvedValue } from '@/types/workflow'

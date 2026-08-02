@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-explicit-any */
 import type { ReactNode } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { withSelectorKey } from '@/test/i18n-mock'
 import ConfigModalFormFields from '../form-fields'
 
@@ -62,7 +62,7 @@ vi.mock('@/app/components/base/file-uploader', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/file-upload-setting', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/file-upload-setting', () => ({
   default: ({
     onChange,
     isMultiple,
@@ -76,7 +76,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/file-upload-setting', 
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ onChange }: { onChange: (value: string) => void }) => (
     <button type="button" onClick={() => onChange('{\n  "type": "object"\n}')}>
       json-editor

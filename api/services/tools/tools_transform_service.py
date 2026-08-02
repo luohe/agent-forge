@@ -25,9 +25,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from core.tools.workflow_as_tool.tool import WorkflowTool
-from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider
 
 logger = logging.getLogger(__name__)
 
@@ -207,40 +205,6 @@ class ToolTransformService:
         return controller
 
     @staticmethod
-    def workflow_provider_to_controller(db_provider: WorkflowToolProvider) -> WorkflowToolProviderController:
-        """
-        convert provider controller to provider
-        """
-        return WorkflowToolProviderController.from_db(db_provider)
-
-    @staticmethod
-    def workflow_provider_to_user_provider(
-        provider_controller: WorkflowToolProviderController,
-        labels: list[str] | None = None,
-        workflow_app_id: str | None = None,
-    ):
-        """
-        convert provider controller to user provider
-        """
-        return ToolProviderApiEntity(
-            id=provider_controller.provider_id,
-            author=provider_controller.entity.identity.author,
-            name=provider_controller.entity.identity.name,
-            description=provider_controller.entity.identity.description,
-            icon=provider_controller.entity.identity.icon,
-            icon_dark=provider_controller.entity.identity.icon_dark or "",
-            label=provider_controller.entity.identity.label,
-            type=ToolProviderType.WORKFLOW,
-            masked_credentials={},
-            is_team_authorization=True,
-            plugin_id=None,
-            plugin_unique_identifier=None,
-            tools=[],
-            labels=labels or [],
-            workflow_app_id=workflow_app_id,
-        )
-
-    @staticmethod
     def mcp_provider_to_user_provider(
         db_provider: MCPToolProvider,
         for_list: bool = False,
@@ -361,7 +325,7 @@ class ToolTransformService:
 
     @staticmethod
     def convert_tool_entity_to_api_entity(
-        tool: ApiToolBundle | WorkflowTool | Tool,
+        tool: ApiToolBundle | Tool,
         tenant_id: str,
         labels: list[str] | None = None,
     ) -> ToolApiEntity:

@@ -49,7 +49,7 @@ vi.mock('../status-indicators', () => ({
   default: () => <div>StatusIndicators</div>,
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/install-plugin-button', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/install-plugin-button', () => ({
   InstallPluginButton: ({
     onClick,
     onSuccess,

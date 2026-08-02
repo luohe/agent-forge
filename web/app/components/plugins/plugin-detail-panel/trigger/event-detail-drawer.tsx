@@ -2,7 +2,7 @@
 import type { TFunction } from 'i18next'
 import type { FC } from 'react'
 import type { TriggerEvent } from '@/app/components/plugins/types'
-import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
+import type { TriggerProviderApiEntity } from '@/app/components/workflow-shared/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -21,7 +21,7 @@ import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
 import OrgInfo from '@/app/components/plugins/card/base/org-info'
 import { triggerEventParametersToFormSchemas } from '@/app/components/tools/utils/to-form-schema'
-import Field from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show/field'
+import Field from '@/app/components/workflow-shared/nodes/_base/components/variable/object-child-tree-panel/show/field'
 
 type EventDetailDrawerProps = {
   eventInfo: TriggerEvent

@@ -1,6 +1,6 @@
 import type { AgentKnowledgeRetrievalItem } from './form-state'
 import { useTranslation } from 'react-i18next'
-import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+import { MetadataFilteringModeEnum } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import { RETRIEVE_TYPE } from '@/types/app'
 
 export type KnowledgeValidationIssueCode =

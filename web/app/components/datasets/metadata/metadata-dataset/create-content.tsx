@@ -5,7 +5,7 @@ import { noop } from 'es-toolkit/function'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/base/input'
-import OptionCard from '../../../workflow/nodes/_base/components/option-card'
+import OptionCard from '../../../workflow-shared/nodes/_base/components/option-card'
 import { DataType } from '../types'
 import Field from './field'
 

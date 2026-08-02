@@ -14,7 +14,7 @@ vi.mock('@/app/components/app/store', () => ({
   useStore: vi.fn(),
 }))
 
-vi.mock('@/app/components/workflow/run', () => ({
+vi.mock('@/app/components/workflow-shared/run', () => ({
   default: ({
     activeTab,
     runDetailUrl,

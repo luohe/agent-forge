@@ -1,15 +1,11 @@
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
-from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig as LLMModelConfig
 from graphon.nodes.parameter_extractor.entities import (
     ParameterConfig,
-    ParameterExtractorNodeData,
 )
 from graphon.nodes.question_classifier.entities import (
     ClassConfig,
-    QuestionClassifierNodeData,
 )
-from services.workflow_service import WorkflowService
 
 
 class PluginNodeBackwardsInvocation(BaseBackwardsInvocation):
@@ -34,35 +30,7 @@ class PluginNodeBackwardsInvocation(BaseBackwardsInvocation):
         :param query: str
         :return: dict
         """
-        # FIXME(-LAN-): Avoid import service into core
-        workflow_service = WorkflowService()
-        node_id = "1919810"
-        node_data = ParameterExtractorNodeData(
-            title="parameter_extractor",
-            desc="parameter_extractor",
-            parameters=parameters,
-            reasoning_mode="function_call",
-            query=[node_id, "query"],
-            model=model_config,
-            instruction=instruction,  # instruct with variables are not supported
-        )
-        node_data_dict = node_data.model_dump()
-        node_data_dict["type"] = BuiltinNodeTypes.PARAMETER_EXTRACTOR
-        execution = workflow_service.run_free_workflow_node(
-            node_data_dict,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            node_id=node_id,
-            user_inputs={
-                f"{node_id}.query": query,
-            },
-        )
-
-        return {
-            "inputs": execution.inputs,
-            "outputs": execution.outputs,
-            "process_data": execution.process_data,
-        }
+        raise NotImplementedError("Workflow engine removed")
 
     @classmethod
     def invoke_question_classifier(
@@ -85,30 +53,4 @@ class PluginNodeBackwardsInvocation(BaseBackwardsInvocation):
         :param query: str
         :return: dict
         """
-        # FIXME(-LAN-): Avoid import service into core
-        workflow_service = WorkflowService()
-        node_id = "1919810"
-        node_data = QuestionClassifierNodeData(
-            title="question_classifier",
-            desc="question_classifier",
-            query_variable_selector=[node_id, "query"],
-            model=model_config,
-            classes=classes,
-            instruction=instruction,  # instruct with variables are not supported
-        )
-        node_data_dict = node_data.model_dump()
-        execution = workflow_service.run_free_workflow_node(
-            node_data_dict,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            node_id=node_id,
-            user_inputs={
-                f"{node_id}.query": query,
-            },
-        )
-
-        return {
-            "inputs": execution.inputs,
-            "outputs": execution.outputs,
-            "process_data": execution.process_data,
-        }
+        raise NotImplementedError("Workflow engine removed")

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import type { FileEntity } from '../types'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { upload } from '@/service/base'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { TransferMethod } from '@/types/app'

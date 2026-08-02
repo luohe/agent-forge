@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import type { Viewport } from 'reactflow'
-import type { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
-import type { FormInputItem, UserAction } from '@/app/components/workflow/nodes/human-input/types'
+import type { ErrorHandleTypeEnum } from '@/app/components/workflow-shared/nodes/_base/components/error-handle/types'
+import type { FormInputItem, UserAction } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type {
   BlockEnum,
   CommonNodeType,
@@ -14,7 +14,7 @@ import type {
   Variable,
   VarType,
   WorkflowRunningStatus,
-} from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/types'
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import type { TransferMethod } from '@/types/app'
 

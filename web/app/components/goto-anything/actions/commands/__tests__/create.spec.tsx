@@ -3,7 +3,7 @@ import { createCommand } from '../create'
 // We spy on the store at module scope so the `create.open` handler that
 // register() pushes into the command bus can be observed by the tests.
 const mockOpenGenerator = vi.fn()
-vi.mock('@/app/components/workflow/workflow-generator/store', () => ({
+vi.mock('@/app/components/workflow-shared/workflow-generator/store', () => ({
   useWorkflowGeneratorStore: {
     getState: () => ({ openGenerator: mockOpenGenerator }),
   },

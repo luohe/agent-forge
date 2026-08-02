@@ -14,7 +14,7 @@ type HeaderWrapperProps = {
 
 const HeaderWrapper = ({ children }: HeaderWrapperProps) => {
   const pathname = usePathname()
-  const isBordered = ['/apps', '/snippets', '/datasets/create', '/tools'].includes(pathname)
+  const isBordered = ['/apps', '/datasets/create', '/tools'].includes(pathname)
   const inWorkflowCanvas = pathname.endsWith('/workflow')
   const isPipelineCanvas = pathname.endsWith('/pipeline')
   const storedHideHeader = useWorkflowCanvasMaximizeValue()

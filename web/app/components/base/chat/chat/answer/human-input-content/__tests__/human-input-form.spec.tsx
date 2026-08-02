@@ -1,10 +1,10 @@
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type { HumanInputFormData } from '@/types/workflow'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
-import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { UserActionButtonType } from '@/app/components/workflow-shared/nodes/human-input/types'
+import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import HumanInputForm from '../human-input-form'
 

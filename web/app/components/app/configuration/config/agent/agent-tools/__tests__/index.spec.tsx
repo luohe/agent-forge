@@ -3,9 +3,9 @@ import type { PropsWithChildren } from 'react'
 import type { Mock } from 'vitest'
 import type SettingBuiltInToolType from '../setting-built-in-tool'
 import type { Tool, ToolParameter } from '@/app/components/tools/types'
-import type ToolPickerType from '@/app/components/workflow/block-selector/tool-picker'
-import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type ToolPickerType from '@/app/components/workflow-shared/block-selector/tool-picker'
+import type { ToolDefaultValue } from '@/app/components/workflow-shared/block-selector/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { ModelConfig } from '@/models/debug'
 import type { AgentTool } from '@/types/app'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -67,7 +67,7 @@ const ToolPickerMock = (props: ToolPickerProps) => (
     </button>
   </div>
 )
-vi.mock('@/app/components/workflow/block-selector/tool-picker', () => ({
+vi.mock('@/app/components/workflow-shared/block-selector/tool-picker', () => ({
   default: (props: ToolPickerProps) => <ToolPickerMock {...props} />,
 }))
 

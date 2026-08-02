@@ -1,8 +1,8 @@
 'use client'
 import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AgentTool } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -28,7 +28,7 @@ import {
   addDefaultValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
-import ToolPicker from '@/app/components/workflow/block-selector/tool-picker'
+import ToolPicker from '@/app/components/workflow-shared/block-selector/tool-picker'
 import { MAX_TOOLS_NUM } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
 import { useMittContextSelector } from '@/context/mitt-context'

@@ -1,5 +1,5 @@
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
 import {
   Select,
   SelectContent,
@@ -16,7 +16,7 @@ import {
   isFileListFormInput,
   isParagraphFormInput,
   isSelectFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 
 export type HumanInputFieldValue = string | FileEntity | FileEntity[] | null
 

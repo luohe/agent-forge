@@ -1,11 +1,9 @@
 import logging
 from collections.abc import Sequence
-from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.llm_generator.llm_generator import LLMGenerator
 from core.memory.token_buffer_memory import TokenBufferMemory
@@ -38,7 +36,6 @@ from services.errors.message import (
     MessageNotExistsError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
-from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -279,28 +276,7 @@ class MessageService:
         suggested_questions_after_answer_config: SuggestedQuestionsAfterAnswerConfig = {"enabled": False}
 
         if app_model.mode == AppMode.ADVANCED_CHAT:
-            workflow_service = WorkflowService()
-            if invoke_from == InvokeFrom.DEBUGGER:
-                workflow = workflow_service.get_draft_workflow(app_model=app_model, session=session)
-            else:
-                workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
-
-            if workflow is None:
-                return []
-
-            app_config = AdvancedChatAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
-
-            if not app_config.additional_features:
-                raise ValueError("Additional features not found")
-
-            if not app_config.additional_features.suggested_questions_after_answer:
-                raise SuggestedQuestionsAfterAnswerDisabledError()
-
-            suggested_questions_after_answer = workflow.features_dict.get("suggested_questions_after_answer")
-            if isinstance(suggested_questions_after_answer, dict):
-                suggested_questions_after_answer_config = cast(
-                    SuggestedQuestionsAfterAnswerConfig, suggested_questions_after_answer
-                )
+            return []
         else:
             if not conversation.override_model_configs:
                 app_model_config = session.scalar(

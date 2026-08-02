@@ -8,7 +8,7 @@ import type {
   ModelConfig,
 } from '@/models/debug'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { AppModeEnum, ModelModeType, Resolution } from '@/types/app'
 
 export type SelectorTranslate<Ns extends Namespace> = <

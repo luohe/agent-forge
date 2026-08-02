@@ -53,9 +53,9 @@ vi.mock('@/utils/completion-params', () => ({
     mockFetchAndMergeValidCompletionParams(...args),
 }))
 
-vi.mock('@/app/components/workflow/nodes/knowledge-retrieval/utils', async () => {
+vi.mock('@/app/components/workflow-shared/nodes/knowledge-retrieval/utils', async () => {
   const actual = await vi.importActual<any>(
-    '@/app/components/workflow/nodes/knowledge-retrieval/utils',
+    '@/app/components/workflow-shared/nodes/knowledge-retrieval/utils',
   )
 
   return {

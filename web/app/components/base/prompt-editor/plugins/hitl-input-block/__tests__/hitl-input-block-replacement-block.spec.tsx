@@ -1,12 +1,12 @@
 import type { LexicalEditor } from 'lexical'
 import type { GetVarType } from '../../../types'
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
-import type { NodeOutPutVar, Var } from '@/app/components/workflow/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
+import type { NodeOutPutVar, Var } from '@/app/components/workflow-shared/types'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { render, waitFor } from '@testing-library/react'
 import { $nodesOfType } from 'lexical'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { BlockEnum, InputVarType } from '@/app/components/workflow-shared/types'
 import {
   getNodesByType,
   readEditorStateValue,

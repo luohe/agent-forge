@@ -1,5 +1,5 @@
 import type { AddOAuthButtonProps, Credential } from '@/app/components/plugins/plugin-auth/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
@@ -29,7 +29,7 @@ const pluginAuthState = vi.hoisted(() => ({
   invalidPluginCredentialInfo: vi.fn(),
 }))
 
-vi.mock('@/app/components/workflow/block-selector/tool-picker', () => ({
+vi.mock('@/app/components/workflow-shared/block-selector/tool-picker', () => ({
   ToolPickerContent: () => <div>Mock tool picker</div>,
 }))
 
@@ -40,7 +40,7 @@ vi.mock('@/context/account-state', async () => {
   }
 })
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
+vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: ({ toolIcon }: { toolIcon?: string | { content: string; background: string } }) => (
     <span aria-hidden data-testid="tool-icon">
       {typeof toolIcon === 'string' ? toolIcon : toolIcon?.content}

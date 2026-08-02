@@ -136,7 +136,7 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
   const emitAppMetaUpdate = useCallback(() => {
     if (!appDetail?.id) return
 
-    void import('@/app/components/workflow/collaboration/core/websocket-manager')
+    void import('@/app/components/workflow-shared/collaboration/core/websocket-manager')
       .then(({ webSocketClient }) => {
         const socket = webSocketClient.getSocket(appDetail.id)
         if (!socket) return
@@ -155,7 +155,7 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
     let unsubscribe: (() => void) | null = null
     let disposed = false
 
-    void import('@/app/components/workflow/collaboration/core/collaboration-manager')
+    void import('@/app/components/workflow-shared/collaboration/core/collaboration-manager')
       .then(({ collaborationManager }) => {
         if (disposed) return
 

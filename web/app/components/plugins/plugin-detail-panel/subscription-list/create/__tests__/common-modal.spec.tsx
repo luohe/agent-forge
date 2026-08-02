@@ -1,9 +1,9 @@
 import type * as React from 'react'
-import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscriptionBuilder } from '@/app/components/workflow-shared/block-selector/types'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
-import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
+import { TriggerCredentialType } from '@/app/components/workflow-shared/block-selector/types'
 import { CommonCreateModal } from '../common-modal'
 
 type PluginDetail = {

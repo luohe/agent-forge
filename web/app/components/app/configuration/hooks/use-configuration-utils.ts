@@ -20,7 +20,7 @@ import { produce } from 'immer'
 import {
   getMultipleRetrievalConfig,
   getSelectedDatasetsMode,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/utils'
 import {
   DEFAULT_AGENT_SETTING,
   DEFAULT_CHAT_PROMPT_CONFIG,

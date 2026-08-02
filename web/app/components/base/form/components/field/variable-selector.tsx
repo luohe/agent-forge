@@ -1,6 +1,6 @@
 import type { LabelProps } from '../label'
 import { cn } from '@langgenius/dify-ui/cn'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
+import VarReferencePicker from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker'
 import Label from '../label'
 
 type VariableOrConstantInputFieldProps = {

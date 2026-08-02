@@ -43,7 +43,6 @@ import Empty from './empty'
 import FirstEmptyState from './first-empty-state'
 import { useAppsQueryState } from './hooks/use-apps-query-state'
 import { useDSLDragDrop } from './hooks/use-dsl-drag-drop'
-import { useWorkflowOnlineUsers } from './hooks/use-workflow-online-users'
 import { StarredAppList } from './starred-app-list'
 import { StudioListHeader } from './studio-list-header'
 
@@ -214,20 +213,6 @@ function List({ controlRefreshList = 0, onCreateLearnDify, onTryLearnDify }: Pro
   const apps = useMemo(() => pages.flatMap(({ data: pageApps }) => pageApps), [pages])
   const starredApps = useMemo(() => starredAppList?.data ?? [], [starredAppList?.data])
 
-  const workflowOnlineUserAppIds = useMemo(() => {
-    const appIds = new Set<string>()
-    apps.forEach((app) => {
-      if (app.mode === AppModeEnum.WORKFLOW || app.mode === AppModeEnum.ADVANCED_CHAT)
-        appIds.add(app.id)
-    })
-    return Array.from(appIds)
-  }, [apps])
-
-  const { onlineUsersMap: workflowOnlineUsersMap } = useWorkflowOnlineUsers({
-    appIds: workflowOnlineUserAppIds,
-    enabled: systemFeatures.enable_collaboration_mode,
-  })
-
   const hasResolvedFirstPage = pages.length > 0
   const hasAnyApp = (pages[0]?.total ?? 0) > 0
   const hasActiveFilters =
@@ -385,7 +370,6 @@ function List({ controlRefreshList = 0, onCreateLearnDify, onTryLearnDify }: Pro
                   <AppCard
                     key={app.id}
                     app={app}
-                    onlineUsers={workflowOnlineUsersMap[app.id] ?? []}
                     onRefresh={refreshAppLists}
                     onOpenTagManagement={() => setShowTagManagementModal(true)}
                     stepByStepTourActionMenuOpen={

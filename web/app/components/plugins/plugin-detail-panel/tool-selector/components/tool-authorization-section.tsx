@@ -1,5 +1,5 @@
 'use client'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import Divider from '@/app/components/base/divider'
 import { AuthCategory, PluginAuthInAgent } from '@/app/components/plugins/plugin-auth'
 import { CollectionType } from '@/app/components/tools/types'

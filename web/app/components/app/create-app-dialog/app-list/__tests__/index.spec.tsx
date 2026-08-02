@@ -160,7 +160,7 @@ vi.mock('@/service/use-apps', () => ({
 vi.mock('@/service/explore', () => ({
   fetchAppDetail: (...args: unknown[]) => mockFetchAppDetail(...args),
 }))
-vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
+vi.mock('@/app/components/workflow-shared/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({
     handleCheckPluginDependencies: (...args: unknown[]) =>
       mockHandleCheckPluginDependencies(...args),

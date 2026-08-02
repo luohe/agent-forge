@@ -11,7 +11,7 @@ vi.mock('@/context/i18n', () => ({
 
 const mockSetTriggerStatus = vi.fn()
 const mockSetTriggerStatuses = vi.fn()
-vi.mock('@/app/components/workflow/store/trigger-status', () => ({
+vi.mock('@/app/components/workflow-shared/store/trigger-status', () => ({
   useTriggerStatusStore: () => ({
     setTriggerStatus: mockSetTriggerStatus,
     setTriggerStatuses: mockSetTriggerStatuses,
@@ -51,7 +51,7 @@ vi.mock('@/utils', () => ({
   canFindTool: () => false,
 }))
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
+vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: ({ type }: { type: string }) => (
     <div data-testid="block-icon" data-type={type}>
       BlockIcon

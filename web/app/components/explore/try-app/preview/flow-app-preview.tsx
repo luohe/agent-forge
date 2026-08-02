@@ -1,12 +1,12 @@
 'use client'
 import type { JsonObject2 } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { FC } from 'react'
-import type { Edge, Node } from '@/app/components/workflow/types'
+import type { Edge, Node } from '@/app/components/workflow-shared/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
 import Loading from '@/app/components/base/loading'
-import { BlockEnum } from '@/app/components/workflow/types'
-import WorkflowPreview from '@/app/components/workflow/workflow-preview'
+import { BlockEnum } from '@/app/components/workflow-shared/types'
+import WorkflowPreview from '@/app/components/workflow-shared/workflow-preview'
 import { useGetTryAppFlowPreview } from '@/service/use-try-app'
 
 type Props = {

@@ -20,13 +20,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.file import remote_fetcher
 from core.plugin.entities.plugin import PluginDependency
 from core.rbac import RBACPermission
-from core.trigger.constants import (
-    TRIGGER_PLUGIN_NODE_TYPE,
-    TRIGGER_SCHEDULE_NODE_TYPE,
-    TRIGGER_WEBHOOK_NODE_TYPE,
-)
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
-from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.ext_redis import redis_client
 from factories import variable_factory
@@ -45,10 +39,7 @@ from services.dsl_version import check_version_compatibility
 from services.enterprise.rbac_service import RBACService
 from services.entities.dsl_entities import CheckDependenciesResult, DslImportWarning, ImportMode, ImportStatus
 from services.errors.account import NoPermissionError
-from services.errors.app import WorkflowNotFoundError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.workflow_draft_variable_service import WorkflowDraftVariableService
-from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -283,8 +274,7 @@ class AppDslService:
                 import_app_id=import_app_id,
             )
 
-            draft_var_srv = WorkflowDraftVariableService(session=self._session)
-            draft_var_srv.delete_app_workflow_variables(app_id=app.id)
+            # WorkflowDraftVariableService removed with workflow engine
             result_status = self._status_with_warnings(status)
             return Import(
                 id=import_id,
@@ -508,40 +498,7 @@ class AppDslService:
                     for obj in conversation_variables_list
                 ]
 
-                workflow_service = WorkflowService()
-                current_draft_workflow = workflow_service.get_draft_workflow(app_model=app, session=self._session)
-                if current_draft_workflow:
-                    unique_hash = current_draft_workflow.unique_hash
-                else:
-                    unique_hash = None
-                graph = workflow_data.get("graph", {})
-                for node in graph.get("nodes", []):
-                    if node.get("data", {}).get("type", "") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-                        dataset_ids = node["data"].get("dataset_ids", [])
-                        node["data"]["dataset_ids"] = [
-                            decrypted_id
-                            for dataset_id in dataset_ids
-                            if (
-                                decrypted_id := self.decrypt_dataset_id(
-                                    encrypted_data=dataset_id, tenant_id=app.tenant_id
-                                )
-                            )
-                        ]
-                raw_agent_packages = data.get("agent_packages") or {}
-                if not isinstance(raw_agent_packages, Mapping):
-                    raise ValueError("agent_packages must be a mapping")
-                draft_workflow = workflow_service.sync_draft_workflow(
-                    app_model=app,
-                    graph=graph,
-                    features=workflow_data.get("features", {}),
-                    unique_hash=unique_hash,
-                    account=account,
-                    environment_variables=environment_variables,
-                    conversation_variables=conversation_variables,
-                    session=self._session,
-                    commit=True,
-                    sync_agent_bindings=False,
-                )
+                raise NotImplementedError("Workflow engine removed: cannot sync draft workflow during import")
             case AppMode.CHAT | AppMode.AGENT_CHAT | AppMode.COMPLETION:
                 # Initialize model config
                 model_config = data.get("model_config")
@@ -636,52 +593,7 @@ class AppDslService:
         :param export_data: export data
         :param app_model: App instance
         """
-        workflow_service = WorkflowService()
-        workflow = workflow_service.get_draft_workflow(app_model, workflow_id, session=session)
-        if not workflow:
-            raise WorkflowNotFoundError("Missing draft workflow configuration, please check.")
-
-        workflow_dict = workflow.to_dict(include_secret=include_secret)
-        graph = workflow_dict.get("graph", {})
-        workflow_dict["graph"] = graph
-        # TODO: refactor: we need a better way to filter workspace related data from nodes
-        for node in workflow_dict.get("graph", {}).get("nodes", []):
-            node_data = node.get("data", {})
-            if not node_data:
-                continue
-            data_type = node_data.get("type", "")
-            if data_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-                dataset_ids = node_data.get("dataset_ids", [])
-                node_data["dataset_ids"] = [
-                    cls.encrypt_dataset_id(dataset_id=dataset_id, tenant_id=app_model.tenant_id)
-                    for dataset_id in dataset_ids
-                ]
-            # filter credential id from tool node
-            if not include_secret and data_type == BuiltinNodeTypes.TOOL:
-                node_data.pop("credential_id", None)
-            # filter credential id from agent node
-            if not include_secret and data_type == BuiltinNodeTypes.AGENT:
-                for tool in node_data.get("agent_parameters", {}).get("tools", {}).get("value", []):
-                    tool.pop("credential_id", None)
-            if data_type == TRIGGER_SCHEDULE_NODE_TYPE:
-                # override the config with the default config
-                node_data["config"] = TriggerScheduleNode.get_default_config()["config"]
-            if data_type == TRIGGER_WEBHOOK_NODE_TYPE:
-                # clear the webhook_url
-                node_data["webhook_url"] = ""
-                node_data["webhook_debug_url"] = ""
-            if data_type == TRIGGER_PLUGIN_NODE_TYPE:
-                # clear the subscription_id
-                node_data["subscription_id"] = ""
-
-        export_data["workflow"] = workflow_dict
-        dependencies = cls._extract_dependencies_from_workflow(workflow)
-        export_data["dependencies"] = [
-            jsonable_encoder(d.model_dump())
-            for d in DependenciesAnalysisService.generate_dependencies(
-                tenant_id=app_model.tenant_id, dependencies=dependencies
-            )
-        ]
+        raise NotImplementedError("Workflow engine removed: cannot export workflow data")
 
     def _status_with_warnings(self, status: ImportStatus) -> ImportStatus:
         if status == ImportStatus.COMPLETED and self._warnings:

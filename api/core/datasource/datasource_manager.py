@@ -26,7 +26,6 @@ from core.datasource.website_crawl.website_crawl_provider import WebsiteCrawlDat
 from core.db.session_factory import session_factory
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.datasource.entities import DatasourceParameter, OnlineDriveDownloadFileParam
 from factories import file_factory
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType, get_file_type_by_mime_type
@@ -36,6 +35,10 @@ from models.tools import ToolFile
 from services.datasource_provider_service import DatasourceProviderService
 
 logger = logging.getLogger(__name__)
+
+# Stub types for removed workflow datasource node entities
+DatasourceParameter = Any
+OnlineDriveDownloadFileParam = Any
 _file_access_controller = DatabaseFileAccessController()
 
 

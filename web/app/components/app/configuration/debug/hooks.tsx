@@ -2,7 +2,7 @@ import type { DebugWithSingleOrMultipleModelConfigs, ModelAndParameter } from '.
 import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import { cloneDeep } from 'es-toolkit/object'
 import { useCallback, useRef, useState } from 'react'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'

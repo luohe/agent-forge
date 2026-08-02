@@ -1,7 +1,7 @@
 'use client'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
-import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
+import type { TriggerSubscription } from '@/app/components/workflow-shared/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { toast } from '@langgenius/dify-ui/toast'

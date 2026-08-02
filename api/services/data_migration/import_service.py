@@ -16,12 +16,10 @@ from uuid import UUID
 import sqlalchemy as sa
 import yaml
 from sqlalchemy import or_
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
-from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
-from extensions.ext_database import db
-from libs.datetime_utils import naive_utc_now
+from core.tools.entities.tool_entities import ApiProviderSchemaType
 from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import ApiTokenType
 from models.model import App
@@ -45,8 +43,6 @@ from services.data_migration.entities import (
 from services.entities.dsl_entities import ImportStatus
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.mcp_tools_manage_service import MCPToolManageService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
-from services.workflow_service import WorkflowService
 
 
 @dataclass(frozen=True)
@@ -573,154 +569,12 @@ class MigrationImportService:
         *,
         session: Session,
     ) -> None:
-        if not package.workflow_tools:
-            return
-        account = session.get(Account, target.operator_id)
-        if account is None:
-            raise MigrationDataError(f"Operator account not found: {target.operator_id}")
-        for workflow_tool_data in package.workflow_tools:
-            app_id = self._optional_string(workflow_tool_data.get("app_id"))
-            resolved_app_id = id_mapping.get(app_id or "", app_id)
-            if (
-                not resolved_app_id
-                or self._find_existing_app(resolved_app_id, target.tenant_id, session=session) is None
-            ):
-                report_items.append(
-                    ResourceReportItem(
-                        ResourceType.WORKFLOW_TOOL,
-                        str(workflow_tool_data.get("id", workflow_tool_data.get("name", ""))),
-                        self._optional_string(workflow_tool_data.get("name")),
-                        "unresolved",
-                        "Referenced workflow app was not found in the target tenant; workflow tool was skipped.",
-                    )
-                )
-                continue
-            try:
-                self._ensure_workflow_app_is_published(target, account, resolved_app_id, session=session)
-            except Exception as exc:
-                report_items.append(
-                    ResourceReportItem(
-                        ResourceType.WORKFLOW_TOOL,
-                        str(workflow_tool_data.get("id", workflow_tool_data.get("name", ""))),
-                        self._optional_string(workflow_tool_data.get("name")),
-                        "unresolved",
-                        f"Referenced workflow app could not be published: {exc}",
-                    )
-                )
-                continue
-            workflow_tool_id = self._optional_string(workflow_tool_data.get("id"))
-            tool_name = self._required_string(workflow_tool_data, "name", "workflow_tool")
-            lookup_workflow_tool_id = workflow_tool_id if options.id_strategy == IdStrategy.PRESERVE_ID else None
-            existing = self._find_existing_workflow_tool(
-                target.tenant_id, lookup_workflow_tool_id, tool_name, resolved_app_id, session=session
-            )
-            if existing is not None and options.conflict_strategy == ConflictStrategy.FAIL:
-                raise MigrationDataError(f"Workflow tool already exists and conflict_strategy=fail: {tool_name}")
-            if existing is not None and options.conflict_strategy == ConflictStrategy.SKIP:
-                if workflow_tool_id:
-                    self._record_id_mappings(
-                        id_mapping,
-                        id_mapping_details,
-                        ResourceType.WORKFLOW_TOOL,
-                        tool_name,
-                        {workflow_tool_id},
-                        existing.id,
-                    )
-                report_items.append(ResourceReportItem(ResourceType.WORKFLOW_TOOL, existing.id, tool_name, "skipped"))
-                continue
-            raw_icon = workflow_tool_data.get("icon")
-            icon = (
-                cast(dict[str, Any], raw_icon)
-                if isinstance(raw_icon, dict)
-                else {"content": "🤖", "background": "#FFEAD5"}
-            )
-            raw_parameters = workflow_tool_data.get("parameters")
-            parameters = [
-                parameter
-                if isinstance(parameter, WorkflowToolParameterConfiguration)
-                else WorkflowToolParameterConfiguration(**parameter)
-                for parameter in (raw_parameters if isinstance(raw_parameters, list) else [])
-                if isinstance(parameter, dict | WorkflowToolParameterConfiguration)
-            ]
-            raw_labels = workflow_tool_data.get("labels")
-            labels = [str(label) for label in raw_labels] if isinstance(raw_labels, list) else []
-            label = self._optional_string(workflow_tool_data.get("label")) or tool_name
-            description = self._optional_string(workflow_tool_data.get("description")) or ""
-            privacy_policy = self._optional_string(workflow_tool_data.get("privacy_policy")) or ""
-            if existing is not None:
-                WorkflowToolManageService.update_workflow_tool(
-                    user_id=account.id,
-                    tenant_id=target.tenant_id,
-                    workflow_tool_id=existing.id,
-                    name=tool_name,
-                    label=label,
-                    icon=icon,
-                    description=description,
-                    parameters=parameters,
-                    privacy_policy=privacy_policy,
-                    labels=labels,
-                )
-                status = "updated"
-                identifier = existing.id
-            else:
-                import_id = workflow_tool_id if options.id_strategy == IdStrategy.PRESERVE_ID else ""
-                WorkflowToolManageService.create_workflow_tool(
-                    user_id=account.id,
-                    tenant_id=target.tenant_id,
-                    workflow_app_id=resolved_app_id,
-                    name=tool_name,
-                    label=label,
-                    icon=icon,
-                    description=description,
-                    parameters=parameters,
-                    privacy_policy=privacy_policy,
-                    labels=labels,
-                    import_id=import_id or "",
-                )
-                status = "created"
-                target_provider = self._find_existing_workflow_tool(
-                    target.tenant_id, import_id or None, tool_name, resolved_app_id, session=session
-                )
-                if target_provider is None:
-                    raise MigrationDataError(f"Workflow tool was not created: {tool_name}")
-                identifier = target_provider.id
-            if workflow_tool_id:
-                self._record_id_mappings(
-                    id_mapping,
-                    id_mapping_details,
-                    ResourceType.WORKFLOW_TOOL,
-                    tool_name,
-                    {workflow_tool_id},
-                    identifier,
-                )
-            report_items.append(ResourceReportItem(ResourceType.WORKFLOW_TOOL, identifier, tool_name, status))
+        pass
 
     def _ensure_workflow_app_is_published(
         self, target: ImportTarget, account: Account, app_id: str, *, session: Session
     ) -> None:
-        app = self._find_existing_app(app_id, target.tenant_id, session=session)
-        if app is None:
-            raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
-        if app.workflow_id:
-            return
-        workflow_service = WorkflowService()
-        with sessionmaker(db.engine).begin() as session:
-            app_in_session = session.get(App, app_id)
-            account_in_session = session.get(Account, account.id)
-            if app_in_session is None:
-                raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
-            if account_in_session is None:
-                raise MigrationDataError(f"Operator account not found: {account.id}")
-            workflow = workflow_service.publish_workflow(
-                session=session,
-                app_model=app_in_session,
-                account=account_in_session,
-                marked_name="Migration import",
-                marked_comment="Published automatically for workflow tool import.",
-            )
-            app_in_session.workflow_id = workflow.id
-            app_in_session.updated_by = account.id
-            app_in_session.updated_at = naive_utc_now()
+        raise NotImplementedError("Workflow engine removed")
 
     def _import_mcp_tools(
         self,

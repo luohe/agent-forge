@@ -48,7 +48,7 @@ vi.mock('@/app/components/base/features/new-feature-panel', () => ({
   default: () => <div data-testid="feature-panel" />,
 }))
 
-vi.mock('@/app/components/workflow/plugin-dependency', () => ({
+vi.mock('@/app/components/workflow-shared/plugin-dependency', () => ({
   default: () => <div data-testid="plugin-dependency" />,
 }))
 

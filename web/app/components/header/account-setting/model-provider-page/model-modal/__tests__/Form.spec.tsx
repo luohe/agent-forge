@@ -9,7 +9,7 @@ import type {
   FormValue,
 } from '../../declarations'
 import type { AppSelectorValue } from '@/app/components/plugins/plugin-detail-panel/app-selector'
-import type { NodeOutPutVar } from '@/app/components/workflow/types'
+import type { NodeOutPutVar } from '@/app/components/workflow-shared/types'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormTypeEnum } from '../../declarations'
@@ -82,7 +82,7 @@ vi.mock('@/app/components/plugins/plugin-detail-panel/tool-selector', () => ({
   },
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference-picker', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
   default: ({
     filterVar,
     onChange,

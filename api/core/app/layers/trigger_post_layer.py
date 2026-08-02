@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar, override
 
 from pydantic import TypeAdapter
+from tasks.workflow_cfs_scheduler.cfs_scheduler import AsyncWorkflowCFSPlanEntity
 
 from core.db.session_factory import session_factory
-from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.graph_engine.layers import GraphEngineLayer
 from graphon.graph_events import (
     GraphEngineEvent,
@@ -16,7 +16,6 @@ from graphon.graph_events import (
 )
 from models.enums import WorkflowTriggerStatus
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
-from tasks.workflow_cfs_scheduler.cfs_scheduler import AsyncWorkflowCFSPlanEntity
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +66,14 @@ class TriggerPostLayer(GraphEngineLayer):
                 # Extract relevant data from result
                 outputs = self.graph_runtime_state.outputs
 
-                # BASICLY, workflow_execution_id is the same as workflow_run_id
-                workflow_run_id = get_system_text(
-                    self.graph_runtime_state.variable_pool,
-                    SystemVariableKey.WORKFLOW_EXECUTION_ID,
-                )
+                # Extract workflow_run_id from variable pool
+                workflow_run_id: str | None = None
+                try:
+                    seg = self.graph_runtime_state.variable_pool.get(["sys", "workflow_execution_id"])
+                    if seg is not None:
+                        workflow_run_id = str(seg.value) if seg.value else None
+                except Exception:  # noqa: S110
+                    pass
                 assert workflow_run_id, "Workflow run id is not set"
 
                 total_tokens = self.graph_runtime_state.total_tokens

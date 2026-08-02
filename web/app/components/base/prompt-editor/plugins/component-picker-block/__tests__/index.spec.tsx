@@ -10,7 +10,7 @@ import type {
   VariableBlockType,
   WorkflowVariableBlockType,
 } from '../../../types'
-import type { NodeOutPutVar, Var } from '@/app/components/workflow/types'
+import type { NodeOutPutVar, Var } from '@/app/components/workflow-shared/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -30,8 +30,8 @@ import {
 } from 'lexical'
 import * as React from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
-import { VAR_REFERENCE_CHILD_POPUP_CLASS_NAME } from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
-import { VarType } from '@/app/components/workflow/types'
+import { VAR_REFERENCE_CHILD_POPUP_CLASS_NAME } from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-vars'
+import { VarType } from '@/app/components/workflow-shared/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../../agent-output-block/commands'

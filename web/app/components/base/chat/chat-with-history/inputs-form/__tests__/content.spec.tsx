@@ -3,11 +3,11 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import InputsFormContent from '../content'
 
 // Keep lightweight mocks for non-base project components
-vi.mock('@/app/components/workflow/nodes/_base/components/before-run-form/bool-input', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
   default: ({
     value,
     onChange,
@@ -28,7 +28,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/before-run-form/bool-i
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({
     onChange,
     value,

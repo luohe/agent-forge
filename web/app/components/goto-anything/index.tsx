@@ -35,7 +35,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
+import { selectWorkflowNode } from '@/app/components/workflow-shared/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
 import { usePathname, useRouter } from '@/next/navigation'
 import { PluginInstallPermissionProvider } from '../plugins/install-plugin/components/plugin-install-permission-provider'
@@ -55,7 +55,6 @@ import { GOTO_ANYTHING_HOTKEY } from './hotkeys'
 
 const appWorkflowPathPattern = /^\/app\/[^/]+\/workflow$/
 const sharedWorkflowPathPattern = /^\/workflow\/[^/]+$/
-const ragPipelinePathPattern = /^\/datasets\/[^/]+\/pipeline$/
 
 type CommandOption = {
   kind: 'command-option'
@@ -204,14 +203,13 @@ function GotoAnythingDialog() {
   const defaultLocale = useGetLanguage()
   const isWorkflowPage =
     appWorkflowPathPattern.test(pathname) || sharedWorkflowPathPattern.test(pathname)
-  const isRagPipelinePage = ragPipelinePathPattern.test(pathname)
   const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
   const [searchQuery, setSearchQuery] = useState('')
   const [activePlugin, setActivePlugin] = useState<Plugin>()
   const inputRef = useRef<HTMLInputElement>(null)
   const actions = useMemo(
-    () => createActions(isWorkflowPage, isRagPipelinePage),
-    [isWorkflowPage, isRagPipelinePage],
+    () => createActions(isWorkflowPage),
+    [isWorkflowPage],
   )
   const trimmedSearchQuery = searchQuery.trim()
   const isCommandsMode = isCommandSelectionQuery(searchQuery, actions)

@@ -1,5 +1,5 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
-import type { UploadFileSetting } from '@/app/components/workflow/types'
+import type { UploadFileSetting } from '@/app/components/workflow-shared/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
 import * as React from 'react'
@@ -7,8 +7,8 @@ import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
-import FileUploadSetting from '@/app/components/workflow/nodes/_base/components/file-upload-setting'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import FileUploadSetting from '@/app/components/workflow-shared/nodes/_base/components/file-upload-setting'
+import { SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 
 type SettingContentProps = {
   imageUpload?: boolean

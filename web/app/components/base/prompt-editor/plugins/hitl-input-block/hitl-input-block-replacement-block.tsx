@@ -1,6 +1,6 @@
 import type { TextNode } from 'lexical'
 import type { HITLInputBlockType } from '../../types'
-import type { Var } from '@/app/components/workflow/types'
+import type { Var } from '@/app/components/workflow-shared/types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { $applyNodeReplacement } from 'lexical'

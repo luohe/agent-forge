@@ -6,7 +6,7 @@ import { useClickAway } from 'ahooks'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '@/app/components/app/store'
-import Run from '@/app/components/workflow/run'
+import Run from '@/app/components/workflow-shared/run'
 
 type RunActiveTab = 'RESULT' | 'DETAIL' | 'TRACING'
 

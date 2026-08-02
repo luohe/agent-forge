@@ -521,7 +521,7 @@ describe('Documents', () => {
       screen.getByTestId('add-document-btn').click()
 
       expect(mockPush).toHaveBeenCalledWith(
-        '/datasets/test-dataset-id/documents/create-from-pipeline',
+        '/datasets/test-dataset-id/documents/create',
       )
     })
 

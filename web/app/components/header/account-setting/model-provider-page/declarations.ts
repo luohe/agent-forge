@@ -1,4 +1,4 @@
-import type { SchemaRoot } from '@/app/components/workflow/nodes/llm/types'
+import type { SchemaRoot } from '@/app/components/workflow-shared/nodes/llm/types'
 
 export type FormValue = Record<string, any>
 

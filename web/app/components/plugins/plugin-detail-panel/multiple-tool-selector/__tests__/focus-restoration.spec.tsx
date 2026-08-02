@@ -1,10 +1,10 @@
-import type { ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { CollectionType } from '@/app/components/tools/types'
-import { MCPToolAvailabilityProvider } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
+import { MCPToolAvailabilityProvider } from '@/app/components/workflow-shared/nodes/_base/components/mcp-tool-availability'
 import MultipleToolSelector from '../index'
 
 const mockTools = vi.hoisted(() => ({

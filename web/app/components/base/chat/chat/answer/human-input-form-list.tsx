@@ -2,11 +2,11 @@ import type { HumanInputFormSubmitData } from './human-input-content/type'
 import type {
   DeliveryMethod,
   HumanInputNodeType,
-} from '@/app/components/workflow/nodes/human-input/types'
-import type { Node } from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
+import type { Node } from '@/app/components/workflow-shared/types'
 import type { HumanInputFormData } from '@/types/workflow'
 import { useMemo } from 'react'
-import { DeliveryMethodType } from '@/app/components/workflow/nodes/human-input/types'
+import { DeliveryMethodType } from '@/app/components/workflow-shared/nodes/human-input/types'
 import ContentWrapper from './human-input-content/content-wrapper'
 import { UnsubmittedHumanInputContent } from './human-input-content/unsubmitted'
 

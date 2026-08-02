@@ -1,5 +1,5 @@
 import type { ModelParameterRule } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { env } from '@/env'
 import { PromptRole } from '@/models/debug'
 import { PipelineInputVarType } from '@/models/pipeline'

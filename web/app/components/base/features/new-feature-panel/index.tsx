@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
-import type { InputVar } from '@/app/components/workflow/types'
+import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { PromptVariable } from '@/models/debug'
 import { DrawerCloseButton } from '@langgenius/dify-ui/drawer'
 import { useTranslation } from 'react-i18next'

@@ -1,4 +1,4 @@
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type { HumanInputFormValue } from '@/types/workflow'
 import {
   Select,
@@ -17,7 +17,7 @@ import {
   isFileListFormInput,
   isParagraphFormInput,
   isSelectFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 
 type SubmittedContentItemProps = {
   content: string

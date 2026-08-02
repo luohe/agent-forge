@@ -2,8 +2,8 @@
 import type { FC } from 'react'
 import * as React from 'react'
 import { ApiConnection } from '@/app/components/base/icons/src/vender/solid/development'
-import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
-import { InputVarType } from '@/app/components/workflow/types'
+import InputVarTypeIcon from '@/app/components/workflow-shared/nodes/_base/components/input-var-type-icon'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 
 export type IInputTypeIconProps = {
   type: 'string' | 'select'

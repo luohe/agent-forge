@@ -1,13 +1,13 @@
 import type { LexicalEditor } from 'lexical'
 import type { UpdateWorkflowNodesMapPayload } from '../index'
-import type { ValueSelector, Var } from '@/app/components/workflow/types'
+import type { ValueSelector, Var } from '@/app/components/workflow-shared/types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useReactFlow, useStoreApi } from 'reactflow'
-import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { Type } from '@/app/components/workflow-shared/nodes/llm/types'
+import { BlockEnum, VarType } from '@/app/components/workflow-shared/types'
 import { useSelectOrDelete } from '../../../hooks'
 import WorkflowVariableBlockComponent from '../component'
 import { UPDATE_WORKFLOW_NODES_MAP } from '../index'
@@ -23,19 +23,19 @@ vi.mock('@lexical/react/LexicalComposerContext')
 vi.mock('@lexical/utils')
 vi.mock('reactflow')
 vi.mock('../../../hooks')
-vi.mock('@/app/components/workflow/utils', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/app/components/workflow/utils')>()
+vi.mock('@/app/components/workflow-shared/utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/components/workflow-shared/utils')>()
   return {
     ...actual,
     isExceptionVariable: mockIsExceptionVariable,
   }
 })
 vi.mock(
-  '@/app/components/workflow/nodes/_base/components/variable/utils',
+  '@/app/components/workflow-shared/nodes/_base/components/variable/utils',
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import('@/app/components/workflow/nodes/_base/components/variable/utils')
+        typeof import('@/app/components/workflow-shared/nodes/_base/components/variable/utils')
       >()
     return {
       ...actual,
@@ -54,7 +54,7 @@ vi.mock(
     }
   },
 )
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/variable-label', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/variable-label', () => ({
   VariableLabelInEditor: (props: {
     onClick: (e: React.MouseEvent) => void
     errorMsg?: string
@@ -70,7 +70,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/variable/variable-labe
     )
   },
 }))
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-full-path-panel', () => ({
   default: (props: { nodeName: string; path: string[]; varType: Type; nodeType?: BlockEnum }) => (
     <div data-testid="var-full-path-panel">{props.nodeName}</div>
   ),

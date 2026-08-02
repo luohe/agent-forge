@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import type { ToolWithProvider } from '../../../workflow/types'
+import type { ToolWithProvider } from '../../../workflow-shared/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,

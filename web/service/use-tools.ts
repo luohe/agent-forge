@@ -6,7 +6,7 @@ import type {
   Tool,
   WorkflowToolProviderResponse,
 } from '@/app/components/tools/types'
-import type { RAGRecommendedPlugins, ToolWithProvider } from '@/app/components/workflow/types'
+import type { RAGRecommendedPlugins, ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AppIconType } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CollectionType } from '@/app/components/tools/types'

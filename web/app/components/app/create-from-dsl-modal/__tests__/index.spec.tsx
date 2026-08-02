@@ -101,7 +101,7 @@ vi.mock('@/service/use-apps', () => ({
   useInvalidateAppList: () => mockInvalidateAppList,
 }))
 
-vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
+vi.mock('@/app/components/workflow-shared/plugin-dependency/hooks', () => ({
   usePluginDependencies: () => ({
     handleCheckPluginDependencies: mockHandleCheckPluginDependencies,
   }),

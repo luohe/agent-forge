@@ -1,6 +1,6 @@
 import type { HumanInputFieldValue } from './field-renderer'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type { Locale } from '@/i18n-config'
 import type { HumanInputResolvedValue } from '@/types/workflow'
 import dayjs from 'dayjs'
@@ -14,7 +14,7 @@ import {
   isParagraphFormInput,
   isSelectFormInput,
   UserActionButtonType,
-} from '@/app/components/workflow/nodes/human-input/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 import 'dayjs/locale/en'
 import 'dayjs/locale/zh-cn'
 import 'dayjs/locale/ja'

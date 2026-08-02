@@ -21,7 +21,7 @@ import { BracketsX } from '@/app/components/base/icons/src/vender/line/developme
 import { File05 } from '@/app/components/base/icons/src/vender/solid/files'
 import { MessageClockCircle, Tool03 } from '@/app/components/base/icons/src/vender/solid/general'
 import { UserEdit02 } from '@/app/components/base/icons/src/vender/solid/users'
-import { VarType } from '@/app/components/workflow/types'
+import { VarType } from '@/app/components/workflow-shared/types'
 import { INSERT_CONTEXT_BLOCK_COMMAND } from '../context-block'
 import { $createCustomTextNode } from '../custom-text/node'
 import { INSERT_HISTORY_BLOCK_COMMAND } from '../history-block'

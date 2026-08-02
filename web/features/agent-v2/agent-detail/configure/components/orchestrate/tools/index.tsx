@@ -2,8 +2,8 @@
 
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { ToolSettingTarget } from './types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type {
   AgentCliTool,
   AgentProviderTool,
@@ -17,7 +17,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseToolProviderType } from '@/app/components/tools/provider-type'
 import { CollectionType } from '@/app/components/tools/types'
-import { ToolPickerContent } from '@/app/components/workflow/block-selector/tool-picker'
+import { ToolPickerContent } from '@/app/components/workflow-shared/block-selector/tool-picker'
 import { useGetLanguage } from '@/context/i18n'
 import {
   addProviderToolsAtom,

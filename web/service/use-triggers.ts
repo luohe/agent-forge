@@ -12,12 +12,12 @@ import type {
   TriggerSubscription,
   TriggerSubscriptionBuilder,
   TriggerWithProvider,
-} from '@/app/components/workflow/block-selector/types'
+} from '@/app/components/workflow-shared/block-selector/types'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
-import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
+import { TriggerCredentialType } from '@/app/components/workflow-shared/block-selector/types'
 import { consoleClient, consoleQuery } from '@/service/client'
 import { useInvalid } from './use-base'
 
@@ -40,7 +40,7 @@ type GeneratedTriggerProvider =
 type GeneratedTriggerSubscription =
   import('@dify/contracts/api/console/workspaces/types.gen').TriggerProviderSubscriptionApiEntity
 type TriggerProviderApiEntity =
-  import('@/app/components/workflow/block-selector/types').TriggerProviderApiEntity
+  import('@/app/components/workflow-shared/block-selector/types').TriggerProviderApiEntity
 
 const getString = (value: unknown) => {
   return typeof value === 'string' ? value : ''

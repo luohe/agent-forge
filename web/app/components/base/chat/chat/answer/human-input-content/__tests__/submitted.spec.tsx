@@ -1,7 +1,7 @@
 import type { HumanInputFilledFormData } from '@/types/workflow'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import { SubmittedHumanInputContent } from '../submitted'
 

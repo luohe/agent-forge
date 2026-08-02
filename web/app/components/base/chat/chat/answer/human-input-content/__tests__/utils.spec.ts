@@ -1,7 +1,7 @@
-import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { FormInputItem } from '@/app/components/workflow-shared/nodes/human-input/types'
 import type { Locale } from '@/i18n-config/language'
-import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
-import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { UserActionButtonType } from '@/app/components/workflow-shared/nodes/human-input/types'
+import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import {
   getButtonStyle,

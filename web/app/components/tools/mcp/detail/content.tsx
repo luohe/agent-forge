@@ -1,6 +1,6 @@
 'use client'
 import type { ComponentProps, FC } from 'react'
-import type { ToolWithProvider } from '../../../workflow/types'
+import type { ToolWithProvider } from '../../../workflow-shared/types'
 import {
   AlertDialog,
   AlertDialogActions,

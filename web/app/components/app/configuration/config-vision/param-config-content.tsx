@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { Infotip } from '@/app/components/base/infotip'
 import ParamItem from '@/app/components/base/param-item'
-import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
+import OptionCard from '@/app/components/workflow-shared/nodes/_base/components/option-card'
 import { Resolution, TransferMethod } from '@/types/app'
 
 const MIN = 1

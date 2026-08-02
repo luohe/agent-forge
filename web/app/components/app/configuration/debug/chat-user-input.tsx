@@ -14,7 +14,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContext } from 'use-context-selector'
 import Input from '@/app/components/base/input'
-import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
+import BoolInput from '@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input'
 import ConfigContext from '@/context/debug-configuration'
 
 type Props = Readonly<{

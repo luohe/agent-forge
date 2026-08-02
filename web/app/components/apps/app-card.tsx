@@ -4,7 +4,6 @@ import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/consol
 import type { FormEvent, FormEventHandler, KeyboardEvent, MouseEvent } from 'react'
 import type { DuplicateAppModalProps } from '@/app/components/app/duplicate-modal'
 import type { CreateAppModalProps } from '@/app/components/explore/create-app-modal'
-import type { WorkflowOnlineUser } from '@/models/app'
 import type { App } from '@/types/app'
 import {
   AlertDialog,
@@ -35,7 +34,6 @@ import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/u
 import { useSetNeedRefreshAppList } from '@/app/components/apps/storage'
 import AppIcon from '@/app/components/base/app-icon'
 import StarIcon from '@/app/components/base/icons/src/vender/Star'
-import { UserAvatarList } from '@/app/components/base/user-avatar-list'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import {
   getStepByStepTourDropdownMenuContentProps,
@@ -75,7 +73,7 @@ const SwitchAppModal = dynamic(() => import('@/app/components/app/switch-app-mod
   ssr: false,
 })
 const DSLExportConfirmModal = dynamic(
-  () => import('@/app/components/workflow/dsl-export-confirm-modal'),
+  () => import('@/app/components/workflow-shared/dsl-export-confirm-modal'),
   {
     ssr: false,
   },
@@ -106,7 +104,6 @@ const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
 
 type AppCardProps = {
   app: App
-  onlineUsers?: WorkflowOnlineUser[]
   onRefresh?: () => void
   onOpenTagManagement?: () => void
   stepByStepTourActionMenuOpen?: boolean
@@ -825,7 +822,6 @@ export function AppCardActionBar({ app, onRefresh }: AppCardActionBarProps) {
 
 export function AppCard({
   app,
-  onlineUsers = [],
   onRefresh,
   onOpenTagManagement = () => {},
   stepByStepTourActionMenuOpen = false,
@@ -1098,19 +1094,6 @@ export function AppCard({
     }
   }, [app.mode, t])
 
-  const onlinePresenceUsers = useMemo(() => {
-    return onlineUsers
-      .map((user, index) => {
-        const id = user.user_id || user.sid || `${app.id}-online-${index}`
-        const name = user.username || user.user_id || user.sid || `${index + 1}`
-        return {
-          id,
-          name,
-          avatar_url: user.avatar || null,
-        }
-      })
-      .filter((user) => Boolean(user.id))
-  }, [app.id, onlineUsers])
   const appNameId = useId()
   const appDescriptionId = useId()
   const appHref = getRedirectionPath(app, maintainerPermissionOptions)
@@ -1162,16 +1145,6 @@ export function AppCard({
             {appModeLabel}
           </div>
         </div>
-        {onlinePresenceUsers.length > 0 && (
-          <div className="ml-3 flex shrink-0 items-start">
-            <UserAvatarList
-              users={onlinePresenceUsers}
-              size="xxs"
-              maxVisible={3}
-              className="justify-end"
-            />
-          </div>
-        )}
       </div>
       <div className="shrink-0 px-4 py-1 system-xs-regular text-text-tertiary">
         <div id={appDescriptionId} className="line-clamp-2 min-h-8">

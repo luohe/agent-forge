@@ -3,8 +3,8 @@ import type {
   FormInputItem,
   FormInputItemDefault,
   ParagraphFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
-import type { UploadFileSetting, ValueSelector } from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
+import type { UploadFileSetting, ValueSelector } from '@/app/components/workflow-shared/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
@@ -16,8 +16,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TypeSelector from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
-import FileUploadSetting from '@/app/components/workflow/nodes/_base/components/file-upload-setting'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
+import FileUploadSetting from '@/app/components/workflow-shared/nodes/_base/components/file-upload-setting'
+import VarReferencePicker from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker'
 import {
   createDefaultFormInputByType,
   createDefaultParagraphFormInput,
@@ -25,8 +25,8 @@ import {
   isFileListFormInput,
   isParagraphFormInput,
   isSelectFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
-import { InputVarType, VarType } from '@/app/components/workflow/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
+import { InputVarType, VarType } from '@/app/components/workflow-shared/types'
 import PrePopulate from './pre-populate'
 import TypeSwitch from './type-switch'
 

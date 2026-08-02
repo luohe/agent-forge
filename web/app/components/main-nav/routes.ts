@@ -2,8 +2,8 @@ import { buildIntegrationPath } from '@/app/components/integrations/routes'
 
 type MainNavRouteVisibility = (options: MainNavRouteVisibilityOptions) => boolean
 
-const DATASET_COLLECTION_ROUTES = new Set(['create', 'create-from-pipeline', 'connect'])
-const DATASET_DOCUMENT_CREATION_ROUTES = new Set(['create', 'create-from-pipeline'])
+const DATASET_COLLECTION_ROUTES = new Set(['create', 'connect'])
+const DATASET_DOCUMENT_CREATION_ROUTES = new Set(['create'])
 const DEPLOYMENT_COLLECTION_ROUTES = new Set(['create'])
 
 export type MainNavRouteConfig = {
@@ -53,8 +53,7 @@ export const MAIN_NAV_ROUTES = [
     labelKey: 'menus.apps',
     active: (path: string) =>
       isPathUnderRoute(path, '/apps') ||
-      isPathUnderRoute(path, '/app') ||
-      isPathUnderRoute(path, '/snippets'),
+      isPathUnderRoute(path, '/app'),
     icon: 'i-custom-vender-main-nav-studio',
     activeIcon: 'i-custom-vender-main-nav-studio-active',
     visibility: VISIBLE_TO_ALL,
@@ -155,14 +154,8 @@ function isDeploymentDetailPathname(pathname: string) {
   )
 }
 
-function isSnippetDetailPathname(pathname: string) {
-  const [section, snippetId] = pathname.split('/').filter(Boolean)
-
-  return section === 'snippets' && !!snippetId
-}
-
 export function shouldUseDetailSidebar(pathname: string, options: DetailSidebarVisibilityOptions) {
-  if (isDatasetDetailPathname(pathname) || isSnippetDetailPathname(pathname)) return true
+  if (isDatasetDetailPathname(pathname)) return true
 
   if (options.isCurrentWorkspaceDatasetOperator) return false
 

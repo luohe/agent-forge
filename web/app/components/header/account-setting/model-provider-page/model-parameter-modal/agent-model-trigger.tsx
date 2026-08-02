@@ -5,7 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Loading from '@/app/components/base/loading'
-import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
+import { InstallPluginButton } from '@/app/components/workflow-shared/nodes/_base/components/install-plugin-button'
 import { useProviderContext } from '@/context/provider-context'
 import {
   useInvalidateInstalledPluginList,

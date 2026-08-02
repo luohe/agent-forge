@@ -799,19 +799,6 @@ describe('MainNav', () => {
     )
   })
 
-  it('keeps Studio active on snippets routes', () => {
-    mockPathname = '/snippets'
-
-    renderMainNav()
-
-    const studioLink = screen.getByRole('link', { name: /common.menus.apps/ })
-    expect(studioLink).toHaveClass(activeGradientMaskClassName)
-    expect(studioLink).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).not.toHaveAttribute(
-      'aria-current',
-    )
-  })
-
   it('keeps roster detail navigation hidden when Agent v2 is disabled', () => {
     mockIsAgentV2Enabled.mockReturnValue(false)
     mockPathname = '/agents/agent-1/configure'
@@ -857,10 +844,8 @@ describe('MainNav', () => {
 
   it.each([
     '/datasets/create',
-    '/datasets/create-from-pipeline',
     '/datasets/connect',
     '/datasets/dataset-1/documents/create',
-    '/datasets/dataset-1/documents/create-from-pipeline',
   ])('keeps global navigation on dataset creation route %s', (pathname) => {
     mockPathname = pathname
 

@@ -1,5 +1,5 @@
 import type { InputForm } from '../type'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import { getProcessedInputs, processInputFileFromServer, processOpeningStatement } from '../utils'
 
 vi.mock('@/app/components/base/file-uploader/utils', () => ({

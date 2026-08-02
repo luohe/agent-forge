@@ -8,10 +8,10 @@ import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
-import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
-import McpToolNotSupportTooltip from '@/app/components/workflow/nodes/_base/components/mcp-tool-not-support-tooltip'
-import { SwitchPluginVersion } from '@/app/components/workflow/nodes/_base/components/switch-plugin-version'
+import { InstallPluginButton } from '@/app/components/workflow-shared/nodes/_base/components/install-plugin-button'
+import { useMCPToolAvailability } from '@/app/components/workflow-shared/nodes/_base/components/mcp-tool-availability'
+import McpToolNotSupportTooltip from '@/app/components/workflow-shared/nodes/_base/components/mcp-tool-not-support-tooltip'
+import { SwitchPluginVersion } from '@/app/components/workflow-shared/nodes/_base/components/switch-plugin-version'
 
 type Props = Readonly<{
   triggerRef?: React.Ref<HTMLButtonElement>

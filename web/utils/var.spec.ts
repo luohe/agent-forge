@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import {
   checkKey,
   checkKeys,

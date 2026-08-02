@@ -4,7 +4,7 @@ import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/
 import { ToastHost } from '@langgenius/dify-ui/toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import {
   AppSourceType,
   fetchChatList,

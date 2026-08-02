@@ -7,8 +7,8 @@ import { useContext } from 'use-context-selector'
 import {
   ComparisonOperator,
   LogicalOperator,
-} from '@/app/components/workflow/nodes/knowledge-retrieval/types'
-import { getSelectedDatasetsMode } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
+} from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
+import { getSelectedDatasetsMode } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/utils'
 import { DatasetPermission, DataSourceType } from '@/models/datasets'
 import { render } from '@/test/console/render'
 import { AppModeEnum, ModelModeType, RETRIEVE_TYPE } from '@/types/app'
@@ -16,7 +16,7 @@ import { DatasetACLPermission, getDatasetACLCapabilities } from '@/utils/permiss
 import DatasetConfig from '../index'
 
 // Mock external dependencies
-vi.mock('@/app/components/workflow/nodes/knowledge-retrieval/utils', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/knowledge-retrieval/utils', () => ({
   getMultipleRetrievalConfig: vi.fn(() => ({
     top_k: 4,
     score_threshold: 0.7,
@@ -136,7 +136,7 @@ vi.mock('../context-var', () => ({
 }))
 
 vi.mock(
-  '@/app/components/workflow/nodes/knowledge-retrieval/components/metadata/metadata-filter',
+  '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/metadata/metadata-filter',
   () => ({
     default: ({
       metadataList,

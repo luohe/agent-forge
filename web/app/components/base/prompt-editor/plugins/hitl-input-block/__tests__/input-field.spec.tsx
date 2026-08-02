@@ -1,10 +1,10 @@
 import type {
   FormInputItem,
   ParagraphFormInput,
-} from '@/app/components/workflow/nodes/human-input/types'
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { InputVarType, SupportUploadFileTypes, VarType } from '@/app/components/workflow/types'
+import { InputVarType, SupportUploadFileTypes, VarType } from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import InputField from '../input-field'
 
@@ -16,7 +16,7 @@ type VarReferencePickerProps = {
 let lastVarReferencePickerProps: VarReferencePickerProps | undefined
 let fileUploadSettingMaxLength: number | undefined = 4
 
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference-picker', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
   default: (props: VarReferencePickerProps) => {
     lastVarReferencePickerProps = props
     return (
@@ -56,7 +56,7 @@ vi.mock('@/app/components/app/configuration/config-var/config-select', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/file-upload-setting', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/file-upload-setting', () => ({
   __esModule: true,
   default: ({
     onChange,

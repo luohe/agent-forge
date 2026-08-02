@@ -180,7 +180,7 @@ vi.mock('@/app/components/base/prompt-log-modal', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow/context', () => ({
+vi.mock('@/app/components/workflow-shared/context', () => ({
   WorkflowContextProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
 

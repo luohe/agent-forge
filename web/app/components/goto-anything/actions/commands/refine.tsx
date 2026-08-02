@@ -1,8 +1,8 @@
 import type { SlashCommandHandler } from './types'
-import type { WorkflowGeneratorMode } from '@/app/components/workflow/workflow-generator/types'
+import type { WorkflowGeneratorMode } from '@/app/components/workflow-shared/workflow-generator/types'
 import { getI18n } from 'react-i18next'
 import { useStore as useAppStore } from '@/app/components/app/store'
-import { useWorkflowGeneratorStore } from '@/app/components/workflow/workflow-generator/store'
+import { useWorkflowGeneratorStore } from '@/app/components/workflow-shared/workflow-generator/store'
 import { AppModeEnum } from '@/types/app'
 import { registerCommands, unregisterCommands } from './command-bus'
 

@@ -6,11 +6,14 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from core.app.entities.agent_strategy import AgentStrategyInfo
 from core.rag.entities import RetrievalSourceMetadata
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+
+# Stub types for removed workflow human_input module
+FormInputConfig = Any
+UserActionConfig = Any
+DifyHITLEventType_HUMAN_INPUT_REQUIRED = "human_input_required"
 
 
 class AnnotationReplyAccount(BaseModel):
@@ -307,7 +310,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     ``human_input_required`` events are available.
     """
 
-    TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
+    TYPE: Literal["human_input_required"] = "human_input_required"
     form_id: str
     node_id: str
     node_title: str

@@ -1,6 +1,6 @@
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import type { WorkflowRunningStatus } from '@/app/components/workflow-shared/types'
 import type { ModelConfig } from '@/types/app'
 import type { HumanInputFilledFormData, HumanInputFormData, NodeTracing } from '@/types/workflow'
 

@@ -1,4 +1,4 @@
-import type { InputVar } from '@/app/components/workflow/types'
+import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
   CONTEXT_PLACEHOLDER_TEXT,
@@ -6,7 +6,7 @@ import {
   PRE_PROMPT_PLACEHOLDER_TEXT,
   QUERY_PLACEHOLDER_TEXT,
 } from '@/app/components/base/prompt-editor/constants'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType } from '@/app/components/workflow-shared/types'
 import {
   getMaxVarNameLength,
   MARKETPLACE_URL_PREFIX,

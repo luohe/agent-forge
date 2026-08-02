@@ -22,7 +22,7 @@ vi.mock('@/service/use-tools', () => ({
   useInvalidateMCPServerDetail: () => vi.fn(),
 }))
 
-vi.mock('@/app/components/workflow/collaboration/core/websocket-manager', () => ({
+vi.mock('@/app/components/workflow-shared/collaboration/core/websocket-manager', () => ({
   webSocketClient: {
     getSocket: mockGetSocket,
   },

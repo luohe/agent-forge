@@ -4,12 +4,12 @@ import type {
   TriggerProviderApiEntity,
   TriggerSubscription,
   TriggerSubscriptionBuilder,
-} from '@/app/components/workflow/block-selector/types'
+} from '@/app/components/workflow-shared/block-selector/types'
 import { toast } from '@langgenius/dify-ui/toast'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
-import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
+import { TriggerCredentialType } from '@/app/components/workflow-shared/block-selector/types'
 import { CreateSubscriptionButton } from '../index'
 import { CreateButtonType, DEFAULT_METHOD } from '../types'
 
