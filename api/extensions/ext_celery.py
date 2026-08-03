@@ -11,7 +11,6 @@ from typing_extensions import TypedDict
 from configs import dify_config
 from dify_app import DifyApp
 from extensions.redis_names import normalize_redis_key_prefix
-from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
 
 
 class _CelerySentinelKwargsDict(TypedDict):
@@ -162,17 +161,14 @@ def init_app(app: DifyApp) -> Celery:
 
     celery_app.set_default()
     app.extensions["celery"] = celery_app
-    setup_workflow_warm_shutdown_handler()
 
     imports = [
-        "tasks.async_workflow_tasks",  # trigger workers
         "tasks.trigger_processing_tasks",  # async trigger processing
         "tasks.generate_summary_index_task",  # summary index generation
         "tasks.regenerate_summary_index_task",  # summary index regeneration
         "tasks.initialize_created_app_rbac_access_task",  # app access initialization
         "tasks.install_default_plugins_task",  # tenant default plugin installation
         "tasks.refresh_billing_vector_space_task",  # billing vector-space cache refresh
-        "tasks.workflow_run_archive_download_tasks",  # workflow-run archive download preparation
     ]
     day = dify_config.CELERY_BEAT_SCHEDULER_TIME
 
@@ -220,12 +216,6 @@ def init_app(app: DifyApp) -> Celery:
             "task": "schedule.queue_monitor_task.queue_monitor_task",
             "schedule": timedelta(minutes=dify_config.QUEUE_MONITOR_INTERVAL or 30),
         }
-    if dify_config.ENABLE_HUMAN_INPUT_TIMEOUT_TASK:
-        imports.append("tasks.human_input_timeout_tasks")
-        beat_schedule["human_input_form_timeout"] = {
-            "task": "human_input_form_timeout.check_and_resume",
-            "schedule": timedelta(minutes=dify_config.HUMAN_INPUT_TIMEOUT_TASK_INTERVAL),
-        }
     if dify_config.ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK and dify_config.MARKETPLACE_ENABLED:
         imports.append("schedule.check_upgradable_plugin_task")
         imports.append("tasks.process_tenant_plugin_autoupgrade_check_task")
@@ -233,31 +223,11 @@ def init_app(app: DifyApp) -> Celery:
             "task": "schedule.check_upgradable_plugin_task.check_upgradable_plugin_task",
             "schedule": crontab(minute="*/15"),
         }
-    if dify_config.WORKFLOW_LOG_CLEANUP_ENABLED:
-        # 2:00 AM every day
-        imports.append("schedule.clean_workflow_runlogs_precise")
-        beat_schedule["clean_workflow_runlogs_precise"] = {
-            "task": "schedule.clean_workflow_runlogs_precise.clean_workflow_runlogs_precise",
-            "schedule": crontab(minute="0", hour="2"),
-        }
-    if dify_config.ENABLE_WORKFLOW_RUN_CLEANUP_TASK:
-        # for saas only
-        imports.append("schedule.clean_workflow_runs_task")
-        beat_schedule["clean_workflow_runs_task"] = {
-            "task": "schedule.clean_workflow_runs_task.clean_workflow_runs_task",
-            "schedule": crontab(minute="0", hour="0"),
-        }
     if dify_config.ENABLE_CLEAN_OAUTH_ACCESS_TOKENS_TASK:
         imports.append("schedule.clean_oauth_access_tokens_task")
         beat_schedule["clean_oauth_access_tokens_task"] = {
             "task": "schedule.clean_oauth_access_tokens_task.clean_oauth_access_tokens_task",
             "schedule": crontab(minute="0", hour="5", day_of_month=f"*/{day}"),
-        }
-    if dify_config.ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK:
-        imports.append("schedule.workflow_schedule_task")
-        beat_schedule["workflow_schedule_task"] = {
-            "task": "schedule.workflow_schedule_task.poll_workflow_schedules",
-            "schedule": timedelta(minutes=dify_config.WORKFLOW_SCHEDULE_POLLER_INTERVAL),
         }
     if dify_config.ENABLE_TRIGGER_PROVIDER_REFRESH_TASK:
         imports.append("schedule.trigger_provider_refresh_task")
