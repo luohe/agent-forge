@@ -1,5 +1,6 @@
 import type { SearchParams } from 'nuqs'
 import { PluginInstallPermissionProviderGuard } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
+import { IS_DEV } from '@/config'
 import { TanStackQueryProvider } from '@/context/query-client'
 import Description from './description'
 import { HydrateQueryClient } from './hydration-server'
@@ -28,7 +29,7 @@ const Marketplace = async ({
 }: MarketplaceProps) => {
   return (
     <TanStackQueryProvider>
-      <HydrateQueryClient searchParams={searchParams}>
+      <HydrateQueryClient searchParams={IS_DEV ? undefined : searchParams}>
         <PluginInstallPermissionProviderGuard canInstallPlugin={showInstallButton}>
           <Description
             isMarketplacePlatform={isMarketplacePlatform}
