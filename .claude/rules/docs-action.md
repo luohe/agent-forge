@@ -1,7 +1,6 @@
 ---
 paths:
   - 'docs/action/**/*.md'
-  - '.claude/source/claude基础设施/**/*.md'
 ---
 
 # Action 文档规则

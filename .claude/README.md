@@ -10,7 +10,7 @@ This directory contains repo-local Claude Code infrastructure for the Dify → A
 - `commands/`: user-facing slash command entry points.
 - `workflows/`: dynamic multi-agent workflow scripts.
 - `hooks/`: local safety and audit hook scripts.
-- `source/claude基础设施/`: intermediate design and construction documents.
+- `source/claude-agent-sdk/`: lightweight indexes and cheatsheets for large Agent SDK docs.
 
 ## Current rollout
 
@@ -33,8 +33,8 @@ External methodologies are advisory. They must not override Dify-specific rules,
 
 Project MCP config lives in `.mcp.json` and currently includes Playwright and Context7. Use them only for authorized local/dev browser debugging and documentation lookup.
 
-LSP setup is documented in `source/claude基础设施/lsp-setup.md`; target coverage is TypeScript for `web/`, `cli/`, `packages/`, `e2e/` and Pyright for `api/`.
+LSP setup is documented in `docs/action/claude基础设施建设/lsp-setup.md`; target coverage is TypeScript for `web/`, `cli/`, `packages/`, `e2e/` and Pyright for `api/`.
 
 ## Reference docs
 
-See `source/claude基础设施/README.md` for the full construction plan, usage guide, references, and acceptance checklist.
+See `docs/action/claude基础设施建设/README.md` for the full construction plan, usage guide, references, and acceptance checklist.
