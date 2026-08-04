@@ -12,13 +12,16 @@ Plan migration from legacy Dify execution paths to AgentForge powered by Claude 
 
 ## Process
 
-1. Use the `agent-sdk-integration-planner` agent.
-2. Map legacy execution flow across backend, frontend, storage, streaming, tasks and deployment.
-3. Classify preserve / replace / delete / compat / investigate.
-4. Design SDK session, cwd/env isolation, permission/HITL, MCP/tools, streaming, audit and runtime deployment.
-5. Produce staged implementation and rollback plan.
-6. For large initiatives, add a BMAD-style handoff manifest with stories, disjoint file scopes, dependency waves and validation gates.
-7. Recommend `/dify:runtime-security-review` before implementation.
+1. Read `.claude/source/claude-agent-sdk/python-sdk-index.md` first for SDK doc navigation.
+2. Use `.claude/source/claude-agent-sdk/python-sdk-cheatsheet.md` for common SDK concepts.
+3. Only read relevant excerpts from `docs/action/API文档/python.md` when exact signatures or behavior matter.
+4. Use the `agent-sdk-integration-planner` agent.
+5. Map legacy execution flow across backend, frontend, storage, streaming, tasks and deployment.
+6. Classify preserve / replace / delete / compat / investigate.
+7. Design SDK session, cwd/env isolation, permission/HITL, MCP/tools, streaming, audit and runtime deployment.
+8. Produce staged implementation and rollback plan.
+9. For large initiatives, add a BMAD-style handoff manifest with stories, disjoint file scopes, dependency waves and validation gates.
+10. Recommend `/dify:runtime-security-review` before implementation.
 
 ## Output
 

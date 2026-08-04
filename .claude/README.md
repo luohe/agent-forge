@@ -29,6 +29,12 @@ This repo may reference Matt Pocock Skills for clarification, specs, tickets, TD
 
 External methodologies are advisory. They must not override Dify-specific rules, tenant boundaries, deletion safety, or the AgentForge target architecture.
 
+## MCP / LSP
+
+Project MCP config lives in `.mcp.json` and currently includes Playwright and Context7. Use them only for authorized local/dev browser debugging and documentation lookup.
+
+LSP setup is documented in `source/claude基础设施/lsp-setup.md`; target coverage is TypeScript for `web/`, `cli/`, `packages/`, `e2e/` and Pyright for `api/`.
+
 ## Reference docs
 
 See `source/claude基础设施/README.md` for the full construction plan, usage guide, references, and acceptance checklist.

@@ -89,12 +89,17 @@
 
 ### 1.8 MCP / LSP
 
+- [ ] `.mcp.json` 已创建。
 - [ ] Playwright MCP 按需可用。
 - [ ] Context7 MCP 按需可用。
 - [ ] MCP 配置不包含密钥。
 - [ ] 高风险 MCP 默认 ask。
+- [ ] 不访问生产环境、不读取 cookie/token。
+- [ ] `mcp-setup.md` 已完成。
+- [ ] `lsp-setup.md` 已完成。
 - [ ] TypeScript LSP 可用于 `web/**` 引用跳转。
 - [ ] Pyright LSP 可用于 `api/**` 引用跳转。
+- [ ] LSP 不可用时输出 grep-only evidence 风险提示。
 
 ### 1.9 文档
 

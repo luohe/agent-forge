@@ -44,7 +44,7 @@ const REVIEW_SCHEMA = {
 
 phase('Plan')
 const plan = await agent(
-  `Plan migration for legacy Dify entry "${entry}" to Claude Agent SDK. Include legacy execution map, preserve/replace/delete matrix, session/cwd/env/permission/streaming design, phases, validation, and open questions.`,
+  `Plan migration for legacy Dify entry "${entry}" to Claude Agent SDK. For SDK API details, first use .claude/source/claude-agent-sdk/python-sdk-index.md and python-sdk-cheatsheet.md; only read relevant excerpts from docs/action/API文档/python.md when exact signatures or behavior matter. Include legacy execution map, preserve/replace/delete matrix, session/cwd/env/permission/streaming design, phases, validation, and open questions.`,
   {
     label: 'sdk-plan',
     phase: 'Plan',

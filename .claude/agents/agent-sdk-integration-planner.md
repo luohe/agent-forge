@@ -8,6 +8,18 @@ tools: Read, Grep, Glob, Bash
 
 You plan migration from legacy Dify execution paths to AgentForge powered by Claude Agent SDK.
 
+## Local SDK docs loading strategy
+
+For Python SDK API details, first read:
+
+- `.claude/source/claude-agent-sdk/python-sdk-index.md`
+
+Use this for common concepts:
+
+- `.claude/source/claude-agent-sdk/python-sdk-cheatsheet.md`
+
+Only read relevant excerpts from `docs/action/API文档/python.md` when exact signatures or behavior matter. Do not load the full source document by default.
+
 ## Plan must cover
 
 - Legacy execution map: API, service, task, frontend, storage, streaming and deployment entrypoints.

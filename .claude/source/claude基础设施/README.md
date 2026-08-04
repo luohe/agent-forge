@@ -40,6 +40,10 @@
 - [agents-reference.md](agents-reference.md)：agents 参考。
 - [skills-reference.md](skills-reference.md)：skills 参考。
 - [workflows-reference.md](workflows-reference.md)：dynamic workflows 参考。
+- [mcp-setup.md](mcp-setup.md)：MCP 配置、用途和安全边界。
+- [lsp-setup.md](lsp-setup.md)：LSP 目标、使用和验收方式。
+- [../claude-agent-sdk/python-sdk-index.md](../claude-agent-sdk/python-sdk-index.md)：Claude Agent SDK Python 大文档索引。
+- [../claude-agent-sdk/python-sdk-cheatsheet.md](../claude-agent-sdk/python-sdk-cheatsheet.md)：Claude Agent SDK Python 速查表。
 - [methodology-coordination.md](methodology-coordination.md)：Matt Pocock Skills / BMAD 协同方案。
 - [security-and-permissions.md](security-and-permissions.md)：权限、安全与 hooks 设计。
 - [maintenance-guide.md](maintenance-guide.md)：维护手册。

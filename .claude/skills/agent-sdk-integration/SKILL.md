@@ -5,6 +5,22 @@ description: Use when planning or implementing Claude Agent SDK integration in A
 
 # Agent SDK Integration
 
+## Local SDK docs loading strategy
+
+Before making Python SDK API claims, read the lightweight index first:
+
+- `.claude/source/claude-agent-sdk/python-sdk-index.md`
+
+Use the cheatsheet for common concepts:
+
+- `.claude/source/claude-agent-sdk/python-sdk-cheatsheet.md`
+
+Only read relevant excerpts from the full source when exact signatures or behavior matter:
+
+- `docs/action/API文档/python.md`
+
+Do not load the full source document into context by default.
+
 ## Design checklist
 
 - Legacy execution map.
