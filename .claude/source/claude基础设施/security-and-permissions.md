@@ -2,6 +2,18 @@
 
 本文档说明 AgentForge 改造中 Claude 基础设施的安全与权限策略，覆盖 settings、Bash、hooks、敏感文件、MCP、密钥管理、Claude Agent SDK 多租户 runtime 安全和误操作恢复。
 
+## 当前落地状态
+
+已落地温和版安全层：
+
+- `.claude/hooks/guard-bash.mjs`：在 Bash 前拦截最危险命令，并对部分敏感行为给出警告。
+- `.claude/hooks/file-change-guard.mjs`：在 Write/Edit 前提示敏感文件变更风险。
+- `.claude/hooks/audit-tool-use.mjs`：在 Bash/Write/Edit 后写入 `.claude/logs/tool-audit.jsonl` 审计日志。
+- `.claude/logs/.gitignore`：避免审计日志进入 git。
+- `.claude/settings.json`：注册以上 hooks，并保留 `block-no-verify`。
+
+本阶段只强拦明显危险操作；更多权限策略、MCP 和生产 Agent SDK runtime 安全由后续阶段完善。
+
 ## 安全目标
 
 1. 防止 Claude 工具调用误删代码、数据和配置。
