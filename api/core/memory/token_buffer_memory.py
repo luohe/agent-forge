@@ -1,11 +1,22 @@
+"""Compatibility boundary for the removed token-buffer memory.
+
+Claude Agent SDK will own AgentForge conversation context. This placeholder is
+kept importable so legacy Dify paths fail loudly when reached at runtime.
 """
-TODO: 对接 Agent Engine (Node.js:5050)
-TokenBufferMemory 功能将由 Claude Agent SDK 自管理对话上下文替代。
-当前为 stub，保留接口定义避免 import 报错。
-"""
+
+from __future__ import annotations
+
+from typing import Any, NoReturn
 
 
 class TokenBufferMemory:
-    """Stub: Token Buffer Memory，待 Agent Engine 对接后移除"""
+    """Fail-fast placeholder for the removed legacy token-buffer memory."""
 
-    pass
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._removed()
+
+    @staticmethod
+    def _removed() -> NoReturn:
+        raise NotImplementedError(
+            "Legacy token-buffer memory has been removed; route conversation context through the AgentForge runtime"
+        )
