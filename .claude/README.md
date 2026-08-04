@@ -1,0 +1,34 @@
+# Dify Claude Infrastructure
+
+This directory contains repo-local Claude Code infrastructure for the Dify → AgentForge migration.
+
+## Directory roles
+
+- `rules/`: path-sensitive constraints for how code should be written.
+- `skills/`: reusable methodology and operation guides. Existing entries may symlink to `.agents/skills/`.
+- `agents/`: specialized read/review/planning subagents.
+- `commands/`: user-facing slash command entry points.
+- `workflows/`: dynamic multi-agent workflow scripts.
+- `hooks/`: local safety and audit hook scripts.
+- `source/claude基础设施/`: intermediate design and construction documents.
+
+## Current rollout
+
+The first rollout focuses on low-risk foundations:
+
+1. Align existing rule paths with this repository layout.
+2. Add Dify / AgentForge specific rules.
+3. Add core read-only agents for deletion, stubs, API surface, SDK planning, and runtime security.
+4. Add Dify slash commands as stable user entry points.
+
+Hooks, workflows, MCP, and additional skills are planned as later phases.
+
+## Methodology coordination
+
+This repo may reference Matt Pocock Skills for clarification, specs, tickets, TDD, diagnosis, codebase design, and review discipline. It may reference BMAD for large planning-only initiatives using Analysis → Planning → Solutioning → Implementation-handoff.
+
+External methodologies are advisory. They must not override Dify-specific rules, tenant boundaries, deletion safety, or the AgentForge target architecture.
+
+## Reference docs
+
+See `source/claude基础设施/README.md` for the full construction plan, usage guide, references, and acceptance checklist.
