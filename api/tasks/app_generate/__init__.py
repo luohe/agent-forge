@@ -1,3 +1,7 @@
-from .workflow_execute_task import AppExecutionParams, resume_app_execution, workflow_based_app_execution_task
+"""App generation Celery tasks.
 
-__all__ = ["AppExecutionParams", "resume_app_execution", "workflow_based_app_execution_task"]
+Legacy workflow-based app execution tasks were removed with the Dify workflow
+engine. Keep this package importable for callers that import tasks.app_generate.
+"""
+
+__all__: list[str] = []
