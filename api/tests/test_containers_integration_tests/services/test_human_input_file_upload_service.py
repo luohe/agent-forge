@@ -3,10 +3,11 @@ from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
+import services.human_input_file_upload_service as service_module
+from services.human_input_file_upload_service import HITL_UPLOAD_TOKEN_PREFIX, HumanInputFileUploadService
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-import services.human_input_file_upload_service as service_module
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
@@ -16,7 +17,6 @@ from models.human_input import (
     HumanInputFormUploadToken,
     StandaloneWebAppRecipientPayload,
 )
-from services.human_input_file_upload_service import HITL_UPLOAD_TOKEN_PREFIX, HumanInputFileUploadService
 
 
 def _create_waiting_form_recipient(

@@ -30,17 +30,11 @@ from factories import file_factory
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import FileTransferMethod
 from graphon.variables.types import ArrayValidation, SegmentType
-from models.enums import AppTriggerStatus, AppTriggerType, EndUserType
+from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow
-from services.async_workflow_service import AsyncWorkflowService
-from services.end_user_service import EndUserService
 from services.errors.app import QuotaExceededError
-from services.quota_service import QuotaService
-from services.trigger.app_trigger_service import AppTriggerService
-from services.workflow.entities import WebhookTriggerData
-from services.workflow_service import WorkflowService
 
 try:
     import magic
@@ -794,63 +788,14 @@ class WebhookService:
     def trigger_workflow_execution(
         cls, webhook_trigger: WorkflowWebhookTrigger, webhook_data: RawWebhookDataDict, workflow: Workflow
     ) -> None:
-        """Trigger workflow execution via AsyncWorkflowService.
+        """Trigger execution via the runtime.
 
-        Args:
-            webhook_trigger: The webhook trigger object
-            webhook_data: Processed webhook data for workflow inputs
-            workflow: The workflow to execute
-
-        Raises:
-            QuotaExceededError: If the tenant has exhausted its trigger or workflow execution quota
-            ValueError: If tenant owner is not found
-            Exception: If workflow execution fails
+        TODO: Route to AgentForge runtime when ready.
+        Exit condition: AgentForge runtime supports webhook-triggered agent execution.
         """
-        try:
-            workflow_inputs = cls.build_workflow_inputs(webhook_data)
-
-            trigger_data = WebhookTriggerData(
-                app_id=webhook_trigger.app_id,
-                workflow_id=workflow.id,
-                root_node_id=webhook_trigger.node_id,
-                inputs=workflow_inputs,
-                tenant_id=webhook_trigger.tenant_id,
-            )
-
-            end_user = EndUserService.get_or_create_end_user_by_type(
-                type=EndUserType.TRIGGER,
-                tenant_id=webhook_trigger.tenant_id,
-                app_id=webhook_trigger.app_id,
-                user_id=None,
-            )
-
-            try:
-                quota_charge = QuotaService.reserve(QuotaType.TRIGGER, webhook_trigger.tenant_id)
-            except QuotaExceededError:
-                AppTriggerService.mark_tenant_triggers_rate_limited(webhook_trigger.tenant_id)
-                raise
-
-            try:
-                # NOTE: don not use `with sessionmaker(bind=db.engine, expire_on_commit=False).begin()`
-                # trigger_workflow_async need to handle multipe session commits internally
-                with Session(db.engine, expire_on_commit=False) as session:
-                    AsyncWorkflowService.trigger_workflow_async(end_user, trigger_data, session=session)
-                quota_charge.commit()
-            except Exception:
-                quota_charge.refund()
-                raise
-
-        except QuotaExceededError as e:
-            logger.info(
-                "Tenant %s quota exceeded for feature %s, skipping webhook trigger %s",
-                webhook_trigger.tenant_id,
-                e.feature,
-                webhook_trigger.webhook_id,
-            )
-            raise
-        except Exception:
-            logger.exception("Failed to trigger workflow for webhook %s", webhook_trigger.webhook_id)
-            raise
+        raise NotImplementedError(
+            "Legacy workflow execution removed; awaiting AgentForge runtime integration"
+        )
 
     @classmethod
     def generate_webhook_response(cls, node_config: NodeConfigDict) -> tuple[dict[str, Any], int]:

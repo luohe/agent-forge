@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next'
 import Divider from '@/app/components/base/divider'
 import Loading from '@/app/components/base/loading'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import WorkflowToolConfigureButton from '@/app/components/tools/workflow-tool/configure-button'
 import { AppModeEnum } from '@/types/app'
 import { APP_PUBLISH_HOTKEY } from './hotkeys'
 import PublishWithMultipleModel from './publish-with-multiple-model'
@@ -47,9 +46,7 @@ type ActionsSectionProps = Pick<
   | 'hasHumanInputNode'
   | 'hasTriggerNode'
   | 'missingStartNode'
-  | 'toolPublished'
   | 'publishedAt'
-  | 'workflowToolAvailable'
 > & {
   appDetail:
     | {
@@ -73,10 +70,6 @@ type ActionsSectionProps = Pick<
   published: boolean
   showBatchRunConfig?: boolean
   showRunConfig?: boolean
-  workflowToolIsLoading: boolean
-  workflowToolOutdated: boolean
-  workflowToolMessage?: string
-  onConfigureWorkflowTool: () => void
 }
 
 export const AccessModeDisplay = ({ mode }: { mode?: keyof typeof ACCESS_MODE_MAP }) => {
@@ -279,18 +272,10 @@ export const PublisherActionsSection = ({
   publishedAt,
   showBatchRunConfig = false,
   showRunConfig = false,
-  toolPublished,
-  workflowToolAvailable = true,
-  workflowToolIsLoading,
-  workflowToolOutdated,
-  workflowToolMessage,
-  onConfigureWorkflowTool,
 }: ActionsSectionProps) => {
   const { t } = useTranslation()
 
   if (hasTriggerNode) return null
-
-  const workflowToolDisabled = !publishedAt || !workflowToolAvailable
 
   return (
     <div className="flex flex-col gap-y-1 border-t-[0.5px] border-t-divider-regular p-4 pt-3">
@@ -374,16 +359,6 @@ export const PublisherActionsSection = ({
           {t(($) => $['common.accessAPIReference'], { ns: 'workflow' })}
         </SuggestedAction>
       </ActionTooltip>
-      {appDetail?.mode === AppModeEnum.WORKFLOW && !hasHumanInputNode && (
-        <WorkflowToolConfigureButton
-          disabled={workflowToolDisabled}
-          published={!!toolPublished}
-          isLoading={workflowToolIsLoading}
-          outdated={workflowToolOutdated}
-          onConfigure={onConfigureWorkflowTool}
-          disabledReason={workflowToolMessage}
-        />
-      )}
     </div>
   )
 }

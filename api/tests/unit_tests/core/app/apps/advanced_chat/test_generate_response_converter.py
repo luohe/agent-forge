@@ -1,8 +1,8 @@
 from collections.abc import Generator
 
 import pytest
-
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
+
 from core.app.entities.task_entities import (
     AdvancedChatPausedBlockingResponse,
     ChatbotAppBlockingResponse,

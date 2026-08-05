@@ -16,6 +16,6 @@ export function useIntegrationSection(routeSection?: IntegrationSection) {
   return (
     routeSection ??
     sectionParam ??
-    (categoryParam ? sectionByToolCategory[categoryParam] : 'provider')
+    (categoryParam ? sectionByToolCategory[categoryParam] ?? 'provider' : 'provider')
   )
 }

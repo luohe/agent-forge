@@ -2,11 +2,11 @@ import logging
 from unittest.mock import Mock, patch
 
 import pytest
-
 from core.app.layers.timeslice_layer import TimeSliceLayer
+from services.workflow.scheduler import SchedulerCommand
+
 from graphon.graph_engine.entities.commands import CommandType, GraphEngineCommand
 from services.workflow.entities import WorkflowScheduleCFSPlanEntity
-from services.workflow.scheduler import SchedulerCommand
 
 
 class TestTimeSliceLayer:

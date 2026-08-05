@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from events.event_handlers.sync_workflow_schedule_when_app_published import sync_schedule_from_workflow
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, SchedulePlanUpdate
 from core.workflow.nodes.trigger_schedule.exc import ScheduleNotFoundError
-from events.event_handlers.sync_workflow_schedule_when_app_published import sync_schedule_from_workflow
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.trigger import WorkflowSchedulePlan
 from services.errors.account import AccountNotFoundError

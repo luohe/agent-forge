@@ -1,10 +1,9 @@
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
-
 from services.rag_pipeline.pipeline_template.database.database_retrieval import DatabasePipelineTemplateRetrieval
 from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 from services.rag_pipeline.pipeline_template.remote.remote_retrieval import RemotePipelineTemplateRetrieval
+from sqlalchemy.orm import Session
 
 
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)

@@ -86,7 +86,7 @@ class DependencyDiscoveryService:
         if normalized in {"api", "custom", "api_tool"}:
             return DependencyKind.API_TOOL
         if normalized in {"workflow", "workflow_tool"}:
-            return DependencyKind.WORKFLOW_TOOL
+            return DependencyKind.UNRESOLVED
         if normalized == "mcp":
             return DependencyKind.MCP_TOOL
         return DependencyKind.BUILTIN_OR_PLUGIN_TOOL

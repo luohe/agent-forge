@@ -3,12 +3,12 @@ from typing import cast
 
 import pytest
 from pytest_mock import MockerFixture
+from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models.dataset import Dataset, Pipeline
 from models.model import Account, App, EndUser
 from services.dataset_ref_service import DatasetRefService
-from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
 
 
 def test_get_max_active_requests_uses_smallest_non_zero_limit(mocker: MockerFixture) -> None:

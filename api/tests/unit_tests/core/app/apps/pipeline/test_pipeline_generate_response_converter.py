@@ -1,6 +1,7 @@
 from collections.abc import Generator
 
 from core.app.apps.pipeline.generate_response_converter import WorkflowAppGenerateResponseConverter
+
 from core.app.entities.task_entities import (
     AppStreamResponse,
     ErrorStreamResponse,

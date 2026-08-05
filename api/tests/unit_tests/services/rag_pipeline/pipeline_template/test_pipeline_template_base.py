@@ -1,7 +1,6 @@
 import pytest
-from sqlalchemy.orm import Session
-
 from services.rag_pipeline.pipeline_template.pipeline_template_base import PipelineTemplateRetrievalBase
+from sqlalchemy.orm import Session
 
 
 class DummyRetrieval(PipelineTemplateRetrievalBase):

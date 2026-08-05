@@ -15,7 +15,7 @@ from core.db.session_factory import session_factory
 from extensions.ext_database import db
 from models import Tenant
 from models.model import App
-from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.tools import ApiToolProvider, MCPToolProvider
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
@@ -52,7 +52,6 @@ def _scripted_export_template() -> dict[str, Any]:
         "include_referenced_tools": True,
         "additional_tools": {
             "api_tools": [],
-            "workflow_tools": [],
             "mcp_tools": [],
         },
         "include_secrets": False,
@@ -398,7 +397,7 @@ def _prompt_import_options() -> tuple[bool, bool, str, str]:
 
 
 def _discover_auto_tools(apps: list[App], include_referenced_tools: bool, *, session: Session) -> WizardToolMap:
-    auto_tools: WizardToolMap = {"api_tools": {}, "workflow_tools": {}, "mcp_tools": {}}
+    auto_tools: WizardToolMap = {"api_tools": {}, "mcp_tools": {}}
     if not include_referenced_tools:
         return auto_tools
     discovery_service = DependencyDiscoveryService()
@@ -409,10 +408,6 @@ def _discover_auto_tools(apps: list[App], include_referenced_tools: bool, *, ses
         for dependency in discovery_service.discover_from_dsl(dsl):
             if dependency.kind == DependencyKind.API_TOOL:
                 auto_tools["api_tools"][dependency.provider_name or dependency.provider_id] = dependency.provider_id
-            elif dependency.kind == DependencyKind.WORKFLOW_TOOL:
-                auto_tools["workflow_tools"][dependency.provider_name or dependency.provider_id] = (
-                    dependency.provider_id
-                )
             elif dependency.kind == DependencyKind.MCP_TOOL:
                 auto_tools["mcp_tools"][dependency.provider_name or dependency.provider_id] = dependency.provider_id
     return auto_tools
@@ -421,7 +416,6 @@ def _discover_auto_tools(apps: list[App], include_referenced_tools: bool, *, ses
 def _resolve_auto_tool_names(tenant_id: str, auto_tools: WizardToolMap) -> WizardToolMap:
     return {
         "api_tools": _resolve_api_tool_names(tenant_id, auto_tools["api_tools"]),
-        "workflow_tools": _resolve_workflow_tool_names(tenant_id, auto_tools["workflow_tools"]),
         "mcp_tools": _resolve_mcp_tool_names(tenant_id, auto_tools["mcp_tools"]),
     }
 
@@ -435,22 +429,6 @@ def _resolve_api_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dic
         provider = db.session.scalar(
             sa.select(ApiToolProvider).where(
                 ApiToolProvider.tenant_id == tenant_id,
-                sa.or_(*predicates),
-            )
-        )
-        resolved[provider.name if provider else name] = provider.id if provider else identifier
-    return resolved
-
-
-def _resolve_workflow_tool_names(tenant_id: str, tools: dict[str, str | None]) -> dict[str, str | None]:
-    resolved: dict[str, str | None] = {}
-    for name, identifier in tools.items():
-        predicates = [WorkflowToolProvider.name == name]
-        if _is_uuid_string(identifier):
-            predicates.append(WorkflowToolProvider.id == identifier)
-        provider = db.session.scalar(
-            sa.select(WorkflowToolProvider).where(
-                WorkflowToolProvider.tenant_id == tenant_id,
                 sa.or_(*predicates),
             )
         )
@@ -490,7 +468,6 @@ def _print_auto_tools(auto_tools: WizardToolMap) -> None:
     _print_wizard_step("Automatically Discovered Tools")
     click.echo("Automatically discovered tools:")
     _print_auto_tool_category("Custom API tools", auto_tools["api_tools"])
-    _print_auto_tool_category("Workflow tools", auto_tools["workflow_tools"])
     _print_auto_tool_category("MCP tools", auto_tools["mcp_tools"])
 
 
@@ -504,7 +481,7 @@ def _print_auto_tool_category(label: str, values: dict[str, str | None]) -> None
 
 
 def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> WizardToolSelection:
-    selections: WizardToolSelection = {"api_tools": [], "workflow_tools": [], "mcp_tools": []}
+    selections: WizardToolSelection = {"api_tools": [], "mcp_tools": []}
     _print_wizard_step("Additional Tools")
     if not click.confirm(
         "Export additional tools manually? [y/n, default: n]",
@@ -526,20 +503,6 @@ def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> Wizar
         auto_tools=auto_tools["api_tools"],
     )
     manual_labels.update(_selected_tool_labels(api_tool_options, selections["api_tools"]))
-    workflow_tool_options = [
-        (tool.id, tool.name, tool.id)
-        for tool in db.session.scalars(
-            sa.select(WorkflowToolProvider)
-            .where(WorkflowToolProvider.tenant_id == tenant_id)
-            .order_by(WorkflowToolProvider.name)
-        ).all()
-    ]
-    selections["workflow_tools"] = _prompt_tool_category(
-        "Workflow tools",
-        workflow_tool_options,
-        auto_tools=auto_tools["workflow_tools"],
-    )
-    manual_labels.update(_selected_tool_labels(workflow_tool_options, selections["workflow_tools"]))
     mcp_tool_options = [
         (tool.id, tool.name, tool.server_identifier)
         for tool in db.session.scalars(
@@ -570,20 +533,6 @@ def _selected_tool_labels_for_tenant(tenant_id: str, selected_tools: WizardToolS
                     ).all()
                 ],
                 selected_tools["api_tools"],
-            )
-        )
-    if selected_tools["workflow_tools"]:
-        labels.update(
-            _selected_tool_labels(
-                [
-                    (tool.id, tool.name, tool.id)
-                    for tool in db.session.scalars(
-                        sa.select(WorkflowToolProvider)
-                        .where(WorkflowToolProvider.tenant_id == tenant_id)
-                        .order_by(WorkflowToolProvider.name)
-                    ).all()
-                ],
-                selected_tools["workflow_tools"],
             )
         )
     if selected_tools["mcp_tools"]:
@@ -654,12 +603,6 @@ def _print_tool_selection_body(
         "Custom API tools",
         auto_tools["api_tools"],
         additional_tools["api_tools"],
-        manual_labels,
-    )
-    _print_final_tool_category(
-        "Workflow tools",
-        auto_tools["workflow_tools"],
-        additional_tools["workflow_tools"],
         manual_labels,
     )
     _print_final_tool_category("MCP tools", auto_tools["mcp_tools"], additional_tools["mcp_tools"], manual_labels)

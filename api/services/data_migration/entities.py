@@ -30,14 +30,12 @@ class ConflictStrategy(StrEnum):
 class ResourceType(StrEnum):
     WORKFLOW = "workflow"
     API_TOOL = "api_tool"
-    WORKFLOW_TOOL = "workflow_tool"
     MCP_TOOL = "mcp_tool"
     DEPENDENCY = "dependency"
 
 
 class DependencyKind(StrEnum):
     API_TOOL = "api_tool"
-    WORKFLOW_TOOL = "workflow_tool"
     MCP_TOOL = "mcp_tool"
     BUILTIN_OR_PLUGIN_TOOL = "builtin_or_plugin_tool"
     UNRESOLVED = "unresolved"
@@ -154,7 +152,6 @@ class MigrationPackage:
     metadata: MigrationMetadata
     workflows: list[dict[str, Any]] = field(default_factory=list)
     tools: list[dict[str, Any]] = field(default_factory=list)
-    workflow_tools: list[dict[str, Any]] = field(default_factory=list)
     mcp_tools: list[dict[str, Any]] = field(default_factory=list)
     dependencies: list[dict[str, Any]] = field(default_factory=list)
 
@@ -167,7 +164,6 @@ class MigrationPackage:
             metadata=MigrationMetadata.from_mapping(metadata_value),
             workflows=_parse_package_section(value.get("workflows"), "workflows"),
             tools=_parse_package_section(value.get("tools"), "tools"),
-            workflow_tools=_parse_package_section(value.get("workflow_tools"), "workflow_tools"),
             mcp_tools=_parse_package_section(value.get("mcp_tools"), "mcp_tools"),
             dependencies=_parse_package_section(value.get("dependencies"), "dependencies"),
         )
@@ -181,7 +177,6 @@ class ExportSelection:
     export_all_apps: bool = False
     include_referenced_tools: bool = True
     additional_api_tools: list[str] = field(default_factory=list)
-    additional_workflow_tools: list[str] = field(default_factory=list)
     additional_mcp_tools: list[str] = field(default_factory=list)
     include_secrets: bool = False
     import_options: ImportOptions = field(default_factory=ImportOptions)

@@ -4,10 +4,10 @@ from inspect import unwrap
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from controllers.console.datasets.rag_pipeline.rag_pipeline_datasets import CreateEmptyRagPipelineDatasetApi
 from flask import Flask
 from sqlalchemy.orm import Session
 
-from controllers.console.datasets.rag_pipeline.rag_pipeline_datasets import CreateEmptyRagPipelineDatasetApi
 from models.dataset import Dataset, DatasetPermissionEnum, DatasetRuntimeMode, Pipeline
 
 

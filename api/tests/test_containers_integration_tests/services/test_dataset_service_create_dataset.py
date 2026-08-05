@@ -6,11 +6,11 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineDatasetCreateEntity
 from sqlalchemy.orm import Session
 
 from models.account import Account, Tenant, TenantAccountJoin
 from services.dataset_service import DatasetService
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineDatasetCreateEntity
 
 
 class TestDatasetServiceCreateRagPipelineDataset:

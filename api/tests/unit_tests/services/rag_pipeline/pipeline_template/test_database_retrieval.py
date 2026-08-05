@@ -1,9 +1,9 @@
 import pytest
+from services.rag_pipeline.pipeline_template.database.database_retrieval import DatabasePipelineTemplateRetrieval
+from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 from sqlalchemy.orm import Session
 
 from models.dataset import PipelineBuiltInTemplate
-from services.rag_pipeline.pipeline_template.database.database_retrieval import DatabasePipelineTemplateRetrieval
-from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 
 TEMPLATE_ID = "11111111-1111-1111-1111-111111111111"
 

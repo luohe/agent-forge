@@ -21,11 +21,11 @@ Primary collaborators include ``PipelineRunner``,
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import core.app.apps.pipeline.pipeline_runner as module
 import pytest
+from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from pytest_mock import MockerFixture
 
-import core.app.apps.pipeline.pipeline_runner as module
-from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from graphon.graph_events import GraphRunFailedEvent
 

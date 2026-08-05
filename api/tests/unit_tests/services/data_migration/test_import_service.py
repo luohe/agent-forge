@@ -1,7 +1,7 @@
 import pytest
 import yaml
 
-from models.tools import MCPToolProvider, WorkflowToolProvider
+from models.tools import MCPToolProvider
 from services.app_dsl_service import Import
 from services.data_migration import import_service
 from services.data_migration.entities import (
@@ -169,25 +169,6 @@ def test_find_existing_app_ignores_invalid_uuid(monkeypatch):
     )
 
 
-def test_find_existing_workflow_tool_does_not_compare_invalid_uuid(monkeypatch):
-    captured = []
-
-    class StubSession:
-        def scalar(self, statement):
-            captured.append(statement)
-
-    from services.data_migration import import_service
-
-    monkeypatch.setattr(import_service.db, "session", StubSession())
-
-    MigrationImportService()._find_existing_workflow_tool(
-        "tenant-1", "not-a-uuid", "tool-name", "app-id", session=import_service.db.session
-    )
-
-    where_clause = str(captured[0].whereclause)
-    assert f"{WorkflowToolProvider.__tablename__}.id" not in where_clause
-
-
 def test_find_existing_mcp_tool_does_not_compare_invalid_uuid(monkeypatch):
     captured = []
 
@@ -328,191 +309,6 @@ def test_source_api_provider_ids_are_discovered_from_workflow_dsl():
     )
 
     assert MigrationImportService()._source_api_provider_ids_by_name(package) == {"weather": {"source-api-provider-id"}}
-
-
-def test_workflow_tool_import_publishes_referenced_app_before_create(monkeypatch):
-    events = []
-    account = type("Account", (), {"id": "account-1"})()
-
-    class StubSession:
-        def get(self, model, identifier):
-            return account
-
-    class PublishingImportService(MigrationImportService):
-        def _find_existing_app(self, app_id, tenant_id, session):
-            return object()
-
-        def _find_existing_workflow_tool(self, tenant_id, workflow_tool_id, tool_name, app_id, session):
-            if ("created", app_id) in events:
-                return type("WorkflowToolProvider", (), {"id": workflow_tool_id or "created-workflow-tool-id"})()
-            return None
-
-        def _ensure_workflow_app_is_published(self, target, account, app_id, session):
-            events.append(("published", app_id))
-
-    from services.data_migration import import_service
-
-    monkeypatch.setattr(import_service.db, "session", StubSession())
-    monkeypatch.setattr(
-        import_service.WorkflowToolManageService,
-        "create_workflow_tool",
-        lambda **kwargs: events.append(("created", kwargs["workflow_app_id"])),
-    )
-
-    PublishingImportService()._import_workflow_tools(
-        MigrationPackage.from_mapping(
-            {
-                "metadata": {"version": "1", "source_scope": "single"},
-                "workflow_tools": [
-                    {
-                        "id": "workflow-tool-1",
-                        "name": "embedded_workflow_as_tool",
-                        "app_id": "workflow-app-1",
-                    }
-                ],
-            }
-        ),
-        ImportTarget(
-            tenant_id="tenant-1",
-            tenant_name="target",
-            operator_id="account-1",
-            operator_email="owner@example.com",
-        ),
-        ImportOptions(),
-        {},
-        [],
-        [],
-        session=import_service.db.session,
-    )
-
-    assert events == [("published", "workflow-app-1"), ("created", "workflow-app-1")]
-
-
-@pytest.mark.parametrize(
-    ("id_strategy", "expected_import_id"),
-    [
-        (IdStrategy.PRESERVE_ID, "source-workflow-tool-id"),
-        (IdStrategy.GENERATE_NEW_ID, ""),
-    ],
-)
-def test_workflow_tool_import_id_follows_id_strategy(monkeypatch: pytest.MonkeyPatch, id_strategy, expected_import_id):
-    created_kwargs = []
-    target_provider = type("WorkflowToolProvider", (), {"id": "target-workflow-tool-id"})()
-    account = type("Account", (), {"id": "account-1"})()
-    id_mapping = {"source-app-id": "target-app-id"}
-    id_mapping_details = []
-
-    class StubSession:
-        def get(self, model, identifier):
-            return account
-
-    class StrategyImportService(MigrationImportService):
-        def _find_existing_app(self, app_id, tenant_id, session):
-            return object()
-
-        def _find_existing_workflow_tool(self, tenant_id, workflow_tool_id, tool_name, app_id, session):
-            return target_provider if created_kwargs else None
-
-        def _ensure_workflow_app_is_published(self, target, account, app_id, session):
-            return None
-
-    from services.data_migration import import_service
-
-    monkeypatch.setattr(import_service.db, "session", StubSession())
-    monkeypatch.setattr(
-        import_service.WorkflowToolManageService,
-        "create_workflow_tool",
-        lambda **kwargs: created_kwargs.append(kwargs),
-    )
-
-    StrategyImportService()._import_workflow_tools(
-        MigrationPackage.from_mapping(
-            {
-                "metadata": {"version": "1", "source_scope": "single"},
-                "workflow_tools": [
-                    {
-                        "id": "source-workflow-tool-id",
-                        "name": "embedded_workflow_as_tool",
-                        "app_id": "source-app-id",
-                    }
-                ],
-            }
-        ),
-        ImportTarget(
-            tenant_id="tenant-1",
-            tenant_name="target",
-            operator_id="account-1",
-            operator_email="owner@example.com",
-        ),
-        ImportOptions(id_strategy=id_strategy),
-        id_mapping,
-        id_mapping_details,
-        [],
-        session=import_service.db.session,
-    )
-
-    assert created_kwargs[0]["import_id"] == expected_import_id
-    assert id_mapping["source-workflow-tool-id"] == "target-workflow-tool-id"
-    assert id_mapping_details == [
-        ResourceIdMapping(
-            ResourceType.WORKFLOW_TOOL,
-            "embedded_workflow_as_tool",
-            "source-workflow-tool-id",
-            "target-workflow-tool-id",
-        )
-    ]
-
-
-def test_workflow_tool_skip_records_id_mapping(monkeypatch):
-    account = type("Account", (), {"id": "account-1"})()
-    existing_provider = type("WorkflowToolProvider", (), {"id": "existing-workflow-tool-id"})()
-    id_mapping = {"source-app-id": "target-app-id"}
-
-    class StubSession:
-        def get(self, model, identifier):
-            return account
-
-    class SkipImportService(MigrationImportService):
-        def _find_existing_app(self, app_id, tenant_id, session):
-            return object()
-
-        def _find_existing_workflow_tool(self, tenant_id, workflow_tool_id, tool_name, app_id, session):
-            return existing_provider
-
-        def _ensure_workflow_app_is_published(self, target, account, app_id, session):
-            return None
-
-    from services.data_migration import import_service
-
-    monkeypatch.setattr(import_service.db, "session", StubSession())
-
-    SkipImportService()._import_workflow_tools(
-        MigrationPackage.from_mapping(
-            {
-                "metadata": {"version": "1", "source_scope": "single"},
-                "workflow_tools": [
-                    {
-                        "id": "source-workflow-tool-id",
-                        "name": "embedded_workflow_as_tool",
-                        "app_id": "source-app-id",
-                    }
-                ],
-            }
-        ),
-        ImportTarget(
-            tenant_id="tenant-1",
-            tenant_name="target",
-            operator_id="account-1",
-            operator_email="owner@example.com",
-        ),
-        ImportOptions(conflict_strategy=ConflictStrategy.SKIP, id_strategy=IdStrategy.GENERATE_NEW_ID),
-        id_mapping,
-        [],
-        [],
-        session=import_service.db.session,
-    )
-
-    assert id_mapping["source-workflow-tool-id"] == "existing-workflow-tool-id"
 
 
 @pytest.mark.parametrize("conflict_strategy", [ConflictStrategy.SKIP, ConflictStrategy.UPDATE])
@@ -920,7 +716,7 @@ def test_dependency_only_mcp_preflight_reports_available_target_provider(monkeyp
     ]
 
 
-def test_import_package_imports_workflow_tool_provider_apps_before_consumers():
+def test_import_package_imports_resources_in_correct_order():
     events = []
 
     class StubResolver(ImportTargetResolver):
@@ -961,23 +757,10 @@ def test_import_package_imports_workflow_tool_provider_apps_before_consumers():
             skip_app_ids=None,
             session=None,
         ):
-            only_app_ids = set(only_app_ids or [])
-            skip_app_ids = set(skip_app_ids or [])
             for workflow_data in package.workflows:
                 app_id = workflow_data["id"]
-                if only_app_ids and app_id not in only_app_ids:
-                    continue
-                if app_id in skip_app_ids:
-                    continue
                 events.append(("workflow", app_id))
                 id_mapping[app_id] = app_id
-                if imported_workflow_ids is not None:
-                    imported_workflow_ids.add(app_id)
-
-        def _import_workflow_tools(
-            self, package, target, options, id_mapping, id_mapping_details, report_items, *, session=None
-        ):
-            events.append(("workflow_tool", package.workflow_tools[0]["id"]))
 
         def _import_mcp_tools(
             self, package, target, options, report_items, id_mapping, id_mapping_details, *, session=None
@@ -991,7 +774,6 @@ def test_import_package_imports_workflow_tool_provider_apps_before_consumers():
                 {"id": "provider-app", "name": "embedded", "dsl": "app:\n  mode: workflow\n"},
                 {"id": "consumer-app", "name": "main", "dsl": "app:\n  mode: advanced-chat\n"},
             ],
-            "workflow_tools": [{"id": "workflow-tool", "name": "embedded_tool", "app_id": "provider-app"}],
         }
     )
 
@@ -1003,6 +785,5 @@ def test_import_package_imports_workflow_tool_provider_apps_before_consumers():
         ("api_tools", "imported"),
         ("mcp_tools", "imported"),
         ("workflow", "provider-app"),
-        ("workflow_tool", "workflow-tool"),
         ("workflow", "consumer-app"),
     ]

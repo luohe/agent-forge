@@ -52,7 +52,6 @@ function ToolCategoryEmptyState({ type }: { type: ToolType }) {
   const tip = t(($) => $[`addToolModal.${type}.tip`], { ns: 'tools' })
   const href = (() => {
     if (type === ToolType.Custom) return buildIntegrationPath('custom-tool')
-    if (type === ToolType.Workflow) return buildIntegrationPath('workflow-tool')
     if (type === ToolType.MCP) return buildIntegrationPath('mcp')
     return undefined
   })()

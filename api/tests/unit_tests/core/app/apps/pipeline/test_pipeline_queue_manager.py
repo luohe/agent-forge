@@ -1,10 +1,10 @@
+import core.app.apps.pipeline.pipeline_queue_manager as module
 import pytest
+from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from pytest_mock import MockerFixture
 
-import core.app.apps.pipeline.pipeline_queue_manager as module
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     QueueErrorEvent,

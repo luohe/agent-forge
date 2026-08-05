@@ -3,10 +3,6 @@ from datetime import UTC, datetime
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
-from flask import Flask
-from werkzeug.exceptions import Forbidden, NotFound
-
-from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.datasource_auth import (
     DatasourceAuth,
     DatasourceAuthDefaultApi,
@@ -19,6 +15,10 @@ from controllers.console.datasets.rag_pipeline.datasource_auth import (
     DatasourcePluginOAuthAuthorizationUrl,
     DatasourceUpdateProviderNameApi,
 )
+from flask import Flask
+from werkzeug.exceptions import Forbidden, NotFound
+
+from controllers.console import console_ns
 from core.plugin.impl.oauth import OAuthHandler
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from services.datasource_provider_service import DatasourceProviderService

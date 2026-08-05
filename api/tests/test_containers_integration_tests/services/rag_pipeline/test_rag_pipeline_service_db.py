@@ -16,13 +16,13 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
+from services.rag_pipeline.rag_pipeline import RagPipelineService
 from sqlalchemy.orm import Session, sessionmaker
 
 from models import Account, Tenant
 from models.dataset import Dataset, Pipeline, PipelineCustomizedTemplate
 from models.enums import DataSourceType
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
-from services.rag_pipeline.rag_pipeline import RagPipelineService
 
 
 def _make_account(account_id: str, tenant_id: str) -> Account:

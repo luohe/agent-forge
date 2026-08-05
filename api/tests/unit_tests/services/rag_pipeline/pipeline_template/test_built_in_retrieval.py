@@ -1,9 +1,8 @@
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
-
 from services.rag_pipeline.pipeline_template.built_in.built_in_retrieval import BuiltInPipelineTemplateRetrieval
 from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
+from sqlalchemy.orm import Session
 
 
 def test_get_type() -> None:

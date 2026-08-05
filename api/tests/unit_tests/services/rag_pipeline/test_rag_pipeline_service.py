@@ -7,6 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 from pytest_mock import MockerFixture
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
+from services.rag_pipeline.rag_pipeline import RagPipelineService
+from services.workflow_ref_service import WorkflowRef
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from graphon.enums import WorkflowNodeExecutionStatus
@@ -16,9 +19,6 @@ from models import Account, Tenant
 from models.dataset import Dataset, Pipeline, PipelineCustomizedTemplate, PipelineRecommendedPlugin
 from models.workflow import Workflow
 from services.dataset_ref_service import DatasetRefService
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
-from services.rag_pipeline.rag_pipeline import RagPipelineService
-from services.workflow_ref_service import WorkflowRef
 
 
 @dataclass

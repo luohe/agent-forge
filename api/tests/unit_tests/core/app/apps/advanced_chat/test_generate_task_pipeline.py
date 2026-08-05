@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
-
 from core.app.apps.advanced_chat import generate_task_pipeline as pipeline_module
+
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     QueuePingEvent,

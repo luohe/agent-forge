@@ -1,11 +1,11 @@
 from unittest.mock import Mock
 
 import pytest
+from controllers.console.datasets.wraps import get_rag_pipeline, load_rag_pipeline
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from controllers.console.datasets.error import PipelineNotFoundError
-from controllers.console.datasets.wraps import get_rag_pipeline, load_rag_pipeline
 from models.dataset import Pipeline
 
 

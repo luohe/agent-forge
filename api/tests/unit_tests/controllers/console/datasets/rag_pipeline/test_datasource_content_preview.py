@@ -2,12 +2,12 @@ from inspect import unwrap
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
-
-from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.datasource_content_preview import (
     DataSourceContentPreviewApi,
 )
+from flask import Flask
+
+from controllers.console import console_ns
 from models import Account
 from models.dataset import Pipeline
 

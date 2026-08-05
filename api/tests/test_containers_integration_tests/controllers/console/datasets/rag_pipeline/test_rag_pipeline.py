@@ -5,11 +5,11 @@ from inspect import unwrap
 from typing import cast
 from uuid import uuid4
 
+from controllers.console.datasets.rag_pipeline.rag_pipeline import CustomizedPipelineTemplateApi
 from flask import Flask
 from sqlalchemy.orm import Session
 
 from controllers.common.schema import JsonResponseWithStatus
-from controllers.console.datasets.rag_pipeline.rag_pipeline import CustomizedPipelineTemplateApi
 from models.dataset import PipelineCustomizedTemplate
 
 

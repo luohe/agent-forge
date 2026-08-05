@@ -9,9 +9,7 @@ import yaml
 from sqlalchemy.orm import Session
 
 from core.tools.tool_manager import ToolManager
-from graphon.model_runtime.utils.encoders import jsonable_encoder
-from models import Account, Tenant
-from models.account import TenantAccountJoin
+from models import Tenant
 from models.model import App
 from models.tools import MCPToolProvider
 from services.app_dsl_service import AppDslService
@@ -27,7 +25,6 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.package_service import MigrationPackageService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 SUPPORTED_APP_MODES = {"workflow", "advanced-chat"}
 
@@ -52,10 +49,6 @@ class ExportConfigParser:
             include_referenced_tools=bool(data.get("include_referenced_tools", True)),
             additional_api_tools=self._string_list(
                 additional_tools.get("api_tools", data.get("tools", [])), field_name="additional_tools.api_tools"
-            ),
-            additional_workflow_tools=self._string_list(
-                additional_tools.get("workflow_tools", data.get("workflow_tools", [])),
-                field_name="additional_tools.workflow_tools",
             ),
             additional_mcp_tools=self._string_list(
                 additional_tools.get("mcp_tools", data.get("mcp_tools", [])),
@@ -158,17 +151,6 @@ class MigrationExportService:
             exported_tools=package.tools,
             report_items=report_items,
         )
-        self._export_workflow_tools(
-            tenant,
-            self._provider_ids(
-                selection.additional_workflow_tools, discovered_dependencies, DependencyKind.WORKFLOW_TOOL
-            ),
-            exported_app_ids=exported_app_ids,
-            exported_workflow_tools=package.workflow_tools,
-            dependencies=package.dependencies,
-            report_items=report_items,
-            session=session,
-        )
         self._export_mcp_tools(
             tenant_id=tenant.id,
             provider_ids=self._provider_ids(
@@ -266,80 +248,6 @@ class MigrationExportService:
                 report_items.append(
                     ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "unresolved", str(exc))
                 )
-
-    def _export_workflow_tools(
-        self,
-        tenant: Tenant,
-        provider_ids: Iterable[str],
-        *,
-        exported_app_ids: set[str],
-        exported_workflow_tools: list[dict[str, Any]],
-        dependencies: list[dict[str, Any]],
-        report_items: list[ResourceReportItem],
-        session: Session,
-    ) -> None:
-        provider_ids = self._dedupe(provider_ids)
-        if not provider_ids:
-            return
-        owner = self._get_tenant_owner(tenant.id, session=session)
-        if owner is None:
-            for provider_id in provider_ids:
-                report_items.append(
-                    ResourceReportItem(
-                        ResourceType.WORKFLOW_TOOL,
-                        provider_id,
-                        provider_id,
-                        "unresolved",
-                        f"No owner account found for source tenant: {tenant.name}",
-                    )
-                )
-            return
-
-        for provider_id in provider_ids:
-            try:
-                tool_data = WorkflowToolManageService.get_workflow_tool_by_tool_id(
-                    user_id=owner.id,
-                    tenant_id=tenant.id,
-                    workflow_tool_id=provider_id,
-                )
-                tool_info = jsonable_encoder(tool_data)
-                tool_info["id"] = provider_id
-                tool_info["app_id"] = tool_info.get("workflow_app_id")
-                tool_info["source_tenant_id"] = tenant.id
-                for field_name in ("workflow_tool_id", "workflow_app_id", "tool"):
-                    tool_info.pop(field_name, None)
-                exported_workflow_tools.append(tool_info)
-                if tool_info.get("app_id") not in exported_app_ids:
-                    workflow_app_id = str(tool_info.get("app_id") or "")
-                    workflow_app = session.get(App, workflow_app_id) if workflow_app_id else None
-                    self._record_dependency_metadata(
-                        [
-                            DiscoveredDependency(
-                                DependencyKind.WORKFLOW_TOOL,
-                                workflow_app_id,
-                                provider_name=workflow_app.name if workflow_app else tool_info.get("name"),
-                                source="workflow_tool_app",
-                            )
-                        ],
-                        dependencies,
-                        report_items,
-                    )
-                report_items.append(
-                    ResourceReportItem(ResourceType.WORKFLOW_TOOL, provider_id, tool_info.get("name"), "exported")
-                )
-            except Exception as exc:
-                report_items.append(
-                    ResourceReportItem(ResourceType.WORKFLOW_TOOL, provider_id, provider_id, "unresolved", str(exc))
-                )
-
-    def _get_tenant_owner(self, tenant_id: str, *, session: Session) -> Account | None:
-        return session.scalar(
-            sa.select(Account)
-            .join(TenantAccountJoin, Account.id == TenantAccountJoin.account_id)
-            .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.role == "owner")
-            .order_by(TenantAccountJoin.created_at.asc())
-            .limit(1)
-        )
 
     def _export_mcp_tools(
         self,
@@ -493,6 +401,4 @@ class MigrationExportService:
 
     def _dependency_report_name(self, dependency: DiscoveredDependency) -> str:
         name = dependency.provider_name or dependency.provider_id
-        if dependency.kind == DependencyKind.WORKFLOW_TOOL:
-            return f"workflow {name}"
         return f"{dependency.kind.value} {name}"

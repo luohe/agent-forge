@@ -3,21 +3,21 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
+from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from faker import Faker
 from flask import Flask
 from sqlalchemy.orm import Session
-
-from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
-from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.rag.pipeline.queue import TenantIsolatedTaskQueue
-from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.dataset import Pipeline
-from models.workflow import Workflow
 from tasks.rag_pipeline.priority_rag_pipeline_run_task import (
     priority_rag_pipeline_run_task,
     run_single_rag_pipeline_task,
 )
 from tasks.rag_pipeline.rag_pipeline_run_task import rag_pipeline_run_task
+
+from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
+from core.rag.pipeline.queue import TenantIsolatedTaskQueue
+from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
+from models.dataset import Pipeline
+from models.workflow import Workflow
 
 
 class TestRagPipelineRunTasks:

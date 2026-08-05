@@ -2,10 +2,10 @@ import contextlib
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock
 
+import core.app.apps.pipeline.pipeline_generator as module
 import pytest
 from pytest_mock import MockerFixture
 
-import core.app.apps.pipeline.pipeline_generator as module
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.datasource.entities.datasource_entities import DatasourceProviderType

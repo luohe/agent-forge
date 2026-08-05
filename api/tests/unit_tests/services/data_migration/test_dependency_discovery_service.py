@@ -18,7 +18,7 @@ def test_discovers_and_deduplicates_standalone_tool_nodes():
 
     assert [(item.kind, item.provider_id) for item in dependencies] == [
         (DependencyKind.API_TOOL, "weather"),
-        (DependencyKind.WORKFLOW_TOOL, "wf-tool-1"),
+        (DependencyKind.UNRESOLVED, "wf-tool-1"),
         (DependencyKind.BUILTIN_OR_PLUGIN_TOOL, "google_search"),
     ]
 
@@ -78,7 +78,7 @@ def test_discovers_tool_nodes_from_exported_workflow_dsl_shape():
 
     assert [(item.kind, item.provider_id, item.provider_name) for item in dependencies] == [
         (DependencyKind.API_TOOL, "api-provider-id", "weather"),
-        (DependencyKind.WORKFLOW_TOOL, "workflow-tool-id", "embedded_workflow"),
+        (DependencyKind.UNRESOLVED, "workflow-tool-id", "embedded_workflow"),
     ]
 
 

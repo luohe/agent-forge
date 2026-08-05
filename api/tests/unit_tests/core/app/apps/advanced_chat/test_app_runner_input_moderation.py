@@ -1,10 +1,10 @@
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-import pytest
-
 import core.app.apps.advanced_chat.app_runner as module
+import pytest
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
+
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent
 from core.moderation.base import ModerationError

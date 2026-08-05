@@ -5,6 +5,7 @@ Unit tests for Service API knowledge pipeline file-upload serialization.
 from datetime import UTC, datetime
 
 from controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow import PipelineUploadFileResponse
+
 from libs.helper import dump_response
 
 

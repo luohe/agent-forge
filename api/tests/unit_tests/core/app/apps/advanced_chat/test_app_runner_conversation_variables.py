@@ -3,11 +3,11 @@
 from unittest.mock import MagicMock
 
 import pytest
+from core.app.apps.advanced_chat import app_runner as app_runner_module
+from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.app.apps.advanced_chat import app_runner as app_runner_module
-from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from factories import variable_factory
 from graphon.variables import SegmentType
 from models import ConversationVariable

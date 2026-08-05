@@ -4,14 +4,15 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-
-from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.generate_task_pipeline import (
     AdvancedChatAppGenerateTaskPipeline,
     ConversationSnapshot,
     MessageSnapshot,
     WorkflowSnapshot,
 )
+from tests.workflow_test_utils import build_test_variable_pool
+
+from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
@@ -58,7 +59,6 @@ from graphon.runtime import GraphRuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
 from models.enums import MessageStatus
 from models.model import AppMode, EndUser
-from tests.workflow_test_utils import build_test_variable_pool
 
 
 def _make_pipeline():
