@@ -8,7 +8,6 @@ Exit condition: AgentForge event system implements trigger orchestration.
 
 from typing import Any, NoReturn
 
-
 _REMOVED_MESSAGE = (
     "TriggerManager has been removed; trigger orchestration requires AgentForge event system"
 )

@@ -5,7 +5,6 @@ Exit condition: AgentForge event system implements plugin trigger providers.
 
 from typing import Any, NoReturn
 
-
 _REMOVED_MESSAGE = (
     "PluginTriggerProviderController has been removed; "
     "plugin trigger providers require AgentForge event system"
