@@ -26,6 +26,9 @@ class ModelInstance:
 class ModelManager:
     """Fail-fast placeholder for the removed legacy model manager."""
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        _removed()
+
     @classmethod
     def for_tenant(cls, *args: Any, **kwargs: Any) -> NoReturn:
         _removed()
