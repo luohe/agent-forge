@@ -73,4 +73,4 @@ class MigrationReportService:
         return f"{item.resource_type.value} {item.identifier}: {item.message}"
 
     def _has_dependency_type_prefix(self, name: str) -> bool:
-        return name.startswith(("workflow ", "api_tool ", "workflow_tool ", "mcp_tool ", "builtin_or_plugin_tool "))
+        return name.startswith(("workflow ", "api_tool ", "mcp_tool ", "builtin_or_plugin_tool ", "unresolved "))

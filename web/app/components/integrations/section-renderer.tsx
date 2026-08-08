@@ -117,10 +117,6 @@ const IntegrationSectionRenderer = ({
       return <ToolProviderList category="mcp" contentInset="compact" layout={renderDirectLayout} />
     case 'custom-tool':
       return <ToolProviderList category="api" contentInset="compact" layout={renderDirectLayout} />
-    case 'workflow-tool':
-      return (
-        <ToolProviderList category="workflow" contentInset="compact" layout={renderDirectLayout} />
-      )
     case 'data-source':
       return (
         <>

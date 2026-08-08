@@ -5,17 +5,17 @@ from unittest.mock import MagicMock, Mock
 import pytest
 import yaml
 from pytest_mock import MockerFixture
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineDatasetCreateEntity
+from services.rag_pipeline.rag_pipeline_dsl_service import (
+    ImportStatus,
+    RagPipelineDslService,
+)
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
 from services.dsl_version import check_version_compatibility
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineDatasetCreateEntity
 from services.rag_pipeline import rag_pipeline_dsl_service
-from services.rag_pipeline.rag_pipeline_dsl_service import (
-    ImportStatus,
-    RagPipelineDslService,
-)
 
 
 @pytest.mark.parametrize(
@@ -87,8 +87,9 @@ def test_check_dependencies_returns_empty_when_no_redis_data(mocker: MockerFixtu
 
 
 def test_check_dependencies_returns_leaked_deps_from_redis(mocker: MockerFixture) -> None:
-    from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
     from services.rag_pipeline.rag_pipeline_dsl_service import CheckDependenciesPendingData
+
+    from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 
     dep = PluginDependency(
         type=PluginDependencyType.Marketplace,

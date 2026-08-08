@@ -1,6 +1,5 @@
 import pytest
 from pydantic import ValidationError
-
 from services.rag_pipeline.entity.pipeline_service_api_entities import (
     DatasourceNodeRunApiEntity,
     PipelineRunApiEntity,

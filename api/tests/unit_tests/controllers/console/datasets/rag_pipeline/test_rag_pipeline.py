@@ -6,23 +6,23 @@ from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 
 import pytest
-from flask import Flask
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import NotFound
-
-from controllers.console import console_ns
-from controllers.console.datasets.rag_pipeline import rag_pipeline as module
 from controllers.console.datasets.rag_pipeline.rag_pipeline import (
     CustomizedPipelineTemplateApi,
     PipelineTemplateDetailApi,
     PipelineTemplateListApi,
     PublishCustomizedPipelineTemplateApi,
 )
+from flask import Flask
+from services.entities.knowledge_entities.rag_pipeline_entities import PipelineTemplateInfoEntity
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import NotFound
+
+from controllers.console import console_ns
+from controllers.console.datasets.rag_pipeline import rag_pipeline as module
 from models.account import Account
 from models.dataset import PipelineCustomizedTemplate
 from models.engine import db
-from services.entities.knowledge_entities.rag_pipeline_entities import PipelineTemplateInfoEntity
 
 
 def _template_item() -> dict[str, object]:

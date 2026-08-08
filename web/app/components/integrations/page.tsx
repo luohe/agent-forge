@@ -42,7 +42,6 @@ const headerDescriptionDocPaths = {
     '/develop-plugin/dev-guides-and-walkthroughs/datasource-plugin#data-source-plugin-types',
   builtin: '/use-dify/workspace/tools',
   'custom-tool': '/use-dify/workspace/tools#swagger-api',
-  'workflow-tool': '/use-dify/workspace/tools#workflow',
   mcp: '/use-dify/workspace/tools#mcp',
   'custom-endpoint': '/develop-plugin/dev-guides-and-walkthroughs/endpoint',
   trigger: '/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin',

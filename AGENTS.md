@@ -23,7 +23,7 @@
 - `e2e/`：Cucumber / Playwright 端到端测试。
 - `packages/`：monorepo 内部共享包。
 - `sdks/`：SDK 相关代码。
-- `docs/action/`：架构梳理、迁移计划、API 文档、目标形态和 Claude 基础设施建设文档。
+- `docs/action/`：架构梳理、迁移计划、API 文档、目标形态、Claude 基础设施建设文档，以及开发阶段需求与技术文档。
 
 ## AgentForge 目标分区
 
@@ -48,6 +48,10 @@
 - 涉及租户、权限、session、文件、知识库、插件、MCP、Agent runtime 时，优先检查多租户边界和安全影响。
 - 涉及 Claude Agent SDK API 细节时，先读 `.claude/source/claude-agent-sdk/python-sdk-index.md`，再读速查表；只有需要精确行为时才按片段读取 `docs/action/API文档/python.md`。
 
+## 需求开发文档目录
+
+`docs/action/需求开发/` 是开发阶段总体规划、PRD、TRD 和配套技术文档的维护入口；详细目录规划见 `docs/action/需求开发/README.md`。其中的文档不自动等同于当前已实现事实，使用前仍需结合当前代码和测试验证。
+
 ## Claude 基础设施
 
 repo-local Claude 基础设施位于 `.claude/`：
@@ -67,6 +71,7 @@ Claude 基础设施的建设、使用和维护文档位于 `docs/action/claude�
 | 用途 | 路径 |
 |---|---|
 | AgentForge 目标形态 | `docs/action/目标形态/` |
+| 开发阶段需求、PRD、TRD 和配套技术文档 | `docs/action/需求开发/` |
 | Claude 基础设施建设文档 | `docs/action/claude基础设施建设/` |
 | Claude 基础设施原始参考 | `docs/action/claude基础设施文档/` |
 | Claude Agent SDK Python 源文档 | `docs/action/API文档/python.md` |

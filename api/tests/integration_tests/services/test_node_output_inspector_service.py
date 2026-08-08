@@ -26,6 +26,12 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from services.workflow.node_output_inspector_service import (
+    NodeOutputInspectorError,
+    NodeOutputInspectorService,
+    NodeOutputStatus,
+    NodeStatus,
+)
 from sqlalchemy import delete
 
 from core.db.session_factory import session_factory
@@ -36,12 +42,6 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
     WorkflowType,
-)
-from services.workflow.node_output_inspector_service import (
-    NodeOutputInspectorError,
-    NodeOutputInspectorService,
-    NodeOutputStatus,
-    NodeStatus,
 )
 
 

@@ -5,19 +5,19 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
-
-from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.rag_pipeline_import import (
     RagPipelineExportApi,
     RagPipelineImportApi,
     RagPipelineImportCheckDependenciesApi,
     RagPipelineImportConfirmApi,
 )
+from flask import Flask
+from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineImportInfo
+
+from controllers.console import console_ns
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from models.dataset import Pipeline
 from services.entities.dsl_entities import CheckDependenciesResult, ImportStatus
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineImportInfo
 from tests.test_containers_integration_tests.controllers.console.helpers import unwrap
 
 

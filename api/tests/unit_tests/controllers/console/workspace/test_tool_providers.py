@@ -288,26 +288,6 @@ def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict, 
     return detail.model_dump(mode="json", by_alias=True), expected
 
 
-def _workflow_detail_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    tool_payload, tool_expected = _tool_response(controller_module, "workflow-tool")
-    expected = {
-        "name": "workflow-tool",
-        "label": "Workflow Tool",
-        "workflow_tool_id": "00000000-0000-0000-0000-000000000001",
-        "workflow_app_id": "00000000-0000-0000-0000-000000000002",
-        "icon": {"background": "#252525", "content": "tool"},
-        "description": "description",
-        "parameters": [],
-        "output_schema": {},
-        "tool": tool_expected,
-        "synced": True,
-        "privacy_policy": "",
-    }
-    service_payload = {**expected, "tool": tool_payload}
-    detail = controller_module.WorkflowToolDetailResponse.model_validate(service_payload)
-    return detail.model_dump(mode="json"), expected
-
-
 def _tool_label_response(controller_module: ModuleType, name: str = "search") -> tuple[dict, dict]:
     expected = {"name": name, "label": _i18n(name), "icon": "search"}
     label = controller_module.ToolLabel.model_validate(expected)
@@ -598,59 +578,6 @@ def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, 
     service_mock.assert_called_once()
 
 
-def test_workflow_provider_get_by_tool(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-    user = _mock_account()
-    _set_current_account(monkeypatch, controller_module, user, "tenant-wf")
-    service_payload, expected_response = _workflow_detail_response(controller_module)
-    tool_service = MagicMock(return_value=service_payload)
-    monkeypatch.setattr(
-        controller_module.WorkflowToolManageService,
-        "get_workflow_tool_by_tool_id",
-        tool_service,
-    )
-
-    tool_id = "00000000-0000-0000-0000-000000000001"
-    with app.test_request_context(f"/workflow?workflow_tool_id={tool_id}"):
-        resp = controller_module.ToolWorkflowProviderGetApi().get()
-
-    assert resp == expected_response
-    tool_service.assert_called_once_with(user.id, "tenant-wf", tool_id)
-
-
-def test_workflow_provider_get_by_app(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-    user = _mock_account()
-    _set_current_account(monkeypatch, controller_module, user, "tenant-wf2")
-    service_payload, expected_response = _workflow_detail_response(controller_module)
-    service_mock = MagicMock(return_value=service_payload)
-    monkeypatch.setattr(
-        controller_module.WorkflowToolManageService,
-        "get_workflow_tool_by_app_id",
-        service_mock,
-    )
-
-    app_id = "00000000-0000-0000-0000-000000000002"
-    with app.test_request_context(f"/workflow?workflow_app_id={app_id}"):
-        resp = controller_module.ToolWorkflowProviderGetApi().get()
-
-    assert resp == expected_response
-    service_mock.assert_called_once_with(user.id, "tenant-wf2", app_id)
-
-
-def test_workflow_provider_list_tools(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-    user = _mock_account()
-    _set_current_account(monkeypatch, controller_module, user, "tenant-wf3")
-    service_payload, expected_response = _tool_response(controller_module, "workflow-tool")
-    service_mock = MagicMock(return_value=[service_payload])
-    monkeypatch.setattr(controller_module.WorkflowToolManageService, "list_single_workflow_tools", service_mock)
-
-    tool_id = "00000000-0000-0000-0000-000000000003"
-    with app.test_request_context(f"/workflow/tools?workflow_tool_id={tool_id}"):
-        resp = controller_module.ToolWorkflowProviderListToolApi().get()
-
-    assert resp == [expected_response]
-    service_mock.assert_called_once_with(user.id, "tenant-wf3", tool_id)
-
-
 def test_builtin_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
     user = _mock_account()
     _set_current_account(monkeypatch, controller_module, user, "tenant-bt")
@@ -681,23 +608,6 @@ def test_api_tools_list(app: Flask, controller_module, monkeypatch: pytest.Monke
 
     with app.test_request_context("/tools/api"):
         resp = controller_module.ToolApiListApi().get()
-
-    assert resp == [expected_response]
-
-
-def test_workflow_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-    user = _mock_account()
-    _set_current_account(monkeypatch, controller_module, user, "tenant-wf4")
-
-    provider, expected_response = _provider_entity_response(controller_module, "wf", "workflow")
-    monkeypatch.setattr(
-        controller_module.WorkflowToolManageService,
-        "list_tenant_workflow_tools",
-        MagicMock(return_value=[provider]),
-    )
-
-    with app.test_request_context("/tools/workflow"):
-        resp = controller_module.ToolWorkflowListApi().get()
 
     assert resp == [expected_response]
 

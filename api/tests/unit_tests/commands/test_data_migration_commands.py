@@ -59,7 +59,7 @@ def test_export_template_command_prints_scripted_json_template():
         "source_tenant": {"mode": "single", "id": "", "name": "admin's Workspace"},
         "apps": {"modes": ["workflow", "advanced-chat"], "ids": [], "all": True},
         "include_referenced_tools": True,
-        "additional_tools": {"api_tools": [], "workflow_tools": [], "mcp_tools": []},
+        "additional_tools": {"api_tools": [], "mcp_tools": []},
         "include_secrets": False,
         "import_options": {
             "create_app_api_token_on_import": False,

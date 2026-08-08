@@ -5,8 +5,6 @@ import type {
   CustomParamSchema,
   Tool,
   ToolCredential,
-  WorkflowToolProviderRequest,
-  WorkflowToolProviderResponse,
 } from '@/app/components/tools/types'
 import { buildProviderQuery } from './_tools_util'
 import { get, post } from './base'
@@ -27,10 +25,6 @@ export const fetchCustomToolList = (collectionName: string) => {
 export const fetchModelToolList = (collectionName: string) => {
   const query = buildProviderQuery(collectionName)
   return get<Tool[]>(`/workspaces/current/tool-provider/model/tools?${query}`)
-}
-
-export const fetchWorkflowToolList = (appID: string) => {
-  return get<Tool[]>(`/workspaces/current/tool-provider/workflow/tools?workflow_tool_id=${appID}`)
 }
 
 export const fetchBuiltInToolCredentialSchema = (collectionName: string) => {
@@ -120,40 +114,6 @@ export const testAPIAvailable = (payload: {
   return post('/workspaces/current/tool-provider/api/test/pre', {
     body: {
       ...payload,
-    },
-  })
-}
-
-export const createWorkflowToolProvider = (
-  payload: WorkflowToolProviderRequest & { workflow_app_id: string },
-) => {
-  return post('/workspaces/current/tool-provider/workflow/create', {
-    body: { ...payload },
-  })
-}
-
-export const saveWorkflowToolProvider = (
-  payload: WorkflowToolProviderRequest &
-    Partial<{
-      workflow_app_id: string
-      workflow_tool_id: string
-    }>,
-) => {
-  return post('/workspaces/current/tool-provider/workflow/update', {
-    body: { ...payload },
-  })
-}
-
-export const fetchWorkflowToolDetail = (toolID: string) => {
-  return get<WorkflowToolProviderResponse>(
-    `/workspaces/current/tool-provider/workflow/get?workflow_tool_id=${toolID}`,
-  )
-}
-
-export const deleteWorkflowTool = (toolID: string) => {
-  return post('/workspaces/current/tool-provider/workflow/delete', {
-    body: {
-      workflow_tool_id: toolID,
     },
   })
 }

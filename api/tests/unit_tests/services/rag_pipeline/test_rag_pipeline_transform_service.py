@@ -5,10 +5,10 @@ from typing import cast
 
 import pytest
 from pytest_mock import MockerFixture
-
-from models.dataset import Dataset
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
+
+from models.dataset import Dataset
 
 
 @pytest.mark.parametrize(

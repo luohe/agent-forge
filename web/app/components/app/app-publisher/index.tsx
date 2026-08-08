@@ -24,13 +24,9 @@ import EmbeddedModal from '@/app/components/app/overview/embedded'
 import { useStore as useAppStore } from '@/app/components/app/store'
 import { trackEvent } from '@/app/components/base/amplitude'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
-import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
-import { useConfigureButton } from '@/app/components/tools/workflow-tool/hooks/use-configure-button'
 import { collaborationManager } from '@/app/components/workflow-shared/collaboration/core/collaboration-manager'
 import { webSocketClient } from '@/app/components/workflow-shared/collaboration/core/websocket-manager'
 import { WorkflowContext } from '@/app/components/workflow-shared/context'
-import { appDefaultIconBackground } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -115,7 +111,6 @@ export function AppPublisher({
   const [published, setPublished] = useState(false)
   const [open, setOpen] = useState(false)
   const [showAppAccessControl, setShowAppAccessControl] = useState(false)
-  const [workflowToolDrawerOpen, setWorkflowToolDrawerOpen] = useState(false)
 
   const [embeddingModalOpen, setEmbeddingModalOpen] = useState(false)
   const [workflowLaunchDialogOpen, setWorkflowLaunchDialogOpen] = useState(false)
@@ -128,7 +123,6 @@ export function AppPublisher({
   const workflowStore = use(WorkflowContext)
   const appDetail = useAppStore((state) => state.appDetail)
   const setAppDetail = useAppStore((state) => state.setAppDetail)
-  const canManageTools = useCanManageTools()
   const queryClient = useQueryClient()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { formatTimeFromNow } = useFormatTimeFromNow()
@@ -332,44 +326,6 @@ export function AppPublisher({
     return unsubscribe
   }, [appDetail?.id, invalidateAppWorkflow, workflowStore])
 
-  const hasPublishedVersion = !!publishedAt
-  const workflowToolVisible =
-    appDetail?.mode === AppModeEnum.WORKFLOW && !hasHumanInputNode && !hasTriggerNode
-  const workflowToolAvailableForUser = workflowToolAvailable && canManageTools
-  const workflowToolMessage =
-    !hasPublishedVersion || !workflowToolAvailable
-      ? t(($) => $['common.workflowAsToolDisabledHint'], { ns: 'workflow' })
-      : undefined
-  const workflowToolPublished = !!toolPublished
-  function closeWorkflowToolDrawer() {
-    setWorkflowToolDrawerOpen(false)
-  }
-  const workflowToolIcon = {
-    content: (appDetail?.icon_type === 'image' ? '🤖' : appDetail?.icon) || '🤖',
-    background:
-      (appDetail?.icon_type === 'image' ? appDefaultIconBackground : appDetail?.icon_background) ||
-      appDefaultIconBackground,
-  }
-  const workflowTool = useConfigureButton({
-    enabled: workflowToolVisible && canManageTools,
-    published: workflowToolPublished,
-    detailNeedUpdate: workflowToolPublished && published,
-    workflowAppId: appDetail?.id ?? '',
-    icon: workflowToolIcon,
-    name: appDetail?.name ?? '',
-    description: appDetail?.description ?? '',
-    inputs,
-    outputs,
-    handlePublish,
-    onRefreshData,
-    onConfigured: closeWorkflowToolDrawer,
-  })
-  function openWorkflowToolDrawer() {
-    if (!canManageTools) return
-
-    handleOpenChange(false)
-    setWorkflowToolDrawerOpen(true)
-  }
   const upgradeHighlightStyle = {
     background:
       'linear-gradient(97deg, var(--components-input-border-active-prompt-1, rgba(11, 165, 236, 0.95)) -3.64%, var(--components-input-border-active-prompt-2, rgba(21, 90, 239, 0.95)) 45.14%)',
@@ -449,12 +405,6 @@ export function AppPublisher({
                   appDetail?.mode === AppModeEnum.COMPLETION)
               }
               showRunConfig={hiddenLaunchVariables.length > 0}
-              toolPublished={toolPublished}
-              workflowToolAvailable={workflowToolAvailableForUser}
-              workflowToolIsLoading={workflowTool.isLoading}
-              workflowToolOutdated={workflowTool.outdated}
-              workflowToolMessage={workflowToolMessage}
-              onConfigureWorkflowTool={openWorkflowToolDrawer}
             />
             {systemFeatures.enable_creators_platform && (
               <div className="border-t border-divider-subtle p-4">
@@ -499,15 +449,6 @@ export function AppPublisher({
           onSubmit={handleWorkflowLaunchConfirm}
         />
       </Popover>
-      {workflowToolDrawerOpen && canManageTools && (
-        <WorkflowToolDrawer
-          isAdd={!workflowToolPublished}
-          payload={workflowTool.payload}
-          onHide={closeWorkflowToolDrawer}
-          onCreate={workflowTool.handleCreate}
-          onSave={workflowTool.handleUpdate}
-        />
-      )}
     </>
   )
 }

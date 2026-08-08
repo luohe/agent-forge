@@ -33,7 +33,6 @@ import {
   fetchBuiltInToolList,
   fetchCustomToolList,
   fetchModelToolList,
-  fetchWorkflowToolList,
 } from '@/service/tools'
 
 type Props = Readonly<{
@@ -93,7 +92,7 @@ const SettingBuiltInTool: FC<Props> = ({
             if (isModel) resolve(await fetchModelToolList(collection.name))
             else if (isBuiltIn) resolve(await fetchBuiltInToolList(collection.name))
             else if (collection.type === CollectionType.workflow)
-              resolve(await fetchWorkflowToolList(collection.id))
+              resolve([])
             else resolve(await fetchCustomToolList(collection.name))
           })()
         })

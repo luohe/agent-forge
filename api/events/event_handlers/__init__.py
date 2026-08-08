@@ -7,7 +7,6 @@ from .queue_credential_sync_when_tenant_created import handle as handle_queue_cr
 from .queue_default_plugin_install_when_tenant_created import (
     handle as handle_queue_default_plugin_install_when_tenant_created,
 )
-from .sync_plugin_trigger_when_app_created import handle as handle_sync_plugin_trigger_when_app_created
 from .sync_webhook_when_app_created import handle as handle_sync_webhook_when_app_created
 from .update_app_dataset_join_when_app_model_config_updated import (
     handle as handle_update_app_dataset_join_when_app_model_config_updated,
@@ -28,7 +27,6 @@ __all__ = [
     "handle_create_site_record_when_app_created",
     "handle_queue_credential_sync_when_tenant_created",
     "handle_queue_default_plugin_install_when_tenant_created",
-    "handle_sync_plugin_trigger_when_app_created",
     "handle_sync_webhook_when_app_created",
     "handle_update_app_dataset_join_when_app_model_config_updated",
     "handle_update_app_triggers_when_app_published_workflow_updated",

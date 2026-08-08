@@ -3,11 +3,11 @@ import logging
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
-
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
+from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
+
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums.cloud_plan import CloudPlan
-from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
 
 
 class RagPipelineTaskProxyTestDataFactory:

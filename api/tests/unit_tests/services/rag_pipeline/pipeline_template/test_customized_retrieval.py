@@ -1,12 +1,12 @@
 from types import SimpleNamespace
 
 import pytest
+from services.rag_pipeline.pipeline_template.customized.customized_retrieval import CustomizedPipelineTemplateRetrieval
+from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 from sqlalchemy.orm import Session
 
 from models.account import Account
 from models.dataset import PipelineCustomizedTemplate
-from services.rag_pipeline.pipeline_template.customized.customized_retrieval import CustomizedPipelineTemplateRetrieval
-from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"

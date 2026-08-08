@@ -7,16 +7,16 @@ from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-from flask import Flask
-
 import controllers.web.human_input_file_upload as upload_module
-from controllers.common.errors import NoFileUploadedError
+import pytest
 from controllers.web.human_input_file_upload import (
     HumanInputFileUploadApi,
     InvalidUploadTokenForbiddenError,
     InvalidUploadTokenUnauthorizedError,
 )
+from flask import Flask
+
+from controllers.common.errors import NoFileUploadedError
 
 
 @pytest.fixture

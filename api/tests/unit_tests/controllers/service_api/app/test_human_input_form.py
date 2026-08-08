@@ -10,11 +10,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from controllers.service_api.app.human_input_form import WorkflowHumanInputFormApi
 from flask import Flask
 from werkzeug.exceptions import NotFound
 
 from controllers.common.human_input import HumanInputFormSubmitPayload
-from controllers.service_api.app.human_input_form import WorkflowHumanInputFormApi
 from models.human_input import RecipientType
 
 

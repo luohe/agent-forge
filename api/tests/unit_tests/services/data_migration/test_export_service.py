@@ -26,7 +26,6 @@ def test_export_config_parser_accepts_new_scripted_shape():
             "include_referenced_tools": True,
             "additional_tools": {
                 "api_tools": ["weather"],
-                "workflow_tools": ["workflow-tool-1"],
                 "mcp_tools": ["mcp-1"],
             },
             "include_secrets": False,
@@ -42,7 +41,6 @@ def test_export_config_parser_accepts_new_scripted_shape():
     assert selection.app_ids == ["app-1"]
     assert selection.export_all_apps is False
     assert selection.additional_api_tools == ["weather"]
-    assert selection.additional_workflow_tools == ["workflow-tool-1"]
     assert selection.additional_mcp_tools == ["mcp-1"]
     assert selection.include_secrets is False
     assert selection.import_options.create_app_api_token_on_import is True
@@ -74,7 +72,6 @@ def test_export_config_parser_accepts_limited_backwards_draft_shape():
             "tenant_name": "legacy-source",
             "workflows": ["app-1"],
             "tools": ["weather"],
-            "workflow_tools": ["wf-tool-1"],
             "mcp_tools": ["mcp-1"],
             "export_all_workflows": False,
         }
@@ -83,7 +80,6 @@ def test_export_config_parser_accepts_limited_backwards_draft_shape():
     assert selection.source_tenant_name == "legacy-source"
     assert selection.app_ids == ["app-1"]
     assert selection.additional_api_tools == ["weather"]
-    assert selection.additional_workflow_tools == ["wf-tool-1"]
     assert selection.additional_mcp_tools == ["mcp-1"]
     assert selection.include_secrets is False
 
@@ -200,7 +196,7 @@ def test_dependency_ids_are_deduplicated_with_manual_selection_first():
         discovered_dependencies=[
             DiscoveredDependency(DependencyKind.API_TOOL, "weather"),
             DiscoveredDependency(DependencyKind.API_TOOL, "forecast"),
-            DiscoveredDependency(DependencyKind.WORKFLOW_TOOL, "workflow-tool"),
+            DiscoveredDependency(DependencyKind.UNRESOLVED, "workflow-tool"),
         ],
         kind=DependencyKind.API_TOOL,
     )

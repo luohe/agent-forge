@@ -1,11 +1,25 @@
+"""Fail-fast stub for the removed plugin trigger provider controller.
+
+Exit condition: AgentForge event system implements plugin trigger providers.
 """
-TODO: 对接 Agent Engine (Node.js:5050)
-trigger provider 将由 Agent Engine 事件提供方替代。
-当前为 stub，保留接口定义避免 import 报错。
-"""
+
+from typing import Any, NoReturn
+
+_REMOVED_MESSAGE = (
+    "PluginTriggerProviderController has been removed; "
+    "plugin trigger providers require AgentForge event system"
+)
+
+
+def _removed() -> NoReturn:
+    raise NotImplementedError(_REMOVED_MESSAGE)
 
 
 class PluginTriggerProviderController:
-    """Stub: 插件触发器提供方控制器，待 Agent Engine 对接后移除"""
+    """Fail-fast placeholder for the removed plugin trigger provider controller."""
 
-    pass
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        _removed()
+
+    def __getattr__(self, name: str) -> NoReturn:
+        _removed()

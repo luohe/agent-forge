@@ -1,5 +1,4 @@
 from pytest_mock import MockerFixture
-
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 
 

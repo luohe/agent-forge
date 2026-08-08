@@ -3,10 +3,7 @@ import type {
   Collection,
   CustomCollectionBackend,
   Tool,
-  WorkflowToolProviderRequest,
-  WorkflowToolProviderResponse,
 } from '../types'
-import type { WorkflowToolDrawerPayload } from '@/app/components/tools/workflow-tool'
 import {
   AlertDialog,
   AlertDialogActions,
@@ -41,27 +38,21 @@ import Title from '@/app/components/plugins/card/base/title'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import ConfigCredential from '@/app/components/tools/setting/build-in/config-credentials'
-import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
 import { useLocale } from '@/context/i18n'
 import { useModalContext } from '@/context/modal-context'
 import { useProviderContext } from '@/context/provider-context'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { getLanguage } from '@/i18n-config/language'
 import {
-  deleteWorkflowTool,
   fetchBuiltInToolList,
   fetchCustomCollection,
   fetchCustomToolList,
   fetchModelToolList,
-  fetchWorkflowToolDetail,
   removeBuiltInToolCredential,
   removeCustomCollection,
-  saveWorkflowToolProvider,
   updateBuiltInToolCredential,
   updateCustomCollection,
 } from '@/service/tools'
-import { useInvalidateAllWorkflowTools } from '@/service/use-tools'
-import { basePath } from '@/utils/var'
 import { AuthHeaderPrefix, AuthType, CollectionType } from '../types'
 import ToolItem from './tool-item'
 
@@ -84,7 +75,6 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const canOpenCredentialSettings = isAuthed ? canUseCredential : canCreateCredential
   const canSaveCredentialSettings = isAuthed ? canManageCredential : canCreateCredential
   const canManageTools = useCanManageTools()
-  const invalidateAllWorkflowTools = useInvalidateAllWorkflowTools()
   const [isDetailLoading, setIsDetailLoading] = useState(false)
 
   // built in provider
@@ -114,7 +104,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   }
   // custom provider
   const [customCollection, setCustomCollection] = useState<
-    CustomCollectionBackend | WorkflowToolProviderResponse | null
+    CustomCollectionBackend | null
   >(null)
   const [isShowEditCollectionToolModal, setIsShowEditCustomCollectionModal] = useState(false)
   const [showConfirmDelete, setShowConfirmDelete] = useState(false)
@@ -156,63 +146,13 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
     setIsShowEditCustomCollectionModal(false)
   }
-  // workflow provider
-  const [workflowToolDrawerOpen, setWorkflowToolDrawerOpen] = useState(false)
-  const getWorkflowToolProvider = useCallback(async () => {
-    setIsDetailLoading(true)
-    const res = await fetchWorkflowToolDetail(collection.id)
-    const payload = {
-      ...res,
-      parameters:
-        res.tool?.parameters.map((item) => {
-          return {
-            name: item.name,
-            description: item.llm_description,
-            form: item.form,
-            required: item.required,
-            type: item.type,
-          }
-        }) || [],
-      labels: res.tool?.labels || [],
-    }
-    setCustomCollection(payload)
-    setIsDetailLoading(false)
-  }, [collection.id])
-  const removeWorkflowToolProvider = async () => {
-    if (!canManageTools) return
-
-    await deleteWorkflowTool(collection.id)
-    onRefreshData()
-    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-    setWorkflowToolDrawerOpen(false)
-  }
-  const updateWorkflowToolProvider = async (
-    data: WorkflowToolProviderRequest &
-      Partial<{
-        workflow_app_id: string
-        workflow_tool_id: string
-      }>,
-  ) => {
-    if (!canManageTools) return
-
-    await saveWorkflowToolProvider(data)
-    invalidateAllWorkflowTools()
-    onRefreshData()
-    getWorkflowToolProvider()
-    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-    setWorkflowToolDrawerOpen(false)
-  }
+  // workflow provider (removed — drawer and CRUD operations deleted)
   const onClickCustomToolDelete = () => {
     setDeleteAction('customTool')
     setShowConfirmDelete(true)
   }
-  const onClickWorkflowToolDelete = () => {
-    setDeleteAction('workflowTool')
-    setShowConfirmDelete(true)
-  }
   const handleConfirmDelete = () => {
     if (deleteAction === 'customTool') doRemoveCustomToolCollection()
-    else if (deleteAction === 'workflowTool') removeWorkflowToolProvider()
 
     setShowConfirmDelete(false)
   }
@@ -240,7 +180,6 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
 
   useEffect(() => {
     if (collection.type === CollectionType.custom && canManageTools) getCustomProvider()
-    if (collection.type === CollectionType.workflow) getWorkflowToolProvider()
     getProviderToolList()
   }, [
     canManageTools,
@@ -248,7 +187,6 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     collection.type,
     getCustomProvider,
     getProviderToolList,
-    getWorkflowToolProvider,
   ])
 
   return (
@@ -326,42 +264,10 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     </Button>
                   )}
                   {collection.type === CollectionType.workflow &&
-                    !isDetailLoading &&
-                    customCollection && (
-                      <>
-                        <Button
-                          nativeButton={false}
-                          variant="primary"
-                          className={cn('my-3 h-8 min-w-0 flex-1 rounded-lg px-3 py-2')}
-                          render={
-                            <a
-                              href={`${basePath}/app/${(customCollection as WorkflowToolProviderResponse).workflow_app_id}/workflow`}
-                              rel="noreferrer"
-                              target="_blank"
-                              aria-label={t(($) => $.openInStudio, { ns: 'tools' })}
-                            />
-                          }
-                        >
-                          <span className="min-w-0 truncate px-0.5 system-sm-medium">
-                            {t(($) => $.openInStudio, { ns: 'tools' })}
-                          </span>
-                          <span aria-hidden className="i-ri-arrow-right-up-line size-4 shrink-0" />
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          className={cn('my-3 h-8 min-w-0 flex-1 rounded-lg px-3 py-2')}
-                          onClick={() => setWorkflowToolDrawerOpen(true)}
-                          disabled={!canManageTools}
-                        >
-                          <span
-                            aria-hidden
-                            className="i-ri-equalizer-2-line size-4 shrink-0 text-components-button-secondary-text"
-                          />
-                          <span className="min-w-0 truncate px-0.5 system-sm-medium text-components-button-secondary-text">
-                            {t(($) => $['createTool.editAction'], { ns: 'tools' })}
-                          </span>
-                        </Button>
-                      </>
+                    !isDetailLoading && (
+                      <div className="my-3 system-xs-regular text-text-tertiary">
+                        {t(($) => $['createTool.editAction'], { ns: 'tools' })}
+                      </div>
                     )}
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col pt-3">
@@ -468,31 +374,6 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                               isModel={isModel}
                             />
                           ))}
-                        {collection.type === CollectionType.workflow &&
-                          (customCollection as WorkflowToolProviderResponse)?.tool?.parameters.map(
-                            (item) => (
-                              <div key={item.name} className="mb-1 py-1">
-                                <div className="mb-1 flex items-center gap-2">
-                                  <span className="code-sm-semibold text-text-secondary">
-                                    {item.name}
-                                  </span>
-                                  <span className="system-xs-regular text-text-tertiary">
-                                    {item.type}
-                                  </span>
-                                  <span className="system-xs-medium text-text-warning-secondary">
-                                    {item.required
-                                      ? t(($) => $['createTool.toolInput.required'], {
-                                          ns: 'tools',
-                                        })
-                                      : ''}
-                                  </span>
-                                </div>
-                                <div className="system-xs-regular text-text-tertiary">
-                                  {item.llm_description}
-                                </div>
-                              </div>
-                            ),
-                          )}
                       </div>
                     </>
                   )}
@@ -526,14 +407,6 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     onHide={() => setIsShowEditCustomCollectionModal(false)}
                     onEdit={doUpdateCustomToolCollection}
                     onRemove={onClickCustomToolDelete}
-                  />
-                )}
-                {workflowToolDrawerOpen && canManageTools && (
-                  <WorkflowToolDrawer
-                    payload={customCollection as unknown as WorkflowToolDrawerPayload}
-                    onHide={() => setWorkflowToolDrawerOpen(false)}
-                    onRemove={onClickWorkflowToolDelete}
-                    onSave={updateWorkflowToolProvider}
                   />
                 )}
                 <AlertDialog

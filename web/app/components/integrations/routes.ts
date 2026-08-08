@@ -3,7 +3,6 @@ export const INTEGRATION_SECTION_VALUES = [
   'builtin',
   'mcp',
   'custom-tool',
-  'workflow-tool',
   'data-source',
   'custom-endpoint',
   'trigger',
@@ -58,13 +57,11 @@ export const toolCategoryBySection: Partial<Record<IntegrationSection, ToolCateg
   builtin: 'builtin',
   mcp: 'mcp',
   'custom-tool': 'api',
-  'workflow-tool': 'workflow',
 }
 
-export const sectionByToolCategory: Record<ToolCategory, IntegrationSection> = {
+export const sectionByToolCategory: Partial<Record<ToolCategory, IntegrationSection>> = {
   builtin: 'builtin',
   api: 'custom-tool',
-  workflow: 'workflow-tool',
   mcp: 'mcp',
 }
 
@@ -73,7 +70,6 @@ export const marketplaceUrlPathByIntegrationSection: Partial<Record<IntegrationS
   builtin: '/plugins/tool',
   mcp: '/plugins/tool',
   'custom-tool': '/plugins/tool',
-  'workflow-tool': '/plugins/tool',
   'data-source': '/plugins/datasource',
   'custom-endpoint': '/plugins/extension',
   trigger: '/plugins/trigger',
@@ -85,7 +81,6 @@ export const integrationPathBySection: Record<IntegrationSection, string> = {
   provider: '/integrations/model-provider',
   builtin: '/integrations/tools/built-in',
   'custom-tool': '/integrations/tools/api',
-  'workflow-tool': '/integrations/tools/workflow',
   mcp: '/integrations/tools/mcp',
   'data-source': '/integrations/data-source',
   'custom-endpoint': '/integrations/custom-endpoint',
@@ -110,7 +105,7 @@ export const getIntegrationRedirectPathByLegacyToolsSearchParams = (
     sectionParam && isIntegrationSection(sectionParam)
       ? sectionParam
       : categoryParam && isToolCategory(categoryParam)
-        ? sectionByToolCategory[categoryParam]
+        ? sectionByToolCategory[categoryParam] ?? 'builtin'
         : 'builtin'
 
   const preservedSearchParams = new URLSearchParams()
@@ -180,8 +175,6 @@ export const getIntegrationRouteTargetBySlug = (
       }
     case 'tools/api':
       return { type: 'section', section: 'custom-tool' }
-    case 'tools/workflow':
-      return { type: 'section', section: 'workflow-tool' }
     case 'tools/mcp':
       return { type: 'section', section: 'mcp' }
     case 'data-source':

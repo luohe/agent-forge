@@ -13,15 +13,17 @@ from typing import override
 from unittest.mock import ANY, MagicMock, Mock
 
 import pytest
+from controllers.service_api.app.workflow_events import WorkflowEventsApi
+from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
+from core.workflow.human_input_policy import FormDisposition, HumanInputSurface
 from flask import Flask
+from services.workflow_event_snapshot_service import _build_snapshot_events
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.app_generate_service as ags_module
-from controllers.service_api.app.workflow_events import WorkflowEventsApi
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.common import workflow_response_converter
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
 from core.app.entities.task_entities import (
@@ -31,7 +33,6 @@ from core.app.entities.task_entities import (
     WorkflowPauseStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
-from core.workflow.human_input_policy import FormDisposition, HumanInputSurface
 from core.workflow.nodes.human_input.entities import ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
@@ -47,7 +48,6 @@ from models.workflow import WorkflowRun
 from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from services.app_generate_service import AppGenerateService
-from services.workflow_event_snapshot_service import _build_snapshot_events
 
 
 class _DummyRateLimit:
@@ -454,8 +454,9 @@ class TestHitlServiceApi:
         assert "human_input_forms" not in response["data"]
 
     def test_advanced_chat_blocking_pipeline_pause_payload_contract(self) -> None:
-        from core.app.app_config.entities import AppAdditionalFeatures
         from core.app.apps.advanced_chat.generate_task_pipeline import AdvancedChatAppGenerateTaskPipeline
+
+        from core.app.app_config.entities import AppAdditionalFeatures
         from models.enums import MessageStatus
         from models.model import EndUser
 
@@ -549,8 +550,9 @@ class TestHitlServiceApi:
         assert response.data.reasons[0]["expiration_time"] == 123
 
     def test_workflow_blocking_pipeline_pause_payload_contract(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from core.app.apps.workflow import generate_task_pipeline as workflow_pipeline_module
         from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
+
+        from core.app.apps.workflow import generate_task_pipeline as workflow_pipeline_module
 
         app_config = WorkflowUIBasedAppConfig(
             tenant_id="tenant",

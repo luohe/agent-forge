@@ -23,7 +23,7 @@ from core.tools.entities.tool_entities import ApiProviderSchemaType
 from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import ApiTokenType
 from models.model import App
-from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.tools import ApiToolProvider, MCPToolProvider
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
@@ -174,23 +174,6 @@ class MigrationImportService:
             request.package, target, options, report_items, id_mapping, id_mapping_details, session=session
         )
         self._preflight_dependency_only_mcp(request.package, target, report_items, session=session)
-        workflow_tool_app_ids = self._workflow_tool_source_app_ids(request.package)
-        imported_workflow_ids: set[str] = set()
-        if workflow_tool_app_ids:
-            self._import_workflows(
-                request.package,
-                target,
-                options,
-                report_items,
-                id_mapping,
-                id_mapping_details=id_mapping_details,
-                imported_workflow_ids=imported_workflow_ids,
-                only_app_ids=workflow_tool_app_ids,
-                session=session,
-            )
-        self._import_workflow_tools(
-            request.package, target, options, id_mapping, id_mapping_details, report_items, session=session
-        )
         self._import_workflows(
             request.package,
             target,
@@ -198,8 +181,6 @@ class MigrationImportService:
             report_items,
             id_mapping,
             id_mapping_details=id_mapping_details,
-            imported_workflow_ids=imported_workflow_ids,
-            skip_app_ids=imported_workflow_ids,
             session=session,
         )
         return ImportResult(
@@ -298,14 +279,6 @@ class MigrationImportService:
                     "updated" if existing_app is not None else "created",
                 )
             )
-
-    def _workflow_tool_source_app_ids(self, package: MigrationPackage) -> set[str]:
-        app_ids: set[str] = set()
-        for workflow_tool_data in package.workflow_tools:
-            app_id = self._optional_string(workflow_tool_data.get("app_id"))
-            if app_id:
-                app_ids.add(app_id)
-        return app_ids
 
     def _import_workflow_app(
         self,
@@ -558,24 +531,6 @@ class MigrationImportService:
             id_mapping_details[:] = [item for item in id_mapping_details if item.source_id != source_id]
             id_mapping_details.append(ResourceIdMapping(resource_type, name, source_id, target_id))
 
-    def _import_workflow_tools(
-        self,
-        package: MigrationPackage,
-        target: ImportTarget,
-        options: ImportOptions,
-        id_mapping: dict[str, str],
-        id_mapping_details: list[ResourceIdMapping],
-        report_items: list[ResourceReportItem],
-        *,
-        session: Session,
-    ) -> None:
-        pass
-
-    def _ensure_workflow_app_is_published(
-        self, target: ImportTarget, account: Account, app_id: str, *, session: Session
-    ) -> None:
-        raise NotImplementedError("Workflow engine removed")
-
     def _import_mcp_tools(
         self,
         package: MigrationPackage,
@@ -701,24 +656,6 @@ class MigrationImportService:
         except ValueError:
             return False
         return True
-
-    def _find_existing_workflow_tool(
-        self,
-        tenant_id: str,
-        workflow_tool_id: str | None,
-        tool_name: str,
-        app_id: str,
-        *,
-        session: Session,
-    ) -> WorkflowToolProvider | None:
-        predicates = [WorkflowToolProvider.name == tool_name, WorkflowToolProvider.app_id == app_id]
-        if self._is_uuid_string(workflow_tool_id):
-            predicates.append(WorkflowToolProvider.id == workflow_tool_id)
-        return session.scalar(
-            sa.select(WorkflowToolProvider)
-            .where(WorkflowToolProvider.tenant_id == tenant_id, or_(*predicates))
-            .limit(1)
-        )
 
     def _preflight_dependency_only_mcp(
         self,

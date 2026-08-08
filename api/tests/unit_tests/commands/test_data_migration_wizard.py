@@ -167,7 +167,6 @@ def test_print_auto_tools_lists_each_category(monkeypatch):
     _print_auto_tools(
         {
             "api_tools": {"weather": "3bac3aa9-dd87-4351-9459-a7099137b028"},
-            "workflow_tools": {"embedded_workflow_as_tool": "e6024578-41b7-4fb5-a81f-9201358e5835"},
             "mcp_tools": {},
         }
     )
@@ -175,8 +174,6 @@ def test_print_auto_tools_lists_each_category(monkeypatch):
     assert "Automatically discovered tools:" in output_lines
     assert "Custom API tools" in output_lines
     assert "- weather: 3bac3aa9-dd87-4351-9459-a7099137b028" in output_lines
-    assert "Workflow tools" in output_lines
-    assert "- embedded_workflow_as_tool: e6024578-41b7-4fb5-a81f-9201358e5835" in output_lines
     assert "MCP tools" in output_lines
     assert "- none" in output_lines
 
@@ -223,12 +220,11 @@ def test_prompt_additional_tools_prints_final_selection_when_skipped(monkeypatch
         "tenant-id",
         {
             "api_tools": {"weather": "3bac3aa9-dd87-4351-9459-a7099137b028"},
-            "workflow_tools": {},
             "mcp_tools": {},
         },
     )
 
-    assert selected == {"api_tools": [], "workflow_tools": [], "mcp_tools": []}
+    assert selected == {"api_tools": [], "mcp_tools": []}
     assert confirm_prompts == [
         ("Export additional tools manually? [y/n, default: n]", {"default": False, "show_default": False})
     ]
@@ -243,19 +239,17 @@ def test_final_tool_selection_deduplicates_manual_tool_already_auto(monkeypatch)
 
     _print_final_tool_selection(
         {
-            "api_tools": {},
-            "workflow_tools": {"embedded_workflow_as_tool": "e6024578-41b7-4fb5-a81f-9201358e5835"},
+            "api_tools": {"weather": "3bac3aa9-dd87-4351-9459-a7099137b028"},
             "mcp_tools": {},
         },
         {
-            "api_tools": [],
-            "workflow_tools": ["e6024578-41b7-4fb5-a81f-9201358e5835"],
+            "api_tools": ["weather"],
             "mcp_tools": [],
         },
-        {"e6024578-41b7-4fb5-a81f-9201358e5835": "embedded_workflow_as_tool: e6024578"},
+        {"weather": "weather: 3bac3aa9"},
     )
 
-    assert "- [auto] embedded_workflow_as_tool: e6024578-41b7-4fb5-a81f-9201358e5835" in output_lines
+    assert "- [auto] weather: 3bac3aa9-dd87-4351-9459-a7099137b028" in output_lines
     assert not any(line.startswith("- [manual]") for line in output_lines)
 
 
@@ -282,8 +276,8 @@ def test_confirm_wizard_summary_shows_conflict_strategy(monkeypatch):
     _confirm_wizard_summary(
         tenant_name="admin's Workspace",
         app_names=["main_chatflow"],
-        auto_tools={"api_tools": {}, "workflow_tools": {}, "mcp_tools": {}},
-        additional_tools={"api_tools": [], "workflow_tools": [], "mcp_tools": []},
+        auto_tools={"api_tools": {}, "mcp_tools": {}},
+        additional_tools={"api_tools": [], "mcp_tools": []},
         manual_labels={},
         include_referenced_tools=True,
         include_secrets=False,
@@ -309,12 +303,10 @@ def test_confirm_wizard_summary_shows_final_deduplicated_tool_selection(monkeypa
         app_names=["main_chatflow"],
         auto_tools={
             "api_tools": {"weather": "weather-id"},
-            "workflow_tools": {"embedded_workflow_as_tool": "workflow-tool-id"},
             "mcp_tools": {},
         },
         additional_tools={
             "api_tools": ["weather-id", "calendar"],
-            "workflow_tools": [],
             "mcp_tools": ["mcp-id"],
         },
         manual_labels={
@@ -333,8 +325,6 @@ def test_confirm_wizard_summary_shows_final_deduplicated_tool_selection(monkeypa
     assert "Custom API tools" in output_lines
     assert "- [auto] weather: weather-id" in output_lines
     assert "- [manual] calendar: calendar-id" in output_lines
-    assert "Workflow tools" in output_lines
-    assert "- [auto] embedded_workflow_as_tool: workflow-tool-id" in output_lines
     assert "MCP tools" in output_lines
     assert "- [manual] my-test-mcp: mcp-id" in output_lines
     assert not any(line.startswith("additional api tools:") for line in output_lines)

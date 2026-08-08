@@ -6,16 +6,16 @@ from inspect import unwrap
 from unittest.mock import MagicMock, patch
 
 import pytest
+from controllers.console.datasets.rag_pipeline.rag_pipeline_datasets import (
+    CreateEmptyRagPipelineDatasetApi,
+    CreateRagPipelineDatasetApi,
+)
 from flask import Flask
 from werkzeug.exceptions import Forbidden
 
 import services
 from controllers.console import console_ns
 from controllers.console.datasets.error import DatasetNameDuplicateError
-from controllers.console.datasets.rag_pipeline.rag_pipeline_datasets import (
-    CreateEmptyRagPipelineDatasetApi,
-    CreateRagPipelineDatasetApi,
-)
 from services.entities.dsl_entities import ImportStatus
 
 

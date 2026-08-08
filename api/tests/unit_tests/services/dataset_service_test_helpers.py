@@ -11,6 +11,19 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
+from services.entities.knowledge_entities.rag_pipeline_entities import (
+    IconInfo as PipelineIconInfo,
+)
+from services.entities.knowledge_entities.rag_pipeline_entities import (
+    KnowledgeConfiguration,
+    RagPipelineDatasetCreateEntity,
+)
+from services.entities.knowledge_entities.rag_pipeline_entities import (
+    RerankingModelConfig as RagPipelineRerankingModelConfig,
+)
+from services.entities.knowledge_entities.rag_pipeline_entities import (
+    RetrievalSetting as RagPipelineRetrievalSetting,
+)
 from werkzeug.exceptions import Forbidden, NotFound
 
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
@@ -51,19 +64,6 @@ from services.entities.knowledge_entities.knowledge_entities import (
     RetrievalModel,
     SegmentUpdateArgs,
     WebsiteInfo,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    IconInfo as PipelineIconInfo,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    KnowledgeConfiguration,
-    RagPipelineDatasetCreateEntity,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    RerankingModelConfig as RagPipelineRerankingModelConfig,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    RetrievalSetting as RagPipelineRetrievalSetting,
 )
 from services.errors.account import NoPermissionError
 from services.errors.chunk import ChildChunkDeleteIndexError, ChildChunkIndexingError

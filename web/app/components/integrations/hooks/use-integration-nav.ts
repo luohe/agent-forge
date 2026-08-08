@@ -69,13 +69,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationMcpNav,
       },
       {
-        section: 'workflow-tool',
-        label: t(($) => $['common.workflowAsTool'], { ns: 'workflow' }),
-        icon: 'i-custom-vender-integrations-workflow-as-tool',
-        iconClassName: 'size-4',
-        className: 'pl-8',
-      },
-      {
         section: 'custom-tool',
         label: t(($) => $['settings.swaggerAPIAsTool'], { ns: 'common' }),
         icon: 'i-custom-vender-integrations-custom-tool',
@@ -133,11 +126,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         return {
           title: t(($) => $['settings.swaggerAPIAsTool'], { ns: 'common' }),
           description: t(($) => $['swaggerAPIAsToolPage.description'], { ns: 'common' }),
-        }
-      case 'workflow-tool':
-        return {
-          title: t(($) => $['common.workflowAsTool'], { ns: 'workflow' }),
-          description: t(($) => $['workflowAsToolPage.description'], { ns: 'common' }),
         }
       case 'custom-endpoint':
         return {

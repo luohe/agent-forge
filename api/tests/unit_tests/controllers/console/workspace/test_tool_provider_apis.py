@@ -34,11 +34,6 @@ from controllers.console.workspace.tool_providers import (
     ToolOAuthCustomClient,
     ToolPluginOAuthApi,
     ToolProviderListApi,
-    ToolWorkflowListApi,
-    ToolWorkflowProviderCreateApi,
-    ToolWorkflowProviderDeleteApi,
-    ToolWorkflowProviderGetApi,
-    ToolWorkflowProviderUpdateApi,
     is_valid_url,
 )
 from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
@@ -504,81 +499,6 @@ class TestApiProviderApis:
             assert method(api, "t", make_account())["schema"] == "{}"
 
 
-class TestWorkflowApis:
-    def test_create(self, app: Flask) -> None:
-        api = ToolWorkflowProviderCreateApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "workflow_app_id": "123e4567-e89b-12d3-a456-426614174000",
-            "name": "n",
-            "label": "l",
-            "description": "d",
-            "icon": emoji_icon(),
-            "parameters": empty_list(),
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.tool_providers.WorkflowToolManageService.create_workflow_tool",
-                return_value={"result": "success"},
-            ) as create_workflow_tool,
-        ):
-            assert method(api, "t", make_account()) == {"result": "success"}
-
-        create_workflow_tool.assert_called_once()
-        assert create_workflow_tool.call_args.kwargs["icon"] == emoji_icon()
-
-    def test_update_invalid(self, app: Flask) -> None:
-        api = ToolWorkflowProviderUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "workflow_tool_id": "123e4567-e89b-12d3-a456-426614174000",
-            "name": "Tool",
-            "label": "Tool Label",
-            "description": "A tool",
-            "icon": emoji_icon(),
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.tool_providers.WorkflowToolManageService.update_workflow_tool",
-                return_value={"result": "success"},
-            ) as update_workflow_tool,
-        ):
-            result = method(api, "t", make_account())
-            assert result == {"result": "success"}
-
-        update_workflow_tool.assert_called_once()
-        assert update_workflow_tool.call_args.args[5] == emoji_icon()
-
-    def test_delete(self, app: Flask) -> None:
-        api = ToolWorkflowProviderDeleteApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/", json={"workflow_tool_id": "123e4567-e89b-12d3-a456-426614174000"}),
-            patch(
-                "controllers.console.workspace.tool_providers.WorkflowToolManageService.delete_workflow_tool",
-                return_value={"result": "success"},
-            ),
-        ):
-            assert method(api, "t", make_account())["result"] == "success"
-
-    def test_get_error(self, app: Flask) -> None:
-        api = ToolWorkflowProviderGetApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-        ):
-            with pytest.raises(ValueError):
-                method(api, "t", make_account())
-
-
 class TestLists:
     def test_builtin_list(self, app: Flask) -> None:
         api = ToolBuiltinListApi()
@@ -605,19 +525,6 @@ class TestLists:
             ),
         ):
             assert method(api, "t")[0]["id"] == "api-1"
-
-    def test_workflow_list(self, app: Flask) -> None:
-        api = ToolWorkflowListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.tool_providers.WorkflowToolManageService.list_tenant_workflow_tools",
-                return_value=[provider_entity(provider_id="workflow-1", provider_type="workflow")],
-            ),
-        ):
-            assert method(api, "t", make_account())[0]["id"] == "workflow-1"
 
 
 class TestLabels:

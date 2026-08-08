@@ -204,61 +204,6 @@ export type CustomParamSchema = {
   parameters: ParamItem[]
 }
 
-export type WorkflowToolProviderParameter = {
-  name: string
-  form: string
-  description: string
-  required?: boolean
-  type?: string
-}
-
-export type WorkflowToolProviderOutputParameter = {
-  name: string
-  description: string
-  type?: VarType
-  reserved?: boolean
-}
-
-export type WorkflowToolProviderOutputSchema = {
-  type: string
-  properties: Record<
-    string,
-    {
-      type: string
-      description: string
-    }
-  >
-}
-
-export type WorkflowToolProviderRequest = {
-  name: string
-  icon: Emoji
-  description: string
-  parameters: WorkflowToolProviderParameter[]
-  labels: string[]
-  privacy_policy: string
-}
-
-export type WorkflowToolProviderResponse = {
-  workflow_app_id: string
-  workflow_tool_id: string
-  label: string
-  name: string
-  icon: Emoji
-  description: string
-  synced: boolean
-  tool: {
-    author: string
-    name: string
-    label: LocalizedText
-    description: LocalizedText
-    labels: string[]
-    parameters: ParamItem[]
-    output_schema: WorkflowToolProviderOutputSchema
-  }
-  privacy_policy: string
-}
-
 export type MCPServerDetail = {
   id: string
   server_code: string

@@ -1,11 +1,27 @@
+"""Fail-fast stub for the removed trigger manager.
+
+The legacy TriggerManager orchestrated workflow triggers (webhook, schedule,
+plugin). It was removed along with the workflow engine.
+
+Exit condition: AgentForge event system implements trigger orchestration.
 """
-TODO: 对接 Agent Engine (Node.js:5050)
-TriggerManager 将由 Agent Engine 事件管理器替代。
-当前为 stub，保留接口定义避免 import 报错。
-"""
+
+from typing import Any, NoReturn
+
+_REMOVED_MESSAGE = (
+    "TriggerManager has been removed; trigger orchestration requires AgentForge event system"
+)
+
+
+def _removed() -> NoReturn:
+    raise NotImplementedError(_REMOVED_MESSAGE)
 
 
 class TriggerManager:
-    """Stub: Trigger 管理器，待 Agent Engine 对接后移除"""
+    """Fail-fast placeholder for the removed trigger manager."""
 
-    pass
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        _removed()
+
+    def __getattr__(self, name: str) -> NoReturn:
+        _removed()

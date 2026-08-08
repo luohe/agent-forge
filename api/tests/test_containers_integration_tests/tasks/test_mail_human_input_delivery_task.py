@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
+from tasks.mail_human_input_delivery_task import dispatch_human_input_email_task
 
 from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
@@ -27,7 +28,6 @@ from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
 from models.model import AppMode
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
-from tasks.mail_human_input_delivery_task import dispatch_human_input_email_task
 
 
 @pytest.fixture(autouse=True)
