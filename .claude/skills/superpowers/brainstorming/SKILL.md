@@ -24,13 +24,14 @@ You MUST create a task for each of these items and complete them in order:
 1. **Explore project context** — check files, docs, recent commits
 2. **Offer the visual companion just-in-time** — NOT upfront. The first time a question would genuinely be clearer shown than described, offer it then (its own message); on approval its browser tab opens for you. If no visual question ever arises, never offer it. See the Visual Companion section below.
 3. **Ask clarifying questions** — one at a time, understand purpose/constraints/success criteria
-4. **Propose 2-3 approaches** — with trade-offs and your recommendation
-5. **Present design** — in sections scaled to their complexity, get user approval after each section
-6. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and commit
-7. **Spec self-review** — quick inline check for placeholders, contradictions, ambiguity, scope (see below)
-8. **User reviews written spec** — ask user to review the spec file before proceeding
-9. **Design pressure test** — invoke `superpowers:design-pressure-test` to stress-test design decisions
-10. **Transition to implementation** — after pressure test passes, invoke writing-plans skill
+4. **Pin down domain vocabulary** — challenge ambiguous terms, converge synonyms to one canonical name, write CONTEXT.md entries (see Domain Vocabulary section below)
+5. **Propose 2-3 approaches** — with trade-offs and your recommendation
+6. **Present design** — in sections scaled to their complexity, get user approval after each section
+7. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and commit
+8. **Spec self-review** — quick inline check for placeholders, contradictions, ambiguity, scope (see below)
+9. **User reviews written spec** — ask user to review the spec file before proceeding
+10. **Design pressure test** — invoke `superpowers:design-pressure-test` to stress-test design decisions
+11. **Transition to implementation** — after pressure test passes, invoke writing-plans skill
 
 ## Process Flow
 
@@ -75,6 +76,16 @@ digraph brainstorming {
 - Only one question per message - if a topic needs more exploration, break it into multiple questions
 - Focus on understanding: purpose, constraints, success criteria
 
+**Domain vocabulary (术语对齐纪律):**
+
+- When the first domain-specific term appears in conversation, activate term discipline for the remainder of brainstorming
+- For each core noun: demand a precise one-sentence definition. If two people could reasonably interpret it differently, it's not precise enough
+- Converge synonyms: if user says "session" and "conversation" interchangeably, force a choice — one becomes canonical, the other is banned or explicitly defined as distinct
+- Challenge overloaded terms immediately: "You said 'agent' — do you mean the LLM agent instance or the tenant-level agent config? Pick one meaning; the other needs a different word."
+- Write findings to `CONTEXT.md` in the spec output directory (alongside the spec). Format: `**Term** — definition. Not to be confused with: ...`
+- CONTEXT.md is a living artifact — update it as new terms surface during design presentation and pressure test
+- If the project already has a CONTEXT.md, read it first and extend rather than duplicate
+
 **Exploring approaches:**
 
 - Propose 2-3 different approaches with trade-offs
@@ -90,12 +101,14 @@ digraph brainstorming {
 - Cover: architecture, components, data flow, error handling, testing
 - Be ready to go back and clarify if something doesn't make sense
 
-**Design for isolation and clarity:**
+**Design for isolation and clarity (invoke `mattpocock-skills:codebase-design` for the full deep-module vocabulary):**
 
-- Break the system into smaller units that each have one clear purpose, communicate through well-defined interfaces, and can be understood and tested independently
-- For each unit, you should be able to answer: what does it do, how do you use it, and what does it depend on?
-- Can someone understand what a unit does without reading its internals? Can you change the internals without breaking consumers? If not, the boundaries need work.
-- Smaller, well-bounded units are also easier for you to work with - you reason better about code you can hold in context at once, and your edits are more reliable when files are focused. When a file grows large, that's often a signal that it's doing too much.
+- Design **deep modules**: a lot of behaviour behind a small interface, placed at a clean seam. Ask: can I reduce the interface? Can I hide more complexity inside? (Depth = leverage for callers + locality for maintainers.)
+- For each module, you should be able to answer: what does it do (interface), how do you use it (small surface), and what does it depend on (seam placement)?
+- Apply the **deletion test**: if you removed the module and complexity reappeared across N callers, it was earning its keep; if it vanished, the module was a pass-through.
+- The **interface is the test surface** — callers and tests cross the same seam. If you need to test past the interface, the module is probably the wrong shape.
+- **One adapter = hypothetical seam. Two adapters = real seam.** Don't introduce a seam unless something actually varies across it.
+- Smaller, well-bounded modules are also easier for you to work with - you reason better about code you can hold in context at once, and your edits are more reliable when files are focused. When a file grows large, that's often a signal that it's doing too much.
 
 **Working in existing codebases:**
 

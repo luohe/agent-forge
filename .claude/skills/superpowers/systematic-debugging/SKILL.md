@@ -7,17 +7,17 @@ description: Use when encountering any bug, test failure, or unexpected behavior
 
 ## Overview
 
-**Core principle:** ALWAYS find root cause before attempting fixes. Symptom fixes are failure.
+**Core principle:** ALWAYS build a reproduction command before attempting fixes. No reproduction = no understanding = symptom fixes.
 
 **Violating the letter of this process is violating the spirit of debugging.**
 
 ## The Iron Law
 
 ```
-NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST
+NO FIXES WITHOUT A DETERMINISTIC REPRODUCTION COMMAND FIRST
 ```
 
-If you haven't completed Phase 1, you cannot propose fixes.
+If you haven't produced a runnable command that reliably triggers the bug, you cannot enter Phase 2.
 
 ## When to Use
 
@@ -44,159 +44,114 @@ Use for ANY technical issue:
 - You're in a hurry (rushing guarantees rework)
 - Manager wants it fixed NOW (systematic is faster than thrashing)
 
-## The Four Phases
+## The Phases
 
 You MUST complete each phase before proceeding to the next.
 
-### Phase 1: Root Cause Investigation
+### Phase 1: Build Reproduction Command (硬门禁)
 
-**BEFORE attempting ANY fix:**
+<HARD-GATE>
+Phase 1 的唯一目标：产出一个 deterministic、agent-runnable 的命令，运行一次就能让 bug 可靠红掉。
+没有这个命令 → 不得进入 Phase 2。不允许"我觉得我理解了"作为退出条件。
+</HARD-GATE>
 
-1. **Read Error Messages Carefully**
-   - Don't skip past errors or warnings
-   - They often contain the exact solution
-   - Read stack traces completely
-   - Note line numbers, file paths, error codes
+**可接受的产出形态（任选一个即可）：**
 
-2. **Reproduce Consistently**
-   - Can you trigger it reliably?
-   - What are the exact steps?
-   - Does it happen every time?
-   - If not reproducible → gather more data, don't guess
+| 形态                        | 适用场景     | 示例                                                                 |
+| --------------------------- | ------------ | -------------------------------------------------------------------- |
+| 单个测试命令                | 已有测试框架 | `pytest tests/agent/test_session.py::test_create -x`                 |
+| 测试命令 + 参数             | flaky test   | `pytest tests/xxx.py -x --count=10 --timeout=30`                     |
+| curl/httpie 脚本            | API bug      | `curl -X POST localhost:5001/v1/agents -d '...' \| jq .error`        |
+| minimal reproduction script | 复杂场景     | `python scripts/repro_issue_123.py` (自包含，<50行)                  |
+| git bisect run              | 回归         | `git bisect run pytest tests/xxx.py::test_yyy -x`                    |
+| 组合命令                    | 多步骤       | `docker compose up -d && sleep 3 && curl ... && docker compose down` |
 
-3. **Check Recent Changes**
-   - What changed that could cause this?
-   - Git diff, recent commits
-   - New dependencies, config changes
-   - Environmental differences
+**达成 reproduction 的步骤：**
 
-4. **Gather Evidence in Multi-Component Systems**
+1. **Read error messages completely** — 读完整个 stack trace，记录精确的 error code、行号、文件路径。不要扫一眼就开始猜。
 
-   **WHEN system has multiple components (CI → build → signing, API → service → database):**
+2. **Isolate the trigger** — 找到触发 bug 的最小输入/条件。Strip everything else.
 
-   **BEFORE proposing fixes, add diagnostic instrumentation:**
+3. **Write the command** — 把上面的发现组装成一个可以 copy-paste 运行的命令。运行它。
 
-   ```
-   For EACH component boundary:
-     - Log what data enters component
-     - Log what data exits component
-     - Verify environment/config propagation
-     - Check state at each layer
+4. **Verify determinism** — 连续运行 3 次。3 次都红 → 通过。不稳定 → 加 `--count` 或隔离环境变量直到稳定红。
 
-   Run once to gather evidence showing WHERE it breaks
-   THEN analyze evidence to identify failing component
-   THEN investigate that specific component
-   ```
+5. **如果无法 reproduce：**
+   - 在组件边界加 diagnostic instrumentation（见下方 Multi-Component 诊断）
+   - 运行一次，收集 evidence
+   - 用 evidence 缩小范围，重试步骤 3
+   - 如果 3 轮仍无法 reproduce → escalate 到用户，不要猜
 
-   **Example (multi-layer system):**
+**Multi-Component 诊断（当系统有多层时）：**
 
-   ```bash
-   # Layer 1: Workflow
-   echo "=== Secrets available in workflow: ==="
-   echo "IDENTITY: ${IDENTITY:+SET}${IDENTITY:-UNSET}"
+```
+For EACH component boundary:
+  - Log what data enters component
+  - Log what data exits component
+  - Verify environment/config propagation
+  - Check state at each layer
 
-   # Layer 2: Build script
-   echo "=== Env vars in build script: ==="
-   env | grep IDENTITY || echo "IDENTITY not in environment"
+Run once to gather evidence showing WHERE it breaks
+THEN narrow reproduction to the failing component
+```
 
-   # Layer 3: Signing script
-   echo "=== Keychain state: ==="
-   security list-keychains
-   security find-identity -v
+**Phase 1 完成标准：** 一个命令，运行后 exit code ≠ 0（或输出包含明确的 error marker）。写下这个命令，后续所有验证都用它。
 
-   # Layer 4: Actual signing
-   codesign --sign "$IDENTITY" --verbose=4 "$APP"
-   ```
+---
 
-   **This reveals:** Which layer fails (secrets → workflow ✓, workflow → build ✗)
+### Phase 2: Hypothesis Generation
 
-5. **Trace Data Flow**
+**一次性列出 3-5 个假设，按 falsifiability 排序（最容易证伪的排最前）。**
 
-   **WHEN error is deep in call stack:**
+1. **信息收集（不要猜，先看）：**
+   - Check recent changes: `git log --oneline -10`、`git diff`
+   - Find working examples: locate similar working code in same codebase
+   - Compare differences between working and broken
+   - Trace data flow backward (see `root-cause-tracing.md`)
 
-   See `root-cause-tracing.md` in this directory for the complete backward tracing technique.
+2. **Generate hypotheses:**
+   - 每个假设格式：`"我认为 X 是 root cause，因为 Y（证据）。验证方式：Z"`
+   - 排序标准：哪个最容易用 Phase 1 的命令 + 最小改动来证伪？排最前
+   - 至少 3 个，最多 5 个
+   - 不允许只列 1 个（这意味着你在猜而不是在推理）
 
-   **Quick version:**
-   - Where does bad value originate?
-   - What called this with bad value?
-   - Keep tracing up until you find the source
-   - Fix at source, not at symptom
+3. **逐个 falsify：**
+   - 从排名第 1 的假设开始
+   - 做最小改动来测试（一次一个变量）
+   - 用 Phase 1 的 reproduction command 验证
+   - 红 → 假设被排除，下一个
+   - 绿 → 进入 Phase 3
 
-### Phase 2: Pattern Analysis
+4. **如果 5 个假设全部被排除：**
+   - 回到 Phase 1，用新 evidence 加强 instrumentation
+   - 不要凭空猜第 6 个
 
-**Find the pattern before fixing:**
+---
 
-1. **Find Working Examples**
-   - Locate similar working code in same codebase
-   - What works that's similar to what's broken?
-
-2. **Compare Against References**
-   - If implementing pattern, read reference implementation COMPLETELY
-   - Don't skim - read every line
-   - Understand the pattern fully before applying
-
-3. **Identify Differences**
-   - What's different between working and broken?
-   - List every difference, however small
-   - Don't assume "that can't matter"
-
-4. **Understand Dependencies**
-   - What other components does this need?
-   - What settings, config, environment?
-   - What assumptions does it make?
-
-### Phase 3: Hypothesis and Testing
-
-**Scientific method:**
-
-1. **Form Single Hypothesis**
-   - State clearly: "I think X is the root cause because Y"
-   - Write it down
-   - Be specific, not vague
-
-2. **Test Minimally**
-   - Make the SMALLEST possible change to test hypothesis
-   - One variable at a time
-   - Don't fix multiple things at once
-
-3. **Verify Before Continuing**
-   - Did it work? Yes → Phase 4
-   - Didn't work? Form NEW hypothesis
-   - DON'T add more fixes on top
-
-4. **When You Don't Know**
-   - Say "I don't understand X"
-   - Don't pretend to know
-   - Ask for help
-   - Research more
-
-### Phase 4: Implementation
+### Phase 3: Fix and Verify
 
 **Fix the root cause, not the symptom:**
 
-1. **Create Failing Test Case**
-   - Simplest possible reproduction
-   - Automated test if possible
-   - One-off test script if no framework
-   - MUST have before fixing
+1. **Create Failing Test Case (if Phase 1 command is ad-hoc)**
+   - If Phase 1 的 reproduction 是 curl/script 而非 test，现在把它转为 automated test
    - Use the `superpowers:test-driven-development` skill for writing proper failing tests
+   - 如果 Phase 1 已经是 pytest 命令 → 跳过，直接用它
 
 2. **Implement Single Fix**
-   - Address the root cause identified
+   - Address the root cause identified in Phase 2
    - ONE change at a time
    - No "while I'm here" improvements
    - No bundled refactoring
 
 3. **Verify Fix**
-   - Test passes now?
-   - No other tests broken?
-   - Issue actually resolved?
+   - 运行 Phase 1 的 reproduction command → 必须绿
+   - 运行完整 test suite → 无新增失败
    - Use the `superpowers:verification-before-completion` skill before claiming success
 
 4. **If Fix Doesn't Work**
    - STOP
    - Count: How many fixes have you tried?
-   - If < 3: Return to Phase 1, re-analyze with new information
+   - If < 3: Return to Phase 2, generate new hypotheses with the new evidence
    - **If ≥ 3: STOP and question the architecture (step 5 below)**
    - DON'T attempt Fix #4 without architectural discussion
 
@@ -220,21 +175,22 @@ You MUST complete each phase before proceeding to the next.
 
 If you catch yourself thinking:
 
+- "I think I understand the problem, let me just fix it" ← **没有 reproduction command 就开始修 = 违规**
 - "Quick fix for now, investigate later"
 - "Just try changing X and see if it works"
 - "Add multiple changes, run tests"
 - "Skip the test, I'll manually verify"
-- "It's probably X, let me fix that"
+- "It's probably X, let me fix that" ← **只有 1 个假设 = 没有在推理**
 - "I don't fully understand but this might work"
 - "Pattern says X but I'll adapt it differently"
 - "Here are the main problems: [lists fixes without investigation]"
-- Proposing solutions before tracing data flow
+- Proposing solutions before building reproduction command
 - **"One more fix attempt" (when already tried 2+)**
 - **Each fix reveals new problem in different place**
 
 **ALL of these mean: STOP. Return to Phase 1.**
 
-**If 3+ fixes failed:** Question the architecture (see Phase 4.5)
+**If 3+ fixes failed:** Question the architecture (see Phase 3.5)
 
 ## your human partner's Signals You're Doing It Wrong
 
@@ -263,12 +219,11 @@ If you catch yourself thinking:
 
 ## Quick Reference
 
-| Phase                 | Key Activities                                         | Success Criteria            |
-| --------------------- | ------------------------------------------------------ | --------------------------- |
-| **1. Root Cause**     | Read errors, reproduce, check changes, gather evidence | Understand WHAT and WHY     |
-| **2. Pattern**        | Find working examples, compare                         | Identify differences        |
-| **3. Hypothesis**     | Form theory, test minimally                            | Confirmed or new hypothesis |
-| **4. Implementation** | Create test, fix, verify                               | Bug resolved, tests pass    |
+| Phase                      | Key Activities                                              | Success Criteria                               |
+| -------------------------- | ----------------------------------------------------------- | ---------------------------------------------- |
+| **1. Reproduction (门禁)** | 写出 deterministic 命令，连续 3 次 red                      | 一个 copy-paste 可运行的命令                   |
+| **2. Hypotheses**          | 收集信息，生成 3-5 个假设，按 falsifiability 逐个验证       | 定位 root cause                                |
+| **3. Fix and Verify**      | 写 test（如需）、实现单一修复、用 reproduction command 验证 | Bug resolved, reproduction command turns green |
 
 ## When Process Reveals "No Root Cause"
 
