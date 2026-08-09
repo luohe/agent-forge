@@ -27,7 +27,7 @@ You MUST create a task for each of these items and complete them in order:
 4. **Pin down domain vocabulary** — challenge ambiguous terms, converge synonyms to one canonical name, write CONTEXT.md entries (see Domain Vocabulary section below)
 5. **Propose 2-3 approaches** — with trade-offs and your recommendation
 6. **Present design** — in sections scaled to their complexity, get user approval after each section
-7. **Write design doc** — save to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and commit
+7. **Write design doc** — save to `docs/action/需求开发/02-PRD/` 或 `04-架构设计/`（按内容类型选择），文件名用需求简称 and commit
 8. **Spec self-review** — quick inline check for placeholders, contradictions, ambiguity, scope (see below)
 9. **User reviews written spec** — ask user to review the spec file before proceeding
 10. **Design pressure test** — invoke `superpowers:design-pressure-test` to stress-test design decisions
@@ -120,7 +120,7 @@ digraph brainstorming {
 
 **Documentation:**
 
-- Write the validated design (spec) to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
+- Write the validated design (spec) to `docs/action/需求开发/` 对应子目录（PRD → `02-PRD/`，架构 → `04-架构设计/`，决策 → `10-决策记录/`）
   - (User preferences for spec location override this default)
 - Use elements-of-style:writing-clearly-and-concisely skill if available
 - Commit the design document to git

@@ -98,4 +98,4 @@ TRD（Technical Requirements Document）回答"怎么做"。它基于 PRD 的"�
 
 | 需求 | 文档 | 状态 |
 |------|------|------|
-| Agent SDK MVP | `agent-sdk-mvp-*.md` | 待撰写 |
+| Agent SDK MVP | `agent-sdk-mvp.md` + `agent-sdk-mvp-pressure-test.md` | 已确认 |

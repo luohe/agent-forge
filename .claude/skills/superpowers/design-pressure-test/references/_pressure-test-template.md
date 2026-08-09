@@ -92,9 +92,9 @@
 ## 使用说明
 
 1. 文件名：与 spec 同前缀 + `-pressure-test.md`
-   - 例：`2026-08-09-agent-sdk-mvp-design.md` → `2026-08-09-agent-sdk-mvp-pressure-test.md`
-2. 存放位置：与 spec 同目录（`docs/superpowers/specs/`）
-3. 跨端依赖题在涉及的两端 B.1 表中**各出现一次**，使用相同 G-n 编号
+   - 例：`agent-sdk-mvp.md` → `agent-sdk-mvp-pressure-test.md`
+2. 存放位置：与 spec 同目录（`docs/action/需求开发/` 对应子目录）
+3. 跨端依赖题**只出现一次**，归属于**上游端**（按依赖顺序，上游先问），不在下游端重复出现
 4. 增量压测时：追加新 G-n 到对应端表格末尾，变更记录追加首行
 
 ## 裁剪规则

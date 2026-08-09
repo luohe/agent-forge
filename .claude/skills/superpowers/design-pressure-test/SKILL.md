@@ -32,7 +32,7 @@ writing-plans         brainstorming（恢复协议）
 
 ## 触发条件
 
-1. brainstorming 的 spec 已写入 `docs/superpowers/specs/`
+1. brainstorming 的 spec 已写入 `docs/action/需求开发/` 对应子目录
 2. 用户已 approve spec（spec self-review 通过 + user review gate 通过）
 3. **自动进入** — brainstorming 完成后直接 invoke，无需用户手动调用
 
@@ -184,9 +184,9 @@ Read [`references/_scoring-workflow.md`](references/_scoring-workflow.md) 执行
 产出文件：与 spec 同目录、同前缀 + `-pressure-test.md`。
 
 ```
-docs/superpowers/specs/
-├── 2026-08-09-agent-sdk-mvp-design.md
-└── 2026-08-09-agent-sdk-mvp-pressure-test.md   ← 本 skill 产出
+docs/action/需求开发/02-PRD/
+├── agent-sdk-mvp.md
+└── agent-sdk-mvp-pressure-test.md   ← 本 skill 产出
 ```
 
 结构遵循 [`references/_pressure-test-template.md`](references/_pressure-test-template.md)。
