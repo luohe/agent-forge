@@ -1,0 +1,883 @@
+<title>AgentForge 功能地图 — Dify → AgentForge 模块流转</title>
+<style>
+  :root {
+    --bg: #0C1117;
+    --surface: #161D27;
+    --surface-alt: #1C2533;
+    --border: #263040;
+    --border-light: #2E3D50;
+    --text: #E4EAF2;
+    --text-muted: #7B90A8;
+    --text-dim: #4E6378;
+
+    --reuse: #2DA87E;
+    --reuse-bg: rgba(45,168,126,0.10);
+    --reuse-border: rgba(45,168,126,0.30);
+
+    --adapt: #C4952A;
+    --adapt-bg: rgba(196,149,42,0.10);
+    --adapt-border: rgba(196,149,42,0.30);
+
+    --new: #D1564E;
+    --new-bg: rgba(209,86,78,0.10);
+    --new-border: rgba(209,86,78,0.30);
+
+    --dead: #5A6577;
+    --dead-bg: rgba(90,101,119,0.06);
+    --dead-border: rgba(90,101,119,0.20);
+
+    --zone-general: #5B8DEF;
+    --zone-knowledge: #A37EDB;
+    --zone-capability: #3DBDA7;
+    --zone-orchestration: #E8845C;
+    --zone-runtime: #7BA3C7;
+    --zone-distribution: #CF6BA9;
+
+    --connector: #2E4058;
+    --arrow: #4A6A8A;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #F5F7FA;
+      --surface: #FFFFFF;
+      --surface-alt: #F9FAFB;
+      --border: #DDE4EC;
+      --border-light: #E8EDF3;
+      --text: #1A2638;
+      --text-muted: #5A6E82;
+      --text-dim: #8B9DB0;
+
+      --reuse: #1D8A65;
+      --reuse-bg: rgba(29,138,101,0.06);
+      --reuse-border: rgba(29,138,101,0.25);
+
+      --adapt: #9E7A1F;
+      --adapt-bg: rgba(158,122,31,0.06);
+      --adapt-border: rgba(158,122,31,0.25);
+
+      --new: #C0443D;
+      --new-bg: rgba(192,68,61,0.06);
+      --new-border: rgba(192,68,61,0.25);
+
+      --dead: #8895A5;
+      --dead-bg: rgba(136,149,165,0.06);
+      --dead-border: rgba(136,149,165,0.20);
+
+      --zone-general: #3D6FD4;
+      --zone-knowledge: #7E5DB8;
+      --zone-capability: #1D9E89;
+      --zone-orchestration: #CC6540;
+      --zone-runtime: #4E7FA5;
+      --zone-distribution: #B8508E;
+
+      --connector: #C8D4E0;
+      --arrow: #7A9AB8;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0C1117;
+    --surface: #161D27;
+    --surface-alt: #1C2533;
+    --border: #263040;
+    --border-light: #2E3D50;
+    --text: #E4EAF2;
+    --text-muted: #7B90A8;
+    --text-dim: #4E6378;
+
+    --reuse: #2DA87E;
+    --reuse-bg: rgba(45,168,126,0.10);
+    --reuse-border: rgba(45,168,126,0.30);
+
+    --adapt: #C4952A;
+    --adapt-bg: rgba(196,149,42,0.10);
+    --adapt-border: rgba(196,149,42,0.30);
+
+    --new: #D1564E;
+    --new-bg: rgba(209,86,78,0.10);
+    --new-border: rgba(209,86,78,0.30);
+
+    --dead: #5A6577;
+    --dead-bg: rgba(90,101,119,0.06);
+    --dead-border: rgba(90,101,119,0.20);
+
+    --zone-general: #5B8DEF;
+    --zone-knowledge: #A37EDB;
+    --zone-capability: #3DBDA7;
+    --zone-orchestration: #E8845C;
+    --zone-runtime: #7BA3C7;
+    --zone-distribution: #CF6BA9;
+
+    --connector: #2E4058;
+    --arrow: #4A6A8A;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+    padding: 2.5rem 2rem;
+    min-height: 100vh;
+    line-height: 1.55;
+  }
+
+  .page { max-width: 1400px; margin: 0 auto; }
+
+  /* Header */
+  .header { margin-bottom: 2.5rem; }
+  .header h1 {
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin-bottom: 0.4rem;
+  }
+  .header .subtitle {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    max-width: 72ch;
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1.5rem;
+    margin-bottom: 2rem;
+    padding: 0.9rem 1.2rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+  }
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    border: 1.5px solid transparent;
+  }
+  .legend-dot.reuse { background: var(--reuse-bg); border-color: var(--reuse); }
+  .legend-dot.adapt { background: var(--adapt-bg); border-color: var(--adapt); }
+  .legend-dot.new { background: var(--new-bg); border-color: var(--new); }
+  .legend-dot.dead { background: var(--dead-bg); border-color: var(--dead); }
+
+  /* Zones grid */
+  .zones {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .zone {
+    background: var(--surface);
+    padding: 1.4rem 1.5rem;
+  }
+  .zone.full-width {
+    grid-column: 1 / -1;
+  }
+
+  .zone-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    margin-bottom: 0.9rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--border-light);
+  }
+  .zone-header .zone-name {
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .zone-header .zone-desc {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+  }
+
+  .zone-general .zone-name { color: var(--zone-general); }
+  .zone-knowledge .zone-name { color: var(--zone-knowledge); }
+  .zone-capability .zone-name { color: var(--zone-capability); }
+  .zone-orchestration .zone-name { color: var(--zone-orchestration); }
+  .zone-runtime .zone-name { color: var(--zone-runtime); }
+  .zone-distribution .zone-name { color: var(--zone-distribution); }
+
+  /* Module cards */
+  .modules {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .mod {
+    padding: 0.5rem 0.7rem;
+    border-radius: 5px;
+    font-size: 0.7rem;
+    line-height: 1.35;
+    border: 1px solid transparent;
+    min-width: 0;
+  }
+  .mod .mod-name {
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+    font-size: 0.68rem;
+    display: block;
+  }
+  .mod .mod-desc {
+    font-size: 0.62rem;
+    color: var(--text-muted);
+    margin-top: 0.1rem;
+    display: block;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  .mod .mod-from {
+    font-size: 0.58rem;
+    color: var(--text-dim);
+    margin-top: 0.2rem;
+    display: block;
+    font-style: italic;
+  }
+
+  .mod.reuse {
+    background: var(--reuse-bg);
+    border-color: var(--reuse-border);
+  }
+  .mod.reuse .mod-name { color: var(--reuse); }
+
+  .mod.adapt {
+    background: var(--adapt-bg);
+    border-color: var(--adapt-border);
+  }
+  .mod.adapt .mod-name { color: var(--adapt); }
+
+  .mod.new {
+    background: var(--new-bg);
+    border-color: var(--new-border);
+  }
+  .mod.new .mod-name { color: var(--new); }
+
+  .mod.dead {
+    background: var(--dead-bg);
+    border-color: var(--dead-border);
+    opacity: 0.7;
+  }
+  .mod.dead .mod-name {
+    color: var(--dead);
+    text-decoration: line-through;
+  }
+
+  /* Flow section */
+  .flow-section {
+    margin-top: 2.5rem;
+  }
+  .flow-section h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 1.2rem;
+  }
+
+  .flow-diagram {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 2rem;
+    overflow-x: auto;
+  }
+
+  .flow-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    margin-bottom: 1.2rem;
+  }
+  .flow-row:last-child { margin-bottom: 0; }
+
+  .flow-col {
+    flex: 1;
+    min-width: 0;
+    padding: 0.8rem;
+    border: 1px solid var(--border-light);
+    border-radius: 6px;
+    position: relative;
+  }
+  .flow-col .fc-title {
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    margin-bottom: 0.4rem;
+  }
+  .flow-col .fc-items {
+    font-size: 0.68rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+  }
+  .flow-col .fc-items strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .flow-arrow-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 50px;
+    flex-shrink: 0;
+  }
+  .flow-arrow-col svg {
+    width: 30px;
+    height: 16px;
+  }
+  .flow-arrow-col svg path {
+    fill: none;
+    stroke: var(--arrow);
+    stroke-width: 1.5;
+  }
+
+  /* Reuse table */
+  .reuse-matrix {
+    margin-top: 2.5rem;
+  }
+  .reuse-matrix h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 1rem;
+  }
+
+  .matrix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .matrix-table th, .matrix-table td {
+    padding: 0.6rem 0.8rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-light);
+  }
+  .matrix-table th {
+    background: var(--surface-alt);
+    font-weight: 600;
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .matrix-table tr:last-child td { border-bottom: none; }
+  .matrix-table td:first-child {
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+    font-weight: 500;
+    font-size: 0.68rem;
+  }
+
+  .tag {
+    display: inline-block;
+    padding: 0.1rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.6rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .tag-reuse { background: var(--reuse-bg); color: var(--reuse); border: 1px solid var(--reuse-border); }
+  .tag-adapt { background: var(--adapt-bg); color: var(--adapt); border: 1px solid var(--adapt-border); }
+  .tag-new { background: var(--new-bg); color: var(--new); border: 1px solid var(--new-border); }
+  .tag-dead { background: var(--dead-bg); color: var(--dead); border: 1px solid var(--dead-border); }
+
+  .overflow-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  @media (max-width: 900px) {
+    .zones { grid-template-columns: 1fr; }
+    .zone.full-width { grid-column: 1; }
+    .flow-row { flex-direction: column; }
+    .flow-arrow-col {
+      width: auto;
+      height: 30px;
+      transform: rotate(90deg);
+    }
+  }
+</style>
+
+<div class="page">
+  <div class="header">
+    <h1>AgentForge 功能地图</h1>
+    <p class="subtitle">Dify → AgentForge 全量模块流转视图。标注每个现有模块的归宿（直接复用 / 适配改造 / 已删除）以及需要新建的 AgentForge 模块，展示新旧功能之间的承接关系。</p>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot reuse"></div><span>直接复用 — 原样保留，接入新链路</span></div>
+    <div class="legend-item"><div class="legend-dot adapt"></div><span>适配改造 — 保留核心，接口/调用方改变</span></div>
+    <div class="legend-item"><div class="legend-dot new"></div><span>新建 — AgentForge 全新模块</span></div>
+    <div class="legend-item"><div class="legend-dot dead"></div><span>已删除 — legacy 执行层已剥离</span></div>
+  </div>
+
+  <!-- Six-zone architecture -->
+  <div class="zones">
+    <!-- 通用 — General -->
+    <div class="zone zone-general">
+      <div class="zone-header">
+        <span class="zone-name">通用</span>
+        <span class="zone-desc">核心运行时与编排基座</span>
+      </div>
+      <div class="modules">
+        <div class="mod new">
+          <span class="mod-name">Agent SDK Runtime</span>
+          <span class="mod-desc">query() / startup() / 流式推送 / HIL 权限</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Commands 编排层</span>
+          <span class="mod-desc">斜杠命令 CRUD / 参数 / 命名空间</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Agents 子代理</span>
+          <span class="mod-desc">定义/围栏/成本分层/三层编排</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Settings 多层配置</span>
+          <span class="mod-desc">五级合并 / allow|deny|ask / env 注入</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">Account / RBAC</span>
+          <span class="mod-desc">多租户鉴权 / 成员管理 / 角色权限</span>
+          <span class="mod-from">← services/account_service + core/rbac + models/account</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">Session / 对话持久化</span>
+          <span class="mod-desc">会话/消息/运行记录存储</span>
+          <span class="mod-from">← services/conversation_service + models/model (改为 AgentSession/Message/Run)</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Billing / 配额</span>
+          <span class="mod-desc">Token 计费 + 预算管控</span>
+          <span class="mod-from">← services/billing_service + quota_service</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 知识 — Knowledge -->
+    <div class="zone zone-knowledge">
+      <div class="zone-header">
+        <span class="zone-name">知识</span>
+        <span class="zone-desc">Agent 三层知识注入</span>
+      </div>
+      <div class="modules">
+        <div class="mod new">
+          <span class="mod-name">Skills 技能包</span>
+          <span class="mod-desc">SKILL.md / 四种模式 / 版本追踪</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Rules 路径规则</span>
+          <span class="mod-desc">glob 匹配 / 懒加载 / 冲突检测</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Memory 记忆系统</span>
+          <span class="mod-desc">五层持久化 / Auto Memory / CLAUDE.md</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">RAG 知识库</span>
+          <span class="mod-desc">文档索引 / 向量检索 / 重排序</span>
+          <span class="mod-from">← core/rag + services/dataset_service + services/knowledge_service</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Dataset Models</span>
+          <span class="mod-desc">知识库/文档/段落 ORM</span>
+          <span class="mod-from">← models/dataset + migrations</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">VDB Providers</span>
+          <span class="mod-desc">向量库适配层</span>
+          <span class="mod-from">← providers/vdb</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 能力 — Capability -->
+    <div class="zone zone-capability">
+      <div class="zone-header">
+        <span class="zone-name">能力</span>
+        <span class="zone-desc">感知-连接-控制扩展层</span>
+      </div>
+      <div class="modules">
+        <div class="mod new">
+          <span class="mod-name">LSP 语言服务器</span>
+          <span class="mod-desc">IDE 级代码理解 / 12 种语言 / 租户隔离进程池</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">MCP 外部工具连接</span>
+          <span class="mod-desc">stdio/HTTP 传输 / 三级权限 / Secret Store</span>
+          <span class="mod-from">← core/mcp + controllers/mcp (扩展权限治理层)</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Hooks 生命周期钩子</span>
+          <span class="mod-desc">30 事件 / 四种处理器 / Webhook / 审计</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">Plugin Runtime</span>
+          <span class="mod-desc">插件生命周期管理 / 安装启停</span>
+          <span class="mod-from">← core/plugin + services/plugin (接入新 Agent 运行时)</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">File 文件处理</span>
+          <span class="mod-desc">上传/下载/存储/CDN</span>
+          <span class="mod-from">← core/file + services/file_service + controllers/files</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Moderation 内容审核</span>
+          <span class="mod-desc">输入/输出安全过滤</span>
+          <span class="mod-from">← core/moderation</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 编排 — Orchestration -->
+    <div class="zone zone-orchestration">
+      <div class="zone-header">
+        <span class="zone-name">编排</span>
+        <span class="zone-desc">多代理协作指挥中枢</span>
+      </div>
+      <div class="modules">
+        <div class="mod new">
+          <span class="mod-name">Agent Teams</span>
+          <span class="mod-desc">多 Teammate 并行 / 共享任务 / SendMessage</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">动态工作流</span>
+          <span class="mod-desc">JS 脚本 / parallel() / pipeline() / 预算控制</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Ultracode</span>
+          <span class="mod-desc">最高 effort / 自主编排 / 成本管控</span>
+        </div>
+        <div class="mod dead">
+          <span class="mod-name">Legacy Workflow Engine</span>
+          <span class="mod-desc">旧节点图 / DAG 调度 / Socket.IO</span>
+          <span class="mod-from">已删除 — core/workflow (执行层) / workflow editor</span>
+        </div>
+        <div class="mod dead">
+          <span class="mod-name">Legacy Agent Backend</span>
+          <span class="mod-desc">旧 Agent 编排 / Function Calling</span>
+          <span class="mod-from">已删除 — core/app agent 执行链路</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 运行 — Runtime -->
+    <div class="zone zone-runtime">
+      <div class="zone-header">
+        <span class="zone-name">运行</span>
+        <span class="zone-desc">会话启动与自动调度</span>
+      </div>
+      <div class="modules">
+        <div class="mod new">
+          <span class="mod-name">会话启动配置</span>
+          <span class="mod-desc">五级权限模式 / 模型选择 / 预算/轮次控制</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">定时任务调度</span>
+          <span class="mod-desc">bull-mq / cron / AI 自适应轮询</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">WebSocket 流式推送</span>
+          <span class="mod-desc">SDKMessage 实时推送 / 多路复用</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">Celery 异步任务</span>
+          <span class="mod-desc">RAG 管线 / 标注 / 后台处理</span>
+          <span class="mod-from">← tasks/ (移除 legacy workflow 队列，保留 RAG/annotation)</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Schedule 定时</span>
+          <span class="mod-desc">现有 Celery Beat 基础</span>
+          <span class="mod-from">← schedule/</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 分发 — Distribution -->
+    <div class="zone zone-distribution">
+      <div class="zone-header">
+        <span class="zone-name">分发</span>
+        <span class="zone-desc">生态流通基础设施</span>
+      </div>
+      <div class="modules">
+        <div class="mod new">
+          <span class="mod-name">Marketplace</span>
+          <span class="mod-desc">商店 / 搜索 / 评分 / 多源 Registry</span>
+        </div>
+        <div class="mod new">
+          <span class="mod-name">Plugin Builder</span>
+          <span class="mod-desc">打包 / validate / Token 估算 / 发布</span>
+        </div>
+        <div class="mod adapt">
+          <span class="mod-name">Plugin 分发系统</span>
+          <span class="mod-desc">安装/卸载/更新 / 三级作用域</span>
+          <span class="mod-from">← services/plugin + core/plugin (扩展为 Skills/Agents/Hooks/MCP 统一容器)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 基座 — Foundation (full width) -->
+    <div class="zone full-width" style="border-top: 2px solid var(--border);">
+      <div class="zone-header">
+        <span class="zone-name" style="color: var(--text-muted);">基座层</span>
+        <span class="zone-desc">可完整复用的平台基础设施</span>
+      </div>
+      <div class="modules">
+        <div class="mod reuse">
+          <span class="mod-name">PostgreSQL</span>
+          <span class="mod-desc">主数据库 / JSONB 灵活配置</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Redis</span>
+          <span class="mod-desc">缓存 / pub-sub / 分布式锁</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Docker / 部署</span>
+          <span class="mod-desc">容器化 / docker-compose</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Extensions</span>
+          <span class="mod-desc">Storage / OTel / LogStore</span>
+          <span class="mod-from">← extensions/</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Configs</span>
+          <span class="mod-desc">环境变量 / Feature Flags</span>
+          <span class="mod-from">← configs/</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Events</span>
+          <span class="mod-desc">领域事件分发</span>
+          <span class="mod-from">← events/</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Libs</span>
+          <span class="mod-desc">通用工具库</span>
+          <span class="mod-from">← libs/</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">OPS / Telemetry</span>
+          <span class="mod-desc">可观测性 / 链路追踪</span>
+          <span class="mod-from">← core/ops + core/telemetry + providers/trace</span>
+        </div>
+        <div class="mod reuse">
+          <span class="mod-name">Migrations</span>
+          <span class="mod-desc">Alembic 迁移框架</span>
+          <span class="mod-from">← migrations/</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Flow Diagram -->
+  <div class="flow-section">
+    <h2>新旧链路流转</h2>
+    <div class="flow-diagram">
+      <!-- Row 1: 用户请求 → 新运行时 -->
+      <div class="flow-row">
+        <div class="flow-col">
+          <div class="fc-title">用户请求入口</div>
+          <div class="fc-items">
+            <strong>WebSocket 连接</strong> — 新流式通道<br>
+            <strong>REST API</strong> — 复用 controllers/<br>
+            <strong>斜杠命令</strong> — 新 Commands 路由
+          </div>
+        </div>
+        <div class="flow-arrow-col">
+          <svg viewBox="0 0 30 16"><path d="M2 8h22M20 4l4 4-4 4"/></svg>
+        </div>
+        <div class="flow-col">
+          <div class="fc-title">Agent SDK 运行时（新建）</div>
+          <div class="fc-items">
+            <strong>query()</strong> 启动 Agent 循环<br>
+            <strong>canUseTool()</strong> 权限裁决<br>
+            <strong>sessionStore</strong> 持久化<br>
+            <strong>startup()</strong> 预热进程池
+          </div>
+        </div>
+        <div class="flow-arrow-col">
+          <svg viewBox="0 0 30 16"><path d="M2 8h22M20 4l4 4-4 4"/></svg>
+        </div>
+        <div class="flow-col">
+          <div class="fc-title">知识注入（新建）</div>
+          <div class="fc-items">
+            <strong>CLAUDE.md</strong> — 始终加载<br>
+            <strong>Rules</strong> — 按路径懒加载<br>
+            <strong>Skills</strong> — 按需显式调用<br>
+            <strong>RAG</strong> — 复用现有知识库
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: 能力调用 -->
+      <div class="flow-row">
+        <div class="flow-col">
+          <div class="fc-title">Agent 工具调用</div>
+          <div class="fc-items">
+            <strong>内置 18+ 工具</strong> — SDK 自带<br>
+            <strong>MCP Server</strong> — 复用 core/mcp<br>
+            <strong>Plugin</strong> — 适配 core/plugin<br>
+            <strong>LSP</strong> — 新建语言服务器
+          </div>
+        </div>
+        <div class="flow-arrow-col">
+          <svg viewBox="0 0 30 16"><path d="M2 8h22M20 4l4 4-4 4"/></svg>
+        </div>
+        <div class="flow-col">
+          <div class="fc-title">执行与编排</div>
+          <div class="fc-items">
+            <strong>单 Agent</strong> — query() 主循环<br>
+            <strong>子代理</strong> — SubagentDefinition<br>
+            <strong>Agent Teams</strong> — 多会话协作<br>
+            <strong>动态工作流</strong> — JS 脚本编排
+          </div>
+        </div>
+        <div class="flow-arrow-col">
+          <svg viewBox="0 0 30 16"><path d="M2 8h22M20 4l4 4-4 4"/></svg>
+        </div>
+        <div class="flow-col">
+          <div class="fc-title">结果输出</div>
+          <div class="fc-items">
+            <strong>SDKMessage 流</strong> → WebSocket 推送<br>
+            <strong>Tool 确认</strong> → HIL 交互 UI<br>
+            <strong>审计日志</strong> → 复用 OPS/Telemetry<br>
+            <strong>持久化</strong> → AgentSession/Message 写入 PG
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reuse Matrix -->
+  <div class="reuse-matrix">
+    <h2>复用矩阵 — 现有模块 → AgentForge 归宿</h2>
+    <div class="overflow-wrap">
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>现有模块</th>
+          <th>状态</th>
+          <th>AgentForge 归属</th>
+          <th>复用方式</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>models/account + core/rbac</td>
+          <td><span class="tag tag-adapt">适配</span></td>
+          <td>通用 → Account/RBAC</td>
+          <td>增加 AgentForge 特有权限维度（工具级 allow/deny），数据模型复用</td>
+        </tr>
+        <tr>
+          <td>services/conversation_service</td>
+          <td><span class="tag tag-adapt">适配</span></td>
+          <td>通用 → Session 持久化</td>
+          <td>改为 AgentSession/AgentMessage/AgentRun 模型，保留基础 CRUD 框架</td>
+        </tr>
+        <tr>
+          <td>services/billing + quota</td>
+          <td><span class="tag tag-reuse">复用</span></td>
+          <td>通用 → Billing/配额</td>
+          <td>直接接入新 Agent 运行时的 token 消耗计量</td>
+        </tr>
+        <tr>
+          <td>core/rag + services/dataset*</td>
+          <td><span class="tag tag-adapt">适配</span></td>
+          <td>知识 → RAG 知识库</td>
+          <td>Agent SDK 通过 Skill/Tool 调用 RAG 检索，替代旧 workflow 节点触发</td>
+        </tr>
+        <tr>
+          <td>models/dataset + providers/vdb</td>
+          <td><span class="tag tag-reuse">复用</span></td>
+          <td>知识 → 数据层</td>
+          <td>ORM 模型和向量库驱动完整保留</td>
+        </tr>
+        <tr>
+          <td>core/mcp + controllers/mcp</td>
+          <td><span class="tag tag-adapt">适配</span></td>
+          <td>能力 → MCP</td>
+          <td>保留协议核心，增加三层权限管控 + Secret Store + 租户隔离连接池</td>
+        </tr>
+        <tr>
+          <td>core/plugin + services/plugin</td>
+          <td><span class="tag tag-adapt">适配</span></td>
+          <td>能力/分发 → Plugin</td>
+          <td>扩展为 Skills/Agents/Hooks/MCP 统一分发容器，保留生命周期管理</td>
+        </tr>
+        <tr>
+          <td>core/file + services/file_service</td>
+          <td><span class="tag tag-reuse">复用</span></td>
+          <td>能力 → File</td>
+          <td>直接复用，Agent SDK 内置 Read/Write 工具调用现有文件服务</td>
+        </tr>
+        <tr>
+          <td>core/moderation</td>
+          <td><span class="tag tag-reuse">复用</span></td>
+          <td>能力 → 审核</td>
+          <td>作为 Hook PreToolUse 处理器集成</td>
+        </tr>
+        <tr>
+          <td>tasks/ (RAG/annotation)</td>
+          <td><span class="tag tag-adapt">适配</span></td>
+          <td>运行 → Celery 异步</td>
+          <td>保留 RAG pipeline + annotation 队列，移除 legacy workflow 队列</td>
+        </tr>
+        <tr>
+          <td>extensions/ configs/ libs/</td>
+          <td><span class="tag tag-reuse">复用</span></td>
+          <td>基座层</td>
+          <td>Storage/OTel/配置/工具库完整保留</td>
+        </tr>
+        <tr>
+          <td>events/ + core/ops + telemetry</td>
+          <td><span class="tag tag-reuse">复用</span></td>
+          <td>基座 → Events/OPS</td>
+          <td>新 Agent 运行时发出的事件接入现有分发和追踪基础设施</td>
+        </tr>
+        <tr>
+          <td>core/workflow (执行层)</td>
+          <td><span class="tag tag-dead">已删</span></td>
+          <td>—</td>
+          <td>被 Agent SDK + 动态工作流替代</td>
+        </tr>
+        <tr>
+          <td>core/app agent 执行链路</td>
+          <td><span class="tag tag-dead">已删</span></td>
+          <td>—</td>
+          <td>被 Agent SDK query() 主循环替代</td>
+        </tr>
+        <tr>
+          <td>Sandbox / Socket.IO</td>
+          <td><span class="tag tag-dead">已删</span></td>
+          <td>—</td>
+          <td>被 cwd/env 隔离 + WebSocket 流替代</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>

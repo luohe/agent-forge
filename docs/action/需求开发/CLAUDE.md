@@ -168,6 +168,74 @@ agent-sdk-mvp          ← 需求简称（全局唯一）
 
 ---
 
+## 开发工作流 — Superpowers（自动触发）
+
+本项目使用 **obra/superpowers** 作为核心开发方法论。Skills 在会话启动时自动加载，按需触发，不需要手动指定。
+
+### 核心流程
+
+```
+brainstorming → writing-plans → [using-git-worktrees] → subagent-driven-development → verification-before-completion → requesting-code-review → finishing-a-development-branch
+```
+
+### 阶段与 Skill 映射
+
+| 开发阶段 | Superpowers Skill | 产出物 | 对应文档目录 |
+|---------|------------------|--------|-------------|
+| 需求探索与设计 | `superpowers:brainstorming` | 设计规格文档 | `docs/superpowers/specs/` |
+| 实现计划 | `superpowers:writing-plans` | 任务分解计划 | `docs/superpowers/plans/` |
+| 工作空间隔离 | `superpowers:using-git-worktrees` | 独立分支 | — |
+| 编码实现 | `superpowers:subagent-driven-development` 或 `superpowers:executing-plans` | 代码 | 项目源码目录 |
+| TDD 测试 | `superpowers:test-driven-development` | 测试文件 | 各模块 tests/ |
+| 调试 | `superpowers:systematic-debugging` | 修复代码 | — |
+| 代码审查 | `superpowers:requesting-code-review` / `superpowers:receiving-code-review` | 审查意见 | — |
+| 完成验证 | `superpowers:verification-before-completion` | 验证通过 | — |
+| 分支收尾 | `superpowers:finishing-a-development-branch` | PR 或合并 | — |
+| 并行任务 | `superpowers:dispatching-parallel-agents` | 多子代理执行 | — |
+
+### 关键规则
+
+1. **设计先于编码**：任何功能开发必须先通过 `brainstorming` 产出设计文档并获得确认，再进入实现。
+2. **TDD 强制**：实现代码前先写失败测试（RED），再写最少代码通过（GREEN），再重构（REFACTOR）。
+3. **子代理驱动**：每个任务由独立子代理执行，保持上下文隔离，避免长会话漂移。
+4. **持续执行不中断**：计划确认后连续执行所有任务，不在任务间暂停询问。
+5. **验证后才能宣称完成**：必须运行测试/验证命令并确认输出后才能标记完成。
+
+### 与文档目录的关系
+
+| 文档目录 | 如何使用 Superpowers |
+|---------|-------------------|
+| `00-总体规划/` | 输入到 brainstorming 的项目上下文 |
+| `01-需求池/` | brainstorming 的起点 |
+| `02-PRD/` | brainstorming 产出的设计文档可转化为 PRD |
+| `03-TRD/` | writing-plans 产出的实现计划即为技术方案 |
+| `04-架构设计/` | brainstorming 阶段探索架构选型 |
+| `05-接口与数据契约/` | writing-plans 中定义接口和数据结构 |
+| `06-交互与流程/` | brainstorming 中探索交互设计 |
+| `07-任务拆解与排期/` | writing-plans 自动产出任务拆解 |
+| `08-测试验收/` | test-driven-development + verification-before-completion |
+| `09-发布运维/` | finishing-a-development-branch 处理分支合并和发布 |
+| `10-决策记录/` | brainstorming 中的关键取舍记入 ADR |
+
+### 横跨阶段（实现中随时触发）
+
+| 类别 | Skill | 触发时机 |
+|------|-------|----------|
+| Code Review | `superpowers:requesting-code-review`、`/backend-code-review`、`/frontend-code-review` | 任务完成后、PR 前 |
+| 调试 | `superpowers:systematic-debugging` | 遇到 bug、测试失败、非预期行为 |
+| 安全 | `/agent-runtime-security`、`/tenant-boundary-review`、`/security-review` | 涉及权限、租户、session |
+| SDK 集成 | `/agent-sdk-integration` | 涉及 Claude Agent SDK |
+
+### 使用规则
+
+1. Superpowers skills 自动触发，只要有 1% 可能相关就必须调用。
+2. 用户指令（CLAUDE.md、直接请求）优先于 skills 默认行为。
+3. 设计文档保存在 `docs/superpowers/specs/`，计划保存在 `docs/superpowers/plans/`。
+4. 子代理执行时使用 git worktree 隔离工作空间。
+5. Code Review 和安全类 Skill 不限阶段，在代码实现中按需触发。
+
+---
+
 ## 子目录 CLAUDE.md
 
 每个子目录可以有自己的 `CLAUDE.md`，定义该目录的特定规则（模板、分文件策略等）。子目录规则优先于本文件的通用规则。
