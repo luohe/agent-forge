@@ -120,8 +120,9 @@ digraph brainstorming {
 
 **Documentation:**
 
-- Write the validated design (spec) to `docs/action/需求开发/` 对应子目录（PRD → `02-PRD/`，架构 → `04-架构设计/`，决策 → `10-决策记录/`）
+- Write the validated design (spec) to `docs/action/需求开发/` 对应子目录（PRD → `02-PRD/`，技术方案 → `03-TRD/`，架构 → `04-架构设计/`，决策 → `10-决策记录/`）
   - (User preferences for spec location override this default)
+  - Fallback if no project rule: `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
 - Use elements-of-style:writing-clearly-and-concisely skill if available
 - Commit the design document to git
 

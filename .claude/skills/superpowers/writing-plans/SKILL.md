@@ -15,8 +15,10 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 **Context:** If working in an isolated worktree, it should have been created via the `superpowers:using-git-worktrees` skill at execution time.
 
-**Save plans to:** `docs/action/需求开发/07-任务拆解与排期/{需求简称}.md`（技术实现方案部分写入 `03-TRD/`）
+**Save plans to:** `docs/action/需求开发/07-任务拆解与排期/{需求简称}.md`
 
+- writing-plans 只产出任务拆解，不产出技术方案（技术方案由 brainstorming 产出，存 `03-TRD/`）
+- Fallback if no project rule: `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`
 - (User preferences for plan location override this default)
 
 ## Pressure Test Gate (mandatory)

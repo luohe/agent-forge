@@ -210,15 +210,15 @@ brainstorming → design-pressure-test → writing-plans → [using-git-worktree
 | Superpowers 产出物 | 存放到 |
 |-------------------|-------|
 | brainstorming 设计规格 → 需求定义 | `02-PRD/` |
+| brainstorming 设计规格 → 技术方案 | `03-TRD/` |
 | brainstorming 设计规格 → 架构选型 | `04-架构设计/` 或 `10-决策记录/` |
 | brainstorming 设计规格 → 交互探索 | `06-交互与流程/` |
-| writing-plans → 技术实现方案 | `03-TRD/`（当 plan 本身就是技术方案时整体存此处） |
-| writing-plans → 纯任务拆解与排期 | `07-任务拆解与排期/`（不含技术方案的任务列表） |
-| writing-plans → 接口定义 | `05-接口与数据契约/` |
-| **注意：** 一份 plan 只存放到一个目录，不做拆分。按主要内容判断归属。 |
 | brainstorming 中的关键取舍 | `10-决策记录/` |
 | design-pressure-test 压测结果 | 与 spec 同目录（同前缀 + `-pressure-test.md`） |
 | brainstorming 术语定义 | 与 spec 同目录的 `CONTEXT.md` |
+| writing-plans → 任务拆解 | `07-任务拆解与排期/`（永远是任务拆解，不是技术方案） |
+| writing-plans → 接口定义 | `05-接口与数据契约/` |
+| **注意：** 一份 plan 只存放到一个目录，不做拆分。按主要内容判断归属。 |
 
 ### 与文档目录的关系
 
@@ -227,11 +227,11 @@ brainstorming → design-pressure-test → writing-plans → [using-git-worktree
 | `00-总体规划/` | 输入到 brainstorming 的项目上下文 |
 | `01-需求池/` | brainstorming 的起点 |
 | `02-PRD/` | brainstorming 产出的设计文档可转化为 PRD |
-| `03-TRD/` | writing-plans 产出的技术实现方案 |
+| `03-TRD/` | brainstorming 产出的技术方案 + design-pressure-test 压测结果 |
 | `04-架构设计/` | brainstorming 阶段探索架构选型 |
 | `05-接口与数据契约/` | writing-plans 中定义接口和数据结构 |
 | `06-交互与流程/` | brainstorming 中探索交互设计 |
-| `07-任务拆解与排期/` | writing-plans 产出的纯任务拆解（不含技术方案） |
+| `07-任务拆解与排期/` | writing-plans 产出的任务拆解 |
 | `08-测试验收/` | test-driven-development + verification-before-completion |
 | `09-发布运维/` | finishing-a-development-branch 处理分支合并和发布 |
 | `10-决策记录/` | brainstorming 中的关键取舍记入 ADR |
