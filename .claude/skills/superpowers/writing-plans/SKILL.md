@@ -19,6 +19,23 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 - (User preferences for plan location override this default)
 
+## Pressure Test Gate (mandatory)
+
+Before writing the plan, check for a pressure test result file:
+
+1. Look for `*-pressure-test.md` in the same directory as the spec (same filename prefix + `-pressure-test`)
+2. If not found: **STOP** — invoke `superpowers:design-pressure-test` first
+3. If found, read it and check each端's conclusion:
+   - **不可实现** → refuse to generate plan for that端; tell user to close P0 items first
+   - **有条件实现** → proceed, but write B.2 assumptions into Global Constraints
+   - **可实现** → proceed normally
+4. Write answered G-n decisions into plan:
+   - Cross-task decisions → Global Constraints
+   - Task-specific decisions → that Task's preconditions / Interfaces
+   - Skipped G-n (P1/P2) → Open Questions section at end of plan
+
+---
+
 ## Scope Check
 
 If the spec covers multiple independent subsystems, it should have been broken into sub-project specs during brainstorming. If it wasn't, suggest breaking this into separate plans — one per subsystem. Each plan should produce working, testable software on its own.
