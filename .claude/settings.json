@@ -46,6 +46,15 @@
             "command": "node .claude/hooks/audit-tool-use.mjs"
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "afplay /System/Library/Sounds/Funk.aiff"
+          }
+        ]
       }
     ],
     "Stop": [

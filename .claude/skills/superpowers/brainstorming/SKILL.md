@@ -135,6 +135,17 @@ Wait for the user's response. If they request changes, make them and re-run the 
 - The pressure test gates entry to writing-plans: if any端 has P0 skipped items, that端 cannot proceed to plan
 - Do NOT skip this step regardless of perceived simplicity
 
+**Pressure Test Recovery (恢复协议):**
+
+When pressure test returns 不可实现 for any端, enter **targeted spec revision mode** — NOT a full brainstorming restart:
+
+1. Only discuss the P0 skipped items that caused the block
+2. Skip: clarifying questions, propose approaches, full design presentation
+3. Keep: user confirms the revision, spec self-review (modified sections only)
+4. Directly edit the spec file's relevant sections
+5. Re-invoke `superpowers:design-pressure-test` (incremental mode)
+6. Max 3 recovery loops — after that, suggest escalation or allow user override
+
 **Implementation (after pressure test passes):**
 
 - After pressure test concludes with 可实现 or 有条件实现 for all端, invoke the writing-plans skill
