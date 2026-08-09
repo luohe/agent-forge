@@ -1,11 +1,12 @@
 # Agent SDK MVP 技术方案（TRD）
 
-> 状态: 编写中 | 日期: 2026-08-09
+> 状态: 已确认 | 日期: 2026-08-09
 
 ## 关联文档
 
 - PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
 - 架构决策: [agent-sdk-mvp-architecture-decisions](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
+- 异步执行层选型: [agent-sdk-mvp-async-worker-tech](../10-决策记录/agent-sdk-mvp-async-worker-tech.md)
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)（阶段 C）
 
 ---
@@ -14,7 +15,9 @@
 
 基于 Claude Agent SDK subprocess 模式，实现 Web 版 Claude Code 的 MVP 后端。用户通过 API 发送消息，后端启动 Claude Agent Session，Agent 自主使用工具、流式返回结果。
 
-**不在 MVP 范围内：** 子代理编排、MCP Server 管理界面、知识库集成、前端改动（复用现有 SSE 渲染）。
+**不在 MVP 范围内：** 子代理编排、MCP Server 管理界面、知识库集成。
+
+**前端改动（极小）：** 仅在「创建空白应用」对话框中新增 "Agent" 类型卡片。创建后复用已有的 agent v2 配置页（`/agents/{id}/configure`）和 preview chat panel，SSE 渲染零改动。
 
 ---
 
@@ -229,9 +232,11 @@ async def run_agent(payload: dict):
     topic.publish(json.dumps({"event": "message_end", "data": {"task_id": task_id}}))
 ```
 
-### 4.4 事件翻译
+### 4.4 事件翻译与持久化
 
-SDK 事件 → SSE 事件映射：
+**事件通道：** Agent 固定使用独立的 Redis Streams BroadcastChannel 实例（不依赖全局 `PUBSUB_REDIS_CHANNEL_TYPE`）。Flask 端 subscriber 使用 `last_id="0"` 回放该 task 所有已发布事件，彻底消除时序竞态。Stream key 格式 `agent:stream:{task_id}`，EXPIRE TTL 10 分钟自动过期。
+
+**SDK 事件 → SSE 事件映射（1:1）：**
 
 | SDK 事件类型 | → SSE event | data 格式 |
 |-------------|-------------|-----------|
@@ -241,6 +246,12 @@ SDK 事件 → SSE 事件映射：
 | `thinking` | `thinking` | `{"content": "...", "task_id": "..."}` |
 | `error` | `error` | `{"message": "...", "code": "...", "task_id": "..."}` |
 | session 结束 | `message_end` | `{"task_id": "...", "usage": {...}}` |
+
+**持久化策略：**
+- 工具调用记录（tool_call / tool_result）→ 写入 `message_agent_thoughts` 表（每个 tool call 一行）
+- `tool_result.observation` 字段做 **32KB 截断**（实测单 tool_result 最大 689KB，88% 是输出内容）
+- `Message.message_metadata` 只存 usage 元数据（<1KB）
+- `Message.answer` 存 Agent 最终文本回复
 
 ### 4.5 停止任务
 
@@ -267,18 +278,18 @@ SDK 事件 → SSE 事件映射：
 
 ### 5.1 Console API
 
+**创建 Agent App：** 复用现有 `POST /console/api/apps`，payload 中 `mode: "agent"`。后端走分支创建 Agent + 初始 ConfigSnapshot + workspace 目录。
+
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/console/api/agent-apps` | 创建 Agent App |
-| GET | `/console/api/agent-apps` | 列表 |
-| GET | `/console/api/agent-apps/{id}` | 详情 |
-| PUT | `/console/api/agent-apps/{id}` | 更新配置 |
-| DELETE | `/console/api/agent-apps/{id}` | 删除 |
+| POST | `/console/api/apps` | 创建应用（mode="agent"） |
 | POST | `/console/api/agent-apps/{id}/chat-messages` | 发送消息（SSE） |
 | POST | `/console/api/agent-apps/{id}/chat-messages/{task_id}/stop` | 中断 |
 | GET | `/console/api/agent-apps/{id}/conversations` | 会话列表 |
 | DELETE | `/console/api/agent-apps/{id}/conversations/{conv_id}` | 删除会话 |
 | GET | `/console/api/agent-apps/{id}/conversations/{conv_id}/messages` | 消息历史 |
+
+Agent App 的 CRUD（详情/更新/删除）通过已有的 `/agents/{id}` v2 接口完成。
 
 ### 5.2 Service API
 
@@ -330,10 +341,12 @@ data: {"task_id": "xxx", "usage": {"input_tokens": 1234, "output_tokens": 567}}
 启动方式：`python -m entrypoints.agent_worker`
 
 初始化顺序：
-1. 加载 Flask app context（仅用于 config 和 DB session factory）
-2. 初始化 Redis 连接（asyncio redis client）
-3. 初始化 BroadcastChannel producer
-4. 启动 asyncio 主循环
+1. 启动预检（fast-fail）：检查 CLAUDE_CLI_PATH 可执行、Redis 可达、DB 可连、/data/workspaces 可写
+2. 加载 Flask app context（仅用于 config 和 DB session factory）
+3. 初始化 Redis 连接（asyncio redis client）
+4. 初始化独立 Streams BroadcastChannel 实例（Agent 专用，不依赖全局 PUBSUB_REDIS_CHANNEL_TYPE）
+5. 注册 SIGTERM handler（graceful shutdown）
+6. 启动 asyncio 主循环
 
 ### 6.2 并发控制
 
@@ -345,20 +358,28 @@ async def dispatch(payload):
         await run_agent(payload)
 ```
 
-### 6.3 健康检查
+### 6.3 健康检查与优雅停止
 
-Worker 每 30 秒向 Redis 写入心跳 key：
+**心跳：** Worker 每 30 秒向 Redis 写入心跳 key：
 ```
 agent_worker:heartbeat:{worker_id} = timestamp (TTL 60s)
 ```
+
+**Graceful Shutdown：** 收到 SIGTERM 后：
+1. 停止 brpop（不再接收新任务）
+2. 等待在飞 task 完成（最多 graceful_timeout=60s）
+3. 超时后 SIGKILL 残余子进程
+4. 退出
 
 ### 6.4 SDK subprocess 桥接
 
 Claude Agent SDK 通过 CLI subprocess 执行。adapter 内部使用 `asyncio.create_subprocess_exec` 启动 `claude` CLI 进程，从 stdout 逐行读取 JSON 事件流。这是天然 async，无需 `to_thread` 包装：
 
 ```python
+cli_path = os.environ.get("CLAUDE_CLI_PATH", "claude")
+
 proc = await asyncio.create_subprocess_exec(
-    "claude", "--output-format", "stream-json", "--resume", session_id,
+    cli_path, "--output-format", "stream-json", "--resume", session_id,
     stdin=asyncio.subprocess.PIPE,
     stdout=asyncio.subprocess.PIPE,
     stderr=asyncio.subprocess.PIPE,
@@ -369,6 +390,15 @@ async for line in proc.stdout:
     event = json.loads(line)
     yield event
 ```
+
+**进程生命周期（混合模式）：**
+- 首次对话：启动新 CLI 进程
+- 后续对话：尝试复用存活进程（通过 stdin 写入新 query），超时后回退新启
+- 停止：SIGTERM → 等 5s → SIGKILL
+
+**API Key 获取：**
+- 优先从 Dify model provider 凭证体系读取 tenant 的 Anthropic key
+- Fallback 到 `ANTHROPIC_API_KEY` 环境变量（hosting 模式）
 
 ### 6.5 gevent 隔离策略
 
@@ -399,8 +429,10 @@ agent_worker:
   environment:
     MODE: agent_worker
     AGENT_WORKER_CONCURRENCY: "10"
+    CLAUDE_CLI_PATH: /usr/local/bin/claude
   volumes:
-    - workspace_data:/data/workspaces
+    - ./volumes/workspaces:/data/workspaces
+    - ./volumes/app/storage:/app/api/storage
   depends_on:
     - redis
     - db
@@ -501,3 +533,106 @@ RUN npm install -g @anthropic-ai/claude-code
 | 消息模型 | `Conversation` / `Message` | 直接复用 |
 | Agent 模型 | `Agent` / `AgentConfigSnapshot` / `AgentRuntimeSession` | 直接复用 |
 | 限流 | `_run_with_guardrails` | 复用 rate limiter 逻辑 |
+
+---
+
+## 13. 实现修正（代码审查后补充）
+
+> 以下修正基于 2026-08-09 对实际代码的审查，补充 TRD 原文中与代码现状不一致或遗漏的实现细节。
+
+### 13.1 BroadcastChannel 异步兼容
+
+**问题：** `libs/broadcast_channel/` 的 `Producer.publish()` 是同步接口，底层用同步 `redis.Redis` 客户端。Worker 是 asyncio 进程，直接调用会阻塞事件循环。
+
+**修正方案：** Worker 端不直接复用 `BroadcastChannel` Python 对象。改为用 `redis.asyncio` 客户端直接向同一 Redis Stream key 写入（`XADD`），保持数据格式与 `StreamsTopic` 一致：
+
+```python
+# worker 端 publish（async）
+async def publish_event(redis_async: aioredis.Redis, topic_key: str, event: dict):
+    await redis_async.xadd(topic_key, {"payload": json.dumps(event).encode()})
+    await redis_async.expire(topic_key, 600)  # 与 StreamsTopic retention 一致
+```
+
+消费端（Flask `stream_topic_events`）无需任何改动——它读的是同一个 Stream。
+
+**影响：** 第 12 节表格中"事件回传"更正为"协议复用（Stream key 格式一致），非对象复用"。
+
+### 13.2 SSE 终止事件
+
+**问题：** `stream_topic_events()` 默认 `terminal_events` 是 `{WORKFLOW_FINISHED, WORKFLOW_PAUSED}`。Agent 模式没有 workflow 事件。
+
+**修正：** 在 Flask 端调用 `stream_topic_events` 时显式传入 Agent 终止事件：
+
+```python
+stream_topic_events(
+    topic=topic,
+    idle_timeout=300,
+    terminal_events=["message_end", "error"],
+)
+```
+
+### 13.3 gevent 隔离验证
+
+**问题：** `celery_entrypoint.py` 在进程启动时执行 `grpc_gevent.init_gevent()` + `psycogreen` patch。如果 Agent Worker 入口通过 `from app import app` 触发了 Flask 应用初始化，可能间接拉入 gevent patch。
+
+**修正：** Agent Worker 入口 **不 import `app` 模块**。只初始化必要的组件：
+
+```python
+# entrypoints/agent_worker.py
+# 不要: from app import app
+# 正确: 手动初始化最小 Flask context
+from dify_app import DifyApp
+
+app = DifyApp(__name__)
+app.config.from_object(...)  # 只加载配置
+# 手动初始化 DB session factory + Redis，不走 ext_celery
+```
+
+具体隔离策略在 M1 实现时以实际 import chain 验证为准。
+
+### 13.4 停止信号时序
+
+**问题：** TRD 4.3 节说"每收到一个事件即检查停止信号"。但 SDK subprocess 可能长时间无事件输出（等待 LLM 响应），期间停止信号无法及时检测。
+
+**修正：** 用 `asyncio.wait` 同时等待事件流和停止信号：
+
+```python
+async def run_agent(payload):
+    stop_event = asyncio.Event()
+
+    # 并行任务：轮询 Redis stop flag
+    async def poll_stop():
+        while not stop_event.is_set():
+            if await redis.get(f"generate_task_stopped:{task_id}"):
+                stop_event.set()
+                return
+            await asyncio.sleep(1)
+
+    stop_task = asyncio.create_task(poll_stop())
+
+    async for event in client.send_message(query):
+        if stop_event.is_set():
+            client.terminate()
+            break
+        publish_event(event)
+
+    stop_task.cancel()
+```
+
+### 13.5 Worker crash 后任务恢复策略
+
+**决策：** POC 阶段不做自动恢复（G-9 选项 1）。
+
+**理由：** Claude SDK session 状态持久化在 Anthropic 服务端。Worker crash 只丢失"当前正在执行的这一轮"，不丢对话历史。用户重发消息时，Worker 用 `resume=session_id`（从 `AgentRuntimeSession.backend_run_id` 获取）接续上下文。
+
+**后续演进：** 如需自动恢复，在 Worker 启动时扫描 `AgentRuntimeSession` 中 `status=ACTIVE` 且 `backend_run_id IS NOT NULL` 的记录，标记为 `FAILED` 并通知用户。
+
+### 13.6 `_dispatch_generate` 现状
+
+**事实：** `AppGenerateService._dispatch_generate()` 当前为 `raise NotImplementedError("Workflow engine removed")`。所有生成模式的旧实现已被清空。
+
+**影响：** Agent 模式不是"绕过旧路径"，而是需要在 Controller 层（或 Service 层）建立独立的投递入口。可选：
+- 方案 A：在 `agent_app_service.py` 新建独立 Service，不复用 `AppGenerateService`
+- 方案 B：在 `_dispatch_generate` 里按 `AppMode.AGENT` 分支路由到 Redis 投递
+
+推荐方案 A（独立 Service），避免给已空壳的 `AppGenerateService` 加逻辑。`_run_with_guardrails` 中的限流逻辑可以提取为独立 utility 复用。
