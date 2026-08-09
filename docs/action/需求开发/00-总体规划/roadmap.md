@@ -1,7 +1,13 @@
 # AgentForge 开发路线图
 
-> 状态：已确认  
-> 更新日期：2026-08-06
+> 状态: 已确认 | 日期: 2026-08-06
+
+## 关联文档
+
+- 需求池: [post-deletion-debt](../01-需求池/post-deletion-debt.md)
+- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
+- 决策记录: [架构决策](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
+- 目标形态: [platform-vision](../../目标形态/platform-vision.md)
 
 ## 愿景
 

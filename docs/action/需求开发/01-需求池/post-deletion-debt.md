@@ -1,8 +1,13 @@
 # 删除后技术债待办
 
-> 状态：**已确认**
-> 来源：Dify legacy Agent/Workflow 执行层删除后遗留
-> 关联：`docs/action/reform/`、`docs/action/修改进度总结/`
+> 状态: 已确认 | 日期: 2026-08-06
+
+## 关联文档
+
+- 总体规划: [roadmap](../00-总体规划/roadmap.md)
+- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
+- 归档参考: [cleanup-plan](../99-归档/post-deletion-debt-cleanup-plan.md)
+- 归档参考: [stub-debt-audit](../99-归档/stub-debt-audit.md)
 
 本文记录 Dify legacy Agent/Workflow 执行层删除后，需要在 AgentForge 阶段重新实现或对接的功能点。
 

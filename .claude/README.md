@@ -316,4 +316,4 @@ LSP 不可用时，输出中应标注 grep-only evidence，不能因为 grep 未
 
 ## 参考文档
 
-详见 `docs/action/归档/claude基础设施建设/` 中的完整建设计划、验收清单和各子系统参考。
+详见 `docs/action/需求开发/` 和 `docs/action/目标形态/` 中的完整建设计划、验收清单和各子系统参考。
