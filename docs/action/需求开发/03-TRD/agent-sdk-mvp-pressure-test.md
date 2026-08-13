@@ -6,6 +6,7 @@
 
 - Spec (TRD): [agent-sdk-mvp](agent-sdk-mvp.md)
 - ADR: [agent-sdk-mvp-architecture-decisions](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
+- ADR: [agent-sdk-mvp-credential-management](../10-决策记录/agent-sdk-mvp-credential-management.md)（G-18 凭证管理）
 
 ---
 
@@ -104,6 +105,8 @@
 ---
 
 #### G-18 [P2] ANTHROPIC_API_KEY 的管理方式
+
+> **决策记录：** [agent-sdk-mvp-credential-management](../10-决策记录/agent-sdk-mvp-credential-management.md)
 
 **问题：** Worker 启动 Claude CLI 时需要 API key。POC 阶段是全局环境变量，后续多租户时如何扩展？
 

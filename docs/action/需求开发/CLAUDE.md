@@ -175,66 +175,55 @@ agent-sdk-mvp          ← 需求简称（全局唯一）
 ### 核心流程
 
 ```
-brainstorming → design-pressure-test → writing-plans → [using-git-worktrees] → subagent-driven-development → verification-before-completion → requesting-code-review → finishing-a-development-branch
+bmad-product-brief（产品简报）→ bmad-prd（PRD）→ [bmad-ux（UX 设计）] → brainstorming（技术设计）→ design-pressure-test → writing-plans → [using-git-worktrees] → subagent-driven-development → verification-before-completion → requesting-code-review → finishing-a-development-branch
 ```
 
 ### 阶段与 Skill 映射
 
-| 开发阶段 | Superpowers Skill | 产出物 |
-|---------|------------------|--------|
-| 需求探索与设计 | `superpowers:brainstorming` | 设计规格文档 |
-| 设计压测 | `superpowers:design-pressure-test` | 压测结果文件（`*-pressure-test.md`） |
-| 实现计划 | `superpowers:writing-plans` | 任务分解计划 |
-| 工作空间隔离 | `superpowers:using-git-worktrees` | 独立分支 |
-| 编码实现 | `superpowers:subagent-driven-development` 或 `superpowers:executing-plans` | 代码 |
-| TDD 测试 | `superpowers:test-driven-development` | 测试文件 |
-| 调试 | `superpowers:systematic-debugging` | 修复代码 |
-| 代码审查 | `superpowers:requesting-code-review` / `superpowers:receiving-code-review` | 审查意见 |
-| 完成验证 | `superpowers:verification-before-completion` | 验证通过 |
-| 分支收尾 | `superpowers:finishing-a-development-branch` | PR 或合并 |
-| 并行任务 | `superpowers:dispatching-parallel-agents` | 多子代理执行 |
+| 开发阶段 | Skill | 产出物 | 存放到 |
+|---------|-------|--------|-------|
+| 产品规划 | `bmad-product-brief` | 产品简报（愿景、问题、方案、差异化） | `00-总体规划/` |
+| PRD 写作 | `bmad-prd` | 产品需求文档 | `02-PRD/` |
+| UX 设计 | `bmad-ux` | UX Design / 交互方案 | `06-交互与流程/` |
+| 领域建模 | `mattpocock-skills:domain-modeling` | 领域建模文档 | `04-架构设计/` |
+| 领域建模压测 | `mattpocock-skills:grilling` | 压测结果（`*-pressure-test.md`） | 与 spec 同目录 |
+| 架构设计 | `mattpocock-skills:codebase-design` | 架构设计文档 | `04-架构设计/` |
+| 架构设计压测 | `mattpocock-skills:grilling` | 压测结果（`*-pressure-test.md`） | 与 spec 同目录 |
+| 技术设计 | `superpowers:brainstorming` | TRD 文档 | `03-TRD/` |
+| 设计压测 | `superpowers:design-pressure-test` | 压测结果（`*-pressure-test.md`） | 与 spec 同目录 |
+| 实现计划 | `superpowers:writing-plans` | 任务分解计划 | `07-任务拆解与排期/` |
+| 实现计划（接口） | `mattpocock-skills:codebase-design` | 接口定义 | `05-接口与数据契约/` |
+| 工作空间隔离 | `superpowers:using-git-worktrees` | 独立分支 | — |
+| 编码实现 | `superpowers:subagent-driven-development` / `superpowers:executing-plans` | 代码 | — |
+| TDD 测试 | `superpowers:test-driven-development` | 测试文件 | `08-测试验收/` |
+| 调试 | `superpowers:systematic-debugging` | 修复代码 | — |
+| 代码审查 | `superpowers:requesting-code-review` / `superpowers:receiving-code-review` | 审查意见 | — |
+| 完成验证 | `superpowers:verification-before-completion` | 验证通过 | `08-测试验收/` |
+| 分支收尾 | `superpowers:finishing-a-development-branch` | PR 或合并 | `09-发布运维/` |
+| 并行任务 | `superpowers:dispatching-parallel-agents` | 多子代理执行 | — |
 
 ### 关键规则
 
-1. **设计先于编码**：任何功能开发必须先通过 `brainstorming` 产出设计文档并获得确认，再进入实现。
+1. **产品需求先于技术设计**：任何功能开发先通过 `bmad-product-brief` → `bmad-prd` 明确"做什么"，再通过 `brainstorming` 设计"怎么做"。
 2. **TDD 强制**：实现代码前先写失败测试（RED），再写最少代码通过（GREEN），再重构（REFACTOR）。
 3. **子代理驱动**：每个任务由独立子代理执行，保持上下文隔离，避免长会话漂移。
 4. **持续执行不中断**：计划确认后连续执行所有任务，不在任务间暂停询问。
 5. **验证后才能宣称完成**：必须运行测试/验证命令并确认输出后才能标记完成。
 6. **压测记录必须完整保留用户原文**：design-pressure-test 中每个 G-n 的结论必须包含用户输入的完整理由、补充条件和代码片段，不得只记摘要式结论。用户的详细输入是后续 writing-plans 和实现的关键约束来源。
 
-### 产出物存放规则（唯一权威）
+### 产出物存放规则
 
-所有 Superpowers 产出物必须存放到 `docs/action/需求开发/` 对应子目录，**不使用** `docs/superpowers/`。如果 skill 默认写到 `docs/superpowers/`，立即移到正确位置。
+> 所有产出物存放到 `docs/action/需求开发/` 对应子目录，**不使用** `docs/superpowers/`。一份文件只存一个目录，按主要内容判断归属。`00-总体规划/` 和 `01-需求池/` 是 brainstorming 的输入，不是产出目标。
 
-| Superpowers 产出物 | 存放到 |
-|-------------------|-------|
-| brainstorming 设计规格 → 需求定义 | `02-PRD/` |
-| brainstorming 设计规格 → 技术方案 | `03-TRD/` |
-| brainstorming 设计规格 → 架构选型 | `04-架构设计/` 或 `10-决策记录/` |
-| brainstorming 设计规格 → 交互探索 | `06-交互与流程/` |
-| brainstorming 中的关键取舍 | `10-决策记录/` |
-| design-pressure-test 压测结果 | 与 spec 同目录（同前缀 + `-pressure-test.md`） |
-| brainstorming 术语定义 | 与 spec 同目录的 `CONTEXT.md` |
-| writing-plans → 任务拆解 | `07-任务拆解与排期/`（永远是任务拆解，不是技术方案） |
-| writing-plans → 接口定义 | `05-接口与数据契约/` |
-| **注意：** 一份 plan 只存放到一个目录，不做拆分。按主要内容判断归属。 |
+上表未覆盖的 brainstorming 细分产出：
 
-### 与文档目录的关系
-
-| 文档目录 | 如何使用 Superpowers |
-|---------|-------------------|
-| `00-总体规划/` | 输入到 brainstorming 的项目上下文 |
-| `01-需求池/` | brainstorming 的起点 |
-| `02-PRD/` | brainstorming 产出的设计文档可转化为 PRD |
-| `03-TRD/` | brainstorming 产出的技术方案 + design-pressure-test 压测结果 |
-| `04-架构设计/` | brainstorming 阶段探索架构选型 |
-| `05-接口与数据契约/` | writing-plans 中定义接口和数据结构 |
-| `06-交互与流程/` | brainstorming 中探索交互设计 |
-| `07-任务拆解与排期/` | writing-plans 产出的任务拆解 |
-| `08-测试验收/` | test-driven-development + verification-before-completion |
-| `09-发布运维/` | finishing-a-development-branch 处理分支合并和发布 |
-| `10-决策记录/` | brainstorming 中的关键取舍记入 ADR |
+| brainstorming 产出方向 | 存放到 |
+|----------------------|-------|
+| 需求定义 | `02-PRD/` |
+| 架构选型 | `04-架构设计/` 或 `10-决策记录/` |
+| 交互探索 | `06-交互与流程/` |
+| 关键取舍 | `10-决策记录/` |
+| 术语定义 | 与 spec 同目录的 `CONTEXT.md` |
 
 ### 横跨阶段（实现中随时触发）
 
