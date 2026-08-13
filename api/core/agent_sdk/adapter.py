@@ -16,6 +16,8 @@ class ClaudeAdapter:
     def __init__(self, cli_path: str = "claude") -> None:
         self._cli_path = os.getenv("CLAUDE_CLI_PATH", "claude") if cli_path == "claude" else cli_path
         self._proc: asyncio.subprocess.Process | None = None
+        self._terminate_lock = asyncio.Lock()
+        self._terminating_proc: asyncio.subprocess.Process | None = None
         self._session_id: str | None = None
         self._usage = TokenUsage()
 
@@ -65,21 +67,18 @@ class ClaudeAdapter:
             raise AdapterProcessError(message)
 
     async def terminate(self) -> None:
-        if self._proc is None:
-            return
-        return_code = self._proc.returncode
-        if isinstance(return_code, int):
+        proc = self._proc
+        if proc is None:
             return
 
-        await _maybe_await(self._proc.terminate())
-        try:
-            await asyncio.wait_for(self._proc.wait(), timeout=5)
-        except TimeoutError:
-            await _maybe_await(self._proc.kill())
-            try:
-                await self._proc.wait()
-            except TimeoutError:
+        async with self._terminate_lock:
+            if self._terminating_proc is proc:
                 return
+            if isinstance(proc.returncode, int):
+                return
+            self._terminating_proc = proc
+
+        await _terminate_process(proc)
 
     def _build_args(self, query: str, *, config: SdkExecutionConfig, resume_session_id: str | None) -> list[str]:
         args = [self._cli_path, "--output-format", "stream-json", "--model", config.model]
@@ -150,6 +149,18 @@ class ClaudeAdapter:
                 total_tokens=_int_value(usage_payload.get("total_tokens")),
             )
         return AgentEvent(type="session_end", data={"usage": self._usage.model_dump(), "session_id": self._session_id})
+
+
+async def _terminate_process(proc: asyncio.subprocess.Process) -> None:
+    await _maybe_await(proc.terminate())
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=5)
+    except TimeoutError:
+        await _maybe_await(proc.kill())
+        try:
+            await proc.wait()
+        except TimeoutError:
+            return
 
 
 async def _read_stdout_line(stdout: Any) -> bytes:

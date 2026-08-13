@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core.agent_sdk.adapter import ClaudeAdapter
-from core.agent_sdk.exceptions import AdapterProcessError
+from core.agent_sdk.exceptions import AdapterProcessError, AdapterTimeoutError
 from core.agent_sdk.types import AgentEvent, SdkExecutionConfig
 
 
@@ -107,6 +107,67 @@ def test_terminate_sends_term_then_kill_when_process_does_not_exit(monkeypatch: 
     monkeypatch.setattr("asyncio.wait_for", wait_for_timeout)
 
     asyncio.run(adapter.terminate())
+
+    proc.terminate.assert_called_once()
+    proc.kill.assert_called_once()
+
+
+def test_concurrent_terminate_runs_signal_sequence_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    proc = AsyncMock()
+    proc.terminate = AsyncMock()
+    proc.kill = AsyncMock()
+    proc.returncode = None
+
+    async def run_concurrent_terminates() -> None:
+        release_wait = asyncio.Event()
+
+        async def wait() -> int:
+            await release_wait.wait()
+            return 0
+
+        async def wait_for_process(awaitable, timeout):
+            release_wait.set()
+            return await awaitable
+
+        proc.wait.side_effect = wait
+        adapter = ClaudeAdapter(cli_path="claude")
+        adapter._proc = proc
+        monkeypatch.setattr("asyncio.wait_for", wait_for_process)
+
+        await asyncio.gather(adapter.terminate(), adapter.terminate())
+
+    asyncio.run(run_concurrent_terminates())
+
+    proc.terminate.assert_called_once()
+    proc.kill.assert_not_called()
+
+
+def test_execute_raises_timeout_error_and_terminates_process(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    proc = AsyncMock()
+    proc.stdout.readline = AsyncMock(return_value=b"never reached")
+    proc.stderr.read = AsyncMock(return_value=b"")
+    proc.wait = AsyncMock(side_effect=TimeoutError)
+    proc.returncode = None
+    proc.terminate = AsyncMock()
+    proc.kill = AsyncMock()
+    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(return_value=proc))
+
+    wait_for_calls = 0
+
+    async def wait_for_timeout(awaitable, timeout):
+        nonlocal wait_for_calls
+        wait_for_calls += 1
+        if wait_for_calls == 1:
+            if hasattr(awaitable, "close"):
+                awaitable.close()
+            raise TimeoutError
+        return await awaitable
+
+    monkeypatch.setattr("asyncio.wait_for", wait_for_timeout)
+    adapter = ClaudeAdapter(cli_path="claude")
+
+    with pytest.raises(AdapterTimeoutError, match="produced no output"):
+        asyncio.run(collect_events(adapter.execute("hi", workspace=tmp_path, config=config())))
 
     proc.terminate.assert_called_once()
     proc.kill.assert_called_once()
