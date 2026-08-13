@@ -6,7 +6,7 @@
 
 - PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)（阶段 C）
-- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)（待创建，基于本决策撰写）
+- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
 
 ## 背景
 

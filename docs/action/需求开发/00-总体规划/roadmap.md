@@ -1,6 +1,6 @@
 # AgentForge 开发路线图
 
-> 状态: 已确认 | 日期: 2026-08-06
+> 状态: 已确认 | 日期: 2026-08-13
 
 ## 关联文档
 
@@ -20,10 +20,10 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 ## 阶段总览
 
 ```text
-阶段 A：稳定化基线           ← 当前阶段（大部分已完成）
-阶段 B：Stub 债务审计
-阶段 C：Agent SDK MVP 设计
-阶段 D：Agent SDK MVP 实现
+阶段 A：稳定化基线           ✅ 已完成
+阶段 B：Stub 债务审计         ✅ 已完成
+阶段 C：Agent SDK MVP 设计    ✅ 基本完成（PRD/TRD/架构/ADR 已确认，接口契约为草稿）
+阶段 D：Agent SDK MVP 实现    ← 下一阶段（初步代码扫描未发现新增执行模块）
 阶段 E：能力扩展（按 MVP 结果决定下一模块）
 ```
 
@@ -43,7 +43,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | Worker 启动验证 | ✅ | `dev/start-worker` 通过 |
 | Web 启动验证 | ✅ | `dev/start-web` 通过 |
 | 前端 typecheck / build | ✅ | 通过 |
-| 债务清理台账文档 | ✅ | `docs/action/reform/post-deletion-debt-cleanup-plan.md` |
+| 债务清理台账文档 | ✅ | `docs/action/需求开发/99-归档/post-deletion-debt-cleanup-plan.md` |
 
 **产物：**
 
@@ -84,26 +84,32 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 | 任务 | 状态 | 说明 |
 |---|---|---|
-| 读 Claude Agent SDK 索引和速查 | ⬜ | `.claude/source/claude-agent-sdk/` |
-| 设计后端 adapter 边界 | ⬜ | SDK 调用封装、错误处理、重试策略 |
-| 设计 session/message/run 数据模型 | ⬜ | AgentSession / AgentMessage / AgentRun |
-| 设计 tenant/cwd/env/tool 权限边界 | ⬜ | 隔离、注入、审计 |
-| 设计流式推送方案 | ⬜ | WebSocket / SSE / 混合 |
-| 设计前端最小会话页面 | ⬜ | 消息流、tool 确认 UI、错误状态 |
-| 输出 MVP spec | ⬜ | 写入 `02-PRD/` 和 `03-TRD/` |
+| 读 Claude Agent SDK 索引和速查 | ✅ | `.claude/source/claude-agent-sdk/`；结论沉淀在 PRD / TRD / ADR |
+| 设计后端 adapter 边界 | ✅ | 见 TRD 与代码架构设计，包含 SDK subprocess 封装、错误处理、事件翻译 |
+| 设计 session/message/run 数据模型 | ✅ | 设计已调整为复用 `AgentRuntimeSession` / `Conversation` / `Message`，不新建 `AgentSession` / `AgentMessage` / `AgentRun` 独立表 |
+| 设计 tenant/cwd/env/tool 权限边界 | ✅ | 见 TRD、领域建模、凭证管理 ADR、接口契约 |
+| 设计流式推送方案 | ✅ | 见 TRD 与接口契约，复用现有 SSE / Redis Streams / BroadcastChannel 链路 |
+| 设计前端最小会话页面 | ✅ | MVP 前端范围收敛为创建 Agent 类型入口并复用 agent v2 配置页与 preview chat panel |
+| 输出 MVP spec | ✅ | 已产出 PRD、TRD、领域建模、代码架构设计、接口契约、ADR |
 
 **产物：**
 
 - `docs/action/需求开发/02-PRD/agent-sdk-mvp.md`
 - `docs/action/需求开发/03-TRD/agent-sdk-mvp.md`
-- `docs/action/需求开发/04-架构设计/agent-sdk-adapter.md`
-- `docs/action/需求开发/05-接口与数据契约/agent-session-api.md`
+- `docs/action/需求开发/04-架构设计/agent-sdk-mvp-domain-model.md`
+- `docs/action/需求开发/04-架构设计/agent-sdk-mvp-codebase-design.md`
+- `docs/action/需求开发/05-接口与数据契约/agent-session-api.md`（草稿）
+- `docs/action/需求开发/10-决策记录/agent-sdk-mvp-architecture-decisions.md`
+- `docs/action/需求开发/10-决策记录/agent-sdk-mvp-async-worker-tech.md`
+- `docs/action/需求开发/10-决策记录/agent-sdk-mvp-credential-management.md`
 
 **验收标准：**
 
-- 数据模型明确、有 migration 草案。
-- 权限边界有明确规则，不依赖"上线后再想"。
-- 前端页面有线框级交互描述。
+- ✅ 数据模型明确；阶段 C 设计结论为复用已有模型，接口契约仍为草稿，migration 是否需要以阶段 D 代码审计为准。
+- ✅ 权限边界有明确规则，不依赖"上线后再想"。
+- ✅ 前端 MVP 范围已明确：新增 Agent 类型入口，复用现有 agent v2 配置页和 preview chat panel。
+
+**注意：** 阶段 C 的“已完成”仅表示设计文档闭环完成；阶段 D 实现状态必须结合当前代码和测试重新验证。
 
 ---
 
@@ -184,8 +190,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | 文档 | 路径 |
 |---|---|
 | 目标形态 | `docs/action/目标形态/platform-vision.md` |
-| 删除后债务清理 | `docs/action/reform/post-deletion-debt-cleanup-plan.md` |
-| Agent 模块删除总结 | `docs/action/修改进度总结/task1-agent模块删除-总结.md` |
-| Workflow 后端删除总结 | `docs/action/修改进度总结/task2-workflow后端删除-总结.md` |
-| Workflow 前端删除总结 | `docs/action/修改进度总结/task2-workflow前端删除-总结.md` |
+| 删除后债务清理 | `docs/action/需求开发/99-归档/post-deletion-debt-cleanup-plan.md` |
+| Stub 债务审计 | `docs/action/需求开发/99-归档/stub-debt-audit.md` |
+| Agent / Workflow 删除历史 | 旧引用目录 `docs/action/reform/`、`docs/action/修改进度总结/` 当前不在仓库中；历史归档以 `docs/action/需求开发/99-归档/` 为准 |
 | Claude Agent SDK 索引 | `.claude/source/claude-agent-sdk/python-sdk-index.md` |

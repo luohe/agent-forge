@@ -512,13 +512,13 @@ RUN npm install -g @anthropic-ai/claude-code
 
 ## 11. 里程碑
 
-| 里程碑 | 内容 | 预计 |
-|--------|------|------|
-| M1 | Worker 骨架 + SDK adapter + 单消息 e2e | 2 天 |
-| M2 | 多轮对话（session resume）+ 停止机制 | 1 天 |
-| M3 | Console API + Service API 全量端点 | 1 天 |
-| M4 | Docker 部署 + 环境变量 + 健康检查 | 0.5 天 |
-| M5 | 集成测试 + 文档 | 0.5 天 |
+| 里程碑 | 内容 | 预计 | 接口契约待办 |
+|--------|------|------|-------------|
+| M1 | Worker 骨架 + SDK adapter + 单消息 e2e | 2 天 | ⚠️ **O-2**：实测 CLI `--output-format stream-json` 输出，确认 `tool_call.tool_input` 是 object 还是 JSON 字符串，更新 `05-接口与数据契约/agent-session-api.md` 第 4.3 节 |
+| M2 | 多轮对话（session resume）+ 停止机制 | 1 天 | ⚠️ **O-3**：知识库工具接入后确认 `message_end.metadata.retriever_resources` 格式，更新接口契约第 4.6 节 |
+| M3 | Console API + Service API 全量端点 | 1 天 | — |
+| M4 | Docker 部署 + 环境变量 + 健康检查 | 0.5 天 | — |
+| M5 | 集成测试 + 文档 | 0.5 天 | — |
 
 ---
 

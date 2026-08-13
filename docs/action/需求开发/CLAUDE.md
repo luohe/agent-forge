@@ -89,7 +89,7 @@ agent-sdk-mvp          ← 需求简称（全局唯一）
 ├── 01-需求池/agent-sdk-mvp.md
 ├── 02-PRD/agent-sdk-mvp.md
 ├── 03-TRD/agent-sdk-mvp.md
-├── 04-架构设计/agent-sdk-adapter.md        ← 可用更具体的后缀
+├── 04-架构设计/agent-sdk-mvp-codebase-design.md  ← 可用更具体的后缀
 ├── 05-接口与数据契约/agent-session-api.md   ← 可用更具体的后缀
 ├── 07-任务拆解与排期/agent-sdk-mvp.md
 └── 10-决策记录/agent-sdk-mvp-architecture-decisions.md
@@ -191,8 +191,8 @@ bmad-product-brief（产品简报）→ bmad-prd（PRD）→ [bmad-ux（UX 设�
 | 架构设计压测 | `mattpocock-skills:grilling` | 压测结果（`*-pressure-test.md`） | 与 spec 同目录 |
 | 技术设计 | `superpowers:brainstorming` | TRD 文档 | `03-TRD/` |
 | 设计压测 | `superpowers:design-pressure-test` | 压测结果（`*-pressure-test.md`） | 与 spec 同目录 |
-| 实现计划 | `superpowers:writing-plans` | 任务分解计划 | `07-任务拆解与排期/` |
 | 实现计划（接口） | `mattpocock-skills:codebase-design` | 接口定义 | `05-接口与数据契约/` |
+| 实现计划 | `superpowers:writing-plans` | 任务分解计划 | `07-任务拆解与排期/` |
 | 工作空间隔离 | `superpowers:using-git-worktrees` | 独立分支 | — |
 | 编码实现 | `superpowers:subagent-driven-development` / `superpowers:executing-plans` | 代码 | — |
 | TDD 测试 | `superpowers:test-driven-development` | 测试文件 | `08-测试验收/` |

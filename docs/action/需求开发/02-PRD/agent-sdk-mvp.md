@@ -7,8 +7,10 @@
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)（阶段 C 产物）
 - 需求来源: [post-deletion-debt](../01-需求池/post-deletion-debt.md)
 - 决策记录: [架构决策](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
-- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)（待创建）
-- 接口契约: [agent-session-api](../05-接口与数据契约/agent-session-api.md)（待创建）
+- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
+- 领域建模: [agent-sdk-mvp-domain-model](../04-架构设计/agent-sdk-mvp-domain-model.md)
+- 代码架构设计: [agent-sdk-mvp-codebase-design](../04-架构设计/agent-sdk-mvp-codebase-design.md)
+- 接口契约: [agent-session-api](../05-接口与数据契约/agent-session-api.md)（草稿）
 
 ## 1. 背景与目标
 

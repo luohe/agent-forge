@@ -112,4 +112,4 @@ Agent 能力从创建者流转到使用者的标准化打包、版本管理与�
 | MCP 双向连接 (`core/mcp/`) | 直接复用；SDK `mcp_servers` 桥接现有 MCPClient |
 | 工具系统 (`core/tools/`) | 桥接；SDK `tools` 参数包装现有 Tool 基类实例 |
 | Celery 任务体系 | 直接复用；Agent 定时执行新增 task 类型 |
-| Workflow Engine (`core/workflow/`) | 并行共存；新动态工作流走 SDK 原生编排，旧引擎保持向后兼容 |
+| Workflow Engine (`core/workflow/`) | 目标形态允许保留管理/兼容层；当前路线图已完成 legacy Workflow 执行层大规模剥离，新动态工作流走 SDK 原生编排，任何旧引擎兼容范围需以当前代码和阶段 D 审计为准 |
