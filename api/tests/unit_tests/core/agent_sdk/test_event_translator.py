@@ -43,6 +43,20 @@ def test_translate_tool_use_parses_json_string_input_to_object() -> None:
     assert translated.data["tool_input"] == {"path": "hello.py"}
 
 
+def test_translate_tool_use_invalid_json_string_input_returns_empty_object() -> None:
+    translated = translate_event(
+        AgentEvent(type="tool_use", data={"name": "Write", "input": '{invalid json', "position": 1}),
+        task_id="task-1",
+        message_id="message-1",
+        conversation_id="conversation-1",
+        created_at=1723536001,
+    )
+
+    assert translated is not None
+    assert translated.event == "tool_call"
+    assert translated.data["tool_input"] == {}
+
+
 def test_translate_thinking_to_reasoning_chunk() -> None:
     translated = translate_event(
         AgentEvent(type="thinking", data={"content": "checking files", "is_final": False}),
@@ -97,6 +111,23 @@ def test_build_thought_records_pairs_tool_call_and_result() -> None:
             "created_by": "user-1",
         }
     ]
+
+
+def test_build_thought_records_truncates_final_serialized_observation() -> None:
+    events = [
+        AgentEvent(type="tool_use", data={"name": "Read", "input": {"path": "hello.py"}, "position": 1}),
+        AgentEvent(
+            type="tool_result",
+            data={"name": "Read", "output": "x" * (MAX_OBSERVATION_SIZE + 20), "position": 1},
+        ),
+    ]
+
+    records = build_thought_records(events, message_id="message-1", user_id="user-1", user_role="account")
+
+    assert len(records) == 1
+    assert isinstance(records[0]["observation"], str)
+    assert len(records[0]["observation"]) <= MAX_OBSERVATION_SIZE + len("...[truncated]")
+    assert records[0]["observation"].endswith("...[truncated]")
 
 
 def test_extract_final_answer_and_usage() -> None:

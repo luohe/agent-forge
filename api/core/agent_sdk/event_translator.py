@@ -124,6 +124,7 @@ def build_thought_records(
         tool_name = str(call.data.get("name", ""))
         tool_input = _coerce_json_object(call.data.get("input"))
         output = "" if result is None else _truncate_observation(str(result.data.get("output", "")))
+        observation = _truncate_observation(json.dumps({tool_name: output}, ensure_ascii=False))
         records.append(
             {
                 "message_id": message_id,
@@ -131,7 +132,7 @@ def build_thought_records(
                 "thought": "",
                 "tool": tool_name,
                 "tool_input": json.dumps({tool_name: tool_input}, ensure_ascii=False),
-                "observation": json.dumps({tool_name: output}, ensure_ascii=False),
+                "observation": observation,
                 "created_by_role": user_role,
                 "created_by": user_id,
             }
@@ -162,7 +163,10 @@ def _coerce_json_object(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         return value
     if isinstance(value, str):
-        parsed = json.loads(value)
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
         if isinstance(parsed, dict):
             return parsed
     return {}
