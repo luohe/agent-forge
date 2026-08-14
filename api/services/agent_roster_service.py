@@ -5,16 +5,26 @@ Workflow-only agents and cross-tenant records are never returned. All access
 is bound by the full tenant owner chain; callers never pass an app id in.
 """
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
+    AgentConfigSnapshot,
     AgentScope,
     AgentStatus,
 )
+from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode
+
+
+class AgentConfigNotReadyError(Exception):
+    """Raised when a composer save/lookup cannot produce a runnable config."""
+
+
+class UnsupportedRuntimeConfigError(Exception):
+    """Raised when the submitted soul carries fields outside the P0 whitelist."""
 
 
 def _roster_conditions(tenant_id: str) -> list:
@@ -84,3 +94,98 @@ def resolve_runtime_app(*, session: Session, tenant_id: str, agent_id: str) -> A
             App.mode == AppMode.AGENT,
         )
     ).one_or_none()
+
+
+def _validate_ready_soul(soul: dict) -> AgentSoulConfig:
+    """Structurally validate the soul and enforce P0 runtime readiness.
+
+    Structural validation (closed permission_mode literal, no extra fields,
+    no plaintext secrets) is delegated to AgentSoulConfig. Readiness adds the
+    business rule that a runnable config needs a model and a non-blank prompt.
+    """
+    try:
+        config = AgentSoulConfig.model_validate(soul or {})
+    except Exception as exc:  # pydantic ValidationError → typed domain error
+        raise UnsupportedRuntimeConfigError(str(exc)) from exc
+
+    if config.model is None or not config.model.model:
+        raise AgentConfigNotReadyError("model provider and model are required")
+    if not config.prompt.system_prompt.strip():
+        raise AgentConfigNotReadyError("system_prompt must not be empty")
+    return config
+
+
+def get_composer(*, session: Session, tenant_id: str, agent_id: str) -> dict | None:
+    """Return the current active config and readiness for a roster agent."""
+    agent = get_roster_agent(session=session, tenant_id=tenant_id, agent_id=agent_id)
+    if agent is None:
+        return None
+    snapshot = (
+        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+        if agent.active_config_snapshot_id
+        else None
+    )
+    return {
+        "agent_soul": snapshot.config_snapshot_dict if snapshot else {},
+        "active_config_snapshot": (
+            {"id": snapshot.id, "version": snapshot.version} if snapshot else None
+        ),
+        "runtime_ready": bool(agent.active_config_has_model),
+    }
+
+
+def save_composer(
+    *,
+    session: Session,
+    tenant_id: str,
+    agent_id: str,
+    account_id: str,
+    soul: dict,
+) -> dict:
+    """Validate, then atomically create and activate a new immutable snapshot.
+
+    Locks the agent row, no-ops when the submitted config matches the active
+    snapshot, otherwise creates the next version and flips the active pointer
+    and has_model flag in the same transaction.
+    """
+    config = _validate_ready_soul(soul)
+
+    agent = session.scalars(
+        select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id)).with_for_update()
+    ).one_or_none()
+    if agent is None:
+        raise AgentConfigNotReadyError("agent not found")
+
+    current = (
+        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+        if agent.active_config_snapshot_id
+        else None
+    )
+    if current is not None and current.config_snapshot_dict == config.model_dump():
+        return {"snapshot_id": current.id, "version": current.version, "runtime_ready": True}
+
+    next_version = (
+        session.scalar(
+            select(func.max(AgentConfigSnapshot.version)).where(
+                AgentConfigSnapshot.agent_id == agent.id
+            )
+        )
+        or 0
+    ) + 1
+    snapshot = AgentConfigSnapshot(
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        version=next_version,
+        config_snapshot=config,
+        summary=f"Console save v{next_version}",
+        created_by=account_id,
+    )
+    session.add(snapshot)
+    session.flush()
+
+    agent.active_config_snapshot_id = snapshot.id
+    agent.active_config_has_model = True
+    agent.updated_by = account_id
+    session.commit()
+
+    return {"snapshot_id": snapshot.id, "version": snapshot.version, "runtime_ready": True}
