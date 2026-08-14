@@ -45,11 +45,14 @@ from . import (
     version,
 )
 
-# Import agent app controllers
-from .agent_app import chat as agent_app_chat
-
 # Import agent roster controllers
 from .agent import roster as agent_roster
+
+# Import agent-id chat controllers
+from .agent import chat as agent_chat
+
+# Import agent app controllers
+from .agent_app import chat as agent_app_chat
 
 # Import app controllers
 from .app import (
@@ -131,6 +134,7 @@ __all__ = [
     "activate",
     "advanced_prompt_template",
     "agent_app_chat",
+    "agent_chat",
     "agent_roster",
     "annotation",
     "api",

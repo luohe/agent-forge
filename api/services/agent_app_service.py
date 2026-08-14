@@ -214,6 +214,18 @@ class AgentAppService:
             order=order,
         )
 
+    @staticmethod
+    def ensure_runnable(*, app_model: App, session: Session) -> None:
+        """Readiness precheck usable before entering the SSE stream.
+
+        Raises AgentConfigNotReadyError when the bound agent's active config
+        cannot run. Mirrors the in-send gate (defense in depth, both kept) so a
+        POST chat handler can return a clean 422 before the stream (and its
+        immediate PING) starts, instead of aborting an already-open SSE stream.
+        """
+        _ensure_agent_app(app_model)
+        _load_bound_agent(app_model, session)
+
 
 def _ensure_agent_app(app_model: App) -> None:
     if app_model.mode != AppMode.AGENT:

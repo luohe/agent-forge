@@ -290,6 +290,21 @@ def test_send_message_rejects_conversation_from_other_app(
         )
 
 
+def test_ensure_runnable_passes_for_ready_config(sqlite_session: Session, agent_app_fixture: AgentAppFixture) -> None:
+    # A precheck usable before entering the SSE stream: ready config must not raise.
+    AgentAppService.ensure_runnable(app_model=agent_app_fixture.app, session=sqlite_session)
+
+
+def test_ensure_runnable_raises_for_unconfigured_config(
+    sqlite_session: Session, agent_app_fixture: AgentAppFixture
+) -> None:
+    agent_app_fixture.snapshot.config_snapshot = AgentSoulConfig()
+    sqlite_session.commit()
+
+    with pytest.raises(AgentConfigNotReadyError):
+        AgentAppService.ensure_runnable(app_model=agent_app_fixture.app, session=sqlite_session)
+
+
 def test_stop_message_sets_stop_key_after_owner_check(
     monkeypatch: pytest.MonkeyPatch, agent_app_fixture: AgentAppFixture
 ) -> None:
