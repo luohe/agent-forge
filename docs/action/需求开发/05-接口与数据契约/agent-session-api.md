@@ -114,11 +114,11 @@ Worker 消费的 task payload 不允许包含明文 Anthropic API key：
 
 | ID | 问题 | 影响面 | 优先级 | 当前结论 |
 |---|---|---|---|---|
-| O-2 | `tool_call.tool_input` 是 object 还是 JSON 字符串 | 前后端均影响 | P0 | ✅ **已解决**：CLI 输出可能因工具而异；Worker `EventTranslator` 统一规范化为 object，SSE 始终按第 4.3 节返回 object。 |
+| O-2 | `tool_call.tool_input` 是 object 还是 JSON 字符串 | 前后端均影响 | P0 | ⚠️ **部分收口**：单元测试已覆盖 object / JSON string 输入并验证 Worker `EventTranslator` 会规范化为 object；SSE 契约按第 2.5 节固定返回 object。尚未执行真实 M1 CLI fixture observation，不能声明已由真实 CLI 输出验证。 |
 | O-3 | `message_end.metadata.retriever_resources` 字段结构 | 知识库工具、前端引用展示 | P1 | MVP 固定返回空数组；知识库工具接入后再定义文档名、片段、score、dataset_id 等字段。 |
 
 ## 5. 验证记录
 
-- 2026-08-14：`uv run --project api --dev pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/services/test_agent_app_service.py api/tests/unit_tests/services/test_app_service_agent_creation.py api/tests/unit_tests/controllers/console/test_agent_app_chat.py api/tests/unit_tests/controllers/service_api/test_agent_chat.py -v` 通过，覆盖 O-2 的 object / JSON string 规范化、SSE 分发、stop、session persistence、跨 app/user scope 校验。
+- 2026-08-14：`uv run --project api --dev pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/services/test_agent_app_service.py api/tests/unit_tests/services/test_app_service_agent_creation.py api/tests/unit_tests/controllers/console/test_agent_app_chat.py api/tests/unit_tests/controllers/service_api/test_agent_chat.py -v` 通过，覆盖 O-2 的 object / JSON string 单元级规范化、SSE 分发、stop、session persistence、跨 app/user scope 校验；尚未执行真实 M1 CLI fixture observation。
 - 2026-08-14：前端测试与前端 type-check 因本机 Node.js v16.20.2 低于 pnpm 要求的 v18.12 未运行成功。
 - 2026-08-14：`make type-check` 失败，包含既有无关 TS/type 错误与当前 Agent SDK typing 待收口项；详见测试验收文档。

@@ -137,7 +137,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 | 任务 | 状态 | 说明 |
 |---|---|---|
-| smoke test：单租户发起会话并收到响应 | ✅ | 后端单元测试覆盖 Controller → Service → Worker/Translator 最小链路；完整手工 smoke 待环境验证 |
+| smoke test：单租户发起会话并收到响应 | ⬜ | 完整手工 smoke 未执行；后端单元测试仅覆盖 Controller → Service → Worker/Translator 最小链路 |
 | 权限确认链路 e2e | ⬜ | 未在本次 automated/manual smoke 中验证 |
 | 多租户隔离验证 | ✅ | 后端单元测试覆盖 app/conversation/message owner 与 tenant/app scope 校验 |
 
@@ -145,7 +145,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 - `审计日志` 未在本次 automated/manual smoke 中验证，保持未完成。
 - `权限确认链路 e2e` 未执行真实浏览器/Worker 手工链路，保持未完成。
-- `smoke test：单租户发起会话并收到响应` 当前由后端单元测试证明最小链路，完整 API + Redis + DB + Agent Worker + Anthropic 凭证手工 smoke 仍需上线前补跑。
+- `smoke test：单租户发起会话并收到响应` 未执行完整 API + Redis + DB + Agent Worker + Anthropic 凭证手工链路，保持未完成；后端单元测试覆盖情况仅作为自动化验证说明。
 
 **验收标准：**
 

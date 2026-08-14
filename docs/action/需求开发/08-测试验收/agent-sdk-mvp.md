@@ -49,7 +49,7 @@
 
 | 契约项 | 结论 | 证据 |
 |---|---|---|
-| O-2 `tool_call.tool_input` wire shape | ✅ 已收口为 SSE object | 后端单元测试 `test_normalize_tool_use_accepts_object_or_json_string_input`、`test_translate_tool_use_parses_json_string_input_to_object` 通过；接口契约已更新 O-2。 |
+| O-2 `tool_call.tool_input` wire shape | ⚠️ 单元级规范化已覆盖，真实 CLI fixture 待观察 | 后端单元测试 `test_normalize_tool_use_accepts_object_or_json_string_input`、`test_translate_tool_use_parses_json_string_input_to_object` 通过；接口契约按 SSE object 约定记录。但本次未运行真实 M1 CLI fixture observation，不能声明已由真实 CLI 输出验证。 |
 | O-3 `metadata.retriever_resources` | MVP 固定为空数组 | 知识库工具不在 MVP 范围，后续阶段再定义真实字段。 |
 | Session resume | ✅ 单元测试覆盖 | `test_execute_passes_resume_argument`、`test_send_message_uses_active_runtime_session_as_resume_id` 通过。 |
 | Stop | ✅ 单元测试覆盖 | adapter terminate、worker stop、Console/Service stop route 非 UUID task_id 测试通过。 |
@@ -60,4 +60,5 @@
 - 前端测试与前端 type-check 受本机 Node.js v16.20.2 限制未运行成功；需要 Node.js >= 18.12 环境补跑。
 - `make type-check` 仍失败；其中包含既有无关类型错误，也包含当前 Agent SDK typing 待收口项。不能声明 type-check 已通过。
 - 完整端到端手工 smoke 未执行；不能声明真实 API + Redis + DB + Agent Worker + Claude CLI 链路已通过。
+- O-2 尚未执行真实 M1 CLI fixture observation；当前只有单元测试证明 EventTranslator 对 object / JSON string 输入的规范化行为。
 - Task 6 提到的聚合 app service 测试 collection 失败（既有 `services.agent` 缺失）本次未运行，仍以 ledger 记录为准。
