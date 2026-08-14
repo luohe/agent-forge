@@ -48,6 +48,9 @@ from . import (
 # Import agent app controllers
 from .agent_app import chat as agent_app_chat
 
+# Import agent roster controllers
+from .agent import roster as agent_roster
+
 # Import app controllers
 from .app import (
     advanced_prompt_template,
@@ -128,6 +131,7 @@ __all__ = [
     "activate",
     "advanced_prompt_template",
     "agent_app_chat",
+    "agent_roster",
     "annotation",
     "api",
     "apikey",
