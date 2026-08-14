@@ -14,9 +14,16 @@ from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from models import Account
-from models.agent import Agent, AgentRuntimeSession, AgentRuntimeSessionOwnerType, AgentRuntimeSessionStatus
+from models.agent import (
+    Agent,
+    AgentConfigSnapshot,
+    AgentRuntimeSession,
+    AgentRuntimeSessionOwnerType,
+    AgentRuntimeSessionStatus,
+)
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, EndUser, Message
+from services.agent_roster_service import AgentConfigNotReadyError
 
 AGENT_TASK_QUEUE = "agent_tasks"
 TASK_BELONG_TTL_SECONDS = 1800
@@ -231,7 +238,25 @@ def _load_bound_agent(app_model: App, session: Session) -> Agent:
     agent = app_model.agent_app_binding_with_session(session=session)
     if agent is None or not agent.active_config_snapshot_id:
         raise ValueError("Agent App has no active Agent configuration")
+    _ensure_active_config_runnable(agent, session)
     return agent
+
+
+def _ensure_active_config_runnable(agent: Agent, session: Session) -> None:
+    """Fail closed when the bound Agent's active snapshot is not runnable.
+
+    A runnable config needs a selected model and a non-blank system prompt.
+    Mirrors the composer readiness rule so an unconfigured Agent App cannot
+    dispatch a run.
+    """
+    snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+    if snapshot is None:
+        raise AgentConfigNotReadyError("active Agent configuration snapshot is missing")
+    config = snapshot.config_snapshot
+    if config.model is None or not config.model.model:
+        raise AgentConfigNotReadyError("model provider and model are required")
+    if not config.prompt.system_prompt.strip():
+        raise AgentConfigNotReadyError("system_prompt must not be empty")
 
 
 def _load_or_create_conversation(

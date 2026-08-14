@@ -15,10 +15,18 @@ from models.agent import (
     AgentScope,
     AgentSource,
 )
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, AgentSoulPromptConfig
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, Message
 from services.agent_app_service import AgentAppService, TaskConflictError
+from services.agent_roster_service import AgentConfigNotReadyError
+
+
+def _runnable_soul() -> AgentSoulConfig:
+    return AgentSoulConfig(
+        model=AgentSoulModelConfig(plugin_id="anthropic", model_provider="anthropic", model="claude-sonnet-5"),
+        prompt=AgentSoulPromptConfig(system_prompt="You are a helpful agent."),
+    )
 
 
 @dataclass
@@ -63,7 +71,7 @@ def agent_app_fixture(sqlite_session: Session) -> AgentAppFixture:
         tenant_id="tenant-1",
         agent_id=agent.id,
         version=1,
-        config_snapshot=AgentSoulConfig(),
+        config_snapshot=_runnable_soul(),
         created_by="account-1",
     )
     conversation = Conversation(
@@ -160,6 +168,26 @@ def test_send_message_uses_caller_supplied_task_id(
     raw_payload = redis_mock.lpush.call_args.args[1]
     payload = json.loads(raw_payload)
     assert payload["task_id"] == "task-controller-1"
+
+
+def test_send_message_rejects_agent_with_unconfigured_snapshot(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, agent_app_fixture: AgentAppFixture
+) -> None:
+    agent_app_fixture.snapshot.config_snapshot = AgentSoulConfig()
+    sqlite_session.commit()
+    redis_mock = Mock()
+    redis_mock.get.return_value = None
+    monkeypatch.setattr("services.agent_app_service.redis_client", redis_mock)
+
+    with pytest.raises(AgentConfigNotReadyError):
+        AgentAppService.send_message(
+            app_model=agent_app_fixture.app,
+            query="hello",
+            conversation_id=None,
+            user=Mock(id="account-1"),
+            invoke_from="web_app",
+            session=sqlite_session,
+        )
 
 
 def test_send_message_rejects_non_agent_app(sqlite_session: Session, chat_app_fixture: AgentAppFixture) -> None:
