@@ -45,11 +45,11 @@ from . import (
     version,
 )
 
-# Import agent roster controllers
-from .agent import roster as agent_roster
-
 # Import agent-id chat controllers
 from .agent import chat as agent_chat
+
+# Import agent roster controllers
+from .agent import roster as agent_roster
 
 # Import agent app controllers
 from .agent_app import chat as agent_app_chat
