@@ -115,13 +115,13 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 | 任务 | 状态 | 说明 |
 |---|---|---|
-| AgentSession / AgentMessage / AgentRun 模型 + migration | ⬜ | |
-| Claude Agent SDK adapter service | ⬜ | query / stream / abort |
-| 流式推送 (WebSocket/SSE) | ⬜ | |
-| 最小权限策略 | ⬜ | 默认 deny 高危工具，ask 中风险 |
-| cwd/env 隔离 | ⬜ | 每租户独立 |
-| session persistence | ⬜ | |
-| 审计日志 | ⬜ | |
+| AgentSession / AgentMessage / AgentRun 模型 + migration | ✅ | 后端单元测试覆盖 runtime session/message/thought 持久化与 app 创建 |
+| Claude Agent SDK adapter service | ✅ | 后端单元测试覆盖 query / stream / abort、resume、timeout、stop |
+| 流式推送 (WebSocket/SSE) | ✅ | 后端 controller 单元测试覆盖 Console / Service API SSE 订阅与分发 |
+| 最小权限策略 | ✅ | 后端单元测试覆盖 `bypassPermissions` 禁用、TaskPayload 不携带明文 API key |
+| cwd/env 隔离 | ✅ | 后端单元测试覆盖 app workspace UUID 校验、路径穿越拒绝与凭证 fallback |
+| session persistence | ✅ | 后端单元测试覆盖 `AgentRuntimeSession` 保存与 `resume_session_id` 复用 |
+| 审计日志 | ⬜ | 未在本次 automated/manual smoke 中验证 |
 
 ### 前端
 
@@ -137,9 +137,15 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 | 任务 | 状态 | 说明 |
 |---|---|---|
-| smoke test：单租户发起会话并收到响应 | ⬜ | |
-| 权限确认链路 e2e | ⬜ | |
-| 多租户隔离验证 | ⬜ | |
+| smoke test：单租户发起会话并收到响应 | ✅ | 后端单元测试覆盖 Controller → Service → Worker/Translator 最小链路；完整手工 smoke 待环境验证 |
+| 权限确认链路 e2e | ⬜ | 未在本次 automated/manual smoke 中验证 |
+| 多租户隔离验证 | ✅ | 后端单元测试覆盖 app/conversation/message owner 与 tenant/app scope 校验 |
+
+**验证缺口：**
+
+- `审计日志` 未在本次 automated/manual smoke 中验证，保持未完成。
+- `权限确认链路 e2e` 未执行真实浏览器/Worker 手工链路，保持未完成。
+- `smoke test：单租户发起会话并收到响应` 当前由后端单元测试证明最小链路，完整 API + Redis + DB + Agent Worker + Anthropic 凭证手工 smoke 仍需上线前补跑。
 
 **验收标准：**
 
