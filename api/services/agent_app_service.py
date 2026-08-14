@@ -52,6 +52,7 @@ class AgentAppService:
         user: Account | EndUser,
         invoke_from: str,
         session: Session,
+        task_id: str | None = None,
     ) -> tuple[str, str]:
         _ensure_agent_app(app_model)
         normalized_query = query.strip()
@@ -70,7 +71,8 @@ class AgentAppService:
         running_key = _running_task_key(conversation.id)
         if redis_client.get(running_key):
             raise TaskConflictError("conversation already has a running Agent task")
-        _claim_running_task(running_key, task_id := str(uuid4()))
+        task_id = task_id or str(uuid4())
+        _claim_running_task(running_key, task_id)
 
         message = _create_user_message(
             app_model=app_model,

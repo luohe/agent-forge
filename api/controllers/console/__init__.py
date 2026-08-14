@@ -45,6 +45,9 @@ from . import (
     version,
 )
 
+# Import agent app controllers
+from .agent_app import chat as agent_app_chat
+
 # Import app controllers
 from .app import (
     advanced_prompt_template,
@@ -124,6 +127,7 @@ __all__ = [
     "account",
     "activate",
     "advanced_prompt_template",
+    "agent_app_chat",
     "annotation",
     "api",
     "apikey",

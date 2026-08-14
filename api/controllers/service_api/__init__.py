@@ -15,6 +15,7 @@ api = ExternalApi(
 service_api_ns = Namespace("service_api", description="Service operations", path="/")
 
 from . import index
+from .agent import chat as agent_chat
 from .app import (
     annotation,
     app,
@@ -37,6 +38,7 @@ from .end_user import end_user
 from .workspace import models
 
 __all__ = [
+    "agent_chat",
     "annotation",
     "app",
     "audio",

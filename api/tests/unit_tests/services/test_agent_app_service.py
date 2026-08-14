@@ -136,6 +136,32 @@ def test_send_message_creates_task_payload_without_api_key(
     redis_mock.setex.assert_any_call(f"generate_task_belong:{task_id}", 1800, "account-account-1")
 
 
+def test_send_message_uses_caller_supplied_task_id(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, agent_app_fixture: AgentAppFixture
+) -> None:
+    redis_mock = Mock()
+    redis_mock.get.return_value = None
+    monkeypatch.setattr("services.agent_app_service.redis_client", redis_mock)
+    user = Mock(id="account-1")
+
+    task_id, topic_key = AgentAppService.send_message(
+        app_model=agent_app_fixture.app,
+        query="hello",
+        conversation_id=agent_app_fixture.conversation.id,
+        user=user,
+        invoke_from="web_app",
+        session=sqlite_session,
+        task_id="task-controller-1",
+    )
+
+    assert task_id == "task-controller-1"
+    assert topic_key == "agent:task-controller-1"
+    redis_mock.set.assert_called_once_with("agent_task_running:conversation-1", "task-controller-1", ex=3600, nx=True)
+    raw_payload = redis_mock.lpush.call_args.args[1]
+    payload = json.loads(raw_payload)
+    assert payload["task_id"] == "task-controller-1"
+
+
 def test_send_message_rejects_non_agent_app(sqlite_session: Session, chat_app_fixture: AgentAppFixture) -> None:
     assert chat_app_fixture.app.mode != AppMode.AGENT
 
