@@ -8,7 +8,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { toast } from '@langgenius/dify-ui/toast'
-import { RiArrowRightLine, RiArrowRightSLine, RiExchange2Fill } from '@remixicon/react'
+import {
+  RiArrowRightLine,
+  RiArrowRightSLine,
+  RiExchange2Fill,
+  RiRobot2Line,
+} from '@remixicon/react'
 import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useDebounceFn } from 'ahooks'
@@ -182,7 +187,7 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
             </div>
             <div className="flex w-[660px] flex-col gap-4">
               <div>
-                <div className="flex flex-row gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <AppTypeCard
                     active={appMode === AppModeEnum.WORKFLOW}
                     title={t(($) => $['types.workflow'], { ns: 'app' })}
@@ -207,6 +212,19 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
                     }
                     onClick={() => {
                       setAppMode(AppModeEnum.ADVANCED_CHAT)
+                    }}
+                  />
+                  <AppTypeCard
+                    active={appMode === AppModeEnum.AGENT}
+                    title={t(($) => $['types.agentV2'], { ns: 'app' })}
+                    description={t(($) => $['newApp.agentV2ShortDescription'], { ns: 'app' })}
+                    icon={
+                      <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-violet-solid">
+                        <RiRobot2Line className="size-4 text-components-avatar-shape-fill-stop-100" />
+                      </div>
+                    }
+                    onClick={() => {
+                      setAppMode(AppModeEnum.AGENT)
                     }}
                   />
                 </div>
@@ -381,7 +399,7 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
                 mode={AppModeEnum.ADVANCED_CHAT}
               />
               <AppScreenShot
-                show={appMode === AppModeEnum.AGENT_CHAT}
+                show={appMode === AppModeEnum.AGENT_CHAT || appMode === AppModeEnum.AGENT}
                 mode={AppModeEnum.AGENT_CHAT}
               />
               <AppScreenShot
@@ -475,6 +493,11 @@ function AppPreview({ mode }: { mode: AppModeEnum }) {
           title: t(($) => $['types.agent'], { ns: 'app' }),
           description: t(($) => $['newApp.agentUserDescription'], { ns: 'app' }),
         }
+      case AppModeEnum.AGENT:
+        return {
+          title: t(($) => $['types.agentV2'], { ns: 'app' }),
+          description: t(($) => $['newApp.agentV2ShortDescription'], { ns: 'app' }),
+        }
       case AppModeEnum.COMPLETION:
         return {
           title: t(($) => $['newApp.completeApp'], { ns: 'app' }),
@@ -508,6 +531,7 @@ function AppScreenShot({ mode, show }: { mode: AppModeEnum; show: boolean }) {
     [AppModeEnum.CHAT]: 'Chatbot',
     [AppModeEnum.ADVANCED_CHAT]: 'Chatflow',
     [AppModeEnum.AGENT_CHAT]: 'Agent',
+    [AppModeEnum.AGENT]: 'Agent',
     [AppModeEnum.COMPLETION]: 'TextGenerator',
     [AppModeEnum.WORKFLOW]: 'Workflow',
   }

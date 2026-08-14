@@ -72,6 +72,7 @@ export const AppModes = [
   AppModeEnum.CHAT,
   AppModeEnum.ADVANCED_CHAT,
   AppModeEnum.AGENT_CHAT,
+  AppModeEnum.AGENT,
 ] as const
 
 /**
