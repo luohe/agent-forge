@@ -1,8 +1,10 @@
+from inspect import unwrap
 from unittest.mock import Mock
 
 import pytest
 
-from controllers.service_api.agent.chat import build_agent_sse_response
+from controllers.service_api import service_api_ns
+from controllers.service_api.agent.chat import ServiceAgentChatStopApi, build_agent_sse_response
 
 
 def test_service_agent_sse_response_dispatches_inside_on_subscribe(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -22,3 +24,31 @@ def test_service_agent_sse_response_dispatches_inside_on_subscribe(monkeypatch: 
     assert calls == ["subscribe", "stream"]
     dispatch.assert_called_once()
     assert events == [{"event": "message_end"}]
+
+
+def test_service_stop_route_accepts_non_uuid_task_id() -> None:
+    routes = [route for route in service_api_ns.resources if route.resource is ServiceAgentChatStopApi]
+
+    assert routes
+    assert routes[0].urls == ("/agent/chat-messages/<string:task_id>/stop",)
+
+
+def test_service_stop_api_passes_non_uuid_task_id_to_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    stop_message = Mock()
+    monkeypatch.setattr("controllers.service_api.agent.chat.AgentAppService.stop_message", stop_message)
+    app_model = Mock()
+    end_user = Mock()
+
+    unwrap(ServiceAgentChatStopApi().post)(
+        ServiceAgentChatStopApi(),
+        app_model=app_model,
+        end_user=end_user,
+        task_id="task-non-uuid-1",
+    )
+
+    stop_message.assert_called_once_with(
+        app_model=app_model,
+        task_id="task-non-uuid-1",
+        user=end_user,
+        invoke_from="service_api",
+    )

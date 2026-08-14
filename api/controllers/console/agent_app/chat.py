@@ -11,7 +11,15 @@ from sqlalchemy.orm import Session
 
 from controllers.console import console_ns
 from controllers.console.app.wraps import get_app_model
-from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
+from controllers.console.wraps import (
+    RBACPermission,
+    RBACResourceScope,
+    account_initialization_required,
+    edit_permission_required,
+    rbac_permission_required,
+    setup_required,
+    with_current_user,
+)
 from core.app.apps.streaming_utils import stream_topic_events
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
@@ -111,7 +119,9 @@ class ConsoleAgentChatMessageApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @edit_permission_required
     @with_current_user
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_TEST_AND_RUN)
     @get_app_model(mode=AppMode.AGENT)
     def post(self, current_user: Account, app_model: App):
         payload = AgentChatMessagePayload.model_validate(request.get_json() or {})
@@ -134,17 +144,19 @@ class ConsoleAgentChatMessageApi(Resource):
         return Response(stream_with_context(response_iter), mimetype="text/event-stream")
 
 
-@console_ns.route("/agent-apps/<uuid:app_id>/chat-messages/<uuid:task_id>/stop")
+@console_ns.route("/agent-apps/<uuid:app_id>/chat-messages/<string:task_id>/stop")
 class ConsoleAgentChatStopApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @edit_permission_required
     @with_current_user
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_TEST_AND_RUN)
     @get_app_model(mode=AppMode.AGENT)
-    def post(self, current_user: Account, app_model: App, task_id: UUID):
+    def post(self, current_user: Account, app_model: App, task_id: str):
         AgentAppService.stop_message(
             app_model=app_model,
-            task_id=str(task_id),
+            task_id=task_id,
             user=current_user,
             invoke_from="web_app",
         )
@@ -156,7 +168,9 @@ class ConsoleAgentConversationsApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @edit_permission_required
     @with_current_user
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_VIEW_LAYOUT)
     @get_app_model(mode=AppMode.AGENT)
     def get(self, current_user: Account, app_model: App):
         with _agent_service_session() as session:
@@ -176,7 +190,9 @@ class ConsoleAgentMessagesApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @edit_permission_required
     @with_current_user
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_VIEW_LAYOUT)
     @get_app_model(mode=AppMode.AGENT)
     def get(self, current_user: Account, app_model: App, conversation_id: UUID):
         with _agent_service_session() as session:
@@ -197,7 +213,9 @@ class ConsoleAgentConversationApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @edit_permission_required
     @with_current_user
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
     @get_app_model(mode=AppMode.AGENT)
     def delete(self, current_user: Account, app_model: App, conversation_id: UUID):
         with _agent_service_session() as session:

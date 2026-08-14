@@ -129,13 +129,13 @@ class ServiceAgentChatMessageApi(Resource):
         return Response(stream_with_context(response_iter), mimetype="text/event-stream")
 
 
-@service_api_ns.route("/agent/chat-messages/<uuid:task_id>/stop")
+@service_api_ns.route("/agent/chat-messages/<string:task_id>/stop")
 class ServiceAgentChatStopApi(Resource):
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    def post(self, app_model: App, end_user: EndUser, task_id: UUID):
+    def post(self, app_model: App, end_user: EndUser, task_id: str):
         AgentAppService.stop_message(
             app_model=app_model,
-            task_id=str(task_id),
+            task_id=task_id,
             user=end_user,
             invoke_from="service_api",
         )
