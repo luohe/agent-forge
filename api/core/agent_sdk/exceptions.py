@@ -5,6 +5,10 @@ class AgentSDKError(Exception):
     """Base exception for Agent SDK execution modules."""
 
 
+class AgentConfigError(AgentSDKError):
+    """Active Agent config snapshot is not runnable (missing model or prompt)."""
+
+
 class AdapterError(AgentSDKError):
     """Base exception for Claude CLI adapter failures."""
 

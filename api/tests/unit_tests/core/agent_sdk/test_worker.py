@@ -8,10 +8,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.agent_sdk.exceptions import AgentConfigError
 from core.agent_sdk.types import AgentEvent, TaskPayload, TranslatedEvent
-from core.agent_sdk.worker import AgentWorker
+from core.agent_sdk.worker import AgentWorker, _TrustedOwnership
 from models.agent import Agent, AgentConfigSnapshot, AgentRuntimeSession, AgentScope, AgentSource
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, AgentSoulPromptConfig
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, Message, MessageAgentThought
 
@@ -169,6 +170,14 @@ def test_validate_payload_ownership_uses_trusted_db_state_and_rejects_mismatched
         worker._validate_payload_ownership(mismatched)
 
 
+def test_build_execution_config_rejects_snapshot_without_model() -> None:
+    worker = AgentWorker(redis=AsyncMock(), db_session_factory=Mock(), broadcast_redis=AsyncMock())
+    ownership = _TrustedOwnership(tenant_id=TENANT_ID, config_snapshot=AgentSoulConfig())
+
+    with pytest.raises(AgentConfigError):
+        worker._build_execution_config(ownership)
+
+
 def test_save_results_persists_message_thoughts_and_runtime_session(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -234,7 +243,14 @@ def _seed_agent_task_rows(sqlite_session_factory: sessionmaker[Session]) -> None
             tenant_id=TENANT_ID,
             agent_id=AGENT_ID,
             version=1,
-            config_snapshot=AgentSoulConfig(),
+            config_snapshot=AgentSoulConfig(
+                model=AgentSoulModelConfig(
+                    plugin_id="anthropic",
+                    model_provider="anthropic",
+                    model="claude-sonnet-5",
+                ),
+                prompt=AgentSoulPromptConfig(system_prompt="You are a helpful agent."),
+            ),
         )
         conversation = Conversation(
             id=CONVERSATION_ID,

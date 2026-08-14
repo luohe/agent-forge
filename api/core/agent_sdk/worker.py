@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from core.agent_sdk.adapter import ClaudeAdapter
 from core.agent_sdk.credentials import get_anthropic_api_key
 from core.agent_sdk.event_translator import build_thought_records, extract_final_answer, extract_usage, translate_event
+from core.agent_sdk.exceptions import AgentConfigError
 from core.agent_sdk.types import AgentEvent, SdkExecutionConfig, TaskPayload, TranslatedEvent
 from core.agent_sdk.workspace import ensure_workspace
 from extensions.redis_names import serialize_redis_name
@@ -191,14 +192,18 @@ class AgentWorker:
             db_session.close()
 
     def _build_execution_config(self, ownership: _TrustedOwnership) -> SdkExecutionConfig:
-        sdk_config = ownership.config_snapshot.sdk
-        model = (
-            ownership.config_snapshot.model.model if ownership.config_snapshot.model is not None else "claude-sonnet-5"
-        )
+        snapshot = ownership.config_snapshot
+        model_config = snapshot.model
+        if model_config is None or not model_config.model:
+            raise AgentConfigError("active Agent config snapshot is missing a model")
+        system_prompt = snapshot.prompt.system_prompt
+        if not system_prompt.strip():
+            raise AgentConfigError("active Agent config snapshot is missing a system prompt")
+        sdk_config = snapshot.sdk
         api_key = get_anthropic_api_key(ownership.tenant_id)
         return SdkExecutionConfig(
-            model=model,
-            system_prompt=ownership.config_snapshot.prompt.system_prompt,
+            model=model_config.model,
+            system_prompt=system_prompt,
             max_turns=sdk_config.max_turns,
             max_budget_tokens=sdk_config.max_budget_tokens,
             effort=sdk_config.effort,
