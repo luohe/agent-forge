@@ -310,6 +310,35 @@ services:
       - ssrf_proxy_network
       - default
 
+  # agent_worker service
+  # Claude Agent SDK worker for processing agent runtime tasks.
+  agent_worker:
+    <<: *shared-api-worker-config
+    image: langgenius/dify-api:${DIFY_VERSION:-1.16.0}
+    environment:
+      MODE: agent_worker
+      AGENT_WORKER_CONCURRENCY: ${AGENT_WORKER_CONCURRENCY:-10}
+      AGENT_WORKER_GRACEFUL_TIMEOUT: ${AGENT_WORKER_GRACEFUL_TIMEOUT:-60}
+      CLAUDE_CLI_PATH: ${CLAUDE_CLI_PATH:-/usr/local/bin/claude}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
+      db_postgres:
+        condition: service_healthy
+        required: false
+      db_mysql:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_started
+    volumes:
+      - ./volumes/workspaces:/data/workspaces
+      - ./volumes/app/storage:/app/api/storage
+    networks:
+      - ssrf_proxy_network
+      - default
+
   # worker_beat service
   # Celery beat for scheduling periodic tasks.
   worker_beat:

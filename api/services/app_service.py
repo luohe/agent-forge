@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.model_template import default_app_templates
+from core.agent_sdk.workspace import ensure_workspace
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from core.tools.entities.agent_tool_entity import AgentToolEntity
@@ -26,7 +27,16 @@ from libs.datetime_utils import naive_utc_now
 from libs.login import current_user
 from libs.pagination import PaginatedResult, paginate_query
 from models import Account, AppStar
-from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentIconType, AgentScope, AgentStatus
+from models.agent import (
+    APP_BACKED_AGENT_SOURCES,
+    Agent,
+    AgentConfigSnapshot,
+    AgentIconType,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+)
+from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
@@ -594,9 +604,39 @@ class AppService:
 
             app.app_model_config_id = agent_app_model_config.id
 
-        # Agent App type placeholder — agent creation removed.
         if app_mode == AppMode.AGENT:
-            pass
+            agent = Agent(
+                tenant_id=tenant_id,
+                name=app.name,
+                description=app.description or "",
+                role=params.agent_role,
+                icon_type=self._to_agent_icon_type(app.icon_type),
+                icon=app.icon,
+                icon_background=app.icon_background,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=app.id,
+                created_by=account.id,
+                updated_by=account.id,
+            )
+            session.add(agent)
+            session.flush()
+
+            snapshot = AgentConfigSnapshot(
+                tenant_id=tenant_id,
+                agent_id=agent.id,
+                version=1,
+                config_snapshot=AgentSoulConfig(),
+                summary="Initial Agent App configuration",
+                created_by=account.id,
+            )
+            session.add(snapshot)
+            session.flush()
+
+            agent.active_config_snapshot_id = snapshot.id
+            agent.active_config_has_model = False
+            agent.active_config_is_published = True
+            ensure_workspace(app.id)
 
         session.flush()
 

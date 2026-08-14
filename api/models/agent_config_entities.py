@@ -791,6 +791,25 @@ class AppVariableConfig(BaseModel):
     default: Any = Field(default=None)
 
 
+class AgentSoulSdkConfig(BaseModel):
+    """Persistable Agent SDK execution knobs without any secret material.
+
+    ``permission_mode`` is intentionally a closed literal that excludes
+    ``bypassPermissions`` so production deployments cannot accidentally bypass
+    the permission system. Secrets (e.g. ``api_key``) MUST NOT be stored here;
+    they are resolved at runtime from the tenant-scoped credential store.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_turns: int = Field(default=200, ge=1, le=1000)
+    max_budget_tokens: int | None = Field(default=None, ge=1)
+    effort: Literal["low", "medium", "high"] = "high"
+    permission_mode: Literal["default", "plan", "acceptEdits"] = "default"
+    allowed_tools: list[str] = Field(default_factory=list)
+    disallowed_tools: list[str] = Field(default_factory=list)
+
+
 class AgentSoulConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -810,6 +829,7 @@ class AgentSoulConfig(BaseModel):
     app_features: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
     app_variables: list[AppVariableConfig] = Field(default_factory=list)
     misc_legacy: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
+    sdk: AgentSoulSdkConfig = Field(default_factory=AgentSoulSdkConfig)
 
 
 class DeclaredOutputFileConfig(BaseModel):

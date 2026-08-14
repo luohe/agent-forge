@@ -1,5 +1,6 @@
 import type { App } from '@/types/app'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NEED_REFRESH_APP_LIST_KEY } from '@/app/components/apps/storage'
 import { useProviderContext } from '@/context/provider-context'
@@ -349,6 +350,25 @@ describe('CreateAppModal', () => {
     ahooksMocks.keyPressHandlers.at(-1)?.()
 
     expect(mockCreateApp).not.toHaveBeenCalled()
+  })
+
+  it('creates an Agent app from the blank app modal', async () => {
+    const user = userEvent.setup()
+    mockCreateApp.mockResolvedValue({ id: 'agent-app', mode: AppModeEnum.AGENT } as App)
+    renderModal()
+
+    await user.click(screen.getByRole('button', { name: /app\.types\.agentV2/i }))
+    await user.type(screen.getByPlaceholderText('app.newApp.appNamePlaceholder'), 'Research Agent')
+    await user.click(screen.getByRole('button', { name: /app\.newApp\.Create/ }))
+
+    await waitFor(() => {
+      expect(mockCreateApp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Research Agent',
+          mode: AppModeEnum.AGENT,
+        }),
+      )
+    })
   })
 
   it('should switch between app types before creating a completion app', async () => {

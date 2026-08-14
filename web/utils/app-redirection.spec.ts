@@ -81,11 +81,12 @@ describe('app-redirection', () => {
       expect(getRedirectionPath(app)).toBe('/agents/agent-1/configure')
     })
 
-    it('falls back to the Agent roster when the backing Agent ID is unavailable', () => {
+    it('falls back to the Agent roster when the backing Agent ID is null', () => {
       const app = {
         id: 'app-1',
         mode: AppModeEnum.AGENT,
         permission_keys: [AppACLPermission.ViewLayout],
+        bound_agent_id: null,
       }
 
       expect(getRedirectionPath(app)).toBe('/agents')
