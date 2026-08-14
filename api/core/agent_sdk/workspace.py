@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -11,8 +12,13 @@ WORKSPACE_ROOT: Final[Path] = Path("/data/workspaces")
 DEFAULT_CLAUDE_MD = "# Agent Workspace\n\nThis directory is owned by one Agent App.\n"
 
 
-def ensure_workspace(app_id: str, *, root: Path = WORKSPACE_ROOT) -> Path:
+def workspace_root() -> Path:
+    return Path(os.environ.get("AGENT_WORKSPACE_ROOT", str(WORKSPACE_ROOT)))
+
+
+def ensure_workspace(app_id: str, *, root: Path | None = None) -> Path:
     _validate_app_id(app_id)
+    root = root or workspace_root()
     workspace = (root / app_id).resolve()
     root_path = root.resolve()
     if root_path not in workspace.parents:
@@ -25,7 +31,7 @@ def ensure_workspace(app_id: str, *, root: Path = WORKSPACE_ROOT) -> Path:
     return workspace
 
 
-def cleanup_workspace(app_id: str, *, root: Path = WORKSPACE_ROOT) -> None:
+def cleanup_workspace(app_id: str, *, root: Path | None = None) -> None:
     workspace = ensure_workspace(app_id, root=root)
     shutil.rmtree(workspace)
 
