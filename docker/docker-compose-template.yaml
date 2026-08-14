@@ -325,7 +325,7 @@ services:
         condition: service_healthy
         required: false
       redis:
-        condition: service_healthy
+        condition: service_started
     volumes:
       - ./volumes/workspaces:/data/workspaces
       - ./volumes/app/storage:/app/api/storage

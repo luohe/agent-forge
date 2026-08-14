@@ -6,6 +6,7 @@ import signal
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus, urlunparse
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -19,8 +20,7 @@ async def main() -> None:
 
     engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
     db_session_factory = sessionmaker(bind=engine)
-    redis_client = aioredis.from_url(dify_config.REDIS_URL)
-    broadcast_redis = aioredis.from_url(getattr(dify_config, "PUBSUB_REDIS_URL", None) or dify_config.REDIS_URL)
+    redis_client, broadcast_redis = create_redis_clients(aioredis, dify_config)
 
     await preflight_check(redis_client, engine, dify_config)
 
@@ -37,14 +37,55 @@ async def main() -> None:
     await worker.run_forever()
 
 
+def create_redis_clients(aioredis: Any, config: Any) -> tuple[Any, Any]:
+    redis_url = build_redis_url(config)
+    broadcast_url = build_broadcast_redis_url(config, redis_url)
+    return aioredis.from_url(redis_url), aioredis.from_url(broadcast_url)
+
+
+def build_broadcast_redis_url(config: Any, fallback_url: str) -> str:
+    normalized_pubsub_url = getattr(config, "normalized_pubsub_redis_url", None)
+    if isinstance(normalized_pubsub_url, str) and normalized_pubsub_url.strip():
+        return normalized_pubsub_url.strip()
+
+    pubsub_url = getattr(config, "PUBSUB_REDIS_URL", None)
+    if isinstance(pubsub_url, str) and pubsub_url.strip():
+        return pubsub_url.strip()
+
+    return fallback_url
+
+
+def build_redis_url(config: Any) -> str:
+    scheme = "rediss" if getattr(config, "REDIS_USE_SSL", False) else "redis"
+    username = getattr(config, "REDIS_USERNAME", None) or None
+    password = getattr(config, "REDIS_PASSWORD", None) or None
+
+    userinfo = ""
+    if username:
+        userinfo = quote_plus(str(username))
+    if password:
+        password_part = quote_plus(str(password))
+        userinfo = f"{userinfo}:{password_part}" if userinfo else f":{password_part}"
+    if userinfo:
+        userinfo = f"{userinfo}@"
+
+    host = getattr(config, "REDIS_HOST")
+    port = getattr(config, "REDIS_PORT")
+    db = getattr(config, "REDIS_DB", 0)
+    return urlunparse((scheme, f"{userinfo}{host}:{port}", f"/{db}", "", "", ""))
+
+
 async def preflight_check(redis: Any, engine: Engine, config: Any) -> None:
     cli_path = os.environ.get("CLAUDE_CLI_PATH", "claude")
-    proc = await asyncio.create_subprocess_exec(
-        cli_path,
-        "--version",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            cli_path,
+            "--version",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        sys.exit(f"Claude CLI not found at {cli_path}")
     await proc.wait()
     if proc.returncode != 0:
         sys.exit(f"Claude CLI not found at {cli_path}")
