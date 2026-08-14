@@ -91,6 +91,27 @@ def test_preflight_check_verifies_cli_redis_db_and_workspace(
     asyncio.run(run())
 
 
+def test_preflight_check_prefers_agent_workspace_root_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def run() -> None:
+        proc = AsyncMock()
+        proc.wait = AsyncMock(return_value=0)
+        proc.returncode = 0
+        monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(return_value=proc))
+        monkeypatch.setenv("AGENT_WORKSPACE_ROOT", str(tmp_path))
+        engine = Mock()
+        engine.connect.return_value = MagicMock()
+        config = Mock()
+        config.AGENT_WORKSPACE_ROOT = "/data/workspaces"
+
+        await preflight_check(AsyncMock(), engine, config)
+
+        assert tmp_path.exists()
+
+    asyncio.run(run())
+
+
 def test_preflight_check_exits_with_clear_message_when_cli_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

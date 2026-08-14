@@ -95,7 +95,10 @@ async def preflight_check(redis: Any, engine: Engine, config: Any) -> None:
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
 
-    workspace_root = Path(getattr(config, "AGENT_WORKSPACE_ROOT", "/data/workspaces"))
+    configured_workspace_root = os.environ.get("AGENT_WORKSPACE_ROOT") or getattr(
+        config, "AGENT_WORKSPACE_ROOT", "/data/workspaces"
+    )
+    workspace_root = Path(configured_workspace_root)
     workspace_root.mkdir(parents=True, exist_ok=True)
     workspace_probe = workspace_root / f".agent_worker_preflight_{os.getpid()}"
     try:
