@@ -91,6 +91,7 @@ RUN \
         media-types \
         # install libmagic to support the use of python-magic guess MIMETYPE
         libmagic1 \
+    && npm install -g @anthropic-ai/claude-code \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 

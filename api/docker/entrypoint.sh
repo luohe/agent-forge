@@ -63,6 +63,9 @@ if [[ "${MODE}" == "worker" ]]; then
     -Q ${DEFAULT_QUEUES} \
     --prefetch-multiplier=${CELERY_PREFETCH_MULTIPLIER:-1}
 
+elif [[ "${MODE}" == "agent_worker" ]]; then
+  exec python -m entrypoints.agent_worker
+
 elif [[ "${MODE}" == "beat" ]]; then
   exec celery -A app.celery beat --loglevel ${LOG_LEVEL:-INFO}
 
