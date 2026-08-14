@@ -110,6 +110,10 @@ class AgentWorker:
             await self._clear_running_task(payload.conversation_id)
 
     async def _run_agent(self, payload: TaskPayload) -> None:
+        if await self._is_stopped(payload.task_id):
+            await self._publish_stopped_event(payload.task_id)
+            return
+
         ownership = await asyncio.to_thread(self._validate_payload_ownership, payload)
         workspace = ensure_workspace(payload.app_id)
         config = await asyncio.to_thread(self._build_execution_config, ownership)
@@ -320,13 +324,15 @@ class AgentWorker:
         ).scalar_one_or_none()
 
     async def _poll_stop_signal(self, task_id: str, stop_event: asyncio.Event, adapter: ClaudeAdapter) -> None:
-        key = f"{STOPPED_TASK_KEY_PREFIX}:{task_id}"
         while not stop_event.is_set():
-            if await self._redis.get(key):
+            if await self._is_stopped(task_id):
                 stop_event.set()
                 await adapter.terminate()
                 return
             await asyncio.sleep(1)
+
+    async def _is_stopped(self, task_id: str) -> bool:
+        return bool(await self._redis.get(f"{STOPPED_TASK_KEY_PREFIX}:{task_id}"))
 
     async def _publish_stopped_event(self, task_id: str) -> None:
         await self._publish_event(

@@ -4,6 +4,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,14 +15,19 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, Message, MessageAgentThought
 
+pytestmark = pytest.mark.usefixtures("_patch_worker_runtime_dependencies")
+
 
 class FakeAdapter:
     def __init__(self) -> None:
         self.session_id = "sess-1"
         self.usage = SimpleNamespace(model_dump=lambda: {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3})
         self.terminated = False
+        self.started = asyncio.Event()
+        self.terminated_event = asyncio.Event()
 
     async def execute(self, query, *, workspace, config, resume_session_id=None):
+        self.started.set()
         yield AgentEvent(type="assistant_message", data={"content": "hello"})
         yield AgentEvent(type="tool_use", data={"name": "Bash", "input": {"command": "pwd"}, "position": 1})
         yield AgentEvent(type="tool_result", data={"name": "Bash", "output": "/tmp", "position": 1})
@@ -29,6 +35,15 @@ class FakeAdapter:
 
     async def terminate(self) -> None:
         self.terminated = True
+        self.terminated_event.set()
+
+
+class BlockingAdapter(FakeAdapter):
+    async def execute(self, query, *, workspace, config, resume_session_id=None):
+        self.started.set()
+        yield AgentEvent(type="assistant_message", data={"content": "partial"})
+        await self.terminated_event.wait()
+        raise RuntimeError("adapter terminated")
 
 
 APP_ID = "550e8400-e29b-41d4-a716-446655440000"
@@ -38,6 +53,12 @@ CONVERSATION_ID = "550e8400-e29b-41d4-a716-446655440003"
 MESSAGE_ID = "550e8400-e29b-41d4-a716-446655440004"
 TENANT_ID = "550e8400-e29b-41d4-a716-446655440005"
 USER_ID = "550e8400-e29b-41d4-a716-446655440006"
+
+
+@pytest.fixture
+def _patch_worker_runtime_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.setattr("core.agent_sdk.worker.get_anthropic_api_key", lambda tenant_id: f"sk-{tenant_id}")
+    monkeypatch.setattr("core.agent_sdk.worker.ensure_workspace", lambda app_id: tmp_path / app_id)
 
 
 def payload() -> TaskPayload:
@@ -92,6 +113,60 @@ def test_dispatch_publishes_error_when_run_agent_fails() -> None:
         redis.delete.assert_awaited_with(f"agent_task_running:{CONVERSATION_ID}")
 
     asyncio.run(run())
+
+
+def test_run_agent_terminates_adapter_and_publishes_agent_stopped_on_stop_signal(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def run() -> None:
+        _seed_agent_task_rows(sqlite_session_factory)
+        redis = AsyncMock()
+        redis.get.side_effect = [None, b"1"]
+        broadcast_redis = AsyncMock()
+        adapter = BlockingAdapter()
+        monkeypatch.setattr("core.agent_sdk.worker.ClaudeAdapter", lambda: adapter)
+        worker = AgentWorker(redis=redis, db_session_factory=sqlite_session_factory, broadcast_redis=broadcast_redis)
+
+        await worker._dispatch(payload())
+
+        assert adapter.terminated is True
+        written_events = [json.loads(call.args[1][b"data"].decode()) for call in broadcast_redis.xadd.await_args_list]
+        assert any(event["event"] == "error" and event["code"] == "agent_stopped" for event in written_events)
+        assert all(event.get("code") != "internal_error" for event in written_events)
+        redis.delete.assert_awaited_with(f"agent_task_running:{CONVERSATION_ID}")
+
+    asyncio.run(run())
+
+
+def test_dispatch_clears_running_key_on_success(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def run() -> None:
+        _seed_agent_task_rows(sqlite_session_factory)
+        redis = AsyncMock()
+        redis.get.return_value = None
+        adapter = FakeAdapter()
+        monkeypatch.setattr("core.agent_sdk.worker.ClaudeAdapter", lambda: adapter)
+        worker = AgentWorker(redis=redis, db_session_factory=sqlite_session_factory, broadcast_redis=AsyncMock())
+
+        await worker._dispatch(payload())
+
+        redis.delete.assert_awaited_with(f"agent_task_running:{CONVERSATION_ID}")
+
+    asyncio.run(run())
+
+
+def test_validate_payload_ownership_uses_trusted_db_state_and_rejects_mismatched_message(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _seed_agent_task_rows(sqlite_session_factory)
+    worker = AgentWorker(redis=AsyncMock(), db_session_factory=sqlite_session_factory, broadcast_redis=AsyncMock())
+    trusted = worker._validate_payload_ownership(payload())
+    mismatched = payload().model_copy(update={"message_id": "550e8400-e29b-41d4-a716-446655440099"})
+
+    assert trusted.tenant_id == TENANT_ID
+    with pytest.raises(PermissionError):
+        worker._validate_payload_ownership(mismatched)
 
 
 def test_save_results_persists_message_thoughts_and_runtime_session(
