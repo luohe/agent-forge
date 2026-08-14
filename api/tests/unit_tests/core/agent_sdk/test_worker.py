@@ -1,0 +1,200 @@
+import asyncio
+import json
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from core.agent_sdk.types import AgentEvent, TaskPayload, TranslatedEvent
+from core.agent_sdk.worker import AgentWorker
+from models.agent import Agent, AgentConfigSnapshot, AgentRuntimeSession, AgentScope, AgentSource
+from models.agent_config_entities import AgentSoulConfig
+from models.enums import ConversationFromSource
+from models.model import App, AppMode, Conversation, Message, MessageAgentThought
+
+
+class FakeAdapter:
+    def __init__(self) -> None:
+        self.session_id = "sess-1"
+        self.usage = SimpleNamespace(model_dump=lambda: {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3})
+        self.terminated = False
+
+    async def execute(self, query, *, workspace, config, resume_session_id=None):
+        yield AgentEvent(type="assistant_message", data={"content": "hello"})
+        yield AgentEvent(type="tool_use", data={"name": "Bash", "input": {"command": "pwd"}, "position": 1})
+        yield AgentEvent(type="tool_result", data={"name": "Bash", "output": "/tmp", "position": 1})
+        yield AgentEvent(type="session_end", data={"usage": {"input_tokens": 1, "output_tokens": 2}})
+
+    async def terminate(self) -> None:
+        self.terminated = True
+
+
+APP_ID = "550e8400-e29b-41d4-a716-446655440000"
+AGENT_ID = "550e8400-e29b-41d4-a716-446655440001"
+SNAPSHOT_ID = "550e8400-e29b-41d4-a716-446655440002"
+CONVERSATION_ID = "550e8400-e29b-41d4-a716-446655440003"
+MESSAGE_ID = "550e8400-e29b-41d4-a716-446655440004"
+TENANT_ID = "550e8400-e29b-41d4-a716-446655440005"
+USER_ID = "550e8400-e29b-41d4-a716-446655440006"
+
+
+def payload() -> TaskPayload:
+    return TaskPayload(
+        task_id="task-1",
+        app_id=APP_ID,
+        agent_id=AGENT_ID,
+        config_snapshot_id=SNAPSHOT_ID,
+        conversation_id=CONVERSATION_ID,
+        message_id=MESSAGE_ID,
+        query="hello",
+        tenant_id="untrusted-tenant",
+        user_id=USER_ID,
+        user_type="account",
+        invoke_from="web_app",
+        created_at=1723536000,
+    )
+
+
+def test_publish_event_uses_stream_topic_wire_format() -> None:
+    async def run() -> None:
+        redis = AsyncMock()
+        broadcast_redis = AsyncMock()
+        worker = AgentWorker(redis=redis, db_session_factory=Mock(), broadcast_redis=broadcast_redis)
+
+        await worker._publish_event(
+            "task-1", TranslatedEvent(event="message", data={"event": "message", "answer": "hi"})
+        )
+
+        key = broadcast_redis.xadd.await_args.args[0]
+        fields = broadcast_redis.xadd.await_args.args[1]
+        assert "stream:agent:task-1" in key
+        assert b"data" in fields
+        assert json.loads(fields[b"data"].decode()) == {"event": "message", "answer": "hi"}
+        broadcast_redis.expire.assert_awaited_with(key, 600)
+
+    asyncio.run(run())
+
+
+def test_dispatch_publishes_error_when_run_agent_fails() -> None:
+    async def run() -> None:
+        redis = AsyncMock()
+        broadcast_redis = AsyncMock()
+        worker = AgentWorker(redis=redis, db_session_factory=Mock(), broadcast_redis=broadcast_redis)
+        worker._run_agent = AsyncMock(side_effect=RuntimeError("boom"))
+
+        await worker._dispatch(payload())
+
+        written = json.loads(broadcast_redis.xadd.await_args.args[1][b"data"].decode())
+        assert written["event"] == "error"
+        assert written["code"] == "internal_error"
+        redis.delete.assert_awaited_with(f"agent_task_running:{CONVERSATION_ID}")
+
+    asyncio.run(run())
+
+
+def test_save_results_persists_message_thoughts_and_runtime_session(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _seed_agent_task_rows(sqlite_session_factory)
+    worker = AgentWorker(redis=AsyncMock(), db_session_factory=sqlite_session_factory, broadcast_redis=AsyncMock())
+
+    worker._save_results(payload(), TENANT_ID, list(_fake_events()), "sess-1")
+
+    with sqlite_session_factory() as session:
+        message = session.get(Message, MESSAGE_ID)
+        assert message.answer == "hello"
+        assert json.loads(message.message_metadata) == {
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
+            "retriever_resources": [],
+        }
+        thought = session.scalar(select(MessageAgentThought).where(MessageAgentThought.message_id == MESSAGE_ID))
+        assert thought.tool == "Bash"
+        runtime_session = session.scalar(
+            select(AgentRuntimeSession).where(AgentRuntimeSession.conversation_id == CONVERSATION_ID)
+        )
+        assert runtime_session.tenant_id == TENANT_ID
+        assert runtime_session.backend_run_id == "sess-1"
+
+
+def _fake_events() -> tuple[AgentEvent, ...]:
+    return (
+        AgentEvent(type="assistant_message", data={"content": "hello"}),
+        AgentEvent(type="tool_use", data={"name": "Bash", "input": {"command": "pwd"}, "position": 1}),
+        AgentEvent(type="tool_result", data={"name": "Bash", "output": "/tmp", "position": 1}),
+        AgentEvent(type="session_end", data={"usage": {"input_tokens": 1, "output_tokens": 2}}),
+    )
+
+
+def _seed_agent_task_rows(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory() as session:
+        app = App(
+            id=APP_ID,
+            tenant_id=TENANT_ID,
+            name="Agent App",
+            description="",
+            mode=AppMode.AGENT,
+            icon_type=None,
+            icon="",
+            icon_background="",
+            enable_site=True,
+            enable_api=True,
+        )
+        agent = Agent(
+            id=AGENT_ID,
+            tenant_id=TENANT_ID,
+            name="Agent",
+            description="",
+            role="",
+            scope=AgentScope.ROSTER,
+            source=AgentSource.AGENT_APP,
+            app_id=APP_ID,
+            active_config_snapshot_id=SNAPSHOT_ID,
+            active_config_has_model=True,
+            active_config_is_published=True,
+        )
+        snapshot = AgentConfigSnapshot(
+            id=SNAPSHOT_ID,
+            tenant_id=TENANT_ID,
+            agent_id=AGENT_ID,
+            version=1,
+            config_snapshot=AgentSoulConfig(),
+        )
+        conversation = Conversation(
+            id=CONVERSATION_ID,
+            app_id=APP_ID,
+            app_model_config_id=None,
+            model_provider="",
+            model_id="",
+            mode=AppMode.AGENT,
+            name="Existing conversation",
+            inputs={},
+            introduction="",
+            system_instruction="",
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=USER_ID,
+            from_end_user_id=None,
+        )
+        message = Message(
+            id=MESSAGE_ID,
+            app_id=APP_ID,
+            model_provider="",
+            model_id="",
+            conversation_id=CONVERSATION_ID,
+            inputs={},
+            query="hello",
+            message={},
+            answer="",
+            message_unit_price=Decimal(0),
+            answer_unit_price=Decimal(0),
+            total_price=Decimal(0),
+            currency="USD",
+            message_metadata="{}",
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=USER_ID,
+            from_end_user_id=None,
+            app_mode=AppMode.AGENT,
+        )
+        session.add_all([app, agent, snapshot, conversation, message])
+        session.commit()
