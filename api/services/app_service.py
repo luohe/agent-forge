@@ -635,7 +635,7 @@ class AppService:
 
             agent.active_config_snapshot_id = snapshot.id
             agent.active_config_has_model = False
-            agent.active_config_is_published = True
+            agent.active_config_is_published = False
             ensure_workspace(app.id)
 
         session.flush()

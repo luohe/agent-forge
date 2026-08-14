@@ -59,6 +59,25 @@ def test_create_agent_app_creates_bound_agent_snapshot_and_workspace(
     assert created_workspaces == [app.id]
 
 
+def test_create_agent_app_leaves_initial_config_unpublished(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    monkeypatch.setattr(
+        "services.app_service.ensure_workspace",
+        lambda app_id, *, root=None: Path("/tmp/workspaces") / app_id,
+    )
+    account = Mock(id="account-1", current_tenant_id="tenant-1")
+    params = CreateAppParams(name="Unconfigured Agent", mode="agent")
+
+    app = AppService().create_app("tenant-1", params, account, session=sqlite_session)
+
+    agent = sqlite_session.query(Agent).filter_by(app_id=app.id).one()
+    assert agent.active_config_is_published is False
+    assert agent.active_config_has_model is False
+
+
 def test_create_agent_app_rolls_back_database_when_workspace_creation_fails(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
