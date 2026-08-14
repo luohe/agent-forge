@@ -102,37 +102,26 @@ def test_get_roster_agent_returns_agent_for_owning_tenant(
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
-    found = agent_roster_service.get_roster_agent(
-        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id
-    )
+    found = agent_roster_service.get_roster_agent(session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
 
     assert found is not None
     assert found.id == agent.id
 
 
-def test_get_roster_agent_cross_tenant_returns_none(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_get_roster_agent_cross_tenant_returns_none(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
     assert (
-        agent_roster_service.get_roster_agent(
-            session=sqlite_session, tenant_id="tenant-2", agent_id=agent.id
-        )
-        is None
+        agent_roster_service.get_roster_agent(session=sqlite_session, tenant_id="tenant-2", agent_id=agent.id) is None
     )
 
 
-def test_resolve_runtime_app_returns_bound_agent_app(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_resolve_runtime_app_returns_bound_agent_app(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
-    app = agent_roster_service.resolve_runtime_app(
-        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id
-    )
+    app = agent_roster_service.resolve_runtime_app(session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
 
     assert app is not None
     assert app.id == agent.app_id
@@ -149,9 +138,7 @@ def _ready_soul() -> dict:
     }
 
 
-def test_save_composer_creates_and_activates_snapshot(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_save_composer_creates_and_activates_snapshot(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
@@ -170,9 +157,7 @@ def test_save_composer_creates_and_activates_snapshot(
     assert agent.active_config_has_model is True
 
 
-def test_save_composer_rejects_missing_model(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_save_composer_rejects_missing_model(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
@@ -186,9 +171,7 @@ def test_save_composer_rejects_missing_model(
         )
 
 
-def test_save_composer_rejects_blank_prompt(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_save_composer_rejects_blank_prompt(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
     soul = _ready_soul()
@@ -204,9 +187,7 @@ def test_save_composer_rejects_blank_prompt(
         )
 
 
-def test_save_composer_noop_when_identical(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_save_composer_noop_when_identical(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
     soul = _ready_soul()
@@ -228,28 +209,22 @@ def test_get_composer_reports_runtime_ready_after_save(
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
-    before = agent_roster_service.get_composer(
-        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id
-    )
+    before = agent_roster_service.get_composer(session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
     assert before["runtime_ready"] is False
 
     agent_roster_service.save_composer(
         session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=_ready_soul()
     )
-    after = agent_roster_service.get_composer(
-        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id
-    )
+    after = agent_roster_service.get_composer(session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
     assert after["runtime_ready"] is True
     assert after["agent_soul"]["prompt"]["system_prompt"] == "You are helpful."
 
 
-def test_save_composer_cross_tenant_returns_not_ready(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_save_composer_cross_tenant_raises_not_found(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
 
-    with pytest.raises(agent_roster_service.AgentConfigNotReadyError):
+    with pytest.raises(agent_roster_service.RosterAgentNotFoundError):
         agent_roster_service.save_composer(
             session=sqlite_session,
             tenant_id="tenant-2",
@@ -258,3 +233,32 @@ def test_save_composer_cross_tenant_returns_not_ready(
             soul=_ready_soul(),
         )
 
+
+def test_save_composer_missing_agent_raises_not_found(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+
+    with pytest.raises(agent_roster_service.RosterAgentNotFoundError):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id="00000000-0000-0000-0000-000000000001",
+            account_id="account-1",
+            soul=_ready_soul(),
+        )
+
+
+def test_save_composer_missing_agent_checked_before_soul_validation(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    # An unreachable agent combined with an invalid soul must still surface as
+    # not-found (404), never as a config-not-ready (422) error.
+    _disable_create_app_external_side_effects(monkeypatch)
+
+    with pytest.raises(agent_roster_service.RosterAgentNotFoundError):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id="00000000-0000-0000-0000-000000000001",
+            account_id="account-1",
+            soul={"prompt": {"system_prompt": "hi"}},
+        )

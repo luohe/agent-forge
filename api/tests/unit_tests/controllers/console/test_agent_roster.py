@@ -1,3 +1,4 @@
+from datetime import datetime
 from inspect import unwrap
 from unittest.mock import Mock
 
@@ -15,8 +16,10 @@ from controllers.console.agent.roster import (
     RosterAgentDetailApi,
     RosterAgentListApi,
 )
+from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentStatus
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
+    RosterAgentNotFoundError,
     UnsupportedRuntimeConfigError,
 )
 
@@ -25,16 +28,48 @@ def _urls_for(resource: type) -> set[str]:
     return {url for route in console_ns.resources if route.resource is resource for url in route.urls}
 
 
+def _make_roster_agent() -> Agent:
+    """Build an in-memory roster Agent with every column the response reads.
+
+    Python-side ORM defaults are not applied until flush, so bool/timestamp
+    columns are set explicitly to exercise the real serialization path.
+    """
+    return Agent(
+        id="00000000-0000-0000-0000-000000000001",
+        tenant_id="tenant-a",
+        name="Research Bot",
+        description="Finds things",
+        role="analyst",
+        icon_type=AgentIconType.EMOJI,
+        icon="🤖",
+        icon_background="#fff",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        status=AgentStatus.ACTIVE,
+        app_id="00000000-0000-0000-0000-0000000000aa",
+        active_config_has_model=True,
+        active_config_is_published=False,
+        created_by="acc-1",
+        updated_by="acc-1",
+        created_at=datetime(2026, 8, 15, 12, 0, 0),
+        updated_at=datetime(2026, 8, 15, 12, 30, 0),
+    )
+
+
 def test_roster_routes_are_registered_under_agent_id() -> None:
     assert _urls_for(RosterAgentListApi) == {"/agent"}
     assert _urls_for(RosterAgentDetailApi) == {"/agent/<uuid:agent_id>"}
     assert _urls_for(RosterAgentComposerApi) == {"/agent/<uuid:agent_id>/composer"}
 
 
-def test_get_agent_list_returns_pagination_shape(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_agent_list_serializes_real_agent(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Drive a real Agent ORM object through dump_response so the 18-field
+    # RosterAgentResponse mapping, enum coercion, and timestamp normalization
+    # are actually exercised (a field-name typo would 500 here, not pass).
+    agent = _make_roster_agent()
     monkeypatch.setattr(
         "controllers.console.agent.roster.list_roster_agents",
-        Mock(return_value=([], False)),
+        Mock(return_value=([agent], False)),
     )
     api = RosterAgentListApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
@@ -43,9 +78,18 @@ def test_get_agent_list_returns_pagination_shape(app: Flask, monkeypatch: pytest
         body, status = unwrap(api.get)(api, current_user=current_user)
 
     assert status == 200
-    assert "data" in body
-    assert "has_more" in body
     assert body["has_more"] is False
+    assert len(body["data"]) == 1
+    row = body["data"][0]
+    assert row["id"] == "00000000-0000-0000-0000-000000000001"
+    assert row["name"] == "Research Bot"
+    assert row["scope"] == "roster"
+    assert row["source"] == "agent_app"
+    assert row["status"] == "active"
+    assert row["icon_type"] == "emoji"
+    assert row["active_config_has_model"] is True
+    assert isinstance(row["created_at"], int)
+    assert isinstance(row["updated_at"], int)
 
 
 def test_get_agent_list_scopes_to_server_side_tenant(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,6 +119,29 @@ def test_get_agent_detail_cross_tenant_is_not_found(app: Flask, monkeypatch: pyt
             unwrap(api.get)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
 
 
+def test_get_agent_detail_serializes_real_agent(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _make_roster_agent()
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.get_roster_agent",
+        Mock(return_value=agent),
+    )
+    api = RosterAgentDetailApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001"):
+        body, status = unwrap(api.get)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert status == 200
+    assert body["id"] == "00000000-0000-0000-0000-000000000001"
+    assert body["name"] == "Research Bot"
+    assert body["scope"] == "roster"
+    assert body["source"] == "agent_app"
+    assert body["status"] == "active"
+    assert body["app_id"] == "00000000-0000-0000-0000-0000000000aa"
+    assert isinstance(body["created_at"], int)
+    assert isinstance(body["updated_at"], int)
+
+
 def test_get_composer_missing_agent_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "controllers.console.agent.roster.get_composer",
@@ -86,6 +153,22 @@ def test_get_composer_missing_agent_is_not_found(app: Flask, monkeypatch: pytest
     with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer"):
         with pytest.raises(NotFound):
             unwrap(api.get)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+
+def test_put_composer_unreachable_agent_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    # PUT on an unreachable/cross-tenant agent must return 404 like GET, not a
+    # 422 config-not-ready.
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.save_composer",
+        Mock(side_effect=RosterAgentNotFoundError("agent not found")),
+    )
+    api = RosterAgentComposerApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer", method="PUT", json=payload):
+        with pytest.raises(NotFound):
+            unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
 
 
 def test_put_composer_not_ready_returns_422(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

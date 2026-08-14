@@ -39,6 +39,7 @@ from libs.login import login_required
 from models import Account
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
+    RosterAgentNotFoundError,
     UnsupportedRuntimeConfigError,
     get_composer,
     get_roster_agent,
@@ -210,6 +211,8 @@ class RosterAgentComposerApi(Resource):
                     account_id=current_user.id,
                     soul=payload.agent_soul,
                 )
+            except RosterAgentNotFoundError:
+                raise NotFound("Agent not found")
             except UnsupportedRuntimeConfigError as exc:
                 raise UnsupportedRuntimeConfigHTTPError(str(exc))
             except AgentConfigNotReadyError as exc:

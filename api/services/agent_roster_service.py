@@ -27,6 +27,15 @@ class UnsupportedRuntimeConfigError(Exception):
     """Raised when the submitted soul carries fields outside the P0 whitelist."""
 
 
+class RosterAgentNotFoundError(Exception):
+    """Raised when a composer write targets an agent unreachable for the tenant.
+
+    Distinct from AgentConfigNotReadyError so the controller can map an
+    unreachable/cross-tenant agent to 404, matching the read endpoints, instead
+    of reporting a 422 "config not ready".
+    """
+
+
 def _roster_conditions(tenant_id: str) -> list:
     return [
         Agent.tenant_id == tenant_id,
@@ -60,11 +69,7 @@ def list_roster_agents(
         conditions.append(Agent.created_by == account_id)
 
     statement = (
-        select(Agent)
-        .where(*conditions)
-        .order_by(Agent.updated_at.desc())
-        .limit(limit + 1)
-        .offset((page - 1) * limit)
+        select(Agent).where(*conditions).order_by(Agent.updated_at.desc()).limit(limit + 1).offset((page - 1) * limit)
     )
     rows = list(session.scalars(statement).all())
     has_more = len(rows) > limit
@@ -73,9 +78,7 @@ def list_roster_agents(
 
 def get_roster_agent(*, session: Session, tenant_id: str, agent_id: str) -> Agent | None:
     """Load a roster agent under the tenant owner chain, or None if unreachable."""
-    return session.scalars(
-        select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id))
-    ).one_or_none()
+    return session.scalars(select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id))).one_or_none()
 
 
 def resolve_runtime_app(*, session: Session, tenant_id: str, agent_id: str) -> App | None:
@@ -121,15 +124,11 @@ def get_composer(*, session: Session, tenant_id: str, agent_id: str) -> dict | N
     if agent is None:
         return None
     snapshot = (
-        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
-        if agent.active_config_snapshot_id
-        else None
+        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id) if agent.active_config_snapshot_id else None
     )
     return {
         "agent_soul": snapshot.config_snapshot_dict if snapshot else {},
-        "active_config_snapshot": (
-            {"id": snapshot.id, "version": snapshot.version} if snapshot else None
-        ),
+        "active_config_snapshot": ({"id": snapshot.id, "version": snapshot.version} if snapshot else None),
         "runtime_ready": bool(agent.active_config_has_model),
     }
 
@@ -148,28 +147,25 @@ def save_composer(
     snapshot, otherwise creates the next version and flips the active pointer
     and has_model flag in the same transaction.
     """
-    config = _validate_ready_soul(soul)
-
+    # Resource reachability first (404), then content validation (422): an
+    # unreachable/cross-tenant agent must not leak through a config error, and a
+    # missing agent combined with an invalid soul must still surface as not-found.
     agent = session.scalars(
         select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id)).with_for_update()
     ).one_or_none()
     if agent is None:
-        raise AgentConfigNotReadyError("agent not found")
+        raise RosterAgentNotFoundError("agent not found")
+
+    config = _validate_ready_soul(soul)
 
     current = (
-        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
-        if agent.active_config_snapshot_id
-        else None
+        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id) if agent.active_config_snapshot_id else None
     )
     if current is not None and current.config_snapshot_dict == config.model_dump():
         return {"snapshot_id": current.id, "version": current.version, "runtime_ready": True}
 
     next_version = (
-        session.scalar(
-            select(func.max(AgentConfigSnapshot.version)).where(
-                AgentConfigSnapshot.agent_id == agent.id
-            )
-        )
+        session.scalar(select(func.max(AgentConfigSnapshot.version)).where(AgentConfigSnapshot.agent_id == agent.id))
         or 0
     ) + 1
     snapshot = AgentConfigSnapshot(
