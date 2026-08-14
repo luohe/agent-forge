@@ -14,8 +14,9 @@ from sqlalchemy.orm import sessionmaker
 
 
 async def main() -> None:
-    from configs import dify_config
     import redis.asyncio as aioredis
+
+    from configs import dify_config
     from core.agent_sdk.worker import AgentWorker
 
     engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
@@ -69,8 +70,8 @@ def build_redis_url(config: Any) -> str:
     if userinfo:
         userinfo = f"{userinfo}@"
 
-    host = getattr(config, "REDIS_HOST")
-    port = getattr(config, "REDIS_PORT")
+    host = config.REDIS_HOST
+    port = config.REDIS_PORT
     db = getattr(config, "REDIS_DB", 0)
     return urlunparse((scheme, f"{userinfo}{host}:{port}", f"/{db}", "", "", ""))
 
