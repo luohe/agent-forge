@@ -46,8 +46,10 @@ import {
   invalidateAgentWorkingDirectoryFiles,
   useAgentWorkingDirectoryPanel,
 } from './preview/hook/use-working-directory-panel'
+import { AgentConfigurePendingSessionNotice } from './preview/pending-session-notice'
 import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
 import { AgentPreviewVersionsPanel } from './preview/versions-panel'
+import { AgentConfigureSaveStatus } from './save-status'
 import { AgentConfigurePreviewSurface, AgentConfigureWorkspace } from './workspace'
 
 export function AgentConfigureComposerScope({
@@ -326,13 +328,16 @@ function AgentConfigurePageComposerContent({
   )
   const { currentModel, setConfigureModel, textGenerationModelList } =
     useAgentConfigureModelOptions()
-  const { isPublishing, publishDraft, saveDraft } = useAgentConfigureSync({
-    agentId,
-    agentName: agentQuery.data?.name,
-    baseConfig: agentSoulConfig,
-    currentModel,
-    enabled: composerQuery.isSuccess && !selectedVersionId && !buildDraft.isActive,
-  })
+  const isComposerEditable = composerQuery.isSuccess && !selectedVersionId && !buildDraft.isActive
+  const { isPublishing, publishDraft, saveDraft, saveState, savedRevision } = useAgentConfigureSync(
+    {
+      agentId,
+      agentName: agentQuery.data?.name,
+      baseConfig: agentSoulConfig,
+      currentModel,
+      enabled: isComposerEditable,
+    },
+  )
   const {
     buildCallbackGeneration,
     buildDraftActionsDisabled,
@@ -421,6 +426,37 @@ function AgentConfigurePageComposerContent({
     (conversationIds.build === completedBuildConversationId ||
       (conversationIds.build === agentQuery.data?.debug_conversation_id &&
         (agentQuery.data?.debug_conversation_has_messages ?? false)))
+  const hasActiveConversationWithResponse =
+    rightPanelChatMode === 'build' ? buildConversationHasAgentResponse : !!conversationIds.preview
+  // The visible conversation ran against the config saved when it started. Once a
+  // later save advances the saved config past that baseline, the next message
+  // would run on config this history never used, so we surface the
+  // pending-new-session notice while keeping the existing history intact. The
+  // baseline is captured at send/reset time (user-driven), not in an effect.
+  const conversationBaselineRevisionRef = useRef(savedRevision)
+  const showPendingNewSessionNotice =
+    isComposerEditable &&
+    hasActiveConversationWithResponse &&
+    savedRevision > conversationBaselineRevisionRef.current
+  const startNewSessionForPendingConfig = useCallback(() => {
+    if (rightPanelChatMode === 'build') {
+      resetBuildSessionState()
+      onRefreshDebugConversation()
+    } else {
+      onRefreshPreviewConversation()
+    }
+
+    resetConversation(rightPanelChatMode)
+    setClearChatByMode((current) => ({ ...current, [rightPanelChatMode]: true }))
+    conversationBaselineRevisionRef.current = savedRevision
+  }, [
+    onRefreshDebugConversation,
+    onRefreshPreviewConversation,
+    resetBuildSessionState,
+    resetConversation,
+    rightPanelChatMode,
+    savedRevision,
+  ])
   const showWorkingDirectoryAction =
     rightPanelChatMode === 'build' && buildConversationHasAgentResponse
   const restartCurrentChat = () => {
@@ -463,6 +499,16 @@ function AgentConfigurePageComposerContent({
           isBuildDraftActive={buildDraft.isActive}
           buildDraftChangedKeys={buildDraft.changedKeys}
           showPublishBar={!buildDraft.isActive}
+          headerAction={
+            isComposerEditable ? (
+              <AgentConfigureSaveStatus
+                saveState={saveState}
+                onRetry={() => {
+                  void saveDraft().catch(() => undefined)
+                }}
+              />
+            ) : undefined
+          }
           bottomAction={
             showBuildDraftBar ? (
               <AgentBuildDraftBar
@@ -512,6 +558,13 @@ function AgentConfigurePageComposerContent({
               showWorkingDirectoryAction={showWorkingDirectoryAction}
             />
           }
+          notice={
+            showPendingNewSessionNotice ? (
+              <AgentConfigurePendingSessionNotice
+                onStartNewSession={startNewSessionForPendingConfig}
+              />
+            ) : undefined
+          }
           chat={
             buildDraft.isPending ? (
               <Loading type="app" />
@@ -553,6 +606,9 @@ function AgentConfigurePageComposerContent({
                 }}
                 onConversationIdChange={(mode, conversationId) => {
                   if (mode === 'build' && !isBuildCallbackCurrent(buildCallbackGeneration)) return
+                  // Pin the pending-new-session baseline to the config in effect
+                  // when this conversation starts; a later save moves past it.
+                  conversationBaselineRevisionRef.current = savedRevision
                   setConversationId({ mode, conversationId })
                 }}
                 onBeforeSpeechToText={

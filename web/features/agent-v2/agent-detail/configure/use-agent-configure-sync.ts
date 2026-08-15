@@ -7,8 +7,8 @@ import { toast } from '@langgenius/dify-ui/toast'
 import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
 import isEqual from 'fast-deep-equal'
-import { useSetAtom, useStore } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useAtomValue, useSetAtom, useStore } from 'jotai'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude'
 import { useSerialAsyncCallback } from '@/app/components/workflow-shared/hooks/use-serial-async-callback'
@@ -25,6 +25,8 @@ import {
 import { consoleQuery } from '@/service/client'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
+
+export type AgentConfigureSaveState = 'clean' | 'dirty' | 'saving' | 'error'
 
 export function useAgentConfigureSync({
   agentId,
@@ -44,6 +46,11 @@ export function useAgentConfigureSync({
   const queryClient = useQueryClient()
   const store = useStore()
   const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
+  const isDirty = useAtomValue(isAgentComposerDirtyAtom)
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveErrored, setSaveErrored] = useState(false)
+  const [savedRevision, setSavedRevision] = useState(0)
+  const bumpSavedRevision = useCallback(() => setSavedRevision((revision) => revision + 1), [])
   const baseConfigRef = useRef(baseConfig)
   const currentModelRef = useRef(currentModel)
   const enabledRef = useRef(enabled)
@@ -124,6 +131,7 @@ export function useAgentConfigureSync({
     }) => {
       const savedDraftKey = JSON.stringify(configSnapshot)
       const saveSequence = ++nextSaveSequenceRef.current
+      setIsSaving(true)
       try {
         await saveComposerDraft({
           params: {
@@ -136,14 +144,19 @@ export function useAgentConfigureSync({
           },
         })
       } catch {
+        setSaveErrored(true)
         // Autosave is silent and keeps the local draft intact; explicit commands must stop at this boundary.
         if (!silent) {
           throw new Error('Failed to save agent composer draft.')
         }
 
         return false
+      } finally {
+        if (saveSequence === nextSaveSequenceRef.current) setIsSaving(false)
       }
 
+      setSaveErrored(false)
+      bumpSavedRevision()
       applySavedDraft({
         draftBaseline,
         draftKey: savedDraftKey,
@@ -394,9 +407,23 @@ export function useAgentConfigureSync({
     tCommon,
   ])
 
+  // Surface the autosave lifecycle for the configure UI. `error` outranks
+  // `saving` so a failed save keeps its retry affordance even while a later
+  // autosave retries; `dirty` covers both edited-not-yet-saved and the debounce
+  // window before the next autosave fires.
+  const saveState: AgentConfigureSaveState = saveErrored
+    ? 'error'
+    : isSaving
+      ? 'saving'
+      : isDirty
+        ? 'dirty'
+        : 'clean'
+
   return {
     isPublishing,
     publishDraft,
     saveDraft,
+    saveState,
+    savedRevision,
   }
 }

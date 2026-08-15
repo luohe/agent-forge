@@ -691,6 +691,52 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutRequestContexts).toEqual([{ silent: true }])
   })
 
+  it('should report the autosave lifecycle so the configure UI can show it', async () => {
+    const { result, store } = renderUseAgentConfigureSync()
+
+    expect(result.current.saveState).toBe('clean')
+
+    act(() => {
+      store.set(agentComposerDraftAtom, {
+        ...defaultAgentSoulConfigFormState,
+        prompt: 'Draft only prompt',
+      })
+    })
+
+    expect(result.current.saveState).toBe('dirty')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(result.current.saveState).toBe('clean')
+    expect(result.current.savedRevision).toBeGreaterThan(0)
+  })
+
+  it('should expose a save error state that a manual retry can clear', async () => {
+    composerPutMutationFn.mockRejectedValueOnce(new Error('save failed'))
+    const { result, store } = renderUseAgentConfigureSync()
+
+    act(() => {
+      store.set(agentComposerDraftAtom, {
+        ...defaultAgentSoulConfigFormState,
+        prompt: 'Draft only prompt',
+      })
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(result.current.saveState).toBe('error')
+
+    await act(async () => {
+      await result.current.saveDraft()
+    })
+
+    expect(result.current.saveState).toBe('clean')
+  })
+
   it('should save the latest draft immediately when requested', async () => {
     const { result, store } = renderUseAgentConfigureSync()
 

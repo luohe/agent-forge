@@ -24,6 +24,7 @@ import { userProfileAtom } from '@/context/account-state'
 import dynamic from '@/next/dynamic'
 import { consoleClient, consoleQuery } from '@/service/client'
 import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
+import { mapAgentSseErrorEvent } from './chat-error'
 
 const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
 
@@ -219,17 +220,7 @@ export function AgentPreviewChatConversation({
             },
             onGetSuggestedQuestions: (responseItemId) =>
               fetchAgentSuggestedQuestions(agentId, responseItemId),
-            onUnhandledEvent: (event) => {
-              if (event.event !== 'error' || typeof event.message !== 'string') return
-
-              return {
-                conversationId:
-                  typeof event.conversation_id === 'string' ? event.conversation_id : undefined,
-                messageId: typeof event.message_id === 'string' ? event.message_id : undefined,
-                errorMessage: event.message,
-                errorCode: typeof event.code === 'string' ? event.code : undefined,
-              }
-            },
+            onUnhandledEvent: (event) => mapAgentSseErrorEvent(event),
             onConversationComplete: (completedConversationId, workflowRunId) => {
               if (completedConversationId && completedConversationId !== conversationId)
                 onCurrentSessionConversationIdChange(completedConversationId)

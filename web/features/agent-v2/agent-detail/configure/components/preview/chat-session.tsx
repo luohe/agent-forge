@@ -21,6 +21,7 @@ import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
 import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import { AgentPreviewChatConversation } from './chat-conversation'
+import { getAgentRuntimeMissingRequirements } from './chat-readiness'
 
 export function AgentPreviewChatSession({
   conversationSessionKey,
@@ -93,6 +94,11 @@ export function AgentPreviewChatSession({
   )
   const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
+  const missingRuntimeRequirements = useMemo(
+    () => getAgentRuntimeMissingRequirements(config),
+    [config],
+  )
+  const isRuntimeReady = missingRuntimeRequirements.length === 0
   const conversationRef = useRef<AgentPreviewChatController>(null)
   const [runtimeState, setRuntimeState] = useState<AgentPreviewChatRuntimeState>(() => ({
     isEmptyChat: initialChatTree.length === 0 && !config.opening_statement,
@@ -118,10 +124,10 @@ export function AgentPreviewChatSession({
       isRegenerate: boolean = false,
       parentAnswer: ChatItem | null = null,
     ) => {
-      if (disabled) return
+      if (disabled || !isRuntimeReady) return
       return conversationRef.current?.send(message, files, isRegenerate, parentAnswer)
     },
-    [disabled],
+    [disabled, isRuntimeReady],
   )
   useImperativeHandle(
     controllerRef,
@@ -138,6 +144,11 @@ export function AgentPreviewChatSession({
   const sandboxNotice = t(($) => $['agentDetail.configure.preview.sandboxNotice'])
   const sandboxNoticeTooltip = t(($) => $['agentDetail.configure.preview.sandboxNoticeTooltip'])
   const showSandboxNotice = isEmptyChat && !isSendPending && !isResponding
+  const runtimeNotReadyNotice = isRuntimeReady
+    ? undefined
+    : missingRuntimeRequirements.includes('model')
+      ? t(($) => $['agentDetail.configure.preview.notReady.missingModel'])
+      : t(($) => $['agentDetail.configure.preview.notReady.missingPrompt'])
   const speechToTextTarget: SpeechToTextTarget = {
     type: 'agent',
     agentId,
@@ -147,7 +158,7 @@ export function AgentPreviewChatSession({
     <ChatInputArea
       botName={agentName || 'Agent'}
       customPlaceholder={inputPlaceholder}
-      disabled={disabled || (isEmptyChat && isResponding)}
+      disabled={disabled || !isRuntimeReady || (isEmptyChat && isResponding)}
       // Build chat opts out so it does not steal focus from the configure editor.
       // oxlint-disable-next-line jsx-a11y/no-autofocus
       autoFocus={isEmptyChat ? inputAutoFocus : undefined}
@@ -162,9 +173,11 @@ export function AgentPreviewChatSession({
       inputsForm={inputsForm}
       isResponding={isEmptyChat ? undefined : isResponding}
       sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
-      footerNotice={showSandboxNotice ? sandboxNotice : undefined}
+      footerNotice={runtimeNotReadyNotice ?? (showSandboxNotice ? sandboxNotice : undefined)}
       footerNoticeTooltip={
-        showSandboxNotice && deploymentEdition === 'COMMUNITY' ? sandboxNoticeTooltip : undefined
+        !runtimeNotReadyNotice && showSandboxNotice && deploymentEdition === 'COMMUNITY'
+          ? sandboxNoticeTooltip
+          : undefined
       }
     />
   )

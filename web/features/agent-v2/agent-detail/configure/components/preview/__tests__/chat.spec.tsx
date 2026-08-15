@@ -778,6 +778,29 @@ describe('AgentPreviewChat', () => {
     ).toBeUndefined()
   })
 
+  it('should treat a user-initiated agent_stopped event as neutral instead of a failure', async () => {
+    renderPreviewChat()
+
+    fireEvent.click(screen.getByRole('button', { name: 'send' }))
+
+    await waitFor(() => expect(handleSendMock).toHaveBeenCalledTimes(1))
+    const callbacks = handleSendMock.mock.calls.at(0)?.[2]
+
+    // Returning undefined opts out of the shared runtime's destructive error
+    // path (no error toast, partial answer kept, input re-enabled on the clean
+    // completion), which is how a stop stays neutral without touching useChat.
+    expect(
+      callbacks.onUnhandledEvent({
+        event: 'error',
+        conversation_id: 'conversation-1',
+        message_id: 'message-1',
+        status: 499,
+        code: 'agent_stopped',
+        message: 'Task stopped by user',
+      }),
+    ).toBeUndefined()
+  })
+
   it('should show the send button loading state while preparing a build run', async () => {
     let resolveSaveDraftBeforeRun: () => void = () => {}
     const saveDraftBeforeRun = vi.fn(
