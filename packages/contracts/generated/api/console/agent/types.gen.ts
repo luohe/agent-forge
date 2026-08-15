@@ -3268,3 +3268,40 @@ export type PostAgentByAgentIdVersionsByVersionIdRestoreResponses = {
 
 export type PostAgentByAgentIdVersionsByVersionIdRestoreResponse =
   PostAgentByAgentIdVersionsByVersionIdRestoreResponses[keyof PostAgentByAgentIdVersionsByVersionIdRestoreResponses]
+
+export type GetAgentByAgentIdConversationsData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/conversations'
+}
+
+export type GetAgentByAgentIdConversationsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentByAgentIdConversationsResponse =
+  GetAgentByAgentIdConversationsResponses[keyof GetAgentByAgentIdConversationsResponses]
+
+export type GetAgentByAgentIdConversationsByConversationIdMessagesData = {
+  body?: never
+  path: {
+    agent_id: string
+    conversation_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/conversations/{conversation_id}/messages'
+}
+
+export type GetAgentByAgentIdConversationsByConversationIdMessagesResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentByAgentIdConversationsByConversationIdMessagesResponse =
+  GetAgentByAgentIdConversationsByConversationIdMessagesResponses[keyof GetAgentByAgentIdConversationsByConversationIdMessagesResponses]

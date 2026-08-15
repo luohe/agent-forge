@@ -3,6 +3,10 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zGetAgentByAgentIdConversationsByConversationIdMessagesPath,
+  zGetAgentByAgentIdConversationsByConversationIdMessagesResponse,
+  zGetAgentByAgentIdConversationsPath,
+  zGetAgentByAgentIdConversationsResponse,
   zDeleteAgentByAgentIdApiKeysByApiKeyIdPath,
   zDeleteAgentByAgentIdApiKeysByApiKeyIdResponse,
   zDeleteAgentByAgentIdBuildDraftPath,
@@ -1453,6 +1457,41 @@ export const put3 = oc
   .input(z.object({ body: zPutAgentByAgentIdBody, params: zPutAgentByAgentIdPath }))
   .output(zPutAgentByAgentIdResponse)
 
+export const getAgentByAgentIdConversationsByConversationIdMessages = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdConversationsByConversationIdMessages',
+    path: '/agent/{agent_id}/conversations/{conversation_id}/messages',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdConversationsByConversationIdMessagesPath }))
+  .output(zGetAgentByAgentIdConversationsByConversationIdMessagesResponse)
+
+export const conversationMessages = {
+  get: getAgentByAgentIdConversationsByConversationIdMessages,
+}
+
+export const conversationByConversationId = {
+  messages: conversationMessages,
+}
+
+export const getAgentByAgentIdConversations = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdConversations',
+    path: '/agent/{agent_id}/conversations',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdConversationsPath }))
+  .output(zGetAgentByAgentIdConversationsResponse)
+
+export const conversations = {
+  get: getAgentByAgentIdConversations,
+  byConversationId: conversationByConversationId,
+}
+
 export const byAgentId = {
   delete: delete7,
   get: get35,
@@ -1465,6 +1504,7 @@ export const byAgentId = {
   buildDraft,
   chatMessages,
   composer,
+  conversations,
   config,
   copy,
   debugConversation,

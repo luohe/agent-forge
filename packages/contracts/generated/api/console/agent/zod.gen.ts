@@ -3595,3 +3595,25 @@ export const zPostAgentByAgentIdVersionsByVersionIdRestorePath = z.object({
  */
 export const zPostAgentByAgentIdVersionsByVersionIdRestoreResponse =
   zAgentConfigSnapshotRestoreResponse
+
+export const zGetAgentByAgentIdConversationsPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAgentByAgentIdConversationsResponse = z.record(z.string(), z.unknown())
+
+export const zGetAgentByAgentIdConversationsByConversationIdMessagesPath = z.object({
+  agent_id: z.uuid(),
+  conversation_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAgentByAgentIdConversationsByConversationIdMessagesResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
