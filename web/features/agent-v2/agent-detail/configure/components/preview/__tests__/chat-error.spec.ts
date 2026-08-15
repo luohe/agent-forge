@@ -1,4 +1,4 @@
-import { AGENT_STOPPED_ERROR_CODE, mapAgentSseErrorEvent } from '../chat-error'
+import { mapAgentSseErrorEvent } from '../chat-error'
 
 describe('mapAgentSseErrorEvent', () => {
   it('maps a failed agent run to an UnhandledEventError so the runtime shows the cause', () => {
@@ -16,19 +16,6 @@ describe('mapAgentSseErrorEvent', () => {
       errorCode: 'agent_run_failed',
       errorMessage: 'Agent execution failed',
     })
-  })
-
-  it('treats a user-initiated stop as neutral by opting out of the failure path', () => {
-    expect(
-      mapAgentSseErrorEvent({
-        event: 'error',
-        conversation_id: 'conversation-1',
-        message_id: 'message-1',
-        status: 499,
-        code: AGENT_STOPPED_ERROR_CODE,
-        message: 'Task stopped by user',
-      }),
-    ).toBeUndefined()
   })
 
   it('ignores non-error events', () => {

@@ -237,6 +237,47 @@ describe('handleStream', () => {
       expect(onCompleted).toHaveBeenCalledWith(true, payload.message)
     })
 
+    it('should finish a user-initiated agent_stopped event cleanly instead of erroring', async () => {
+      const onData = vi.fn()
+      const onCompleted = vi.fn()
+      const stopEvent = {
+        event: 'error',
+        task_id: 'task-1',
+        status: 499,
+        code: 'agent_stopped',
+        message: 'Task stopped by user',
+      }
+      const mockReader = {
+        read: vi
+          .fn()
+          .mockResolvedValueOnce({
+            done: false,
+            value: new TextEncoder().encode(`data: ${JSON.stringify(stopEvent)}\n`),
+          })
+          .mockResolvedValueOnce({
+            done: true,
+            value: undefined,
+          }),
+      }
+      const mockResponse = {
+        ok: true,
+        body: {
+          getReader: () => mockReader,
+        },
+      } as unknown as Response
+
+      handleStream(mockResponse, onData, onCompleted)
+
+      // A stop must complete without the error signal, so the sender is not
+      // interrupted; and the error onData path (which drives the toast + failed
+      // state downstream) must not fire, so the partial answer survives.
+      await waitFor(() => {
+        expect(onCompleted).toHaveBeenCalledWith()
+      })
+      expect(onCompleted).not.toHaveBeenCalledWith(true, expect.anything())
+      expect(onData).not.toHaveBeenCalled()
+    })
+
     it('should handle malformed JSON gracefully', async () => {
       const onData = vi.fn()
       const onCompleted = vi.fn()

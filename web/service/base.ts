@@ -59,6 +59,15 @@ const isAbortError = (error: unknown) => {
 const shouldNotifyStreamError = (error: unknown) =>
   !isAbortError(error) && !String(error).includes('TypeError: Cannot assign to read only property')
 
+// Stream "error" events that are really a user-initiated stop, not a failure.
+// They arrive as {event:"error", status:499, code:"agent_stopped"} but must be
+// treated like a client-side abort: keep the partial answer, no error toast, and
+// a clean completion so the sender is not interrupted. Agent debug is the only
+// surface that emits these, so neutralizing them here does not affect other chats.
+const NEUTRAL_STREAM_STOP_CODES = new Set(['agent_stopped'])
+const isNeutralStreamStop = (code: unknown) =>
+  typeof code === 'string' && NEUTRAL_STREAM_STOP_CODES.has(code)
+
 export type IOnDataMoreInfo = {
   event?: string
   conversationId?: string
@@ -340,6 +349,12 @@ export const handleStream = (
               }
               const hasErrorStatus = typeof bufferObj.status === 'number' && bufferObj.status >= 400
               if (bufferObj.event === 'error' || hasErrorStatus || !bufferObj.event) {
+                // A user-initiated stop is not a failure: finish cleanly and keep
+                // the partial answer instead of routing through the error path.
+                if (isNeutralStreamStop(bufferObj.code)) {
+                  onCompleted?.()
+                  return
+                }
                 onData('', false, {
                   conversationId: undefined,
                   messageId: '',
