@@ -31,6 +31,19 @@ Feature: Agent v2 configure persistence
     And I should see the stable E2E model in the Agent v2 model selector
     And the Agent v2 draft should use the stable E2E model
 
+  @prepared @configure-persistence @stable-model
+  Scenario: Reopening a runnable Agent from the Roster keeps its saved model and prompt
+    Given I am signed in as the default E2E admin
+    And the Agent Builder stable chat model is available
+    And a runnable Agent v2 test agent has been created via API
+    When I open the Agent v2 configure page
+    Then I should see the normal E2E prompt in the Agent v2 prompt editor
+    And I should see the stable E2E model in the Agent v2 model selector
+    When I open the Agent v2 configure page from the Agent Roster
+    Then I should see the normal E2E prompt in the Agent v2 prompt editor
+    And I should see the stable E2E model in the Agent v2 model selector
+    And the Agent v2 draft should use the stable E2E model
+
   @configure-persistence
   Scenario: Leaving Configure immediately after editing preserves prompt changes
     Given I am signed in as the default E2E admin
