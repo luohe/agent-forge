@@ -50,11 +50,6 @@ const createAgentNavIcon = (iconClassName: string) => {
 
 const configureIcon = createAgentNavIcon('i-custom-vender-agent-v2-configure')
 const configureActiveIcon = createAgentNavIcon('i-custom-vender-agent-v2-configure-active')
-const accessPointIcon = createAgentNavIcon('i-custom-vender-agent-v2-access-point')
-const fileListLineIcon = createAgentNavIcon('i-ri-file-list-3-line')
-const fileListFillIcon = createAgentNavIcon('i-ri-file-list-3-fill')
-const dashboardLineIcon = createAgentNavIcon('i-ri-dashboard-2-line')
-const dashboardFillIcon = createAgentNavIcon('i-ri-dashboard-2-fill')
 
 const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
   {
@@ -62,24 +57,6 @@ const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
     href: getAgentDetailPath(agentId, 'configure'),
     icon: configureIcon,
     activeIcon: configureActiveIcon,
-  },
-  {
-    labelKey: 'agentDetail.sections.access',
-    href: getAgentDetailPath(agentId, 'access'),
-    icon: accessPointIcon,
-    activeIcon: accessPointIcon,
-  },
-  {
-    labelKey: 'agentDetail.sections.logs',
-    href: getAgentDetailPath(agentId, 'logs'),
-    icon: fileListLineIcon,
-    activeIcon: fileListFillIcon,
-  },
-  {
-    labelKey: 'agentDetail.sections.monitoring',
-    href: getAgentDetailPath(agentId, 'monitoring'),
-    icon: dashboardLineIcon,
-    activeIcon: dashboardFillIcon,
   },
 ]
 
