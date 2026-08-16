@@ -31,6 +31,7 @@ from .agent import (
     WorkflowAgentRuntimeSession,
     WorkflowAgentRuntimeSessionStatus,
 )
+from .agent_session import AgentSession, OwnerType, SessionStatus
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .comment import (
     WorkflowComment,
@@ -173,6 +174,7 @@ __all__ = [
     "AgentRuntimeSessionOwnerType",
     "AgentRuntimeSessionStatus",
     "AgentScope",
+    "AgentSession",
     "AgentSource",
     "AgentStatus",
     "ApiRequest",
@@ -235,6 +237,7 @@ __all__ = [
     "MessageFile",
     "OAuthAccessToken",
     "OperationLog",
+    "OwnerType",
     "PermissionEnum",
     "PinnedConversation",
     "Provider",
@@ -245,6 +248,7 @@ __all__ = [
     "ProviderType",
     "RecommendedApp",
     "SavedMessage",
+    "SessionStatus",
     "Site",
     "SnippetType",
     "Tag",
