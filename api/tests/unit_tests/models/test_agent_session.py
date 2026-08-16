@@ -1,4 +1,6 @@
-from dataclasses import FrozenInstanceError
+import json
+from dataclasses import FrozenInstanceError, asdict
+from typing import get_type_hints
 
 import pytest
 from sqlalchemy import BigInteger, inspect
@@ -61,11 +63,11 @@ def test_input_command_wire_discriminators_and_file_protocol_are_frozen():
         command.sequence = 3
 
 
-def test_runtime_event_has_complete_immutable_envelope():
-    payload = {"text": "answer"}
-    event = RuntimeEvent("1", "message", "session-1", "sdk-1", "run-1", 3, 4, None, payload)
-    payload["text"] = "changed"
+def test_runtime_event_has_complete_json_serializable_envelope():
+    event = RuntimeEvent("1", "message", "session-1", "sdk-1", "run-1", 3, 4, None, {"text": "answer"})
 
+    assert get_type_hints(RuntimeEvent)["payload"] == dict[str, object]
+    assert type(event.payload) is dict
     assert event.contract_version == "1"
     assert event.event == "message"
     assert event.session_id == "session-1"
@@ -75,8 +77,9 @@ def test_runtime_event_has_complete_immutable_envelope():
     assert event.sequence == 4
     assert event.sdk_uuid is None
     assert event.payload == {"text": "answer"}
-    with pytest.raises(TypeError):
-        event.payload["text"] = "changed"
+    assert json.loads(json.dumps(asdict(event))) == asdict(event)
+    with pytest.raises(FrozenInstanceError):
+        event.sequence = 5
 
 
 def test_remaining_application_contracts_are_frozen_values():
