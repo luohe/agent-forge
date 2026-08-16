@@ -109,6 +109,28 @@ async def test_stale_owner_cannot_renew_release_or_reserve_output(repository, se
     assert await repository.reserve_output_sequence(session_id, second.owner_generation) == 2
 
 
+async def test_claim_replaces_fresh_owner_when_session_is_idle(repository, session_factory, session_id):
+    with session_factory() as session:
+        stored = session.get(AgentSession, session_id)
+        assert stored is not None
+        stored.status = SessionStatus.IDLE
+        stored.runtime_owner = "worker-a"
+        stored.owner_generation = 7
+        stored.owner_heartbeat_at = NOW
+        session.commit()
+
+    lease = await repository.claim_session(session_id, "worker-b")
+
+    assert lease is not None
+    assert lease.worker_id == "worker-b"
+    assert lease.owner_generation == 8
+    with session_factory() as session:
+        stored = session.get(AgentSession, session_id)
+        assert stored is not None
+        assert stored.runtime_owner == "worker-b"
+        assert stored.owner_generation == 8
+
+
 async def test_claim_reclaims_stale_owner_and_atomically_increments_generation(repository, session_factory, session_id):
     with session_factory() as session:
         stored = session.get(AgentSession, session_id)

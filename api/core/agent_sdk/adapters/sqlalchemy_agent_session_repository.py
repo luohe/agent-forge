@@ -61,6 +61,7 @@ class SQLAlchemyAgentSessionRepository(AgentSessionRepository):
                     AgentSession.deleted_at.is_(None),
                     AgentSession.status.not_in((SessionStatus.CLOSED, SessionStatus.UNAVAILABLE)),
                     or_(
+                        AgentSession.status == SessionStatus.IDLE.value,
                         AgentSession.runtime_owner.is_(None),
                         AgentSession.owner_heartbeat_at.is_(None),
                         AgentSession.owner_heartbeat_at < stale_before,
