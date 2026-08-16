@@ -14,12 +14,15 @@ updated: 2026-08-16
 - 需求来源: [Claude Agent SDK Client Migration Roadmap](./claude-agent-sdk-client-migration-roadmap.md)
 - 总体路线: [AgentForge 开发路线图](./roadmap.md)
 - 历史一期参考: [Agent SDK MVP](../07-任务拆解与排期/agent-sdk-mvp.md)
-- PRD: 待创建
-- TRD: 待创建
+- PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
+- 架构设计: [Session Runtime 架构](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
+- 架构决策: [Session Runtime 架构决策](../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- TRD: [Claude Agent SDK Client 迁移分端 TRD](../03-TRD/)
+- 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 
 ## 简要结论
 
-AgentForge 将彻底移除 Claude CLI 运行时依赖，改由官方 Claude Agent SDK 直接驱动现有 Agent 执行链路。首个 MVP 采用文本优先策略，以当前已经调通的 Claude CLI Preview 行为作为迁移基线，必须完成 Agent Console Preview 的前端、Web 后端、Worker、Claude Agent SDK、流式事件和消息持久化完整链路联调。在不安装、不启动、不回退到 Claude CLI 的前提下，真实租户应能完成单轮文本流式响应、状态持久化和基本租户隔离。
+AgentForge 将移除业务代码自管 Claude CLI 的执行方式，改由官方 Claude Agent SDK 直接驱动现有 Agent 执行链路。首个 MVP 采用文本优先策略，以当前已经调通的 Claude CLI Preview 行为作为迁移基线，必须完成 Agent Console Preview 的前端、Web 后端、Worker、Claude Agent SDK、流式事件和消息持久化完整链路联调。业务代码不再启动或控制 CLI subprocess，不再拼接 CLI 参数、解析 stream-json 或保留旧 CLI Adapter fallback；官方 SDK 管理的 Claude Code Runtime 属于 SDK 实现细节。
 
 本需求不是重新建设面向第三方的通用 Agent 平台。Runtime 只供当前 Dify/AgentForge Web 后端调用；保持前端体验、Web API 入口和主要 SSE 文本事件兼容，允许 Worker、Redis 内部协议和 Session 数据模型按 SDK 行为重新设计。首个 MVP 验证通过后，再按运行可靠性优先的顺序迁移多轮会话、停止与超时、工具调用、后台恢复和生产级治理能力。
 
@@ -35,7 +38,7 @@ AgentForge 将彻底移除 Claude CLI 运行时依赖，改由官方 Claude Agen
 
 ## 目标
 
-建设一个供当前 Dify/AgentForge Web 后端调用的独立 Agent Runtime，使 Agent 执行不再要求任何用户机器或服务端节点安装、配置或启动 Claude CLI。
+建设一个供当前 Dify/AgentForge Web 后端调用的独立 Agent Runtime，使用户机器和 AgentForge 业务代码不再安装、配置、启动或直接控制独立 Claude CLI；SDK 所需运行时由官方 SDK 的受支持机制管理。
 
 业务收益按优先级为：
 
@@ -58,7 +61,7 @@ AgentForge 将彻底移除 Claude CLI 运行时依赖，改由官方 Claude Agen
 
 ### 首个 MVP 场景
 
-Agent 创建者从现有 Agent Console 的 Debug/Preview 入口发送一条文本消息。Web 后端将任务交给独立 Worker；Worker 使用租户集中管理的凭证直接调用 Claude Agent SDK，通过现有消息流程持续返回文本、结束或错误事件，并持久化最终回答和执行状态。整个过程不安装、不启动、也不回退到 Claude CLI。
+Agent 创建者从现有 Agent Console 的 Debug/Preview 入口发送一条文本消息。Web 后端将任务交给独立 Worker；Worker 使用租户集中管理的凭证直接调用 Claude Agent SDK，通过现有消息流程持续返回文本、结束或错误事件，并持久化最终回答和执行状态。整个过程不独立安装或调用系统级 Claude CLI，不使用业务侧自管 subprocess，也不回退旧 CLI Adapter。
 
 ## 产品原则
 
@@ -83,7 +86,7 @@ Agent 创建者从现有 Agent Console 的 Debug/Preview 入口发送一条文�
 - 仅支持现有 Dify Anthropic Provider 中可供 Claude Agent SDK 使用的 Claude 模型。
 - 基本租户边界验证。
 - SDK 启动失败、调用失败和流式中断可被诊断。
-- Runtime 镜像和启动检查不依赖 Claude CLI。
+- Runtime 镜像和启动检查不再依赖业务侧独立安装的系统级 Claude CLI，也不执行 `claude --version` 预检；SDK 自身运行时依赖按官方受支持方式安装和验证。
 
 ### 不包含
 
@@ -138,8 +141,8 @@ MVP 不为物理删除历史数据增加专项工作。如果旧记录不影响�
 1. 以当前已经调通的 Claude CLI Preview 行为作为迁移前基线，记录文本请求、流式展示、结束状态和消息持久化的预期结果。
 2. 替换 CLI 后，Agent 创建者能从现有 Agent Console Preview 发送真实文本消息并看到完整流式结果。
 3. Preview 请求完整经过前端、Web 后端、任务通道、独立 Worker、Claude Agent SDK、流式事件适配和消息持久化；任一环节未联调都不能宣布 MVP 完成。
-4. 独立 Worker 直接调用 Claude Agent SDK，执行链路不存在 Claude CLI subprocess。
-5. Runtime 镜像无需安装 Claude CLI，启动检查也不要求 `claude` 可执行文件。
+4. 独立 Worker 直接调用 Claude Agent SDK，业务代码不存在自管 Claude CLI subprocess、CLI 参数拼接或 stream-json 解析。
+5. Runtime 不再独立安装和预检系统级 Claude CLI；官方 SDK 及其受支持的 Claude Code Runtime 安装完整并可用。
 6. 生产路径不存在 CLI fallback；SDK 失败时返回明确错误，而不是切换旧路径。
 7. 最终回答和执行状态正确持久化，并能在刷新或重新进入 Preview 后通过现有消息查询链路读取。
 8. 运行凭证由服务端按租户集中解析，不进入前端、任务载荷或非必要日志。
