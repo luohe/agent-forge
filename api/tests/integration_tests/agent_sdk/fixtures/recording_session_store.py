@@ -1,14 +1,24 @@
+from dataclasses import dataclass
 from typing import Any
+
+SessionIdentity = tuple[str, str, str | None]
+
+
+@dataclass(frozen=True)
+class LoadRecord:
+    identity: SessionIdentity
+    hit: bool
+    entries: tuple[dict[str, Any], ...]
 
 
 class RecordingSessionStore:
     def __init__(self) -> None:
         self.project_keys: list[str] = []
-        self.entries: dict[tuple[str, str, str | None], list[dict[str, Any]]] = {}
-        self.loaded_keys: list[tuple[str, str, str | None]] = []
+        self.entries: dict[SessionIdentity, list[dict[str, Any]]] = {}
+        self.loads: list[LoadRecord] = []
 
     @staticmethod
-    def _identity(key: dict[str, Any]) -> tuple[str, str, str | None]:
+    def _identity(key: dict[str, Any]) -> SessionIdentity:
         return (key["project_key"], key["session_id"], key.get("subpath"))
 
     async def append(self, key, entries) -> None:
@@ -18,9 +28,10 @@ class RecordingSessionStore:
 
     async def load(self, key):
         identity = self._identity(key)
-        self.loaded_keys.append(identity)
-        entries = self.entries.get(identity)
-        return list(entries) if entries is not None else None
+        stored_entries = self.entries.get(identity)
+        loaded_entries = tuple(stored_entries or ())
+        self.loads.append(LoadRecord(identity=identity, hit=stored_entries is not None, entries=loaded_entries))
+        return list(loaded_entries) if stored_entries is not None else None
 
     async def list_subkeys(self, key):
         prefix = (key["project_key"], key["session_id"])

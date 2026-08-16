@@ -1,19 +1,25 @@
 import asyncio
 import importlib.metadata
 import os
+import shlex
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import claude_agent_sdk
 import pytest
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, SystemMessage
+from claude_agent_sdk._internal.sessions import project_key_for_directory
 
-from .fixtures.recording_session_store import RecordingSessionStore
+from .fixtures.recording_session_store import RecordingSessionStore, SessionIdentity
 
 pytestmark = pytest.mark.anyio
 
 _EXPECTED_TOOLS = {"Read", "Write", "Edit", "Grep", "Glob"}
+_EXPECTED_PROJECT_KEY = "-private-tmp-dify-agent-sdk-contract-probe"
+_FORBIDDEN_ENVIRONMENT_KEY = "ANTHROPIC_API_KEY"
+_PROBE_WORKSPACE = Path("/tmp/dify-agent-sdk-contract-probe")
 _STREAM_END = object()
 
 
@@ -23,22 +29,32 @@ class ContractProbeResult:
     runtime_version: str
     sdk_session_id: str
     project_keys: list[str]
+    initial_identity: SessionIdentity
     visible_tools: set[str]
     resumed: bool
     stopped_cleanly: bool
     runtime_reaped: bool
-    inherited_environment: frozenset[str]
+    subprocess_environment: frozenset[str]
 
 
 class ContractProbe:
-    def __init__(self, workspace: Path) -> None:
+    def __init__(self, workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self._workspace = workspace
+        self._monkeypatch = monkeypatch
+        self._environment_capture = workspace / "subprocess-environment.txt"
+        self._cli_wrapper = workspace / "claude-environment-probe"
 
     async def run(self) -> ContractProbeResult:
-        os.environ["CLAUDE_CONFIG_DIR"] = "/tmp"
-        os.environ.pop("ANTHROPIC_API_KEY", None)
+        self._workspace.mkdir(parents=True, exist_ok=True)
+        self._write_cli_wrapper()
         store = RecordingSessionStore()
-        inherited_environment = frozenset(os.environ)
+        with self._monkeypatch.context() as environment:
+            environment.setenv("CLAUDE_CONFIG_DIR", "/tmp")
+            environment.delenv(_FORBIDDEN_ENVIRONMENT_KEY, raising=False)
+            result = await self._run_clients(store)
+        return result
+
+    async def _run_clients(self, store: RecordingSessionStore) -> ContractProbeResult:
         options = self._options(store)
         first_stream = _MessageStream("Inspect the available tools, then reply with one short word.")
         client = ClaudeSDKClient(options=options)
@@ -62,22 +78,29 @@ class ContractProbe:
         if observations.session_id is None:
             raise AssertionError("SDK did not emit a session_id")
 
-        resumed = await self._resume(store, observations.session_id)
+        initial_identity = (_EXPECTED_PROJECT_KEY, observations.session_id, None)
+        initial_entries = tuple(store.entries.get(initial_identity, ()))
+        if not initial_entries:
+            raise AssertionError(f"first client did not append entries for {initial_identity!r}")
+
+        resumed = await self._resume(store, initial_identity, initial_entries)
         return ContractProbeResult(
             sdk_version=importlib.metadata.version("claude-agent-sdk"),
             runtime_version=observations.runtime_version,
             sdk_session_id=observations.session_id,
             project_keys=list(store.project_keys),
+            initial_identity=initial_identity,
             visible_tools=observations.visible_tools,
             resumed=resumed,
             stopped_cleanly=observations.interrupted_result_received.is_set(),
             runtime_reaped=process.returncode is not None,
-            inherited_environment=inherited_environment,
+            subprocess_environment=frozenset(self._environment_capture.read_text().splitlines()),
         )
 
     def _options(self, store: RecordingSessionStore, *, resume: str | None = None) -> ClaudeAgentOptions:
         return ClaudeAgentOptions(
             cwd=self._workspace,
+            cli_path=self._cli_wrapper,
             env={"CLAUDE_CONFIG_DIR": "/tmp"},
             tools=sorted(_EXPECTED_TOOLS),
             allowed_tools=sorted(_EXPECTED_TOOLS),
@@ -88,18 +111,43 @@ class ContractProbe:
             resume=resume,
         )
 
-    async def _resume(self, store: RecordingSessionStore, session_id: str) -> bool:
+    async def _resume(
+        self,
+        store: RecordingSessionStore,
+        initial_identity: SessionIdentity,
+        initial_entries: tuple[dict[str, Any], ...],
+    ) -> bool:
         stream = _MessageStream("Reply with the single word resumed.")
         await stream.close()
-        client = ClaudeSDKClient(options=self._options(store, resume=session_id))
+        client = ClaudeSDKClient(options=self._options(store, resume=initial_identity[1]))
         observations = _Observations()
+        load_count_before_resume = len(store.loads)
         await client.connect(stream)
         try:
             await asyncio.wait_for(_read_messages(client, observations), timeout=60)
         finally:
             await client.disconnect()
-        loaded_session_ids = {identity[1] for identity in store.loaded_keys}
-        return session_id in loaded_session_ids and observations.session_id == session_id
+        resume_loads = store.loads[load_count_before_resume:]
+        main_loads = [load for load in resume_loads if load.identity == initial_identity]
+        return (
+            len(main_loads) == 1
+            and main_loads[0].hit
+            and main_loads[0].entries == initial_entries
+            and observations.session_id == initial_identity[1]
+        )
+
+    def _write_cli_wrapper(self) -> None:
+        bundled_cli = Path(claude_agent_sdk.__file__).parent / "_bundled/claude"
+        wrapper = "\n".join(
+            (
+                "#!/bin/sh",
+                f"env | cut -d= -f1 | sort > {shlex.quote(str(self._environment_capture))}",
+                f"exec {shlex.quote(str(bundled_cli))} \"$@\"",
+                "",
+            )
+        )
+        self._cli_wrapper.write_text(wrapper)
+        self._cli_wrapper.chmod(0o700)
 
 
 class _MessageStream:
@@ -150,20 +198,34 @@ def _user_message(prompt: str) -> dict[str, Any]:
 
 
 @pytest.fixture
-def contract_probe(tmp_path: Path) -> ContractProbe:
-    return ContractProbe(tmp_path)
+def contract_probe(monkeypatch: pytest.MonkeyPatch) -> ContractProbe:
+    assert project_key_for_directory(_PROBE_WORKSPACE) == _EXPECTED_PROJECT_KEY
+    return ContractProbe(_PROBE_WORKSPACE, monkeypatch)
 
 
 @pytest.mark.agent_sdk_contract
-async def test_sdk_runtime_contract(contract_probe):
+async def test_sdk_runtime_contract(contract_probe, monkeypatch: pytest.MonkeyPatch):
+    original_config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    original_api_key = os.environ.get(_FORBIDDEN_ENVIRONMENT_KEY)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/original-config")
+    monkeypatch.setenv(_FORBIDDEN_ENVIRONMENT_KEY, "must-not-reach-subprocess")
+
     result = await contract_probe.run()
+
     assert importlib.metadata.version("claude-agent-sdk") == "0.2.139"
     assert result.runtime_version == "2.1.233"
     assert result.sdk_session_id
-    assert result.project_keys and all(result.project_keys)  # noqa: PT018
+    assert result.project_keys
+    assert set(result.project_keys) == {_EXPECTED_PROJECT_KEY}
+    assert result.initial_identity == (_EXPECTED_PROJECT_KEY, result.sdk_session_id, None)
     assert result.visible_tools == {"Read", "Write", "Edit", "Grep", "Glob"}
     assert result.resumed is True
     assert result.stopped_cleanly is True
     assert result.runtime_reaped is True
-    assert os.environ["CLAUDE_CONFIG_DIR"] == "/tmp"
-    assert "ANTHROPIC_API_KEY" not in result.inherited_environment
+    assert _FORBIDDEN_ENVIRONMENT_KEY not in result.subprocess_environment
+    assert os.environ["CLAUDE_CONFIG_DIR"] == "/original-config"
+    assert os.environ[_FORBIDDEN_ENVIRONMENT_KEY] == "must-not-reach-subprocess"
+
+    monkeypatch.undo()
+    assert os.environ.get("CLAUDE_CONFIG_DIR") == original_config_dir
+    assert os.environ.get(_FORBIDDEN_ENVIRONMENT_KEY) == original_api_key
