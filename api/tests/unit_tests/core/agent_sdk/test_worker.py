@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent_sdk.exceptions import AgentConfigError
+from core.agent_sdk.exceptions import AdapterProcessError, AgentConfigError
 from core.agent_sdk.types import AgentEvent, TaskPayload, TranslatedEvent
 from core.agent_sdk.worker import AgentWorker, _TrustedOwnership
 from models.agent import Agent, AgentConfigSnapshot, AgentRuntimeSession, AgentScope, AgentSource
@@ -37,6 +37,14 @@ class FakeAdapter:
     async def terminate(self) -> None:
         self.terminated = True
         self.terminated_event.set()
+
+
+class FailingAdapter(FakeAdapter):
+    async def execute(self, query, *, workspace, config, resume_session_id=None):
+        self.started.set()
+        yield AgentEvent(type="assistant_message", data={"content": "upstream error text"})
+        yield AgentEvent(type="session_end", data={"usage": {}})
+        raise AdapterProcessError("Claude CLI exited with 1")
 
 
 class BlockingAdapter(FakeAdapter):
@@ -138,6 +146,40 @@ def test_run_agent_terminates_adapter_and_publishes_agent_stopped_on_stop_signal
         assert any(event["event"] == "error" and event["code"] == "agent_stopped" for event in written_events)
         assert all(event.get("code") != "internal_error" for event in written_events)
         redis.delete.assert_awaited_with(f"agent_task_running:{CONVERSATION_ID}")
+
+    asyncio.run(run())
+
+
+def test_failed_adapter_publishes_one_error_terminal_event_and_persists_failure(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def run() -> None:
+        _seed_agent_task_rows(sqlite_session_factory)
+        redis = AsyncMock()
+        redis.get.return_value = None
+        broadcast_redis = AsyncMock()
+        monkeypatch.setattr("core.agent_sdk.worker.ClaudeAdapter", FailingAdapter)
+        worker = AgentWorker(redis=redis, db_session_factory=sqlite_session_factory, broadcast_redis=broadcast_redis)
+
+        await worker._dispatch(payload())
+
+        written_events = [json.loads(call.args[1][b"data"].decode()) for call in broadcast_redis.xadd.await_args_list]
+        terminal_events = [event for event in written_events if event["event"] in {"message_end", "error"}]
+        assert terminal_events == [
+            {
+                "event": "error",
+                "task_id": "task-1",
+                "status": 500,
+                "code": "internal_error",
+                "message": "Agent task failed",
+            }
+        ]
+
+        with sqlite_session_factory() as session:
+            message = session.get(Message, MESSAGE_ID)
+            assert message.status.value == "error"
+            assert message.answer == "upstream error text"
+            assert message.error == "Agent task failed"
 
     asyncio.run(run())
 

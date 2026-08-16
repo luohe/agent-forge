@@ -62,7 +62,16 @@ class ClaudeAdapter:
             if event is not None:
                 yield event
 
-        return_code = await self._proc.wait()
+        try:
+            return_code = await asyncio.wait_for(
+                self._proc.wait(),
+                timeout=config.process_exit_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            await self.terminate()
+            raise AdapterTimeoutError(
+                f"Claude CLI did not exit within {config.process_exit_timeout_seconds}s after closing stdout"
+            ) from exc
         if return_code != 0:
             stderr = await self._read_stderr()
             message = stderr.strip() or f"Claude CLI exited with {return_code}"
@@ -225,6 +234,7 @@ def _normalize_error(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "message": payload.get("message", "Agent execution failed"),
         "code": payload.get("code", "subprocess_error"),
+        "status": payload.get("status", 500),
     }
 
 

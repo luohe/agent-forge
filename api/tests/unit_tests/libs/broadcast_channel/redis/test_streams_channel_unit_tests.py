@@ -10,9 +10,9 @@ from libs.broadcast_channel.exc import SubscriptionClosedError
 from libs.broadcast_channel.redis.streams_channel import (
     StreamsBroadcastChannel,
     StreamsTopic,
-    _StreamsSubscription,
     _iter_xread_entries,
     _iter_xread_streams,
+    _StreamsSubscription,
 )
 
 

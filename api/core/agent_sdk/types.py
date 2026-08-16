@@ -41,6 +41,7 @@ class SdkExecutionConfig(BaseModel):
     api_key: str
     api_url: str | None = None
     idle_timeout_seconds: int = 300
+    process_exit_timeout_seconds: float = 10
 
 
 class AgentEvent(BaseModel):

@@ -27,6 +27,7 @@ from models.agent import (
     AgentRuntimeSessionStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import MessageStatus
 from models.model import App, Conversation, Message, MessageAgentThought
 
 logger = logging.getLogger(__name__)
@@ -94,19 +95,18 @@ class AgentWorker:
             await self._run_agent(payload)
         except Exception:
             logger.exception("Agent task failed: %s", payload.task_id)
-            await self._publish_event(
-                payload.task_id,
-                TranslatedEvent(
-                    event="error",
-                    data={
-                        "event": "error",
-                        "task_id": payload.task_id,
-                        "status": 500,
-                        "code": "internal_error",
-                        "message": "Agent task failed",
-                    },
-                ),
+            error_event = TranslatedEvent(
+                event="error",
+                data={
+                    "event": "error",
+                    "task_id": payload.task_id,
+                    "status": 500,
+                    "code": "internal_error",
+                    "message": "Agent task failed",
+                },
             )
+            await asyncio.to_thread(self._save_failure, payload, error_event, [])
+            await self._publish_event(payload.task_id, error_event)
         finally:
             await self._clear_running_task(payload.conversation_id)
 
@@ -122,6 +122,7 @@ class AgentWorker:
         stop_event = asyncio.Event()
         stop_task = asyncio.create_task(self._poll_stop_signal(payload.task_id, stop_event, adapter))
         events: list[AgentEvent] = []
+        terminal_event: TranslatedEvent | None = None
 
         try:
             try:
@@ -143,13 +144,30 @@ class AgentWorker:
                         conversation_id=payload.conversation_id,
                         created_at=int(time.time()),
                     )
-                    if translated is not None:
-                        await self._publish_event(payload.task_id, translated)
+                    if translated is None:
+                        continue
+                    if translated.event in {"message_end", "error"}:
+                        terminal_event = translated
+                        continue
+                    await self._publish_event(payload.task_id, translated)
             except Exception:
                 if stop_event.is_set():
                     await self._publish_stopped_event(payload.task_id)
                     return
-                raise
+                error_event = terminal_event if terminal_event and terminal_event.event == "error" else None
+                error_event = error_event or TranslatedEvent(
+                    event="error",
+                    data={
+                        "event": "error",
+                        "task_id": payload.task_id,
+                        "status": 500,
+                        "code": "internal_error",
+                        "message": "Agent task failed",
+                    },
+                )
+                await asyncio.to_thread(self._save_failure, payload, error_event, events)
+                await self._publish_event(payload.task_id, error_event)
+                return
         finally:
             stop_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -159,7 +177,25 @@ class AgentWorker:
             await self._publish_stopped_event(payload.task_id)
             return
 
+        error_event = terminal_event if terminal_event and terminal_event.event == "error" else None
+        if error_event is not None:
+            await asyncio.to_thread(self._save_failure, payload, error_event, events)
+            await self._publish_event(payload.task_id, error_event)
+            return
+
         await asyncio.to_thread(self._save_results, payload, ownership.tenant_id, events, adapter.session_id)
+        message_end = terminal_event or translate_event(
+            AgentEvent(
+                type="session_end",
+                data={"usage": adapter.usage.model_dump(), "session_id": adapter.session_id},
+            ),
+            task_id=payload.task_id,
+            message_id=payload.message_id,
+            conversation_id=payload.conversation_id,
+            created_at=int(time.time()),
+        )
+        if message_end is not None:
+            await self._publish_event(payload.task_id, message_end)
 
     def _validate_payload_ownership(self, payload: TaskPayload) -> _TrustedOwnership:
         db_session = self._db_session_factory()
@@ -217,6 +253,33 @@ class AgentWorker:
             api_key=credentials.api_key,
             api_url=credentials.api_url,
         )
+
+    def _save_failure(
+        self,
+        payload: TaskPayload,
+        error_event: TranslatedEvent,
+        events: list[AgentEvent],
+    ) -> None:
+        db_session = self._db_session_factory()
+        try:
+            message = db_session.execute(
+                select(Message).where(
+                    Message.id == payload.message_id,
+                    Message.conversation_id == payload.conversation_id,
+                    Message.app_id == payload.app_id,
+                )
+            ).scalar_one_or_none()
+            if message is None:
+                raise PermissionError("Message does not belong to Agent task resources")
+            message.answer = extract_final_answer(events)
+            message.status = MessageStatus.ERROR
+            message.error = str(error_event.data.get("message") or "Agent task failed")
+            db_session.commit()
+        except Exception:
+            db_session.rollback()
+            raise
+        finally:
+            db_session.close()
 
     def _save_results(
         self,

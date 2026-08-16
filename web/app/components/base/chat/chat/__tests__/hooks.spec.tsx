@@ -1156,6 +1156,59 @@ describe('useChat', () => {
       expect(previousWorkflowAbort.abort).toHaveBeenCalledTimes(1)
     })
 
+    it('should preserve streamed agent response when persisted history answer is empty', async () => {
+      let callbacks: HookCallbacks
+      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+        callbacks = options as HookCallbacks
+      })
+      const onGetConversationMessages = vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: 'm-empty-history',
+            answer: '',
+            message: [],
+            agent_thoughts: [],
+            message_files: [],
+            feedbacks: [],
+            metadata: {},
+            answer_tokens: 0,
+            message_tokens: 0,
+            provider_response_latency: 0,
+            created_at: Date.now(),
+            inputs: {},
+            query: 'quota test',
+          },
+        ],
+      })
+      const { result } = renderHook(() =>
+        useChat(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+          isNewAgent: true,
+        }),
+      )
+
+      act(() => {
+        result.current.handleSend(
+          'test-url',
+          { query: 'quota test' },
+          { onGetConversationMessages },
+        )
+      })
+      await act(async () => {
+        callbacks.onData('API Key请求当前模型配额已用尽', true, {
+          event: 'message',
+          messageId: 'm-empty-history',
+          conversationId: 'c-empty-history',
+          taskId: 't-empty-history',
+        })
+        await callbacks.onCompleted()
+      })
+
+      const answer = result.current.chatList.at(-1)
+      expect(answer?.agent_response_parts).toEqual([
+        { type: 'message', content: 'API Key请求当前模型配额已用尽' },
+      ])
+    })
+
     it('should skip history patch when completed message is not found', async () => {
       let callbacks: HookCallbacks
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {

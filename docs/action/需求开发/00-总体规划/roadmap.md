@@ -177,6 +177,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | Memory | 知识分区 | 跨会话持久化记忆 |
 | Agent Teams | 编排分区 | 多代理协作 |
 | Dynamic Workflows | 编排分区 | JS 脚本控制并行执行 |
+| Claude Agent SDK Client 迁移 | 通用分区 | **P0**：将直接 Claude CLI subprocess 迁移为 `ClaudeSDKClient + ClaudeAgentOptions`；详见 [Claude Agent SDK Client 迁移规划](./claude-agent-sdk-client-migration-roadmap.md) |
 | Claude 兼容模型代理 | 通用分区 | 后续评估 Anthropic-compatible proxy provider，让 Claude Agent SDK 可通过兼容 Anthropic API 的聚合服务访问非官方 Anthropic 模型；不纳入当前 Anthropic 官方模型对接主线 |
 | Agent Runtime 应用级沙箱 | 运行分区 | 从最小环境与路径加固演进到每任务容器、网络出口隔离、租户资源治理；详见 [Agent Runtime 应用级沙箱路线规划](./agent-runtime-sandbox-roadmap.md) |
 | Marketplace | 分发分区 | 能力打包与复用 |

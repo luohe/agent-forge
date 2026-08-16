@@ -1040,10 +1040,11 @@ export const useChat = (
               const messageTokens = newResponseItem.message_tokens ?? 0
               const providerResponseLatency = newResponseItem.provider_response_latency ?? 0
               const historyAnswerFiles = getHistoryAnswerFiles(newResponseItem)
+              const hasPersistedAnswer = !!historyAnswer.trim()
               updateChatTreeNode(responseItem.id, {
-                content: isUseAgentThought ? '' : historyAnswer,
+                content: hasPersistedAnswer ? (isUseAgentThought ? '' : historyAnswer) : responseItem.content,
                 agent_thoughts: historyAgentThoughts,
-                agent_response_parts: undefined,
+                agent_response_parts: hasPersistedAnswer ? undefined : responseItem.agent_response_parts,
                 citation: newResponseItem.retriever_resources,
                 reasoningContent: newResponseItem.metadata?.reasoning,
                 reasoningFinished: true,

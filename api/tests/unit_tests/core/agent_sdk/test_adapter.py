@@ -100,6 +100,27 @@ def test_execute_passes_resume_argument(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert "sess-123" in exec_mock.await_args.args
 
 
+def test_execute_times_out_when_process_does_not_exit_after_stream_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    proc = AsyncMock()
+    proc.stdout = FakeStdout([{"type": "result", "session_id": "sess-123"}])
+    proc.stderr.read = AsyncMock(return_value=b"")
+    proc.wait = AsyncMock(side_effect=TimeoutError)
+    proc.returncode = None
+    proc.terminate = AsyncMock()
+    proc.kill = AsyncMock()
+    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(return_value=proc))
+
+    adapter = ClaudeAdapter(cli_path="claude")
+    sdk_config = config().model_copy(update={"process_exit_timeout_seconds": 0.01})
+
+    with pytest.raises(AdapterTimeoutError, match="did not exit"):
+        asyncio.run(collect_events(adapter.execute("hi", workspace=tmp_path, config=sdk_config)))
+
+    proc.terminate.assert_called_once()
+
+
 def test_execute_raises_process_error_on_nonzero_exit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     proc = AsyncMock()
     proc.stdout = FakeStdout([])
