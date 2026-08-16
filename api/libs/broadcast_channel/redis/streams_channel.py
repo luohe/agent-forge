@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Self, override
 
 from extensions.redis_names import serialize_redis_name
@@ -13,6 +13,32 @@ from libs.broadcast_channel.signals import SIG_CLOSE
 from redis import Redis, RedisCluster
 
 logger = logging.getLogger(__name__)
+
+
+def _iter_xread_streams(streams: object) -> Iterator[tuple[object, object]]:
+    if isinstance(streams, Mapping):
+        return iter(streams.items())
+
+    return iter(streams)  # type: ignore[arg-type]
+
+
+def _iter_xread_entries(entries: object) -> Iterator[tuple[object, object]]:
+    if isinstance(entries, Mapping):
+        return iter(entries.items())
+
+    if isinstance(entries, (list, tuple)) and len(entries) == 1:
+        nested_entries = entries[0]
+        if isinstance(nested_entries, (list, tuple)) and _looks_like_entry_sequence(nested_entries):
+            return iter(nested_entries)  # type: ignore[return-value]
+
+    return iter(entries)  # type: ignore[arg-type]
+
+
+def _looks_like_entry_sequence(value: list[object] | tuple[object, ...]) -> bool:
+    if not value:
+        return True
+    first_entry = value[0]
+    return isinstance(first_entry, (list, tuple)) and len(first_entry) == 2
 
 
 class StreamsBroadcastChannel:
@@ -71,15 +97,40 @@ class StreamsTopic:
         return self
 
     def subscribe(self) -> Subscription:
-        return _StreamsSubscription(self._client, self._key)
+        return _StreamsSubscription(
+            self._client,
+            self._key,
+            initial_last_id=_latest_stream_id(self._client, self._key),
+        )
+
+
+def _latest_stream_id(client: Redis | RedisCluster, key: str) -> object:
+    try:
+        entries = client.xrevrange(key, max="+", min="-", count=1)
+    except Exception:
+        logger.exception("Failed to read latest stream ID for key %s", key)
+        return "$"
+    if not entries:
+        return "0-0"
+    first_entry = entries[0]
+    if isinstance(first_entry, (list, tuple)) and first_entry:
+        return first_entry[0]
+    return "$"
 
 
 class _StreamsSubscription(Subscription):
     _SENTINEL = object()
 
-    def __init__(self, client: Redis | RedisCluster, key: str):
+    def __init__(
+        self,
+        client: Redis | RedisCluster,
+        key: str,
+        *,
+        initial_last_id: object = "$",
+    ):
         self._client = client
         self._key = key
+        self._initial_last_id = initial_last_id
 
         self._queue: queue.Queue[object] = queue.Queue()
 
@@ -104,10 +155,10 @@ class _StreamsSubscription(Subscription):
         # since this method runs in a dedicated thread, acquiring `_lock` inside this method won't cause
         # deadlock.
 
-        # Setting initial last id to `$` to signal redis that we only want new messages.
-        #
-        # ref: https://redis.io/docs/latest/commands/xread/#the-special--id
-        last_id = "$"
+        # Start from the stream ID captured when subscribe() was called. This
+        # preserves events published by a synchronous dispatch immediately after
+        # subscription setup, without replaying events that predate the subscriber.
+        last_id = self._initial_last_id
         try:
             while True:
                 with self._lock:
@@ -117,11 +168,13 @@ class _StreamsSubscription(Subscription):
                 if not streams:
                     continue
 
-                for _, entries in streams:
-                    for entry_id, fields in entries:
+                for _, entries in _iter_xread_streams(streams):
+                    for entry_id, fields in _iter_xread_entries(entries):
                         data = None
                         if isinstance(fields, dict):
                             data = fields.get(b"data")
+                            if data is None:
+                                data = fields.get("data")
                         data_bytes: bytes | None = None
                         match data:
                             case str():

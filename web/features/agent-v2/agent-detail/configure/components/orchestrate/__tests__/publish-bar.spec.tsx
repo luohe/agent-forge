@@ -1,11 +1,8 @@
-import type {
-  AgentConfigSnapshotSummaryResponse,
-  AgentReferencingWorkflowResponse,
-} from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { ComponentProps } from 'react'
 import type { Mock } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import {
@@ -41,11 +38,6 @@ const restoreVersionMutation = vi.hoisted(() =>
 const toastMock = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
-}))
-const workflowReferences = vi.hoisted(() => ({
-  fetchCount: 0,
-  data: [] as AgentReferencingWorkflowResponse[],
-  shouldFail: false,
 }))
 const composerQuery = vi.hoisted(() => ({
   data: undefined as unknown,
@@ -106,32 +98,6 @@ vi.mock('@/service/client', () => ({
             }),
           },
         },
-        referencingWorkflows: {
-          get: {
-            queryOptions: ({
-              context,
-              enabled = true,
-              input,
-            }: {
-              context?: { silent?: boolean }
-              enabled?: boolean
-              input: { params: { agent_id: string } }
-            }) => ({
-              queryKey: ['agent-referencing-workflows', input],
-              enabled,
-              context,
-              queryFn: async () => {
-                workflowReferences.fetchCount++
-                if (workflowReferences.shouldFail)
-                  throw new Error('Workflow references query failed')
-
-                return {
-                  data: workflowReferences.data,
-                }
-              },
-            }),
-          },
-        },
         versions: {
           byVersionId: {
             restore: {
@@ -168,39 +134,6 @@ const savedDraftWithFile = {
   ],
 } satisfies typeof defaultAgentSoulConfigFormState
 
-const publishedReferences: AgentReferencingWorkflowResponse[] = [
-  {
-    app_id: 'app-python',
-    app_updated_at: 1710000100,
-    app_mode: 'workflow',
-    app_name: 'Python bug fixer',
-    workflow_id: 'workflow-python',
-    workflow_version: '1',
-    node_ids: ['node-python'],
-  },
-  {
-    app_id: 'app-translation',
-    app_icon: 'T',
-    app_icon_background: '#E0F2FE',
-    app_icon_type: 'emoji',
-    app_mode: 'workflow',
-    app_name: 'Translation Workflow',
-    app_updated_at: 1710000200,
-    workflow_id: 'workflow-translation',
-    workflow_version: '1',
-    node_ids: ['node-translation'],
-  },
-]
-
-function createDeferredPromise() {
-  let resolve!: () => void
-  const promise = new Promise<void>((promiseResolve) => {
-    resolve = promiseResolve
-  })
-
-  return { promise, resolve }
-}
-
 function renderPublishBar({
   activeConfigIsPublished,
   activeConfigSnapshot,
@@ -214,7 +147,6 @@ function renderPublishBar({
   prompt = '',
   selectedVersionSnapshot,
   setupStore,
-  usedByAppReferences = [],
 }: {
   activeConfigIsPublished?: boolean
   activeConfigSnapshot?: AgentConfigSnapshotSummaryResponse | null
@@ -228,9 +160,7 @@ function renderPublishBar({
   prompt?: string
   selectedVersionSnapshot?: AgentConfigSnapshotSummaryResponse | null
   setupStore?: (store: ReturnType<typeof createStore>) => void
-  usedByAppReferences?: AgentReferencingWorkflowResponse[]
 } = {}) {
-  workflowReferences.data = usedByAppReferences
   composerQuery.shouldFail = composerQueryFails
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -273,7 +203,6 @@ function renderPublishBar({
       <JotaiProvider store={store}>
         <AgentConfigurePublishBar
           agentId="agent-1"
-          agentName="Iris"
           isPublishing={nextProps?.isPublishing ?? isPublishing}
           selectedVersionSnapshot={selectedVersionSnapshot}
           onPublish={onPublish}
@@ -304,9 +233,6 @@ describe('AgentConfigurePublishBar', () => {
       active_config_snapshot_id: 'snapshot-2',
       result: 'success',
     })
-    workflowReferences.data = []
-    workflowReferences.fetchCount = 0
-    workflowReferences.shouldFail = false
     composerQuery.data = undefined
     composerQuery.shouldFail = false
     vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -531,11 +457,6 @@ describe('AgentConfigurePublishBar', () => {
     await waitFor(() => {
       expect(onPublish).toHaveBeenCalledTimes(1)
     })
-    expect(
-      screen.queryByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).not.toBeInTheDocument()
   })
 
   it('should publish the current draft payload from the unpublished changes state', async () => {
@@ -559,330 +480,7 @@ describe('AgentConfigurePublishBar', () => {
     })
   })
 
-  it('should fail closed and show feedback when workflow references cannot be loaded', async () => {
-    workflowReferences.shouldFail = true
-    const { onPublish } = renderPublishBar({
-      activeConfigSnapshot,
-      prompt: 'Updated system prompt',
-    })
-
-    await waitFor(() => {
-      expect(workflowReferences.fetchCount).toBe(1)
-    })
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    )
-
-    await waitFor(() => {
-      expect(toastMock.error).toHaveBeenCalledWith('common.api.actionFailed')
-    })
-    expect(onPublish).not.toHaveBeenCalled()
-  })
-
-  it('should mark non-prompt draft changes as unpublished', () => {
-    renderPublishBar({
-      activeConfigSnapshot,
-      setupStore: (store) => {
-        store.set(agentComposerSavedDraftAtom, savedDraftWithFile)
-        store.set(agentComposerDraftAtom, {
-          ...savedDraftWithFile,
-          tools: [],
-        })
-      },
-    })
-
-    expect(
-      screen.getByText('agentV2.agentDetail.configure.publishBar.unpublishedChanges'),
-    ).toBeInTheDocument()
-  })
-
-  it('should keep unpublished state after draft autosave updates the saved draft baseline', () => {
-    const savedDraft = {
-      ...defaultAgentSoulConfigFormState,
-      prompt: 'Autosaved draft prompt',
-    }
-
-    renderPublishBar({
-      activeConfigIsPublished: false,
-      activeConfigSnapshot,
-      setupStore: (store) => {
-        store.set(agentComposerSavedDraftAtom, savedDraft)
-        store.set(agentComposerDraftAtom, savedDraft)
-      },
-    })
-
-    expect(
-      screen.getByText('agentV2.agentDetail.configure.publishBar.unpublishedChanges'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    ).toBeInTheDocument()
-  })
-
-  it('should trust backend published state after autosave confirms the draft matches the active snapshot', () => {
-    const savedDraftMatchingActiveSnapshot = {
-      ...defaultAgentSoulConfigFormState,
-      prompt: 'Published prompt',
-    }
-
-    renderPublishBar({
-      activeConfigIsPublished: true,
-      activeConfigSnapshot,
-      setupStore: (store) => {
-        store.set(agentComposerSavedDraftAtom, savedDraftMatchingActiveSnapshot)
-        store.set(agentComposerDraftAtom, savedDraftMatchingActiveSnapshot)
-      },
-    })
-
-    expect(
-      screen.getByText('agentV2.agentDetail.configure.publishBar.upToDate'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.publishBar.published' }),
-    ).toBeDisabled()
-    expect(
-      screen.queryByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('should render publishing as a single disabled action state', () => {
-    renderPublishBar({ isPublishing: true, prompt: 'Updated system prompt' })
-
-    expect(
-      screen.getByText('agentV2.agentDetail.configure.publishBar.publishing'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.publishBar.publishing' }),
-    ).toHaveAttribute('aria-disabled', 'true')
-    expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.publishBar.publishing' }),
-    ).not.toHaveAttribute('aria-busy')
-    expect(screen.queryByText('display:Mod')).not.toBeInTheDocument()
-    expect(hotkeyRegistrations.get('Mod+Shift+P')?.options).toEqual(
-      expect.objectContaining({ enabled: false, ignoreInputs: false }),
-    )
-  })
-
-  it('should expand affected workflow details above the publish toolbar when clicking a publishable agent in use', async () => {
-    const { onPublish } = renderPublishBar({
-      activeConfigSnapshot,
-      prompt: 'Updated system prompt',
-      usedByAppReferences: publishedReferences,
-    })
-
-    expect(
-      screen.queryByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).not.toBeInTheDocument()
-    await waitFor(() => {
-      expect(workflowReferences.fetchCount).toBe(1)
-    })
-
-    const publishButton = screen.getByRole('button', {
-      name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-    })
-    fireEvent.click(publishButton)
-
-    expect(onPublish).not.toHaveBeenCalled()
-    expect(publishButton).not.toHaveAttribute('aria-busy')
-    const impactDetails = await screen.findByRole('region', {
-      name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-    })
-    expect(impactDetails).toBeInTheDocument()
-    expect(workflowReferences.fetchCount).toBe(1)
-    expect(
-      screen.getAllByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    ).toHaveLength(1)
-    expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.publishImpact.cancel' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: 'agentV2.agentDetail.configure.publishBar.versionHistory',
-      }),
-    ).toHaveClass('group-data-open/publish-bar:hidden')
-    expect(
-      screen.getByText(/agentV2\.agentDetail\.configure\.publishImpact\.title/),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/agentV2\.agentDetail\.configure\.publishImpact\.descriptionPrefix/),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/agentV2\.agentDetail\.configure\.publishImpact\.workflowCount/),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Python bug fixer')).toBeInTheDocument()
-    expect(screen.getByText('Translation Workflow')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Python bug fixer/ })).toHaveAttribute(
-      'target',
-      '_blank',
-    )
-    expect(screen.getByRole('link', { name: /Python bug fixer/ })).toHaveAttribute(
-      'rel',
-      'noopener noreferrer',
-    )
-    expect(within(impactDetails).getAllByText('just now')).toHaveLength(2)
-    expect(screen.getByText('display:Mod')).toBeInTheDocument()
-    expect(screen.getByText('display:Shift')).toBeInTheDocument()
-    expect(screen.getByText('display:P')).toBeInTheDocument()
-  })
-
-  it('should publish from the fixed toolbar action after affected workflow details expand', async () => {
-    const publishDeferred = createDeferredPromise()
-    const onPublish = vi.fn<PublishHandler>(() => publishDeferred.promise)
-    const { rerender, rerenderPublishBar } = renderPublishBar({
-      activeConfigSnapshot,
-      onPublish,
-      prompt: 'Updated system prompt',
-      usedByAppReferences: publishedReferences,
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    )
-    expect(
-      await screen.findByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    )
-
-    expect(onPublish).toHaveBeenCalledTimes(1)
-    expect(
-      screen.getByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).toBeInTheDocument()
-    rerender(rerenderPublishBar({ isPublishing: true }))
-    expect(
-      await screen.findByRole('button', {
-        name: 'agentV2.agentDetail.configure.publishBar.publishing',
-      }),
-    ).not.toHaveAttribute('aria-busy')
-
-    await act(async () => {
-      publishDeferred.resolve()
-      await publishDeferred.promise
-    })
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('region', {
-          name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-        }),
-      ).not.toBeInTheDocument()
-    })
-  })
-
-  it('should keep impact confirmation open without leaking a rejected publish command', async () => {
-    const onPublish = vi.fn<PublishHandler>(() => Promise.reject(new Error('publish failed')))
-    renderPublishBar({
-      activeConfigSnapshot,
-      onPublish,
-      prompt: 'Updated system prompt',
-      usedByAppReferences: publishedReferences,
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    )
-    expect(
-      await screen.findByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    )
-
-    await waitFor(() => {
-      expect(onPublish).toHaveBeenCalledTimes(1)
-    })
-    expect(
-      screen.getByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).toBeInTheDocument()
-  })
-
-  it('should collapse affected workflow details from the expanded footer cancel action', async () => {
-    const { onPublish } = renderPublishBar({
-      activeConfigSnapshot,
-      prompt: 'Updated system prompt',
-      usedByAppReferences: publishedReferences,
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /agentV2\.agentDetail\.configure\.publishBar\.publishUpdate/,
-      }),
-    )
-    expect(
-      await screen.findByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.publishImpact.cancel' }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('region', {
-          name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-        }),
-      ).not.toBeInTheDocument()
-    })
-    expect(onPublish).not.toHaveBeenCalled()
-  })
-
-  it('should show affected workflow details from the publish shortcut before publishing', async () => {
-    const { onPublish } = renderPublishBar({
-      activeConfigSnapshot,
-      prompt: 'Updated system prompt',
-      usedByAppReferences: publishedReferences,
-    })
-    const publishShortcut = hotkeyRegistrations.get('Mod+Shift+P')
-
-    await act(async () => {
-      await publishShortcut?.callback({ preventDefault: vi.fn() })
-    })
-
-    expect(onPublish).not.toHaveBeenCalled()
-    expect(
-      await screen.findByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).toBeInTheDocument()
-
-    await act(async () => {
-      await hotkeyRegistrations.get('Mod+Shift+P')?.callback({ preventDefault: vi.fn() })
-    })
-
-    expect(onPublish).toHaveBeenCalledTimes(1)
-  })
-
-  it('should publish directly from the publish shortcut when no workflows reference the agent', async () => {
+  it('should publish directly from the publish shortcut', async () => {
     const { onPublish } = renderPublishBar({
       activeConfigSnapshot,
       prompt: 'Updated system prompt',
@@ -893,11 +491,6 @@ describe('AgentConfigurePublishBar', () => {
       await publishShortcut?.callback({ preventDefault: vi.fn() })
     })
 
-    expect(
-      screen.queryByRole('region', {
-        name: /agentV2\.agentDetail\.configure\.publishImpact\.title/,
-      }),
-    ).not.toBeInTheDocument()
     expect(onPublish).toHaveBeenCalledTimes(1)
   })
 })

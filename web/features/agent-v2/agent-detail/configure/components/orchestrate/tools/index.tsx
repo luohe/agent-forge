@@ -25,12 +25,7 @@ import {
   setProviderToolCredentialAtom,
 } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-detail/configure/feature-flags'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
+import { useAllBuiltInTools, useAllCustomTools, useAllMCPTools } from '@/service/use-tools'
 import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
 import { ConfigureSectionAddButton } from '../common/add-button'
 import { ConfigureSectionEmpty } from '../common/empty'
@@ -120,21 +115,14 @@ const AgentToolItem = memo(
 function useAgentToolProviderMap() {
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
 
   return useMemo(() => {
     const providers = new Map<string, ToolWithProvider>()
     const buildInToolList = Array.isArray(buildInTools) ? buildInTools : []
     const customToolList = Array.isArray(customTools) ? customTools : []
-    const workflowToolList = Array.isArray(workflowTools) ? workflowTools : []
     const mcpToolList = Array.isArray(mcpTools) ? mcpTools : []
-    const allProviders = [
-      ...buildInToolList,
-      ...customToolList,
-      ...workflowToolList,
-      ...mcpToolList,
-    ]
+    const allProviders = [...buildInToolList, ...customToolList, ...mcpToolList]
 
     allProviders.forEach((provider) => {
       providers.set(provider.id, provider)
@@ -146,7 +134,7 @@ function useAgentToolProviderMap() {
     })
 
     return providers
-  }, [buildInTools, customTools, workflowTools, mcpTools])
+  }, [buildInTools, customTools, mcpTools])
 }
 
 function getLocalizedText(text: Record<string, string> | undefined, language: string) {
@@ -385,6 +373,7 @@ function AddToolMenu({
           </>
         ) : (
           <ToolPickerContent
+            excludeWorkflowTools
             focusSearchOnMount
             panelClassName="w-full overflow-hidden"
             supportAddCustomTool

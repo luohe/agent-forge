@@ -7,12 +7,7 @@ import { useMemo } from 'react'
 import { API_PREFIX } from '@/config'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import useTheme from '@/hooks/use-theme'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
+import { useAllBuiltInTools, useAllCustomTools, useAllMCPTools } from '@/service/use-tools'
 import { Theme } from '@/types/app'
 import { basePath } from '@/utils/var'
 
@@ -60,19 +55,17 @@ export function useAgentPromptToolIconResolver() {
   const currentWorkspaceId = useAtomValue(currentWorkspaceIdAtom)
   const { data: builtInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
 
   const providerById = useMemo(() => {
     const allProviders = [
       ...(Array.isArray(builtInTools) ? builtInTools : []),
       ...(Array.isArray(customTools) ? customTools : []),
-      ...(Array.isArray(workflowTools) ? workflowTools : []),
       ...(Array.isArray(mcpTools) ? mcpTools : []),
     ]
 
     return createProviderMap(allProviders)
-  }, [builtInTools, customTools, mcpTools, workflowTools])
+  }, [builtInTools, customTools, mcpTools])
 
   return useMemo(
     () => ({

@@ -40,6 +40,7 @@ type Props = Readonly<{
   ToolPickerContentProps
 
 export type ToolPickerContentProps = Readonly<{
+  excludeWorkflowTools?: boolean
   focusSearchOnMount?: boolean
   panelClassName?: string
   onSelect: (tool: ToolDefaultValue) => void
@@ -52,6 +53,7 @@ export type ToolPickerContentProps = Readonly<{
 export type ToolPickerScope = 'all' | 'plugins' | 'custom' | 'workflow'
 
 export function ToolPickerContent({
+  excludeWorkflowTools = false,
   focusSearchOnMount = false,
   onSelect,
   onSelectMultiple,
@@ -73,7 +75,7 @@ export function ToolPickerContent({
   const shouldFetchCustomTools = scope !== 'plugins' && scope !== 'workflow'
   const { data: customTools } = useAllCustomTools(shouldFetchCustomTools)
   const invalidateCustomTools = useInvalidateAllCustomTools()
-  const shouldFetchWorkflowTools = scope !== 'plugins' && scope !== 'custom'
+  const shouldFetchWorkflowTools = !excludeWorkflowTools && scope !== 'plugins' && scope !== 'custom'
   const { data: workflowTools } = useAllWorkflowTools(shouldFetchWorkflowTools)
   const { data: mcpTools } = useAllMCPTools()
   const invalidateBuiltInTools = useInvalidateAllBuiltInTools()
@@ -102,15 +104,15 @@ export function ToolPickerContent({
       return {
         builtinToolList: [],
         customToolList: [],
-        workflowToolList: workflowTools,
+        workflowToolList: excludeWorkflowTools ? [] : workflowTools,
       }
     }
     return {
       builtinToolList: buildInTools,
       customToolList: customTools,
-      workflowToolList: workflowTools,
+      workflowToolList: excludeWorkflowTools ? [] : workflowTools,
     }
-  }, [scope, buildInTools, customTools, workflowTools])
+  }, [scope, buildInTools, customTools, workflowTools, excludeWorkflowTools])
 
   const handleSelect = (_type: BlockEnum, tool?: ToolDefaultValue) => {
     onSelect(tool!)
@@ -187,7 +189,7 @@ export function ToolPickerContent({
         onFeaturedInstallSuccess={async () => {
           invalidateBuiltInTools()
           invalidateCustomTools()
-          invalidateWorkflowTools()
+          if (!excludeWorkflowTools) invalidateWorkflowTools()
           invalidateMcpTools()
         }}
       />

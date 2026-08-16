@@ -26,12 +26,7 @@ import { ToolType } from '@/app/components/workflow-shared/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow-shared/types'
 import { useGetLanguage } from '@/context/i18n'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-detail/configure/feature-flags'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
+import { useAllBuiltInTools, useAllCustomTools, useAllMCPTools } from '@/service/use-tools'
 import { useAgentPromptToolIconResolver } from './hooks'
 
 export type SlashMenuView = 'main' | 'skills' | 'files' | 'tools' | 'knowledge'
@@ -324,20 +319,18 @@ function AgentPromptToolRows({
   const [expandedProviderIds, setExpandedProviderIds] = useState<Set<string>>(() => new Set())
   const { data: builtInTools = [] } = useAllBuiltInTools()
   const { data: customTools = [] } = useAllCustomTools()
-  const { data: workflowTools = [] } = useAllWorkflowTools()
   const { data: mcpTools = [] } = useAllMCPTools()
   const configuredCliTools = ENABLE_AGENT_CLI_TOOLS
     ? configuredTools.filter((tool) => tool.kind === 'cli')
     : []
   const availableProviders = useMemo(() => {
-    if (activeTab === 'all') return [...builtInTools, ...workflowTools, ...customTools, ...mcpTools]
+    if (activeTab === 'all') return [...builtInTools, ...customTools, ...mcpTools]
     if (activeTab === ToolType.BuiltIn) return builtInTools
-    if (activeTab === ToolType.Workflow) return workflowTools
     if (activeTab === ToolType.Custom) return customTools
     if (activeTab === ToolType.MCP) return mcpTools
 
     return []
-  }, [activeTab, builtInTools, customTools, mcpTools, workflowTools])
+  }, [activeTab, builtInTools, customTools, mcpTools])
 
   const selectedTools = useMemo(
     () => configuredTools.flatMap(toSelectedToolValue),
@@ -348,10 +341,6 @@ function AgentPromptToolRows({
     {
       key: ToolType.BuiltIn,
       label: t(($) => $['agentDetail.configure.tools.toolTabs.plugins']),
-    },
-    {
-      key: ToolType.Workflow,
-      label: t(($) => $['agentDetail.configure.tools.toolTabs.workflow']),
     },
     { key: ToolType.Custom, label: t(($) => $['agentDetail.configure.tools.toolTabs.custom']) },
     { key: ToolType.MCP, label: t(($) => $['agentDetail.configure.tools.toolTabs.mcp']) },
@@ -528,8 +517,6 @@ function getProviderLabel(provider: ToolWithProvider, language: string) {
 }
 
 function getProviderTypeLabel(provider: ToolWithProvider, t: TFunction<'agentV2'>) {
-  if (provider.type === CollectionType.workflow)
-    return t(($) => $['agentDetail.configure.tools.toolTabs.workflow'])
   if (provider.type === CollectionType.custom)
     return t(($) => $['agentDetail.configure.tools.toolTabs.custom'])
   if (provider.type === CollectionType.mcp)

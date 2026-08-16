@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent_sdk.adapter import ClaudeAdapter
-from core.agent_sdk.credentials import get_anthropic_api_key
+from core.agent_sdk.credentials import get_anthropic_runtime_credentials
 from core.agent_sdk.event_translator import build_thought_records, extract_final_answer, extract_usage, translate_event
 from core.agent_sdk.exceptions import AgentConfigError
 from core.agent_sdk.types import AgentEvent, SdkExecutionConfig, TaskPayload, TranslatedEvent
@@ -200,7 +200,11 @@ class AgentWorker:
         if not system_prompt.strip():
             raise AgentConfigError("active Agent config snapshot is missing a system prompt")
         sdk_config = snapshot.sdk
-        api_key = get_anthropic_api_key(ownership.tenant_id)
+        credentials = get_anthropic_runtime_credentials(
+            tenant_id=ownership.tenant_id,
+            provider=model_config.model_provider,
+            model=model_config.model,
+        )
         return SdkExecutionConfig(
             model=model_config.model,
             system_prompt=system_prompt,
@@ -210,7 +214,8 @@ class AgentWorker:
             permission_mode=sdk_config.permission_mode,
             allowed_tools=sdk_config.allowed_tools,
             disallowed_tools=sdk_config.disallowed_tools,
-            api_key=api_key,
+            api_key=credentials.api_key,
+            api_url=credentials.api_url,
         )
 
     def _save_results(

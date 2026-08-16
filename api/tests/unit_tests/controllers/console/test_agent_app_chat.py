@@ -10,11 +10,12 @@ from controllers.console.agent_app.chat import ConsoleAgentChatStopApi, build_ag
 def test_build_agent_sse_response_dispatches_inside_on_subscribe(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
-    def fake_stream_topic_events(*, topic, idle_timeout, on_subscribe, terminal_events):
+    def fake_stream_topic_events(*, topic, idle_timeout, on_subscribe, terminal_events, as_sse):
+        assert as_sse is True
         calls.append("subscribe")
         on_subscribe()
         calls.append("stream")
-        yield {"event": "message_end"}
+        yield 'data: {"event": "message_end"}\n\n'
 
     monkeypatch.setattr("controllers.console.agent_app.chat.stream_topic_events", fake_stream_topic_events)
     dispatch = Mock(return_value=("task-1", "agent:task-1"))
@@ -23,7 +24,7 @@ def test_build_agent_sse_response_dispatches_inside_on_subscribe(monkeypatch: py
 
     assert calls == ["subscribe", "stream"]
     dispatch.assert_called_once()
-    assert events == [{"event": "message_end"}]
+    assert events == ['data: {"event": "message_end"}\n\n']
 
 
 def test_console_stop_route_accepts_non_uuid_task_id() -> None:

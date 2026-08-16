@@ -40,6 +40,8 @@ class ClaudeAdapter:
         args = self._build_args(query, config=config, resume_session_id=resume_session_id)
         env = os.environ.copy()
         env["ANTHROPIC_API_KEY"] = config.api_key
+        if config.api_url:
+            env["ANTHROPIC_BASE_URL"] = config.api_url
 
         try:
             self._proc = await asyncio.create_subprocess_exec(
@@ -81,7 +83,15 @@ class ClaudeAdapter:
         await _terminate_process(proc)
 
     def _build_args(self, query: str, *, config: SdkExecutionConfig, resume_session_id: str | None) -> list[str]:
-        args = [self._cli_path, "--output-format", "stream-json", "--model", config.model]
+        args = [
+            self._cli_path,
+            "--print",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            config.model,
+        ]
         if config.system_prompt:
             args.extend(["--system-prompt", config.system_prompt])
         if config.max_turns:

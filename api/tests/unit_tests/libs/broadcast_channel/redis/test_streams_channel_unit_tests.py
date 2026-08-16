@@ -11,6 +11,8 @@ from libs.broadcast_channel.redis.streams_channel import (
     StreamsBroadcastChannel,
     StreamsTopic,
     _StreamsSubscription,
+    _iter_xread_entries,
+    _iter_xread_streams,
 )
 
 
@@ -43,6 +45,10 @@ class FakeStreamsRedis:
 
     def expire(self, key: str, seconds: int) -> None:
         self._expire_calls[key] = self._expire_calls.get(key, 0) + 1
+
+    def xrevrange(self, key: str, max: str = "+", min: str = "-", count: int | None = None):
+        entries = list(reversed(self._store.get(key, [])))
+        return entries if count is None else entries[:count]
 
     # Consumer API
     def xread(self, streams: dict[str, Any], block: int | None = None, count: int | None = None):
@@ -202,6 +208,41 @@ class TestStreamsBroadcastChannel:
         assert "Failed to set expire for stream key" in caplog.text
 
 
+class TestXreadStreamNormalization:
+    def test_iterates_standard_redis_py_list_shape(self):
+        streams = [(b"stream:alpha", [(b"1-0", {b"data": b"hello"})])]
+
+        assert list(_iter_xread_streams(streams)) == streams
+
+    def test_iterates_mapping_shape_returned_by_some_clients(self):
+        streams = {b"stream:alpha": [(b"1-0", {b"data": b"hello"})]}
+
+        assert list(_iter_xread_streams(streams)) == [
+            (b"stream:alpha", [(b"1-0", {b"data": b"hello"})]),
+        ]
+
+
+class TestXreadEntryNormalization:
+    def test_iterates_standard_redis_py_list_shape(self):
+        entries = [(b"1-0", {b"data": b"hello"})]
+
+        assert list(_iter_xread_entries(entries)) == entries
+
+    def test_iterates_mapping_shape_returned_by_some_clients(self):
+        entries = {b"1-0": {b"data": b"hello"}}
+
+        assert list(_iter_xread_entries(entries)) == [
+            (b"1-0", {b"data": b"hello"}),
+        ]
+
+    def test_flattens_resp3_single_nested_entry_list_shape(self):
+        entries = [[(b"1-0", {b"data": b"hello"})]]
+
+        assert list(_iter_xread_entries(entries)) == [
+            (b"1-0", {b"data": b"hello"}),
+        ]
+
+
 class TestStreamsSubscription:
     def test_subscribe_only_receives_messages_published_after_subscription_starts(
         self,
@@ -227,6 +268,17 @@ class TestStreamsSubscription:
 
         assert received == [b"after-subscribe-1", b"after-subscribe-2"]
 
+    def test_synchronous_dispatch_after_subscribe_is_not_lost(self, streams_channel: StreamsBroadcastChannel):
+        topic = streams_channel.topic("sync-dispatch")
+        subscription = topic.subscribe()
+
+        topic.publish(b"published-before-listener-thread-starts")
+
+        try:
+            assert subscription.receive(timeout=0.2) == b"published-before-listener-thread-starts"
+        finally:
+            subscription.close()
+
     def test_receive_timeout_returns_none(self, streams_channel: StreamsBroadcastChannel):
         topic = streams_channel.topic("delta")
         sub = topic.subscribe()
@@ -250,6 +302,106 @@ class TestStreamsSubscription:
         topic.publish(b"payload")
         # No expire recorded when retention is disabled
         assert fake_redis._expire_calls.get("stream:zeta") is None
+
+    def test_listener_accepts_mapping_xread_shape(self):
+        class OneShotRedis:
+            def __init__(self) -> None:
+                self._calls = 0
+
+            def xread(self, streams: dict[str, Any], block: int | None = None, count: int | None = None):
+                self._calls += 1
+                if self._calls == 1:
+                    key = next(iter(streams))
+                    return {key: [("1-0", {b"data": b"hello"})]}
+                subscription._closed = True
+                return {}
+
+        subscription = _StreamsSubscription(OneShotRedis(), "stream:mapping-shape")
+        subscription._listen()
+
+        received: list[bytes] = []
+        while not subscription._queue.empty():
+            item = subscription._queue.get_nowait()
+            if item is subscription._SENTINEL:
+                break
+            received.append(bytes(item))
+
+        assert received == [b"hello"]
+
+    def test_listener_accepts_resp3_nested_entries_shape(self):
+        class OneShotRedis:
+            def __init__(self) -> None:
+                self._calls = 0
+
+            def xread(self, streams: dict[str, Any], block: int | None = None, count: int | None = None):
+                self._calls += 1
+                if self._calls == 1:
+                    key = next(iter(streams))
+                    return {key: [[("1-0", {b"data": b"hello"})]]}
+                subscription._closed = True
+                return []
+
+        subscription = _StreamsSubscription(OneShotRedis(), "stream:resp3-nested-entries-shape")
+        subscription._listen()
+
+        received: list[bytes] = []
+        while not subscription._queue.empty():
+            item = subscription._queue.get_nowait()
+            if item is subscription._SENTINEL:
+                break
+            received.append(bytes(item))
+
+        assert received == [b"hello"]
+
+    def test_listener_accepts_mapping_entries_shape(self):
+        class OneShotRedis:
+            def __init__(self) -> None:
+                self._calls = 0
+
+            def xread(self, streams: dict[str, Any], block: int | None = None, count: int | None = None):
+                self._calls += 1
+                if self._calls == 1:
+                    key = next(iter(streams))
+                    return [(key, {"1-0": {b"data": b"hello"}})]
+                subscription._closed = True
+                return []
+
+        subscription = _StreamsSubscription(OneShotRedis(), "stream:mapping-entries-shape")
+        subscription._listen()
+
+        received: list[bytes] = []
+        while not subscription._queue.empty():
+            item = subscription._queue.get_nowait()
+            if item is subscription._SENTINEL:
+                break
+            received.append(bytes(item))
+
+        assert received == [b"hello"]
+
+    def test_listener_reads_string_data_field_from_decoded_clients(self):
+        class OneShotRedis:
+            def __init__(self) -> None:
+                self._calls = 0
+
+            def xread(self, streams: dict[str, Any], block: int | None = None, count: int | None = None):
+                self._calls += 1
+                if self._calls == 1:
+                    key = next(iter(streams))
+                    return [(key, [("1-0", {"data": "hello"})])]
+                subscription._closed = True
+                return []
+
+        subscription = _StreamsSubscription(OneShotRedis(), "stream:string-data-field")
+        subscription._listen()
+
+        received: list[bytes] = []
+        while not subscription._queue.empty():
+            item = subscription._queue.get_nowait()
+            if item is subscription._SENTINEL:
+                break
+            received.append(bytes(item))
+
+        assert received == [b"hello"]
 
     @pytest.mark.parametrize(
         ("case"),

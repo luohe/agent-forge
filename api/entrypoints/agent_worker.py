@@ -18,15 +18,20 @@ async def main() -> None:
 
     from configs import dify_config
     from core.agent_sdk.worker import AgentWorker
+    from core.db.session_factory import configure_session_factory
+    from extensions.ext_redis import redis_client
 
     engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
+    configure_session_factory(engine)
     db_session_factory = sessionmaker(bind=engine)
-    redis_client, broadcast_redis = create_redis_clients(aioredis, dify_config)
+    task_redis, broadcast_redis = create_redis_clients(aioredis, dify_config)
+    sync_redis, _ = create_sync_redis_clients(dify_config)
+    redis_client.initialize(sync_redis)
 
-    await preflight_check(redis_client, engine, dify_config)
+    await preflight_check(task_redis, engine, dify_config)
 
     worker = AgentWorker(
-        redis=redis_client,
+        redis=task_redis,
         db_session_factory=db_session_factory,
         broadcast_redis=broadcast_redis,
         concurrency=int(os.environ.get("AGENT_WORKER_CONCURRENCY", "10")),
@@ -42,6 +47,14 @@ def create_redis_clients(aioredis: Any, config: Any) -> tuple[Any, Any]:
     redis_url = build_redis_url(config)
     broadcast_url = build_broadcast_redis_url(config, redis_url)
     return aioredis.from_url(redis_url), aioredis.from_url(broadcast_url)
+
+
+def create_sync_redis_clients(config: Any) -> tuple[Any, Any]:
+    import redis
+
+    redis_url = build_redis_url(config)
+    broadcast_url = build_broadcast_redis_url(config, redis_url)
+    return redis.Redis.from_url(redis_url), redis.Redis.from_url(broadcast_url)
 
 
 def build_broadcast_redis_url(config: Any, fallback_url: str) -> str:

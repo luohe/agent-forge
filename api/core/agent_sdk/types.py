@@ -39,6 +39,7 @@ class SdkExecutionConfig(BaseModel):
     allowed_tools: list[str] = Field(default_factory=list)
     disallowed_tools: list[str] = Field(default_factory=list)
     api_key: str
+    api_url: str | None = None
     idle_timeout_seconds: int = 300
 
 

@@ -34,7 +34,6 @@ type AgentOrchestratePanelProps = {
   appId?: string
   nodeId?: string
   agentSoulConfig?: AgentConfigSnapshotDetailResponse['config_snapshot']
-  agentName?: string | null
   currentModel?: AgentComposerModel
   textGenerationModelList: Model[]
   isPublishing?: boolean
@@ -59,7 +58,6 @@ export function AgentOrchestratePanel({
   appId,
   nodeId,
   agentSoulConfig: _agentSoulConfig,
-  agentName,
   currentModel,
   textGenerationModelList,
   isPublishing,
@@ -86,7 +84,6 @@ export function AgentOrchestratePanel({
     (showPublishBar ? (
       <AgentConfigurePublishBar
         agentId={agentId}
-        agentName={agentName}
         isPublishing={isPublishing}
         selectedVersionSnapshot={selectedVersionSnapshot}
         onPublish={onPublish}

@@ -128,3 +128,22 @@ def test_stream_topic_events_can_continue_past_pause():
     assert next(generator)["event"] == StreamEvent.WORKFLOW_FINISHED.value
     with pytest.raises(StopIteration):
         next(generator)
+
+
+def test_stream_topic_events_can_emit_sse_frames():
+    topic = FakeTopic()
+    topic.publish(json.dumps({"event": StreamEvent.MESSAGE.value, "answer": "hi"}).encode())
+    topic.publish(json.dumps({"event": StreamEvent.MESSAGE_END.value}).encode())
+
+    generator = stream_topic_events(
+        topic=topic,
+        idle_timeout=1.0,
+        terminal_events=[StreamEvent.MESSAGE_END.value],
+        as_sse=True,
+    )
+
+    assert next(generator) == 'data: {"event": "ping"}\n\n'
+    assert next(generator) == 'data: {"event": "message", "answer": "hi"}\n\n'
+    assert next(generator) == 'data: {"event": "message_end"}\n\n'
+    with pytest.raises(StopIteration):
+        next(generator)

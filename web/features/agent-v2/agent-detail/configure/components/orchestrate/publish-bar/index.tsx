@@ -1,38 +1,26 @@
 'use client'
 
-import type {
-  AgentConfigSnapshotSummaryResponse,
-  AgentReferencingWorkflowResponse,
-  AgentReferencingWorkflowsResponse,
-} from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { Hotkey } from '@tanstack/react-hotkeys'
 import { Button } from '@langgenius/dify-ui/button'
-import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { toast } from '@langgenius/dify-ui/toast'
 import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isAgentComposerDirtyAtom } from '@/features/agent-v2/agent-composer/store'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/client'
-import { AgentPublishImpactDetails } from './publish-impact-details'
 
 const PUBLISH_AGENT_HOTKEY = 'Mod+Shift+P' satisfies Hotkey
 
 type AgentConfigurePublishState = 'draft' | 'publishing' | 'published' | 'unpublished'
 
-type PublishBarMode =
-  | { status: 'compact' }
-  | { status: 'confirmingImpact'; references: AgentReferencingWorkflowResponse[] }
-
 type AgentConfigurePublishBarProps = {
   agentId: string
-  agentName?: string | null
   isPublishing?: boolean
   selectedVersionSnapshot?: AgentConfigSnapshotSummaryResponse | null
   onPublish?: () => void | Promise<void>
@@ -77,7 +65,6 @@ function PublishShortcut() {
 
 export function AgentConfigurePublishBar({
   agentId,
-  agentName,
   isPublishing = false,
   selectedVersionSnapshot,
   onPublish,
@@ -89,7 +76,6 @@ export function AgentConfigurePublishBar({
   const { t: tCommon } = useTranslation('common')
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const queryClient = useQueryClient()
-  const [publishBarMode, setPublishBarMode] = useState<PublishBarMode>({ status: 'compact' })
   const composerQuery = useQuery(
     consoleQuery.agent.byAgentId.composer.get.queryOptions({
       input: {
@@ -121,19 +107,6 @@ export function AgentConfigurePublishBar({
     composerQuery.isSuccess &&
     !isPublishing &&
     (publishableState === 'draft' || publishableState === 'unpublished')
-  const workflowReferencesQueryOptions =
-    consoleQuery.agent.byAgentId.referencingWorkflows.get.queryOptions({
-      input: {
-        params: {
-          agent_id: agentId,
-        },
-      },
-      context: {
-        silent: true,
-      },
-      enabled: publishIsAvailable && !selectedVersionSnapshot,
-    })
-  const workflowReferencesQuery = useQuery(workflowReferencesQueryOptions)
   const restoreVersionMutation = useMutation(
     consoleQuery.agent.byAgentId.versions.byVersionId.restore.post.mutationOptions(),
   )
@@ -189,35 +162,10 @@ export function AgentConfigurePublishBar({
     if (!canPublish) return
 
     await onPublish?.()
-    setPublishBarMode({ status: 'compact' })
   }
 
   const handlePublishRequest = async () => {
     if (!canPublish) return
-
-    if (publishBarMode.status === 'confirmingImpact') {
-      await handlePublish()
-      return
-    }
-
-    let referencesResponse: AgentReferencingWorkflowsResponse | undefined
-    try {
-      referencesResponse =
-        queryClient.getQueryData<AgentReferencingWorkflowsResponse>(
-          workflowReferencesQueryOptions.queryKey,
-        ) ??
-        workflowReferencesQuery.data ??
-        (await queryClient.ensureQueryData(workflowReferencesQueryOptions))
-    } catch {
-      toast.error(tCommon(($) => $['api.actionFailed']))
-      return
-    }
-    const references = referencesResponse?.data ?? []
-
-    if (references.length > 0) {
-      setPublishBarMode({ status: 'confirmingImpact', references })
-      return
-    }
 
     await handlePublish()
   }
@@ -304,23 +252,9 @@ export function AgentConfigurePublishBar({
     }
   >
   const currentStateMeta = stateMeta[publishState]
-  const isConfirmingImpact =
-    publishBarMode.status === 'confirmingImpact' && (canPublish || isPublishing)
-  const impactReferences =
-    publishBarMode.status === 'confirmingImpact' ? publishBarMode.references : []
 
   return (
-    <Collapsible
-      open={isConfirmingImpact}
-      className="group/publish-bar pointer-events-auto w-full overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]"
-    >
-      <CollapsiblePanel className="system-sm-regular text-text-secondary">
-        <AgentPublishImpactDetails
-          publishActionLabel={currentStateMeta.actionLabel}
-          agentName={agentName}
-          references={impactReferences}
-        />
-      </CollapsiblePanel>
+    <div className="pointer-events-auto w-full overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
       <PublishBarActions
         actionIcon={currentStateMeta.actionIcon}
         actionLabel={currentStateMeta.actionLabel}
@@ -330,11 +264,10 @@ export function AgentConfigurePublishBar({
         showShortcut={currentStateMeta.showShortcut}
         statusLabel={currentStateMeta.statusLabel}
         canPublish={canPublish}
-        onCancelImpact={() => setPublishBarMode({ status: 'compact' })}
-        onOpenVersions={() => onOpenVersions?.()}
+        onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
         onPublishRequest={requestPublish}
       />
-    </Collapsible>
+    </div>
   )
 }
 
@@ -347,7 +280,6 @@ function PublishBarActions({
   showShortcut,
   statusLabel,
   canPublish,
-  onCancelImpact,
   onOpenVersions,
   onPublishRequest,
 }: {
@@ -359,18 +291,17 @@ function PublishBarActions({
   showShortcut: boolean
   statusLabel: string
   canPublish: boolean
-  onCancelImpact: () => void
-  onOpenVersions: () => void
+  onOpenVersions?: () => void
   onPublishRequest: () => void
 }) {
   const { t } = useTranslation('agentV2')
 
   return (
-    <div className="flex w-full min-w-0 items-center justify-between gap-2 p-2 group-data-open/publish-bar:justify-end group-data-open/publish-bar:px-4 group-data-open/publish-bar:pt-2 group-data-open/publish-bar:pb-4">
+    <div className="flex w-full min-w-0 items-center justify-between gap-2 p-2">
       <div
         role="status"
         aria-label={`${statusLabel}. ${metaLabel}`}
-        className="flex min-w-0 flex-1 items-center gap-1 px-2 system-xs-regular text-text-tertiary group-data-open/publish-bar:hidden"
+        className="flex min-w-0 flex-1 items-center gap-1 px-2 system-xs-regular text-text-tertiary"
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
           <StatusDot size="small" status={dotStatus} />
@@ -381,22 +312,16 @@ function PublishBarActions({
         </span>
         <span className="min-w-0 truncate">{metaLabel}</span>
       </div>
-      <button
-        type="button"
-        aria-label={t(($) => $['agentDetail.configure.publishBar.versionHistory'])}
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary group-data-open/publish-bar:hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-        onClick={onOpenVersions}
-      >
-        <span aria-hidden className="i-ri-history-line size-4" />
-      </button>
-      <Button
-        type="button"
-        variant="secondary"
-        className="hidden h-8 min-w-18 rounded-lg px-3 group-data-open/publish-bar:inline-flex"
-        onClick={onCancelImpact}
-      >
-        {t(($) => $['agentDetail.configure.publishImpact.cancel'])}
-      </Button>
+      {onOpenVersions && (
+        <button
+          type="button"
+          aria-label={t(($) => $['agentDetail.configure.publishBar.versionHistory'])}
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          onClick={onOpenVersions}
+        >
+          <span aria-hidden className="i-ri-history-line size-4" />
+        </button>
+      )}
       <Button
         type="button"
         variant="primary"

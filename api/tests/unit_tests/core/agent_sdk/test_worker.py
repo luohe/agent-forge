@@ -58,7 +58,10 @@ USER_ID = "550e8400-e29b-41d4-a716-446655440006"
 
 @pytest.fixture
 def _patch_worker_runtime_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    monkeypatch.setattr("core.agent_sdk.worker.get_anthropic_api_key", lambda tenant_id: f"sk-{tenant_id}")
+    monkeypatch.setattr(
+        "core.agent_sdk.worker.get_anthropic_runtime_credentials",
+        lambda **kwargs: SimpleNamespace(api_key=f"sk-{kwargs['tenant_id']}", api_url="https://api.example.com"),
+    )
     monkeypatch.setattr("core.agent_sdk.worker.ensure_workspace", lambda app_id: tmp_path / app_id)
 
 
@@ -168,6 +171,40 @@ def test_validate_payload_ownership_uses_trusted_db_state_and_rejects_mismatched
     assert trusted.tenant_id == TENANT_ID
     with pytest.raises(PermissionError):
         worker._validate_payload_ownership(mismatched)
+
+
+def test_build_execution_config_reads_credentials_for_selected_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, str]] = []
+
+    def fake_credentials(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(api_key="sk-selected", api_url="https://api.example.com")
+
+    monkeypatch.setattr("core.agent_sdk.worker.get_anthropic_runtime_credentials", fake_credentials)
+    worker = AgentWorker(redis=AsyncMock(), db_session_factory=Mock(), broadcast_redis=AsyncMock())
+    ownership = _TrustedOwnership(
+        tenant_id=TENANT_ID,
+        config_snapshot=AgentSoulConfig(
+            model=AgentSoulModelConfig(
+                plugin_id="langgenius/anthropic",
+                model_provider="langgenius/anthropic/anthropic",
+                model="claude-opus-5",
+            ),
+            prompt=AgentSoulPromptConfig(system_prompt="You are helpful."),
+        ),
+    )
+
+    config = worker._build_execution_config(ownership)
+
+    assert calls == [
+        {
+            "tenant_id": TENANT_ID,
+            "provider": "langgenius/anthropic/anthropic",
+            "model": "claude-opus-5",
+        }
+    ]
+    assert config.api_key == "sk-selected"
+    assert config.api_url == "https://api.example.com"
 
 
 def test_build_execution_config_rejects_snapshot_without_model() -> None:

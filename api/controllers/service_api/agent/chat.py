@@ -196,14 +196,13 @@ class ServiceAgentConversationApi(Resource):
         return {"result": "success"}, 200
 
 
-def build_agent_sse_response(
-    *, topic: Any, dispatch: Callable[[], None]
-) -> Generator[dict[str, Any] | str, None, None]:
+def build_agent_sse_response(*, topic: Any, dispatch: Callable[[], None]) -> Generator[str, None, None]:
     yield from stream_topic_events(
         topic=topic,
         idle_timeout=300,
         on_subscribe=dispatch,
         terminal_events=["message_end", "error"],
+        as_sse=True,
     )
 
 

@@ -232,9 +232,16 @@ vi.mock('@/service/client', async () => {
           chatMessages: {
             get: {
               queryKey: ({ input }: { input: unknown }) => getChatMessagesQueryKey(input),
-              queryOptions: ({ input }: { input: unknown }) => ({
+              queryOptions: ({
+                enabled = true,
+                input,
+              }: {
+                enabled?: boolean
+                input: unknown
+              }) => ({
                 queryKey: getChatMessagesQueryKey(input),
                 queryFn: input === skipToken ? skipToken : () => chatMessagesGetMock(input),
+                enabled,
               }),
             },
           },

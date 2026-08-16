@@ -43,7 +43,7 @@ def test_agent_chat_resolves_binding_and_delegates(app: Flask, monkeypatch: pyte
 
     def fake_build(*, topic, dispatch):
         captured["dispatch"] = dispatch
-        return iter([{"event": "message_end"}])
+        return iter(['data: {"event": "message_end"}\n\n'])
 
     monkeypatch.setattr("controllers.console.agent.chat.build_agent_sse_response", fake_build)
 
@@ -167,18 +167,36 @@ def test_agent_conversations_cross_tenant_is_not_found(app: Flask, monkeypatch: 
 def test_agent_messages_resolves_and_delegates(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_app = Mock(id="app-1")
     monkeypatch.setattr("controllers.console.agent.chat.resolve_runtime_app", Mock(return_value=fake_app))
-    pagination = InfiniteScrollPagination(data=[], limit=20, has_more=False)
-    list_messages = Mock(return_value=pagination)
-    monkeypatch.setattr("controllers.console.agent.chat.AgentAppService.list_messages", list_messages)
+    list_chat_messages = Mock(return_value={"data": [], "has_more": False, "limit": 20})
+    monkeypatch.setattr("controllers.console.agent.chat._list_chat_messages", list_chat_messages)
     api = AgentMessagesApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 
-    with app.test_request_context(f"/agent/{_AGENT_ID}/conversations/{_CONVERSATION_ID}/messages"):
+    with app.test_request_context(
+        f"/agent/{_AGENT_ID}/conversations/{_CONVERSATION_ID}/messages?conversation_id={_CONVERSATION_ID}"
+    ):
         body, status = unwrap(api.get)(
             api, current_user=current_user, agent_id=_AGENT_ID, conversation_id=_CONVERSATION_ID
         )
 
     assert status == 200
     assert body == {"data": [], "has_more": False, "limit": 20}
-    assert list_messages.call_args.kwargs["app_model"] is fake_app
-    assert list_messages.call_args.kwargs["conversation_id"] == _CONVERSATION_ID
+    assert list_chat_messages.call_args.kwargs["app_model"] is fake_app
+    assert list_chat_messages.call_args.kwargs["current_user"] is current_user
+
+
+def test_agent_chat_messages_get_uses_generated_contract_shape(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_app = Mock(id="app-1")
+    monkeypatch.setattr("controllers.console.agent.chat.resolve_runtime_app", Mock(return_value=fake_app))
+    list_chat_messages = Mock(return_value={"data": [], "has_more": False, "limit": 20})
+    monkeypatch.setattr("controllers.console.agent.chat._list_chat_messages", list_chat_messages)
+    api = AgentChatMessageApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context(f"/agent/{_AGENT_ID}/chat-messages?conversation_id={_CONVERSATION_ID}"):
+        body, status = unwrap(api.get)(api, current_user=current_user, agent_id=_AGENT_ID)
+
+    assert status == 200
+    assert body == {"data": [], "has_more": False, "limit": 20}
+    assert list_chat_messages.call_args.kwargs["app_model"] is fake_app
+    assert list_chat_messages.call_args.kwargs["current_user"] is current_user

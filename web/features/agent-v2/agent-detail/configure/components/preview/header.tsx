@@ -108,6 +108,7 @@ function PreviewModeItem({
 export function AgentPreviewHeader({
   mode,
   previewEnabled,
+  buildEnabled = true,
   isChatFeaturesOpen,
   onModeChange,
   onToggleChatFeatures,
@@ -120,10 +121,11 @@ export function AgentPreviewHeader({
 }: {
   mode: AgentConfigureRightPanelMode
   previewEnabled: boolean
+  buildEnabled?: boolean
   isChatFeaturesOpen: boolean
   onModeChange: (mode: AgentConfigureRightPanelMode) => void
   onToggleChatFeatures: () => void
-  onOpenWorkingDirectory: () => void
+  onOpenWorkingDirectory?: () => void
   onRefresh: () => void
   refreshDisabled?: boolean
   showWorkingDirectoryAction?: boolean
@@ -158,11 +160,16 @@ export function AgentPreviewHeader({
           value={[mode]}
           onValueChange={(value) => {
             const nextMode = value[0]
-            if (nextMode && (nextMode !== 'preview' || previewEnabled)) onModeChange(nextMode)
+            if (nextMode === 'build' && buildEnabled) onModeChange(nextMode)
+            if (nextMode === 'preview' && previewEnabled) onModeChange(nextMode)
           }}
           aria-label={t(($) => $['agentDetail.configure.rightPanel.modeLabel'])}
         >
-          <SegmentedControlItem<AgentConfigureRightPanelMode> value="build" className="uppercase">
+          <SegmentedControlItem<AgentConfigureRightPanelMode>
+            value="build"
+            disabled={!buildEnabled}
+            className="uppercase"
+          >
             <span aria-hidden className="i-custom-vender-agent-v2-configure-build size-4" />
             {t(($) => $['agentDetail.configure.rightPanel.build'])}
           </SegmentedControlItem>
@@ -209,7 +216,7 @@ export function AgentPreviewHeader({
               {restartButton}
             </AgentConfigureClearSessionConfirmDialog>
           )}
-          {mode === 'build' && showWorkingDirectoryAction && (
+          {mode === 'build' && showWorkingDirectoryAction && onOpenWorkingDirectory && (
             <button
               type="button"
               onClick={onOpenWorkingDirectory}

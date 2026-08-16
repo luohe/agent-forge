@@ -24,13 +24,12 @@ from controllers.console.agent.error import AgentConfigNotReadyHTTPError
 from controllers.console.agent_app.chat import (
     AgentChatMessagePayload,
     AgentConversationPaginationResponse,
-    AgentMessagePaginationResponse,
     _agent_service_session,
     _bounded_limit,
     _conversation_pagination_source,
-    _message_pagination_source,
     build_agent_sse_response,
 )
+from controllers.console.app.message import _list_chat_messages
 from controllers.console.wraps import (
     account_initialization_required,
     setup_required,
@@ -89,6 +88,13 @@ class AgentChatMessageApi(Resource):
         response_iter = build_agent_sse_response(topic=topic, dispatch=dispatch)
         return Response(stream_with_context(response_iter), mimetype="text/event-stream")
 
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, agent_id: UUID):
+        return _list_agent_messages(current_user, agent_id)
+
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
 class AgentChatStopApi(Resource):
@@ -140,6 +146,18 @@ class AgentConversationsApi(Resource):
             return dump_response(AgentConversationPaginationResponse, _conversation_pagination_source(pagination)), 200
 
 
+def _list_agent_messages(current_user: Account, agent_id: UUID):
+    with _agent_service_session() as session:
+        app = resolve_runtime_app(
+            session=session,
+            tenant_id=current_user.current_tenant_id,
+            agent_id=str(agent_id),
+        )
+        if app is None:
+            raise NotFound("Agent not found")
+        return _list_chat_messages(session=session, app_model=app, current_user=current_user), 200
+
+
 @console_ns.route("/agent/<uuid:agent_id>/conversations/<uuid:conversation_id>/messages")
 class AgentMessagesApi(Resource):
     @setup_required
@@ -147,21 +165,4 @@ class AgentMessagesApi(Resource):
     @account_initialization_required
     @with_current_user
     def get(self, current_user: Account, agent_id: UUID, conversation_id: UUID):
-        with _agent_service_session() as session:
-            app = resolve_runtime_app(
-                session=session,
-                tenant_id=current_user.current_tenant_id,
-                agent_id=str(agent_id),
-            )
-            if app is None:
-                raise NotFound("Agent not found")
-            pagination = AgentAppService.list_messages(
-                app_model=app,
-                conversation_id=str(conversation_id),
-                user=current_user,
-                invoke_from="web_app",
-                limit=_bounded_limit(),
-                first_id=request.args.get("first_id") or request.args.get("last_id") or None,
-                session=session,
-            )
-            return dump_response(AgentMessagePaginationResponse, _message_pagination_source(pagination, session)), 200
+        return _list_agent_messages(current_user, agent_id)

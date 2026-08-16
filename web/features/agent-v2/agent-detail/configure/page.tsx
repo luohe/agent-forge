@@ -48,15 +48,16 @@ function AgentConfigurePageContent({ agentId }: AgentConfigurePageProps) {
     ...systemFeaturesQueryOptions(),
     select: (systemFeatures) => systemFeatures.deployment_edition,
   })
-  const previewEnabled = deploymentEdition !== 'COMMUNITY'
-  const rightPanelMode = requestedMode === 'preview' && previewEnabled ? 'preview' : 'build'
+  const buildEnabled = deploymentEdition !== 'COMMUNITY'
+  const previewEnabled = true
+  const rightPanelMode = buildEnabled ? requestedMode : 'preview'
   const changeRightPanelMode = useCallback(
     (nextMode: AgentConfigureRightPanelMode) => {
-      if (nextMode === 'preview' && !previewEnabled) return
+      if (nextMode === 'build' && !buildEnabled) return
 
       return setRequestedMode(nextMode)
     },
-    [previewEnabled, setRequestedMode],
+    [buildEnabled, setRequestedMode],
   )
 
   if (configureData.isPending) {
@@ -69,6 +70,7 @@ function AgentConfigurePageContent({ agentId }: AgentConfigurePageProps) {
       composerRebaseRevision={composerRebaseRevision}
       configureData={configureData}
       previewEnabled={previewEnabled}
+      buildEnabled={buildEnabled}
       rightPanelMode={rightPanelMode}
       onComposerRebase={rebaseComposer}
       onRightPanelModeChange={changeRightPanelMode}

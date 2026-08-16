@@ -1,10 +1,7 @@
 'use client'
 
-import type {
-  AgentConfigSnapshotDetailResponse,
-  AgentSoulConfig,
-} from '@dify/contracts/api/console/agent/types.gen'
-import { skipToken, useQuery } from '@tanstack/react-query'
+import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
+import { useQuery } from '@tanstack/react-query'
 import { useAtom, useAtomValue } from 'jotai'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
@@ -15,7 +12,7 @@ import { agentComposerAppFeaturesAtom } from '@/features/agent-v2/agent-composer
 import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { consoleQuery } from '@/service/client'
 
-export function useAgentConfigureData(agentId: string, selectedVersionId: string | null) {
+export function useAgentConfigureData(agentId: string, _selectedVersionId: string | null = null) {
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: {
@@ -34,41 +31,15 @@ export function useAgentConfigureData(agentId: string, selectedVersionId: string
       },
     }),
   )
-  const publishedVersionId = composerQuery.data?.active_config_snapshot?.id
-  const shouldLoadPublishedVersion = !selectedVersionId && !composerQuery.data?.agent_soul
-  const versionIdToLoad =
-    selectedVersionId ?? (shouldLoadPublishedVersion ? publishedVersionId : undefined)
-  const shouldLoadVersion = !!versionIdToLoad
-  const versionQuery = useQuery(
-    consoleQuery.agent.byAgentId.versions.byVersionId.get.queryOptions({
-      input: versionIdToLoad
-        ? {
-            params: {
-              agent_id: agentId,
-              version_id: versionIdToLoad,
-            },
-          }
-        : skipToken,
-    }),
-  )
-  const versionDetail = versionQuery.data as AgentConfigSnapshotDetailResponse | undefined
-  const activeVersionId =
-    selectedVersionId ?? (shouldLoadPublishedVersion ? publishedVersionId : null)
-  const activeConfigSnapshot = selectedVersionId
-    ? versionDetail
-    : (composerQuery.data?.active_config_snapshot ?? versionDetail)
-  const agentSoulConfig = selectedVersionId
-    ? versionDetail?.config_snapshot
-    : (composerQuery.data?.agent_soul ?? versionDetail?.config_snapshot)
-  const isPending =
-    agentQuery.isPending || composerQuery.isPending || (shouldLoadVersion && versionQuery.isPending)
+  const activeConfigSnapshot = composerQuery.data?.active_config_snapshot
+  const activeVersionId = activeConfigSnapshot?.id ?? null
+  const agentSoulConfig = composerQuery.data?.agent_soul
+  const isPending = agentQuery.isPending || composerQuery.isPending
 
   return {
     agentQuery,
     composerQuery,
-    versionQuery,
-    shouldLoadVersion,
-    selectedVersionId,
+    selectedVersionId: null,
     activeVersionId,
     activeConfigSnapshot,
     agentSoulConfig,

@@ -4,7 +4,7 @@ import type { AgentIconType, AgentSoulConfig } from '@dify/contracts/api/console
 import type { ReactNode, Ref } from 'react'
 import type { AgentChatMessageSender, AgentPreviewChatController } from './chat-conversation'
 import type { AnswerActionPosition } from '@/app/components/base/chat/chat/answer/operation'
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Loading from '@/app/components/base/loading'
 import { consoleQuery } from '@/service/client'
@@ -86,16 +86,15 @@ export function AgentChatRuntime({
   )
   const historyQuery = useQuery(
     consoleQuery.agent.byAgentId.chatMessages.get.queryOptions({
-      input: conversationId
-        ? {
-            params: {
-              agent_id: agentId,
-            },
-            query: {
-              conversation_id: conversationId,
-            },
-          }
-        : skipToken,
+      input: {
+        params: {
+          agent_id: agentId,
+        },
+        query: {
+          conversation_id: conversationId ?? '00000000-0000-0000-0000-000000000000',
+        },
+      },
+      enabled: !!conversationId,
     }),
   )
   const conversationBelongsToCurrentSession =

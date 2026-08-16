@@ -33,6 +33,28 @@ async def collect_events(events: AsyncIterator[AgentEvent]) -> list[AgentEvent]:
     return [event async for event in events]
 
 
+def test_execute_injects_anthropic_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    proc = AsyncMock()
+    proc.stdout = FakeStdout([{"type": "result", "session_id": "sess-123"}])
+    proc.stderr.read = AsyncMock(return_value=b"")
+    proc.wait = AsyncMock(return_value=0)
+    proc.returncode = 0
+    exec_mock = AsyncMock(return_value=proc)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", exec_mock)
+
+    adapter = ClaudeAdapter(cli_path="claude")
+    sdk_config = SdkExecutionConfig(
+        model="claude-sonnet-5",
+        api_key="sk-test",
+        api_url="https://api.example.com",
+    )
+    _ = asyncio.run(collect_events(adapter.execute("hi", workspace=tmp_path, config=sdk_config)))
+
+    env = exec_mock.await_args.kwargs["env"]
+    assert env["ANTHROPIC_API_KEY"] == "sk-test"
+    assert env["ANTHROPIC_BASE_URL"] == "https://api.example.com"
+
+
 def test_execute_yields_normalized_events_and_session_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     proc = AsyncMock()
     proc.stdout = FakeStdout(
@@ -57,7 +79,7 @@ def test_execute_yields_normalized_events_and_session_id(monkeypatch: pytest.Mon
     assert adapter.usage.total_tokens == 5
     exec_mock.assert_awaited_once()
     args = exec_mock.await_args.args
-    assert args[:3] == ("/usr/local/bin/claude", "--output-format", "stream-json")
+    assert args[:5] == ("/usr/local/bin/claude", "--print", "--output-format", "stream-json", "--verbose")
 
 
 def test_execute_passes_resume_argument(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

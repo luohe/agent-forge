@@ -81,6 +81,11 @@ def get_roster_agent(*, session: Session, tenant_id: str, agent_id: str) -> Agen
     return session.scalars(select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id))).one_or_none()
 
 
+def get_roster_agent_by_app_id(*, session: Session, tenant_id: str, app_id: str) -> Agent | None:
+    """Load the roster agent bound to an Agent App under the tenant owner chain."""
+    return session.scalars(select(Agent).where(Agent.app_id == app_id, *_roster_conditions(tenant_id))).one_or_none()
+
+
 def resolve_runtime_app(*, session: Session, tenant_id: str, agent_id: str) -> App | None:
     """Resolve the Agent App bound to a roster agent, server-side only.
 

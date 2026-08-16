@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <title>UX Design Validation: Agent Console MVP</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --surface: #ffffff;
+        --border: #e7e5e4;
+        --text: #1c1917;
+        --muted: #78716c;
+        --verdict-strong: #16a34a;
+        --verdict-adequate: #65a30d;
+        --verdict-thin: #d97706;
+        --verdict-broken: #dc2626;
+        --sev-low: #64748b;
+        --sev-medium: #ca8a04;
+        --sev-high: #ea580c;
+        --sev-critical: #dc2626;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif;
+        background: var(--bg); color: var(--text); line-height: 1.6; font-size: 15px;
+      }
+      .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+      header.report-header {
+        display: flex; align-items: flex-start; justify-content: space-between;
+        gap: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 24px;
+      }
+      .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+      .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+      .synthesis {
+        background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--muted);
+        border-radius: 8px; padding: 18px 22px; margin-bottom: 24px; font-size: 15.5px;
+      }
+      .synthesis p { margin: 0 0 10px; }
+      .synthesis p:last-child { margin-bottom: 0; }
+      .dimension-summary {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 24px;
+      }
+      .dim-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+      .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+      .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+      section.dimension, section.reviewer-section { margin-bottom: 14px; }
+      section.dimension details, section.reviewer-section details {
+        background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+      }
+      section summary {
+        padding: 14px 20px; cursor: pointer; user-select: none; list-style: none;
+        display: flex; align-items: center; gap: 12px;
+      }
+      section summary::-webkit-details-marker { display: none; }
+      section summary::before {
+        content: '▸'; display: inline-block; color: var(--muted); transition: transform 0.15s ease;
+      }
+      section details[open] summary::before { transform: rotate(90deg); }
+      section summary h2 { display: inline; margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.005em; flex: 1; }
+      .verdict-pill {
+        font-size: 11px; padding: 3px 10px; border-radius: 999px; font-weight: 600;
+        text-transform: uppercase; letter-spacing: 0.04em; color: white;
+      }
+      .verdict-strong { background: var(--verdict-strong); }
+      .verdict-adequate { background: var(--verdict-adequate); }
+      .verdict-thin { background: var(--verdict-thin); }
+      .verdict-broken { background: var(--verdict-broken); }
+      .dim-body { padding: 4px 20px 18px; }
+      .dim-judgment { color: var(--text); font-size: 14.5px; }
+      .dim-judgment p { margin: 0 0 10px; }
+      .findings-list { padding: 0 20px 4px; }
+      article.finding { padding: 14px 0; border-top: 1px solid var(--border); }
+      article.finding:first-child { border-top: none; }
+      article.finding header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+      .badge {
+        font-size: 10.5px; padding: 3px 8px; border-radius: 4px; font-weight: 600;
+        text-transform: uppercase; letter-spacing: 0.04em; line-height: 1.4;
+      }
+      .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+      .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+      .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+      .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+      .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+      .finding-location { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+      .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+      .finding-fix strong { color: var(--muted); font-weight: 500; }
+      .reviewer-source { font-size: 12px; color: var(--muted); font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+      .mechanical {
+        background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+        padding: 16px 20px; margin-top: 24px; font-size: 14px;
+      }
+      .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+      .mechanical ul { margin: 0; padding-left: 20px; }
+      .mechanical li { margin-bottom: 4px; color: var(--text); }
+      footer.report-footer {
+        margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border);
+        font-size: 12px; color: var(--muted); font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+      }
+      footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header class="report-header">
+        <div class="title">
+          <h1>Agent Console MVP — UX Design Validation Report</h1>
+          <div class="subtitle">docs/action/需求开发/ux-designs/ux-AgentForge-2026-08-14/</div>
+        </div>
+      </header>
+
+      <div class="synthesis">
+        <p>Spine pair 结构完整、形态合规，状态机与关键旅程覆盖扎实，忠实反映“最小侵入复用 + 边改边测”的已确认决策，无 broken 项。</p>
+        <p>定稿前需修复三个 high：DESIGN.md token 用中文散文 note 而非可机械解析的现有 Dify token 名；Roster surface 的 empty/loading/error/permission-denied 未进入 State Patterns；双栏工作台缺 landmark/region 与区域间跳转。其余为组件命名不一致、US 编号未映射、工作室默认列表不重复展示未显性化等中低级问题。</p>
+        <p>子 Agent 因模型授权（401）多次失败，本报告由主会话逐项执行八类 rubric + 可访问性 + 需求追踪合成。</p>
+      </div>
+
+      <div class="dimension-summary">
+        <div class="dim-card"><div class="dim-name">Flow coverage</div><div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div></div>
+        <div class="dim-card"><div class="dim-name">Token completeness</div><div class="dim-verdict" style="color: var(--verdict-thin)">thin</div></div>
+        <div class="dim-card"><div class="dim-name">Component coverage</div><div class="dim-verdict" style="color: var(--verdict-thin)">thin</div></div>
+        <div class="dim-card"><div class="dim-name">State coverage</div><div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div></div>
+        <div class="dim-card"><div class="dim-name">Visual reference</div><div class="dim-verdict" style="color: var(--muted)">n/a</div></div>
+        <div class="dim-card"><div class="dim-name">Bloat & overspec</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+        <div class="dim-card"><div class="dim-name">Inheritance</div><div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div></div>
+        <div class="dim-card"><div class="dim-name">Shape fit</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+      </div>
+
+      <section class="dimension">
+        <details open>
+          <summary><h2>Token completeness</h2><span class="verdict-pill verdict-thin">thin</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>components token 引用可解析，但 color/typography/rounded 全部用中文 note 描述，下游无法机械映射。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-high badge">high</span><h3 class="finding-title">token 用散文 note，非可解析 token 名</h3><span class="finding-location">DESIGN.md frontmatter</span></header>
+              <div class="finding-note">UI-system 继承需按可解析 token 名引用，而非散文说明。</div>
+              <div class="finding-fix"><strong>Fix:</strong> 改为现有 Dify token 名，如 surface-body: background-body、accent: state-accent-solid、panel: rounded-lg。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-low badge">low</span><h3 class="finding-title">activity/tertiary/disabled 语义无对应 token</h3><span class="finding-location">DESIGN.md ## Colors</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 补 token 或改用已定义 token。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="dimension">
+        <details open>
+          <summary><h2>State coverage</h2><span class="verdict-pill verdict-adequate">adequate</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>Configure 配置状态与调试状态覆盖充分，停止与失败区分清晰；Roster 列表状态缺失。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-high badge">high</span><h3 class="finding-title">Roster surface 缺 empty/loading/error/permission-denied</h3><span class="finding-location">EXPERIENCE.md ## State Patterns</span></header>
+              <div class="finding-note">/agents 是 P0 surface，但状态表只覆盖 Configure。</div>
+              <div class="finding-fix"><strong>Fix:</strong> State Patterns 增加 Roster 段。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-low badge">low</span><h3 class="finding-title">not_found/permission_denied 未作为统一状态行</h3><span class="finding-location">EXPERIENCE.md ## State Patterns</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 增加受控处理行。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="dimension">
+        <details open>
+          <summary><h2>Component coverage</h2><span class="verdict-pill verdict-thin">thin</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>组件命名跨 spine 不一致，部分组件仅在单侧有规格。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">组件命名跨 spine 不一致</h3><span class="finding-location">DESIGN Components vs EXPERIENCE Component Patterns</span></header>
+              <div class="finding-note">Configure Panel/Orchestrate Sections、Debug Panel/Debug Header、Save Area/Save Bar 指同物异名。</div>
+              <div class="finding-fix"><strong>Fix:</strong> 统一命名集。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">Inline Status / Chat Composer / Message&Reasoning 单侧缺规格</h3><span class="finding-location">两个 spine</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 每个组件在两个 spine 各补一行。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="dimension">
+        <details>
+          <summary><h2>Flow coverage</h2><span class="verdict-pill verdict-adequate">adequate</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>四条 Flow 均有具名 protagonist、编号步骤、climax 和 failure；缺 US 编号映射。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">Key Flow 未映射 PRD US 编号，US-2 无专门 flow</h3><span class="finding-location">EXPERIENCE.md ## Key Flows</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 建立 US → Flow/State 映射，为 Roster 浏览补轻量 flow。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="dimension">
+        <details>
+          <summary><h2>Inheritance discipline</h2><span class="verdict-pill verdict-adequate">adequate</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>sources 解析正确，术语跨 spine 与 PRD/TRD 一致；EXPERIENCE 未按名引用 DESIGN 状态色。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-low badge">low</span><h3 class="finding-title">EXPERIENCE 未用 {colors.*} 引用 DESIGN 状态色</h3><span class="finding-location">EXPERIENCE.md State Patterns</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 按名引用保持跨 spine 绑定。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="dimension">
+        <details><summary><h2>Bloat & overspecification</h2><span class="verdict-pill verdict-strong">strong</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>表格为主，prose 克制，无源文档复述，无写死像素。</p></div></div></details>
+      </section>
+      <section class="dimension">
+        <details><summary><h2>Shape fit</h2><span class="verdict-pill verdict-strong">strong</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>DESIGN canonical 顺序正确；EXPERIENCE 必备段落齐全，触发段落合理，自创段落有价值。</p></div></div></details>
+      </section>
+
+      <section class="reviewer-section">
+        <details open>
+          <summary><h2>Accessibility review</h2><span class="reviewer-source">review-accessibility.md</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>Accessibility Floor 基线较强（状态非颜色依赖、streaming 节流播报、Stop 语义、reduced motion）。剩余问题在双栏焦点管理、关键提示播报和国际化容器。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-high badge">high</span><h3 class="finding-title">双栏缺 landmark/region 与区域间跳转</h3><span class="finding-location">EXPERIENCE.md Interaction Primitives / Accessibility Floor</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 左右面板各设带名 region，提供跳转能力。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">pending-new-session 与禁用发送的辅助技术播报未定义</h3><span class="finding-location">EXPERIENCE.md State Patterns</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 提示进 status region 并有持久文本；禁用发送用 busy/说明语义。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">状态句国际化容器缺可操作规则</h3><span class="finding-location">EXPERIENCE.md Responsive & Platform</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 允许多行不截断，测试中英文最长态。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-low badge">low</span><h3 class="finding-title">Reasoning disclosure 与“回到最新”键盘可达性未写明</h3><span class="finding-location">EXPERIENCE.md Component Patterns / Interaction Primitives</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 用原生可聚焦语义。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="reviewer-section">
+        <details open>
+          <summary><h2>Traceability review</h2><span class="reviewer-source">review-traceability.md</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>核心决策均有承接。缺口为 Roster 列表状态、US 编号映射，以及工作室默认列表不重复展示、多租户隔离在体验层的显性落点。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">工作室默认列表不重复展示 Agent V2 未显性化</h3><span class="finding-location">EXPERIENCE.md IA</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 在 IA 或 Anti-patterns 明确该边界。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-low badge">low</span><h3 class="finding-title">Suggested Questions/Working Directory/Chat Features 的 P0 处置未逐项点名</h3><span class="finding-location">EXPERIENCE.md Debug Header / Open Questions</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 明确这几个现有入口在 P0 的默认处置。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <section class="reviewer-section">
+        <details>
+          <summary><h2>Structure & consistency review</h2><span class="reviewer-source">review-structure.md</span></summary>
+          <div class="dim-body"><div class="dim-judgment"><p>结构合规，sources/术语一致。主要问题是组件命名统一，以及 Build/Preview 与单一调试叙述的张力收口。</p></div></div>
+          <div class="findings-list">
+            <article class="finding">
+              <header><span class="badge-sev-medium badge">medium</span><h3 class="finding-title">Build/Preview 与“单一调试”叙述张力</h3><span class="finding-location">EXPERIENCE.md Foundation / Debug Header</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 明确保留入口位置、P0 以已保存配置单一调试为主、未接通模式 disabled。</div>
+            </article>
+            <article class="finding">
+              <header><span class="badge-sev-low badge">low</span><h3 class="finding-title">Published/Draft 与待配置/可调试并存宜升级为实现前必澄清</h3><span class="finding-location">EXPERIENCE.md Open Questions</span></header>
+              <div class="finding-fix"><strong>Fix:</strong> 提升该项等级。</div>
+            </article>
+          </div>
+        </details>
+      </section>
+
+      <div class="mechanical">
+        <h3>Mechanical notes</h3>
+        <ul>
+          <li>组件命名在两个 spine 之间不统一，建议统一命名集。</li>
+          <li>DESIGN token 采用散文 note，下游无法直接解析为 token 标识。</li>
+          <li>Key Flow 与 PRD US 编号未建立映射。</li>
+          <li>frontmatter sources 相对路径解析正确；段落顺序与必备段落合规。</li>
+          <li>子 Agent 因模型授权 401 失败，验证由主会话执行。</li>
+        </ul>
+      </div>
+
+      <footer class="report-footer">
+        <div class="meta">
+          <span>Rubric: review-rubric.md</span>
+          <span>Generated: 2026-08-14（主会话）</span>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

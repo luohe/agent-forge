@@ -1,5 +1,6 @@
 from datetime import datetime
 from inspect import unwrap
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -60,6 +61,73 @@ def test_roster_routes_are_registered_under_agent_id() -> None:
     assert _urls_for(RosterAgentListApi) == {"/agent"}
     assert _urls_for(RosterAgentDetailApi) == {"/agent/<uuid:agent_id>"}
     assert _urls_for(RosterAgentComposerApi) == {"/agent/<uuid:agent_id>/composer"}
+
+
+def test_post_agent_creates_agent_app_and_returns_roster_agent(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_app = SimpleNamespace(
+        id="00000000-0000-0000-0000-0000000000aa",
+        max_active_requests=None,
+        api_base_url="http://localhost:5001/v1",
+    )
+    created_agent = _make_roster_agent()
+    create_app = Mock(return_value=created_app)
+    get_agent_by_app_id = Mock(return_value=created_agent)
+    batch_get_permissions = Mock(return_value={created_app.id: ["read"]})
+    replace_whitelist = Mock()
+    initialize_rbac = Mock()
+
+    monkeypatch.setattr("controllers.console.agent.roster.AppService.create_app", create_app)
+    monkeypatch.setattr("controllers.console.agent.roster.get_roster_agent_by_app_id", get_agent_by_app_id)
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.enterprise_rbac_service.RBACService.AppPermissions.batch_get",
+        batch_get_permissions,
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.enterprise_rbac_service.RBACService.AppAccess.replace_whitelist",
+        replace_whitelist,
+    )
+    monkeypatch.setattr("controllers.console.agent.roster.dify_config.RBAC_ENABLED", True)
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.FeatureService.get_system_features",
+        Mock(return_value=SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False))),
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.initialize_created_app_rbac_access_task.delay",
+        initialize_rbac,
+    )
+    api = RosterAgentListApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {
+        "name": " Research Agent ",
+        "description": "Finds things",
+        "role": "analyst",
+        "icon_type": "emoji",
+        "icon": "🤖",
+        "icon_background": "#fff",
+    }
+
+    with app.test_request_context("/agent", method="POST", json=payload):
+        body, status = unwrap(api.post)(api, current_user=current_user)
+
+    assert status == 201
+    assert body["id"] == created_agent.id
+    assert body["app_id"] == created_app.id
+    assert body["bound_agent_id"] == created_agent.id
+    assert body["mode"] == "agent"
+    assert body["role"] == "analyst"
+    assert body["permission_keys"] == ["read"]
+    assert create_app.call_args.args[0] == "tenant-a"
+    params = create_app.call_args.args[1]
+    assert params.mode == "agent"
+    assert params.name == " Research Agent "
+    assert params.agent_role == "analyst"
+    assert get_agent_by_app_id.call_args.kwargs["tenant_id"] == "tenant-a"
+    assert get_agent_by_app_id.call_args.kwargs["app_id"] == created_app.id
+    replace_whitelist.assert_called_once()
+    initialize_rbac.assert_called_once_with("tenant-a", "acc-1", app_id=created_app.id)
 
 
 def test_get_agent_list_serializes_real_agent(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

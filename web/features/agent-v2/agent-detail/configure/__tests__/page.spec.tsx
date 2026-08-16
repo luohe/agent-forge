@@ -332,9 +332,11 @@ vi.mock('../components/orchestrate', async () => {
           <button type="button" onClick={() => setPrompt('edited draft prompt')}>
             edit prompt
           </button>
-          <button type="button" onClick={props.onOpenVersions}>
-            open versions
-          </button>
+          {props.onOpenVersions && (
+            <button type="button" onClick={props.onOpenVersions}>
+              open versions
+            </button>
+          )}
           <button
             type="button"
             onClick={async () => {
@@ -488,6 +490,7 @@ vi.mock('../components/preview/header', () => ({
   AgentPreviewHeader: (props: {
     mode: 'build' | 'preview'
     previewEnabled: boolean
+    buildEnabled?: boolean
     onModeChange: (mode: 'build' | 'preview') => void
     onToggleChatFeatures: () => void
     onOpenWorkingDirectory: () => void
@@ -504,7 +507,11 @@ vi.mock('../components/preview/header', () => ({
       >
         preview mode
       </button>
-      <button type="button" onClick={() => props.onModeChange('build')}>
+      <button
+        type="button"
+        disabled={props.buildEnabled === false}
+        onClick={() => props.onModeChange('build')}
+      >
         build mode
       </button>
       <button type="button" onClick={props.onToggleChatFeatures}>
@@ -1633,7 +1640,7 @@ describe('AgentConfigurePage', () => {
       expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent('preview:none')
     })
 
-    it('should keep preview disabled in community edition', () => {
+    it('should keep preview available in community edition for MVP debug', () => {
       editionState.deploymentEdition = 'COMMUNITY'
       mocks.queryState.composer = {
         data: {},
@@ -1651,10 +1658,9 @@ describe('AgentConfigurePage', () => {
         { searchParams: '?mode=preview' },
       )
 
-      expect(screen.getByRole('button', { name: 'preview mode' })).toBeDisabled()
-      expect(screen.getByRole('region', { name: 'build-chat' })).toHaveTextContent(
-        'build:debug-conversation-old',
-      )
+      expect(screen.getByRole('button', { name: 'preview mode' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'build mode' })).toBeDisabled()
+      expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent('preview:none')
     })
 
     it('should enable preview in enterprise edition regardless of license status', () => {
@@ -2017,7 +2023,7 @@ describe('AgentConfigurePage', () => {
       expect(trackEventMock).toHaveBeenCalledWith('agent_build_mode_run')
     })
 
-    it('should show the working directory action after the first build reply completes', async () => {
+    it('should keep the unwired working directory action hidden after build replies complete', async () => {
       const queryClient = new QueryClient()
       mocks.queryState.composer = {
         data: {
@@ -2059,7 +2065,9 @@ describe('AgentConfigurePage', () => {
       )
 
       expect(screen.getByRole('button', { name: 'apply build draft' })).toBeEnabled()
-      expect(screen.getByRole('button', { name: 'open working directory' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'open working directory' }),
+      ).not.toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'send build message' }))
 
@@ -2073,11 +2081,15 @@ describe('AgentConfigurePage', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'complete build conversation' }))
 
-      expect(screen.getByRole('button', { name: 'open working directory' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'open working directory' }),
+      ).not.toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'send build message' }))
 
-      expect(screen.getByRole('button', { name: 'open working directory' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'open working directory' }),
+      ).not.toBeInTheDocument()
     })
 
     it('should hide the working directory action when the build chat has no conversation', () => {
@@ -2732,8 +2744,7 @@ describe('AgentConfigurePage', () => {
       expect(screen.getByRole('region', { name: 'build-chat' })).toHaveTextContent('build:none')
     })
 
-    it('should switch soul source to view version when selecting a version from build draft mode', async () => {
-      const user = userEvent.setup()
+    it('should hide the unwired version history entry in agent configure', () => {
       const queryClient = new QueryClient()
       mocks.queryState.composer = {
         data: {
@@ -2775,87 +2786,8 @@ describe('AgentConfigurePage', () => {
       )
 
       expect(screen.getByRole('region', { name: 'build-draft-bar' })).toBeInTheDocument()
-
-      await user.click(screen.getByRole('button', { name: 'open versions' }))
-      await user.click(screen.getByRole('button', { name: 'select version' }))
-
-      expect(screen.getByRole('region', { name: 'orchestrate-panel' })).toHaveTextContent(
-        'readonly:yes',
-      )
-      expect(screen.getByRole('region', { name: 'orchestrate-panel' })).toHaveTextContent(
-        'publish:yes',
-      )
-      expect(screen.queryByRole('region', { name: 'build-draft-bar' })).not.toBeInTheDocument()
-    })
-
-    it('should rebase the composer from the restored version', async () => {
-      const user = userEvent.setup()
-      const queryClient = new QueryClient()
-      const refetchComposer = vi.fn(async () => {
-        mocks.queryState.composer = {
-          ...mocks.queryState.composer,
-          data: {
-            agent_soul: {
-              prompt: {
-                system_prompt: 'restored prompt',
-              },
-            },
-          },
-        }
-
-        return {}
-      })
-      mocks.queryState.composer = {
-        data: {
-          agent_soul: {
-            prompt: {
-              system_prompt: 'draft prompt',
-            },
-          },
-        },
-        isFetching: false,
-        isError: false,
-        isPending: false,
-        isSuccess: true,
-        refetch: refetchComposer,
-      }
-      mocks.queryState.version = {
-        data: {
-          config_snapshot: {
-            prompt: {
-              system_prompt: 'published prompt',
-            },
-          },
-        },
-        isFetching: false,
-        isError: false,
-        isPending: false,
-        isSuccess: true,
-      }
-
-      render(
-        <QueryClientProvider client={queryClient}>
-          <AgentConfigurePage agentId="agent-1" />
-        </QueryClientProvider>,
-      )
-
-      expect(screen.getByRole('region', { name: 'orchestrate-panel' })).toHaveTextContent(
-        'prompt:draft prompt',
-      )
-      await user.click(screen.getByRole('button', { name: 'open versions' }))
-      await user.click(screen.getByRole('button', { name: 'select version' }))
-      expect(screen.getByRole('region', { name: 'orchestrate-panel' })).toHaveTextContent(
-        'prompt:published prompt',
-      )
-
-      await user.click(screen.getByRole('button', { name: 'restore version' }))
-
-      expect(refetchComposer).toHaveBeenCalled()
-      await waitFor(() => {
-        expect(screen.getByRole('region', { name: 'orchestrate-panel' })).toHaveTextContent(
-          'prompt:restored prompt',
-        )
-      })
+      expect(screen.queryByRole('button', { name: 'open versions' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'select version' })).not.toBeInTheDocument()
     })
 
     it('should apply the build draft and rebase the composer store from the refetched normal draft', async () => {

@@ -24,7 +24,6 @@ import { useAgentConfigureModelOptions } from '../hooks'
 import {
   agentConfigureConversationIdsAtom,
   agentConfigureShowChatFeaturesAtom,
-  agentConfigureShowPreviewVersionsAtom,
   agentConfigureSoulSourceOverrideAtom,
   resetAgentConfigureConversationAtom,
   setAgentConfigureConversationIdAtom,
@@ -42,13 +41,8 @@ import { AgentConfigurePageLoading } from './page-loading'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
 import { AgentPreviewHeader } from './preview/header'
-import {
-  invalidateAgentWorkingDirectoryFiles,
-  useAgentWorkingDirectoryPanel,
-} from './preview/hook/use-working-directory-panel'
 import { AgentConfigurePendingSessionNotice } from './preview/pending-session-notice'
 import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
-import { AgentPreviewVersionsPanel } from './preview/versions-panel'
 import { AgentConfigureSaveStatus } from './save-status'
 import { AgentConfigurePreviewSurface, AgentConfigureWorkspace } from './workspace'
 
@@ -57,6 +51,7 @@ export function AgentConfigureComposerScope({
   composerRebaseRevision,
   configureData,
   previewEnabled,
+  buildEnabled = true,
   rightPanelMode,
   onComposerRebase,
   onRightPanelModeChange,
@@ -66,6 +61,7 @@ export function AgentConfigureComposerScope({
   composerRebaseRevision: number
   configureData: ReturnType<typeof useAgentConfigureData>
   previewEnabled: boolean
+  buildEnabled?: boolean
   rightPanelMode: AgentConfigureRightPanelMode
   onComposerRebase: () => void
   onRightPanelModeChange: (mode: AgentConfigureRightPanelMode) => void | Promise<unknown>
@@ -112,6 +108,7 @@ export function AgentConfigureComposerScope({
       configureData={configureData}
       isViewingVersion={isViewingVersion}
       previewEnabled={previewEnabled}
+      buildEnabled={buildEnabled}
       rightPanelMode={rightPanelMode}
       sessionController={sessionController}
       onComposerRebase={onComposerRebase}
@@ -127,6 +124,7 @@ function AgentConfigurePageComposerSession({
   configureData,
   isViewingVersion,
   previewEnabled,
+  buildEnabled,
   rightPanelMode,
   sessionController,
   onComposerRebase,
@@ -138,6 +136,7 @@ function AgentConfigurePageComposerSession({
   configureData: ReturnType<typeof useAgentConfigureData>
   isViewingVersion: boolean
   previewEnabled: boolean
+  buildEnabled: boolean
   rightPanelMode: AgentConfigureRightPanelMode
   sessionController: ReturnType<typeof useAgentConfigureSessionController>
   onComposerRebase: () => void
@@ -232,6 +231,7 @@ function AgentConfigurePageComposerSession({
           }
           isViewingVersion={isViewingVersion}
           previewEnabled={previewEnabled}
+          buildEnabled={buildEnabled}
           rightPanelMode={rightPanelMode}
           sessionController={sessionController}
           onComposerRebase={onComposerRebase}
@@ -253,6 +253,7 @@ function AgentConfigurePageComposerContent({
   isRefreshingDebugConversation,
   isViewingVersion,
   previewEnabled,
+  buildEnabled,
   rightPanelMode,
   sessionController,
   onComposerRebase,
@@ -268,6 +269,7 @@ function AgentConfigurePageComposerContent({
   isRefreshingDebugConversation: boolean
   isViewingVersion: boolean
   previewEnabled: boolean
+  buildEnabled: boolean
   rightPanelMode: AgentConfigureRightPanelMode
   sessionController: ReturnType<typeof useAgentConfigureSessionController>
   onComposerRebase: () => void
@@ -279,7 +281,6 @@ function AgentConfigurePageComposerContent({
   const {
     agentQuery,
     composerQuery,
-    versionQuery,
     selectedVersionId,
     activeVersionId,
     activeConfigSnapshot,
@@ -299,18 +300,11 @@ function AgentConfigurePageComposerContent({
   const rightPanelChatControllerRef = useRef<AgentPreviewChatController>(null)
   const conversationIds = useAtomValue(agentConfigureConversationIdsAtom)
   const rightPanelChatMode = rightPanelMode
-  const workingDirectoryPanel = useAgentWorkingDirectoryPanel({
-    agentId,
-    conversationId: conversationIds[rightPanelChatMode],
-  })
   const showChatFeatures = useAtomValue(agentConfigureShowChatFeaturesAtom)
-  const showPreviewVersions = useAtomValue(agentConfigureShowPreviewVersionsAtom)
   const resetConversation = useSetAtom(resetAgentConfigureConversationAtom)
   const setConversationId = useSetAtom(setAgentConfigureConversationIdAtom)
   const setShowChatFeatures = useSetAtom(agentConfigureShowChatFeaturesAtom)
-  const setShowPreviewVersions = useSetAtom(agentConfigureShowPreviewVersionsAtom)
   const rebaseComposerDraft = useSetAtom(rebaseAgentComposerDraftAtom)
-  const queryClient = useQueryClient()
   const showBuildDraftBar = buildDraft.isActive
   const resetBuildChatState = useCallback(async () => {
     setCompletedBuildConversationId(null)
@@ -417,10 +411,7 @@ function AgentConfigurePageComposerContent({
     buildDraftActions.isApplyingBuildDraft ||
     buildDraftActions.isDiscardingBuildDraft
   const isChatFeaturesReadOnly =
-    isEnteringBuildMode ||
-    buildDraftActionsDisabled ||
-    (isViewingVersion && versionQuery.isPending) ||
-    buildDraft.isActive
+    isEnteringBuildMode || buildDraftActionsDisabled || isViewingVersion || buildDraft.isActive
   const buildConversationHasAgentResponse =
     !!conversationIds.build &&
     (conversationIds.build === completedBuildConversationId ||
@@ -457,8 +448,6 @@ function AgentConfigurePageComposerContent({
     rightPanelChatMode,
     savedRevision,
   ])
-  const showWorkingDirectoryAction =
-    rightPanelChatMode === 'build' && buildConversationHasAgentResponse
   const restartCurrentChat = () => {
     if (isRestartCurrentChatDisabled) return
 
@@ -485,7 +474,6 @@ function AgentConfigurePageComposerContent({
         <AgentOrchestratePanel
           agentId={agentId}
           agentSoulConfig={buildDraft.agentSoulConfig}
-          agentName={agentQuery.data?.name}
           currentModel={currentModel}
           textGenerationModelList={textGenerationModelList}
           isPublishing={isPublishing}
@@ -528,10 +516,7 @@ function AgentConfigurePageComposerContent({
           }
           onSelectModel={setConfigureModel}
           onPublish={publishDraft}
-          onOpenVersions={() => {
-            workingDirectoryPanel.closeWorkingDirectory()
-            setShowPreviewVersions(true)
-          }}
+          onOpenVersions={undefined}
           onExitVersions={() => selectVersion(null)}
           onVersionRestored={async () => {
             await composerQuery.refetch()
@@ -546,16 +531,14 @@ function AgentConfigurePageComposerContent({
             <AgentPreviewHeader
               mode={rightPanelChatMode}
               previewEnabled={previewEnabled}
+              buildEnabled={buildEnabled}
               isChatFeaturesOpen={showChatFeatures}
               onModeChange={changeRightPanelMode}
               onToggleChatFeatures={() => setShowChatFeatures((open) => !open)}
-              onOpenWorkingDirectory={() => {
-                setShowPreviewVersions(false)
-                workingDirectoryPanel.openWorkingDirectory()
-              }}
+              onOpenWorkingDirectory={undefined}
               onRefresh={restartCurrentChat}
               refreshDisabled={isRestartCurrentChatDisabled}
-              showWorkingDirectoryAction={showWorkingDirectoryAction}
+              showWorkingDirectoryAction={false}
             />
           }
           notice={
@@ -595,11 +578,6 @@ function AgentConfigurePageComposerContent({
                   if (mode !== 'build' || !isBuildCallbackCurrent(buildCallbackGeneration)) return
 
                   setCompletedBuildConversationId(completedConversationId)
-                  invalidateAgentWorkingDirectoryFiles({
-                    agentId,
-                    conversationId: completedConversationId,
-                    queryClient,
-                  })
                   buildDraftActions.refreshBuildDraftAfterBuildChat(() =>
                     finishBuildAction(buildCallbackGeneration),
                   )
@@ -642,15 +620,6 @@ function AgentConfigurePageComposerContent({
       }
       sidePanels={
         <>
-          {showPreviewVersions && (
-            <AgentPreviewVersionsPanel
-              agentId={agentId}
-              activeVersionId={activeVersionId}
-              onSelectVersion={selectVersion}
-              onClose={() => setShowPreviewVersions(false)}
-            />
-          )}
-          {workingDirectoryPanel.panel}
           <AgentChatFeaturesPanel
             show={showChatFeatures}
             appFeatures={buildDraft.agentSoulConfig?.app_features}

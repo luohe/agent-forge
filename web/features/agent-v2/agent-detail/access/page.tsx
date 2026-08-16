@@ -8,7 +8,6 @@ import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { ServiceApiAccessCard } from './components/service-api-access-card'
 import { WebAppAccessCard } from './components/web-app-access-card'
-import { WorkflowReferencesTable } from './components/workflow-references-table'
 
 type AgentAccessPageProps = {
   agentId: string
@@ -64,19 +63,6 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
             />
             <ServiceApiAccessCard agentId={agentId} />
           </div>
-
-          <section aria-labelledby="agent-workflow-access-title">
-            <div className="mb-3">
-              <h3 id="agent-workflow-access-title" className="system-md-semibold text-text-primary">
-                {t(($) => $['agentDetail.access.workflow.title'])}
-              </h3>
-              <p className="mt-0.5 system-xs-regular text-text-tertiary">
-                {t(($) => $['agentDetail.access.workflow.description'])}
-              </p>
-            </div>
-
-            <WorkflowReferencesTable agentId={agentId} enabled={agentQuery.isSuccess} />
-          </section>
         </div>
       </ScrollArea>
     </AgentDetailSectionSurface>

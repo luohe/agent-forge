@@ -16,6 +16,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import NotFound
 
+from configs import dify_config
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -27,14 +28,19 @@ from controllers.console.agent.error import (
     UnsupportedRuntimeConfigHTTPError,
 )
 from controllers.console.wraps import (
+    RBACPermission,
+    RBACResourceScope,
     account_initialization_required,
+    cloud_edition_billing_resource_check,
     edit_permission_required,
+    rbac_permission_required,
     setup_required,
     with_current_user,
 )
 from core.db.session_factory import session_factory
+from core.rbac import RBACResourceWhitelistScope
 from fields.base import ResponseModel
-from libs.helper import dump_response, to_timestamp
+from libs.helper import build_icon_url, dump_response, to_timestamp
 from libs.login import login_required
 from models import Account
 from services.agent_roster_service import (
@@ -43,9 +49,14 @@ from services.agent_roster_service import (
     UnsupportedRuntimeConfigError,
     get_composer,
     get_roster_agent,
+    get_roster_agent_by_app_id,
     list_roster_agents,
     save_composer,
 )
+from services.app_service import AppService, CreateAppParams
+from services.enterprise import rbac_service as enterprise_rbac_service
+from services.feature_service import FeatureService
+from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
 
 class RosterAgentListQuery(BaseModel):
@@ -54,6 +65,15 @@ class RosterAgentListQuery(BaseModel):
     sort_by: str = Field(default="-updated_at", description="Sort key for the roster toolbar")
     name: str | None = Field(default=None, description="Filter by agent name substring")
     is_created_by_me: bool = Field(default=False, description="Only agents created by the current account")
+
+
+class AgentAppCreatePayload(BaseModel):
+    name: str = Field(..., min_length=1, description="Agent name")
+    description: str | None = Field(default=None, description="Agent description (max 400 chars)", max_length=400)
+    role: str | None = Field(default=None, description="Agent role", max_length=255)
+    icon_type: str | None = Field(default=None, description="Icon type")
+    icon: str | None = Field(default=None, description="Icon")
+    icon_background: str | None = Field(default=None, description="Icon background color")
 
 
 class ComposerSavePayload(BaseModel):
@@ -86,6 +106,30 @@ class RosterAgentResponse(ResponseModel):
         return to_timestamp(value)
 
 
+class AgentAppDetailResponse(RosterAgentResponse):
+    mode: str = "agent"
+    enable_site: bool = True
+    enable_api: bool = True
+    bound_agent_id: str | None = None
+    backing_app_id: str | None = None
+    hidden_app_backed: bool = False
+    debug_conversation_has_messages: bool = False
+    debug_conversation_id: str | None = None
+    debug_conversation_message_count: int = 0
+    access_mode: str | None = None
+    api_base_url: str | None = None
+    icon_url: str | None = None
+
+    max_active_requests: int | None = None
+    model_config_: dict[str, Any] | None = Field(default=None, alias="model_config")
+    permission_keys: list[str] = Field(default_factory=list)
+    site: dict[str, Any] | None = None
+    tags: list[dict[str, Any]] = Field(default_factory=list)
+    tracing: Any | None = None
+    use_icon_as_answer_icon: bool | None = None
+    workflow: dict[str, Any] | None = None
+
+
 class RosterAgentListResponse(ResponseModel):
     data: list[RosterAgentResponse]
     has_more: bool
@@ -105,14 +149,23 @@ class ComposerSaveResponse(ResponseModel):
     runtime_ready: bool
 
 
-register_schema_models(console_ns, RosterAgentListQuery, ComposerSavePayload)
+register_schema_models(console_ns, RosterAgentListQuery, AgentAppCreatePayload, ComposerSavePayload)
 register_response_schema_models(
     console_ns,
     RosterAgentResponse,
+    AgentAppDetailResponse,
     RosterAgentListResponse,
     ComposerResponse,
     ComposerSaveResponse,
 )
+
+
+def _agent_detail_payload(agent: Any, *, permission_keys: list[str] | None = None) -> dict[str, Any]:
+    payload = dump_response(AgentAppDetailResponse, agent)
+    payload["bound_agent_id"] = payload["id"]
+    payload["icon_url"] = build_icon_url(payload.get("icon_type"), payload.get("icon"))
+    payload["permission_keys"] = permission_keys or []
+    return payload
 
 
 @console_ns.route("/agent")
@@ -145,6 +198,71 @@ class RosterAgentListApi(Resource):
                 ),
                 200,
             )
+
+    @console_ns.doc("create_roster_agent")
+    @console_ns.doc(description="Create an Agent App and return its backing roster Agent")
+    @console_ns.expect(console_ns.models[AgentAppCreatePayload.__name__])
+    @console_ns.response(201, "Agent created", console_ns.models[AgentAppDetailResponse.__name__])
+    @console_ns.response(403, "Insufficient permissions")
+    @console_ns.response(400, "Invalid request parameters")
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_CREATE_AND_MANAGEMENT, resource_required=False)
+    @cloud_edition_billing_resource_check("apps")
+    @edit_permission_required
+    @with_current_user
+    def post(self, current_user: Account):
+        payload = AgentAppCreatePayload.model_validate(request.get_json() or {})
+        params = CreateAppParams(
+            name=payload.name,
+            description=payload.description,
+            mode="agent",
+            agent_role=payload.role or "",
+            icon_type=payload.icon_type,
+            icon=payload.icon,
+            icon_background=payload.icon_background,
+        )
+
+        with session_factory.create_session() as session:
+            app = AppService().create_app(current_user.current_tenant_id, params, current_user, session=session)
+            app_id = str(app.id)
+            if dify_config.RBAC_ENABLED:
+                enterprise_rbac_service.RBACService.AppAccess.replace_whitelist(
+                    tenant_id=str(current_user.current_tenant_id),
+                    account_id=current_user.id,
+                    app_id=app_id,
+                    payload=enterprise_rbac_service.ReplaceMemberBindings(scope=RBACResourceWhitelistScope.ALL),
+                )
+            permission_keys_map = enterprise_rbac_service.RBACService.AppPermissions.batch_get(
+                str(current_user.current_tenant_id),
+                current_user.id,
+                [app_id],
+                session=session,
+            )
+            agent = get_roster_agent_by_app_id(
+                session=session,
+                tenant_id=current_user.current_tenant_id,
+                app_id=app_id,
+            )
+            if agent is None:
+                raise NotFound("Agent not found")
+
+            response = _agent_detail_payload(
+                agent,
+                permission_keys=permission_keys_map.get(app_id, []),
+            )
+            response["access_mode"] = "private" if FeatureService.get_system_features().webapp_auth.enabled else None
+            response["max_active_requests"] = app.max_active_requests
+            response["api_base_url"] = app.api_base_url
+
+        if dify_config.RBAC_ENABLED:
+            initialize_created_app_rbac_access_task.delay(
+                current_user.current_tenant_id,
+                current_user.id,
+                app_id=app_id,
+            )
+        return response, 201
 
 
 @console_ns.route("/agent/<uuid:agent_id>")
