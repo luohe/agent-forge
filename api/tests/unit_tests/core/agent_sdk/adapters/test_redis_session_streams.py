@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
 from collections import defaultdict
 from typing import Any
 
 import pytest
+from redis.asyncio import Redis
+from redis.exceptions import ResponseError
 
 from core.agent_sdk.adapters.redis_session_streams import RedisSessionStreams
 from core.agent_sdk.application.contracts import RuntimeEvent, StopCommand, UserMessageCommand
@@ -51,14 +55,22 @@ class FakeRedis:
         )
         return input_id
 
-    async def xread(self, streams: dict[str, str], **kwargs: Any) -> list[Any]:
+    async def xread(self, streams: dict[str, str], count: int | None = None, block: int | None = None) -> list[Any]:
+        kwargs = {"block": block, "count": count}
         self.calls.append(("xread", (streams,), kwargs))
         key, cursor = next(iter(streams.items()))
         rows = [row for row in self.streams[key] if int(row[0].split("-", 1)[0]) > int(cursor.split("-", 1)[0])]
-        return [(key, rows[: kwargs["count"]])] if rows else []
+        return [(key, rows[:count])] if rows and count is not None else []
 
-    async def xadd(self, key: str, fields: dict[str, str], **kwargs: Any) -> str:
-        self.calls.append(("xadd", (key, fields), kwargs))
+    async def xadd(
+        self,
+        key: str,
+        fields: dict[str, str],
+        *,
+        maxlen: int | None = None,
+        approximate: bool = True,
+    ) -> str:
+        self.calls.append(("xadd", (key, fields), {"maxlen": maxlen, "approximate": approximate}))
         entry_id = self._id()
         self.streams[key].append((entry_id, fields))
         return entry_id
@@ -68,26 +80,41 @@ class FakeRedis:
         self.ttls[key] = seconds
         return True
 
-    async def xgroup_create(self, key: str, group: str, **kwargs: Any) -> bool:
-        self.calls.append(("xgroup_create", (key, group), kwargs))
+    async def xgroup_create(self, key: str, group: str, id: str = "$", mkstream: bool = False) -> bool:
+        self.calls.append(("xgroup_create", (key, group), {"id": id, "mkstream": mkstream}))
         marker = (key, group)
         if marker in self.groups:
             raise RuntimeError("BUSYGROUP Consumer Group name already exists")
         self.groups.add(marker)
         return True
 
-    async def xreadgroup(self, group: str, consumer: str, streams: dict[str, str], **kwargs: Any) -> list[Any]:
-        self.calls.append(("xreadgroup", (group, consumer, streams), kwargs))
+    async def xreadgroup(
+        self,
+        group: str,
+        consumer: str,
+        streams: dict[str, str],
+        count: int | None = None,
+        block: int | None = None,
+    ) -> list[Any]:
+        self.calls.append(("xreadgroup", (group, consumer, streams), {"block": block, "count": count}))
         key = next(iter(streams))
-        return [(key, self.streams[key][: kwargs["count"]])]
+        return [(key, self.streams[key][:count])] if count is not None else []
 
     async def xack(self, key: str, group: str, entry_id: str) -> int:
         self.calls.append(("xack", (key, group, entry_id), {}))
         return 1
 
-    async def xautoclaim(self, key: str, group: str, consumer: str, min_idle_time: int, **kwargs: Any) -> list[Any]:
-        self.calls.append(("xautoclaim", (key, group, consumer, min_idle_time), kwargs))
-        return ["0-0", self.streams[key][: kwargs["count"]], []]
+    async def xautoclaim(
+        self,
+        key: str,
+        group: str,
+        consumer: str,
+        min_idle_time: int,
+        start_id: str = "0-0",
+        count: int | None = None,
+    ) -> list[Any]:
+        self.calls.append(("xautoclaim", (key, group, consumer, min_idle_time), {"start_id": start_id, "count": count}))
+        return ["0-0", self.streams[key][:count], []] if count is not None else ["0-0", [], []]
 
 
 @pytest.fixture
@@ -151,6 +178,31 @@ async def test_enqueue_lua_failure_has_no_partial_writes(streams: RedisSessionSt
 
 
 @pytest.mark.anyio
+@pytest.mark.skipif(
+    not os.getenv("AGENT_SDK_TEST_REDIS_URL"),
+    reason="set AGENT_SDK_TEST_REDIS_URL to run the real Redis Lua atomicity test",
+)
+async def test_real_redis_enqueue_rejects_incompatible_wakeup_without_input_write() -> None:
+    redis_url = os.environ["AGENT_SDK_TEST_REDIS_URL"]
+    client = Redis.from_url(redis_url, decode_responses=True)
+    prefix = f"task4-integration:{uuid.uuid4()}"
+    streams = RedisSessionStreams(client, redis_key_prefix=prefix)
+    input_key = streams.input_key("session-1")
+    wakeup_key = streams.wakeup_key()
+    await client.set(wakeup_key, "incompatible")
+
+    try:
+        with pytest.raises(ResponseError, match="wakeup key has incompatible type"):
+            await streams.enqueue_input("session-1", user_command())
+
+        assert await client.exists(input_key) == 0
+        assert await client.get(wakeup_key) == "incompatible"
+    finally:
+        await client.delete(input_key, wakeup_key)
+        await client.aclose()
+
+
+@pytest.mark.anyio
 async def test_enqueue_lua_contains_input_maxlen_and_minimal_wakeup(
     streams: RedisSessionStreams, redis: FakeRedis
 ) -> None:
@@ -169,9 +221,10 @@ async def test_enqueue_lua_contains_input_maxlen_and_minimal_wakeup(
 
 
 def test_keys_apply_prefix_after_building_fixed_logical_names(streams: RedisSessionStreams) -> None:
-    assert streams.input_key("session-1") == "test:agent_session:input:session-1"
-    assert streams.wakeup_key() == "test:agent_session:wakeup"
-    assert streams.event_key("session-1") == "test:agent_session:event:session-1"
+    assert streams.input_key("session-1") == "test:agent:session:input:session-1"
+    assert streams.wakeup_key() == "test:agent:session:wakeup:v1"
+    assert streams.event_key("session-1") == "test:stream:agent:session:session-1"
+    assert streams.wakeup_group == "agent-session-workers-v1"
 
 
 @pytest.mark.anyio
@@ -199,6 +252,29 @@ async def test_payload_decode_fails_closed(streams: RedisSessionStreams, redis: 
                 "type": "user_message",
                 "client_message_id": "message-1",
                 "payload": '{"text": 42, "files": []}',
+            },
+        )
+    )
+
+    with pytest.raises(ValueError, match="Invalid input stream entry"):
+        await streams.read_inputs("session-1", "0-0", block_ms=1)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("unknown_field", ["tenant_id", "model", "credential"])
+async def test_user_message_payload_rejects_unknown_fields(
+    streams: RedisSessionStreams, redis: FakeRedis, unknown_field: str
+) -> None:
+    payload = {"text": "private body", "files": [], unknown_field: "must-not-pass"}
+    redis.streams[streams.input_key("session-1")].append(
+        (
+            "1-0",
+            {
+                "contract_version": "1",
+                "sequence": "1",
+                "type": "user_message",
+                "client_message_id": "message-1",
+                "payload": json.dumps(payload),
             },
         )
     )

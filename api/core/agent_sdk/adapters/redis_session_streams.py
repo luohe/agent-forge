@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from core.agent_sdk.application.contracts import (
     FileReference,
@@ -36,28 +36,46 @@ _INPUT_STREAM_MAXLEN_DEFAULT = 1000
 _EVENT_STREAM_MAXLEN = 5000
 _EVENT_STREAM_TTL_SECONDS = 600
 _STREAM_READ_COUNT = 32
-_WAKEUP_GROUP = "agent_session_runners"
+_WAKEUP_GROUP = "agent-session-workers-v1"
 
 
 class AsyncRedisStreamsClient(Protocol):
-    async def eval(self, script: str, numkeys: int, *keys_and_args: object) -> object: ...
+    async def eval(self, script: str, numkeys: int, *keys_and_args: str) -> object: ...
 
-    async def xread(self, streams: Mapping[str, str], **kwargs: object) -> object: ...
+    async def xread(self, streams: Mapping[str, str], count: int | None = None, block: int | None = None) -> object: ...
 
-    async def xadd(self, name: str, fields: Mapping[str, str], **kwargs: object) -> object: ...
+    async def xadd(
+        self,
+        name: str,
+        fields: Mapping[str, str],
+        *,
+        maxlen: int | None = None,
+        approximate: bool = True,
+    ) -> object: ...
 
     async def expire(self, name: str, time: int) -> object: ...
 
-    async def xgroup_create(self, name: str, groupname: str, **kwargs: object) -> object: ...
+    async def xgroup_create(self, name: str, groupname: str, id: str = "$", mkstream: bool = False) -> object: ...
 
     async def xreadgroup(
-        self, groupname: str, consumername: str, streams: Mapping[str, str], **kwargs: object
+        self,
+        groupname: str,
+        consumername: str,
+        streams: Mapping[str, str],
+        count: int | None = None,
+        block: int | None = None,
     ) -> object: ...
 
     async def xack(self, name: str, groupname: str, *ids: str) -> object: ...
 
     async def xautoclaim(
-        self, name: str, groupname: str, consumername: str, min_idle_time: int, **kwargs: object
+        self,
+        name: str,
+        groupname: str,
+        consumername: str,
+        min_idle_time: int,
+        start_id: str = "0-0",
+        count: int | None = None,
     ) -> object: ...
 
 
@@ -97,13 +115,13 @@ class RedisSessionStreams:
         self._wakeup_group_ready = False
 
     def input_key(self, session_id: str) -> str:
-        return self._key(f"agent_session:input:{session_id}")
+        return self._key(f"agent:session:input:{session_id}")
 
     def wakeup_key(self) -> str:
-        return self._key("agent_session:wakeup")
+        return self._key("agent:session:wakeup:v1")
 
     def event_key(self, session_id: str) -> str:
-        return self._key(f"agent_session:event:{session_id}")
+        return self._key(f"stream:agent:session:{session_id}")
 
     async def enqueue_input(self, session_id: str, command: InputCommand) -> str:
         payload = self._encode_input_payload(command)
@@ -231,6 +249,8 @@ class RedisSessionStreams:
             return StopCommand(contract_version="1", sequence=sequence, client_message_id=client_message_id)
         if command_type != "user_message":
             raise ValueError("unsupported command type")
+        if set(payload) != {"text", "files"}:
+            raise ValueError("unexpected user message payload fields")
         text = payload.get("text")
         raw_files = payload.get("files")
         if not isinstance(text, str) or not isinstance(raw_files, list):
@@ -334,3 +354,11 @@ def _nonempty(value: str) -> str:
     if not value:
         raise ValueError("stream value must not be empty")
     return value
+
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
+
+    _redis_client: Redis = Redis()
+    _protocol_client: AsyncRedisStreamsClient = _redis_client
+    _composition_check = RedisSessionStreams(_protocol_client)
