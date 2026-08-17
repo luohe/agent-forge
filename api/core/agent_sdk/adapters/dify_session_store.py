@@ -35,6 +35,10 @@ class SessionStoreCorrupt(SessionStoreError):  # noqa: N818 - contract name
     """A stored SDK session object does not contain an opaque entry list."""
 
 
+class SessionAppendLeaseLost(SessionStoreError):  # noqa: N818 - contract name
+    """The append lock could not prove continued owner-safe lease ownership."""
+
+
 class DifySessionStore:
     """Tenant-scoped SessionStore backed by Dify's synchronous storage facade."""
 
@@ -70,17 +74,23 @@ class DifySessionStore:
             blocking_timeout_seconds=self._append_lock_blocking_timeout,
         )
         async with lock:
-            self._validate_scope()
-            current = await self._load_for_append(object_key)
-            self._validate_scope()
-            payload = [*(current or []), *additions]
-            await self._offload_write(lambda: self._storage.save(object_key, _encode_entries(payload)))
+            heartbeat = asyncio.create_task(self._renew_lease(lock))
+            try:
+                current = await self._load_for_append(object_key)
+                if not await lock.renew(ttl_seconds=self._append_lock_ttl):
+                    raise SessionAppendLeaseLost("Agent SDK session append lease was lost")
+                payload = [*(current or []), *additions]
+                await self._offload_write(lambda: self._validate_and_save(object_key, _encode_entries(payload)))
+                if heartbeat.done():
+                    heartbeat.result()
+            finally:
+                heartbeat.cancel()
+                await _await_cancelled(heartbeat)
         logger.debug("Appended opaque Agent SDK session entries")
 
     async def load(self, key: Mapping[str, Any]) -> list[dict[str, Any]] | None:
-        self._validate_scope()
-
         def load_sync() -> list[dict[str, Any]] | None:
+            self._validate_scope()
             try:
                 return self._load_sync(self.object_key(key))
             except FileNotFoundError:
@@ -91,10 +101,10 @@ class DifySessionStore:
         return result
 
     async def list_subkeys(self, key: Mapping[str, Any]) -> list[str]:
-        self._validate_scope()
         prefix = f"{self._base_key(key)}/subkeys/"
 
         def scan_sync() -> list[str]:
+            self._validate_scope()
             try:
                 candidates = self._storage.scan(prefix, files=True, directories=False)
             except FileNotFoundError:
@@ -134,14 +144,26 @@ class DifySessionStore:
             f"sdk-project-{project_hash}/session-{_segment(session_id)}"
         )
 
+    async def _renew_lease(self, lock: Any) -> None:
+        interval = self._append_lock_ttl / 3
+        while True:
+            await asyncio.sleep(interval)
+            if not await lock.renew(ttl_seconds=self._append_lock_ttl):
+                raise SessionAppendLeaseLost("Agent SDK session append lease was lost")
+
     async def _load_for_append(self, object_key: str) -> list[dict[str, Any]] | None:
         def load_sync() -> list[dict[str, Any]] | None:
+            self._validate_scope()
             try:
                 return self._load_sync(object_key)
             except FileNotFoundError:
                 return None
 
         return await self._offload(load_sync)
+
+    def _validate_and_save(self, object_key: str, payload: bytes) -> None:
+        self._validate_scope()
+        self._storage.save(object_key, payload)
 
     def _load_sync(self, object_key: str) -> list[dict[str, Any]]:
         return _decode_entries(self._storage.load(object_key, stream=False))
@@ -153,11 +175,15 @@ class DifySessionStore:
         task = asyncio.create_task(asyncio.to_thread(operation))
         try:
             return await asyncio.wait_for(asyncio.shield(task), timeout=self._operation_timeout)
+        except asyncio.CancelledError:
+            # Cancellation must not release the lease while the thread can still write.
+            await asyncio.shield(task)
+            raise
         except TimeoutError as exc:
             # A running thread cannot be cancelled safely. Keep the distributed
             # lock until the write finishes so no later append can be overwritten.
             try:
-                await task
+                await asyncio.shield(task)
             except Exception as write_error:
                 raise write_error from exc
             raise SessionStoreTimeout("Agent SDK session storage operation timed out") from exc
@@ -167,6 +193,13 @@ class DifySessionStore:
             return await asyncio.wait_for(asyncio.to_thread(operation), timeout=self._operation_timeout)
         except TimeoutError as exc:
             raise SessionStoreTimeout("Agent SDK session storage operation timed out") from exc
+
+
+async def _await_cancelled(task: asyncio.Task[Any]) -> None:
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
 
 
 def _lock_key_hash(object_key: str) -> str:

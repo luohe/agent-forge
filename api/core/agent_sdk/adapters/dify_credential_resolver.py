@@ -33,21 +33,24 @@ class DifyCredentialResolver:
         provider_manager_factory: Callable[[str], Any] | None = None,
         *,
         scope_validator: Callable[[TrustedSessionContext], None],
-        model: str = "",
+        model: str,
         operation_timeout: float = 10,
     ) -> None:
+        if not model.strip():
+            raise ValueError("Anthropic model is required")
         self._provider_manager_factory = provider_manager_factory or _build_provider_manager
         self._scope_validator = scope_validator
-        self._model = model
+        self._model = model.strip()
         self._operation_timeout = operation_timeout
 
     async def resolve(self, context: TrustedSessionContext) -> RuntimeCredentials:
-        self._scope_validator(context)
-
         def resolve_sync() -> RuntimeCredentials:
+            self._scope_validator(context)
             manager = self._provider_manager_factory(context.tenant_id)
+            self._scope_validator(context)
             configurations = manager.get_configurations(context.tenant_id)
             provider = configurations.get(ANTHROPIC_PROVIDER_KEY) or configurations.get("anthropic")
+            self._scope_validator(context)
             credentials = _provider_credentials(provider, self._model)
             api_key = _non_empty(credentials.get("anthropic_api_key"))
             if api_key is None:
@@ -74,15 +77,10 @@ def _provider_credentials(provider: Any, model: str) -> Mapping[str, Any]:
     if provider is None:
         return {}
     get_current_credentials = getattr(provider, "get_current_credentials", None)
-    if callable(get_current_credentials) and model:
-        current = get_current_credentials(model_type=ModelType.LLM, model=model)
-        if isinstance(current, Mapping):
-            return current
-    direct = getattr(provider, "credentials", None)
-    if isinstance(direct, Mapping):
-        return direct
-    custom = getattr(getattr(getattr(provider, "custom_configuration", None), "provider", None), "credentials", None)
-    return custom if isinstance(custom, Mapping) else {}
+    if not callable(get_current_credentials):
+        return {}
+    current = get_current_credentials(model_type=ModelType.LLM, model=model)
+    return current if isinstance(current, Mapping) else {}
 
 
 def _non_empty(value: Any) -> str | None:

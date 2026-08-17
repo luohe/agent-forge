@@ -10,6 +10,10 @@ class SessionAppendLock(Protocol):
 
     async def __aenter__(self) -> Self: ...
 
+    async def renew(self, *, ttl_seconds: float) -> bool:
+        """Extend this owner's lease; return false if ownership is lost."""
+        ...
+
     async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
@@ -23,8 +27,9 @@ class SessionAppendLockProvider(Protocol):
 
     ``lock_key_hash`` must never contain the storage object key. ``ttl_seconds``
     bounds orphaned ownership and ``blocking_timeout_seconds`` bounds waiting.
-    Task 9 must wire this port to the production Redis lock implementation and
-    preserve fail-closed acquisition plus guaranteed context-manager release.
+    Task 9 must wire this port to an owner-token-safe production Redis lock,
+    preserve fail-closed acquisition and renewal, heartbeat leases before TTL,
+    and guarantee context-manager release only after in-flight writes finish.
     """
 
     def lock(

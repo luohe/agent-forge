@@ -46,9 +46,8 @@ class FilesystemWorkspaceProvider:
         self._operation_timeout = operation_timeout
 
     async def prepare_file(self, context: TrustedSessionContext, upload_file_id: str) -> FileReference:
-        self._validate(context)
-
         def prepare_sync() -> FileReference:
+            self._validate(context)
             upload = self._upload_file_lookup(upload_file_id)
             if upload is None or not _belongs_to(upload, context, upload_file_id):
                 raise UploadFileUnavailable("Upload file is unavailable for this session owner")
@@ -57,8 +56,13 @@ class FilesystemWorkspaceProvider:
             self.resolve_relative_path(context, relative_path)
             self._validate(context)
             content = self._storage.load(upload.key, stream=False)
-            self._validate(context)
-            _write_workspace_file(self.workspace_root(context), relative_path, content)
+            workspace = self.workspace_root(context)
+            _write_workspace_file(
+                workspace,
+                relative_path,
+                content,
+                before_write=lambda: self._validate(context),
+            )
             return FileReference(upload_file_id=upload_file_id, name=name, workspace_path=relative_path)
 
         try:
@@ -95,9 +99,19 @@ class FilesystemWorkspaceProvider:
         self._scope_validator(context)
 
 
-def _write_workspace_file(workspace: Path, relative_path: str, content: bytes) -> None:
+def _write_workspace_file(
+    workspace: Path,
+    relative_path: str,
+    content: bytes,
+    *,
+    before_write: Callable[[], None],
+) -> None:
     parts = Path(relative_path).parts
-    directory_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    before_write()
+    try:
+        directory_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise InvalidWorkspacePath("App workspace became an unsafe filesystem entry") from exc
     try:
         for part in parts[:-1]:
             try:

@@ -6,6 +6,7 @@ import pytest
 
 from core.agent_sdk.adapters.dify_session_store import (
     DifySessionStore,
+    SessionAppendLeaseLost,
     SessionStoreCorrupt,
     SessionStoreTimeout,
 )
@@ -25,6 +26,10 @@ class FakeLock:
         self._provider.max_active = max(self._provider.max_active, self._provider.active)
         return self
 
+    async def renew(self, *, ttl_seconds: float) -> bool:
+        self._provider.renewals += 1
+        return not self._provider.fail_renew
+
     async def __aexit__(self, exc_type, exc_value, traceback) -> None:
         self._provider.active -= 1
         self._provider.releases += 1
@@ -38,7 +43,9 @@ class FakeLockProvider:
         self.active = 0
         self.max_active = 0
         self.releases = 0
+        self.renewals = 0
         self.fail_acquire = False
+        self.fail_renew = False
 
     def lock(self, lock_key_hash: str, *, ttl_seconds: float, blocking_timeout_seconds: float) -> FakeLock:
         self.calls.append((lock_key_hash, ttl_seconds, blocking_timeout_seconds))
@@ -255,6 +262,19 @@ async def test_lock_acquire_failure_does_not_touch_storage(session_key) -> None:
 
 
 @pytest.mark.anyio
+async def test_renew_failure_fails_closed_before_save(session_key) -> None:
+    storage = MemoryStorage()
+    locks = FakeLockProvider()
+    locks.fail_renew = True
+    store = DifySessionStore(storage, trusted_scope(), scope_validator=lambda _: None, append_lock_provider=locks)
+
+    with pytest.raises(SessionAppendLeaseLost):
+        await store.append(session_key, [{"opaque": True}])
+    assert not storage.objects
+    assert locks.releases == 1
+
+
+@pytest.mark.anyio
 async def test_append_exception_releases_lock(session_key) -> None:
     class FailingStorage(MemoryStorage):
         def save(self, key: str, data: bytes) -> None:
@@ -349,6 +369,39 @@ async def test_timed_out_write_keeps_lock_until_background_save_finishes(session
     await later
 
     assert await fast.load(session_key) == [{"entry": "slow"}, {"entry": "fast"}]
+
+
+@pytest.mark.anyio
+async def test_cancelled_append_keeps_lock_until_save_finishes(session_key) -> None:
+    started = asyncio.Event()
+    release_save = asyncio.Event()
+
+    class BlockingStorage(MemoryStorage):
+        def save(self, key: str, data: bytes) -> None:
+            loop.call_soon_threadsafe(started.set)
+            while not release_save.is_set():
+                pass
+            super().save(key, data)
+
+    loop = asyncio.get_running_loop()
+    locks = FakeLockProvider()
+    store = DifySessionStore(
+        BlockingStorage(),
+        trusted_scope(),
+        scope_validator=lambda _: None,
+        append_lock_provider=locks,
+    )
+    task = asyncio.create_task(store.append(session_key, [{"opaque": True}]))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    assert locks.active == 1
+    assert locks.releases == 0
+    release_save.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert locks.active == 0
+    assert locks.releases == 1
 
 
 @pytest.mark.anyio
