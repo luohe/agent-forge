@@ -1,7 +1,39 @@
 from datetime import datetime
-from typing import Protocol
+from types import TracebackType
+from typing import Protocol, Self
 
 from core.agent_sdk.application.contracts import SessionLease, TrustedSessionContext
+
+
+class SessionAppendLock(Protocol):
+    """One acquired cross-worker lock; failure to acquire must raise and fail closed."""
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+
+class SessionAppendLockProvider(Protocol):
+    """Create locks from a one-way object-key hash with bounded acquisition.
+
+    ``lock_key_hash`` must never contain the storage object key. ``ttl_seconds``
+    bounds orphaned ownership and ``blocking_timeout_seconds`` bounds waiting.
+    Task 9 must wire this port to the production Redis lock implementation and
+    preserve fail-closed acquisition plus guaranteed context-manager release.
+    """
+
+    def lock(
+        self,
+        lock_key_hash: str,
+        *,
+        ttl_seconds: float,
+        blocking_timeout_seconds: float,
+    ) -> SessionAppendLock: ...
 
 
 class AgentSessionRepository(Protocol):
