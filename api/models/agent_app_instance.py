@@ -20,7 +20,7 @@ from datetime import datetime
 from enum import StrEnum
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, DateTime, Index, String, UniqueConstraint, func
+from sqlalchemy import BigInteger, DateTime, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from libs.datetime_utils import naive_utc_now
@@ -113,7 +113,8 @@ class AgentAppInstance(DefaultFieldsMixin, Base):
     __tablename__ = "agent_app_instances"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="agent_app_instance_pkey"),
-        UniqueConstraint("app_id", name="agent_app_instance_app_id_unique"),
+        # app_id carries a column-level unique constraint (1:1 App <-> instance);
+        # the shipped migration emits the named UNIQUE(app_id) constraint explicitly.
         # Per-node / per-tenant scheduling and lookup.
         Index("agent_app_instance_tenant_node_idx", "tenant_id", "node_id"),
         # Maintenance scans over unavailable / deleting instances.
