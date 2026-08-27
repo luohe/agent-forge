@@ -55,7 +55,13 @@ _PERSISTED_DIRS = (_WORKSPACE, _CLAUDE_CONFIG)
 _WATCHED_ROOTS = (_APP_DATA, Path("/home/dify"), Path("/tmp"), Path("/var/tmp"), Path("/app/api"))
 _EXPECTED_TOOLS = ("Bash", "Edit", "Glob", "Grep", "Read", "Write")
 # Anthropic environment forwarded into the container so the session can reach a model.
+# Values come from the host environment only -- never hard-coded -- so no endpoint or
+# credential is baked into this file. Set these before running the probe:
+#   ANTHROPIC_BASE_URL   the model endpoint the container can reach
+#   ANTHROPIC_AUTH_TOKEN bearer credential (SDK sends it as `Authorization: Bearer`)
+#   APP_RUNTIME_PROBE_MODEL   model id passed to ClaudeAgentOptions.model
 _ANTHROPIC_ENV_KEYS = (
+    "ANTHROPIC_BASE_URL",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_MODEL",
@@ -63,6 +69,14 @@ _ANTHROPIC_ENV_KEYS = (
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 )
+_MODEL_ENV = "APP_RUNTIME_PROBE_MODEL"
+# Optional extra /etc/hosts entries for the container, so an internal endpoint hostname
+# resolves. Format matches `docker run --add-host`: "host:ip[,host:ip...]".
+_ADD_HOSTS_ENV = "APP_RUNTIME_PROBE_ADD_HOSTS"
+# Optional docker entrypoint override; the App image's default entrypoint starts gunicorn
+# and would swallow the probe command, so default to running python directly.
+_ENTRYPOINT_ENV = "APP_RUNTIME_PROBE_ENTRYPOINT"
+_DEFAULT_ENTRYPOINT = "python3"
 
 
 @dataclass(frozen=True)
@@ -117,12 +131,17 @@ class AppRuntimeProbe:
 
     def _docker_argv(self) -> list[str]:
         fixtures_dir = Path(__file__).resolve().parent
+        entrypoint = os.environ.get(_ENTRYPOINT_ENV, _DEFAULT_ENTRYPOINT)
         argv = [
             "docker",
             "run",
             "--rm",
             "--add-host",
             "host.docker.internal:host-gateway",
+        ]
+        for host_entry in self._extra_add_hosts():
+            argv += ["--add-host", host_entry]
+        argv += [
             "--tmpfs",
             f"{_APP_DATA}:mode=1777",
             "-v",
@@ -131,18 +150,29 @@ class AppRuntimeProbe:
             f"CLAUDE_CONFIG_DIR={_CLAUDE_CONFIG}",
         ]
         argv += self._forwarded_anthropic_env()
-        argv += [self._image, "python", _CONTAINER_DRIVER_PATH, _CONTAINER_FLAG]
+        # Override the image entrypoint: the App image starts gunicorn by default,
+        # which would swallow the probe command and hang with no output.
+        argv += ["--entrypoint", entrypoint]
+        argv += [self._image, _CONTAINER_DRIVER_PATH, _CONTAINER_FLAG]
         return argv
+
+    @staticmethod
+    def _extra_add_hosts() -> list[str]:
+        raw = os.environ.get(_ADD_HOSTS_ENV, "")
+        return [entry.strip() for entry in raw.split(",") if entry.strip()]
 
     def _forwarded_anthropic_env(self) -> list[str]:
         forwarded: list[str] = []
-        base_url = os.environ.get("ANTHROPIC_BASE_URL")
-        if base_url:
-            forwarded += ["-e", f"ANTHROPIC_BASE_URL={_rewrite_loopback_for_container(base_url)}"]
         for key in _ANTHROPIC_ENV_KEYS:
             value = os.environ.get(key)
-            if value:
-                forwarded += ["-e", f"{key}={value}"]
+            if not value:
+                continue
+            if key == "ANTHROPIC_BASE_URL":
+                value = _rewrite_loopback_for_container(value)
+            forwarded += ["-e", f"{key}={value}"]
+        model = os.environ.get(_MODEL_ENV)
+        if model:
+            forwarded += ["-e", f"{_MODEL_ENV}={model}"]
         return forwarded
 
     def _extract_payload(self, completed: subprocess.CompletedProcess[str]) -> dict[str, Any]:
@@ -169,6 +199,13 @@ def _rewrite_loopback_for_container(url: str) -> str:
 # Container role: drive one full session and report the write set.
 # --------------------------------------------------------------------------- #
 async def _run_in_container() -> dict[str, Any]:
+    # The probe's own interpreter must not pollute the measured write set: importing
+    # claude_agent_sdk and its deps (anyio, opentelemetry, importlib_metadata, ...)
+    # would otherwise drop reproducible ``__pycache__/*.pyc`` caches under the venv.
+    # Those are interpreter artifacts, not Claude session state, so suppress them here
+    # for this process (the Claude CLI is a node binary and writes no bytecode).
+    sys.dont_write_bytecode = True
+
     import claude_agent_sdk
     from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
@@ -183,11 +220,21 @@ async def _run_in_container() -> dict[str, Any]:
     # exactly what the first session persisted (mirrors the SDK contract probe).
     store = RecordingSessionStore()
 
+    # The CLI subprocess reads its model endpoint and credentials from the environment;
+    # forward whatever the host injected (base_url + bearer token) on top of the config dir.
+    session_env = {"CLAUDE_CONFIG_DIR": str(_CLAUDE_CONFIG)}
+    for key in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"):
+        value = os.environ.get(key)
+        if value:
+            session_env[key] = value
+    model = os.environ.get(_MODEL_ENV) or None
+
     def options(*, resume: str | None) -> ClaudeAgentOptions:
         return ClaudeAgentOptions(
             cwd=_WORKSPACE,
             cli_path=bundled_cli,
-            env={"CLAUDE_CONFIG_DIR": str(_CLAUDE_CONFIG)},
+            env=dict(session_env),
+            model=model,
             tools=list(_EXPECTED_TOOLS),
             allowed_tools=list(_EXPECTED_TOOLS),
             permission_mode="dontAsk",
@@ -311,7 +358,7 @@ def _write_baseline() -> dict[str, float]:
         if not root.exists():
             continue
         for path in root.rglob("*"):
-            if _is_persisted(path) or not path.is_file():
+            if _is_persisted(path) or _is_interpreter_bytecode(path) or not path.is_file():
                 continue
             try:
                 baseline[str(path)] = path.stat().st_mtime
@@ -326,7 +373,7 @@ def _writes_outside_persisted_dirs(baseline: dict[str, float], session_started_a
         if not root.exists():
             continue
         for path in root.rglob("*"):
-            if _is_persisted(path) or not path.is_file():
+            if _is_persisted(path) or _is_interpreter_bytecode(path) or not path.is_file():
                 continue
             try:
                 mtime = path.stat().st_mtime
@@ -343,6 +390,14 @@ def _writes_outside_persisted_dirs(baseline: dict[str, float], session_started_a
 
 def _is_persisted(path: Path) -> bool:
     return any(path == directory or directory in path.parents for directory in _PERSISTED_DIRS)
+
+
+def _is_interpreter_bytecode(path: Path) -> bool:
+    """CPython bytecode caches are reproducible interpreter artifacts, not session
+    writes. The Claude CLI is a node binary and emits no ``.pyc``; any that appear
+    come from the probe's own Python imports, so they must not count as writes."""
+
+    return path.suffix == ".pyc" or "__pycache__" in path.parts
 
 
 def _lingering_runtime_processes() -> list[int]:
