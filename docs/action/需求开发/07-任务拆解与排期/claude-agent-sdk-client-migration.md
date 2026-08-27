@@ -947,3 +947,4 @@ git commit -m "refactor: remove legacy session store and redis streams runtime"
 - `delete_session`/`rename_session` 在 0.2.139 的实际可用性：Task 0/5 Probe 确认；第一期不做删除/重命名，不阻塞。
 - session_id↔sdk_session_id 映射是否需独立 `agent_sessions` 表：若跨重建稳定引用需要则加最小表（data TRD 已预留），否则仅存 session_id 列表 + 投影。
 - 容器默认层 `--storage-opt size` 依赖存储驱动（overlay2 + xfs pquota）：Task 7/14 目标环境验证。
+- App 容器镜像瘦身（后续优化，非第一期）：当前复用 Dify 全后端镜像（约 4.94GB，.venv 2.75GB + Node/Claude Code/字体/编译链）。第一期用现有镜像验证跑通；后续做只含 Claude Code runtime + Agent Runner 必需依赖的精简镜像，剥离向量库/知识库/provider 等 Dify 专属大依赖，目标降到 1GB 级。Task 0 已验证现有镜像可构建（经 Docker Desktop 代理拉取 flask-restx GitHub fork 依赖）。
