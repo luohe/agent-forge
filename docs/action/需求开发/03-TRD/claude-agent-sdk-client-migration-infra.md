@@ -1,268 +1,286 @@
 # Claude Agent SDK Client 迁移 — 基础设施 TRD
 
-> 状态: 草稿 | 日期: 2026-08-16
+> 状态: 已确认 | 日期: 2026-08-18
+
+> **本文已按 App 容器运行时方向整篇重写。** 旧方向（对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 全局共享 `agent_worker` compose 服务 + 受控 HOME/CLAUDE_CLI_PATH）已被取代。新方向为：**App 绑定节点的容器化运行时 + 宿主机 systemd Node Agent + 每 App 一个 Docker 容器**。旧 infra TRD 中的 `agent_worker` compose 服务、Redis Streams 配置、Dify Storage SessionStore 挂载、Celery 维护任务链、受控 HOME 章节均已废弃，不再作为实施依据。本文所列文件改动为建议方案，**最终以实施为准**。
 
 ## 关联文档
 
-- PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- 架构设计: [Claude Agent SDK Client 迁移架构设计](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
-- 架构决策: [Claude Agent SDK Client 迁移架构决策](../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- 架构设计: [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 设计压测: [App 容器运行时压测](./claude-agent-sdk-client-migration-app-runtime-pressure-test.md)
 - 术语: [CONTEXT](./CONTEXT.md)
-- 后端 TRD: [后端](./claude-agent-sdk-client-migration-backend.md)
 - 数据 TRD: [数据与存储](./claude-agent-sdk-client-migration-data.md)
-- 集成 TRD: [SDK 与外部集成](./claude-agent-sdk-client-migration-integration.md)
+- 后端 TRD: [后端](./claude-agent-sdk-client-migration-backend.md)
 - 前端 TRD: [前端](./claude-agent-sdk-client-migration-frontend.md)
+- 集成 TRD: [SDK 与外部集成](./claude-agent-sdk-client-migration-integration.md)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 
 ## 概述
 
-本文件定义 SDK Session Runtime 的部署、进程边界、Redis/Storage 依赖、受控环境、容量、健康检查、Celery 维护任务和发布回滚。目标是最大化复用 Dify 的 Flask/gevent、Celery/gevent、Redis、PostgreSQL、Dify Storage 和 Docker 基础设施；不引入 Temporal、Taskiq、新数据库或独立 Outbox/Sweeper 服务。
+本文定义 App 容器运行时的部署形态、节点拓扑、进程边界、容器规格、镜像、网络与安全、本地磁盘管理、冷启动与配置变更。核心是一个**基于本地文件、App 绑定机器**的运行时：
 
-## 部署拓扑
+- **控制面/DB/Redis 节点**沿用现有 Docker Compose 部署（Console API、Celery worker/beat、PostgreSQL、Redis），不再包含旧 `agent_worker` compose 服务。
+- **App 节点**是新增的一类专用机器，用**宿主机 systemd** 运行 Node Agent（Python，持有 Docker Socket），并在其 rootful Docker daemon 上按 App 拉起独立容器，容器内运行 Agent Runner 与 Claude Code。
+- 两类节点**物理分离**：App 节点不跑 Console API。
 
-```text
-api (Flask/gevent)
-  ├─ HTTP / tenant authentication / Session command write
-  └─ SSE subscription to Redis Event Streams
+本文不覆盖数据模型（见 data TRD）、HTTP/SSE 契约（见 session-contract）、后端路由代理实现与前端（见对应 TRD）。
 
-agent_worker (native asyncio)
-  ├─ Wakeup Stream Consumer Group
-  ├─ SessionRunner × N
-  ├─ ClaudeSDKClient v0.2.139
-  └─ Dify Storage SessionStore Adapter
+## 模块结构 / 拓扑
 
-worker + worker_beat (Celery/gevent)
-  ├─ stale Session reconciliation
-  ├─ Wakeup pending reclaim
-  ├─ stream/file/session lifecycle cleanup
-  └─ existing Dify background tasks
-
-postgresql
-  └─ AgentSession metadata
-
-redis
-  ├─ Wakeup/Input/Event Streams
-  ├─ existing BroadcastChannel / cache
-  └─ existing Celery broker/backend
-
-Dify Storage
-  └─ Shared Session Store transcript and file objects
-```
-
-`agent_worker` 是独立 asyncio 进程，不能运行在 Flask/gevent 或 Celery/gevent 进程内。API、Celery 和 Agent Worker 继续使用同一 Dify API 镜像，但使用不同 `MODE` 和独立进程入口。
-
-## 容器与进程配置
-
-### 保留的服务
-
-继续保留 Docker Compose：
-
-- `api`；
-- `worker`；
-- `worker_beat`；
-- `agent_worker`；
-- `redis`；
-- 当前 Dify PostgreSQL/其他支持数据库；
-- `init_permissions`；
-- Dify Storage 对应持久卷或外部对象存储。
-
-不增加 Temporal、Temporal 数据库、Taskiq Worker 或额外 Relay/Sweeper 容器。
-
-### agent_worker
-
-`MODE=agent_worker` 继续执行：
-
-```bash
-python -m entrypoints.agent_worker
-```
-
-entrypoint 创建一个原生 asyncio event loop。它启动：
-
-1. Wakeup Consumer Group 循环；
-2. 活跃 SessionRunner registry；
-3. Redis Input/Event async 客户端；
-4. owner heartbeat/idle disconnect 管理；
-5. 优雅关闭协调。
-
-Celery maintenance 不在该进程中常驻运行。
-
-### 新增配置
-
-| 配置 | 默认 | 说明 |
-|---|---:|---|
-| `AGENT_SESSION_IDLE_SECONDS` | 300 | Runner 无输入且无运行时 disconnect 阈值 |
-| `AGENT_WORKER_MAX_ACTIVE_SESSIONS` | 10 | 单进程活跃 Runner 上限 |
-| `AGENT_TENANT_MAX_ACTIVE_SESSIONS` | 3 | 单 tenant 活跃 Runner 上限 |
-| `AGENT_SESSION_OWNER_HEARTBEAT_SECONDS` | 30 | owner heartbeat 周期 |
-| `AGENT_SESSION_OWNER_STALE_SECONDS` | 90 | Celery 可接管的失联阈值 |
-| `AGENT_SESSION_INLINE_TEXT_MAX_BYTES` | 65536 | 内联 Redis 文本上限 |
-| `AGENT_SESSION_INPUT_STREAM_MAXLEN` | 部署值 | 单 Session Input Stream 裁剪上限 |
-| `AGENT_SESSION_EVENT_STREAM_MAXLEN` | 5000 | 单 Session Event Stream 裁剪上限 |
-| `AGENT_SESSION_EVENT_TTL_SECONDS` | 600 | Event Stream 在线恢复窗口 |
-| `AGENT_SESSION_RECONCILE_INTERVAL_SECONDS` | 60 | Celery maintenance 周期 |
-| `AGENT_RUNTIME_HOME` | `/app/api/runtime-home` | 无个人 Claude 配置的受控 HOME |
-| `API_TIMEOUT_MS` | 120000 | SDK 单 API 请求超时 |
-| `CLAUDE_CODE_MAX_RETRIES` | 2 | 有界 SDK retry |
-| `CLAUDE_ENABLE_STREAM_WATCHDOG` | 1 | 开启 SDK stream watchdog |
-
-精确 Redis MAXLEN、TTL 和 worker 资源阈值必须由真实 SDK Runtime 压测确定。不要将并发上限等同于 CPU 数；每个活跃 `ClaudeSDKClient` 可能管理 Claude Code Runtime 进程、网络连接和 Session 状态。
-
-## SDK Runtime 安装
-
-### 版本固定
-
-`api/pyproject.toml` 必须加入：
+### 节点拓扑
 
 ```text
-claude-agent-sdk==0.2.139
+┌───────────────────────────────────────────────┐        ┌──────────────────────────────────────────────────┐
+│ 控制面 / DB / Redis 节点（现有 compose）         │        │ App 节点（新增，宿主机 systemd，不跑 Console API）    │
+│                                                 │        │                                                    │
+│  api (Flask/gevent)  ── Console API / 鉴权      │        │  systemd: agentforge-node-agent.service            │
+│  worker / worker_beat (Celery/gevent)           │        │    └─ Node Agent (Python, 持 Docker Socket)         │
+│  postgresql  ── nodes / agent_app_instances     │        │         │                                          │
+│  redis       ── 心跳/资源/易变实例状态           │        │         ├─ rootful dockerd（仅 Node Agent 访问）    │
+│                                                 │        │         │    ├─ App 容器 app_a（非 root, drop caps）  │
+│                                                 │        │         │    │    └─ Agent Runner :8080 (127.0.0.1)  │
+│                                                 │        │         │    └─ App 容器 app_b ...                    │
+│                                                 │        │         └─ /data/agent-apps/{app_id}/ 本地持久盘     │
+└───────────────┬─────────────────────────────────┘        └───────────────────────┬──────────────────────────┘
+                │  内网 HTTP（仅控制面 IP 可达 Node Agent 端口，无应用层认证）        │
+                └────────────────────────────────────────────────────────────────────┘
 ```
 
-更新 `api/uv.lock` 后，Docker 继续用 `uv sync --frozen` 构建，禁止镜像构建时安装未锁定 latest SDK。
+**物理分离的理由（安全边界）：** Node Agent 持有 Docker Socket，等价于宿主机 root；若与对外的 Console API 同机，控制面被攻破即等于宿主机沦陷，击穿多租户边界。因此 App 节点是独立机器，只跑 Node Agent + Docker daemon + App 容器，不暴露 Console API，也不承载对外请求。
 
-### CLI/runtime 关系
+### 调用链
 
-v0.2.139 bundled Claude Code runtime 为 2.1.233。业务代码不自行调用 CLI，但 SDK 仍管理底层 runtime。Docker 变更必须先通过 container probe 验证：
+```text
+浏览器
+  → Console API（控制面节点：鉴权、租户边界、按 app_id 查 AppInstance.node_id）
+    → Node Agent（App 节点：内网 HTTP，宿主机 systemd）
+      → App 容器（Docker，非 root）
+        → Agent Runner（容器内 HTTP :8080，随机绑定 127.0.0.1 + Bearer Token）
+          → ClaudeSDKClient（每 Session 一个） → Claude Code Runtime
+            → 挂载卷（workspace/、claude/）+ 容器默认可写层（runtime/、依赖）
+```
 
-- wheel 是否可独立提供支持的 runtime；
-- `cli_path=None` 实际使用什么 runtime；
-- 是否仍需要 Node/npm；
-- 非 root `dify` 用户能否运行、写临时 runtime 数据和 Session Store；
-- SDK/runtime 版本是否可观测。
+- `localhost` 仅用于 Node Agent → 本机容器 Runner 这一跳；控制面与 App 容器不直接连通。
 
-验证通过前，不得盲目删除 Dockerfile 中 Node/npm 或 Claude Code 安装步骤；验证通过后必须删除未锁定的全局 npm CLI 安装，避免 SDK bundled runtime 与全局 CLI 版本漂移。
+### 部署单元
 
-### 删除的旧配置
+| 单元 | 运行环境 | 部署方式 | 备注 |
+|---|---|---|---|
+| Console API / worker / worker_beat | 控制面节点 | Docker Compose（现有） | 移除旧 `agent_worker` compose 服务 |
+| PostgreSQL / Redis | 控制面/DB/Redis 节点 | Docker Compose（现有） | `nodes`、`agent_app_instances` 表 + Redis 易变状态 |
+| Node Agent | App 节点宿主机 | systemd unit（新增） | Python，`api/entrypoints/agent_node.py`，与 `api` 共享代码库 |
+| App 容器 | App 节点 rootful dockerd | Node Agent 经 Docker SDK 拉起 | 每 App 一个，非 root，内含 Agent Runner |
+| App 容器镜像 | App 节点本地镜像库 | 统一构建、节点共享 | 预装 Claude Code runtime 等，镜像层共享 |
 
-在 SDK Runtime 通过真实 Preview 验收后，删除：
+## 核心设计
 
-- `CLAUDE_CLI_PATH`；
-- `agent_worker` 的全局 `ANTHROPIC_API_KEY` 环境变量；
-- `claude --version` preflight；
-- 自管 subprocess、stream-json 和 CLI 参数测试；
-- 旧 Adapter fallback。
+### 1. Node Agent（宿主机 systemd 服务）
 
-## 受控环境与 HOME
+- **形态**：Python 进程，代码位于现有 `api/` 工程，新增独立 entrypoint `api/entrypoints/agent_node.py`，共享 contracts 与领域代码，与现有 `agent_worker` 同构（同包不同 entrypoint）。不作为 compose 服务，直接以宿主机 systemd 运行——因其需要 Docker Socket 与宿主机目录访问。
+- **职责**：管理 App 容器生命周期（创建/自检/启停/删除）、初始化与读写本地目录、路径与容器归属校验、SSE/上传流式代理、向控制面注册与心跳、资源水位上报。不重做 RBAC，不直连 PostgreSQL（经控制面）。
+- **启动注册与心跳**：
+  - 启动时向控制面注册 `internal_url`（写 `nodes.internal_url`）。
+  - 每 **10 秒**发送一次心跳（写 Redis `agent:node:heartbeat:{node_id}` 与资源水位）。
+  - 控制面连续 **3 次丢失心跳（约 30 秒）** 判定该节点不可用，绑定其上的 App 消息/上传/删除返回 409，不自动迁移。
+- **启动清理**：扫描并删除本机 `label=agentforge-app` 的旧容器（进程崩溃/重启后可能残留），**保留 `/data/agent-apps/{app_id}` 目录**；清理失效端口占用与过期 Bearer Token；容器按后续请求到达时再重建。
+- **并发**：按 `app_id` 加 `asyncio.Lock`，创建容器前再查 Docker label，保证一个 App 只有一个容器。
+- **端口**：仅监听内网地址，不绑定公网；靠网络层（安全组/防火墙/iptables）限定仅控制面 IP 可访问。
 
-`ClaudeAgentOptions.env` 叠加父进程环境，不能作为唯一安全边界。因此 `agent_worker` 容器本身必须最小化敏感环境：
+systemd unit 草案（`最终以实施为准`）：
 
-- 不注入全局 `ANTHROPIC_API_KEY`；
-- 不注入开发者 OAuth token、个人 `.claude` 配置、默认模型/代理变量；
-- 使用 `AGENT_RUNTIME_HOME`，并在启动时以 `dify` 用户创建且设置最小权限；
-- 只允许当前 tenant Provider 解析出的 Key/可选 Base URL 在本次 SDK Options 中注入；
-- 保留 DB、Redis、Storage 的必要非敏感连接配置；
-- 运行时日志不打印环境快照。
+```ini
+# /etc/systemd/system/agentforge-node-agent.service
+[Unit]
+Description=AgentForge Node Agent
+After=network-online.target docker.service
+Requires=docker.service
 
-本地 Compose 的 `/app/api/storage` 必须同时挂载给 `api` 和 `agent_worker`，使 Local/OpenDAL Session Store 共享。多节点生产部署必须改用共享 Dify Storage 后端；同路径的不同本地盘不满足跨 Worker Resume。
+[Service]
+Type=simple
+User=root                       # 需访问 Docker Socket 与 /data；容器内均非 root
+EnvironmentFile=/etc/agentforge/node-agent.env
+ExecStart=/opt/agentforge/venv/bin/python -m entrypoints.agent_node
+WorkingDirectory=/opt/agentforge/api
+Restart=always
+RestartSec=3
+# 建议：LimitNOFILE、OOMScoreAdjust 由部署环境定
+[Install]
+WantedBy=multi-user.target
+```
 
-## Redis 配置与维护
+> Node Agent 代码的分发方式（复用 App 镜像内的 Python 环境 / 独立 venv / 系统包）在实现阶段确定；无论何种方式，`dify-agent/` 缺失导致的镜像/依赖构建阻塞（见风险）都必须先补齐。
 
-### Streams
+### 2. App 容器规格
 
-- Wakeup Stream 使用 Consumer Group，Consumer ID 必须含 Worker 实例唯一标识；
-- Input Stream 与 Wakeup Stream 通过 Lua/Redis transaction 原子写入；
-- Event Stream 复用现有 BroadcastChannel/Redis Streams SSE 链路；
-- Redis ACL、TLS、key prefix 复用 Dify 现有 Redis 配置；
-- Input 正文不写日志；文件只传 file ID/reference；
-- Session 删除时清理对应 Input/Event Stream。
+- **daemon 形态**：宿主机 **rootful** Docker daemon，**仅 Node Agent** 通过 Docker Socket 访问；容器**不挂载 Docker Socket**。
+- **容器内权限收敛**：
+  - 非 root 运行，**固定 UID**（与镜像内用户一致，见第 8 点）。
+  - `--cap-drop ALL`（drop 全部 capabilities）。
+  - `--security-opt no-new-privileges`。
+  - **不使用只读 rootfs**：容器默认层可写，坏了重建。
+- **写满兜底**：容器默认可写层配置写满上限（`--storage-opt size=` 或底层 quota），防止 Bash/依赖写爆宿主机与其他 App；该层不计入 App 存储配额（App 配额只统计持久目录，见 data TRD）。
+- **资源限制**：默认 **2 GB 内存、1 CPU、256 PID**（`--memory`、`--cpus`、`--pids-limit`）；多 Session 不额外排队，超限由 Docker OOM / CPU 节流 / PID 拒绝兜底。
+- **网络**：允许**全部外网访问**（第一期不做出站 allowlist）。
+- **日志**：`json-file`，单文件 **10 MB、保留 3 个**（`--log-opt max-size=10m --log-opt max-file=3`），仅节点本地。
+- **健康检查**：`GET /health`，Docker 每 **30 秒**检查，连续 **3 次失败**标记 unhealthy；**不自动重启**，下次请求到达时重建。
+- **标签**：统一打 `label=agentforge-app`（含 `app_id`、`generation`），供启动清理与归属校验。
 
-### Celery maintenance
+`docker run` 关键参数草案（业务代码经 `AppRuntime` 端口调用，不直接拼 Docker CLI；此处仅示意语义）：
 
-新增低频 Celery task，放入独立命名队列或现有 maintenance/retention 队列：
+```text
+--user <fixed_uid>
+--cap-drop ALL --security-opt no-new-privileges
+--memory 2g --cpus 1 --pids-limit 256
+--storage-opt size=<limit>            # 默认层写满上限（依赖存储驱动）
+--log-driver json-file --log-opt max-size=10m --log-opt max-file=3
+--label agentforge-app --label app_id=<app_id> --label generation=<n>
+-v /data/agent-apps/{app_id}/workspace:/app-data/workspace
+-v /data/agent-apps/{app_id}/claude:/app-data/claude
+# 不 -v docker.sock；不 --read-only；端口仅 127.0.0.1 随机绑定
+--health-cmd 'curl -fsS http://127.0.0.1:8080/health' --health-interval 30s --health-retries 3
+```
 
-| 任务 | 职责 |
+### 3. 挂载与运行时环境
+
+- **仅两项以 `-v` 挂宿主持久盘（rw）**：
+  - `/data/agent-apps/{app_id}/workspace` → `/app-data/workspace`
+  - `/data/agent-apps/{app_id}/claude` → `/app-data/claude`
+- `runtime/` 与 pip/npm 依赖**留在容器默认可写层**，不持久，重建即丢（依赖需重装，第一期接受）。
+- 运行时环境变量（保证 Claude 数据落持久盘、Bash 安装的依赖可执行）：
+
+```text
+cwd=/app-data/workspace
+CLAUDE_CONFIG_DIR=/app-data/claude
+HOME=/app-data/runtime/home
+TMPDIR=/app-data/runtime/tmp
+XDG_CACHE_HOME=/app-data/runtime/cache
+# pip / npm / PATH / cache 指向可控且在 PATH 内的位置：
+PIP_CACHE_DIR=/app-data/runtime/cache/pip
+PYTHONUSERBASE=/app-data/runtime/home/.local      # pip install --user 可执行
+NPM_CONFIG_CACHE=/app-data/runtime/cache/npm
+NPM_CONFIG_PREFIX=/app-data/runtime/home/.npm-global
+PATH=/app-data/runtime/home/.local/bin:/app-data/runtime/home/.npm-global/bin:<镜像默认 PATH>
+```
+
+- **Probe #1（阻塞项）**：实施前必须在容器内验证 Claude 核心/Session 数据只写 `CLAUDE_CONFIG_DIR`（claude/）与 workspace/，不写默认层其他位置——这是“claude/ 不丢”承诺能否兑现的唯一验证点；若发现写到默认层其他路径，须将该路径纳入持久挂载。
+
+### 4. 基础镜像
+
+- **预装内容**（系统级依赖，供容器内 Bash/Claude 直接使用）：
+  - Claude Code runtime（随 `claude-agent-sdk` 固定版本 bundled）；
+  - Python 3.12 + `uv` + `pip`；
+  - Node.js 22 + `npm` + `pnpm`；
+  - Git、`curl`/`wget`、`ripgrep`、`jq`、`gcc`/`g++`/`make`。
+- **镜像统一构建、节点共享**：同一镜像 tag 在各 App 节点复用，镜像层共享，冷启动只在“镜像已缓存”前提下计时。
+- **版本固定**：`api/pyproject.toml` 锁 `claude-agent-sdk==0.2.139`（bundled Claude Code runtime 2.1.233），`uv sync --frozen` 构建；Probe 通过后再决定是否移除现镜像里未锁定的全局 `@anthropic-ai/claude-code` npm 安装，避免 bundled runtime 与全局 CLI 版本漂移。
+- 用户级安装（`pip install --user`、`npm i -g` 到用户前缀）落默认层，重建即丢；系统级由镜像预装保证可用。
+
+### 5. 网络与安全（各跳）
+
+| 跳 | 传输 | 认证 | 边界手段 |
+|---|---|---|---|
+| 浏览器 → Console API | HTTPS | Console 登录态 + RBAC | 唯一做租户/owner 鉴权处 |
+| Console API → Node Agent | 内网 HTTP | **无应用层认证** | 网络层限定仅控制面 IP 可达；Node Agent 端口**不暴露公网** |
+| Node Agent → Runner | `127.0.0.1:{随机端口}` | per-container **随机 Bearer Token** | Runner 只服务本容器 app_id，端口仅绑 loopback |
+
+- Runner 监听容器内 `:8080`，宿主侧随机绑定到 `127.0.0.1:{随机端口}`（不绑 `0.0.0.0`），Token 由 Node Agent 创建容器时注入、进程内持有，不落库、不写日志。
+- Provider API Key、内部 Token、App ID 等由 Node Agent 在创建容器时注入容器环境，不写入 workspace 配置文件；第一期接受被容器内 Bash/MCP/插件读取的风险。
+
+### 6. 本地磁盘与配额
+
+- 目录：`/data/agent-apps/{app_id}/`（`workspace/` + `claude/` 持久，`runtime/` 在默认层）。
+- **节点保护**：节点剩余空间 **< 总量 10% 或 < 20 GB** 时进入保护状态，不分配新 App、不接受上传。
+- **单 App 配额**（统计对象为持久目录 workspace + claude）：软上限 **10 GB**；**10–12 GB** 拒绝上传、容器继续运行、用户可删文件；**> 12 GB** 停止并删除运行容器，启动受限维护容器，仅允许浏览/下载/删除，禁止上传/编辑/新建；降到 10 GB 以下恢复。
+- 容器默认层写满由 Docker `storage-opt`/quota 单独兜底，不计入 App 配额。
+
+### 7. 冷启动
+
+- App 容器空闲 30 分钟后由 Node Agent 停止并删除，目录保留。
+- 下次请求到达时在**原节点**按最新镜像重建容器并挂载原目录，`ClaudeSDKClient` 按需 resume。
+- **在镜像已缓存前提下接受重建的几秒延迟**；前端在此期间展示“启动中”态（进页查一次 + SSE 驱动状态，见前端 TRD）。
+- 相关超时（见架构第 14 节）：容器创建/启动 2 分钟；文件上传 5 分钟；普通状态/Session API 30 秒；SSE 无总时长限制，靠连接超时 + 15 秒心跳。
+
+### 8. 存储与 UID 对齐
+
+- 容器内使用**固定 UID**（沿用镜像内非 root 用户，如现镜像 `dify` UID 1001，或迁移专用固定 UID，实现时定并全节点一致）。
+- Node Agent 创建 App 时初始化持久目录 `workspace/`（含 `.claude`、`uploads`）与 `claude/`，并 **chown 到该固定 UID**，使容器内非 root 用户对挂载卷可读写；权限 0755。
+- 该方案在目标文件系统（含第二期 NAS 卷预留）上属主对齐有效性需在实现中验证（对应压测 G-9-a）。
+
+### 9. 运行时后端抽象
+
+- 业务代码不直接调用 Docker SDK，统一经 `AppRuntime` 端口（`ensure_instance/start/stop/inspect/destroy`）。
+- 第一期实现 `DockerAppRuntime`；后续可替换为 OpenSandbox/gVisor/Kata 等，替换时保持 App→Node 绑定、目录布局、Session 路由与前端契约不变。
+
+## 修改清单
+
+> 以下为建议改动，**最终以实施为准**。
+
+| 文件 / 目录 | 变更 | 原因 |
+|---|---|---|
+| `dify-agent/`（仓库根，**当前缺失**） | 补齐本地包（`pyproject.toml`、`README.md`、`src/`）或修正 Dockerfile 引用 | Dockerfile 第 27–28 行 `COPY dify-agent/...` 引用该目录，缺失导致镜像**构建不出**（阻塞项） |
+| `api/Dockerfile` | 作为 App 容器镜像基线：确认/补齐 Claude Code runtime、`pnpm`、`ripgrep`、`jq`、`gcc/g++/make`；固定容器 UID；对齐 `CLAUDE_CONFIG_DIR`/`HOME`/`TMPDIR`/`XDG_CACHE_HOME`/pip/npm/PATH；Probe 通过后处理全局 `@anthropic-ai/claude-code` 安装 | App 容器镜像预装与运行时环境 |
+| `api/entrypoints/agent_node.py`（新增） | Node Agent 独立 entrypoint（注册/心跳/容器生命周期/路由代理/文件读写） | 宿主机 systemd 服务入口，与 `agent_worker` 同构 |
+| `api/entrypoints/agent_worker.py` | 清理阶段废弃（旧全局 Worker） | 被容器内 Agent Runner + Node Agent 取代 |
+| `api/docker/entrypoint.sh` | 移除 `MODE=agent_worker` 分派（第 66–67 行） | 旧 compose Worker 模式废弃 |
+| `docker/docker-compose-template.yaml` | **移除 `agent_worker` compose 服务**（第 307+ 行）及其 `AGENT_WORKER_CONCURRENCY`/`AGENT_WORKER_GRACEFUL_TIMEOUT`/`CLAUDE_CLI_PATH`/`ANTHROPIC_API_KEY` 环境与卷挂载 | App 运行时改宿主机 systemd，不再走 compose |
+| `docker/docker-compose.yaml`（生成产物） | 经 `docker/generate_docker_compose` 从模板重新生成，不手改 | 该文件由模板生成 |
+| `docker/.env.example` | 移除 `AGENT_WORKER_*`、`CLAUDE_CLI_PATH`、App 运行时侧 `ANTHROPIC_API_KEY` | 与移除的 compose 服务对齐 |
+| `deploy/systemd/agentforge-node-agent.service`（新增，路径以实现为准） | Node Agent systemd unit + `EnvironmentFile` 模板 | App 节点部署 |
+| App 节点 Node Agent 部署脚本 / venv 打包（新增，路径以实现为准） | 分发 Node Agent 代码与 Python 环境到 App 节点 | 与控制面镜像分发解耦 |
+| `AppRuntime` / `DockerAppRuntime`（后端 TRD 覆盖） | 运行时后端抽象与 Docker 实现 | 容器生命周期编排 |
+
+## 配置变更
+
+### Node Agent（App 节点，`/etc/agentforge/node-agent.env`）
+
+| 变量 | 示例 | 说明 |
+|---|---|---|
+| `AGENT_NODE_ID` | `node-a` | 部署时固定的节点身份，写 `nodes.node_id` |
+| `AGENT_CONTROL_PLANE_URL` | `http://control-plane:5001` | 控制面地址，用于注册与心跳 |
+| `AGENT_NODE_INTERNAL_URL` | `http://10.0.0.12:5002` | 本节点内网地址，注册到 `nodes.internal_url`，仅控制面 IP 可达 |
+| `AGENT_APPS_ROOT` | `/data/agent-apps` | 本地持久目录根 |
+
+### App 容器（由 Node Agent 创建时注入，不写 workspace 配置）
+
+| 变量 | 说明 |
 |---|---|
-| `reconcile_stale_agent_sessions` | heartbeat 过期后使旧 owner generation 失效，允许下次 Wakeup 接管 |
-| `reclaim_agent_session_wakeups` | reclaim Pending Wakeup，确保有输入的 Session 被重新唤醒 |
-| `cleanup_agent_session_streams` | TTL/裁剪已确认 Input、Event Stream |
-| `cleanup_orphan_agent_session_files` | 清理上传成功但未引用的文件 |
-| `cleanup_expired_agent_sessions` | 后续 Session TTL/删除生命周期 |
+| `CLAUDE_CONFIG_DIR` / `HOME` / `TMPDIR` / `XDG_CACHE_HOME` | 运行时目录（见核心设计第 3 点） |
+| `PIP_CACHE_DIR` / `PYTHONUSERBASE` / `NPM_CONFIG_CACHE` / `NPM_CONFIG_PREFIX` / `PATH` | 依赖安装与可执行路径 |
+| Provider API Key / 内部 Token / `app_id` / Runner Bearer Token | 凭证与身份，仅进程/环境注入，不落库不写日志 |
 
-这些 task 不调用 Claude SDK、不读取完整 Transcript、不代替 Session Runner 处理用户消息。它们必须幂等并在短事务内完成。
+### 镜像构建
 
-## 健康检查与可观测性
+| 变量 | 说明 |
+|---|---|
+| `dify_uid` | 容器固定 UID（现为 1001），全节点一致 |
+| `claude-agent-sdk==0.2.139` | `pyproject.toml` 版本锁，`uv sync --frozen` |
 
-### agent_worker preflight
+### 移除的旧配置（清理阶段）
 
-启动检查：
-
-- Redis ping；
-- 数据库连接与 AgentSession migration 可用；
-- Dify Storage read/write probe；
-- Workspace 与受控 HOME 可创建/写入；
-- `claude_agent_sdk` import 与版本为 0.2.139；
-- 最小 SDK runtime probe 仅在明确的启动/部署验证模式执行，避免每次启动产生模型调用。
-
-不得执行 `claude --version` 或依赖系统级 CLI path。
-
-### 指标
-
-至少记录：
-
-- 活跃 Runner 数、tenant 活跃数、idle disconnect 数；
-- Wakeup/Input/Event Stream backlog、pending、reclaim；
-- Session owner claim/release/generation conflict；
-- SDK connect/first output/result/disconnect 耗时；
-- SessionStore load/save/flush 失败与耗时；
-- Stop、interrupt、aborted result 数；
-- tenant/provider/model、usage/cost 摘要；
-- 64KiB 拒绝、文件引用拒绝、session unavailable；
-- Worker shutdown 时未完成 Runner 数。
-
-指标和日志不得记录 API key、原始 prompt、完整 output、Transcript 或绝对对象存储路径。
-
-## 发布与回滚
-
-### 发布顺序
-
-1. 加入并锁定 SDK 0.2.139；
-2. 在测试镜像运行 SDK/runtime/env/Home Contract Probe；
-3. 部署 AgentSession migration 和 Storage Adapter；
-4. 部署 Redis Wakeup/Input/Event 支持与 Celery maintenance，但不开启 Preview feature flag；
-5. 单 Worker 内部 Preview 真实联调；
-6. 双 Worker Shared Session Store 恢复联调；
-7. 开启仅 Preview Session Runtime feature flag；
-8. 跑完整浏览器 E2E、租户、Stop、文件、配置更新验证；
-9. 移除旧 CLI Adapter、全局 fallback 和无锁定 npm CLI；
-10. 更新运行手册和文档状态。
-
-### 回滚
-
-Feature flag 只能在**创建新 Session**前选择旧路径或新路径。新 Runtime 创建的 Session 不得回退给旧 CLI Adapter；严重故障时：
-
-- 停止创建新 SDK Session；
-- 已有 Session 标记 unavailable；
-- 保留 Session Store 数据和数据库 migration；
-- 不让同一 Session 同时被新旧 Runtime 运行；
-- 按诊断恢复后再次启用新路径。
+- compose `agent_worker` 服务及 `AGENT_WORKER_CONCURRENCY`、`AGENT_WORKER_GRACEFUL_TIMEOUT`、`CLAUDE_CLI_PATH`、App 运行时侧全局 `ANTHROPIC_API_KEY`。
+- 旧 infra 的 Redis Streams（Wakeup/Input/Event）MAXLEN/TTL、受控 HOME（`AGENT_RUNTIME_HOME`）、Dify Storage SessionStore 挂载、`AGENT_SESSION_*` 系列参数。
 
 ## 验证方式
 
-```bash
-# Python 依赖、静态检查和 Agent 单元测试
-uv run --project api pytest api/tests/unit_tests/core/agent_sdk
-uv run --project api ruff check api/core/agent_sdk api/entrypoints/agent_worker.py
-
-# Compose/真实 runtime 由测试环境运行
-E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-runtime"
-```
-
-必须额外验证：
-
-- 单/双 Agent Worker；
-- Local/OpenDAL 与目标生产 Storage；
-- Worker crash/idle/disconnect/reclaim；
-- 无全局 Key、受控 HOME、Provider Base URL；
-- 资源上限下的 Session 拒绝或容量提示；
-- 容器重建后的 Session Store 恢复；
-- Stop 后 Runtime 回收。
+- **构建链路（前置阻塞）**：补齐 `dify-agent/` 后，App 容器镜像（及如共享镜像的 Node Agent）可 `uv sync --frozen` 成功构建；预装工具（python3.12/uv、node22/npm/pnpm、git、ripgrep、jq、gcc/g++/make）在容器内可执行。
+- **容器安全规格**：`docker inspect` 确认非 root 固定 UID、`CapDrop=ALL`、`no-new-privileges`、无 docker.sock 挂载、非只读 rootfs、`--memory`/`--cpus`/`--pids-limit`/`--storage-opt`/日志上限生效；默认层写满、OOM、PID 超限下失败可观测。
+- **挂载与运行时环境（对应 Probe，容器内执行）**：`cwd`/`CLAUDE_CONFIG_DIR`/`HOME`/`TMPDIR`/`XDG_CACHE_HOME` 生效；**Probe #1** 确认 Claude 只写 claude/ 与 workspace/；容器删除重建后 claude/ 原 Session 可 resume；Bash 安装到默认层的 pip/npm 依赖可执行且在 PATH 内；Stop/disconnect 后无残留 Claude 子进程。
+- **Node Agent 生命周期**：systemd 启停正常；启动注册 `internal_url`、10s 心跳、控制面 3 次丢失（约 30s）判不可用；启动清理 `label=agentforge-app` 旧容器且保留目录；按 app_id 加锁保证一 App 一容器。
+- **网络隔离**：Node Agent 端口仅控制面 IP 可达、公网不可达；Runner 仅 `127.0.0.1` 随机端口、需 Bearer Token；错误 Token / 跨 app_id 访问被拒。
+- **磁盘与配额**：节点剩余 <10% 或 <20GB 进入保护；单 App 10/12 GB 阈值触发拒上传与维护容器；维护容器仅可浏览/下载/删除。
+- **冷启动**：容器空闲 30 分钟停删后，请求到达在镜像已缓存下几秒内重建并 resume；前端“启动中”态与超时符合预期。
 
 ## 风险与缓解
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| SDK wheel/runtime 安装关系不明 | 镜像启动失败或版本漂移 | container probe 后再删除 npm CLI |
-| Local volume 不共享 | 多 Worker Resume 失败 | 单机只允许一个共享卷；生产用对象存储/NFS |
-| 长驻 Runner 资源耗尽 | Worker 过载 | 5 分钟 idle、Session/tenant 上限、监控 |
-| Redis Pending 累积 | Session 消息滞留 | Celery reclaim 和 backlog 告警 |
-| 环境继承泄露 secret | 跨租户风险 | 最小容器环境、受控 HOME、进程级测试 |
-| Celery maintenance 误处理活跃 Session | 重复 Runner | heartbeat/generation 条件更新、短事务 |
+| **`dify-agent/` 目录缺失导致镜像构建不出**（阻塞项） | App 容器镜像与共享镜像的 Node Agent 均无法构建，整条链路无法落地 | 实施前补齐 `dify-agent/`（本地包 + `claude-agent-sdk` 依赖）或修正 Dockerfile 引用；未补齐前不得进入镜像构建 |
+| **普通 Docker 共享宿主机内核，开放 Bash 与任意执行下存在逃逸风险** | 容器逃逸可波及宿主机与同节点其他 App | 第一期显式接受；已收敛为非 root + drop ALL caps + no-new-privileges + 不挂 socket + rootful daemon 仅 Node Agent 访问 + App 节点物理隔离于控制面；第二期评估 gVisor/Kata 等强沙箱 |
+| **本地文件是唯一副本** | 节点磁盘损坏不可恢复，节点不可用则该 App 不可用 | 第一期显式接受，不自动迁移；第二期做 NAS/对象存储同步与灾备 |
+| **容器默认可写层写爆** | Bash/依赖写满可影响宿主机与其他 App | 默认层配置写满上限（`storage-opt`/quota）；节点级剩余空间保护（<10%/<20GB）兜底 |
+| Node Agent 持 Docker Socket ≈ 宿主机 root | 若与 Console API 同机将击穿多租户边界 | App 节点与控制面/DB/Redis 节点物理分离，App 节点不跑 Console API |
+| 内网无应用层认证 | 端口暴露即等于可操控该节点容器与文件 | 网络层限定仅控制面 IP，Node Agent 端口不暴露公网；Runner 用 loopback + 随机 Bearer Token |
+| 容器默认层不持久 | runtime 与依赖重建后丢失，需重装 | 第一期接受；系统级依赖由镜像预装，用户级依赖重建重装；靠 Probe #1 确认 claude/ 不在默认层 |
+| API Key 注入容器 | 可能被 Bash/MCP/插件读取或外传 | 第一期显式接受；不写 workspace 配置、不落日志；第二期做凭证代理/最小化注入 |
+| 容器 OOM | 可能中断该 App 多 Session 并行运行 | 2GB/1CPU/256PID 默认额度 + 失败可观测；不自动重启，下次请求重建 |
+| 冷启动重建延迟 | 空闲后首条消息有几秒等待 | 镜像节点共享缓存 + 前端“启动中”态；容器创建超时 2 分钟 |

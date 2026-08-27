@@ -1,6 +1,7 @@
-# Claude Agent SDK Client 迁移 — 设计压测
+# Claude Agent SDK Client 迁移 — 设计压测（Session Runtime 方向，已归档）
 
-> 状态: 已确认 | 日期: 2026-08-16
+> 状态: 已归档 | 日期: 2026-08-16
+> 本压测针对旧「对象存储 SessionStore + Redis Wakeup/Input/Event Streams + 跨 Worker 恢复」方向，已于 2026-08-18 被 App 容器运行时方向取代。现行压测见 `../03-TRD/claude-agent-sdk-client-migration-app-runtime-pressure-test.md`，现行架构见 `../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`。本文仅作历史追溯，不再作为实施依据。
 
 ## 关联文档
 

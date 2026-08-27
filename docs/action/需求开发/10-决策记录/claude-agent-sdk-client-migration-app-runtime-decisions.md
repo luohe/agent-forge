@@ -1,0 +1,119 @@
+# Claude Agent SDK Client 迁移 — App 容器运行时架构决策
+
+> 状态: 已确认 | 日期: 2026-08-18
+
+## 关联文档
+
+- 架构设计: [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 设计压测: [App 容器运行时压测](../03-TRD/claude-agent-sdk-client-migration-app-runtime-pressure-test.md)
+- 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
+- 任务拆解: [实施计划](../07-任务拆解与排期/claude-agent-sdk-client-migration.md)
+- 已归档前序决策: [Session Runtime 架构决策](../99-归档/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+
+本文只记录 2026-08-18 方向变更后的关键架构取舍。逐字段设计、状态机、Probe 清单见架构文档与各端 TRD，不在此复制。压测 G-1~G-16 的完整问答见压测文档。
+
+---
+
+## ADR-1：会话持久化从对象存储 SessionStore 转为节点本地文件
+
+### 背景
+
+前序方向（已归档）用 SDK `SessionStore` 适配 Dify Storage/OSS 保存 Transcript，并做 immutable chunk + compaction。实现中在 Task 5 反复触发一致性缺口：对象存储无原子 append，跨 Worker 并发 append 会丢数据；引入 chunk 后又带来对象无界增长、恢复请求无上界，且现有 Storage facade 缺 CAS/原子 manifest/reader epoch，无法同时保证「不丢 Transcript + 恢复有界 + 并发安全清理」。
+
+### 决策
+
+放弃平台自建 SessionStore/chunk。Claude 会话完全由 Claude Code 写本地会话文件（`CLAUDE_CONFIG_DIR=/app-data/claude`），平台通过 SDK 只读 Session API（list_sessions/get_session_messages）投影为前端视图，不解析私有格式。`session_store` 保持 `None`，resume 依赖本地 `claude/`。
+
+### 后果
+
+- 正面：消除对象存储原子性与压缩难题；贴合 Claude Code 「基于文件」的原生形态；无需 chunk/compaction/manifest。
+- 负面：会话正文成为节点本地状态，天然要求 App 绑定节点（见 ADR-2）；第一期本地是唯一副本，节点磁盘损坏不可恢复。
+- 前置：Probe #1（阻塞）验证 Claude 核心/会话只写 `claude/` 与 `workspace/`，否则扩大持久挂载范围。
+
+---
+
+## ADR-2：App 绑定节点、每 App 一个容器，替代全局共享 Worker + 跨 Worker 恢复
+
+### 背景
+
+前序方向用全局 Agent Worker 消费 Redis Streams，任意 Worker 可从对象存储恢复任意 Session，用 owner-generation 做跨 Worker fencing。会话正文本地化后，跨 Worker 恢复失去存储基础。
+
+### 决策
+
+App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路由到该节点上的一个独立 Docker 容器；容器内每个 Session 独占一个 `ClaudeSDKClient`。节点不可用时该 App 不可用（409），等待原节点恢复，不自动迁移（G-1/G-10）。
+
+### 后果
+
+- 正面：避免本地↔对象存储频繁双向同步；文件、进程、Session 天然按 App 隔离；调度模型简单。
+- 负面：单点绑定，节点故障期间 App 不可用；跨节点迁移与多副本留待第二期（NAS 同步）。
+- `generation` 语义从「跨 Worker owner fencing」重定义为「容器代次」，仅用于丢弃旧容器/旧进程迟到回写（G-3）。
+
+---
+
+## ADR-3：输入与实时输出改用容器内内存 Queue + 三段流式 SSE，去除 Redis Streams
+
+### 背景
+
+前序方向用 Redis Wakeup/Input/Event 三类 Stream 承载唤醒、输入与在线事件。App 绑定单节点单容器后，跨进程可靠队列不再必要。
+
+### 决策
+
+输入走容器内每 Session 一个内存 `asyncio.Queue`，单 writer 串行 `query()`/`interrupt()`，支持 mid-turn（G-5 相关）。实时输出走三段流式代理：Agent Runner SSE → Node Agent 原样转发 → Console API gevent 协程流式转发 → 浏览器；不经 Redis、不持久化、不做断点续传，浏览器断开不 interrupt。首事件 `message_accepted`，15s `: ping`。
+
+### 后果
+
+- 正面：链路简单，无 Redis Streams 运维；SSE 中间层不解析正文。
+- 负面：Queue 不持久化，容器崩溃丢未处理输入与未完成 Run（第一期接受）；重连靠读历史恢复视图。
+- Console API 复用现有 gevent WSGI，不引入 asyncio 事件循环（G-5）。
+
+---
+
+## ADR-4：Console API 直接返回 SSE 的 preview/sessions surface，不复用旧 chat-messages
+
+### 背景
+
+旧 `chat-messages` 承载 conversation 语义与旧 parser 的过渡字段（contract_version/owner_generation/task_id）。新契约以 session_id/sdk_session_id/sequence 为核心。
+
+### 决策
+
+新建独立 `preview/sessions` surface（G-6）：发送消息接口直接返回 SSE、Stop、list/get sessions、创建、文件上传。`session_id` 为平台 UUID（创建即定、路由与前端主键）；`sdk_session_id` 首条回传后回填、未回传留空、仅 resume/诊断（G-7）。前端新建 `useAgentSession`，不复用 `useChat` 管理 Session（G-14）。
+
+### 后果
+
+- 正面：新旧语义隔离，不静默切换 Build/Debug、app-id Chat、Service API；契约清晰。
+- 负面：前端需新建 hook 与 Session 列表 UI；旧过渡字段整体作废。
+
+---
+
+## ADR-5：数据分层——PostgreSQL 存低频绑定/状态，Redis 存高频易变
+
+### 背景
+
+运行实例的心跳、磁盘、活跃计数等高频变化，若写产品邻近关系表会污染并增加死元组。
+
+### 决策
+
+新建 `nodes`（node_id/internal_url/status）与 `agent_app_instances`（与 App 1:1，app_id 唯一；status/generation/container_id/local_data_path 等低频字段），二者不改 `apps` 表（G-1/G-2）。心跳、资源水位、last_active_at、runtime_url、storage_bytes 等高频易变字段写 Redis，带 TTL，丢失按「待重新心跳」降级（G-4）。
+
+### 后果
+
+- 正面：产品聚合与运行实例聚合分离；高频写不落关系表。
+- 负面：调度视图依赖 Redis，Redis 丢失时只调度已重新心跳的节点。
+
+---
+
+## ADR-6：容器隔离用普通 Docker + 宿主机 systemd Node Agent；本期接受内核共享风险
+
+### 背景
+
+第一期开放全部工具（含 Bash、任意执行、MCP、Plugins），存在不可信代码执行；但要求运维简单、节点少（≤10）、不引入 K8s。
+
+### 决策
+
+宿主机 rootful Docker daemon，仅 Node Agent（宿主机 systemd，独立 entrypoint，持 Docker Socket）访问；容器内非 root 固定 UID、drop ALL caps、no-new-privileges、不挂 docker.sock（G-8/G-9）。不使用只读 rootfs；只把 `workspace/`、`claude/` 以 `-v` 挂持久盘，`runtime/` 与依赖在容器默认可写层并配写满上限（G-11）。App 节点与控制面/DB/Redis 节点物理分离，App 节点不跑 Console API；控制面→Node Agent 内网无应用层认证，靠网络层限定仅控制面 IP（G-10/G-12）。运行时经 `AppRuntime` 端口抽象，第一期 `DockerAppRuntime`，保留后续替换 OpenSandbox/gVisor/Kata 的空间。
+
+### 后果
+
+- 正面：运维复杂度中等，无需 K8s；接口抽象保证后续可平滑升级隔离强度或换 OpenSandbox。
+- 负面：普通 Docker 与宿主机共享内核，开放任意执行下存在逃逸风险；API Key 注入容器可能被读取；均为第一期显式接受项，安全增强阶段再处理（gVisor/Kata）。
+- 前置：`api/Dockerfile` 引用的 `dify-agent/` 目录缺失导致镜像构建不出，为实施阻塞项，须先补链路。

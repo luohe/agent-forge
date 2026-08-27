@@ -1,283 +1,172 @@
 # Claude Agent SDK Client 迁移 — 数据与存储 TRD
 
-> 状态: 草稿 | 日期: 2026-08-16
+> 状态: 已确认 | 日期: 2026-08-18
+
+> 本文对齐 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)。旧“对象存储 SessionStore + immutable chunk + owner-generation 跨 Worker fencing + Redis Wakeup/Input/Event Streams”方案已被取代。
 
 ## 关联文档
 
-- PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- 架构设计: [Claude Agent SDK Client 迁移架构设计](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
-- 架构决策: [Claude Agent SDK Client 迁移架构决策](../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- 架构设计: [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 设计压测: [App 容器运行时压测](./claude-agent-sdk-client-migration-app-runtime-pressure-test.md)
 - 术语: [CONTEXT](./CONTEXT.md)
+- 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 - 后端 TRD: [后端](./claude-agent-sdk-client-migration-backend.md)
-- 集成 TRD: [SDK 与外部集成](./claude-agent-sdk-client-migration-integration.md)
 - 基础设施 TRD: [基础设施](./claude-agent-sdk-client-migration-infra.md)
-- 接口与数据契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 
 ## 概述
 
-本文件定义 Agent Session 的持久元数据、Shared Session Store、Redis Streams 和数据生命周期。完整 Claude 对话、工具内容和 Resume 上下文由 SDK SessionStore 保存至 Dify Storage；PostgreSQL 只保存每个 Session 一条轻量权限/运行索引，不保存完整输入输出、内容哈希、工具结果、文件内容或 per-turn 记录。
+本文定义 App 运行实例与节点的持久数据、Redis 易变状态、本地文件目录与生命周期。完整 Claude 会话由 Claude Code 保存在容器挂载的本地目录 `claude/`；PostgreSQL 只保存 App 运行实例与节点的轻量元数据，不保存会话正文、工具结果、文件内容或 per-turn 记录。
+
+事实来源分层：
+
+```text
+Claude 会话正文     → 节点本地 claude/（Claude Code 托管，平台不解析）
+业务/上传文件       → 节点本地 workspace/
+App→Node 绑定/状态  → PostgreSQL（低频）
+心跳/资源/易变状态  → Redis（高频）
+在线 SSE 事件       → 不持久化（三段流式代理）
+```
 
 ## 数据模型
 
-### AgentSession
+### nodes（节点注册表）
 
-新增 `agent_sessions`（名称以实现时项目既有模型命名规范为准）。一条记录对应一个 AgentForge Session，而不是一条用户输入或一次 ResultMessage。
-
+```text
+nodes
 | 字段 | 类型 | 说明 |
-|---|---|---|
-| `id` | UUID PK | AgentForge Session ID |
-| `sdk_session_id` | varchar nullable | Claude SDK Session ID，创建后回填 |
-| `tenant_id` | UUID | 强制租户边界 |
-| `owner_type` | enum | account / end_user |
-| `owner_id` | UUID/string | 用户归属 |
-| `agent_id` | UUID | Agent 归属 |
-| `app_id` | UUID | App 归属与 Workspace 定位 |
-| `title` | varchar(200) | 用户可控短标题；默认首条输入前 100 Unicode 字符归一化 |
-| `storage_prefix` | varchar | 服务端生成的 Shared Session Store 前缀 |
-| `status` | enum/string | idle / active / interrupting / unavailable / closed |
-| `runtime_owner` | varchar nullable | 活跃 Runner 的 Worker ID |
-| `owner_generation` | bigint | 每次接管递增，作为 fencing token |
-| `owner_heartbeat_at` | datetime nullable | Runner 心跳 |
-| `last_input_sequence` | bigint | 已接受输入水位 |
-| `last_output_sequence` | bigint | 已发布输出水位 |
-| `current_model` | varchar nullable | 最近一次实际使用模型 |
-| `last_config_snapshot_id` | UUID nullable | 可用时记录，仅诊断 |
-| `last_error_category` | varchar nullable | 最近安全错误分类 |
-| `diagnostic_code` | varchar nullable | 最近非敏感诊断标识 |
-| `created_at` / `updated_at` | datetime | 默认字段 |
-| `last_active_at` | datetime nullable | 最近消息/输出活动 |
-| `expires_at` | datetime nullable | 后续 TTL 预留 |
-| `deleted_at` | datetime nullable | 后续删除语义预留 |
+| node_id      | varchar PK | 部署时固定配置 |
+| internal_url | varchar    | 内网地址，Node Agent 启动注册，可变 |
+| status       | enum       | online / offline |
+| created_at / updated_at | datetime | |
+```
 
-不新增 per-turn `AgentExecution` 表。用户输入的 `turn_id` / `client_message_id` 属于 Redis、SDK Transcript 和前端临时关联，不进入长期关系模型。
+心跳、disk/cpu/mem、active_apps 等高频易变数据写 Redis，不落本表。
+
+### agent_app_instances（运行实例）
+
+与 App 1:1（app_id 唯一）。名称以实现时项目模型命名规范为准。
+
+```text
+| 字段 | 类型 | 说明 |
+| id              | UUID PK    | 实例记录 ID |
+| app_id          | UUID 唯一  | FK -> apps.id，1:1 |
+| tenant_id       | UUID       | 租户边界 |
+| node_id         | varchar    | FK -> nodes.node_id，绑定永久 |
+| status          | enum       | initializing/ready/running/stopped/unavailable/maintenance/deleting |
+| generation      | bigint     | 容器代次，每次重建递增 |
+| container_id    | varchar 可空 | 当前容器 ID |
+| local_data_path | varchar    | /data/agent-apps/{app_id} |
+| sdk_session_id  | 见下        | 见“会话标识”说明 |
+| created_at / updated_at | datetime | |
+```
+
+高频易变字段（heartbeat_at、storage_bytes、last_active_at、runtime_url、当前 model 等）不入主表，写 Redis。
+
+### 会话标识
+
+- 平台 `session_id`（UUID）为路由与前端主键，创建 Session 时即定。
+- `sdk_session_id` 首条消息/ResultMessage 回传后回填，未回传留空，仅用于 resume/诊断。
+- session_id → sdk_session_id 映射保存位置：可放独立轻量表 `agent_sessions`（session_id PK、app_id、sdk_session_id 可空、title 可空、created_at），或由容器内 `list_sessions` 投影 + 平台仅存 session_id 列表。第一期倾向最小化：只在需要跨重建稳定引用时持久化 session_id↔sdk_session_id，正文一律不存。
 
 ### 约束与索引
 
-- `sdk_session_id` 在非空时唯一；
-- `(tenant_id, owner_type, owner_id, agent_id, deleted_at)`：当前用户/Agent 查询；
-- `(status, owner_heartbeat_at)`：Celery stale reconciliation；
-- `(tenant_id, app_id, last_active_at)`：归属和清理；
-- owner claim 必须是条件更新：当前 owner 缺失、状态 idle，或 heartbeat 已过期时，递增 `owner_generation`；
-- 所有 Runner 写回必须带 `id + owner_generation`；影响行数为 0 时停止发布状态。
+- `nodes.node_id` 主键；`agent_app_instances.app_id` 唯一。
+- `(tenant_id, node_id)` 复合索引：按节点与租户查询。
+- `(status)` 索引：维护任务扫描 unavailable/deleting。
+- 不使用 partial unique index，保持跨 PostgreSQL/MySQL/SQLite 兼容。
+- generation 用普通 bigint + 条件 UPDATE 递增（仅用于丢弃旧容器迟到回写，非跨 Worker 抢占）。
 
-跨 PostgreSQL/MySQL/SQLite 测试环境优先使用普通唯一索引和应用层条件更新，避免仅 PostgreSQL 可用的 partial unique index。
+## Redis 易变状态
 
-## Shared Session Store
-
-### 存储职责
-
-Shared Session Store 是完整 Claude 交互事实来源，保存：
-
-- UserMessage；
-- AssistantMessage；
-- 工具调用和结果；
-- SDK Resume 上下文；
-- Session Transcript frame。
-
-业务侧必须通过锁定 SDK 的 SessionStore/Session API 读取和恢复，禁止解析 Claude 私有 JSONL 路径、字段或 flush 格式。
-
-### Dify Storage 布局
-
-Dify Storage 分为两个命名空间：
-
-#### Workspace（工作目录）
-
-```text
-workspaces/{app_id}/
-├── CLAUDE.md
-├── .claude/
-│    ├── skills/
-│    ├── rules/
-│    ├── agents/
-│    └── commands/
-├── 项目文件
-└── 用户上传文件
-```
-
-- 通过 `ClaudeAgentOptions.cwd` 指定；
-- 跨 Session 共享，不因 Session 创建/删除而改变；
-- 由 SDK `setting_sources=["project"]` 加载 `.claude/` 中的配置；
-- 用户上传附件也放在 Workspace 中；
-- 生命周期绑定 App/Agent。
-
-#### SessionStore（SDK Transcript 镜像）
-
-```text
-agent-sessions/v1/
-  tenant-{tenant_id}/
-    owner-{owner_type}-{owner_id}/
-      agent-{agent_id}/
-        sdk-project-{project_key_hash}/
-          session-{sdk_session_id}/
-            main entries (opaque JSONL/SDK 管理)
-            subkeys/
-              {encoded-subagent-subpath} entries
-```
-
-- 由 DifySessionStore Adapter 实现 SDK `SessionStore` 接口；
-- SDK 自动调用 `append(key, entries)` 镜像 Transcript；
-- `key` 包含 `project_key + session_id + 可选 subpath`；
-- 子 Agent Transcript 作为 `subpath` subkey 保存，不需要单独 ClaudeSDKClient；
-- 所有 entries 是 opaque JSON，业务代码不得解析内部格式；
-- `project_key` 由服务端基于 tenant + agent + app 稳定生成（精确规则由 SDK Contract Probe 确认）；
-- Resume 时 SDK 通过 `load(key)` 和 `list_subkeys(key)` 自动恢复主 Session 和子 Agent；
-- 生命周期绑定 Session；删除 Session 时清理对应 prefix。
-
-#### 两者关系
-
-```text
-一个 Workspace（cwd）可以有多个 Session Transcript
-  → 就像本地一个项目目录可以有多个 Claude 对话
-
-Workspace 是项目文件和配置 → 持久
-SessionStore 是对话记录和 Resume 数据 → 随 Session 生命周期
-```
-
-## Redis Streams
-
-### Key 空间
-
-| Key | 内容 | 生命周期 |
+| Key（经 serialize_redis_name 前缀） | 内容 | 生命周期 |
 |---|---|---|
-| `agent:session:wakeup:v1` | session_id 唤醒通知 | Consumer Group pending + 裁剪 |
-| `agent:session:input:{session_id}` | 有序用户消息和 Stop | 活跃期间保留；Session 删除/TTL 后删除 |
-| `stream:agent:session:{session_id}` | SDK 输出事件给 SSE | 短期 TTL，在线重连窗口 |
-
-全部 key 使用仓库现有 Redis key prefix 工具，避免共享 Redis 多实例冲突。
-
-### Wakeup Stream
-
-- Consumer Group：`agent-session-workers-v1`；
-- payload 只包含 `session_id`、协议版本和可选 created timestamp；
-- 同一 Session 可有重复 Wakeup；健康 owner 已存在时确认并忽略；
-- Pending Wakeup 由 Celery maintenance 结合 owner heartbeat reclaim；
-- Wakeup 不含用户正文、文件路径、凭证或 Agent 配置。
-
-### Input Stream
-
-普通文本 payload：
-
-```json
-{
-  "type": "user_message",
-  "client_message_id": "uuid",
-  "sequence": 1,
-  "text": "分析 report.pdf 的内容",
-  "files": []
-}
-```
-
-带文件 payload：
-
-```json
-{
-  "type": "user_message",
-  "client_message_id": "uuid",
-  "sequence": 2,
-  "text": "分析这个文件",
-  "files": [
-    {
-      "type": "document",
-      "transfer_method": "local_file",
-      "upload_file_id": "dify-upload-id",
-      "name": "report.pdf",
-      "workspace_path": "uploads/report.pdf"
-    }
-  ]
-}
-```
-
-Stop payload：
-
-```json
-{
-  "type": "stop",
-  "client_message_id": "uuid",
-  "sequence": 2
-}
-```
+| `agent:node:heartbeat:{node_id}` | 节点心跳时间、状态 | TTL，缺失即视为待重新心跳 |
+| `agent:node:resource:{node_id}` | disk/cpu/mem、active_apps | 心跳刷新，TTL |
+| `agent:app:runtime:{app_id}` | 容器 runtime_url、last_active_at、storage_bytes、当前 model | 容器活跃期间，删除/重建刷新 |
 
 规则：
 
-- 普通文本以 UTF-8 字节数限制为 65536；超限 HTTP 413，不自动转存；
-- 文件先上传到 Workspace 对应路径，Input Stream 带 `files` 数组（含 `workspace_path`）；
-- Session Runner 将 `files` 中的路径注入用户消息文本尾部，使 Claude 知道文件位置后通过 Read 工具自行读取；
-- Input 与 Wakeup 通过 Redis Lua/事务一次原子写入；
-- Input 成功交给 SDK 输入流后 XACK；XACK 前 Worker 崩溃可能重复输入，本期可接受；
-- `client_message_id` 不承诺去重，只用于关联和诊断；
-- Stop 与普通消息使用同一 Stream/sequence，保证相对顺序；
-- 刷新时合并 Transcript 和未确认 Input，按 SDK UUID/client_message_id/sequence 去重。
+- Redis 丢失按“节点待重新心跳、实例待重建”降级，不作事实来源。
+- 不再使用 Redis Wakeup/Input/Event Streams；输入走容器内内存 Queue，SSE 走三段流式代理。
+- 全部 key 使用现有 Redis key prefix 工具，避免多实例冲突。
 
-### Event Stream
+## 本地文件目录
 
-Event Stream 是在线数据，不是完整历史来源。事件公共字段、SSE 映射和序列号由接口契约冻结；文本阶段最小事件为 `message`、`message_end`、`error`。Stream 需设置 MAXLEN 和 TTL；Session 删除时删除对应 Input/Event key。
+宿主机每 App：
 
-## 事务与故障窗口
+```text
+/data/agent-apps/{app_id}/
+├── workspace/   # -v 持久挂载：业务文件、uploads、项目级 .claude/、CLAUDE.md
+└── claude/      # -v 持久挂载：Claude Code 托管 Session 与内部状态
+```
 
-本期不建立通用 Outbox 或 per-turn 数据库状态机。接受以下有限语义：
+- 只有 `workspace/`、`claude/` 持久化；`runtime/` 与 pip/npm 依赖在容器默认可写层，重建即丢。
+- Node Agent 创建 App 时初始化 `workspace/`（含 `.claude`、`uploads`）与 `claude/`，chown 到容器固定 UID，不预置配置文件。
+- 上传写入 `workspace/uploads/{安全原文件名}`，重名 `-v1/-v2`，权限 0755。
+- **Probe #1（阻塞）**：验证 Claude 核心/Session 数据只写 `claude/` 与 `workspace/`，否则将新写路径纳入持久挂载。
 
-- Input + Wakeup Redis 原子写入，避免“消息存在但 Worker 未唤醒”；
-- API 在 Redis 写入成功、HTTP 响应前崩溃时，客户端重试可能造成重复输入；文本阶段接受；
-- 文件先持久化、再写 Input，Redis 失败只造成未引用文件，由 TTL 清理；
-- Session Store 在 SDK 运行中负责完整 Transcript；不把 Storage 写入和 Redis 命令做跨系统原子事务；
-- Worker 失联后可能损失 batched flush 尾帧；Session 元数据更新为不可用/可接管，由后续输入触发恢复；
-- 工具、文件写入、MCP 或外部副作用启用前，必须增加严格消息幂等和更强可靠投递设计。
+## 存储配额
+
+- 配额统计对象：App 持久目录（workspace + claude）；容器默认层由 Docker 写满上限单独兜底。
+- 节点剩余 < 总量 10% 或 < 20 GB：保护状态，不分配新 App、不接受上传。
+- 单 App 软上限 10 GB；10–12 GB 拒绝上传、容器继续运行、可删文件；> 12 GB 停删容器 + 维护容器仅可删。
+
+## 生命周期与故障
+
+- 创建：选健康节点 → `initializing` → Node Agent 建目录 → 启动容器自检 → 通过则删容器置 `ready`，失败回滚。
+- 空闲：Session Client 5 分钟 disconnect；容器整体空闲 30 分钟停删，目录保留。
+- 冷启动：请求到达按最新镜像重建容器，挂载原目录，Client 按需 resume。
+- 崩溃/unhealthy：不自动重启，标记异常，下次请求重建；未完成 Run 视为中断。
+- 节点不可用：绑定 App 的消息/文件/删除操作失败（409），不自动迁移；节点恢复后按需重建。
+- App 删除：节点可用时同步删容器 + 整个本地目录后提交 DB 删除；节点不可用则拒绝删除、稍后重试。
 
 ## 数据迁移
 
 新增 Alembic migration：
 
-1. 创建 `agent_sessions`；
-2. 创建字段索引和 `sdk_session_id` 唯一约束；
-3. 不回填历史 CLI Conversation/Message；
-4. 不迁移 `AgentRuntimeSession.backend_run_id`；
-5. 不删除旧 `AgentRuntimeSession`，因为 workflow/兼容路径仍可能引用；
-6. Agent Detail 的 Preview Session pointer 使用 AgentSession ID，而非旧 Build `debug_conversation_id`。
+1. 创建 `nodes`；
+2. 创建 `agent_app_instances`（app_id 唯一、复合索引）；
+3. 如需，创建最小 `agent_sessions`（session_id↔sdk_session_id 映射，无正文）；
+4. 不回填历史 CLI Conversation/Message；
+5. 不迁移、不删除旧 `AgentRuntimeSession`（workflow/兼容路径可能仍引用）。
 
-实现前必须用项目标准命令确认 Alembic head/multiple heads，不能仅按 migration 文件日期选择 down_revision。
+实施前用项目标准命令确认 Alembic head，不按文件日期猜 down_revision。
 
 ## 数据清理
 
 | 对象 | 清理方式 |
 |---|---|
-| Event Stream | TTL + MAXLEN |
-| 已确认 Input | Consumer Group/XACK 后按 Stream 裁剪策略 |
-| 未引用文件 | Celery 定期按上传时间 TTL 清理 |
-| 删除 Session | 后续 Session 管理阶段删除 Index、Store 前缀和 Streams |
-| 过期 Session | 后续 TTL 策略清理；本期仅预留字段 |
-| App/tenant 删除 | 扩展现有删除任务，按 tenant/app 清理 AgentSession、Store 前缀与 Streams |
+| 停止容器 | 空闲 30 分钟删除，目录保留 |
+| 未引用上传文件 | 按需在维护/配额触发时清理 |
+| 删除 App | 同步删容器 + 整个本地目录 + DB 记录 |
+| Redis 易变 key | TTL 自然过期 |
+| App/tenant 删除 | 扩展现有删除任务，按 tenant/app 清理实例记录与本地目录 |
 
 ## 修改清单
 
 | 文件/目录 | 变更 | 原因 |
 |---|---|---|
-| `api/models/agent.py` 或 `agent_session.py` | 新增 AgentSession ORM | Session 元数据 |
-| `api/migrations/versions/*` | 新 migration | 表、索引、约束 |
-| `api/extensions/storage/*` | DifySessionStore Adapter | SDK SessionStore 接入 |
-| `api/extensions/redis_names.py` | 新 key builder | 统一前缀 |
-| `api/tasks/agent_session_maintenance.py` | pending/TTL/孤儿文件维护 | 低频补偿 |
-| `api/tasks/remove_app_and_related_data_task.py` | 增加 Session 清理 | 生命周期正确性 |
-| `packages/contracts/*` | AgentSession / SSE schema | 前后端生成契约 |
+| `api/models/agent_app_instance.py` | 新增 AppInstance/nodes ORM | 实例与节点元数据 |
+| `api/models/agent_session.py` | 改造为最小 session_id↔sdk_session_id 映射（可选） | 去掉对象存储/fencing 字段 |
+| `api/migrations/versions/*` | 新 migration | 表、索引 |
+| `api/extensions/redis_names.py` | 新 key builder | 节点/实例易变状态 |
+| `api/tasks/*` | App/tenant 删除清理扩展 | 生命周期正确性 |
 
 ## 验证方式
 
-- 数据库 migration 升级/降级、索引与唯一约束；
-- owner claim、generation fencing、重复 Wakeup；
-- 双租户无法读取或删除对方 Store 前缀；
-- Local/OpenDAL Store 与共享对象存储 Adapter contract；
-- Input+Wakeup Lua 原子性、Pending reclaim、XACK；
-- 64KiB 边界、文件先上传后引用、未引用文件清理；
-- Worker A/B Session Store 恢复；
-- 刷新时 Transcript 与未确认 Input 合并；
-- Session 删除/过期/损坏/Store 不可用错误。
+- migration 升降级、app_id 唯一、复合索引；
+- generation 条件 UPDATE 丢弃旧容器回写；
+- 双租户无法读取/删除对方实例记录与本地目录；
+- Redis 丢失降级、心跳 TTL 过期判定；
+- Probe #1：claude/ 唯一写入点；
+- 配额阈值、维护模式、删除清理。
 
 ## 风险与缓解
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| Store 不共享 | 跨 Worker 无法恢复 | 部署 preflight 检查共同 Storage |
-| batched flush 丢尾帧 | 刷新缺少最后消息 | 产品明确接受；提示 Session 结果可能未完成 |
-| Redis 重投 | 重复文本输入 | 文本 MVP 接受；工具前升级幂等 |
-| Storage 与 Redis 双写 | 孤儿文件/延迟消息 | 先文件后 Input、TTL 清理、原子 Input+Wakeup |
-| 对象路径泄露 | 跨租户数据访问 | 服务端 prefix、owner chain、前端只用 file ID |
-| Session 表膨胀 | 元数据增长 | TTL/deleted 字段、后续清理任务 |
+| 本地文件唯一副本 | 节点磁盘损坏丢数据 | 第一期显式接受；第二期 NAS 同步 |
+| claude/ 之外有写入 | 重建丢会话 | Probe #1 阻塞验证 |
+| 容器默认层写爆 | 影响宿主机 | storage-opt/quota 写满上限 |
+| Redis 丢失 | 调度视图缺失 | 按待重新心跳降级，DB 保留绑定 |
+| generation 误用为跨 Worker 抢占 | 语义混淆 | 明确仅丢弃迟到回写，单节点单容器 |

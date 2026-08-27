@@ -1,29 +1,35 @@
 # Claude Agent SDK Client 迁移术语
 
-> 状态: 已确认 | 日期: 2026-08-16
+> 状态: 已确认 | 日期: 2026-08-18
 
-**Agent Session** — 一个用户与 Agent 的长期 Claude 会话。PostgreSQL 仅保存权限索引、标题、存储引用、状态和有限诊断；完整交互在 Shared Session Store。Not to be confused with: SDK Session ID、Dify Conversation、每条输入的 Turn。
+> 本术语表对齐 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 与其 [压测](./claude-agent-sdk-client-migration-app-runtime-pressure-test.md)。此前“对象存储 SessionStore + Redis Streams + 跨 Worker 恢复”方向的术语（Shared Session Store、Session Wakeup/Input/Event Stream、Owner Generation 的跨 Worker fencing 语义）已被取代。
 
-**Shared Session Store** — 由 Claude Agent SDK `SessionStore` Adapter 接入 Dify Storage 的共享持久存储。保存主 Session 和子 Agent 的 Transcript entries；按 `project_key + session_id + subpath` 组织，业务代码不解析内部格式。与 Workspace 分离：一个 Workspace 可有多个 Session Transcript。Not to be confused with: Workspace（项目文件和 .claude/ 配置）、Worker 本地临时 materialization。
+**App** — 产品聚合，稳定的 Agent 定义所对应的运行单元。一个 App = 一个 Docker 容器 + 一套本地文件空间。初始化时绑定一台 Node，其后所有 Session 路由到该 Node。Not to be confused with: Agent（App 的配置）、AppInstance（运行实例记录）。
 
-**Workspace** — Agent App 的工作目录（cwd），通过 `ClaudeAgentOptions.cwd` 指定。包含项目文件、用户上传、.claude/ 中的 Skills/Rules/Agents/Commands 配置。跨 Session 共享，生命周期绑定 App。Not to be confused with: SessionStore（对话 Transcript）、安全沙箱。
+**Agent** — App 的配置：模型、系统提示词、工具、Skills、MCP、Plugins 等。以 workspace 内文件 + 平台注入凭证表达；配置更新后下次 Client 重建生效。Preview 与正式运行访问同一 App、同一文件、同一容器，Preview 只是带调试上下文的访问。
 
-**Session Runner** — Worker 内按需创建的单 Session asyncio Actor，独占一个 `ClaudeSDKClient`，持续消费输入并读取输出。空闲 5 分钟后 disconnect，但不删除 Session；下一次由任意 Worker 从 Shared Session Store 恢复。Not to be confused with: Agent Worker 进程、永久在线 Session。
+**AppInstance** — App 的运行实例记录（PostgreSQL 表 `agent_app_instances`），与 App 1:1。保存 app_id、tenant_id、node_id、status、generation、container_id、local_data_path。心跳/磁盘/活跃等易变字段写 Redis，不入主表。Not to be confused with: App、Session。
 
-**Run** — Claude SDK 从处理输入开始到相应 `ResultMessage` 的输出阶段。多条 mid-turn 用户消息可属于同一 Run；Run 不创建 PostgreSQL 记录。Not to be confused with: Agent Session、Turn。
+**Node** — 一台运行 Node Agent 与 App 容器的机器。注册在 PostgreSQL `nodes` 表（node_id、internal_url、status），心跳与资源水位在 Redis。App 节点与控制面/DB/Redis 节点物理分离，App 节点不跑 Console API。
 
-**Turn** — 一条用户输入及其关联输出的瞬时单元；`client_message_id`/SDK UUID 用于 Redis、Transcript 与前端关联，不创建 per-turn PostgreSQL 记录。Not to be confused with: Run、Agent Session。
+**Node Agent** — 每个 App 节点上的宿主机 systemd 服务（Python，代码在 api 工程，独立 entrypoint）。管理 Docker 容器生命周期、本地目录、文件读写、路由代理与心跳。持有 Docker Socket。不重做 RBAC，只做路径与容器归属校验。Not to be confused with: Agent Runner（容器内）、Agent Worker（旧全局 Worker）。
 
-**Session Wakeup Stream** — 全局 Redis Stream `agent:session:wakeup:v1`，只携带 `session_id`，通知 Consumer Group 确保该 Session 有健康 Runner。允许重复 Wakeup，由 owner generation 幂等接管。Not to be confused with: Session Input Stream。
+**Agent Runner** — App 容器内的 HTTP 服务（容器内 :8080，随机绑定宿主 127.0.0.1，Bearer Token）。由旧全局 Agent Worker 重构而来，管理 Session、`ClaudeSDKClient`、输入 Queue 与 SSE。不访问 PostgreSQL/Redis。Not to be confused with: Node Agent。
 
-**Session Input Stream** — 每个 Session 的 Redis Stream `agent:session:input:{session_id}`，按 sequence 保存短文本、文件引用和 Stop。短文本 UTF-8 上限 64KiB；文件先存 Dify Storage；消息成功交给 SDK 后 XACK；文本阶段接受偶发重复。Not to be confused with: Wakeup Stream、Event Stream。
+**Session** — 一段 Claude 会话，对应一个 `ClaudeSDKClient` 与 Claude Code 本地会话文件。同一 App 容器内多个 Session 可并行，各自独立 session_id/resume/interrupt。平台不解析 Claude 私有会话文件，通过 SDK Session API（list_sessions/get_session_messages）读取并投影。Not to be confused with: Run、sdk_session_id。
 
-**Event Stream** — 每个 Session 的短期 Redis Stream `stream:agent:session:{session_id}`，承载 `message`、`message_end`、`error` 在线 SSE 事件。Not to be confused with: Shared Session Store（完整历史）。
+**session_id** — 平台生成的 UUID，路由与前端主键，创建 Session 时即定。
 
-**Owner Generation** — Session Runner 每次成功接管 Session 时递增的 fencing token。旧 generation 的迟到状态或输出必须拒绝。Not to be confused with: SDK Session ID、模型重试次数。
+**sdk_session_id** — Claude SDK 回传的会话标识，用于 resume 与诊断。首条消息/ResultMessage 回传后回填 AppInstance/Session 元数据，未回传时留空。不作为路由主键。
 
-**Client Message ID** — 浏览器为每条普通消息或 Stop 生成的 UUID，仅用于前端关联、日志诊断和未来幂等升级；文本 MVP 不承诺执行去重。Not to be confused with: Session ID、Redis Stream entry ID。
+**Run** — Session 内从处理输入到相应 `ResultMessage` 的输出阶段。多条 mid-turn 用户消息可属同一 Run；Run 不创建 PostgreSQL 记录。
 
-**Session Title** — PostgreSQL 中的用户可控短标题，默认取首条输入前 100 Unicode 字符并归一化。用于最低限度识别，不是审计正文或 Resume 上下文。
+**Session 输入 Queue** — 每个 Session 在 Agent Runner 内的内存 `asyncio.Queue`，消息与 Stop 按到达顺序入队，单 writer 串行调用 `query()`/`interrupt()`，支持 mid-turn 输入。不持久化，容器崩溃时未处理输入丢失。Not to be confused with: 旧 Redis Input Stream。
 
-**Claude Agent SDK Runtime** — 基于 `claude-agent-sdk==0.2.139`（bundled Claude CLI 2.1.233）的外层 Adapter，隐藏 Streaming Input、消息映射、Stop/interrupt、SessionStore 和 SDK Runtime 生命周期。Not to be confused with: SDK 内部 Claude Code Runtime、Agent Session。
+**SSE 事件流** — 发送消息接口直接返回的 SSE 流：Agent Runner 输出 → Node Agent 原样转发 → Console API 原样转发 → 浏览器。首事件 `message_accepted`，随后 `message`/`agent_thought`/`message_end`/`error`，每 15 秒 `: ping`。不经 Redis、不持久化、不做断点续传。Not to be confused with: 旧 Redis Event Stream。
+
+**generation** — AppInstance 的容器代次，每次重建容器递增，用于丢弃旧容器/旧 Node Agent 进程迟到的状态回写。Not to be confused with: 旧“跨 Worker owner fencing”语义（已取代）。
+
+**持久目录** — 宿主机 `/data/agent-apps/{app_id}/` 下 `workspace/`（业务文件、uploads、项目级 .claude/、CLAUDE.md）与 `claude/`（Claude Code 托管 Session 与内部状态），以 `-v` 挂入容器。`runtime/` 与 pip/npm 依赖在容器默认可写层，重建即丢。Not to be confused with: 旧 Shared Session Store（对象存储）。
+
+**Claude Agent SDK Runtime** — 基于 `claude-agent-sdk==0.2.139`（bundled Claude Code runtime 2.1.233）的容器内 Adapter，管理 Streaming Input、消息映射、Stop/interrupt、Session API 与 SDK 生命周期。生产代码只有它可 import `claude_agent_sdk`。

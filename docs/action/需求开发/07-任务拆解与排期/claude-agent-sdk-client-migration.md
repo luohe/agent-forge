@@ -1,840 +1,710 @@
-# Claude Agent SDK Client Migration Implementation Plan
+# Claude Agent SDK Client 迁移（App 容器运行时）实施计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> 状态：已完成（计划编制） | 日期：2026-08-17
+> 状态：已确认（计划编制）| 日期：2026-08-18
+> 本计划取代旧“对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 跨 Worker owner fencing”任务链。旧 Task 1–5 已提交代码按架构 §16.1 保留分支历史、不回滚，随 Task 15 清理阶段处置。
 
-**Goal:** 将 Agent Console Configure Preview 从 Redis List + 自管 Claude CLI + Conversation/Message 正文持久化迁移到基于 `ClaudeSDKClient`、PostgreSQL Session 元数据、Redis Streams 和 Dify Shared Session Store 的可恢复多轮 Session Runtime。
+**Goal:** 把 Agent Console Preview 迁移到「App 绑定节点的容器化运行时」：一个 App = 一台绑定 Node 上的一个 Docker 容器 + 一套本地文件空间，容器内每个 Session 独占一个 `ClaudeSDKClient`，会话由 Claude Code 本地文件承载。
 
-**Architecture:** Preview 使用独立 HTTP/SSE surface；API 只校验权限并写入 Session command，原生 asyncio `agent_worker` 以一个 Runner 独占一个 `ClaudeSDKClient`。应用层只依赖端口，SQLAlchemy、Redis、Dify Storage、Provider 凭证和 Claude Agent SDK 均位于适配器层；Build/Debug、Console app-id Chat 和 Service API 保持旧路径。
+**Architecture:** 三段链路 —— 浏览器↔Console API（gevent SSE surface）、Console API↔Node Agent（内网 HTTP，宿主机 systemd）、Node Agent↔Agent Runner（容器内 :8080）。PostgreSQL 只存 App→Node 绑定与状态，Redis 存易变心跳/资源，会话正文与业务文件在节点本地磁盘。
 
-**Tech Stack:** Python 3.10+、Flask、SQLAlchemy/Alembic、Redis Streams、Celery、Dify Storage、`claude-agent-sdk==0.2.139`（bundled runtime 2.1.233）、React/TypeScript、TanStack Query 生成客户端、Vitest/RTL、Cucumber/Playwright。
+**Tech Stack:** Python 3.10+、Flask/gevent（Console API）、asyncio（Node Agent / Runner）、SQLAlchemy/Alembic、Redis、Docker、`claude-agent-sdk==0.2.139`（bundled runtime 2.1.233）、React/TypeScript、TanStack Query 生成客户端、Vitest/RTL、Cucumber/Playwright。
 
 ## Global Constraints
 
-- Pressure Test 结论为“可实现”；data/backend/infra/frontend 均为“可实现”，B.2 无条件假设，G-1～G-16 全部闭合。
-- G-1：`sdk_session_id` 由 SDK 回传，平台不得预生成；Contract Probe 必须确认首个可用回传位置。
-- G-2：SessionStore 使用 SDK 传入的原始 `project_key`，平台只对其做可逆安全编码或对象键 hash，不改写业务值。
-- G-3：owner claim/renew/release 使用所有支持数据库都能执行的统一条件 `UPDATE`/CAS，`owner_generation` 是 fencing token。
-- G-4：每 Session Input Stream 使用近似 `MAXLEN` 裁剪，不使用 TTL 代替输入保留策略。
-- G-5：已授权文件先落入 Agent Workspace；Runner 把相对 `workspace_path` 追加到用户文本末尾，不把文件内容嵌入 SDK message。
-- G-6：Input Stream 由 Session Runner 使用 `XREAD` 独占读取，cursor 保存于 PostgreSQL；不得使用 `XREADGROUP`/`XACK` 处理 Input Stream。Wakeup Stream 仍使用 Consumer Group。
-- G-7：工具可见性用 `tools=["Read", "Write", "Edit", "Grep", "Glob"]` 限制；`allowed_tools` 只用于自动批准，不能作为可见性边界。
-- G-8：恢复时由 SDK 配合 `session_store` 与 continuation/resume 选项自动 materialize；业务层不得解析或手工重建 Transcript。
-- G-9：配置更新不主动断开活跃 Runner；每次新建 Runner/重新打开 Session 时读取最新 active config。
-- G-10：先在目标镜像 Probe SDK wheel 与 bundled runtime；Probe 通过前保留 Node/npm/旧 CLI 安装，真实 Preview 验收后才删除全局 npm CLI。
-- G-11：Worker 使用受控 `HOME` 和 `CLAUDE_CONFIG_DIR=/tmp`；Probe 必须确认恢复依赖外部 SessionStore，而非个人 `~/.claude`。
-- G-12：Runner idle disconnect、Worker shutdown 和 SDK disconnect 共用同一 graceful timeout 配置。
-- G-13：文件上传复用现有 `/files/upload` API，不新增 Workspace upload endpoint。
-- G-14：`agent_thought.id` 使用 SDK `tool_use_id`，不得使用数组位置。
-- G-15：刷新读取使用新 `SessionMessageView`，不得复用 `MessageDetailResponse` 或从旧 Message 表恢复正文。
-- G-16：前端新建 `useAgentSession`，不得用 `useChat` 管理 Session command、pending input、generation 或 sequence。
-- SDK 精确固定为 `claude-agent-sdk==0.2.139`，bundled Claude Code runtime 为 2.1.233；禁止范围版本和运行时下载 latest。
-- 生产代码只有 `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py` 可以导入 `claude_agent_sdk`；Probe/测试可导入以核验契约。
-- 本期不开放 Bash、WebSearch、MCP、Agents、Skills、Plugins；`mcp_servers={}`、`strict_mcp_config=True`、`setting_sources=[]`、`agents=None`、`skills=[]`、`plugins=[]`。
-- 一个 Agent Session 只对应 PostgreSQL 一条元数据；不创建 per-turn `AgentExecution`，完整 Transcript 只由 SDK SessionStore 写入 Dify Storage。
-- Workspace 与 SessionStore 使用独立命名空间；Session 删除不删除 App Workspace。
-- Redis key 固定为 Wakeup `agent:session:wakeup:v1`、Input `agent:session:input:{session_id}`、Event `stream:agent:session:{session_id}`，并继续经过 `serialize_redis_name()` 加部署前缀。
-- Input 与 Wakeup 必须由 Lua 在一次 Redis 执行中原子写入；Wakeup 不携带 prompt、凭证、tenant、模型或文件内容。
-- 一个 Runner 独占一个 `ClaudeSDKClient` 和一个 output reader；空闲 300 秒 disconnect。
-- Stop 是同一 Input Stream 的有序命令：立即停止转发旧 generation/run 输出，调用 `interrupt()`，继续 drain 到 Result，并发布 `status=499, code=agent_stopped` 的中性 error；Session 随后仍可继续。
-- 文本 SSE 只从 partial `StreamEvent` 增量输出；完整 `AssistantMessage.TextBlock` 仅校验，整次无 partial 时才回退输出；`ResultMessage.result` 不得重复拼接。
-- SSE 最小事件为 `message`、`message_end`、`error`、`agent_thought`；共同字段为 `contract_version`、`session_id`、`sdk_session_id`、`run_id`、`owner_generation`、`sequence`、`sdk_uuid`，并暂留 `task_id`、`conversation_id`、`id` 兼容字段。
-- `message_end` 只结束当前 Run，不结束 Session；前端必须按 `(owner_generation, sequence)` 丢弃旧输出和重复事件。
-- 普通消息与 Stop 都由浏览器生成 UUID `client_message_id`；文本按 UTF-8 字节最大 65536，前端预检但后端 HTTP 413 为权威。
-- tenant、owner、Agent、App owner chain 在 HTTP、Repository、Storage、Workspace/file 每个边界重新验证；不可达或跨租户资源统一返回 404，ID/key 均不是授权凭据。
-- 生产禁用全局 `ANTHROPIC_API_KEY` fallback；不得继承个人 Claude OAuth、默认模型和本地代理变量。
-- 日志与指标不得记录 API key、原始 prompt、完整 output、Transcript 或绝对对象存储路径；Workspace cwd 不是安全沙箱。
-- Preview-only：不得迁移 Console Build/Debug、Console app-id Agent Chat、Service API 或历史 `AgentRuntimeSession` 数据。
-- 前端 HTTP 必须使用生成的 `consoleClient`/`consoleQuery`；不得增加手写 REST helper 或 DTO mirror；SSE 特殊解析集中在 `session-stream-adapter.ts`。
-- 后端直接 Python 命令从仓库根目录使用 `uv run --project api`；integration/真实 SDK/多 Worker 测试由 CI 或目标测试环境执行，不把外部依赖伪装成单测。
-- 每个任务实施前读取其最近的 scoped `AGENTS.md`；每个任务独立走 Red → Green → targeted checks → commit。
+以下为压测（`03-TRD/claude-agent-sdk-client-migration-app-runtime-pressure-test.md`）闭合的 G-1~G-16 决策与架构硬约束，每个 Task 隐含遵守：
 
----
-
-## File Structure
-
-### 后端核心与数据
-
-- `api/models/agent_session.py`：只定义 AgentSession 元数据、状态枚举和索引，不保存正文。
-- `api/core/agent_sdk/application/contracts.py`：纯 Python/Pydantic Session command、lease、context、runtime event 和 message view。
-- `api/core/agent_sdk/application/ports.py`：应用层拥有 Repository、Streams、SessionStore、Workspace、Credential、Runtime 端口。
-- `api/core/agent_sdk/application/session_owner.py`：owner claim/heartbeat/release 用例。
-- `api/core/agent_sdk/application/session_commands.py`：创建/发送/Stop/Restart/Read 用例与 64KiB、文件授权规则。
-- `api/core/agent_sdk/application/session_runner.py`：单 Client 输入生产、单 reader 输出、Stop drain、idle 和 fencing。
-- `api/core/agent_sdk/application/session_reconciliation.py`：失联 owner 与 Wakeup reclaim 的纯用例。
-- `api/core/agent_sdk/adapters/sqlalchemy_agent_session_repository.py`：SQLAlchemy 查询、CAS 和 cursor 持久化。
-- `api/core/agent_sdk/adapters/redis_session_streams.py`：key builder、Lua 原子写、Wakeup group、Input XREAD 和 Event publish。
-- `api/core/agent_sdk/adapters/dify_session_store.py`：SDK opaque entries 与 Dify Storage 之间的适配。
-- `api/core/agent_sdk/adapters/dify_credential_resolver.py`：严格按 tenant owner chain 解析 Anthropic Provider。
-- `api/core/agent_sdk/adapters/filesystem_workspace_provider.py`：Workspace 与文件相对路径校验/落盘。
-- `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py`：唯一 SDK import 边界、Options、message mapping、interrupt/disconnect。
-- `api/core/agent_sdk/worker.py`：Wakeup consumer 和 Runner registry composition，不再包含 ORM/SDK 翻译业务。
-- `api/services/agent_session_service.py`：Console controller 的薄 orchestration 门面。
-- `api/controllers/console/agent/preview_sessions.py`：Preview Session Pydantic HTTP/SSE surface。
-- `api/tasks/agent_session_maintenance.py`：短事务、幂等 maintenance task。
-
-### 前端
-
-- `web/features/agent-v2/agent-detail/configure/components/preview/session-runtime.ts`：生成类型的 UI 投影类型与常量。
-- `web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts`：保留完整 envelope 的 SSE parser。
-- `web/features/agent-v2/agent-detail/configure/components/preview/session-command-state.ts`：pending input 与 generation/sequence reducer。
-- `web/features/agent-v2/agent-detail/configure/components/preview/hooks/use-agent-session.ts`：生成 HTTP client、SSE 和 reducer 的组合 hook。
-- `web/features/agent-v2/agent-detail/configure/components/preview/chat-history.ts`：`SessionMessageView` → `ChatItemInTree` 映射。
-- `web/features/agent-v2/agent-detail/configure/components/preview/chat-runtime.tsx`、`chat-conversation.tsx`：Preview UI 接入；Build 不变。
-- `web/features/agent-v2/agent-detail/configure/components/composer-session.tsx`：分离 `debug_conversation_id` 与 `preview_session_id`。
-
-### 测试、迁移与运维
-
-- `api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py`：真实 0.2.139/runtime、SessionStore、Stop、受控环境 Probe。
-- `api/migrations/versions/2026_08_17_1400-c4b1e7a92d6f_add_agent_sessions.py`：AgentSession schema；实施时先重新确认唯一 Alembic head。
-- `e2e/features/agent-v2/preview_session_runtime.feature`：真实 Preview 多轮、刷新、mid-turn、Stop、文件和配置更新。
-- `e2e/step_definitions/agent-v2/preview-session-runtime.ts`：场景步骤，不增加永久 skip。
-- `docs/action/需求开发/08-测试验收/claude-agent-sdk-client-migration.md`：部署 Probe 与验收证据。
+- G-1：`apps` 与 `agent_app_instances` 为 1:1，`app_id` 唯一。
+- G-2：节点身份建 `nodes` 注册表（node_id/internal_url/status）；心跳、资源水位写 Redis，不落主表。
+- G-3：`agent_app_instances.generation` 保留，语义为「容器代次」，每次重建递增，仅用于丢弃旧容器/旧进程迟到回写，非跨 Worker 抢占。
+- G-4：`heartbeat_at`、`storage_bytes`、`last_active_at`、`runtime_url`、当前 model 等高频易变字段写 Redis，不入主表。
+- G-5：Console API→Node Agent 的 SSE 用 gevent 协程流式代理；不在 Console API 引入 asyncio 事件循环。
+- G-6：新建 `preview/sessions` surface，不复用旧 `chat-messages`。
+- G-7：`session_id` 为平台 UUID（创建即定、路由与前端主键）；`sdk_session_id` 首条消息/ResultMessage 回传后回填，未回传留空，仅 resume/诊断；旁路回填不解析正文、不改字节流。
+- G-8：Node Agent 为独立部署单元（代码在 api 工程，独立 entrypoint `entrypoints/agent_node.py`，与现有 agent_worker 同构），部署为专用 App 节点的宿主机 systemd 服务，该节点不跑 Console API（持 Docker Socket≈宿主 root，同机会击穿多租户）。
+- G-9：容器内非 root 固定 UID；Node Agent 创建目录后 `chown` 到同 UID，保证挂载卷可写。
+- G-10：App 节点与控制面/DB/Redis 节点物理分离；控制面沿用 compose，App 节点用 systemd。
+- G-11：不使用只读 rootfs；只把 `workspace/`、`claude/` 以 `-v` 挂宿主持久盘，`runtime/` 与 pip/npm 依赖在容器默认可写层（重建即丢）；容器默认层必须配写满上限；pip/npm/PATH/cache 指向可控位置使 Bash 装的依赖可执行。
+- G-12：Console API→Node Agent 内网无应用层认证，靠网络层限定仅控制面 IP 可访问，Node Agent 端口不暴露公网。
+- G-13：接受冷启动延迟，前端显示「启动中」态，不预热/不保留停止容器。
+- G-14：前端新建 `useAgentSession` + Session 列表，不复用 `useChat` 管理 Session；`<Chat>` 仅作展示复用。
+- G-15：App 实例状态进页查一次 + SSE 驱动，不轮询。
+- G-16：SSE 首事件 `message_accepted`，前端乐观插入用户消息 + 生成中态。
+- SDK：`claude-agent-sdk==0.2.139`，bundled Claude Code runtime 2.1.233，精确 pin，禁止范围版本；生产代码只有 `adapters/claude_agent_sdk_runtime.py` 可 `import claude_agent_sdk`。
+- 工具：第一期开放全部工具（Read/Write/Edit/Grep/Glob/Bash/WebSearch/MCP/Agents/Skills/Plugins）；`setting_sources=["project","local","user"]`；API Key 由 Node Agent 注入容器环境，不写 workspace 配置、不落库。
+- 容器：rootful daemon 仅 Node Agent 访问；容器内非 root、drop ALL caps、no-new-privileges、不挂 docker.sock；2GB 内存/1CPU/256 PID；允许全部外网；json-file 日志 10MB×3；`GET /health` 30s×3 失败标记 unhealthy、不自动重启、下次请求重建。
+- 目录：`/data/agent-apps/{app_id}/{workspace,claude}` 持久，`runtime/` 与依赖在默认层；`cwd=/app-data/workspace`、`CLAUDE_CONFIG_DIR=/app-data/claude`、`HOME/TMPDIR/XDG_CACHE_HOME` 在 `/app-data/runtime/*`。
+- Session：每 Session 一个 `ClaudeSDKClient`（一 transport/一子进程/一 output reader/一 resume 上下文）；内存 `asyncio.Queue` 串行 `query()`/`interrupt()`，支持 mid-turn；Client 空闲 5 分钟 disconnect；容器整体空闲 30 分钟停删留目录。
+- Stop：`interrupt()` 后 drain 到 `ResultMessage`，映射中性 `error(status=499, code=agent_stopped)`，Session 保留可继续。
+- SSE：`message_accepted`/`message`(仅 StreamEvent text_delta 增量)/`agent_thought`(tool_use_id)/`message_end`(仅结束当前 Run)/`error`；公共字段 `session_id`/`sdk_session_id`/`run_id`/`sequence`/`sdk_uuid`；15s `: ping`；三段原样透传、不持久化、不做断点续传；浏览器断开不 interrupt。
+- 文件：上传经 Console API 代理到绑定节点，写 `workspace/uploads/{安全原文件名}`，重名 `-v1/-v2`，权限 0755，单文件≤10MB、单次≤10 个、不限扩展名；节点不可用返回 409 `app_instance_unavailable`；文件管理由 Node Agent 直读写宿主机目录，不经 Runner，维护模式可用；最后写入生效，不加锁。
+- 多租户：最终 RBAC 只在 Console API（按 app_id 校验 tenant/owner chain，不匹配统一 404）；Node Agent/Runner 只做路径与容器归属校验，不重做 RBAC。
+- 范围：只做 Preview / 单一使用者，一个 App 共享单一文件空间；不迁移 Build/Debug、app-id Chat、Service API；不做多用户独立实例、Session 删除/重命名、前端独立文件面板。
+- 阻塞前置：**Probe #1** = Claude 核心/会话数据只写 `claude/` 与 `workspace/`（决定持久挂载范围）；**镜像构建** = `api/Dockerfile:27-28` 引用的 `dify-agent/` 目录当前不在仓库，镜像构建不出，必须先补链路。
+- 后端命令从仓库根用 `uv run --project api`；integration/真实 SDK/容器测试为 CI 或目标测试环境执行，不把外部依赖伪装成单测。
+- 每个 Task 实施前读最近 scoped `AGENTS.md`；独立走 Red → Green → targeted checks → commit。
 
 ## Task Dependency Order
 
-`1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13`。Task 1 的真实 Probe 未通过前不得执行 Task 13 的 CLI/runtime 删除；Task 8 之前不得把 Preview 路由切换到新 Runtime；Task 10 的生成客户端完成前不得写手工前端 HTTP DTO。
+`0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15`
 
-### Task 1: 固定 SDK 并建立真实 Contract Probe
+阻塞门禁：Task 0（镜像构建链路 + Probe #1）未通过前，不得执行依赖真实容器的 Task 5、7、9、14 的组件验证；Task 15（旧 CLI/Streams 清理）必须在真实 Preview E2E（Task 14）通过后才执行。
+
+---
+
+### Task 0: 修复镜像构建链路并冻结容器契约 Probe
 
 **Files:**
 
+- Modify: `api/Dockerfile`
 - Modify: `api/pyproject.toml`
 - Modify: `api/uv.lock`
-- Create: `api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py`
-- Create: `api/tests/integration_tests/agent_sdk/fixtures/recording_session_store.py`
+- Create: `api/tests/integration_tests/agent_sdk/test_app_runtime_probe.py`
+- Create: `api/tests/integration_tests/agent_sdk/fixtures/probe_workspace.py`
 
 **Interfaces:**
 
-- Consumes: `claude-agent-sdk==0.2.139`、目标镜像的非 root `dify` 用户、测试 tenant Provider key。
-- Produces: `ContractProbeResult(sdk_version, runtime_version, sdk_session_id, project_keys, visible_tools, resumed, stopped_cleanly, runtime_reaped)`；冻结 `SessionStore` 实际方法签名和 `ClaudeSDKClient` message shape，供 Task 5/6 使用。
+- Consumes: `claude-agent-sdk==0.2.139`；目标镜像非 root 固定 UID。
+- Produces: `AppRuntimeProbeResult(sdk_version, runtime_version, writes_outside_persisted_dirs: bool, visible_tools, resumed, stopped_cleanly, no_orphan_procs)`；冻结「claude/ 唯一写入点」结论与镜像可构建性，供 Task 5/7/9 依赖。
 
-- [ ] **Step 1: 写依赖断言和 Probe 失败测试**
+- [ ] **Step 1: 写镜像构建与 Probe 失败测试**
 
 ```python
-# api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py
+# api/tests/integration_tests/agent_sdk/test_app_runtime_probe.py
 import importlib.metadata
-import os
-
 import pytest
 
 
-@pytest.mark.agent_sdk_contract
-async def test_sdk_runtime_contract(contract_probe):
-    result = await contract_probe.run()
+@pytest.mark.app_runtime_probe
+async def test_claude_writes_only_persisted_dirs(app_runtime_probe):
+    result = await app_runtime_probe.run()
     assert importlib.metadata.version("claude-agent-sdk") == "0.2.139"
     assert result.runtime_version == "2.1.233"
-    assert result.sdk_session_id
-    assert result.project_keys and all(result.project_keys)
-    assert result.visible_tools == {"Read", "Write", "Edit", "Grep", "Glob"}
+    # Probe #1：claude/ 与 workspace/ 之外无写入
+    assert result.writes_outside_persisted_dirs is False
+    assert result.visible_tools >= {"Read", "Write", "Edit", "Grep", "Glob", "Bash"}
     assert result.resumed is True
     assert result.stopped_cleanly is True
-    assert result.runtime_reaped is True
-    assert os.environ["CLAUDE_CONFIG_DIR"] == "/tmp"
-    assert "ANTHROPIC_API_KEY" not in result.inherited_environment
+    assert result.no_orphan_procs is True
 ```
 
-- [ ] **Step 2: 运行测试并确认依赖缺失或 Probe fixture 缺失**
+- [ ] **Step 2: 运行并确认构建/依赖/Probe 缺失**
 
-Run: `uv run --project api pytest api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py -m agent_sdk_contract -q`
+Run: `docker build -f api/Dockerfile -t agentforge-app-probe api 2>&1 | tail -20`
+Expected: FAIL，报 `dify-agent/` 路径不存在（COPY 失败），确认阻塞点。
 
-Expected: FAIL，明确报告未安装 `claude-agent-sdk==0.2.139` 或 `contract_probe` fixture 不存在；不得以 skip 作为通过。
+- [ ] **Step 3: 补齐构建链路与 Probe fixture**
 
-- [ ] **Step 3: 固定依赖并实现 recording store/Probe fixture**
+先 `rg -n 'dify-agent' api/Dockerfile` 定位 COPY 行，确认其提供的本地包/依赖来源；补齐缺失目录或改为从 `claude-agent-sdk` wheel 安装，移除对不存在路径的 COPY。`api/pyproject.toml` 精确 pin `claude-agent-sdk==0.2.139` 并 `uv lock`。Probe fixture 在容器内：设 `cwd=/app-data/workspace`、`CLAUDE_CONFIG_DIR=/app-data/claude`，用 `strace`/`inotifywait` 或文件系统快照 diff 捕获 Claude 一次完整会话（connect→发消息→工具调用→ResultMessage→interrupt→disconnect）期间的写路径集合，判定是否只落 `workspace/`、`claude/`。
 
-```toml
-# api/pyproject.toml
-"claude-agent-sdk==0.2.139",
-```
+- [ ] **Step 4: 目标镜像内运行 Probe**
 
-```python
-# api/tests/integration_tests/agent_sdk/fixtures/recording_session_store.py
-class RecordingSessionStore:
-    def __init__(self) -> None:
-        self.project_keys: list[str] = []
-        self.entries: dict[tuple[str, str, tuple[str, ...]], list[dict[str, object]]] = {}
-
-    async def append(self, key, entries) -> None:
-        identity = (key.project_key, key.session_id, tuple(key.subpath or ()))
-        self.project_keys.append(key.project_key)
-        self.entries.setdefault(identity, []).extend(entries)
-
-    async def load(self, key):
-        identity = (key.project_key, key.session_id, tuple(key.subpath or ()))
-        return list(self.entries.get(identity, ()))
-
-    async def list_subkeys(self, key):
-        prefix = (key.project_key, key.session_id)
-        return [list(identity[2]) for identity in self.entries if identity[:2] == prefix and identity[2]]
-```
-
-fixture 必须用 `ClaudeSDKClient.connect(AsyncIterable)` + 单个 `receive_messages()` reader 实测：首条响应取得 `session_id`；运行中再送一条输入；`interrupt()` 后 drain 到 Result；disconnect 后检查子进程；第二个 Client 使用同一 store 恢复。执行 `uv lock --project api` 更新锁文件。
-
-- [ ] **Step 4: 在目标容器运行 Probe 并保存精确观测值**
-
-Run: `uv lock --check --project api && uv run --project api pytest api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py -m agent_sdk_contract -q`
-
-Expected: PASS；输出只含版本、布尔结果、工具名和脱敏 ID，不含 prompt、output 或 key。若实际 SessionStore 签名与 Step 3 不同，本任务内同步 fixture 与 Task 5 接口后再提交。
+Run: `docker build -f api/Dockerfile -t agentforge-app-probe api && uv run --project api pytest api/tests/integration_tests/agent_sdk/test_app_runtime_probe.py -m app_runtime_probe -q`
+Expected: 构建成功；Probe PASS。若 `writes_outside_persisted_dirs=True`，记录实际写路径，本任务内更新架构 §5 / data TRD 的持久挂载范围后再提交（这是 Probe #1 的既定处置）。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/pyproject.toml api/uv.lock api/tests/integration_tests/agent_sdk
-git commit -m "test: lock agent sdk runtime contract"
+git add api/Dockerfile api/pyproject.toml api/uv.lock api/tests/integration_tests/agent_sdk
+git commit -m "build: fix app runtime image and freeze container probe"
 ```
 
-### Task 2: 建立 AgentSession schema 与纯应用契约
+---
+
+### Task 1: nodes 与 agent_app_instances schema 与迁移
 
 **Files:**
 
-- Create: `api/models/agent_session.py`
+- Create: `api/models/agent_app_instance.py`
 - Modify: `api/models/__init__.py`
-- Create: `api/migrations/versions/2026_08_17_1400-c4b1e7a92d6f_add_agent_sessions.py`
-- Create: `api/core/agent_sdk/application/contracts.py`
-- Create: `api/tests/unit_tests/models/test_agent_session.py`
+- Create: `api/migrations/versions/2026_08_18_1000-<rev>_add_agent_app_instances_and_nodes.py`
+- Create: `api/tests/unit_tests/models/test_agent_app_instance.py`
 
 **Interfaces:**
 
-- Consumes: G-1～G-4、单 Session 单行元数据约束；实施时 `uv run --project api flask db heads` 返回的唯一 head。
-- Produces: `AgentSession`；`SessionStatus`；`OwnerType`；`InputCommand`、`UserMessageCommand`、`StopCommand`、`SessionLease`、`TrustedSessionContext`、`RuntimeEvent`、`SessionMessageView`；字段名在后续任务保持不变。
+- Consumes: G-1~G-4；实施时 `uv run --project api flask db heads` 的唯一 head。
+- Produces: `Node`（node_id PK、internal_url、status、时间戳）；`AgentAppInstance`（id、app_id 唯一、tenant_id、node_id、status、generation、container_id、local_data_path、时间戳）；`AppInstanceStatus` 枚举 `initializing/ready/running/stopped/unavailable/maintenance/deleting`；`NodeStatus` 枚举 `online/offline`。
 
-- [ ] **Step 1: 写模型、枚举和“无正文列”失败测试**
+- [ ] **Step 1: 写“只存元数据、无正文、app_id 唯一”失败测试**
 
 ```python
-# api/tests/unit_tests/models/test_agent_session.py
+# api/tests/unit_tests/models/test_agent_app_instance.py
 from sqlalchemy import inspect
+from models.agent_app_instance import AgentAppInstance, Node, AppInstanceStatus
 
-from models.agent_session import AgentSession, SessionStatus
 
-
-def test_agent_session_keeps_only_session_metadata():
-    columns = {column.key for column in inspect(AgentSession).columns}
-    assert {"prompt", "answer", "transcript", "file_content", "content_hash"}.isdisjoint(columns)
-    assert {"id", "sdk_session_id", "tenant_id", "owner_id", "agent_id", "app_id"} <= columns
-    assert {"owner_generation", "input_cursor", "last_input_sequence", "last_output_sequence"} <= columns
-    assert AgentSession.status.default.arg == SessionStatus.IDLE.value
+def test_instance_metadata_only_and_unique_app():
+    cols = {c.key for c in inspect(AgentAppInstance).columns}
+    assert {"prompt", "answer", "transcript", "storage_bytes", "heartbeat_at", "runtime_url"}.isdisjoint(cols)
+    assert {"id", "app_id", "tenant_id", "node_id", "status", "generation", "container_id", "local_data_path"} <= cols
+    assert any(c.name == "app_id" and c.unique for c in inspect(AgentAppInstance).columns)
+    assert AppInstanceStatus.INITIALIZING.value == "initializing"
+    node_cols = {c.key for c in inspect(Node).columns}
+    assert {"node_id", "internal_url", "status"} <= node_cols
 ```
 
-- [ ] **Step 2: 运行测试并确认模块不存在**
+- [ ] **Step 2: 运行确认模块缺失**
 
-Run: `uv run --project api pytest api/tests/unit_tests/models/test_agent_session.py -q`
+Run: `uv run --project api pytest api/tests/unit_tests/models/test_agent_app_instance.py -q`
+Expected: FAIL `ModuleNotFoundError: models.agent_app_instance`。
 
-Expected: FAIL with `ModuleNotFoundError: models.agent_session`。
+- [ ] **Step 3: 实现模型与 migration**
 
-- [ ] **Step 3: 实现模型、契约和 migration**
+`AgentAppInstance` 含 app_id 唯一约束、`(tenant_id, node_id)` 复合索引、`(status)` 索引；`storage_bytes/heartbeat_at/last_active_at/runtime_url` 等易变字段**不建列**（走 Redis）；`generation` 用 `BigInteger`。`Node` 含 node_id 主键。migration `down_revision` 用本步骤刚 `flask db heads` 确认的唯一 head。不改、不删旧 `AgentRuntimeSession`。
 
-```python
-# api/core/agent_sdk/application/contracts.py
-from dataclasses import dataclass
-from typing import Literal
+- [ ] **Step 4: 验证模型与 migration graph**
 
-
-@dataclass(frozen=True)
-class FileReference:
-    upload_file_id: str
-    name: str
-    workspace_path: str
-
-
-@dataclass(frozen=True)
-class UserMessageCommand:
-    contract_version: Literal["1"]
-    sequence: int
-    client_message_id: str
-    text: str
-    files: tuple[FileReference, ...]
-
-
-@dataclass(frozen=True)
-class StopCommand:
-    contract_version: Literal["1"]
-    sequence: int
-    client_message_id: str
-
-
-InputCommand = UserMessageCommand | StopCommand
-
-
-@dataclass(frozen=True)
-class SessionLease:
-    session_id: str
-    worker_id: str
-    owner_generation: int
-    input_cursor: str
-
-
-@dataclass(frozen=True)
-class RuntimeEvent:
-    event: Literal["message", "message_end", "error", "agent_thought"]
-    session_id: str
-    sdk_session_id: str | None
-    run_id: str
-    owner_generation: int
-    sequence: int
-    sdk_uuid: str | None
-    payload: dict[str, object]
-```
-
-`AgentSession` 必须包含契约列、复合 tenant/owner/agent/app 索引、owner heartbeat 索引、唯一可空 `sdk_session_id` 索引；migration 的 `down_revision` 使用本步骤刚确认的唯一 head，不依赖文件日期猜测。
-
-- [ ] **Step 4: 验证模型和 migration graph**
-
-Run: `uv run --project api pytest api/tests/unit_tests/models/test_agent_session.py -q && uv run --project api flask db heads`
-
-Expected: PASS；只显示 `c4b1e7a92d6f (head)`，不存在多 head。
+Run: `uv run --project api pytest api/tests/unit_tests/models/test_agent_app_instance.py -q && uv run --project api flask db heads`
+Expected: PASS；单 head。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/models/agent_session.py api/models/__init__.py api/migrations/versions/2026_08_17_1400-c4b1e7a92d6f_add_agent_sessions.py api/core/agent_sdk/application/contracts.py api/tests/unit_tests/models/test_agent_session.py
-git commit -m "feat: add agent session metadata model"
+git add api/models/agent_app_instance.py api/models/__init__.py api/migrations/versions/*add_agent_app_instances_and_nodes.py api/tests/unit_tests/models/test_agent_app_instance.py
+git commit -m "feat: add app instance and node metadata models"
 ```
 
-### Task 3: 实现 Repository CAS、cursor 与 owner fencing
+---
+
+### Task 2: 应用契约与端口（含 SessionMessageView、SSE 事件、AppRuntime 端口）
 
 **Files:**
 
-- Create: `api/core/agent_sdk/application/ports.py`
-- Create: `api/core/agent_sdk/application/session_owner.py`
-- Create: `api/core/agent_sdk/adapters/sqlalchemy_agent_session_repository.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_sqlalchemy_agent_session_repository.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/application/test_session_owner.py`
+- Create: `api/core/agent_sdk/application/contracts.py`（重写）
+- Create: `api/core/agent_sdk/application/ports.py`（重写）
+- Create: `api/core/agent_sdk/application/app_runtime.py`
+- Create: `api/core/agent_sdk/exceptions.py`（重写）
+- Create: `api/tests/unit_tests/core/agent_sdk/application/test_contracts.py`
 
 **Interfaces:**
 
-- Consumes: `SessionLease`、`TrustedSessionContext`、`AgentSession.owner_generation/input_cursor`。
-- Produces: `AgentSessionRepository.claim_session(session_id, worker_id) -> SessionLease | None`、`renew_owner(session_id, generation, now) -> bool`、`release_owner(session_id, generation) -> bool`、`advance_input_cursor(session_id, generation, cursor, sequence) -> bool`、`reserve_output_sequence(session_id, generation) -> int | None`、`load_session_context(session_id, generation) -> TrustedSessionContext`。
+- Consumes: 05 接口契约 §2/§3.4/§6；Task 1 状态枚举。
+- Produces: `SessionMessageView`、`SseEvent`（含 `message_accepted/message/agent_thought/message_end/error` 与公共字段）、`SendMessageCommand`、`StopCommand`、`RuntimeRef`、`RuntimeStatus`；`AppRuntime` Protocol（`ensure_instance/start/stop/inspect/destroy`）；`AppInstanceUnavailable`、`AppInstanceMaintenance`、`SessionIncompatible`、`AccessRevoked` 异常。
 
-- [ ] **Step 1: 写 stale generation 无法更新的失败测试**
-
-```python
-async def test_stale_generation_cannot_advance_cursor(repository, session_id):
-    first = await repository.claim_session(session_id, "worker-a")
-    assert first is not None
-    await repository.release_owner(session_id, first.owner_generation)
-    second = await repository.claim_session(session_id, "worker-b")
-    assert second is not None
-
-    updated = await repository.advance_input_cursor(
-        session_id, first.owner_generation, "1700000000000-0", 1
-    )
-
-    assert updated is False
-    assert (await repository.get(session_id)).input_cursor != "1700000000000-0"
-```
-
-- [ ] **Step 2: 运行 targeted tests 并确认端口/适配器缺失**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_sqlalchemy_agent_session_repository.py api/tests/unit_tests/core/agent_sdk/application/test_session_owner.py -q`
-
-Expected: FAIL with import error for repository/owner modules。
-
-- [ ] **Step 3: 实现统一条件 UPDATE 和 owner 用例**
+- [ ] **Step 1: 写契约字段与可序列化失败测试**
 
 ```python
-# api/core/agent_sdk/adapters/sqlalchemy_agent_session_repository.py
-async def advance_input_cursor(self, session_id: str, generation: int, cursor: str, sequence: int) -> bool:
-    statement = (
-        update(AgentSession)
-        .where(
-            AgentSession.id == session_id,
-            AgentSession.owner_generation == generation,
-            AgentSession.deleted_at.is_(None),
-        )
-        .values(input_cursor=cursor, last_input_sequence=sequence, last_active_at=self._clock.now())
-    )
-    result = await self._session.execute(statement)
-    await self._session.commit()
-    return result.rowcount == 1
+def test_sse_event_public_fields_and_json():
+    from core.agent_sdk.application.contracts import SseEvent
+    e = SseEvent(event="message", session_id="s", sdk_session_id=None,
+                 run_id="r", sequence=1, sdk_uuid="u", payload={"answer": "hi"})
+    import json
+    d = e.to_wire()
+    assert {"event","session_id","run_id","sequence","sdk_uuid"} <= set(d)
+    assert json.loads(json.dumps(d))["answer"] == "hi"
+
+
+def test_app_runtime_is_protocol_without_docker_import():
+    import core.agent_sdk.application.app_runtime as m
+    assert "docker" not in getattr(m, "__dict__", {})
 ```
 
-`claim_session` 在同一 `UPDATE` 中校验 owner 为空或 heartbeat 已失联，并令 `owner_generation = owner_generation + 1`；随后按 ID 读取并只返回本 worker 的 lease。所有 context 查询必须同时带 tenant/owner/agent/app chain。
+- [ ] **Step 2: 运行确认缺失**
 
-- [ ] **Step 4: 运行 CAS、并发 claim 与权限测试**
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/test_contracts.py -q`
+Expected: FAIL import error。
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_sqlalchemy_agent_session_repository.py api/tests/unit_tests/core/agent_sdk/application/test_session_owner.py -q`
+- [ ] **Step 3: 实现纯应用契约**
 
-Expected: PASS；两个并发 claim 只有一个获得 lease，旧 generation 的 renew/release/cursor/output sequence 全部返回 false/None。
+Pydantic v2 / dataclass；不 import `claude_agent_sdk`、不 import docker。`SseEvent.to_wire()` 展平公共字段 + payload 为单层 dict，供 `data: {json}` 序列化。`AppRuntime` 为 `typing.Protocol`。异常继承项目现有领域异常基类。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/test_contracts.py -q`
+Expected: PASS。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/core/agent_sdk/application/ports.py api/core/agent_sdk/application/session_owner.py api/core/agent_sdk/adapters/sqlalchemy_agent_session_repository.py api/tests/unit_tests/core/agent_sdk
-git commit -m "feat: fence agent session ownership"
+git add api/core/agent_sdk/application/contracts.py api/core/agent_sdk/application/ports.py api/core/agent_sdk/application/app_runtime.py api/core/agent_sdk/exceptions.py api/tests/unit_tests/core/agent_sdk/application/test_contracts.py
+git commit -m "feat: add app runtime application contracts and ports"
 ```
 
-### Task 4: 实现 Redis Wakeup/Input/Event Streams
+---
+
+### Task 3: Redis 易变状态存取（节点心跳/资源、实例 runtime）
 
 **Files:**
 
-- Create: `api/core/agent_sdk/adapters/redis_session_streams.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_redis_session_streams.py`
-- Modify: `api/configs/feature/__init__.py`
+- Create: `api/core/agent_sdk/adapters/redis_runtime_state.py`
+- Modify: `api/extensions/redis_names.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_redis_runtime_state.py`
 
 **Interfaces:**
 
-- Consumes: `InputCommand`、`RuntimeEvent`、`serialize_redis_name()`、配置 `AGENT_SESSION_INPUT_STREAM_MAXLEN` 与 `AGENT_SESSION_EVENT_STREAM_MAXLEN=5000`。
-- Produces: `enqueue_input(session_id, command) -> str`（Lua 同时 XADD Input/Wakeup）、`read_inputs(session_id, after_cursor, block_ms) -> list[StreamEntry]`（XREAD）、`publish_event(event) -> str`、Wakeup group 的 `read_wakeups/ack_wakeup/reclaim_wakeups`。
+- Consumes: `serialize_redis_name()`；G-4。
+- Produces: `RedisRuntimeState.record_node_heartbeat(node_id, resource)`、`get_online_nodes() -> list[NodeResource]`、`set_app_runtime(app_id, runtime)`、`get_app_runtime(app_id) -> AppRuntimeState | None`、`clear_app_runtime(app_id)`；心跳/资源带 TTL。
 
-- [ ] **Step 1: 写原子 enqueue、XREAD 和 key prefix 失败测试**
-
-```python
-async def test_enqueue_uses_lua_for_input_and_wakeup(streams, redis):
-    entry_id = await streams.enqueue_input("session-1", user_command(sequence=1))
-
-    assert entry_id != "0-0"
-    assert await redis.xlen(streams.input_key("session-1")) == 1
-    assert await redis.xlen(streams.wakeup_key()) == 1
-    entries = await streams.read_inputs("session-1", "0-0", block_ms=1)
-    assert entries[0].command.sequence == 1
-    assert "XREADGROUP" not in streams.input_read_operation
-```
-
-- [ ] **Step 2: 运行测试并确认适配器缺失**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_redis_session_streams.py -q`
-
-Expected: FAIL with `ModuleNotFoundError`。
-
-- [ ] **Step 3: 实现固定 key、Lua 与 XREAD**
+- [ ] **Step 1: 写 TTL、前缀、丢失降级失败测试**
 
 ```python
-ENQUEUE_INPUT_LUA = """
-local input_id = redis.call('XADD', KEYS[1], 'MAXLEN', '~', ARGV[1], '*',
-  'contract_version', ARGV[2], 'sequence', ARGV[3], 'type', ARGV[4],
-  'client_message_id', ARGV[5], 'payload', ARGV[6])
-redis.call('XADD', KEYS[2], '*', 'contract_version', '1',
-  'session_id', ARGV[7], 'created_at', ARGV[8])
-return input_id
-"""
-
-async def read_inputs(self, session_id: str, after_cursor: str, block_ms: int):
-    rows = await self._redis.xread(
-        {self.input_key(session_id): after_cursor}, block=block_ms, count=32
-    )
-    return self._decode_input_rows(rows)
+async def test_heartbeat_ttl_and_prefix(state, redis):
+    await state.record_node_heartbeat("node-a", resource(disk_free_pct=50))
+    assert "node-a" in [n.node_id for n in await state.get_online_nodes()]
+    key = state.node_heartbeat_key("node-a")
+    assert await redis.ttl(key) > 0            # 有 TTL
+    assert key != "agent:node:heartbeat:node-a"  # 经 serialize_redis_name 前缀
 ```
 
-`input_key/wakeup_key/event_key` 必须先构造固定逻辑名，再调用 `serialize_redis_name`；payload 只含 command JSON，不写日志。Event publish 使用 `MAXLEN ~ 5000` 并设置 600 秒 TTL。
+- [ ] **Step 2: 运行确认缺失**
 
-- [ ] **Step 4: 运行 Redis adapter tests**
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_redis_runtime_state.py -q`
+Expected: FAIL `ModuleNotFoundError`。
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_redis_session_streams.py -q`
+- [ ] **Step 3: 实现**
 
-Expected: PASS；测试覆盖 Lua 任一写入错误时两条 Stream 都不新增、Input MAXLEN 参数存在、Event sequence 不由 Redis 自行充当业务 sequence。
+key 先构造固定逻辑名（`agent:node:heartbeat:{id}`、`agent:node:resource:{id}`、`agent:app:runtime:{app_id}`）再 `serialize_redis_name`；心跳与资源 `SET ... EX`；`get_online_nodes` 只返回未过期心跳节点；Redis 缺失/异常按空集降级不抛。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_redis_runtime_state.py -q`
+Expected: PASS，覆盖 TTL 过期后不在线、runtime set/get/clear。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/core/agent_sdk/adapters/redis_session_streams.py api/tests/unit_tests/core/agent_sdk/adapters/test_redis_session_streams.py api/configs/feature/__init__.py
-git commit -m "feat: add agent session redis streams"
+git add api/core/agent_sdk/adapters/redis_runtime_state.py api/extensions/redis_names.py api/tests/unit_tests/core/agent_sdk/adapters/test_redis_runtime_state.py
+git commit -m "feat: add redis runtime state for nodes and app instances"
 ```
 
-### Task 5: 实现 Shared SessionStore、Workspace 与 tenant credential adapters
+---
+
+### Task 4: 容器内 Agent Runner 应用逻辑（SessionActor/registry/SSE/投影）
 
 **Files:**
 
-- Create: `api/core/agent_sdk/adapters/dify_session_store.py`
-- Create: `api/core/agent_sdk/adapters/filesystem_workspace_provider.py`
-- Create: `api/core/agent_sdk/adapters/dify_credential_resolver.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_dify_session_store.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_filesystem_workspace_provider.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_dify_credential_resolver.py`
+- Create: `api/core/agent_sdk/application/runner/session_actor.py`
+- Create: `api/core/agent_sdk/application/runner/session_registry.py`
+- Create: `api/core/agent_sdk/application/runner/sse_events.py`
+- Create: `api/core/agent_sdk/application/runner/message_projection.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/application/runner/test_session_actor.py`
 
 **Interfaces:**
 
-- Consumes: Task 1 冻结的真实 `SessionStore` 方法签名；`extensions.ext_storage.storage`；可信 `TrustedSessionContext`；现有 file upload/provider model 能力。
-- Produces: `DifySessionStore`（opaque append/load/list_subkeys）；`FilesystemWorkspaceProvider.prepare_file(context, upload_file_id) -> FileReference`；`DifyCredentialResolver.resolve(context) -> RuntimeCredentials(api_key, base_url)`，无全局 fallback。
+- Consumes: Task 2 契约；一个抽象 `SdkRuntimePort`（Task 6 的 adapter 实现），本任务用 fake。
+- Produces: `SessionActor.enqueue(command)`、`SessionActor.events() -> AsyncIterator[SseEvent]`、`SessionActor.stop()`、`SessionActor.close()`、`SessionActor.idle_seconds`；`SessionRegistry.get_or_create(session_id)`；`project_sessions()`、`project_messages()`。
 
-- [ ] **Step 1: 写跨 worker 恢复、路径穿越和无 fallback 失败测试**
-
-```python
-async def test_store_round_trips_opaque_entries_across_instances(storage, session_key):
-    writer = DifySessionStore(storage, trusted_scope())
-    reader = DifySessionStore(storage, trusted_scope())
-    await writer.append(session_key, [{"type": "user", "message": {"content": "opaque"}}])
-    assert await reader.load(session_key) == [{"type": "user", "message": {"content": "opaque"}}]
-
-
-def test_workspace_rejects_parent_escape(provider):
-    with pytest.raises(InvalidWorkspacePath):
-        provider.resolve_relative_path("../tenant-b/secret.txt")
-
-
-async def test_credentials_never_use_process_fallback(monkeypatch, resolver):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "global-key")
-    with pytest.raises(ProviderCredentialUnavailable):
-        await resolver.resolve(context_without_provider_key())
-```
-
-- [ ] **Step 2: 运行 adapter tests 并确认模块缺失**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_dify_session_store.py api/tests/unit_tests/core/agent_sdk/adapters/test_filesystem_workspace_provider.py api/tests/unit_tests/core/agent_sdk/adapters/test_dify_credential_resolver.py -q`
-
-Expected: FAIL with import errors。
-
-- [ ] **Step 3: 实现 server-owned prefix 和严格边界**
+- [ ] **Step 1: 写 Queue 顺序、mid-turn、Stop drain、单 reader 失败测试**
 
 ```python
-# api/core/agent_sdk/adapters/dify_session_store.py
-def _object_key(self, key) -> str:
-    project_hash = hashlib.sha256(key.project_key.encode("utf-8")).hexdigest()
-    subpath = "/".join(quote(part, safe="") for part in (key.subpath or ()))
-    base = (
-        f"agent-sessions/v1/tenant-{self._scope.tenant_id}/"
-        f"owner-{self._scope.owner_type}-{self._scope.owner_id}/"
-        f"agent-{self._scope.agent_id}/sdk-project-{project_hash}/"
-        f"session-{key.session_id}"
-    )
-    return f"{base}/subkeys/{subpath}" if subpath else f"{base}/main"
+async def test_stop_drains_then_session_continues(actor_harness):
+    await actor_harness.enqueue(user_msg("first"))
+    await actor_harness.runtime.emit_text("visible")
+    await actor_harness.enqueue(stop())
+    await actor_harness.runtime.emit_text("late")     # Stop 后旧输出
+    await actor_harness.runtime.emit_aborted_result()
+    await actor_harness.enqueue(user_msg("second"))
+    await actor_harness.runtime.emit_success_result("done")
+    events = await actor_harness.collect()
+    assert "visible" in text_of(events) and "late" not in text_of(events)
+    assert terminal_codes(events) == ["agent_stopped", "completed"]
+    assert actor_harness.runtime.output_reader_count == 1
 ```
 
-每次 storage/file/provider 操作前调用 scope validator；entries 以 JSON-safe opaque list 保存，不提取正文；Workspace 只允许 `resolved_path.is_relative_to(workspace_root)`；Provider 缺失返回分类错误，不读取环境变量。
+- [ ] **Step 2: 运行确认缺失**
 
-- [ ] **Step 4: 运行隔离与恢复 tests**
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/runner/test_session_actor.py -q`
+Expected: FAIL `ModuleNotFoundError`。
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_dify_session_store.py api/tests/unit_tests/core/agent_sdk/adapters/test_filesystem_workspace_provider.py api/tests/unit_tests/core/agent_sdk/adapters/test_dify_credential_resolver.py -q`
+- [ ] **Step 3: 实现**
 
-Expected: PASS；额外断言不同 tenant/owner/agent 的相同 SDK key 生成不同 Storage key，日志 caplog 不含 entry/API key/绝对路径。
+`SessionActor`：内存 `asyncio.Queue`，单 input writer 串行 `query()`/`interrupt()`；单 output reader 消费 SDK 事件转 `SseEvent`；首事件 `message_accepted`；`message` 仅取 text_delta 增量；Stop 记水位→interrupt→丢弃旧输出到 aborted Result→发 `agent_stopped`；success Result→`message_end`；`idle_seconds` 供 5 分钟 disconnect。`SessionRegistry` 维护 `session_id → SessionActor`。投影函数把 SDK 只读结果转 `SessionMessageView`。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/runner/test_session_actor.py -q`
+Expected: PASS，覆盖 mid-turn 不新建 Run 记录、单 reader、Stop drain、message_end 不结束 Session、SSE 唯一终态。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/core/agent_sdk/adapters/dify_session_store.py api/core/agent_sdk/adapters/filesystem_workspace_provider.py api/core/agent_sdk/adapters/dify_credential_resolver.py api/tests/unit_tests/core/agent_sdk/adapters
-git commit -m "feat: add secure agent session adapters"
+git add api/core/agent_sdk/application/runner api/tests/unit_tests/core/agent_sdk/application/runner
+git commit -m "feat: add container agent runner application logic"
 ```
 
-### Task 6: 实现 ClaudeAgentSdkRuntime 与无重复事件翻译
+---
+
+### Task 5: ClaudeAgentSdkRuntime adapter（唯一 SDK import）
 
 **Files:**
 
 - Create: `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py`
-- Modify: `api/core/agent_sdk/event_translator.py`
 - Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py`
-- Modify: `api/tests/unit_tests/core/agent_sdk/test_event_translator.py`
 
 **Interfaces:**
 
-- Consumes: Task 1 message fixtures、Task 5 store/credentials/workspace；`RuntimeRequest` 和 `RuntimeEvent`。
-- Produces: `ClaudeAgentSdkRuntime.open(request) -> AgentRuntimeSession`；session methods `send(frame)`, `messages()`, `interrupt()`, `disconnect()`；唯一 SDK import；`SdkEventTranslator.translate(message) -> tuple[RuntimeEventDraft, ...]`。
+- Consumes: Task 0 冻结的 message shape；Task 2 `SdkRuntimePort`；Task 4 SessionActor 期望的事件形态。
+- Produces: `ClaudeAgentSdkRuntime` 实现 `SdkRuntimePort`：`open(session_id, options) -> RuntimeSession`、`send`、`messages()`、`interrupt()`、`disconnect()`；`build_options(request)` 产出 `ClaudeAgentOptions`。
 
-- [ ] **Step 1: 写 Options 安全边界和 partial 去重失败测试**
-
-```python
-async def test_runtime_builds_restricted_options(runtime_factory, request):
-    runtime = await runtime_factory.open(request)
-    options = runtime.captured_options
-    assert options.tools == ["Read", "Write", "Edit", "Grep", "Glob"]
-    assert options.allowed_tools == ["Read", "Write", "Edit", "Grep", "Glob"]
-    assert options.mcp_servers == {}
-    assert options.strict_mcp_config is True
-    assert options.setting_sources == []
-    assert options.skills == []
-    assert options.agents is None
-    assert options.plugins == []
-    assert options.include_partial_messages is True
-
-
-def test_partial_text_is_not_repeated_by_assistant_or_result(translator):
-    emitted = []
-    emitted += list(translator.translate(partial_text("hello")))
-    emitted += list(translator.translate(assistant_text("hello")))
-    emitted += list(translator.translate(success_result("hello")))
-    assert [event.payload.get("answer") for event in emitted if event.event == "message"] == ["hello"]
-```
-
-- [ ] **Step 2: 运行 runtime/translator tests 并确认失败**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py api/tests/unit_tests/core/agent_sdk/test_event_translator.py -q`
-
-Expected: FAIL，因为 runtime module 和新 translator 行为不存在。
-
-- [ ] **Step 3: 实现唯一 SDK boundary 和状态化 translator**
+- [ ] **Step 1: 写 Options 全量工具 + setting_sources + 无重复文本失败测试**
 
 ```python
-# api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+async def test_build_options_opens_all_tools_and_settings(runtime_factory, request):
+    rt = await runtime_factory.open("s1", request)
+    o = rt.captured_options
+    assert {"Read","Write","Edit","Grep","Glob","Bash","WebSearch"} <= set(o.allowed_tools)
+    assert o.setting_sources == ["project", "local", "user"]
+    assert o.include_partial_messages is True
+    assert o.cwd.endswith("/app-data/workspace")
 
 
-def build_options(request, session_store):
-    return ClaudeAgentOptions(
-        model=request.model,
-        system_prompt=request.system_prompt,
-        cwd=request.workspace,
-        env=request.environment,
-        include_partial_messages=True,
-        session_store=session_store,
-        session_store_flush="batched",
-        setting_sources=[],
-        tools=["Read", "Write", "Edit", "Grep", "Glob"],
-        allowed_tools=["Read", "Write", "Edit", "Grep", "Glob"],
-        mcp_servers={},
-        strict_mcp_config=True,
-        skills=[],
-        agents=None,
-        plugins=[],
-        fallback_model=None,
-    )
+def test_partial_text_not_duplicated(translator):
+    out = []
+    out += translator.translate(partial_text("hello"))
+    out += translator.translate(assistant_text("hello"))
+    out += translator.translate(success_result("hello"))
+    assert [e.payload.get("answer") for e in out if e.event == "message"] == ["hello"]
 ```
 
-translator 以 `(sdk_uuid, content_block_index)` 记录 partial；Assistant 完整块仅在该 run 没有任何 partial 时产生一次 fallback；Result 只产生 terminal draft；ToolUse/ToolResult 使用 `tool_use_id` 生成 `agent_thought`；未知类型只记录脱敏类型名并继续。
+- [ ] **Step 2: 运行确认缺失**
 
-- [ ] **Step 4: 运行事件矩阵与 import boundary 检查**
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py -q`
+Expected: FAIL。
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py api/tests/unit_tests/core/agent_sdk/test_event_translator.py -q && test "$(rg -l '^from claude_agent_sdk|^import claude_agent_sdk' api --glob '*.py' --glob '!tests/**')" = "api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py"`
+- [ ] **Step 3: 实现（唯一 import 边界）**
 
-Expected: PASS；success/error/`aborted_streaming`/`aborted_tools`/无 Result/未知消息均恰好一个 terminal event。
+只有本模块 `from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions`。`build_options` 设 cwd、CLAUDE_CONFIG_DIR、`include_partial_messages=True`、`setting_sources=["project","local","user"]`、全量工具、`session_store=None`（resume 依赖本地 claude/）。message 翻译：partial text_delta → message；完整 AssistantMessage 只在整 Run 无 partial 时降级一次；ResultMessage → 唯一终态；未知类型记类型名不崩。
+
+- [ ] **Step 4: 验证 + import 扫描**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py -q && test "$(rg -l '^\s*(from|import) claude_agent_sdk' api --glob '*.py' --glob '!**/tests/**')" = "api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py"`
+Expected: PASS；唯一命中该文件。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py api/core/agent_sdk/event_translator.py api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py api/tests/unit_tests/core/agent_sdk/test_event_translator.py
-git commit -m "feat: adapt claude sdk session runtime"
+git add api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py api/tests/unit_tests/core/agent_sdk/adapters/test_claude_agent_sdk_runtime.py
+git commit -m "feat: add claude agent sdk runtime adapter"
 ```
 
-### Task 7: 实现单 reader SessionRunner、Stop drain 与 idle lifecycle
+---
+
+### Task 6: Agent Runner HTTP surface 与 composition root（:8080）
 
 **Files:**
 
-- Create: `api/core/agent_sdk/application/session_runner.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/application/test_session_runner.py`
+- Create: `api/core/agent_sdk/application/runner/http_surface.py`
+- Create: `api/entrypoints/agent_runner.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/application/runner/test_runner_http_surface.py`
 
 **Interfaces:**
 
-- Consumes: Repository、Streams、Workspace、Credential、Runtime ports；`SessionLease`；Input 使用 XREAD cursor。
-- Produces: `SessionRunner.run(lease) -> None`、`request_shutdown() -> None`；严格一条 input loop + 一条 output loop；每个 Event 发布前 reserve output sequence 并复核 generation。
+- Consumes: Task 4 SessionRegistry/SessionActor、Task 5 runtime、05 §5 端点。
+- Produces: asyncio HTTP app（`GET /health`、`POST /sessions/{id}/messages` 返回 SSE、`POST /sessions/{id}/stop`、`GET /sessions`、`GET /sessions/{id}/messages`、`POST /sessions/{id}/close`）；Bearer Token 校验中间件；`entrypoints/agent_runner.py` 组装 registry+runtime+workspace/claude 路径。
 
-- [ ] **Step 1: 写 mid-turn、Stop、fencing 和 idle 失败测试**
-
-```python
-async def test_stop_suppresses_old_output_then_session_continues(runner_harness):
-    await runner_harness.enqueue(user_command(sequence=1, text="first"))
-    await runner_harness.runtime.emit(partial_text("visible"))
-    await runner_harness.enqueue(stop_command(sequence=2))
-    await runner_harness.runtime.emit(partial_text("late"))
-    await runner_harness.runtime.emit(aborted_result())
-    await runner_harness.enqueue(user_command(sequence=3, text="second"))
-    await runner_harness.runtime.emit(success_result("done"))
-
-    events = await runner_harness.finish()
-    assert "visible" in message_text(events)
-    assert "late" not in message_text(events)
-    assert terminal_codes(events) == ["agent_stopped", "completed"]
-    assert runner_harness.runtime.interrupt_calls == 1
-    assert runner_harness.runtime.output_reader_count == 1
-```
-
-- [ ] **Step 2: 运行 runner tests 并确认模块缺失**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/test_session_runner.py -q`
-
-Expected: FAIL with `ModuleNotFoundError`。
-
-- [ ] **Step 3: 实现 Runner 协调算法**
+- [ ] **Step 1: 写 Bearer 校验、SSE 首事件、健康检查失败测试**
 
 ```python
-async def _publish(self, draft: RuntimeEventDraft) -> bool:
-    sequence = await self._repository.reserve_output_sequence(
-        self._lease.session_id, self._lease.owner_generation
-    )
-    if sequence is None:
-        self._forwarding_enabled = False
-        return False
-    event = draft.bind(
-        session_id=self._lease.session_id,
-        owner_generation=self._lease.owner_generation,
-        sequence=sequence,
-    )
-    await self._streams.publish_event(event)
-    return True
-
-async def _handle_stop(self) -> None:
-    self._forwarding_enabled = False
-    await self._runtime.interrupt()
-    self._draining_stop = True
+async def test_messages_requires_token_and_streams_accepted(client):
+    r = await client.post("/sessions/s1/messages", json=msg(), headers={})
+    assert r.status == 401
+    r = await client.post("/sessions/s1/messages", json=msg(), headers=auth())
+    assert r.headers["content-type"].startswith("text/event-stream")
+    first = await read_first_sse(r)
+    assert first["event"] == "message_accepted"
 ```
 
-input loop 每交付一个命令后才以 CAS 推进 PostgreSQL cursor；文件提示固定追加 `\n\nWorkspace files:\n- {workspace_path}`；output loop 是唯一 `messages()` 消费者。Stop drain 到 aborted Result 后发布中性 error、恢复 forwarding；300 秒无输入且无 active run 时 disconnect/release；shutdown 使用同一 graceful timeout。
+- [ ] **Step 2: 运行确认缺失**
 
-- [ ] **Step 4: 运行 Runner 全部时序测试**
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/runner/test_runner_http_surface.py -q`
+Expected: FAIL。
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/test_session_runner.py -q`
+- [ ] **Step 3: 实现**
 
-Expected: PASS；覆盖 mid-turn 不新建 per-turn DB 行、旧 generation 输出丢弃、cursor 仅成功交付后推进、SDK 输入 generator 异常转安全 error、idle/shutdown 均 disconnect 一次。
+asyncio 原生栈（如 aiohttp）；Bearer Token 从环境注入、缺失/不符 401；messages 返回 `text/event-stream`，逐事件 `data: {json}\n\n` + 15s `: ping`；stop/list/get/close 走 registry。entrypoint 绑定容器内 :8080，读取注入的 app_id、token、workspace/claude 路径与 Provider 凭证。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/runner/test_runner_http_surface.py -q`
+Expected: PASS。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/core/agent_sdk/application/session_runner.py api/tests/unit_tests/core/agent_sdk/application/test_session_runner.py
-git commit -m "feat: run persistent agent sdk sessions"
+git add api/core/agent_sdk/application/runner/http_surface.py api/entrypoints/agent_runner.py api/tests/unit_tests/core/agent_sdk/application/runner/test_runner_http_surface.py
+git commit -m "feat: expose agent runner http surface"
 ```
 
-### Task 8: 建立 Preview Session command/query API 与 SSE
+---
+
+### Task 7: DockerAppRuntime（容器生命周期实现）
 
 **Files:**
 
-- Create: `api/core/agent_sdk/application/session_commands.py`
-- Create: `api/services/agent_session_service.py`
+- Create: `api/core/agent_sdk/adapters/docker_app_runtime.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/adapters/test_docker_app_runtime.py`
+
+**Interfaces:**
+
+- Consumes: Task 2 `AppRuntime` 端口、Task 0 镜像、容器规格（infra）。
+- Produces: `DockerAppRuntime` 实现 `ensure_instance/start/stop/inspect/destroy`；封装镜像、`-v` 挂 workspace/claude、非 root 固定 UID、drop caps、no-new-privileges、2GB/1CPU/256PID、默认层写满上限、随机绑定 127.0.0.1、注入 Bearer Token 与 Provider 凭证、`label=agentforge-app`/`app_id`。
+
+- [ ] **Step 1: 写挂载/规格/label 参数失败测试（fake docker client）**
+
+```python
+async def test_ensure_instance_mounts_only_persisted_dirs(runtime, fake_docker):
+    ref = await runtime.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+    spec = fake_docker.created_spec
+    assert spec.mounts == [("/data/agent-apps/app-1/workspace", "/app-data/workspace", "rw"),
+                           ("/data/agent-apps/app-1/claude", "/app-data/claude", "rw")]
+    assert spec.read_only is False and spec.cap_drop == ["ALL"]
+    assert spec.labels["agentforge-app"] == "app-1"
+    assert spec.storage_opt_size is not None
+    assert spec.port_bind.startswith("127.0.0.1:")
+```
+
+- [ ] **Step 2: 运行确认缺失**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_docker_app_runtime.py -q`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+用注入的 docker client（docker-py 或异步封装），业务层不直接 import docker（通过本 adapter 收敛）。挂载只含 workspace/claude；runtime 在默认层；设 storage-opt/quota 写满上限；env 注入 cwd/CLAUDE_CONFIG_DIR/HOME/TMPDIR/XDG_CACHE_HOME/PATH/pip/npm 目标、Bearer Token、Provider Key。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/adapters/test_docker_app_runtime.py -q`
+Expected: PASS，覆盖 ensure/start/stop/inspect/destroy 与规格断言。
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add api/core/agent_sdk/adapters/docker_app_runtime.py api/tests/unit_tests/core/agent_sdk/adapters/test_docker_app_runtime.py
+git commit -m "feat: add docker app runtime adapter"
+```
+
+---
+
+### Task 8: Node Agent 应用逻辑（容器管理/文件/心跳/代理）
+
+**Files:**
+
+- Create: `api/core/agent_sdk/node/container_manager.py`
+- Create: `api/core/agent_sdk/node/local_file_store.py`
+- Create: `api/core/agent_sdk/node/heartbeat.py`
+- Create: `api/core/agent_sdk/node/runner_proxy.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/node/test_container_manager.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/node/test_local_file_store.py`
+
+**Interfaces:**
+
+- Consumes: Task 7 `DockerAppRuntime`、Task 3 Redis 心跳、G-9 固定 UID。
+- Produces: `ContainerManager.ensure(app_id, node_id, data_path)`（按 app_id `asyncio.Lock` + label 复查，保证一个 App 一个容器）、`stop`、`destroy`、`self_check`；`LocalFileStore.list/read/write/delete`（防穿越/符号链接、维护模式）、`init_app_dirs`（建目录 + chown 固定 UID）、`enforce_upload_naming`（重名 -v1/-v2、0755）；`Heartbeat.start()`（注册 nodes + 10s Redis 上报）；`RunnerProxy.stream_sse`、`proxy_upload`。
+
+- [ ] **Step 1: 写并发去重、路径逃逸、上传命名失败测试**
+
+```python
+async def test_ensure_is_single_container_under_concurrency(manager, fake_docker):
+    await asyncio.gather(*[manager.ensure("app-1", "node-a", "/data/agent-apps/app-1") for _ in range(5)])
+    assert fake_docker.create_calls == 1
+
+def test_reject_path_traversal_and_symlink(store, tmp_app_dir):
+    with pytest.raises(PathOutsideApp):
+        store.resolve("../other-app/secret")
+    make_symlink(tmp_app_dir / "workspace/link", "/etc/passwd")
+    with pytest.raises(PathOutsideApp):
+        store.read("workspace/link")
+
+def test_upload_versioning(store):
+    assert store.enforce_upload_naming("report.pdf") == "uploads/report.pdf"
+    store.touch("uploads/report.pdf")
+    assert store.enforce_upload_naming("report.pdf") == "uploads/report-v1.pdf"
+```
+
+- [ ] **Step 2: 运行确认缺失**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/node -q`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+`ContainerManager` 按 app_id `asyncio.Lock`，临界区内先 `docker ps -f label` 复查再创建。`LocalFileStore` 用 `realpath` 解析后判定必须落在 `/data/agent-apps/{app_id}` 内，拒绝穿越与软链；维护模式只允许 list/read/delete。`Heartbeat` 启动注册 internal_url 写 nodes 表、10s 写 Redis。`RunnerProxy` 逐块转发 Runner SSE 与 multipart 上传。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/node -q`
+Expected: PASS。
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add api/core/agent_sdk/node api/tests/unit_tests/core/agent_sdk/node
+git commit -m "feat: add node agent container and file management"
+```
+
+---
+
+### Task 9: Node Agent HTTP surface 与 composition root（systemd）
+
+**Files:**
+
+- Create: `api/core/agent_sdk/node/http_surface.py`
+- Create: `api/entrypoints/agent_node.py`
+- Create: `api/tests/unit_tests/core/agent_sdk/node/test_node_http_surface.py`
+- Modify: `api/configs/feature/__init__.py`
+
+**Interfaces:**
+
+- Consumes: Task 8 组件、05 §4 端点、Global Constraints 配置项。
+- Produces: asyncio HTTP surface（`/nodes/apps/{app_id}/ensure`、`.../sessions/{id}/messages` 透传 SSE、`.../sessions/{id}/stop`、`.../sessions`、`.../sessions/{id}/messages`、`.../files` GET/POST/DELETE）；`entrypoints/agent_node.py` 组装并注册心跳、启动清理 label 容器；`AgentNodeConfig` 配置项。
+
+- [ ] **Step 1: 写启动清理、ensure 冷启动、文件不依赖容器失败测试**
+
+```python
+async def test_startup_removes_labeled_containers(node_app, fake_docker):
+    fake_docker.seed_container(label="agentforge-app", app_id="old")
+    await node_app.on_startup()
+    assert fake_docker.removed == ["old"]
+
+async def test_files_work_without_running_container(node_client, tmp_app_dir):
+    (tmp_app_dir / "claude/session.json").write_text("{}")
+    r = await node_client.get("/nodes/apps/app-1/files?scope=claude")
+    assert r.status == 200 and "session.json" in await r.text()
+```
+
+- [ ] **Step 2: 运行确认缺失**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/node/test_node_http_surface.py -q`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+asyncio HTTP surface；`ensure` 触发 ContainerManager（冷启动重建）；`sessions/*` 经 RunnerProxy 透传；`files` 走 LocalFileStore 不经容器；启动清理 label 容器保留目录。`configs/feature` 增 `AGENT_NODE_*`、`AGENT_APP_CONTAINER_IDLE_SECONDS`、`AGENT_APP_SOFT_QUOTA_BYTES` 等（Global Constraints 默认值）。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/node/test_node_http_surface.py -q`
+Expected: PASS。
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add api/core/agent_sdk/node/http_surface.py api/entrypoints/agent_node.py api/configs/feature/__init__.py api/tests/unit_tests/core/agent_sdk/node/test_node_http_surface.py
+git commit -m "feat: run node agent http surface and entrypoint"
+```
+
+---
+
+### Task 10: 控制面服务（调度、AppInstance 状态机、NodeAgentClient 网关）
+
+**Files:**
+
+- Create: `api/services/agent_app_instance_service.py`
+- Create: `api/services/agent_node_scheduler.py`
+- Create: `api/core/agent_sdk/adapters/node_agent_client.py`
+- Create: `api/tests/unit_tests/services/test_agent_app_instance_service.py`
+- Create: `api/tests/unit_tests/services/test_agent_node_scheduler.py`
+
+**Interfaces:**
+
+- Consumes: Task 1 模型、Task 3 Redis 状态、Task 9 Node Agent 端点、`resolve_runtime_app`（owner chain）。
+- Produces: `AgentAppInstanceService.resolve_for_request(agent_id, tenant_id) -> ResolvedInstance`、`create_instance`、`delete_instance`、`ensure_running(app_id)`、`transition(app_id, to, generation)`；`AgentNodeScheduler.pick_node()`；`NodeAgentClient.stream_messages/stop/list/get/upload`（gevent 流式）。
+
+- [ ] **Step 1: 写 generation fencing、保护线选节点、409 映射失败测试**
+
+```python
+def test_stale_generation_write_is_dropped(service, instance):
+    service.transition(instance.app_id, "running", generation=instance.generation)
+    ok = service.transition(instance.app_id, "stopped", generation=instance.generation - 1)
+    assert ok is False  # 旧 generation 影响 0 行
+
+def test_scheduler_skips_protected_nodes(scheduler, redis):
+    set_node(redis, "node-a", disk_free_pct=5)   # < 10%
+    set_node(redis, "node-b", disk_free_pct=60)
+    assert scheduler.pick_node().node_id == "node-b"
+
+def test_unavailable_instance_maps_409(service):
+    with pytest.raises(AppInstanceUnavailable):
+        service.resolve_for_request(agent_id="a", tenant_id="t", require_serviceable=True)
+```
+
+- [ ] **Step 2: 运行确认缺失**
+
+Run: `uv run --project api pytest api/tests/unit_tests/services/test_agent_app_instance_service.py api/tests/unit_tests/services/test_agent_node_scheduler.py -q`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+`resolve_for_request`：owner chain 404 → 查实例 → 查 node online/水位 → unavailable/离线/deleting 抛 `AppInstanceUnavailable`、maintenance 抛 `AppInstanceMaintenance`。状态跃迁带 generation 条件 UPDATE，旧 generation rowcount=0。创建：选节点→initializing→调 Node ensure 自检→ready，失败回滚。删除：deleting→Node destroy→删记录+清 Redis。对 Node 的 I/O 不在打开事务内。`NodeAgentClient` gevent 逐块流式，不解析正文，仅嗅探 sdk_session_id 旁路回填。
+
+- [ ] **Step 4: 验证**
+
+Run: `uv run --project api pytest api/tests/unit_tests/services/test_agent_app_instance_service.py api/tests/unit_tests/services/test_agent_node_scheduler.py -q`
+Expected: PASS。
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add api/services/agent_app_instance_service.py api/services/agent_node_scheduler.py api/core/agent_sdk/adapters/node_agent_client.py api/tests/unit_tests/services
+git commit -m "feat: orchestrate app instances and node scheduling"
+```
+
+---
+
+### Task 11: Preview surface（Console API 路由 + SSE + 上传）
+
+**Files:**
+
 - Create: `api/controllers/console/agent/preview_sessions.py`
-- Modify: `api/controllers/console/agent/chat.py`
-- Modify: `api/controllers/console/agent/roster.py`
-- Modify: `api/controllers/console/agent/__init__.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/application/test_session_commands.py`
-- Modify: `api/tests/unit_tests/controllers/console/test_agent_roster_chat.py`
+- Modify: `api/controllers/console/__init__.py`
 - Create: `api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py`
 
 **Interfaces:**
 
-- Consumes: Task 3/4/5 ports、现有 Console auth、Pydantic `Payload`/`ResponseModel` 规范。
-- Produces: `POST /agent/{agent_id}/preview/sessions`、`POST .../{session_id}/messages`、`POST .../{session_id}/stop`、`GET .../{session_id}`、`GET .../{session_id}/events`、`POST .../{session_id}/restart`；Agent detail 新增 `preview_session_id`。
+- Consumes: Task 10 服务、05 §3 端点与错误码。
+- Produces: `/console/api/agent/{agent_id}/preview/sessions`（创建）、`.../sessions/{id}/messages`（SSE）、`.../sessions/{id}/stop`、`GET .../sessions`、`GET .../sessions/{id}`、`.../sessions/files`（上传）。
 
-- [ ] **Step 1: 写权限、64KiB、独立 pointer 与 accepted response 失败测试**
-
-```python
-def test_preview_message_rejects_utf8_payload_over_64k(client, session_url):
-    response = client.post(session_url + "/messages", json={
-        "client_message_id": "550e8400-e29b-41d4-a716-446655440000",
-        "text": "界" * 21846,
-        "file_ids": [],
-    })
-    assert response.status_code == 413
-
-
-def test_agent_detail_keeps_build_and_preview_pointers_separate(client, agent):
-    payload = client.get(f"/console/api/agent/{agent.id}").json
-    assert "debug_conversation_id" in payload
-    assert "preview_session_id" in payload
-    assert payload["preview_session_id"] != payload["debug_conversation_id"]
-```
-
-- [ ] **Step 2: 运行 command/controller tests 并确认路由缺失**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/test_session_commands.py api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py api/tests/unit_tests/controllers/console/test_agent_roster_chat.py -q`
-
-Expected: FAIL，Preview Session route 为 404 或新 service import 不存在。
-
-- [ ] **Step 3: 实现用例与 Pydantic surface**
+- [ ] **Step 1: 写鉴权 404、413、422、SSE 首事件、409 失败测试**
 
 ```python
-class PreviewMessagePayload(BaseModel):
-    client_message_id: UUID
-    text: str = ""
-    file_ids: list[UUID] = Field(default_factory=list)
+def test_owner_chain_mismatch_404(client, other_tenant_agent):
+    assert client.post(preview_url(other_tenant_agent) + "/sessions").status_code == 404
 
+def test_text_over_64k_413(client, session_url):
+    r = client.post(session_url + "/messages", json={"client_message_id": uuid(), "text": "界"*21846, "files": []})
+    assert r.status_code == 413
 
-class AcceptedMessageResponse(BaseModel):
-    session_id: str
-    client_message_id: UUID
-    input_sequence: int
-    stream_url: str
+def test_send_returns_sse_with_accepted(client, session_url):
+    r = client.post(session_url + "/messages", json=valid_msg(), stream=True)
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert first_event(r)["event"] == "message_accepted"
 
-
-def validate_inline_text(text: str, has_files: bool) -> None:
-    if not text and not has_files:
-        raise ValueError("message_requires_text_or_file")
-    if len(text.encode("utf-8")) > 65536:
-        raise InlineTextTooLarge
+def test_unavailable_instance_409(client, session_url_on_offline_node):
+    r = client.post(session_url_on_offline_node + "/messages", json=valid_msg())
+    assert r.status_code == 409 and r.json()["code"] == "app_instance_unavailable"
 ```
 
-Controller 只做 auth/serialization；service 调用 command use case。所有查询以当前 tenant/owner/agent/app chain 定位，不匹配统一 404。Reader 从 SessionStore 转换 `SessionMessageView` 并与未进入 Transcript 的 Input 合并去重。SSE 从 Event Stream cursor 转发单行 `data: JSON\n\n`，不把 `message_end` 当 Session EOF。将当前 Configure Preview 在 `chat.py` 中对 `AgentAppService.send_message/stop/history` 的调用切到该独立 surface；保留 app-id Chat、Build/Debug 和 Service API 对旧 service 的调用，不改变它们的 URL 或 payload。
+- [ ] **Step 2: 运行确认缺失**
 
-- [ ] **Step 4: 运行 API、旧 surface 回归与 schema checks**
+Run: `uv run --project api pytest api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py -q`
+Expected: FAIL（404 或路由不存在）。
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/application/test_session_commands.py api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py api/tests/unit_tests/controllers/console/test_agent_roster_chat.py api/tests/unit_tests/services/test_agent_app_service.py -q`
+- [ ] **Step 3: 实现**
 
-Expected: PASS；跨租户 Session/file 均为 404，空输入 422，UTF-8 超限 413；旧 app-id chat 和 Build/Debug 断言保持原行为。
+薄 controller：现有 Console 鉴权装饰器 + Pydantic Payload/Response；`text` UTF-8≤65536 超限 413、空且无文件 422；调 Service 解析 node，gevent `stream_with_context` 透传 Runner SSE，首事件 message_accepted；stop/list/get/upload 普通请求；领域异常翻译 409/404。注册路由，不改 `chat.py`。
+
+- [ ] **Step 4: 验证（含旧 surface 回归）**
+
+Run: `uv run --project api pytest api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py api/tests/unit_tests/controllers/console/test_agent_roster_chat.py -q`
+Expected: PASS；旧 chat 测试不变。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/core/agent_sdk/application/session_commands.py api/services/agent_session_service.py api/controllers/console/agent api/tests/unit_tests/core/agent_sdk/application/test_session_commands.py api/tests/unit_tests/controllers/console
-git commit -m "feat: expose preview agent sessions"
+git add api/controllers/console/agent/preview_sessions.py api/controllers/console/__init__.py api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py
+git commit -m "feat: expose preview session console surface"
 ```
 
-### Task 9: 组装 agent_worker registry、preflight 与 maintenance/lifecycle
+---
+
+### Task 12: 生成 API 契约与前端协议层
 
 **Files:**
 
-- Modify: `api/core/agent_sdk/worker.py`
-- Modify: `api/entrypoints/agent_worker.py`
-- Create: `api/core/agent_sdk/application/session_reconciliation.py`
-- Create: `api/tasks/agent_session_maintenance.py`
-- Modify: `api/extensions/ext_celery.py`
-- Modify: `api/tasks/remove_app_and_related_data_task.py`
-- Modify: `api/tests/unit_tests/core/agent_sdk/test_worker.py`
-- Modify: `api/tests/unit_tests/core/agent_sdk/test_agent_worker_entrypoint.py`
-- Create: `api/tests/unit_tests/core/agent_sdk/application/test_session_reconciliation.py`
-- Create: `api/tests/unit_tests/tasks/test_agent_session_maintenance.py`
-- Modify: `api/tests/unit_tests/tasks/test_remove_app_and_related_data_task.py`
-
-**Interfaces:**
-
-- Consumes: Wakeup Consumer Group、SessionOwner、SessionRunner、配置 max active/tenant active、Dify DB/Redis/Storage/Workspace。
-- Produces: `SessionRunnerRegistry.wake(session_id)`、graceful shutdown；preflight（SDK import/version、DB migration、Redis、Storage、Workspace、controlled HOME）；幂等 stale owner/reclaim/stream cleanup；App 删除按 tenant+app 清理 SessionStore/Streams/metadata。
-
-- [ ] **Step 1: 写重复 Wakeup、容量、preflight 和 scoped cleanup 失败测试**
-
-```python
-async def test_duplicate_wakeup_creates_one_runner(worker, runner_factory):
-    await worker.handle_wakeup("session-1")
-    await worker.handle_wakeup("session-1")
-    assert runner_factory.created_for("session-1") == 1
-
-
-async def test_preflight_does_not_spawn_cli(preflight, monkeypatch):
-    def forbidden(*args, **kwargs):
-        raise AssertionError("system CLI must not be spawned")
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", forbidden)
-    result = await preflight.run()
-    assert result.sdk_version == "0.2.139"
-```
-
-- [ ] **Step 2: 运行 worker/task tests 并确认旧 BRPOP/CLI 行为使测试失败**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/test_worker.py api/tests/unit_tests/core/agent_sdk/test_agent_worker_entrypoint.py api/tests/unit_tests/core/agent_sdk/application/test_session_reconciliation.py api/tests/unit_tests/tasks/test_agent_session_maintenance.py api/tests/unit_tests/tasks/test_remove_app_and_related_data_task.py -q`
-
-Expected: FAIL，旧 worker 调用 `BRPOP` 或 preflight 调用 `claude --version`。
-
-- [ ] **Step 3: 实现 registry、受控 preflight 与短事务 maintenance**
-
-```python
-async def handle_wakeup(self, session_id: str) -> None:
-    if session_id in self._runners:
-        return
-    if len(self._runners) >= self._max_active_sessions:
-        await self._metrics.capacity_rejected(session_id)
-        return
-    lease = await self._owner.claim(session_id, self._worker_id)
-    if lease is None:
-        return
-    task = asyncio.create_task(self._runner_factory.create().run(lease))
-    self._runners[session_id] = task
-    task.add_done_callback(lambda finished: self._runners.pop(session_id, None))
-```
-
-preflight 禁止 subprocess，检查 `importlib.metadata.version`、DB schema、Redis ping、Storage 临时对象 roundtrip、Workspace/HOME 权限与 `CLAUDE_CONFIG_DIR=/tmp`。maintenance 只做 CAS/reclaim/cleanup，不调用 SDK或读取 Transcript。App 删除先校验 tenant+app，再删除其 Session Stream/Storage prefix/metadata，不触碰 Workspace 或其他 tenant。
-
-- [ ] **Step 4: 运行 worker、maintenance 与 lifecycle tests**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/test_worker.py api/tests/unit_tests/core/agent_sdk/test_agent_worker_entrypoint.py api/tests/unit_tests/core/agent_sdk/application/test_session_reconciliation.py api/tests/unit_tests/tasks/test_agent_session_maintenance.py api/tests/unit_tests/tasks/test_remove_app_and_related_data_task.py -q`
-
-Expected: PASS；重复 Wakeup 单 Runner、容量受控、shutdown 等待并 disconnect、stale generation 失效、任务可重复执行、跨 tenant 记录不删除。
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add api/core/agent_sdk/worker.py api/entrypoints/agent_worker.py api/core/agent_sdk/application/session_reconciliation.py api/tasks/agent_session_maintenance.py api/extensions/ext_celery.py api/tasks/remove_app_and_related_data_task.py api/tests/unit_tests
-git commit -m "feat: operate agent session workers"
-```
-
-### Task 10: 生成 Console API 类型并实现前端 Session 协议层
-
-**Files:**
-
-- Modify: `packages/contracts/openapi.json`
-- Modify: generated files under `web/service/generated/`
-- Create: `web/features/agent-v2/agent-detail/configure/components/preview/session-runtime.ts`
+- Modify: `packages/contracts/openapi/console-openapi.json`（经生成流程）
+- Modify: generated `packages/contracts/generated/api/console/agent/*`
 - Create: `web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts`
 - Create: `web/features/agent-v2/agent-detail/configure/components/preview/session-command-state.ts`
 - Create: `web/features/agent-v2/agent-detail/configure/components/preview/__tests__/session-stream-adapter.spec.ts`
@@ -842,298 +712,238 @@ git commit -m "feat: operate agent session workers"
 
 **Interfaces:**
 
-- Consumes: Task 8 OpenAPI/Pydantic response；SSE envelope 字段和 generated `consoleClient`/`consoleQuery`。
-- Produces: generated Preview endpoint methods；`SessionMessageView` UI projection；`parseSessionEvent(line) -> SessionStreamEvent | null`；`reduceSessionState(state, event) -> SessionCommandState`。
+- Consumes: Task 11 OpenAPI；05 §3.4 SSE 公共字段。
+- Produces: generated Preview endpoint 方法与 `SessionMessageView` 类型；`parseSessionEvent(line) -> SessionStreamEvent | null`；`reduceSessionState(state, event)`（按 sequence 去重、旧输出过滤、message_end 结束当前 Run 不清 Session）。
 
-- [ ] **Step 1: 写 envelope 保留、generation/sequence 去重失败测试**
+- [ ] **Step 1: 写 envelope 保留、sequence 去重、agent_stopped 中性失败测试**
 
 ```ts
-it('preserves error location and treats stop as neutral', () => {
-  const event = parseSessionEvent('data: {"event":"error","contract_version":"1","session_id":"s1","run_id":"r1","owner_generation":2,"sequence":9,"status":499,"code":"agent_stopped","diagnostic_code":"d1"}')
-  expect(event).toMatchObject({
-    event: 'error', sessionId: 's1', runId: 'r1', ownerGeneration: 2,
-    sequence: 9, code: 'agent_stopped', diagnosticCode: 'd1', neutral: true,
-  })
+it('keeps envelope and treats agent_stopped as neutral', () => {
+  const e = parseSessionEvent('data: {"event":"error","session_id":"s","run_id":"r","sequence":9,"status":499,"code":"agent_stopped"}')
+  expect(e).toMatchObject({ event:'error', sessionId:'s', runId:'r', sequence:9, code:'agent_stopped', neutral:true })
 })
-
-it('drops duplicate and stale-generation output', () => {
-  const current = state({ ownerGeneration: 3, lastSequence: 8 })
-  expect(reduceSessionState(current, messageEvent(2, 9))).toBe(current)
-  expect(reduceSessionState(current, messageEvent(3, 8))).toBe(current)
-  expect(reduceSessionState(current, messageEvent(3, 9)).lastSequence).toBe(9)
+it('drops duplicate and stale sequence', () => {
+  const s = state({ lastSequence: 8 })
+  expect(reduceSessionState(s, msg(8))).toBe(s)
+  expect(reduceSessionState(s, msg(9)).lastSequence).toBe(9)
 })
 ```
 
-- [ ] **Step 2: 运行前端 tests 并确认模块缺失**
+- [ ] **Step 2: 运行确认缺失**
 
 Run: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview/__tests__/session-stream-adapter.spec.ts features/agent-v2/agent-detail/configure/components/preview/__tests__/session-command-state.spec.ts`
+Expected: FAIL unresolved module。
 
-Expected: FAIL with unresolved modules。
+- [ ] **Step 3: 按仓库脚本生成契约 + 实现 parser/reducer**
 
-- [ ] **Step 3: 按仓库脚本刷新 OpenAPI/generated client 并实现 parser/reducer**
+用现有 `pnpm -C packages/contracts gen-api-contract` 生成 Preview 端点与类型，提交生成 diff（不手改生成文件）。parser 展平公共字段并标 `neutral`（agent_stopped）；reducer 按 sequence 单调水位去重、丢弃旧 Run 迟到 message、message_end 只结束当前 Run。
 
-```ts
-export function parseSessionEvent(line: string): SessionStreamEvent | null {
-  if (!line.startsWith('data: ')) return null
-  const wire = JSON.parse(line.slice(6)) as SessionEventWire
-  return {
-    ...wire,
-    sessionId: wire.session_id,
-    sdkSessionId: wire.sdk_session_id,
-    runId: wire.run_id,
-    ownerGeneration: wire.owner_generation,
-    sdkUuid: wire.sdk_uuid,
-    diagnosticCode: wire.diagnostic_code,
-    neutral: wire.event === 'error' && wire.code === 'agent_stopped',
-  }
-}
-```
-
-使用仓库现有 OpenAPI 导出与 client generation 命令，提交实际生成 diff；不得创建 `preview-session-api.ts` 手写 fetch wrapper。Reducer 在更高 generation 到来时切换 generation 并重置 sequence watermark，同 generation 只接受更大 sequence。
-
-- [ ] **Step 4: 运行协议 tests 和 generated drift check**
+- [ ] **Step 4: 验证 + 生成漂移检查**
 
 Run: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview/__tests__/session-stream-adapter.spec.ts features/agent-v2/agent-detail/configure/components/preview/__tests__/session-command-state.spec.ts && vp check`
-
-Expected: PASS；TypeScript 无 DTO mirror，parser 保留 error 定位字段，`message_end` 只把当前 run 标为 idle。
+Expected: PASS，无手写 DTO。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/contracts/openapi.json web/service/generated web/features/agent-v2/agent-detail/configure/components/preview/session-runtime.ts web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts web/features/agent-v2/agent-detail/configure/components/preview/session-command-state.ts web/features/agent-v2/agent-detail/configure/components/preview/__tests__
-git commit -m "feat: add preview session web protocol"
+git add packages/contracts/openapi packages/contracts/generated web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts web/features/agent-v2/agent-detail/configure/components/preview/session-command-state.ts web/features/agent-v2/agent-detail/configure/components/preview/__tests__
+git commit -m "feat: add preview session web protocol layer"
 ```
 
-### Task 11: 实现 useAgentSession 与 Preview UI 接入
+---
+
+### Task 13: useAgentSession 与 Preview UI 接入
 
 **Files:**
 
 - Create: `web/features/agent-v2/agent-detail/configure/components/preview/hooks/use-agent-session.ts`
-- Modify: `web/features/agent-v2/agent-detail/configure/components/preview/chat-history.ts`
-- Modify: `web/features/agent-v2/agent-detail/configure/components/preview/chat-runtime.tsx`
+- Create: `web/features/agent-v2/agent-detail/configure/components/preview/session-list.tsx`
 - Modify: `web/features/agent-v2/agent-detail/configure/components/preview/chat-conversation.tsx`
-- Modify: `web/features/agent-v2/agent-detail/configure/components/preview/chat-error.ts`
-- Modify: `web/features/agent-v2/agent-detail/configure/components/composer-session.tsx`
+- Modify: `web/features/agent-v2/agent-detail/configure/components/preview/chat-runtime.tsx`
 - Create: `web/features/agent-v2/agent-detail/configure/components/preview/__tests__/use-agent-session.spec.tsx`
-- Create: `web/features/agent-v2/agent-detail/configure/components/preview/__tests__/chat-history.spec.ts`
-- Modify: `web/features/agent-v2/agent-detail/configure/components/preview/__tests__/chat.spec.tsx`
-- Create: `web/features/agent-v2/agent-detail/configure/components/preview/__tests__/composer-session.spec.tsx`
+- Modify: `web/i18n/en-US/agent-v-2.json`（+ 全 locale）
 
 **Interfaces:**
 
-- Consumes: generated endpoints、Task 10 parser/reducer、现有 `/files/upload`、`preview_session_id`。
-- Produces: `useAgentSession({agentId, sessionId})` 返回 `messages, pendingInputs, isRunning, sendMessage, stop, restart, refresh`；输入生成期间仍可发送；刷新恢复 `SessionMessageView`；Build scope 继续使用 `debug_conversation_id`。
+- Consumes: Task 12 生成 client、parser/reducer、G-13/G-14/G-15/G-16。
+- Produces: `useAgentSession({agentId, sessionId})` 返回 `messages, instanceStatus, isRunning, canSend, sendMessage, stop, refresh`；进页 list_sessions、点击 get_session_messages、发送 SSE 乐观插入、Stop、实例状态进页查一次 + SSE 驱动、409 提示重试。
 
-- [ ] **Step 1: 写刷新、mid-turn、Stop、UTF-8 与 pointer 分离失败测试**
+- [ ] **Step 1: 写乐观插入、状态驱动、断线不 interrupt 失败测试**
 
 ```tsx
-it('keeps composer enabled and sends mid-turn input with a UUID', async () => {
-  const { result } = renderHook(() => useAgentSession({ agentId: 'a1', sessionId: 's1' }), { wrapper })
-  act(() => result.current.onEvent(messageEvent({ runId: 'r1', answer: 'working' })))
+it('optimistically inserts on message_accepted and stays sendable', async () => {
+  const { result } = renderHook(() => useAgentSession({ agentId:'a', sessionId:'s' }), { wrapper })
+  await act(() => result.current.sendMessage({ text:'hi', files:[] }))
+  act(() => result.current.onEvent(acceptedEvent()))
+  expect(result.current.messages.at(-1)).toMatchObject({ role:'user', content:'hi' })
   expect(result.current.isRunning).toBe(true)
   expect(result.current.canSend).toBe(true)
-  await act(() => result.current.sendMessage({ text: 'continue', fileIds: [] }))
-  expect(consoleClient.agent.byAgentId.preview.sessions.bySessionId.messages.post)
-    .toHaveBeenCalledWith(expect.objectContaining({ client_message_id: expect.any(String), text: 'continue' }))
 })
-
-it('counts UTF-8 bytes rather than characters', () => {
-  expect(validatePreviewText('界'.repeat(21846))).toEqual({ valid: false, reason: 'too_large' })
+it('shows initializing then ready without polling', async () => {
+  const { result } = renderHook(() => useAgentSession({ agentId:'a', sessionId:'s' }), { wrapper })
+  expect(result.current.instanceStatus).toBe('initializing')
 })
 ```
 
-- [ ] **Step 2: 运行 Preview tests 并确认 hook/UI 仍走 useChat**
+- [ ] **Step 2: 运行确认缺失**
 
-Run: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview/__tests__/use-agent-session.spec.tsx features/agent-v2/agent-detail/configure/components/preview/__tests__/chat-history.spec.ts features/agent-v2/agent-detail/configure/components/preview/__tests__/chat.spec.tsx features/agent-v2/agent-detail/configure/components/preview/__tests__/composer-session.spec.tsx`
+Run: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview/__tests__/use-agent-session.spec.tsx`
+Expected: FAIL。
 
-Expected: FAIL，hook 不存在或 Stop 仍调用旧 `chatMessages.byTaskId.stop`。
+- [ ] **Step 3: 实现**
 
-- [ ] **Step 3: 实现 hook、history mapper 与 UI wiring**
+`useAgentSession` 用生成 client + Task 12 reducer；发送生成 `client_message_id` UUID、乐观插入、SSE 驱动 message/message_end/error；Stop 调 stop 端点；实例状态进页查一次 + SSE 驱动、不轮询；409 `app_instance_unavailable`/`maintenance` 映射提示。`<Chat>` 仅展示复用，不用 `useChat` 管 Session；Session 列表新组件；Build 路径不动。文件上传按钮沿用输入框，成功后作为 files 发送。i18n key 加 `agentDetail.configure.preview.*` 并同步全 locale。
 
-```ts
-const sendMessage = useCallback(async ({ text, fileIds }: SendInput) => {
-  const clientMessageId = crypto.randomUUID()
-  dispatch({ type: 'input-pending', clientMessageId, text, fileIds })
-  await consoleClient.agent.byAgentId.preview.sessions.bySessionId.messages.post({
-    params: { agentId, sessionId },
-    body: { client_message_id: clientMessageId, text, file_ids: fileIds },
-  })
-}, [agentId, sessionId])
+- [ ] **Step 4: 验证 + 静态检查 + i18n**
 
-const stop = useCallback(async () => {
-  await consoleClient.agent.byAgentId.preview.sessions.bySessionId.stop.post({
-    params: { agentId, sessionId },
-    body: { client_message_id: crypto.randomUUID() },
-  })
-}, [agentId, sessionId])
-```
-
-hook 只复用通用 Chat view，不调用 `useChat`。`chat-history.ts` 接受 `SessionMessageView[]`；普通 error 保存 sessionId/runId/diagnosticCode；`agent_stopped` 保留已显示文本且不 toast。`composer-session.tsx` 初始化 `{build: debug_conversation_id, preview: preview_session_id}`；Restart 更新 preview pointer，不改 build pointer。
-
-- [ ] **Step 4: 运行 Preview 回归和静态检查**
-
-Run: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview && vp check`
-
-Expected: PASS；生成中 composer 可用、文件先经既有 upload、刷新不依赖 Message 表、Stop 后同 Session 可继续、Build mode tests 不变。
+Run: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview && vp check && pnpm i18n:check --file agent-v-2`
+Expected: PASS；Build mode 测试不变。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add web/features/agent-v2/agent-detail/configure/components/preview web/features/agent-v2/agent-detail/configure/components/composer-session.tsx
-git commit -m "feat: connect preview ui to agent sessions"
+git add web/features/agent-v2/agent-detail/configure/components/preview web/i18n
+git commit -m "feat: connect preview ui to app runtime sessions"
 ```
 
-### Task 12: 完成 Docker/配置、真实 E2E 与发布验收门禁
+---
+
+### Task 14: Docker/systemd/部署与真实 E2E 发布门禁
 
 **Files:**
 
-- Modify: `api/Dockerfile`
-- Modify: `docker/docker-compose.yaml`
-- Modify: `docker/.env.example`
-- Modify: `docker/entrypoint.sh`
-- Create: `e2e/features/agent-v2/preview_session_runtime.feature`
-- Create: `e2e/step_definitions/agent-v2/preview-session-runtime.ts`
+- Modify: `docker/docker-compose.yaml`（或生成模板）与 `docker/.env.example`
+- Create: `docker/agent-node/agent-node.service`（systemd unit 示例）
+- Modify: `api/Dockerfile`（App 容器镜像/Runner entrypoint）
+- Create: `e2e/features/agent-v2/preview_app_runtime.feature`
+- Create: `e2e/step_definitions/agent-v2/preview-app-runtime.ts`
 - Create: `docs/action/需求开发/08-测试验收/claude-agent-sdk-client-migration.md`
 
 **Interfaces:**
 
-- Consumes: 完整 Preview Runtime；配置默认 idle=300、worker max=10、tenant max=3、heartbeat=30、stale=90、inline bytes=65536、event maxlen=5000、event TTL=600、reconcile=60；受控 HOME。
-- Produces: 可部署 `MODE=agent_worker`、共享 Storage mount、`@agent-v2 and @preview-runtime` 可执行场景、单/双 Worker 验收证据和 feature flag 发布/回滚检查表。
+- Consumes: Task 0 镜像、Task 6/9 entrypoints、全套后端与前端。
+- Produces: App 节点 systemd 部署方式、控制面与 App 节点分离配置、`@agent-v2 and @preview-app-runtime` 可执行场景、单/双 App 与冷启动/节点不可用验收证据。
 
-- [ ] **Step 1: 写可执行 Cucumber 场景和容器环境断言**
+- [ ] **Step 1: 写可执行 E2E 场景与容器契约断言**
 
 ```gherkin
-@agent-v2 @preview-runtime @agent-backend-runtime
-Feature: Agent Preview persistent session runtime
-  Scenario: Continue the same session after refresh and stop
-    Given an Agent V2 preview with the SDK session runtime enabled
+@agent-v2 @preview-app-runtime
+Feature: Preview app container runtime
+  Scenario: Cold start, multi-turn, stop, refresh recover
+    Given an Agent V2 preview bound to a healthy node
     When I send "inspect the workspace"
-    And I refresh the preview after the response completes
-    Then the previous response is restored from the session reader
-    When I send "start a longer answer"
-    And I stop the current preview run
-    Then the stopped run keeps its visible text without an error toast
-    When I send "continue in the same session"
-    Then the preview completes in the same AgentForge session
+    And the app container cold-starts
+    Then the response streams and message_accepted is received first
+    When I stop the current run
+    Then the stopped run keeps its text without a failure toast
+    When I refresh the preview
+    Then history is restored from the session reader
 ```
 
-容器检查脚本断言 `HOME=$AGENT_RUNTIME_HOME`、`CLAUDE_CONFIG_DIR=/tmp`、agent_worker 无全局 `ANTHROPIC_API_KEY`，api/agent_worker 共享 Dify Storage 配置。
+容器断言脚本核验：容器非 root 固定 UID、仅 workspace/claude 为 -v 挂载、非只读 rootfs、drop ALL caps、无 docker.sock、默认层 storage-opt 生效、Runner 端口仅 127.0.0.1。
 
-- [ ] **Step 2: 运行 compose config 与 E2E dry discovery，确认配置/steps 缺失**
+- [ ] **Step 2: dry-run 确认 steps/配置缺失**
 
-Run: `docker compose -f docker/docker-compose.yaml config >/tmp/agent-session-compose.yaml && pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-runtime" --dry-run`
+Run: `docker compose -f docker/docker-compose.yaml config >/tmp/c.yaml && pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-runtime" --dry-run`
+Expected: FAIL，缺 step/配置；不得用 skip 掩盖。
 
-Expected: FAIL，缺少新 step definition 或受控 runtime 配置；不得通过添加 skip 标签修复。
+- [ ] **Step 3: 完成部署配置与 steps**
 
-- [ ] **Step 3: 完成容器配置、steps 与验收文档**
+App 容器镜像（含 agent_runner entrypoint）；Node Agent systemd unit 与环境变量（AGENT_NODE_ID/CONTROL_PLANE_URL/NODE_INTERNAL_URL/APPS_ROOT）；控制面 compose 不含 App 节点。E2E steps 用 UI 可见行为验证冷启动、多轮、mid-turn、Stop、刷新恢复、文件上传、节点不可用 409、双 App 隔离。验收文档记录命令、环境、SDK/runtime 版本、Probe #1 结果、单/双 App、节点不可用与恢复。
 
-```yaml
-# agent_worker environment/compose values
-AGENT_SESSION_IDLE_SECONDS: ${AGENT_SESSION_IDLE_SECONDS:-300}
-AGENT_WORKER_MAX_ACTIVE_SESSIONS: ${AGENT_WORKER_MAX_ACTIVE_SESSIONS:-10}
-AGENT_TENANT_MAX_ACTIVE_SESSIONS: ${AGENT_TENANT_MAX_ACTIVE_SESSIONS:-3}
-AGENT_SESSION_OWNER_HEARTBEAT_SECONDS: ${AGENT_SESSION_OWNER_HEARTBEAT_SECONDS:-30}
-AGENT_SESSION_OWNER_STALE_SECONDS: ${AGENT_SESSION_OWNER_STALE_SECONDS:-90}
-AGENT_SESSION_INLINE_TEXT_MAX_BYTES: ${AGENT_SESSION_INLINE_TEXT_MAX_BYTES:-65536}
-AGENT_RUNTIME_HOME: ${AGENT_RUNTIME_HOME:-/app/api/runtime-home}
-CLAUDE_CONFIG_DIR: /tmp
-```
+- [ ] **Step 4: 目标环境跑发布门禁**
 
-E2E steps 使用 UI 可见行为验证多轮、刷新、mid-turn、Stop、文件 workspace_path、配置更新在 Session 重开后生效；另用 API setup 创建 tenant A/B，证明跨租户 ID 返回 404。验收文档记录命令、环境、SDK/runtime 版本、单/双 Worker、crash/reclaim、Storage resume 和资源回收结果，不记录正文或 secret。
-
-- [ ] **Step 4: 在目标环境运行发布门禁**
-
-Run: `E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-runtime"`
-
-Expected: PASS；并完成 Task 1 Probe、单 Worker、双 Worker、容器重建恢复、Worker crash/reclaim、Local/OpenDAL 与生产 Shared Storage 各项。若环境不可用，本任务不得标记完成，验收文档明确保留失败命令和原因。
+Run: `E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-runtime"`
+Expected: PASS；并完成 Task 0 Probe、双 App 隔离、冷启动、节点不可用 409、容器规格断言。环境不可用则本任务不得完成，验收文档留失败命令与原因。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/Dockerfile docker/docker-compose.yaml docker/.env.example docker/entrypoint.sh e2e/features/agent-v2/preview_session_runtime.feature e2e/step_definitions/agent-v2/preview-session-runtime.ts docs/action/需求开发/08-测试验收/claude-agent-sdk-client-migration.md
-git commit -m "test: gate preview session runtime release"
+git add api/Dockerfile docker e2e/features/agent-v2/preview_app_runtime.feature e2e/step_definitions/agent-v2/preview-app-runtime.ts docs/action/需求开发/08-测试验收/claude-agent-sdk-client-migration.md
+git commit -m "test: gate preview app runtime release"
 ```
 
-### Task 13: 在真实验收后清理 Preview 的旧 CLI 引用并完成回归
+---
+
+### Task 15: 清理旧对象存储/Redis Streams/CLI 运行时
 
 **Files:**
 
-- Modify: `api/core/agent_sdk/adapter.py`（仅在无非 Preview 调用时删除文件，否则保留旧 surface 所需实现）
-- Modify: `api/core/agent_sdk/types.py`
-- Modify: `api/core/agent_sdk/credentials.py`
-- Modify: `api/tests/unit_tests/core/agent_sdk/test_adapter.py`（仅随 `adapter.py` 一并删除）
-- Modify: `api/tests/unit_tests/core/agent_sdk/test_credentials.py`
-- Modify: `api/tests/unit_tests/services/test_agent_app_service.py`
-- Modify: `api/Dockerfile`
-- Modify: `docker/docker-compose.yaml`
-- Modify: `docker/.env.example`
+- Modify/Delete: `api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py`
+- Modify/Delete: `api/core/agent_sdk/adapters/{dify_session_store,redis_session_streams,sqlalchemy_agent_session_repository,dify_credential_resolver}.py`
+- Modify: `api/core/agent_sdk/application/session_*.py`（旧 owner/cursor/reconciliation）
+- Modify: `api/controllers/console/agent/chat.py`（旧 chat-messages Redis 路径）
+- Modify: 对应旧测试
 
 **Interfaces:**
 
-- Consumes: Task 1 Probe 全绿、Task 12 真实 Preview E2E 全绿、确认 Console Build/Debug/app-id Chat/Service API 不 import `ClaudeAdapter`。
-- Produces: Preview 调用链无 `TaskPayload`、`CLAUDE_CLI_PATH`、全局 `ANTHROPIC_API_KEY`、`claude --version`、自管 subprocess/stream-json；非 Preview 旧 surface 如仍依赖旧 adapter 则原样保留并通过回归。
+- Consumes: Task 14 真实 Preview E2E 全绿；确认 Build/Debug/app-id/Service API 不依赖待删模块。
+- Produces: Preview 链路无旧全局 Worker、Redis Session Streams、DifySessionStore chunk、跨 Worker CAS/fencing、旧 chat-messages Redis 路径。
 
-- [ ] **Step 1: 写禁止旧 Preview 依赖的 architecture test**
+- [ ] **Step 1: 写“新链路无旧依赖”architecture 测试**
 
 ```python
-def test_preview_runtime_has_no_cli_or_task_payload_dependency():
-    preview_sources = read_sources(
-        "api/core/agent_sdk/application",
-        "api/core/agent_sdk/adapters",
-        "api/controllers/console/agent/preview_sessions.py",
-    )
-    forbidden = ("ClaudeAdapter", "TaskPayload", "CLAUDE_CLI_PATH", "stream-json", "create_subprocess_exec")
-    for token in forbidden:
-        assert token not in preview_sources
+def test_new_runtime_has_no_legacy_deps():
+    src = read_sources("api/core/agent_sdk/application", "api/core/agent_sdk/node",
+                       "api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py",
+                       "api/controllers/console/agent/preview_sessions.py")
+    for tok in ("DifySessionStore", "redis_session_streams", "TaskPayload",
+                "agent_tasks", "owner_generation", "XREADGROUP"):
+        assert tok not in src
 ```
 
-- [ ] **Step 2: 运行 architecture 与完整相关回归，确认旧符号仍存在**
+- [ ] **Step 2: 运行确认旧符号仍在**
 
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py api/tests/unit_tests/controllers/console/test_agent_roster_chat.py api/tests/unit_tests/services/test_agent_app_service.py -q`
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk -k legacy -q`
+Expected: FAIL（architecture 测试报旧符号存在）。
 
-Expected: FAIL，仅 architecture test 报告旧 Preview CLI/TaskPayload 符号；功能测试保持通过。
+- [ ] **Step 3: 按引用扫描删除**
 
-- [ ] **Step 3: 删除已证实无调用的旧实现和镜像配置**
+先 `rg -n 'DifySessionStore|redis_session_streams|sqlalchemy_agent_session_repository|TaskPayload|agent_tasks|owner_generation' api`，逐项确认归属；删除 Preview 链路已不用的旧模块与测试；若 Build/Debug/app-id/Service API 仍依赖某符号则保留并只移除 Preview 引用，直到独立迁移覆盖。旧 `agent_worker` compose 服务与 Redis Streams 配置一并清理（infra）。
 
-先运行 `rg -n 'ClaudeAdapter|TaskPayload|CLAUDE_CLI_PATH|agent_tasks|stream-json' api docker web e2e`，逐项确认引用归属。移除 Preview 调用链中的旧符号、`types.py` 中已无任何调用的 `TaskPayload`、agent_worker 的全局 credential fallback 和 CLI preflight；仅在 Task 1 容器 Probe 证明 bundled runtime 独立，且所有非 Preview surface 都不需要该安装时，才删除 compose `CLAUDE_CLI_PATH`、全局 key 和全局 npm Claude CLI。若旧 app-id Chat/Service API 仍真实依赖 `ClaudeAdapter`、`TaskPayload` 或 CLI 镜像资产，则保留对应文件、测试和镜像配置，只用 architecture test 证明 Preview 不再引用它们，直到独立迁移计划覆盖。
+- [ ] **Step 4: 全套 targeted 回归 + 最终扫描**
 
-- [ ] **Step 4: 运行全套 targeted checks 与最终引用扫描**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py api/tests/unit_tests/controllers/console/test_agent_roster_chat.py api/tests/unit_tests/services/test_agent_app_service.py api/tests/unit_tests/tasks/test_remove_app_and_related_data_task.py -q && uv run --project api ruff check api/core/agent_sdk api/controllers/console/agent/preview_sessions.py api/entrypoints/agent_worker.py && rg -n 'CLAUDE_CLI_PATH|stream-json|claude --version' api/core/agent_sdk api/entrypoints/agent_worker.py docker`
-
-Expected: tests/ruff PASS；最终 `rg` 无 Preview/worker/compose 命中。随后再次运行 Task 12 的 `@preview-runtime` E2E，结果 PASS。
+Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/controllers/console api/tests/unit_tests/services -q && uv run --project api ruff check api/core/agent_sdk && rg -n 'redis_session_streams|DifySessionStore' api/core/agent_sdk/application api/core/agent_sdk/node api/controllers/console/agent/preview_sessions.py`
+Expected: 测试/ruff PASS；最终 rg 无 Preview/新链路命中。随后复跑 Task 14 `@preview-app-runtime` E2E，PASS。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A api/core/agent_sdk api/entrypoints/agent_worker.py api/tests/unit_tests/core/agent_sdk api/Dockerfile docker/docker-compose.yaml docker/.env.example
-git commit -m "refactor: remove legacy preview cli runtime"
+git add -A api/core/agent_sdk api/controllers/console/agent api/tests/unit_tests docker
+git commit -m "refactor: remove legacy session store and redis streams runtime"
 ```
+
+---
 
 ## Final Verification Matrix
 
-- [ ] Backend unit: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/controllers/console/test_agent_preview_sessions.py api/tests/unit_tests/controllers/console/test_agent_roster_chat.py api/tests/unit_tests/services/test_agent_app_service.py api/tests/unit_tests/tasks/test_agent_session_maintenance.py api/tests/unit_tests/tasks/test_remove_app_and_related_data_task.py -q`
-- [ ] Backend static: `uv run --project api ruff check api/core/agent_sdk api/services/agent_session_service.py api/controllers/console/agent/preview_sessions.py api/entrypoints/agent_worker.py api/tasks/agent_session_maintenance.py`
-- [ ] Migration: `uv run --project api flask db heads` 显示单 head；升级/降级由 CI 数据库矩阵验证。
-- [ ] Frontend: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview && vp check`
-- [ ] SDK contract: `uv run --project api pytest api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py -m agent_sdk_contract -q`
-- [ ] Browser: `E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-runtime"`
-- [ ] Security: tenant A/B、owner/agent/app chain、file path traversal、无全局 key、受控 HOME、日志脱敏均有自动断言。
-- [ ] Resilience: 双 Worker owner fencing、crash/reclaim、idle/shutdown、Stop drain、Storage resume 和 container restart 全绿。
+- [ ] Backend unit: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/services api/tests/unit_tests/controllers/console api/tests/unit_tests/models/test_agent_app_instance.py -q`
+- [ ] Backend static: `uv run --project api ruff check api/core/agent_sdk api/services api/controllers/console/agent/preview_sessions.py api/entrypoints/agent_node.py api/entrypoints/agent_runner.py`
+- [ ] Migration: `uv run --project api flask db heads` 单 head；升降级由 CI 数据库矩阵验证。
+- [ ] Frontend: `cd web && vp test run features/agent-v2/agent-detail/configure/components/preview && vp check && pnpm i18n:check --file agent-v-2`
+- [ ] App runtime probe（阻塞）: `docker build -f api/Dockerfile -t agentforge-app-probe api && uv run --project api pytest -m app_runtime_probe -q`（含 Probe #1 claude/ 唯一写入点）
+- [ ] Browser E2E: `E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-runtime"`
+- [ ] 安全：tenant A/B、owner chain、路径穿越/符号链接、Node Agent 端口仅控制面 IP、唯一 SDK import 扫描、日志脱敏。
+- [ ] 韧性：generation 丢弃旧容器回写、并发创建单容器、冷启动、节点不可用 409、Stop drain、容器重建 resume。
 
 ## Spec Coverage
 
-- 数据模型、无 per-turn DB、SDK ID/project key、CAS/cursor：Task 2～3。
-- Redis Wakeup/Input/Event、原子写、XREAD/MAXLEN：Task 4。
-- Shared SessionStore、Workspace、文件、凭证与多租户：Task 5。
-- SDK Options、工具限制、Streaming Input、事件翻译与 Stop：Task 1、6～7。
-- Preview HTTP/SSE、刷新 reader、Restart 和兼容字段：Task 8。
-- Worker registry、heartbeat/reclaim、maintenance、App lifecycle：Task 9。
-- generated client、SessionMessageView、SSE envelope、useAgentSession、UI：Task 10～11。
-- Docker、受控 HOME、真实单/双 Worker、发布/回滚验收：Task 12。
-- 旧 CLI/TaskPayload/全局 fallback 的条件式最终删除：Task 13。
-- Build/Debug、app-id Chat、Service API 回归保护：Task 8、11、13。
+- 数据模型/nodes/AppInstance/无正文：Task 1、3。
+- 应用契约/SessionMessageView/SSE/AppRuntime 端口：Task 2。
+- 容器内 Runner/SessionActor/Queue/Stop/SSE：Task 4、6。
+- SDK adapter/Options/工具/唯一 import：Task 5。
+- DockerAppRuntime/容器规格/挂载：Task 7。
+- Node Agent/容器管理/文件/心跳/代理/systemd：Task 8、9。
+- 控制面调度/状态机/generation/网关：Task 10。
+- Preview surface/SSE/上传/错误码：Task 11。
+- 生成契约/前端协议/useAgentSession/UI/i18n：Task 12、13。
+- 镜像构建/Probe #1/部署/真实 E2E：Task 0、14。
+- 旧运行时清理：Task 15。
+- 各端 TRD、接口契约、压测 G-1~G-16：Global Constraints 全量承接。
 
-## Open Questions
+## Open Questions（实现中验证，非阻塞设计）
 
-无。Pressure Test 的 G-1～G-16 均已闭合；G-1、G-2、G-7、G-8、G-10、G-11 的实现前提由 Task 1 Contract Probe 冻结，不作为重新讨论设计决策的入口。
+- Node Agent 与 Runner 的 HTTP 栈（aiohttp 等）与异步 Docker 客户端选型：Task 6/8/9 实施时定，接口契约不变。
+- `delete_session`/`rename_session` 在 0.2.139 的实际可用性：Task 0/5 Probe 确认；第一期不做删除/重命名，不阻塞。
+- session_id↔sdk_session_id 映射是否需独立 `agent_sessions` 表：若跨重建稳定引用需要则加最小表（data TRD 已预留），否则仅存 session_id 列表 + 投影。
+- 容器默认层 `--storage-opt size` 依赖存储驱动（overlay2 + xfs pquota）：Task 7/14 目标环境验证。

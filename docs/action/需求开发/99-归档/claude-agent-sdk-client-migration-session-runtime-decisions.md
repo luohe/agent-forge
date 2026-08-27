@@ -1,6 +1,7 @@
-# Claude Agent SDK Client 迁移 — Session Runtime 架构决策
+# Claude Agent SDK Client 迁移 — Session Runtime 架构决策（已归档）
 
-> 状态: 已确认 | 日期: 2026-08-16
+> 状态: 已归档 | 日期: 2026-08-16
+> 本决策记录服务于旧「对象存储 SessionStore + Redis Streams + 跨 Worker 恢复」方向，已于 2026-08-18 被 App 容器运行时方向取代。现行架构与压测见 `../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md` 与 `../03-TRD/claude-agent-sdk-client-migration-app-runtime-pressure-test.md`。本文仅作历史追溯。
 
 ## 关联文档
 
