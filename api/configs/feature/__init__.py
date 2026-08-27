@@ -76,17 +76,6 @@ class SecurityConfig(BaseSettings):
     )
 
 
-class AgentSessionConfig(BaseSettings):
-    AGENT_SESSION_INPUT_STREAM_MAXLEN: PositiveInt = Field(
-        description="Approximate maximum number of commands retained per agent session input stream",
-        default=1000,
-    )
-    AGENT_SESSION_EVENT_STREAM_MAXLEN: PositiveInt = Field(
-        description="Approximate maximum number of runtime events retained per agent session event stream",
-        default=5000,
-    )
-
-
 class AppExecutionConfig(BaseSettings):
     """
     Configuration parameters for application execution
@@ -1614,7 +1603,6 @@ class SandboxExpiredRecordsCleanConfig(BaseSettings):
 
 class FeatureConfig(
     # place the configs in alphabet order
-    AgentSessionConfig,
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     BillingConfig,
