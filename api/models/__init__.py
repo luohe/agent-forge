@@ -31,6 +31,12 @@ from .agent import (
     WorkflowAgentRuntimeSession,
     WorkflowAgentRuntimeSessionStatus,
 )
+from .agent_app_instance import (
+    AgentAppInstance,
+    AppInstanceStatus,
+    Node,
+    NodeStatus,
+)
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .comment import (
     WorkflowComment,
@@ -159,6 +165,7 @@ __all__ = [
     "AccountStepByStepTourState",
     "AccountTrialAppRecord",
     "Agent",
+    "AgentAppInstance",
     "AgentConfigDraft",
     "AgentConfigDraftType",
     "AgentConfigRevision",
@@ -182,6 +189,7 @@ __all__ = [
     "AppAnnotationHitHistory",
     "AppAnnotationSetting",
     "AppDatasetJoin",
+    "AppInstanceStatus",
     "AppMCPServer",
     "AppMode",
     "AppModelConfig",
@@ -233,6 +241,8 @@ __all__ = [
     "MessageChain",
     "MessageFeedback",
     "MessageFile",
+    "Node",
+    "NodeStatus",
     "OAuthAccessToken",
     "OperationLog",
     "PermissionEnum",
