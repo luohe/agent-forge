@@ -33,6 +33,16 @@ class WorkspacePathError(WorkspaceError):
     """Workspace path input is invalid."""
 
 
+class PathOutsideApp(WorkspacePathError):  # noqa: N818
+    """A requested path escapes the App's data directory (traversal or symlink).
+
+    Raised by the Node Agent's ``LocalFileStore`` when a resolved real path lands
+    outside ``/data/agent-apps/{app_id}``. The name is a domain term (contract:
+    path containment) and is asserted by name in tests, so the N818 ``Error``
+    suffix convention is waived here as with the other ``AppInstance*`` faults.
+    """
+
+
 class CredentialError(AgentSDKError):
     """Base exception for credential lookup failures."""
 

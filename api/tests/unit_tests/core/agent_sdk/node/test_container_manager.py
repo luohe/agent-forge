@@ -1,0 +1,208 @@
+"""Tests for the Node Agent runtime logic (Task 8): container manager, heartbeat, proxy.
+
+All I/O is faked — a fake AppRuntime records create/ensure calls, a fake Redis
+state records heartbeats, and a fake Runner client yields canned SSE chunks — so
+concurrency de-duplication, node registration, and stream forwarding are asserted
+deterministically without Docker, Redis, or the network.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
+from core.agent_sdk.node.container_manager import ContainerManager
+from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
+from core.agent_sdk.node.runner_proxy import RunnerProxy
+
+
+class FakeRuntime:
+    """Fake AppRuntime that records ensure/start/stop/destroy and existing instances."""
+
+    def __init__(self) -> None:
+        self.create_calls = 0
+        self.ensure_calls = 0
+        self.started: list[str] = []
+        self.stopped: list[str] = []
+        self.destroyed: list[str] = []
+        self._existing: str | None = None
+
+    async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
+        self.ensure_calls += 1
+        if self._existing is None:
+            # simulate a slow create so concurrent callers overlap in the critical section
+            await asyncio.sleep(0)
+            self.create_calls += 1
+            self._existing = f"cid-{app_id}"
+        return RuntimeRef(runtime_backend="docker", runtime_id=self._existing)
+
+    async def start(self, runtime_id: str) -> None:
+        self.started.append(runtime_id)
+
+    async def stop(self, runtime_id: str) -> None:
+        self.stopped.append(runtime_id)
+
+    async def destroy(self, runtime_id: str) -> None:
+        self.destroyed.append(runtime_id)
+        self._existing = None
+
+    async def inspect(self, runtime_id: str) -> RuntimeStatus:
+        return RuntimeStatus(runtime_id=runtime_id, running=True, healthy=True, endpoint="127.0.0.1:49001")
+
+
+class FakeContainerIndex:
+    """Fake label-based lookup: reports whether a container already exists for an app."""
+
+    def __init__(self) -> None:
+        self.existing: dict[str, str] = {}
+
+    async def find_by_app(self, app_id: str) -> str | None:
+        return self.existing.get(app_id)
+
+    def register(self, app_id: str, runtime_id: str) -> None:
+        self.existing[app_id] = runtime_id
+
+
+# --- ContainerManager: single container under concurrency (plan Step 1) ------
+
+
+def test_ensure_is_single_container_under_concurrency() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        refs = await asyncio.gather(
+            *[manager.ensure("app-1", "node-a", "/data/agent-apps/app-1") for _ in range(5)]
+        )
+        assert runtime.create_calls == 1
+        assert all(r.runtime_id == "cid-app-1" for r in refs)
+
+    asyncio.run(run())
+
+
+def test_ensure_reuses_existing_container_from_label() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        index.register("app-1", "cid-existing")
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        assert ref.runtime_id == "cid-existing"
+        assert runtime.create_calls == 0  # label re-check found it, no create
+
+    asyncio.run(run())
+
+
+def test_stop_and_destroy_delegate() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        await manager.stop("app-1")
+        assert runtime.stopped == [ref.runtime_id]
+        await manager.destroy("app-1")
+        assert runtime.destroyed == [ref.runtime_id]
+
+    asyncio.run(run())
+
+
+def test_self_check_reports_runtime_status() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        status = await manager.self_check("app-1")
+        assert status is not None
+        assert status.running is True
+
+    asyncio.run(run())
+
+
+# --- Heartbeat ---------------------------------------------------------------
+
+
+class FakeRedisState:
+    def __init__(self) -> None:
+        self.heartbeats: list[tuple[str, object]] = []
+
+    async def record_node_heartbeat(self, node_id: str, resource) -> None:
+        self.heartbeats.append((node_id, resource))
+
+
+class FakeNodeRegistrar:
+    def __init__(self) -> None:
+        self.registered: list[tuple[str, str]] = []
+
+    async def register(self, node_id: str, internal_url: str) -> None:
+        self.registered.append((node_id, internal_url))
+
+
+def test_heartbeat_registers_node_and_reports_once() -> None:
+    async def run() -> None:
+        redis_state = FakeRedisState()
+        registrar = FakeNodeRegistrar()
+        identity = NodeIdentity(node_id="node-a", internal_url="http://10.0.0.1:8100")
+        heartbeat = Heartbeat(
+            identity=identity,
+            redis_state=redis_state,
+            registrar=registrar,
+            resource_sampler=lambda: {"disk_free_pct": 40.0, "disk_free_gb": 100.0},
+            interval_seconds=10,
+        )
+        await heartbeat.register()
+        assert registrar.registered == [("node-a", "http://10.0.0.1:8100")]
+
+        await heartbeat.beat_once()
+        assert len(redis_state.heartbeats) == 1
+        node_id, resource = redis_state.heartbeats[0]
+        assert node_id == "node-a"
+        assert resource.disk_free_pct == 40.0
+        assert resource.internal_url == "http://10.0.0.1:8100"
+
+    asyncio.run(run())
+
+
+# --- RunnerProxy -------------------------------------------------------------
+
+
+class FakeRunnerClient:
+    """Fake Runner HTTP client: yields SSE chunks and records upload calls."""
+
+    def __init__(self) -> None:
+        self.uploads: list[tuple[str, bytes]] = []
+        self._chunks = [
+            b'data: {"event":"message_accepted"}\n\n',
+            b": ping\n\n",
+            b'data: {"event":"message_end"}\n\n',
+        ]
+
+    async def stream_sse(self, path: str, body: dict):
+        for chunk in self._chunks:
+            yield chunk
+
+    async def upload(self, path: str, filename: str, content: bytes) -> dict:
+        self.uploads.append((filename, content))
+        return {"path": f"uploads/{filename}", "name": filename, "size": len(content)}
+
+
+def test_runner_proxy_forwards_sse_chunks_verbatim() -> None:
+    async def run() -> None:
+        client = FakeRunnerClient()
+        proxy = RunnerProxy(client=client)
+        chunks = [c async for c in proxy.stream_sse("app-1", "s1", {"text": "hi"})]
+        assert chunks[0].startswith(b"data:")
+        assert b"message_accepted" in chunks[0]
+        assert chunks[-1].endswith(b"\n\n")
+        assert b"message_end" in chunks[-1]
+
+    asyncio.run(run())
+
+
+def test_runner_proxy_forwards_upload() -> None:
+    async def run() -> None:
+        client = FakeRunnerClient()
+        proxy = RunnerProxy(client=client)
+        result = await proxy.proxy_upload("app-1", "report.pdf", b"bytes")
+        assert result["name"] == "report.pdf"
+        assert client.uploads == [("report.pdf", b"bytes")]
+
+    asyncio.run(run())
