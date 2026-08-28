@@ -1,0 +1,325 @@
+"""Contract tests for the ClaudeAgentSdkRuntime adapter (Task 5).
+
+These exercise the only module allowed to touch ``claude_agent_sdk``:
+
+- ``build_options`` produces a ``ClaudeAgentOptions`` opening all tools with the
+  right setting sources, partial streaming, and the workspace ``cwd``.
+- ``SdkMessageTranslator`` maps real SDK message objects (``StreamEvent`` /
+  ``AssistantMessage`` / ``UserMessage`` / ``ResultMessage``) to the neutral
+  ``SdkMessage`` union the SessionActor consumes — crucially *without* emitting a
+  duplicate ``message`` for text already streamed as partial deltas.
+- ``ClaudeAgentSdkRuntime`` / its session drive a fake ``ClaudeSDKClient`` so
+  ``open``/``send``/``messages``/``interrupt``/``disconnect`` are asserted with no
+  real subprocess, network, or sleep.
+
+Real SDK types are constructed directly (they are plain dataclasses), so the
+mapping is verified against the actual runtime shapes, not hand-rolled fakes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ResultMessage,
+    StreamEvent,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
+from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
+    WORKSPACE_CWD,
+    ClaudeAgentSdkRuntime,
+    RuntimeLaunchRequest,
+    SdkMessageTranslator,
+    build_options,
+)
+from core.agent_sdk.application.runner.sdk_runtime_port import (
+    SdkResult,
+    SdkTextDelta,
+    SdkToolEvent,
+)
+
+# --- SDK object builders (real dataclasses) ---------------------------------
+
+
+def _partial_text(text: str, *, uuid: str = "se-1", session_id: str = "sdk-1") -> StreamEvent:
+    """A StreamEvent carrying one Anthropic ``content_block_delta`` text_delta."""
+    return StreamEvent(
+        uuid=uuid,
+        session_id=session_id,
+        event={"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+    )
+
+
+def _assistant_text(text: str, *, session_id: str = "sdk-1") -> AssistantMessage:
+    return AssistantMessage(content=[TextBlock(text=text)], model="opus", session_id=session_id, uuid="am-1")
+
+
+def _assistant_tool_use(tool_use_id: str, name: str = "Read", *, session_id: str = "sdk-1") -> AssistantMessage:
+    return AssistantMessage(
+        content=[ToolUseBlock(id=tool_use_id, name=name, input={"file_path": "/x"})],
+        model="opus",
+        session_id=session_id,
+        uuid="am-2",
+    )
+
+
+def _user_tool_result(tool_use_id: str, *, session_id: str = "sdk-1") -> UserMessage:
+    return UserMessage(
+        content=[ToolResultBlock(tool_use_id=tool_use_id, content="ok")],
+        uuid="um-1",
+    )
+
+
+def _success_result(text: str = "done", *, session_id: str = "sdk-1") -> ResultMessage:
+    return ResultMessage(
+        subtype="success",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=False,
+        num_turns=1,
+        session_id=session_id,
+        result=text,
+        usage={"input_tokens": 3, "output_tokens": 5},
+        stop_reason="end_turn",
+        terminal_reason="completed",
+        uuid="rm-1",
+    )
+
+
+def _aborted_result(*, session_id: str = "sdk-1", terminal_reason: str = "aborted_streaming") -> ResultMessage:
+    return ResultMessage(
+        subtype="success",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=False,
+        num_turns=1,
+        session_id=session_id,
+        result=None,
+        terminal_reason=terminal_reason,
+        uuid="rm-2",
+    )
+
+
+# --- build_options -----------------------------------------------------------
+
+
+def test_build_options_opens_all_tools_and_settings() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1"))
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch"} <= set(o.allowed_tools)
+    assert o.setting_sources == ["project", "local", "user"]
+    assert o.include_partial_messages is True
+    assert str(o.cwd).endswith("/app-data/workspace")
+    assert o.cwd == WORKSPACE_CWD
+
+
+def test_build_options_sets_session_id_and_no_session_store() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="sess-uuid"))
+    assert o.session_id == "sess-uuid"
+    # resume relies on local claude/ transcripts, not an external mirror.
+    assert o.session_store is None
+    assert o.permission_mode == "bypassPermissions"
+
+
+def test_build_options_injects_claude_config_dir_and_model() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", model="claude-opus-4-5"))
+    assert o.env["CLAUDE_CONFIG_DIR"].endswith("/app-data/claude")
+    assert o.model == "claude-opus-4-5"
+
+
+# --- translator: partial text is not duplicated by the complete AssistantMessage
+
+
+def test_partial_text_not_duplicated() -> None:
+    t = SdkMessageTranslator()
+    out: list[object] = []
+    out += t.translate(_partial_text("hello"))
+    out += t.translate(_assistant_text("hello"))
+    out += t.translate(_success_result("hello"))
+    deltas = [m.text for m in out if isinstance(m, SdkTextDelta)]
+    assert deltas == ["hello"]  # only the partial delta, the AssistantMessage text is dropped
+
+
+def test_complete_text_falls_back_once_when_no_partial() -> None:
+    t = SdkMessageTranslator()
+    out: list[object] = []
+    out += t.translate(_assistant_text("full answer"))  # no partial arrived this run
+    out += t.translate(_success_result("full answer"))
+    deltas = [m.text for m in out if isinstance(m, SdkTextDelta)]
+    assert deltas == ["full answer"]  # degraded once
+
+
+def test_partial_delta_maps_to_text_delta_with_uuid_and_session() -> None:
+    t = SdkMessageTranslator()
+    out = t.translate(_partial_text("hi", uuid="se-9", session_id="sdk-42"))
+    assert len(out) == 1
+    msg = out[0]
+    assert isinstance(msg, SdkTextDelta)
+    assert msg.text == "hi"
+    assert msg.uuid == "se-9"
+    assert msg.sdk_session_id == "sdk-42"
+
+
+def test_tool_use_block_maps_to_tool_event() -> None:
+    t = SdkMessageTranslator()
+    out = t.translate(_assistant_tool_use("tu-1", name="Read"))
+    events = [m for m in out if isinstance(m, SdkToolEvent)]
+    assert len(events) == 1
+    assert events[0].kind == "tool_use"
+    assert events[0].tool_use_id == "tu-1"
+    assert events[0].name == "Read"
+
+
+def test_tool_result_block_maps_to_tool_event() -> None:
+    t = SdkMessageTranslator()
+    out = t.translate(_user_tool_result("tu-1"))
+    events = [m for m in out if isinstance(m, SdkToolEvent)]
+    assert len(events) == 1
+    assert events[0].kind == "tool_result"
+    assert events[0].tool_use_id == "tu-1"
+
+
+def test_success_result_maps_to_success_sdk_result() -> None:
+    t = SdkMessageTranslator()
+    out = t.translate(_success_result("done"))
+    results = [m for m in out if isinstance(m, SdkResult)]
+    assert len(results) == 1
+    assert results[0].status == "success"
+    assert results[0].result_text == "done"
+    assert results[0].metadata.get("model_usage") is not None or "usage" in results[0].metadata
+
+
+def test_aborted_result_maps_to_aborted_sdk_result() -> None:
+    t = SdkMessageTranslator()
+    for reason in ("aborted_streaming", "aborted_tools"):
+        out = SdkMessageTranslator().translate(_aborted_result(terminal_reason=reason))
+        results = [m for m in out if isinstance(m, SdkResult)]
+        assert len(results) == 1
+        assert results[0].status == "aborted"
+
+
+def test_result_resets_partial_tracking_between_runs() -> None:
+    t = SdkMessageTranslator()
+    # run 1: partial arrives, so the complete text is dropped
+    t.translate(_partial_text("a"))
+    t.translate(_success_result("a"))
+    # run 2: no partial this time -> complete text must degrade once again
+    out: list[object] = []
+    out += t.translate(_assistant_text("b"))
+    out += t.translate(_success_result("b"))
+    deltas = [m.text for m in out if isinstance(m, SdkTextDelta)]
+    assert deltas == ["b"]
+
+
+def test_unknown_message_type_is_ignored_without_crashing() -> None:
+    t = SdkMessageTranslator()
+
+    class Weird:
+        pass
+
+    assert t.translate(Weird()) == []
+
+
+# --- runtime session behaviour (fake ClaudeSDKClient) ------------------------
+
+
+class FakeClaudeSDKClient:
+    """Minimal stand-in for ClaudeSDKClient used to drive the adapter session."""
+
+    def __init__(self) -> None:
+        self.connect_calls = 0
+        self.query_calls: list[str] = []
+        self.interrupt_calls = 0
+        self.disconnect_calls = 0
+        self._inbox: asyncio.Queue[object] = asyncio.Queue()
+        self._end = object()
+
+    async def connect(self, prompt: object | None = None) -> None:
+        self.connect_calls += 1
+
+    async def query(self, prompt: str, session_id: str = "default") -> None:
+        self.query_calls.append(prompt)
+
+    async def receive_messages(self):
+        while True:
+            item = await self._inbox.get()
+            if item is self._end:
+                return
+            yield item
+
+    async def interrupt(self) -> None:
+        self.interrupt_calls += 1
+
+    async def disconnect(self) -> None:
+        self.disconnect_calls += 1
+
+    # test hooks
+    async def feed(self, message: object) -> None:
+        await self._inbox.put(message)
+
+    async def stop_stream(self) -> None:
+        await self._inbox.put(self._end)
+
+
+def test_open_connects_and_send_queries() -> None:
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        assert fake.connect_calls == 1
+
+        await session.send("hello")
+        assert fake.query_calls == ["hello"]
+
+        await session.interrupt()
+        assert fake.interrupt_calls == 1
+
+        await session.disconnect()
+        assert fake.disconnect_calls == 1
+
+    asyncio.run(run())
+
+
+def test_session_messages_translate_sdk_stream_to_neutral() -> None:
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        await fake.feed(_partial_text("Hel"))
+        await fake.feed(_partial_text("lo"))
+        await fake.feed(_assistant_text("Hello"))  # must not duplicate
+        await fake.feed(_success_result("Hello"))
+        await fake.stop_stream()
+
+        collected = [m async for m in session.messages()]
+        texts = [m.text for m in collected if isinstance(m, SdkTextDelta)]
+        results = [m for m in collected if isinstance(m, SdkResult)]
+        assert texts == ["Hel", "lo"]
+        assert len(results) == 1
+        assert results[0].status == "success"
+
+    asyncio.run(run())
+
+
+def test_session_messages_called_once_per_session() -> None:
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        await fake.stop_stream()
+        _ = [m async for m in session.messages()]
+        # a second messages() call must not open a second SDK output reader
+        raised = False
+        try:
+            session.messages()
+        except RuntimeError:
+            raised = True
+        assert raised
+
+    asyncio.run(run())
