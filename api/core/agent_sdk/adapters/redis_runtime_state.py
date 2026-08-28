@@ -1,0 +1,168 @@
+"""Redis-backed volatile runtime state for nodes and App instances (ADR-5 / G-4).
+
+Data tiering: PostgreSQL owns the low-frequency bindings and durable state
+(Task 1 tables); this adapter owns the high-frequency, volatile fields that MUST
+NOT touch the PG main tables — node heartbeat/resource water-marks and per-App
+runtime state (``runtime_url``/``status``/``last_active_at``/``storage_bytes``/
+``model``/disk/cpu/mem/…). Every write carries a TTL so a node that stops
+heartbeating simply ages out ("待重新心跳" degradation) instead of leaving stale
+authoritative rows behind.
+
+Boundary rules (brief hard constraints):
+- Redis client is dependency-injected (``__init__(self, redis)``), an async
+  client mirroring ``core.agent_sdk.worker.AgentWorker``. This module never
+  imports the global ``redis_client``.
+- Physical key names always go through ``extensions.redis_names.serialize_redis_name``
+  so the configured ``REDIS_KEY_PREFIX`` is applied consistently — no hand-rolled
+  prefixing.
+- No ``claude_agent_sdk`` / ``docker`` imports here.
+- Reads degrade to empty (``[]`` / ``None``) on Redis failure and never raise.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from pydantic import BaseModel, ConfigDict
+from redis.exceptions import RedisError
+
+from extensions.redis_names import serialize_redis_name
+
+logger = logging.getLogger(__name__)
+
+# TTL for a node heartbeat. Nodes beat on a ~10s period; a 30s TTL means three
+# consecutive missed beats (~30s) age the key out and the node drops offline,
+# matching the architecture's "连续 3 次丢失约 30 秒判不可用" liveness rule.
+NODE_HEARTBEAT_TTL_SECONDS = 30
+
+# The resource snapshot is written alongside each heartbeat and shares its
+# liveness window, so it expires on the same 30s schedule.
+NODE_RESOURCE_TTL_SECONDS = 30
+
+# App runtime state is refreshed by the node while the instance is active
+# (on interaction and on periodic sync). A 300s (5min) window tolerates short
+# idle gaps yet still expires once the node stops republishing, so a dead node's
+# App instances do not appear runnable forever.
+APP_RUNTIME_TTL_SECONDS = 300
+
+# Logical name of the set tracking known node ids, so ``get_online_nodes`` can
+# enumerate candidates and then filter by heartbeat liveness.
+_NODE_MEMBERSHIP_NAME = "agent:node:members"
+
+
+class NodeResource(BaseModel):
+    """A node's resource water-mark snapshot, written with each heartbeat."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str
+    disk_free_pct: float
+    disk_free_gb: float = 0.0
+    cpu_pct: float = 0.0
+    mem_pct: float = 0.0
+    active_apps: int = 0
+    internal_url: str | None = None
+
+
+class AppRuntimeState(BaseModel):
+    """Volatile runtime state for one App instance (Redis-only, never PG main tables)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    app_id: str
+    runtime_url: str | None = None
+    status: str | None = None
+    last_active_at: int | None = None
+    storage_bytes: int | None = None
+    model: str | None = None
+
+
+class RedisRuntimeState:
+    """Redis store for node heartbeat/resource and App runtime volatile state.
+
+    All writes are TTL-bounded; all reads degrade to empty values on Redis
+    failure instead of propagating the error upward.
+    """
+
+    def __init__(self, redis) -> None:
+        self._redis = redis
+
+    def node_heartbeat_key(self, node_id: str) -> str:
+        return serialize_redis_name(f"agent:node:heartbeat:{node_id}")
+
+    def node_resource_key(self, node_id: str) -> str:
+        return serialize_redis_name(f"agent:node:resource:{node_id}")
+
+    def app_runtime_key(self, app_id: str) -> str:
+        return serialize_redis_name(f"agent:app:runtime:{app_id}")
+
+    def _node_membership_key(self) -> str:
+        return serialize_redis_name(_NODE_MEMBERSHIP_NAME)
+
+    async def record_node_heartbeat(self, node_id: str, resource: NodeResource) -> None:
+        """Refresh a node's heartbeat and resource snapshot, both TTL-bounded.
+
+        The node id is (idempotently) added to the membership set so
+        ``get_online_nodes`` can find it; liveness itself is decided by the
+        heartbeat key's TTL, not by set membership.
+        """
+        await self._redis.setex(
+            self.node_heartbeat_key(node_id),
+            NODE_HEARTBEAT_TTL_SECONDS,
+            str(int(time.time())),
+        )
+        await self._redis.setex(
+            self.node_resource_key(node_id),
+            NODE_RESOURCE_TTL_SECONDS,
+            resource.model_dump_json(),
+        )
+        await self._redis.sadd(self._node_membership_key(), node_id)
+
+    async def get_online_nodes(self) -> list[NodeResource]:
+        """Return resource snapshots for nodes whose heartbeat has not expired.
+
+        Nodes whose heartbeat key has aged out are skipped and pruned from the
+        membership set (self-healing so the set stays bounded). Any Redis error
+        degrades the whole call to an empty list — the caller treats it as "no
+        node currently reachable, awaiting re-heartbeat".
+        """
+        try:
+            members = await self._redis.smembers(self._node_membership_key())
+            online: list[NodeResource] = []
+            for raw_member in members:
+                node_id = raw_member.decode() if isinstance(raw_member, bytes) else raw_member
+                if not await self._redis.exists(self.node_heartbeat_key(node_id)):
+                    await self._redis.srem(self._node_membership_key(), node_id)
+                    continue
+                raw_resource = await self._redis.get(self.node_resource_key(node_id))
+                if raw_resource is None:
+                    continue
+                online.append(NodeResource.model_validate_json(raw_resource))
+            return online
+        except RedisError:
+            logger.warning("get_online_nodes degraded to empty list due to Redis error", exc_info=True)
+            return []
+
+    async def set_app_runtime(self, app_id: str, runtime: AppRuntimeState) -> None:
+        """Write an App instance's volatile runtime state with a TTL."""
+        await self._redis.setex(
+            self.app_runtime_key(app_id),
+            APP_RUNTIME_TTL_SECONDS,
+            runtime.model_dump_json(),
+        )
+
+    async def get_app_runtime(self, app_id: str) -> AppRuntimeState | None:
+        """Return the App's runtime state, or ``None`` if absent or on Redis error."""
+        try:
+            raw_runtime = await self._redis.get(self.app_runtime_key(app_id))
+        except RedisError:
+            logger.warning("get_app_runtime degraded to None due to Redis error", exc_info=True)
+            return None
+        if raw_runtime is None:
+            return None
+        return AppRuntimeState.model_validate_json(raw_runtime)
+
+    async def clear_app_runtime(self, app_id: str) -> None:
+        """Delete an App instance's runtime state (e.g. on stop/destroy)."""
+        await self._redis.delete(self.app_runtime_key(app_id))
