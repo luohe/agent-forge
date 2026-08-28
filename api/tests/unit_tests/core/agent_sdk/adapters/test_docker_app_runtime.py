@@ -1,0 +1,210 @@
+"""Contract tests for DockerAppRuntime (Task 7, architecture §5 / Global Constraints).
+
+Drives the adapter against a fake docker client so every container-spec guarantee
+(mounts, security, resource caps, labels, loopback bind, env injection) is asserted
+without a real Docker daemon. The fake records the spec the adapter built; no real
+container is created.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from core.agent_sdk.adapters.docker_app_runtime import DockerAppRuntime
+from core.agent_sdk.application.app_runtime import AppRuntime
+from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
+
+
+class FakeContainer:
+    def __init__(self, container_id: str, *, status: str = "running", health: str | None = "healthy") -> None:
+        self.id = container_id
+        self._status = status
+        self._health = health
+        self.started = False
+        self.stopped = False
+        self.removed = False
+        # host port binding as docker-py exposes it via attrs
+        self.attrs = {
+            "State": {"Status": status, "Health": {"Status": health} if health else {}},
+            "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "49xxx"}]}},
+        }
+
+    def start(self) -> None:
+        self.started = True
+
+    def stop(self, timeout: int | None = None) -> None:
+        self.stopped = True
+
+    def remove(self, force: bool = False) -> None:
+        self.removed = True
+
+    def reload(self) -> None:
+        pass
+
+
+class FakeContainersApi:
+    def __init__(self) -> None:
+        self.created_spec: dict | None = None
+        self.created: dict[str, FakeContainer] = {}
+        self.create_calls = 0
+        self.listed: list[dict] = []
+
+    def create(self, **kwargs) -> FakeContainer:
+        self.create_calls += 1
+        self.created_spec = kwargs
+        container = FakeContainer(f"cid-{self.create_calls}")
+        self.created[container.id] = container
+        return container
+
+    def get(self, container_id: str) -> FakeContainer:
+        return self.created[container_id]
+
+    def list(self, all=False, filters=None):
+        return list(self.created.values())
+
+
+class FakeDockerClient:
+    def __init__(self) -> None:
+        self.containers = FakeContainersApi()
+
+
+def _runtime(**overrides) -> DockerAppRuntime:
+    client = FakeDockerClient()
+    rt = DockerAppRuntime(
+        client=client,
+        image="agentforge-app:latest",
+        runner_token="tok-123",
+        provider_env={"ANTHROPIC_BASE_URL": "https://x", "ANTHROPIC_AUTH_TOKEN": "secret"},
+        **overrides,
+    )
+    return rt
+
+
+# --- ensure_instance spec assertions (plan Step 1, verbatim semantics) -------
+
+
+def test_ensure_instance_mounts_only_persisted_dirs() -> None:
+    async def run() -> None:
+        rt = _runtime()
+        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        assert isinstance(ref, RuntimeRef)
+        assert ref.runtime_backend == "docker"
+
+        spec = rt.client.containers.created_spec
+        mounts = _normalized_mounts(spec)
+        assert mounts == [
+            ("/data/agent-apps/app-1/workspace", "/app-data/workspace", "rw"),
+            ("/data/agent-apps/app-1/claude", "/app-data/claude", "rw"),
+        ]
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_security_and_resource_spec() -> None:
+    async def run() -> None:
+        rt = _runtime()
+        await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        spec = rt.client.containers.created_spec
+
+        assert spec["read_only"] is False
+        assert spec["cap_drop"] == ["ALL"]
+        assert "no-new-privileges:true" in spec["security_opt"]
+        assert spec["mem_limit"] == "2g"
+        assert spec["nano_cpus"] == 1_000_000_000  # 1 CPU
+        assert spec["pids_limit"] == 256
+        assert spec["storage_opt"]["size"] is not None
+        assert spec["labels"]["agentforge-app"] == "app-1"
+        # docker.sock must never be mounted
+        assert all("docker.sock" not in str(m) for m in _raw_mounts(spec))
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_binds_loopback_and_injects_env() -> None:
+    async def run() -> None:
+        rt = _runtime()
+        await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        spec = rt.client.containers.created_spec
+
+        # port 8080 bound to a 127.0.0.1 host port only
+        binding = spec["ports"]["8080/tcp"]
+        host_ip = binding[0] if isinstance(binding, tuple) else binding
+        assert host_ip == "127.0.0.1"
+
+        env = spec["environment"]
+        assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
+        assert env["ANTHROPIC_AUTH_TOKEN"] == "secret"
+        assert env["CLAUDE_CONFIG_DIR"] == "/app-data/claude"
+        assert env["HOME"].startswith("/app-data/runtime")
+        assert env["TMPDIR"].startswith("/app-data/runtime")
+        assert env["XDG_CACHE_HOME"].startswith("/app-data/runtime")
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_runs_non_root_uid() -> None:
+    async def run() -> None:
+        rt = _runtime()
+        await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        spec = rt.client.containers.created_spec
+        assert str(spec["user"]).startswith("1001")
+
+    asyncio.run(run())
+
+
+# --- lifecycle ---------------------------------------------------------------
+
+
+def test_start_stop_destroy_delegate_to_container() -> None:
+    async def run() -> None:
+        rt = _runtime()
+        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        container = rt.client.containers.get(ref.runtime_id)
+
+        await rt.start(ref.runtime_id)
+        assert container.started
+        await rt.stop(ref.runtime_id)
+        assert container.stopped
+        await rt.destroy(ref.runtime_id)
+        assert container.removed
+
+    asyncio.run(run())
+
+
+def test_inspect_reports_running_and_health_and_endpoint() -> None:
+    async def run() -> None:
+        rt = _runtime()
+        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        status = await rt.inspect(ref.runtime_id)
+        assert isinstance(status, RuntimeStatus)
+        assert status.running is True
+        assert status.healthy is True
+        assert status.endpoint is not None
+        assert status.endpoint.startswith("127.0.0.1:")
+
+    asyncio.run(run())
+
+
+def test_docker_runtime_satisfies_app_runtime_protocol() -> None:
+    assert isinstance(_runtime(), AppRuntime)
+
+
+# --- helpers -----------------------------------------------------------------
+
+
+def _raw_mounts(spec: dict) -> list:
+    return spec.get("mounts") or spec.get("volumes") or []
+
+
+def _normalized_mounts(spec: dict) -> list[tuple[str, str, str]]:
+    """Normalize whatever mount representation the adapter used to (src, dst, mode)."""
+    out: list[tuple[str, str, str]] = []
+    for mount in _raw_mounts(spec):
+        # adapter uses docker.types.Mount-like dicts or Mount objects
+        source = getattr(mount, "source", None) or (mount.get("Source") if isinstance(mount, dict) else None)
+        target = getattr(mount, "target", None) or (mount.get("Target") if isinstance(mount, dict) else None)
+        read_only = getattr(mount, "read_only", None)
+        if read_only is None and isinstance(mount, dict):
+            read_only = mount.get("ReadOnly", False)
+        out.append((source, target, "ro" if read_only else "rw"))
+    return out

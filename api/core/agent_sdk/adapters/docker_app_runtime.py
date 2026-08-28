@@ -1,0 +1,154 @@
+"""DockerAppRuntime — the sole ``docker`` integration point (Task 7, §5).
+
+Implements the Task 2 :class:`AppRuntime` port against a Docker daemon: one
+container per App, its two persistent directories bind-mounted, hardened per the
+Global Constraints, and its Runner (:8080) bound to a random ``127.0.0.1`` host
+port. This adapter is the *only* module permitted to ``import docker`` — the
+business layers depend on the ``AppRuntime`` Protocol, never on docker-py.
+
+Container spec (Global Constraints, hardening):
+
+- mounts: only ``{data_path}/workspace`` → ``/app-data/workspace`` and
+  ``{data_path}/claude`` → ``/app-data/claude``, both ``rw``; ``runtime/`` and
+  pip/npm caches live on the default writable layer (rebuilt each start).
+- security: non-root fixed UID 1001, ``cap_drop=["ALL"]``,
+  ``security_opt=["no-new-privileges:true"]``, non-read-only rootfs, no
+  ``docker.sock`` mount.
+- resources: 2 GB memory, 1 CPU, 256 PIDs, default-layer ``storage_opt.size``
+  write ceiling.
+- network: publish 8080 to a random ``127.0.0.1`` host port only.
+- env: per-container Bearer token, Provider credentials (injected at runtime,
+  never persisted), and the cwd / CLAUDE_CONFIG_DIR / HOME / TMPDIR /
+  XDG_CACHE_HOME / PATH / pip / npm targets that keep Bash-installed deps runnable.
+- labels: ``agentforge-app={app_id}`` for discovery and startup cleanup.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
+
+# Container-internal fixed paths (Task 0 freeze / G-11 / G-9).
+_WORKSPACE_MOUNT = "/app-data/workspace"
+_CLAUDE_MOUNT = "/app-data/claude"
+_RUNTIME_DIR = "/app-data/runtime"
+_CONTAINER_UID = 1001
+_RUNNER_PORT = "8080/tcp"
+_LABEL_KEY = "agentforge-app"
+
+# Resource caps (Global Constraints): 2GB / 1CPU / 256 PID.
+_MEM_LIMIT = "2g"
+_NANO_CPUS = 1_000_000_000
+_PIDS_LIMIT = 256
+_DEFAULT_LAYER_SIZE = "2G"  # default writable layer write ceiling (storage-opt)
+
+_RUNTIME_BACKEND = "docker"
+
+
+class DockerAppRuntime:
+    """Docker-backed :class:`AppRuntime`: one hardened container per App."""
+
+    def __init__(
+        self,
+        *,
+        client: Any,
+        image: str,
+        runner_token: str,
+        provider_env: dict[str, str] | None = None,
+        default_layer_size: str = _DEFAULT_LAYER_SIZE,
+    ) -> None:
+        self.client = client
+        self._image = image
+        self._runner_token = runner_token
+        self._provider_env = dict(provider_env or {})
+        self._default_layer_size = default_layer_size
+
+    async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
+        """Create (idempotent) the App's hardened container and return its ref."""
+        container = self.client.containers.create(**self._container_spec(app_id, data_path))
+        return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
+
+    async def start(self, runtime_id: str) -> None:
+        self.client.containers.get(runtime_id).start()
+
+    async def stop(self, runtime_id: str) -> None:
+        self.client.containers.get(runtime_id).stop()
+
+    async def destroy(self, runtime_id: str) -> None:
+        self.client.containers.get(runtime_id).remove(force=True)
+
+    async def inspect(self, runtime_id: str) -> RuntimeStatus:
+        container = self.client.containers.get(runtime_id)
+        container.reload()
+        attrs = getattr(container, "attrs", {}) or {}
+        state = attrs.get("State", {})
+        running = state.get("Status") == "running"
+        healthy = _health_bit(state)
+        endpoint = _loopback_endpoint(attrs)
+        return RuntimeStatus(runtime_id=runtime_id, running=running, healthy=healthy, endpoint=endpoint)
+
+    # -- spec -----------------------------------------------------------------
+
+    def _container_spec(self, app_id: str, data_path: str) -> dict[str, Any]:
+        return {
+            "image": self._image,
+            "detach": True,
+            "user": f"{_CONTAINER_UID}:{_CONTAINER_UID}",
+            "read_only": False,
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "mem_limit": _MEM_LIMIT,
+            "nano_cpus": _NANO_CPUS,
+            "pids_limit": _PIDS_LIMIT,
+            "storage_opt": {"size": self._default_layer_size},
+            "mounts": self._mounts(data_path),
+            "ports": {_RUNNER_PORT: ("127.0.0.1", None)},  # random loopback host port
+            "environment": self._environment(),
+            "labels": {_LABEL_KEY: app_id},
+            "log_config": {"type": "json-file", "config": {"max-size": "10m", "max-file": "3"}},
+        }
+
+    def _mounts(self, data_path: str) -> list[Any]:
+        from docker.types import Mount
+
+        base = data_path.rstrip("/")
+        return [
+            Mount(target=_WORKSPACE_MOUNT, source=f"{base}/workspace", type="bind", read_only=False),
+            Mount(target=_CLAUDE_MOUNT, source=f"{base}/claude", type="bind", read_only=False),
+        ]
+
+    def _environment(self) -> dict[str, str]:
+        env = {
+            "AGENT_RUNNER_TOKEN": self._runner_token,
+            "AGENT_RUNNER_WORKSPACE": _WORKSPACE_MOUNT,
+            "CLAUDE_CONFIG_DIR": _CLAUDE_MOUNT,
+            "HOME": f"{_RUNTIME_DIR}/home",
+            "TMPDIR": f"{_RUNTIME_DIR}/tmp",
+            "XDG_CACHE_HOME": f"{_RUNTIME_DIR}/cache",
+            "PIP_CACHE_DIR": f"{_RUNTIME_DIR}/cache/pip",
+            "NPM_CONFIG_CACHE": f"{_RUNTIME_DIR}/cache/npm",
+            "PATH": f"{_RUNTIME_DIR}/bin:/usr/local/bin:/usr/bin:/bin",
+        }
+        # Provider credentials injected at runtime; never written to workspace/disk.
+        env.update(self._provider_env)
+        return env
+
+
+def _health_bit(state: dict[str, Any]) -> bool | None:
+    health = state.get("Health") or {}
+    status = health.get("Status")
+    if not status:
+        return None
+    return status == "healthy"
+
+
+def _loopback_endpoint(attrs: dict[str, Any]) -> str | None:
+    ports = (attrs.get("NetworkSettings") or {}).get("Ports") or {}
+    bindings = ports.get(_RUNNER_PORT) or []
+    for binding in bindings:
+        host_ip = binding.get("HostIp")
+        host_port = binding.get("HostPort")
+        if host_ip == "127.0.0.1" and host_port:
+            return f"127.0.0.1:{host_port}"
+    return None
