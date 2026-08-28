@@ -1,0 +1,90 @@
+"""NodeAgentClient — control-plane → Node Agent gateway (Task 10, contract §4).
+
+The Console API reaches a bound node's Node Agent over the internal network. This
+client is a transport gateway (PoEAA Gateway): it forwards message SSE
+byte-for-byte (never parsing the body — the Node Agent already normalized it) and
+relays stop/list/get/upload as plain calls. Its one side effect on the stream is a
+best-effort *sniff* of the first ``sdk_session_id`` off the SSE envelope so the
+control plane can back-fill it (G-7) without touching the byte stream.
+
+The HTTP transport is injected so this stays unit-testable and framework-neutral;
+in production it is a gevent-friendly streaming client (Console API runs on
+gevent, G-5) targeting the node's internal URL — no asyncio loop here.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from typing import Any, Protocol
+
+
+class _Transport(Protocol):
+    def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]: ...
+    def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
+    def get(self, url: str) -> Any: ...
+    def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]: ...
+
+
+class NodeAgentClient:
+    """Streams and relays Node Agent traffic; sniffs sdk_session_id off the SSE."""
+
+    def __init__(self, *, transport: _Transport, node_url: str) -> None:
+        self._transport = transport
+        self._base = node_url.rstrip("/")
+
+    def _url(self, app_id: str, suffix: str = "") -> str:
+        return f"{self._base}/nodes/apps/{app_id}{suffix}"
+
+    def stream_messages(
+        self,
+        app_id: str,
+        session_id: str,
+        body: dict[str, Any],
+        *,
+        on_sdk_session_id: Callable[[str], None] | None = None,
+    ) -> Iterator[bytes]:
+        """Forward the Node Agent's message SSE verbatim, sniffing sdk_session_id once.
+
+        Chunks are yielded unchanged. The sniff parses only enough to read
+        ``sdk_session_id`` off the first envelope that carries one; a comment
+        (``: ping``) or malformed line is skipped, never fatal, and never alters
+        what is forwarded.
+        """
+        url = self._url(app_id, f"/sessions/{session_id}/messages")
+        sniffed = False
+        for chunk in self._transport.stream_post(url, body):
+            if not sniffed and on_sdk_session_id is not None:
+                sniffed = self._maybe_sniff(chunk, on_sdk_session_id)
+            yield chunk
+
+    @staticmethod
+    def _maybe_sniff(chunk: bytes, on_sdk_session_id: Callable[[str], None]) -> bool:
+        """Return True once an sdk_session_id has been extracted and reported."""
+        try:
+            text = chunk.decode("utf-8", errors="ignore").strip()
+        except Exception:
+            return False
+        if not text.startswith("data:"):
+            return False
+        try:
+            payload = json.loads(text[len("data:") :].strip())
+        except (ValueError, TypeError):
+            return False
+        sdk_session_id = payload.get("sdk_session_id") if isinstance(payload, dict) else None
+        if isinstance(sdk_session_id, str) and sdk_session_id:
+            on_sdk_session_id(sdk_session_id)
+            return True
+        return False
+
+    def stop(self, app_id: str, session_id: str) -> dict[str, Any]:
+        return self._transport.post(self._url(app_id, f"/sessions/{session_id}/stop"), {})
+
+    def list_sessions(self, app_id: str) -> Any:
+        return self._transport.get(self._url(app_id, "/sessions"))
+
+    def get_messages(self, app_id: str, session_id: str) -> Any:
+        return self._transport.get(self._url(app_id, f"/sessions/{session_id}/messages"))
+
+    def upload(self, app_id: str, filename: str, content: bytes) -> dict[str, Any]:
+        return self._transport.upload(self._url(app_id, "/files"), filename, content)

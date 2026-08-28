@@ -1,0 +1,108 @@
+"""Tests for NodeAgentClient (Task 10): the control-plane → Node Agent gateway.
+
+The client streams Runner SSE through the Node Agent verbatim (no body parsing)
+while sniffing the first ``sdk_session_id`` off the envelope for side-channel
+back-fill. An injected transport yields canned SSE chunks so streaming, the
+sniff, and non-stream calls are asserted without a live Node Agent.
+"""
+
+from __future__ import annotations
+
+from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+
+
+class FakeTransport:
+    """Fake HTTP transport: canned SSE stream + recorded non-stream calls."""
+
+    def __init__(self, sse_lines: list[bytes] | None = None) -> None:
+        self._sse_lines = sse_lines or []
+        self.posted: list[tuple[str, dict]] = []
+        self.get_calls: list[str] = []
+        self.uploaded: list[tuple[str, str, bytes]] = []
+
+    def stream_post(self, url: str, json: dict):
+        self.posted.append((url, json))
+        yield from self._sse_lines
+
+    def post(self, url: str, json: dict) -> dict:
+        self.posted.append((url, json))
+        return {"accepted": True}
+
+    def get(self, url: str) -> object:
+        self.get_calls.append(url)
+        if url.endswith("/messages"):
+            return [{"id": "u-1", "role": "user", "content": "hi", "created_at": 1}]
+        return [{"session_id": "s1", "title": "Chat", "updated_at": 10}]
+
+    def upload(self, url: str, filename: str, content: bytes) -> dict:
+        self.uploaded.append((url, filename, content))
+        return {"path": f"uploads/{filename}", "name": filename, "size": len(content)}
+
+
+def _client(transport) -> NodeAgentClient:
+    return NodeAgentClient(transport=transport, node_url="http://10.0.0.1:8100")
+
+
+def test_stream_messages_forwards_sse_verbatim() -> None:
+    lines = [
+        b'data: {"event":"message_accepted","sdk_session_id":"sdk-xyz","run_id":"r1","sequence":0}\n\n',
+        b'data: {"event":"message","answer":"hi","sequence":1}\n\n',
+        b'data: {"event":"message_end","code":"completed","sequence":2}\n\n',
+    ]
+    transport = FakeTransport(sse_lines=lines)
+    client = _client(transport)
+    out = list(client.stream_messages("app-1", "s1", {"text": "hi"}))
+    assert out == lines  # bytes forwarded unchanged
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/messages")
+
+
+def test_stream_messages_sniffs_sdk_session_id() -> None:
+    lines = [
+        b'data: {"event":"message_accepted","sdk_session_id":"sdk-xyz","sequence":0}\n\n',
+        b'data: {"event":"message_end","sequence":1}\n\n',
+    ]
+    transport = FakeTransport(sse_lines=lines)
+    client = _client(transport)
+    sniffed: list[str] = []
+    for _ in client.stream_messages("app-1", "s1", {"text": "hi"}, on_sdk_session_id=sniffed.append):
+        pass
+    assert sniffed == ["sdk-xyz"]  # sniffed once, off the first envelope that carries it
+
+
+def test_stream_messages_sniff_survives_malformed_line() -> None:
+    lines = [
+        b": ping\n\n",
+        b"data: not-json\n\n",
+        b'data: {"event":"message_accepted","sdk_session_id":"sdk-1"}\n\n',
+    ]
+    transport = FakeTransport(sse_lines=lines)
+    client = _client(transport)
+    sniffed: list[str] = []
+    out = list(client.stream_messages("app-1", "s1", {}, on_sdk_session_id=sniffed.append))
+    assert out == lines  # still forwarded verbatim, malformed line included
+    assert sniffed == ["sdk-1"]  # malformed/comment lines are skipped, not fatal
+
+
+def test_stop_posts_control_call() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.stop("app-1", "s1")
+    assert result == {"accepted": True}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/stop")
+
+
+def test_list_and_get_are_non_stream() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    sessions = client.list_sessions("app-1")
+    assert sessions[0]["session_id"] == "s1"
+    messages = client.get_messages("app-1", "s1")
+    assert messages[0]["id"] == "u-1"
+
+
+def test_upload_relays_file() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.upload("app-1", "report.pdf", b"bytes")
+    assert result["name"] == "report.pdf"
+    assert transport.uploaded[0][1] == "report.pdf"
