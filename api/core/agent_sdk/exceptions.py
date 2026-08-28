@@ -39,3 +39,38 @@ class CredentialError(AgentSDKError):
 
 class CredentialNotFoundError(CredentialError):
     """No Anthropic credential is available for the tenant or environment."""
+
+
+class AppInstanceError(AgentSDKError):
+    """Base for App container runtime instance faults.
+
+    Each subclass carries the wire ``code`` from the Preview error-code table
+    (session contract §3.3) so the Console API boundary can translate the
+    exception to its HTTP status + code without a separate lookup.
+    """
+
+    code: str = "app_instance_error"
+
+
+class AppInstanceUnavailable(AppInstanceError):  # noqa: N818
+    """Bound node/container is offline or unhealthy; retry later (HTTP 409)."""
+
+    code = "app_instance_unavailable"
+
+
+class AppInstanceMaintenance(AppInstanceError):  # noqa: N818
+    """Over-quota maintenance mode; only file deletion is allowed (HTTP 409)."""
+
+    code = "app_instance_maintenance"
+
+
+class SessionIncompatible(AppInstanceError):  # noqa: N818
+    """Session is incompatible with the current container/SDK version (HTTP 409)."""
+
+    code = "session_incompatible"
+
+
+class AccessRevoked(AppInstanceError):  # noqa: N818
+    """Tenant/owner/Agent authorization is revoked or mismatched (HTTP 404)."""
+
+    code = "access_revoked"

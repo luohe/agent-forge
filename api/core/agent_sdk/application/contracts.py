@@ -1,0 +1,158 @@
+"""Pure application-layer contracts for the App container runtime.
+
+These are the wire/command shapes exchanged across the three-hop Preview path
+(browser <-> Console API <-> Node Agent <-> Agent Runner). Authoritative source:
+``docs/action/需求开发/05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md``
+(§2 identity, §3.4 SSE, §6 SessionMessageView).
+
+Hard boundary (Global Constraint G, replaceable runtime backend): this module and
+its sibling ports/app_runtime modules MUST NOT import ``claude_agent_sdk`` or
+``docker``. Every object here is plain, JSON-serializable, and backend-agnostic —
+no Docker-specific field (container id, image, mounts) leaks into the generic
+runtime reference/status.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# The five SSE event names (§3.4). ``event`` is a field *inside* the JSON payload,
+# not an SSE protocol ``event:`` line — transport stays Dify's single ``data: {json}``.
+SseEventName = Literal[
+    "message_accepted",  # first event, message enqueued
+    "message",  # answer text delta (only from StreamEvent text_delta), incremental
+    "agent_thought",  # tool call / result, correlated by tool_use_id
+    "message_end",  # current Run finished (usage/model/stop_reason metadata); Session stays open
+    "error",  # failure or neutral Stop (agent_stopped, status=499)
+]
+
+MessageRole = Literal["user", "assistant"]
+
+
+class FileRef(BaseModel):
+    """A workspace-relative file attached to a message (§3.1 ``files[]``).
+
+    ``path`` must resolve inside the App workspace; the Node Agent / Runner
+    re-validate containment. This contract only carries the reference.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    name: str
+
+
+class SendMessageCommand(BaseModel):
+    """POST ``/preview/sessions/{session_id}/messages`` body (§3.1 / §5).
+
+    ``client_message_id`` is a browser-minted UUID used for correlation and
+    diagnostics; it is not a dedup guarantee.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_message_id: str
+    text: str = ""
+    files: list[FileRef] = Field(default_factory=list)
+
+
+class StopCommand(BaseModel):
+    """POST ``/preview/sessions/{session_id}/stop`` body (§3.2).
+
+    Triggers SDK ``interrupt()``; the Run drains to a ResultMessage and the
+    Session is retained so it can continue.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_message_id: str
+
+
+class SseEvent(BaseModel):
+    """One Preview SSE event before it is serialized to ``data: {json}\\n\\n``.
+
+    The five common fields (§3.4) and the event name form the envelope; the
+    per-event body lives in ``payload``. ``to_wire()`` flattens envelope + payload
+    into a single-level dict so the transport layer can emit one JSON object.
+    Envelope fields always win over colliding payload keys.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    event: SseEventName
+    session_id: str
+    sdk_session_id: str | None = None
+    run_id: str | None = None
+    sequence: int = 0
+    sdk_uuid: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+    def to_wire(self) -> dict[str, Any]:
+        """Flatten envelope + payload into a single-level, JSON-serializable dict."""
+        wire: dict[str, Any] = dict(self.payload)
+        wire.update(
+            {
+                "event": self.event,
+                "session_id": self.session_id,
+                "sdk_session_id": self.sdk_session_id,
+                "run_id": self.run_id,
+                "sequence": self.sequence,
+                "sdk_uuid": self.sdk_uuid,
+            }
+        )
+        return wire
+
+
+class SessionMessageView(BaseModel):
+    """Read projection of one session message (§6).
+
+    Body is projected from the Claude SDK ``get_session_messages`` output; the
+    platform never parses the private session-file format nor rebuilds bodies
+    from a legacy Message table. ``id`` is the ``sdk_uuid`` or a platform message
+    id; ``run_id`` may be absent for user turns.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    role: MessageRole
+    content: str
+    created_at: int
+    run_id: str | None = None
+    tool_events: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RuntimeRef(BaseModel):
+    """Backend-agnostic handle to one runtime instance.
+
+    Deliberately generic: ``runtime_backend`` names the implementation
+    (``"docker"`` first, swappable later) and ``runtime_id`` is that backend's
+    opaque instance id. No Docker-specific field is exposed here so the
+    :class:`~core.agent_sdk.application.app_runtime.AppRuntime` port stays
+    replaceable.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    runtime_backend: str
+    runtime_id: str
+
+
+class RuntimeStatus(BaseModel):
+    """Result of ``AppRuntime.inspect`` — liveness plus backend-neutral metadata.
+
+    ``running`` is the only always-present state bit. ``healthy`` reflects the
+    ``GET /health`` probe when a container is up (``None`` when not applicable),
+    ``endpoint`` is the ``127.0.0.1:{port}`` bind once known, and ``detail``
+    carries any extra backend-neutral metadata.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    runtime_id: str
+    running: bool
+    healthy: bool | None = None
+    endpoint: str | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
