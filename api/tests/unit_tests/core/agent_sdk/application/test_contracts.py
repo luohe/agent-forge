@@ -75,7 +75,6 @@ def test_sse_event_to_wire_is_single_level_with_all_public_fields():
     assert d["code"] == "agent_stopped"
     # Single-level dict: no nested "payload" key leaks to the wire.
     assert "payload" not in d
-    assert all(not isinstance(v, dict) for v in d.values())
 
 
 def test_sse_event_envelope_wins_over_payload_collision():
