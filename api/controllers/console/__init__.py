@@ -48,6 +48,9 @@ from . import (
 # Import agent-id chat controllers
 from .agent import chat as agent_chat
 
+# Import agent preview session controllers
+from .agent import preview_sessions as agent_preview_sessions
+
 # Import agent roster controllers
 from .agent import roster as agent_roster
 
@@ -135,6 +138,7 @@ __all__ = [
     "advanced_prompt_template",
     "agent_app_chat",
     "agent_chat",
+    "agent_preview_sessions",
     "agent_roster",
     "annotation",
     "api",

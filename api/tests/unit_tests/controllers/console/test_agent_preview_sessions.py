@@ -1,0 +1,185 @@
+"""Controller tests for the Preview session Console surface (Task 11, contract §3).
+
+Exercises the thin controller directly (unwrapped resource methods + a Flask
+request context), mocking the Task 10 service so owner-chain 404, 413/422 payload
+guards, the SSE first event, and the 409 domain-error translation are asserted
+without a live App/node. Route registration is asserted structurally.
+"""
+
+from __future__ import annotations
+
+from inspect import unwrap
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from flask import Flask
+from werkzeug.exceptions import NotFound
+
+from controllers.console import console_ns
+from controllers.console.agent.error import (
+    AppInstanceMaintenanceHTTPError,
+    AppInstanceUnavailableHTTPError,
+    EmptyMessageHTTPError,
+    MessageTooLargeHTTPError,
+)
+from controllers.console.agent.preview_sessions import (
+    PreviewSessionDetailApi,
+    PreviewSessionListApi,
+    PreviewSessionMessagesApi,
+    PreviewSessionStopApi,
+)
+from core.agent_sdk.exceptions import AppInstanceMaintenance, AppInstanceUnavailable
+
+
+def _urls_for(resource: type) -> set[str]:
+    return {url for route in console_ns.resources if route.resource is resource for url in route.urls}
+
+
+def _user() -> Mock:
+    return Mock(id="acc-1", current_tenant_id="tenant-a")
+
+
+AGENT_ID = "00000000-0000-0000-0000-0000000000a1"
+SESSION_ID = "11111111-1111-1111-1111-111111111111"
+
+
+# --- route registration ------------------------------------------------------
+
+
+def test_preview_routes_registered() -> None:
+    assert _urls_for(PreviewSessionListApi) == {"/agent/<uuid:agent_id>/preview/sessions"}
+    assert _urls_for(PreviewSessionMessagesApi) == {
+        "/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/messages"
+    }
+    assert _urls_for(PreviewSessionStopApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/stop"}
+    assert _urls_for(PreviewSessionDetailApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>"}
+
+
+# --- owner chain mismatch -> 404 (plan Step 1) -------------------------------
+
+
+def test_owner_chain_mismatch_404(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value=None),
+    )
+    api = PreviewSessionListApi()
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions", method="POST"):
+        with pytest.raises(NotFound):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID)
+
+
+# --- payload guards: 413 / 422 (plan Step 1) ---------------------------------
+
+
+def test_text_over_64k_413(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    api = PreviewSessionMessagesApi()
+    oversized = {"client_message_id": SESSION_ID, "text": "界" * 21846, "files": []}  # >65536 bytes UTF-8
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=oversized
+    ):
+        with pytest.raises(MessageTooLargeHTTPError):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+
+
+def test_empty_text_and_no_files_422(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    api = PreviewSessionMessagesApi()
+    empty = {"client_message_id": SESSION_ID, "text": "", "files": []}
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=empty
+    ):
+        with pytest.raises(EmptyMessageHTTPError):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+
+
+# --- SSE first event message_accepted (plan Step 1) --------------------------
+
+
+def test_send_returns_sse_with_accepted(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    resolved = SimpleNamespace(app_id="app-1", node_id="node-a", status="ready")
+    service = Mock()
+    service.resolve_for_request = Mock(return_value=resolved)
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+
+    def _fake_stream(app_id, session_id, body, on_sdk_session_id=None):
+        yield b'data: {"event":"message_accepted","sequence":0}\n\n'
+        yield b'data: {"event":"message_end","code":"completed","sequence":1}\n\n'
+
+    node_client = Mock()
+    node_client.stream_messages = _fake_stream
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_node_client",
+        Mock(return_value=(node_client, "node-a")),
+    )
+
+    api = PreviewSessionMessagesApi()
+    valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=valid
+    ):
+        resp = unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+        assert resp.headers["Content-Type"].startswith("text/event-stream")
+        chunks = [c.decode("utf-8") if isinstance(c, bytes) else c for c in resp.response]
+        body = "".join(chunks)
+        assert "message_accepted" in body
+        first = body.split("\n\n")[0]
+        assert '"event":"message_accepted"' in first or '"event": "message_accepted"' in first
+
+
+# --- unavailable instance -> 409 (plan Step 1) -------------------------------
+
+
+def test_unavailable_instance_409(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    service = Mock()
+    service.resolve_for_request = Mock(side_effect=AppInstanceUnavailable("offline"))
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+    api = PreviewSessionMessagesApi()
+    valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=valid
+    ):
+        with pytest.raises(AppInstanceUnavailableHTTPError):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+
+
+def test_maintenance_instance_409(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    service = Mock()
+    service.resolve_for_request = Mock(side_effect=AppInstanceMaintenance("over quota"))
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+    api = PreviewSessionMessagesApi()
+    valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=valid
+    ):
+        with pytest.raises(AppInstanceMaintenanceHTTPError):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
