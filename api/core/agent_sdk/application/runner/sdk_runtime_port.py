@@ -1,0 +1,106 @@
+"""SDK session port — the abstract SDK-conversation boundary for the Runner.
+
+Task 4 owns this port because the SessionActor is its first consumer and best
+knows the shape it needs (Clean Architecture: inner layer owns the interface).
+Task 5's ``ClaudeAgentSdkRuntime`` implements it and is the only place allowed to
+import ``claude_agent_sdk``. This module MUST NOT import ``claude_agent_sdk`` or
+``docker`` — it defines Protocols and a backend-neutral message shape only.
+
+The SessionActor consumes a stream of :class:`SdkMessage` values from a
+:class:`RuntimeSession`. Each concrete message kind mirrors what Claude Code
+emits, projected to a neutral form so the actor's state machine never touches SDK
+types:
+
+- ``SdkTextDelta``   incremental assistant text (StreamEvent text_delta)
+- ``SdkToolEvent``   a tool call or tool result, correlated by ``tool_use_id``
+- ``SdkResult``      a run's terminal message, ``status`` success | aborted
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, runtime_checkable
+
+
+@dataclass(frozen=True)
+class SdkTextDelta:
+    """Incremental assistant text for the current run (maps to SSE ``message``)."""
+
+    text: str
+    uuid: str | None = None
+    sdk_session_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SdkToolEvent:
+    """A tool call or result (maps to SSE ``agent_thought``)."""
+
+    kind: Literal["tool_use", "tool_result"]
+    tool_use_id: str
+    name: str = ""
+    payload: dict[str, Any] = field(default_factory=dict)
+    uuid: str | None = None
+    sdk_session_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SdkResult:
+    """A run's terminal message.
+
+    ``status`` is ``success`` for a normal completion (maps to SSE
+    ``message_end``) or ``aborted`` for the result drained after ``interrupt()``
+    (maps to the neutral ``error`` / ``agent_stopped`` terminal). ``metadata``
+    carries usage/model/stop_reason for the success case.
+    """
+
+    status: Literal["success", "aborted"]
+    result_text: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
+    uuid: str | None = None
+    sdk_session_id: str | None = None
+
+
+# The neutral SDK message union the SessionActor reads.
+SdkMessage = SdkTextDelta | SdkToolEvent | SdkResult
+
+
+@runtime_checkable
+class RuntimeSession(Protocol):
+    """One Session's live SDK conversation channel.
+
+    Mirrors architecture §6.1: one client, one transport, one output reader, one
+    resume context. ``messages()`` is the single output stream the actor reads for
+    the whole Session lifetime — it must be called exactly once per session.
+    """
+
+    async def send(self, text: str) -> None:
+        """Deliver user input to the SDK (starts / continues a run)."""
+        ...
+
+    def messages(self) -> AsyncIterator[SdkMessage]:
+        """Return the single long-lived output stream of SDK messages."""
+        ...
+
+    async def interrupt(self) -> None:
+        """Interrupt the in-flight run; the SDK drains to an aborted result."""
+        ...
+
+    async def disconnect(self) -> None:
+        """Tear down the client/transport/subprocess (idle release or close)."""
+        ...
+
+
+@runtime_checkable
+class SdkRuntimePort(Protocol):
+    """Opens a :class:`RuntimeSession` for a Session id.
+
+    The concrete Docker/SDK implementation lives in Task 5
+    (``core.agent_sdk.adapters.claude_agent_sdk_runtime``). ``options`` is the
+    backend-specific launch config (Task 5 builds ``ClaudeAgentOptions``); this
+    port keeps it opaque so the actor stays SDK-agnostic.
+    """
+
+    async def open(self, session_id: str, options: Any) -> RuntimeSession:
+        """Open (or resume) the SDK session and return its channel."""
+        ...

@@ -1,0 +1,70 @@
+"""SessionRegistry — the per-node map of live :class:`SessionActor` instances.
+
+One actor per Session id, created lazily and reused. The factories keep the
+registry backend-agnostic: ``runtime_factory`` yields the
+:class:`~core.agent_sdk.application.runner.sdk_runtime_port.SdkRuntimePort` for a
+Session and ``options_factory`` its opaque launch options (Task 5 supplies the
+real ones). A lock guards create-or-get so two concurrent callers never open two
+SDK sessions for the same id.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from typing import Any
+
+from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
+from core.agent_sdk.application.runner.session_actor import SessionActor
+
+
+class SessionRegistry:
+    """Lazily creates and caches one :class:`SessionActor` per Session id."""
+
+    def __init__(
+        self,
+        runtime_factory: Callable[[str], SdkRuntimePort],
+        options_factory: Callable[[str], Any] | None = None,
+    ) -> None:
+        self._runtime_factory = runtime_factory
+        self._options_factory = options_factory or (lambda _session_id: None)
+        self._actors: dict[str, SessionActor] = {}
+        self._lock = asyncio.Lock()
+
+    async def get_or_create(self, session_id: str) -> SessionActor:
+        """Return the existing actor for ``session_id`` or start a new one."""
+        async with self._lock:
+            actor = self._actors.get(session_id)
+            if actor is not None:
+                return actor
+            actor = SessionActor(
+                session_id=session_id,
+                runtime=self._runtime_factory(session_id),
+                options=self._options_factory(session_id),
+            )
+            await actor.start()
+            self._actors[session_id] = actor
+            return actor
+
+    def get(self, session_id: str) -> SessionActor | None:
+        """Return the actor if present, without creating one."""
+        return self._actors.get(session_id)
+
+    async def close(self, session_id: str) -> None:
+        """Close and drop one Session's actor (idle release / explicit close)."""
+        async with self._lock:
+            actor = self._actors.pop(session_id, None)
+        if actor is not None:
+            await actor.close()
+
+    async def close_all(self) -> None:
+        """Close every actor (node shutdown)."""
+        async with self._lock:
+            actors = list(self._actors.values())
+            self._actors.clear()
+        for actor in actors:
+            await actor.close()
+
+    def idle_sessions(self, threshold_seconds: float) -> list[str]:
+        """Session ids idle at least ``threshold_seconds`` (5-min disconnect sweep)."""
+        return [sid for sid, actor in self._actors.items() if actor.idle_seconds >= threshold_seconds]
