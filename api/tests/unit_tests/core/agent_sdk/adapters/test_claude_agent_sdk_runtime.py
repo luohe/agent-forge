@@ -30,6 +30,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from core.agent_sdk.adapters import claude_agent_sdk_runtime as car
 from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
     WORKSPACE_CWD,
     ClaudeAgentSdkRuntime,
@@ -321,5 +322,57 @@ def test_session_messages_called_once_per_session() -> None:
         except RuntimeError:
             raised = True
         assert raised
+
+    asyncio.run(run())
+
+
+# --- ClaudeSdkSessionReader projection (Task 6 dependency) -------------------
+
+
+class _FakeSessionInfo:
+    def __init__(self, session_id, summary, last_modified, custom_title=None):
+        self.session_id = session_id
+        self.summary = summary
+        self.last_modified = last_modified
+        self.custom_title = custom_title
+
+
+class _FakeSessionMessage:
+    def __init__(self, type, uuid, message):
+        self.type = type
+        self.uuid = uuid
+        self.message = message
+
+
+def test_session_reader_lists_and_projects_sessions(monkeypatch) -> None:
+    async def run() -> None:
+        infos = [
+            _FakeSessionInfo("s-1", "summary A", 100, custom_title="Custom"),
+            _FakeSessionInfo("s-2", "summary B", 200),
+        ]
+        monkeypatch.setattr(car, "list_sessions", lambda directory=None: infos)
+        reader = car.ClaudeSdkSessionReader(directory="/app-data/workspace")
+        rows = await reader.list_sessions()
+        assert rows[0] == {"session_id": "s-1", "title": "Custom", "updated_at": 100}
+        assert rows[1] == {"session_id": "s-2", "title": "summary B", "updated_at": 200}
+
+    asyncio.run(run())
+
+
+def test_session_reader_gets_and_projects_messages(monkeypatch) -> None:
+    async def run() -> None:
+        messages = [
+            _FakeSessionMessage("user", "u-1", {"role": "user", "content": "hi"}),
+            _FakeSessionMessage(
+                "assistant",
+                "a-1",
+                {"role": "assistant", "content": [{"type": "text", "text": "hello"}]},
+            ),
+        ]
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: messages)
+        reader = car.ClaudeSdkSessionReader(directory="/app-data/workspace")
+        rows = await reader.get_session_messages("s-1")
+        assert rows[0] == {"id": "u-1", "role": "user", "content": "hi", "created_at": 0}
+        assert rows[1] == {"id": "a-1", "role": "assistant", "content": "hello", "created_at": 0}
 
     asyncio.run(run())

@@ -22,6 +22,7 @@ Two responsibilities live here:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -36,6 +37,8 @@ from claude_agent_sdk import (
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
+    get_session_messages,
+    list_sessions,
 )
 
 from core.agent_sdk.application.runner.sdk_runtime_port import (
@@ -267,6 +270,74 @@ class ClaudeAgentSdkRuntime:
 
 def _default_client_factory(options: ClaudeAgentOptions) -> ClaudeSDKClient:
     return ClaudeSDKClient(options=options)
+
+
+class ClaudeSdkSessionReader:
+    """Read-only SDK session projection for the Runner's list/get endpoints.
+
+    Implements the Runner surface's ``SessionReader`` Protocol (structurally, no
+    import cycle) by wrapping the SDK's synchronous ``list_sessions`` /
+    ``get_session_messages`` — which read the local ``claude/`` transcript files —
+    and shaping their objects into the plain dict rows ``message_projection``
+    expects. The blocking file reads run in a thread so the asyncio Runner loop is
+    never stalled. ``directory`` is the session workspace (the SDK ``cwd``).
+
+    This lives in the adapter because it is the only layer permitted to import
+    ``claude_agent_sdk``; the Runner surface stays SDK-agnostic behind its Protocol.
+    """
+
+    def __init__(self, directory: str | None = None) -> None:
+        self._directory = directory
+
+    async def list_sessions(self) -> list[dict[str, Any]]:
+        infos = await asyncio.to_thread(list_sessions, directory=self._directory)
+        return [_session_info_to_row(info) for info in infos]
+
+    async def get_session_messages(self, session_id: str) -> list[dict[str, Any]]:
+        messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
+        return [_session_message_to_row(message) for message in messages]
+
+
+def _session_info_to_row(info: Any) -> dict[str, Any]:
+    """Project one ``SDKSessionInfo`` to a ``{session_id, title, updated_at}`` row."""
+    return {
+        "session_id": info.session_id,
+        "title": info.custom_title or info.summary or "",
+        "updated_at": info.last_modified,
+    }
+
+
+def _session_message_to_row(message: Any) -> dict[str, Any]:
+    """Project one ``SessionMessage`` to a message-projection row.
+
+    Only the neutral surface fields are mapped here; the deep transcript ``content``
+    shape is materialised during real-SDK integration (Task 14) — text is extracted
+    best-effort so the projection stays lossless for the common string form.
+    """
+    return {
+        "id": message.uuid,
+        "role": message.type,
+        "content": _extract_message_text(message.message),
+        "created_at": 0,
+    }
+
+
+def _extract_message_text(raw: Any) -> str:
+    """Best-effort text extraction from a raw SDK transcript message payload."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, dict):
+        content = raw.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = [
+                block.get("text", "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+            return "".join(parts)
+    return ""
 
 
 # Structural conformance: fail fast at import if the shapes drift from the port.

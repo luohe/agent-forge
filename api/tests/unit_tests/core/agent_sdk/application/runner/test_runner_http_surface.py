@@ -1,0 +1,346 @@
+"""Contract tests for the Agent Runner HTTP surface (Task 6, contract §5).
+
+The surface is an aiohttp app serving one App container's Runner endpoints on
+:8080. Tests drive it through ``aiohttp.test_utils`` against a fake
+``SessionRegistry`` / ``SessionActor`` and a fake session reader — no real SDK,
+subprocess, or sleep. Every assertion is deterministic: the fake actor emits a
+controllable sequence of :class:`SseEvent` values and the test reads the SSE
+body directly.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from core.agent_sdk.application.contracts import SseEvent
+from core.agent_sdk.application.runner.http_surface import SessionReader, create_runner_app
+
+TOKEN = "test-bearer-token"
+
+
+def _auth() -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOKEN}"}
+
+
+class FakeActor:
+    """Stand-in for SessionActor: records commands and replays canned events."""
+
+    def __init__(self, session_id: str) -> None:
+        self.session_id = session_id
+        self.enqueued: list[object] = []
+        self.stop_calls = 0
+        self.close_calls = 0
+        self._events: list[SseEvent] = []
+        self._run_id = "run-1"
+
+    def script_run(self, run_id: str = "run-1", *, texts: list[str] | None = None) -> None:
+        """Queue message_accepted -> message deltas -> message_end for one run."""
+        self._run_id = run_id
+        self._events.append(
+            SseEvent(
+                event="message_accepted",
+                session_id=self.session_id,
+                run_id=run_id,
+                sequence=len(self._events),
+                payload={"client_message_id": "cmid"},
+            )
+        )
+        for text in texts or ["hi"]:
+            self._events.append(
+                SseEvent(
+                    event="message",
+                    session_id=self.session_id,
+                    run_id=run_id,
+                    sequence=len(self._events),
+                    payload={"answer": text},
+                )
+            )
+        self._events.append(
+            SseEvent(
+                event="message_end",
+                session_id=self.session_id,
+                run_id=run_id,
+                sequence=len(self._events),
+                payload={"code": "completed"},
+            )
+        )
+
+    async def enqueue(self, command: object) -> None:
+        self.enqueued.append(command)
+
+    def events(self) -> AsyncIterator[SseEvent]:
+        async def _gen() -> AsyncIterator[SseEvent]:
+            for event in self._events:
+                yield event
+
+        return _gen()
+
+    async def stop(self) -> None:
+        self.stop_calls += 1
+
+    async def close(self) -> None:
+        self.close_calls += 1
+
+
+class FakeRegistry:
+    """Stand-in for SessionRegistry with the get_or_create/get/close surface."""
+
+    def __init__(self) -> None:
+        self.actors: dict[str, FakeActor] = {}
+
+    async def get_or_create(self, session_id: str) -> FakeActor:
+        actor = self.actors.get(session_id)
+        if actor is None:
+            actor = FakeActor(session_id)
+            self.actors[session_id] = actor
+        return actor
+
+    def get(self, session_id: str) -> FakeActor | None:
+        return self.actors.get(session_id)
+
+    async def close(self, session_id: str) -> None:
+        actor = self.actors.get(session_id)
+        if actor is not None:
+            await actor.close()
+
+
+class FakeSessionReader:
+    """Stand-in SessionReader returning already-projected rows."""
+
+    def __init__(self) -> None:
+        self.sessions = [{"session_id": "s1", "title": "Chat", "updated_at": 10}]
+        self.messages = {"s1": [{"id": "u-1", "role": "user", "content": "hi", "created_at": 1}]}
+
+    async def list_sessions(self) -> list[dict]:
+        return self.sessions
+
+    async def get_session_messages(self, session_id: str) -> list[dict]:
+        return self.messages.get(session_id, [])
+
+
+def _make_client(loop: asyncio.AbstractEventLoop, *, registry=None, reader=None) -> tuple[TestClient, FakeRegistry]:
+    registry = registry or FakeRegistry()
+    reader = reader or FakeSessionReader()
+    app = create_runner_app(registry=registry, token=TOKEN, session_reader=reader, ping_interval=0.05)
+    client = TestClient(TestServer(app), loop=loop)
+    return client, registry
+
+
+async def _read_sse_events(resp, limit: int) -> list[dict]:
+    """Read up to ``limit`` JSON SSE events (ignoring ``: ping`` comments)."""
+    events: list[dict] = []
+    async for raw in resp.content:
+        line = raw.decode().strip()
+        if not line or line.startswith(":"):
+            continue
+        if line.startswith("data:"):
+            events.append(json.loads(line[len("data:") :].strip()))
+            if len(events) >= limit:
+                break
+    return events
+
+
+# --- health ------------------------------------------------------------------
+
+
+def test_health_needs_no_auth_and_returns_ok() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, _ = _make_client(loop)
+        await client.start_server()
+        try:
+            resp = await client.get("/health")
+            assert resp.status == 200
+            body = await resp.json()
+            assert body["status"] == "ok"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- bearer auth + SSE first event (plan Step 1, verbatim semantics) ---------
+
+
+def test_messages_requires_token_and_streams_accepted() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            # missing token -> 401
+            r = await client.post("/sessions/s1/messages", json=_msg(), headers={})
+            assert r.status == 401
+
+            # wrong token -> 401
+            r = await client.post("/sessions/s1/messages", json=_msg(), headers={"Authorization": "Bearer nope"})
+            assert r.status == 401
+
+            # valid token -> SSE, first event message_accepted
+            actor = await registry.get_or_create("s1")
+            actor.script_run(texts=["hello"])
+            r = await client.post("/sessions/s1/messages", json=_msg(), headers=_auth())
+            assert r.headers["content-type"].startswith("text/event-stream")
+            events = await _read_sse_events(r, limit=1)
+            assert events[0]["event"] == "message_accepted"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def _msg() -> dict:
+    return {"client_message_id": "cmid", "text": "hi", "files": []}
+
+
+def test_messages_streams_full_run_until_terminal() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            actor = await registry.get_or_create("s1")
+            actor.script_run(texts=["Hel", "lo"])
+            r = await client.post("/sessions/s1/messages", json=_msg(), headers=_auth())
+            events = await _read_sse_events(r, limit=4)
+            names = [e["event"] for e in events]
+            assert names == ["message_accepted", "message", "message", "message_end"]
+            answers = "".join(e.get("answer", "") for e in events if e["event"] == "message")
+            assert answers == "Hello"
+            # the message command reached the actor
+            assert len(actor.enqueued) == 1
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- stop / close / list / get ----------------------------------------------
+
+
+def test_stop_requires_token_and_enqueues_stop() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            r = await client.post("/sessions/s1/stop", json={"client_message_id": "c"}, headers={})
+            assert r.status == 401
+
+            # a real Stop targets a Session that already has an active actor
+            await registry.get_or_create("s1")
+            r = await client.post("/sessions/s1/stop", json={"client_message_id": "c"}, headers=_auth())
+            assert r.status == 200
+            assert (await r.json())["accepted"] is True
+            actor = registry.get("s1")
+            assert actor is not None
+            assert actor.stop_calls == 1
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_close_disconnects_without_deleting() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            await registry.get_or_create("s1")
+            r = await client.post("/sessions/s1/close", headers=_auth())
+            assert r.status == 200
+            assert (await r.json())["closed"] is True
+            assert registry.actors["s1"].close_calls == 1
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_list_sessions_projects_reader_rows() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, _ = _make_client(loop)
+        await client.start_server()
+        try:
+            r = await client.get("/sessions", headers=_auth())
+            assert r.status == 200
+            rows = await r.json()
+            assert rows[0]["session_id"] == "s1"
+            assert rows[0]["title"] == "Chat"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_get_session_messages_projects_to_message_views() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, _ = _make_client(loop)
+        await client.start_server()
+        try:
+            r = await client.get("/sessions/s1/messages", headers=_auth())
+            assert r.status == 200
+            views = await r.json()
+            assert views[0]["id"] == "u-1"
+            assert views[0]["role"] == "user"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_list_sessions_requires_token() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, _ = _make_client(loop)
+        await client.start_server()
+        try:
+            r = await client.get("/sessions", headers={})
+            assert r.status == 401
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- SessionReader is a runtime-checkable Protocol (application-layer, no SDK)-
+
+
+def test_session_reader_protocol_is_structural() -> None:
+    assert isinstance(FakeSessionReader(), SessionReader)
+
+
+# --- entrypoint composition (agent_runner) ----------------------------------
+
+
+def test_entrypoint_build_app_requires_token(monkeypatch) -> None:
+    import pytest
+
+    from entrypoints import agent_runner
+
+    monkeypatch.delenv("AGENT_RUNNER_TOKEN", raising=False)
+    with pytest.raises(SystemExit):
+        agent_runner.build_app()
+
+
+def test_entrypoint_build_app_wires_surface(monkeypatch) -> None:
+    from aiohttp import web
+
+    from entrypoints import agent_runner
+
+    monkeypatch.setenv("AGENT_RUNNER_TOKEN", "tok")
+    monkeypatch.setenv("AGENT_RUNNER_WORKSPACE", "/app-data/workspace")
+    app = agent_runner.build_app()
+    assert isinstance(app, web.Application)
+    # the six Runner routes are registered
+    paths = {(r.method, r.resource.canonical) for r in app.router.routes()}
+    assert ("GET", "/health") in paths
+    assert ("POST", "/sessions/{session_id}/messages") in paths
+    assert ("GET", "/sessions") in paths
