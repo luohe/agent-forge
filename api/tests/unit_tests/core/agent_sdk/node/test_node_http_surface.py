@@ -1,0 +1,214 @@
+"""Contract tests for the Node Agent HTTP surface (Task 9, contract §4).
+
+Drives the aiohttp Node Agent app against fake Task 8 components (container
+manager, runner proxy, file store) so cold-start ensure, SSE pass-through, file
+operations that work without a running container, and startup cleanup of
+labelled containers are all asserted without Docker, Redis, or the network.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from aiohttp import FormData
+from aiohttp.test_utils import TestClient, TestServer
+
+from core.agent_sdk.node.http_surface import create_node_app
+
+
+class FakeContainerManager:
+    def __init__(self) -> None:
+        self.ensured: list[tuple[str, str, str]] = []
+
+    async def ensure(self, app_id: str, node_id: str, data_path: str):
+        self.ensured.append((app_id, node_id, data_path))
+
+        class _Ref:
+            runtime_id = f"cid-{app_id}"
+
+        return _Ref()
+
+
+class FakeRunnerProxy:
+    def __init__(self) -> None:
+        self.stop_calls: list[str] = []
+
+    async def stream_sse(self, app_id, session_id, body):
+        yield b'data: {"event":"message_accepted"}\n\n'
+        yield b'data: {"event":"message_end"}\n\n'
+
+    async def proxy_upload(self, app_id, filename, content):
+        return {"path": f"uploads/{filename}", "name": filename, "size": len(content)}
+
+
+class FakeContainerCleaner:
+    """Fake label-based container sweep used on startup."""
+
+    def __init__(self, labelled: list[str]) -> None:
+        self._labelled = labelled
+        self.removed: list[str] = []
+
+    async def remove_labelled(self) -> list[str]:
+        self.removed = list(self._labelled)
+        return self.removed
+
+
+def _make_app(tmp_root, *, cleaner=None):
+    from core.agent_sdk.node.local_file_store import LocalFileStore
+
+    manager = FakeContainerManager()
+    proxy = FakeRunnerProxy()
+
+    def file_store_factory(app_id: str) -> LocalFileStore:
+        return LocalFileStore(app_id=app_id, data_path=str(tmp_root / app_id))
+
+    app = create_node_app(
+        node_id="node-a",
+        container_manager=manager,
+        runner_proxy=proxy,
+        file_store_factory=file_store_factory,
+        apps_root=str(tmp_root),
+        container_cleaner=cleaner,
+    )
+    return app, manager, proxy
+
+
+# --- startup cleanup (plan Step 1) -------------------------------------------
+
+
+def test_startup_removes_labeled_containers(tmp_path) -> None:
+    async def run() -> None:
+        cleaner = FakeContainerCleaner(labelled=["old"])
+        app, _, _ = _make_app(tmp_path, cleaner=cleaner)
+        # on_startup handlers registered on the app run the cleanup
+        for handler in app.on_startup:
+            await handler(app)
+        assert cleaner.removed == ["old"]
+
+    asyncio.run(run())
+
+
+# --- files work without a running container (plan Step 1) --------------------
+
+
+def test_files_work_without_running_container(tmp_path) -> None:
+    async def run() -> None:
+        (tmp_path / "app-1" / "claude").mkdir(parents=True)
+        (tmp_path / "app-1" / "claude" / "session.json").write_text("{}")
+
+        app, _, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/files?scope=claude")
+            assert r.status == 200
+            body = await r.text()
+            assert "session.json" in body
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- ensure cold-start -------------------------------------------------------
+
+
+def test_ensure_triggers_container_manager(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/ensure")
+            assert r.status == 200
+            assert manager.ensured == [("app-1", "node-a", str(tmp_path / "app-1"))]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- sessions SSE pass-through -----------------------------------------------
+
+
+def test_messages_streams_sse_passthrough(tmp_path) -> None:
+    async def run() -> None:
+        app, _, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/sessions/s1/messages", json={"text": "hi"})
+            assert r.headers["content-type"].startswith("text/event-stream")
+            body = await r.text()
+            assert "message_accepted" in body
+            assert "message_end" in body
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- file upload + delete ----------------------------------------------------
+
+
+def test_file_upload_writes_under_uploads(tmp_path) -> None:
+    async def run() -> None:
+        (tmp_path / "app-1" / "workspace" / "uploads").mkdir(parents=True)
+        app, _, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            form = FormData()
+            form.add_field("file", b"data", filename="report.pdf", content_type="application/pdf")
+            r = await client.post("/nodes/apps/app-1/files", data=form)
+            assert r.status == 200
+            result = await r.json()
+            assert result["name"] == "report.pdf"
+            assert (tmp_path / "app-1" / "workspace" / "uploads" / "report.pdf").read_bytes() == b"data"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_file_delete_removes_file(tmp_path) -> None:
+    async def run() -> None:
+        wdir = tmp_path / "app-1" / "workspace"
+        wdir.mkdir(parents=True)
+        (wdir / "x.txt").write_text("x")
+        app, _, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.delete("/nodes/apps/app-1/files?scope=workspace&path=x.txt")
+            assert r.status == 200
+            assert not (wdir / "x.txt").exists()
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- entrypoint composition (agent_node) -------------------------------------
+
+
+def test_entrypoint_requires_node_id(monkeypatch) -> None:
+    import pytest
+
+    from entrypoints import agent_node
+
+    monkeypatch.delenv("AGENT_NODE_ID", raising=False)
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_ID", None, raising=False)
+    with pytest.raises(SystemExit):
+        agent_node.build_node_app(runner_token="tok")
+
+
+def test_entrypoint_sample_resources_shape(tmp_path) -> None:
+    from entrypoints import agent_node
+
+    sample = agent_node.sample_resources(str(tmp_path))
+    assert "disk_free_pct" in sample
+    assert "disk_free_gb" in sample
+    assert "cpu_pct" in sample
+    assert "mem_pct" in sample
+    assert 0.0 <= sample["disk_free_pct"] <= 100.0

@@ -83,23 +83,23 @@ def test_delete_removes_file(store) -> None:
 
 
 def test_upload_versioning(store) -> None:
-    assert store.enforce_upload_naming("report.pdf") == "uploads/report.pdf"
-    store.touch("uploads/report.pdf")
-    assert store.enforce_upload_naming("report.pdf") == "uploads/report-v1.pdf"
-    store.touch("uploads/report-v1.pdf")
-    assert store.enforce_upload_naming("report.pdf") == "uploads/report-v2.pdf"
+    assert store.enforce_upload_naming("report.pdf") == "workspace/uploads/report.pdf"
+    store.touch("workspace/uploads/report.pdf")
+    assert store.enforce_upload_naming("report.pdf") == "workspace/uploads/report-v1.pdf"
+    store.touch("workspace/uploads/report-v1.pdf")
+    assert store.enforce_upload_naming("report.pdf") == "workspace/uploads/report-v2.pdf"
 
 
 def test_upload_sanitizes_unsafe_filename(store) -> None:
     # a filename carrying path separators is reduced to its basename
-    assert store.enforce_upload_naming("../../etc/passwd") == "uploads/passwd"
-    assert store.enforce_upload_naming("a/b/c.txt") == "uploads/c.txt"
+    assert store.enforce_upload_naming("../../etc/passwd") == "workspace/uploads/passwd"
+    assert store.enforce_upload_naming("a/b/c.txt") == "workspace/uploads/c.txt"
 
 
 def test_written_upload_has_0755_permissions(store, app_dir) -> None:
     name = store.enforce_upload_naming("report.pdf")
     store.write(name, b"data", mode=0o755)
-    mode = (app_dir / "uploads" / "report.pdf").stat().st_mode & 0o777
+    mode = (app_dir / "workspace" / "uploads" / "report.pdf").stat().st_mode & 0o777
     assert mode == 0o755
 
 

@@ -1601,10 +1601,66 @@ class SandboxExpiredRecordsCleanConfig(BaseSettings):
     )
 
 
+class AgentNodeConfig(BaseSettings):
+    """App-runtime Node Agent settings (Claude Agent SDK client migration).
+
+    A Node Agent runs on a dedicated App node's host (systemd), manages one Docker
+    container per App, and reports heartbeat/resources to Redis. Values follow the
+    压测 Global Constraints defaults; the node id / control-plane URL / internal URL
+    are per-deployment and have no default.
+    """
+
+    AGENT_NODE_ID: str | None = Field(
+        description="This App node's deployment-fixed id (nodes table PK); set per host",
+        default=None,
+    )
+    AGENT_NODE_INTERNAL_URL: str | None = Field(
+        description="Internal URL the control plane reaches this Node Agent at; not public",
+        default=None,
+    )
+    AGENT_NODE_BIND_HOST: str = Field(
+        description="Host the Node Agent HTTP surface binds to (control-plane network only)",
+        default="0.0.0.0",
+    )
+    AGENT_NODE_BIND_PORT: PositiveInt = Field(
+        description="Port the Node Agent HTTP surface listens on",
+        default=8100,
+    )
+    AGENT_NODE_APPS_ROOT: str = Field(
+        description="Host root for App data directories: {root}/{app_id}/{workspace,claude}",
+        default="/data/agent-apps",
+    )
+    AGENT_APP_IMAGE: str = Field(
+        description="Docker image for the App container (Runner entrypoint)",
+        default="agentforge-app:latest",
+    )
+    AGENT_APP_CONTAINER_UID: PositiveInt = Field(
+        description="Fixed non-root UID the App container runs as; dirs are chowned to it (G-9)",
+        default=1001,
+    )
+    AGENT_APP_CONTAINER_IDLE_SECONDS: PositiveInt = Field(
+        description="Idle seconds before the whole App container is stopped (dirs kept)",
+        default=1800,
+    )
+    AGENT_APP_SOFT_QUOTA_BYTES: PositiveInt = Field(
+        description="Soft storage quota per App; over it the App enters maintenance mode",
+        default=5 * 1024 * 1024 * 1024,
+    )
+    AGENT_APP_DEFAULT_LAYER_SIZE: str = Field(
+        description="Container default writable layer write ceiling (docker storage-opt size)",
+        default="2G",
+    )
+    AGENT_NODE_HEARTBEAT_INTERVAL_SECONDS: PositiveInt = Field(
+        description="Seconds between Node Agent heartbeats to Redis (TTL is 30s)",
+        default=10,
+    )
+
+
 class FeatureConfig(
     # place the configs in alphabet order
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
+    AgentNodeConfig,
     BillingConfig,
     CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,

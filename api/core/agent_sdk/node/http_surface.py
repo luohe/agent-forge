@@ -1,0 +1,159 @@
+"""Node Agent HTTP surface (§4) — the control-plane-facing node API.
+
+An aiohttp application the control plane (Console API) reaches over the internal
+network. It is a thin transport hop: ``ensure`` drives the Task 8
+``ContainerManager`` (cold-start rebuild), ``sessions/*`` are proxied to the
+container's Runner via ``RunnerProxy`` (SSE forwarded verbatim), and ``files`` go
+straight through ``LocalFileStore`` on the host — so file management works even
+when no container is running (contract §4).
+
+Security posture (G-12): no application-layer auth here; the port is reachable
+only from the control-plane network and is never public. On startup the node
+sweeps any leftover ``agentforge-app`` containers (keeping their host dirs), so a
+restart never leaves orphaned containers behind.
+
+Backend-neutral: no ``claude_agent_sdk`` / ``docker`` import — Docker stays behind
+the injected container manager / cleaner.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
+
+from aiohttp import web
+
+_NODE_ID_KEY = web.AppKey("node_id", str)
+_MANAGER_KEY = web.AppKey("container_manager", object)
+_PROXY_KEY = web.AppKey("runner_proxy", object)
+_FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
+_APPS_ROOT_KEY = web.AppKey("apps_root", str)
+
+
+class _ContainerManagerLike(Protocol):
+    async def ensure(self, app_id: str, node_id: str, data_path: str) -> Any: ...
+    async def stop(self, app_id: str) -> None: ...
+    async def destroy(self, app_id: str) -> None: ...
+
+
+class _RunnerProxyLike(Protocol):
+    def stream_sse(self, app_id: str, session_id: str, body: dict[str, Any]): ...
+    async def proxy_upload(self, app_id: str, filename: str, content: bytes) -> dict[str, Any]: ...
+
+
+class _ContainerCleaner(Protocol):
+    """Removes leftover labelled containers on startup (keeps host dirs)."""
+
+    async def remove_labelled(self) -> list[str]: ...
+
+
+def _app_data_path(request: web.Request, app_id: str) -> str:
+    return f"{request.app[_APPS_ROOT_KEY].rstrip('/')}/{app_id}"
+
+
+async def _ensure(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    node_id = request.app[_NODE_ID_KEY]
+    await manager.ensure(app_id, node_id, _app_data_path(request, app_id))
+    return web.json_response({"ensured": True})
+
+
+async def _messages(request: web.Request) -> web.StreamResponse:
+    app_id = request.match_info["app_id"]
+    session_id = request.match_info["session_id"]
+    body = await request.json()
+    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+
+    response = web.StreamResponse(
+        status=200,
+        headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+    await response.prepare(request)
+    async for chunk in proxy.stream_sse(app_id, session_id, body):
+        await response.write(chunk)
+    await response.write_eof()
+    return response
+
+
+async def _stop(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    session_id = request.match_info["session_id"]
+    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    # Stop is proxied to the Runner as a message-less SSE-less control call.
+    async for _ in proxy.stream_sse(app_id, session_id, {"__control__": "stop"}):
+        break
+    return web.json_response({"accepted": True})
+
+
+def _file_store(request: web.Request, app_id: str):
+    factory = request.app[_FILE_STORE_FACTORY_KEY]
+    return factory(app_id)
+
+
+async def _files_list(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    scope = request.query.get("scope", "workspace")
+    store = _file_store(request, app_id)
+    entries = store.list(scope)
+    return web.json_response({"scope": scope, "entries": entries})
+
+
+async def _files_upload(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    store = _file_store(request, app_id)
+    reader = await request.multipart()
+    field = await reader.next()
+    if field is None:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
+    filename = field.filename or "file"
+    content = await field.read(decode=False)
+    rel_path = store.enforce_upload_naming(filename)
+    store.write(rel_path, content)
+    return web.json_response({"path": rel_path, "name": filename, "size": len(content)})
+
+
+async def _files_delete(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    scope = request.query.get("scope", "workspace")
+    rel = request.query.get("path", "")
+    store = _file_store(request, app_id)
+    store.delete(f"{scope}/{rel}" if rel else scope)
+    return web.json_response({"deleted": True})
+
+
+def _make_startup_cleanup(cleaner: _ContainerCleaner | None) -> Callable[[web.Application], Awaitable[None]]:
+    async def _on_startup(_app: web.Application) -> None:
+        if cleaner is not None:
+            await cleaner.remove_labelled()
+
+    return _on_startup
+
+
+def create_node_app(
+    *,
+    node_id: str,
+    container_manager: _ContainerManagerLike,
+    runner_proxy: _RunnerProxyLike,
+    file_store_factory: Callable[[str], Any],
+    apps_root: str,
+    container_cleaner: _ContainerCleaner | None = None,
+) -> web.Application:
+    """Build the Node Agent aiohttp app wired to the Task 8 components."""
+    app = web.Application()
+    app[_NODE_ID_KEY] = node_id
+    app[_MANAGER_KEY] = container_manager
+    app[_PROXY_KEY] = runner_proxy
+    app[_FILE_STORE_FACTORY_KEY] = file_store_factory
+    app[_APPS_ROOT_KEY] = apps_root
+
+    app.router.add_post("/nodes/apps/{app_id}/ensure", _ensure)
+    app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/messages", _messages)
+    app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/stop", _stop)
+    app.router.add_get("/nodes/apps/{app_id}/files", _files_list)
+    app.router.add_post("/nodes/apps/{app_id}/files", _files_upload)
+    app.router.add_delete("/nodes/apps/{app_id}/files", _files_delete)
+
+    app.on_startup.append(_make_startup_cleanup(container_cleaner))
+    return app

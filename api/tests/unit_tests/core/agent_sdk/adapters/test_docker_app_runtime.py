@@ -189,6 +189,64 @@ def test_docker_runtime_satisfies_app_runtime_protocol() -> None:
     assert isinstance(_runtime(), AppRuntime)
 
 
+# --- DockerContainerIndex / DockerContainerCleaner (Task 9 composition) -------
+
+
+class _LabelledContainer:
+    def __init__(self, cid: str, app_id: str) -> None:
+        self.id = cid
+        self.labels = {"agentforge-app": app_id}
+        self.removed = False
+
+    def remove(self, force: bool = False) -> None:
+        self.removed = True
+
+
+class _ListableContainers:
+    def __init__(self, containers: list[_LabelledContainer]) -> None:
+        self._containers = containers
+        self.list_filters: list[dict] = []
+
+    def list(self, all=False, filters=None):
+        self.list_filters.append(filters or {})
+        label = (filters or {}).get("label", "")
+        if "=" in label:
+            _, app_id = label.split("=", 1)
+            return [c for c in self._containers if c.labels.get("agentforge-app") == app_id]
+        return list(self._containers)
+
+
+class _ClientWithContainers:
+    def __init__(self, containers: list[_LabelledContainer]) -> None:
+        self.containers = _ListableContainers(containers)
+
+
+def test_container_index_finds_by_app_label() -> None:
+    async def run() -> None:
+        from core.agent_sdk.adapters.docker_app_runtime import DockerContainerIndex
+
+        client = _ClientWithContainers([_LabelledContainer("cid-1", "app-1")])
+        index = DockerContainerIndex(client)
+        assert await index.find_by_app("app-1") == "cid-1"
+        assert await index.find_by_app("app-2") is None
+
+    asyncio.run(run())
+
+
+def test_container_cleaner_removes_all_labelled() -> None:
+    async def run() -> None:
+        from core.agent_sdk.adapters.docker_app_runtime import DockerContainerCleaner
+
+        containers = [_LabelledContainer("cid-1", "old-a"), _LabelledContainer("cid-2", "old-b")]
+        client = _ClientWithContainers(containers)
+        cleaner = DockerContainerCleaner(client)
+        removed = await cleaner.remove_labelled()
+        assert set(removed) == {"old-a", "old-b"}
+        assert all(c.removed for c in containers)
+
+    asyncio.run(run())
+
+
 # --- helpers -----------------------------------------------------------------
 
 

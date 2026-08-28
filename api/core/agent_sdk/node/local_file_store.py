@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core.agent_sdk.exceptions import PathOutsideApp
 
-_UPLOADS_SUBDIR = "uploads"
+_UPLOADS_SUBDIR = "workspace/uploads"
 _DEFAULT_FILE_MODE = 0o755
 
 
@@ -102,7 +102,7 @@ class LocalFileStore:
         ``uid`` defaults to unset (tests run unprivileged); the Node Agent passes
         the container's fixed UID (1001) so the bind-mounted dirs are writable.
         """
-        for sub in ("workspace", "claude", f"workspace/{_UPLOADS_SUBDIR}"):
+        for sub in ("workspace", "claude", _UPLOADS_SUBDIR):
             path = self._root / sub
             path.mkdir(parents=True, exist_ok=True)
             if uid is not None:

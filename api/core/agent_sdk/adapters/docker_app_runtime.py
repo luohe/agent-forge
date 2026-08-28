@@ -152,3 +152,59 @@ def _loopback_endpoint(attrs: dict[str, Any]) -> str | None:
         if host_ip == "127.0.0.1" and host_port:
             return f"127.0.0.1:{host_port}"
     return None
+
+
+# --- composition helpers (docker-dependent, so they live behind this boundary) --
+
+
+def create_docker_client() -> Any:
+    """Create a docker client from the ambient environment (Node Agent host).
+
+    Kept here so the ``import docker`` boundary holds: entrypoints call this
+    instead of importing docker-py themselves.
+    """
+    import docker
+
+    return docker.from_env()
+
+
+class DockerContainerIndex:
+    """Label-based lookup of an App's container id (Task 8 ContainerManager index)."""
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    async def find_by_app(self, app_id: str) -> str | None:
+        import asyncio
+
+        return await asyncio.to_thread(self._find_by_app_blocking, app_id)
+
+    def _find_by_app_blocking(self, app_id: str) -> str | None:
+        containers = self._client.containers.list(
+            all=True, filters={"label": f"{_LABEL_KEY}={app_id}"}
+        )
+        return containers[0].id if containers else None
+
+
+class DockerContainerCleaner:
+    """Removes leftover ``agentforge-app`` containers on Node Agent startup.
+
+    Host data directories are bind-mounted and are NOT removed — only the
+    containers are, so a restart rebuilds cleanly without orphaned containers.
+    """
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    async def remove_labelled(self) -> list[str]:
+        import asyncio
+
+        return await asyncio.to_thread(self._remove_labelled_blocking)
+
+    def _remove_labelled_blocking(self) -> list[str]:
+        removed: list[str] = []
+        for container in self._client.containers.list(all=True, filters={"label": _LABEL_KEY}):
+            app_id = (container.labels or {}).get(_LABEL_KEY, container.id)
+            container.remove(force=True)
+            removed.append(app_id)
+        return removed
