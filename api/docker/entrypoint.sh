@@ -34,7 +34,7 @@ if [[ "${MODE}" == "worker" ]]; then
   # Configure queues based on edition if not explicitly set
   if [[ -z "${CELERY_QUEUES}" ]]; then
     # Legacy workflow execution queues were removed with the Dify workflow engine.
-    DEFAULT_QUEUES="api_token,dataset,dataset_summary,priority_dataset,priority_pipeline,pipeline,mail,ops_trace,app_deletion,app_rbac,plugin,conversation,schedule_poller,schedule_executor,trigger_refresh_publisher,trigger_refresh_executor,retention"
+    DEFAULT_QUEUES="api_token,dataset,dataset_summary,priority_dataset,priority_pipeline,pipeline,mail,ops_trace,app_deletion,app_rbac,plugin,conversation,schedule_poller,schedule_executor,trigger_refresh_publisher,trigger_refresh_executor,retention,agent_app"
   else
     DEFAULT_QUEUES="${CELERY_QUEUES}"
   fi
