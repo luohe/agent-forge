@@ -173,8 +173,11 @@ function AgentConfigurePageComposerSession({
     mutateAsync: refreshDebugConversationRequestAsync,
     isPending: isRefreshingBuildConversation,
   } = refreshDebugConversationMutation
-  const { mutate: refreshPreviewConversationRequest, isPending: isRefreshingPreviewConversation } =
-    useMutation(consoleQuery.agent.byAgentId.debugConversation.refresh.post.mutationOptions())
+  // Preview restart is now client-side (App runtime session); the mutation is
+  // kept only for its pending flag, which still gates the restart button.
+  const { isPending: isRefreshingPreviewConversation } = useMutation(
+    consoleQuery.agent.byAgentId.debugConversation.refresh.post.mutationOptions(),
+  )
   const refreshDebugConversationInput = useCallback(
     () => ({
       params: {
@@ -189,20 +192,6 @@ function AgentConfigurePageComposerSession({
   const refreshDebugConversationAsync = useCallback(() => {
     return refreshDebugConversationRequestAsync(refreshDebugConversationInput())
   }, [refreshDebugConversationInput, refreshDebugConversationRequestAsync])
-  const refreshPreviewConversationInput = useCallback(
-    () => ({
-      params: {
-        agent_id: agentId,
-      },
-      body: {
-        draft_type: 'draft' as const,
-      },
-    }),
-    [agentId],
-  )
-  const refreshPreviewConversation = useCallback(() => {
-    refreshPreviewConversationRequest(refreshPreviewConversationInput())
-  }, [refreshPreviewConversationInput, refreshPreviewConversationRequest])
 
   return (
     <ScopeProvider
@@ -237,7 +226,6 @@ function AgentConfigurePageComposerSession({
           onComposerRebase={onComposerRebase}
           onRefreshDebugConversation={refreshDebugConversation}
           onRefreshDebugConversationAsync={refreshDebugConversationAsync}
-          onRefreshPreviewConversation={refreshPreviewConversation}
           onSelectVersion={onSelectVersion}
         />
       </AgentComposerProvider>
@@ -259,7 +247,6 @@ function AgentConfigurePageComposerContent({
   onComposerRebase,
   onRefreshDebugConversation,
   onRefreshDebugConversationAsync,
-  onRefreshPreviewConversation,
   onSelectVersion,
 }: {
   agentId: string
@@ -275,17 +262,10 @@ function AgentConfigurePageComposerContent({
   onComposerRebase: () => void
   onRefreshDebugConversation: () => void
   onRefreshDebugConversationAsync: () => Promise<unknown>
-  onRefreshPreviewConversation: () => void
   onSelectVersion: (versionId: string | null) => void
 }) {
-  const {
-    agentQuery,
-    composerQuery,
-    selectedVersionId,
-    activeVersionId,
-    activeConfigSnapshot,
-    agentSoulConfig,
-  } = configureData
+  const { agentQuery, composerQuery, selectedVersionId, activeConfigSnapshot, agentSoulConfig } =
+    configureData
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
   const [clearChatByMode, setClearChatByMode] = useState<
@@ -434,7 +414,9 @@ function AgentConfigurePageComposerContent({
       resetBuildSessionState()
       onRefreshDebugConversation()
     } else {
-      onRefreshPreviewConversation()
+      // Preview runs on the App container runtime: a restart creates a fresh
+      // session and clears history via the session chat controller.
+      rightPanelChatControllerRef.current?.restart?.()
     }
 
     resetConversation(rightPanelChatMode)
@@ -442,7 +424,6 @@ function AgentConfigurePageComposerContent({
     conversationBaselineRevisionRef.current = savedRevision
   }, [
     onRefreshDebugConversation,
-    onRefreshPreviewConversation,
     resetBuildSessionState,
     resetConversation,
     rightPanelChatMode,
@@ -460,7 +441,7 @@ function AgentConfigurePageComposerContent({
       resetBuildSessionState()
       onRefreshDebugConversation()
     } else {
-      onRefreshPreviewConversation()
+      rightPanelChatControllerRef.current?.restart?.()
     }
 
     resetConversation(rightPanelChatMode)

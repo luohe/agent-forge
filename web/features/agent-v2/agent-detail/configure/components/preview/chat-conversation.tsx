@@ -68,6 +68,9 @@ export type AgentPreviewChatRuntimeState = {
 export type AgentPreviewChatController = {
   send: OnSend
   stop: () => void
+  // Preview (App runtime) restart: create a fresh session and clear history.
+  // Build mode leaves this unset and restarts via the debug-conversation refresh.
+  restart?: () => void
 }
 
 export function AgentPreviewChatConversation({

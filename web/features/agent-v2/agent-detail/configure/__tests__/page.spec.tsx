@@ -436,6 +436,42 @@ vi.mock('../components/preview/build-chat', async () => {
   }
 })
 
+vi.mock('../components/preview/agent-preview-session-chat', async () => {
+  const { useImperativeHandle } = await import('react')
+
+  return {
+    AgentPreviewSessionChat: (props: {
+      sessionId?: string | null
+      disabled?: boolean
+      controllerRef?: Ref<{ stop: () => void; restart?: () => void }>
+      onSessionIdChange?: (sessionId: string) => void
+    }) => {
+      useImperativeHandle(props.controllerRef, () => ({
+        stop: mocks.stopBuildChat,
+        // Preview restart is client-side; expose it so the restart button wiring
+        // can drive a fresh App runtime session.
+        restart: () => props.onSessionIdChange?.('preview-session-new'),
+      }))
+
+      return (
+        <div role="region" aria-label="preview-chat">
+          <span>{`preview:${props.sessionId ?? 'none'}`}</span>
+          <button type="button" onClick={() => props.onSessionIdChange?.('preview-session-new')}>
+            save preview conversation
+          </button>
+          <button
+            type="button"
+            disabled={props.disabled}
+            onClick={() => props.onSessionIdChange?.('preview-session-new')}
+          >
+            send preview message
+          </button>
+        </div>
+      )
+    },
+  }
+})
+
 vi.mock('../components/preview/preview-chat', () => ({
   AgentPreviewChat: (props: {
     clearChatList?: boolean
@@ -1432,13 +1468,10 @@ describe('AgentConfigurePage', () => {
 
       await waitFor(() => {
         expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent(
-          'preview:preview-conversation-new',
+          'preview:preview-session-new',
         )
       })
       expect(screen.getByRole('button', { name: 'restart preview' })).toBeEnabled()
-      expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent(
-        'draftType:draft',
-      )
       expect(trackEventMock).not.toHaveBeenCalled()
       expect(screen.getByRole('region', { name: 'orchestrate-panel' })).toHaveTextContent(
         'readonly:no',
@@ -1451,7 +1484,7 @@ describe('AgentConfigurePage', () => {
       expect(mocks.refreshDebugConversation).not.toHaveBeenCalled()
     })
 
-    it('should refresh only the preview conversation when restarting preview mode', async () => {
+    it('should start a fresh App runtime session when restarting preview, without the debug refresh', async () => {
       const user = userEvent.setup()
       const queryClient = new QueryClient()
       mocks.queryState.composer = {
@@ -1473,28 +1506,24 @@ describe('AgentConfigurePage', () => {
       await user.click(screen.getByRole('button', { name: 'save preview conversation' }))
       await waitFor(() => {
         expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent(
-          'preview:preview-conversation-new',
+          'preview:preview-session-new',
         )
       })
+
+      mocks.refreshDebugConversation.mockClear()
       await user.click(screen.getByRole('button', { name: 'restart preview' }))
 
+      // Preview restart is client-side (new App runtime session), so it clears
+      // the session atom and does NOT hit the debug-conversation refresh.
       await waitFor(() => {
-        expect(mocks.refreshDebugConversation).toHaveBeenCalledWith(
-          {
-            params: {
-              agent_id: 'agent-1',
-            },
-            body: {
-              draft_type: 'draft',
-            },
-          },
-          expect.any(Object),
+        expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent(
+          'preview:none',
         )
       })
-      expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent('preview:none')
+      expect(mocks.refreshDebugConversation).not.toHaveBeenCalled()
 
+      // Build restart still refreshes the debug conversation.
       await user.click(screen.getByRole('button', { name: 'build mode' }))
-
       await waitFor(() => {
         expect(screen.getByRole('region', { name: 'build-chat' })).toHaveTextContent('build:none')
       })
@@ -1530,7 +1559,9 @@ describe('AgentConfigurePage', () => {
 
       await user.click(screen.getByRole('button', { name: 'preview mode' }))
 
-      expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent('clear:no')
+      // The App runtime preview chat owns its own session state and never
+      // receives Build's clear command, so it renders cleanly on its own.
+      expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent('preview:none')
     })
 
     it('should not keep a stale clear command after the composer content remounts', async () => {
@@ -1626,7 +1657,7 @@ describe('AgentConfigurePage', () => {
       await user.click(screen.getByRole('button', { name: 'preview mode' }))
       await user.click(screen.getByRole('button', { name: 'save preview conversation' }))
       expect(screen.getByRole('region', { name: 'preview-chat' })).toHaveTextContent(
-        'preview:preview-conversation-new',
+        'preview:preview-session-new',
       )
 
       view.unmount()

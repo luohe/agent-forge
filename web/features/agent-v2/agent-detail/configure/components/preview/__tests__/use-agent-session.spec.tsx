@@ -1,0 +1,309 @@
+import type { SessionStreamEvent } from '../session-stream-adapter'
+import type {
+  ProjectedMessage,
+  SessionSummary,
+  SessionTransport,
+  StreamMessageArgs,
+} from '../session-transport'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { useAgentSession } from '../hooks/use-agent-session'
+
+function evt(
+  overrides: Partial<SessionStreamEvent> & { event: SessionStreamEvent['event'] },
+): SessionStreamEvent {
+  return {
+    event: overrides.event,
+    sessionId: overrides.sessionId ?? 's',
+    sdkSessionId: overrides.sdkSessionId ?? null,
+    runId: overrides.runId ?? 'r1',
+    sequence: overrides.sequence ?? 0,
+    sdkUuid: overrides.sdkUuid ?? null,
+    code: overrides.code,
+    answer: overrides.answer,
+    clientMessageId: overrides.clientMessageId,
+    neutral: overrides.neutral ?? false,
+    raw: overrides.raw ?? {},
+  }
+}
+
+type Captured = {
+  onEvent: (e: SessionStreamEvent) => void
+  onError: (code: string, httpStatus?: number) => void
+  onDone: () => void
+  args: StreamMessageArgs | null
+}
+
+function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
+  transport: SessionTransport
+  captured: Captured
+  abort: ReturnType<typeof vi.fn>
+} {
+  const captured: Captured = {
+    onEvent: () => {},
+    onError: () => {},
+    onDone: () => {},
+    args: null,
+  }
+  const abort = vi.fn()
+  const transport: SessionTransport = {
+    streamMessage: vi.fn((args: StreamMessageArgs) => {
+      captured.args = args
+      captured.onEvent = args.onEvent
+      captured.onError = args.onError
+      captured.onDone = args.onDone
+      return { abort }
+    }),
+    createSession: vi.fn(async () => ({ sessionId: 'server-session-1' })),
+    listSessions: vi.fn(async () => [] as SessionSummary[]),
+    getSession: vi.fn(async () => ({
+      instanceStatus: 'ready',
+      messages: [] as ProjectedMessage[],
+    })),
+    stop: vi.fn(async () => {}),
+    uploadFile: vi.fn(async () => ({ path: 'workspace/uploads/f', name: 'f' })),
+    ...overrides,
+  }
+  return { transport, captured, abort }
+}
+
+describe('useAgentSession', () => {
+  it('optimistically inserts the user message on send and stays sendable while running', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', content: 'hi' })
+
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0 })))
+    // message_accepted must not append an assistant placeholder: the last item
+    // stays the user message until the first `message` delta arrives.
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', content: 'hi' })
+    expect(result.current.isRunning).toBe(true)
+    expect(result.current.canSend).toBe(true)
+  })
+
+  it('shows initializing immediately and drives readiness without polling', () => {
+    vi.useFakeTimers()
+    try {
+      const setInterval = vi.spyOn(globalThis, 'setInterval')
+      const { transport } = createFakeTransport()
+      const { result } = renderHook(() =>
+        useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+      )
+      expect(result.current.instanceStatus).toBe('initializing')
+      expect(setInterval).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('accumulates multi-turn history without letting a new run overwrite prior turns', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'A' }))
+      captured.onEvent(evt({ event: 'message', sequence: 2, runId: 'r1', answer: '2' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 3, runId: 'r1', code: 'completed' }))
+    })
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'A2' },
+    ])
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'second', files: [] })
+    })
+    act(() => {
+      // A fresh run resets the reducer's `answer`, but the固化 first turn must stand.
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 4, runId: 'r2' }))
+      captured.onEvent(evt({ event: 'message', sequence: 5, runId: 'r2', answer: 'B' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 6, runId: 'r2', code: 'completed' }))
+    })
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'A2' },
+      { role: 'user', content: 'second' },
+      { role: 'assistant', content: 'B' },
+    ])
+  })
+
+  it('stops the run neutrally on agent_stopped, keeping the partial answer', async () => {
+    const { transport, captured, abort } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'partial' }))
+    })
+    act(() => result.current.stop())
+
+    expect(abort).toHaveBeenCalled()
+    expect(transport.stop).toHaveBeenCalled()
+
+    act(() =>
+      captured.onEvent(
+        evt({ event: 'error', sequence: 2, runId: 'r1', code: 'agent_stopped', neutral: true }),
+      ),
+    )
+    expect(result.current.isRunning).toBe(false)
+    expect(result.current.error).toBeNull()
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'partial' })
+  })
+
+  it('surfaces a non-neutral error and marks the turn errored', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'oops' }))
+      captured.onEvent(
+        evt({ event: 'error', sequence: 2, runId: 'r1', code: 'internal_error', neutral: false }),
+      )
+    })
+    expect(result.current.error).toBe('internal_error')
+    expect(result.current.isRunning).toBe(false)
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'assistant', status: 'error' })
+  })
+
+  it('degrades to unavailable when the instance probe returns a 409', async () => {
+    const getSession = vi.fn(async () => {
+      const err = new Error('conflict') as Error & { status?: number; code?: string }
+      err.status = 409
+      err.code = 'app_instance_unavailable'
+      throw err
+    })
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await waitFor(() => expect(result.current.instanceStatus).toBe('unavailable'))
+    expect(result.current.canSend).toBe(false)
+  })
+
+  it('degrades to maintenance when the instance probe reports maintenance', async () => {
+    const getSession = vi.fn(async () => {
+      const err = new Error('maintenance') as Error & { status?: number; code?: string }
+      err.status = 409
+      err.code = 'app_instance_maintenance'
+      throw err
+    })
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await waitFor(() => expect(result.current.instanceStatus).toBe('maintenance'))
+    expect(result.current.canSend).toBe(false)
+  })
+
+  it('does not crash and keeps history when the stream errors as unavailable (backend not wired)', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => captured.onError('unavailable', 500))
+
+    expect(result.current.instanceStatus).toBe('unavailable')
+    // The optimistic user message is retained; no throw / no white-screen.
+    expect(result.current.messages.at(0)).toMatchObject({ role: 'user', content: 'hi' })
+  })
+
+  it('marks the current turn errored on a stream read error but keeps history sendable', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'half' }))
+      captured.onError('stream_read_error')
+    })
+
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'assistant', status: 'error' })
+    expect(result.current.messages.at(0)).toMatchObject({ role: 'user', content: 'hi' })
+    // A read error is not a global failure; the session stays usable.
+    expect(result.current.instanceStatus).not.toBe('unavailable')
+  })
+
+  it('ignores duplicate or stale sequence events', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'X' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'DUP' }))
+      captured.onEvent(evt({ event: 'message', sequence: 0, runId: 'r1', answer: 'STALE' }))
+    })
+    expect(result.current.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'X' })
+  })
+
+  it('restarts by creating a fresh session and clearing history', async () => {
+    const createSession = vi.fn(async () => ({ sessionId: 'server-session-2' }))
+    const onSessionIdChange = vi.fn()
+    const { transport, captured } = createFakeTransport({ createSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport, onSessionIdChange }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'A' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r1', code: 'completed' }))
+    })
+    expect(result.current.messages.length).toBeGreaterThan(0)
+
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(createSession).toHaveBeenCalled()
+    expect(result.current.messages).toEqual([])
+    expect(onSessionIdChange).toHaveBeenCalledWith('server-session-2')
+  })
+
+  it('lists sessions on mount', async () => {
+    const listSessions = vi.fn(async () => [{ session_id: 's1' }] as SessionSummary[])
+    const { transport } = createFakeTransport({ listSessions })
+    renderHook(() => useAgentSession({ agentId: 'a', sessionId: 's', transport }))
+    await waitFor(() => expect(listSessions).toHaveBeenCalledWith('a'))
+  })
+})

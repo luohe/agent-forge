@@ -2,9 +2,26 @@
 
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigureConversationIds, AgentConfigureRightPanelMode } from '../../state'
+import type { AgentChatRuntimeProps } from './chat-runtime'
 import { useAgentPreviewSoulConfig } from '../../hooks'
+import { AgentPreviewSessionChat } from './agent-preview-session-chat'
 import { AgentBuildChat } from './build-chat'
-import { AgentPreviewChat } from './preview-chat'
+
+// The shared right-panel props: everything the Build runtime accepts except the
+// mode-specific wiring the panel derives itself. Build forwards these verbatim;
+// Preview reads the subset the App runtime session chat needs.
+type RightPanelForwardedProps = Omit<
+  AgentChatRuntimeProps,
+  | 'draftType'
+  | 'inputPlaceholder'
+  | 'renderEmptyState'
+  | 'sendButtonLabel'
+  | 'sendMessage'
+  | 'agentSoulConfig'
+  | 'conversationId'
+  | 'onConversationComplete'
+  | 'onConversationIdChange'
+>
 
 export function AgentConfigureRightPanelChat({
   agentSoulConfig,
@@ -13,10 +30,7 @@ export function AgentConfigureRightPanelChat({
   onConversationComplete,
   onConversationIdChange,
   ...props
-}: Omit<
-  Parameters<typeof AgentPreviewChat>[0],
-  'agentSoulConfig' | 'conversationId' | 'onConversationComplete' | 'onConversationIdChange'
-> & {
+}: RightPanelForwardedProps & {
   agentSoulConfig?: AgentSoulConfig
   conversationIds: AgentConfigureConversationIds
   mode: AgentConfigureRightPanelMode
@@ -45,12 +59,16 @@ export function AgentConfigureRightPanelChat({
       onConversationIdChange={handleConversationIdChange}
     />
   ) : (
-    <AgentPreviewChat
-      {...props}
-      conversationId={conversationId}
-      agentSoulConfig={previewAgentSoulConfig}
-      onConversationComplete={handleConversationComplete}
-      onConversationIdChange={handleConversationIdChange}
+    <AgentPreviewSessionChat
+      agentId={props.agentId}
+      agentName={props.agentName}
+      agentIcon={props.agentIcon}
+      agentIconBackground={props.agentIconBackground}
+      agentIconType={props.agentIconType}
+      sessionId={conversationId}
+      disabled={props.disabled}
+      controllerRef={props.controllerRef}
+      onSessionIdChange={handleConversationIdChange}
     />
   )
 }

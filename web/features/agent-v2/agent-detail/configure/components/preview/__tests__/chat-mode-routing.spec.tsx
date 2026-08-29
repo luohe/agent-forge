@@ -1,68 +1,60 @@
-import type { AgentChatMessageSender } from '../chat-conversation'
+import type { AgentPreviewSessionChatProps } from '../agent-preview-session-chat'
 import type { AgentChatRuntimeProps } from '../chat-runtime'
-import { screen } from '@testing-library/react'
 import { render } from '@/test/console/render'
-import { AgentBuildChat } from '../build-chat'
-import { sendBuildChatMessage } from '../build-chat-request'
-import { AgentPreviewChat } from '../preview-chat'
-import { sendPreviewChatMessage } from '../preview-chat-request'
+import { AgentConfigureRightPanelChat } from '../right-panel-chat'
 
-const runtimePropsMock = vi.hoisted(() => vi.fn())
+const buildChatMock = vi.hoisted(() => vi.fn())
+const sessionChatMock = vi.hoisted(() => vi.fn())
 
-vi.mock('../chat-runtime', () => ({
-  AgentChatRuntime: (
-    props: Pick<AgentChatRuntimeProps, 'draftType'> & { sendMessage: AgentChatMessageSender },
-  ) => {
-    runtimePropsMock(props)
+vi.mock('../build-chat', () => ({
+  AgentBuildChat: (props: Pick<AgentChatRuntimeProps, 'agentId' | 'conversationId'>) => {
+    buildChatMock(props)
     return null
   },
 }))
 
+vi.mock('../agent-preview-session-chat', () => ({
+  AgentPreviewSessionChat: (props: AgentPreviewSessionChatProps) => {
+    sessionChatMock(props)
+    return null
+  },
+}))
+
+// The soul-config hook pulls composer atoms we do not exercise here.
+vi.mock('../../../hooks', () => ({
+  useAgentPreviewSoulConfig: (config: unknown) => config,
+}))
+
 const commonProps = {
   agentId: 'agent-1',
+  agentName: 'Research Agent',
   clearChatList: false,
+  conversationIds: { build: 'build-conv', preview: 'preview-session' },
   onClearChatListChange: vi.fn(),
-}
+  onConversationIdChange: vi.fn(),
+} as unknown as Parameters<typeof AgentConfigureRightPanelChat>[0]
 
-describe('Agent chat mode request routing', () => {
+describe('Agent right-panel chat mode routing', () => {
   beforeEach(() => {
-    runtimePropsMock.mockClear()
+    buildChatMock.mockClear()
+    sessionChatMock.mockClear()
   })
 
-  it('should wire Build chat to the Build request implementation', () => {
-    render(<AgentBuildChat {...commonProps} />)
+  it('routes Build mode to the legacy Build chat runtime', () => {
+    render(<AgentConfigureRightPanelChat {...commonProps} mode="build" />)
 
-    expect(runtimePropsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        draftType: 'debug_build',
-        sendMessage: sendBuildChatMessage,
-      }),
+    expect(buildChatMock).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'build-conv' }),
     )
+    expect(sessionChatMock).not.toHaveBeenCalled()
   })
 
-  it('should wire Preview chat to the Preview request implementation', () => {
-    render(<AgentPreviewChat {...commonProps} />)
+  it('routes Preview mode to the App runtime session chat with the preview session id', () => {
+    render(<AgentConfigureRightPanelChat {...commonProps} mode="preview" />)
 
-    expect(runtimePropsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sendMessage: sendPreviewChatMessage,
-      }),
+    expect(sessionChatMock).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-1', sessionId: 'preview-session' }),
     )
-    expect(runtimePropsMock.mock.calls.at(-1)?.[0]).not.toHaveProperty('draftType')
-  })
-
-  it('should show only the agent name in the Preview empty-state title', () => {
-    render(<AgentPreviewChat {...commonProps} agentName="Research Agent" />)
-
-    const renderEmptyState = runtimePropsMock.mock.calls.at(-1)?.[0].renderEmptyState
-    render(
-      renderEmptyState({
-        agentName: 'Research Agent',
-        hasInstructions: true,
-      }),
-    )
-
-    expect(screen.getByText('Research Agent')).toBeInTheDocument()
-    expect(screen.queryByText('Preview Research Agent')).not.toBeInTheDocument()
+    expect(buildChatMock).not.toHaveBeenCalled()
   })
 })
