@@ -8,6 +8,7 @@ import type { ChatItem } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Avatar } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
 import { useCallback, useImperativeHandle, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -15,6 +16,7 @@ import AppIcon from '@/app/components/base/app-icon'
 import { userProfileAtom } from '@/context/account-state'
 import dynamic from '@/next/dynamic'
 import { useAgentSession } from './hooks/use-agent-session'
+import { AgentPreviewSessionList } from './session-list'
 
 const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
 
@@ -171,6 +173,28 @@ export function AgentPreviewSessionChat({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center justify-end px-3 pt-2">
+        <Popover>
+          <PopoverTrigger
+            aria-label={t(($) => $['agentDetail.configure.preview.sessionList.title'])}
+            className="flex items-center gap-1 rounded-md border-0 bg-transparent px-2 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          >
+            <span aria-hidden className="i-ri-chat-history-line size-4" />
+            {t(($) => $['agentDetail.configure.preview.sessionList.title'])}
+          </PopoverTrigger>
+          <PopoverContent
+            placement="bottom-end"
+            sideOffset={2}
+            popupClassName="w-64 rounded-xl bg-components-panel-bg py-1 shadow-lg"
+          >
+            <AgentPreviewSessionList
+              agentId={agentId}
+              activeSessionId={sessionId}
+              onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
+            />
+          </PopoverContent>
+        </Popover>
+      </div>
       {isEmpty ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <EmptyState

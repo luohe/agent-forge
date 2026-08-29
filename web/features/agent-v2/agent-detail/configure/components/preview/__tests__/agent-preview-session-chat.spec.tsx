@@ -1,0 +1,121 @@
+import type { UseAgentSessionResult } from '../hooks/use-agent-session'
+import { fireEvent, screen } from '@testing-library/react'
+import { render } from '@/test/console/render'
+import { AgentPreviewSessionChat } from '../agent-preview-session-chat'
+
+vi.mock('@/context/account-state', async () => {
+  const { createAccountStateModuleMock } = await import('@/test/console/state-fixture')
+  return createAccountStateModuleMock(() => ({
+    userProfile: { avatar_url: '', name: 'User' },
+  }))
+})
+
+const sessionState = vi.hoisted(() => ({
+  current: null as UseAgentSessionResult | null,
+}))
+
+vi.mock('../hooks/use-agent-session', () => ({
+  useAgentSession: () => sessionState.current,
+}))
+
+// The session list is exercised in its own concerns; here we only assert the
+// panel mounts it and forwards selection to onSessionIdChange.
+vi.mock('../session-list', () => ({
+  AgentPreviewSessionList: (props: {
+    activeSessionId: string | null
+    onSelect: (id: string) => void
+  }) => (
+    <button type="button" onClick={() => props.onSelect('picked-session')}>
+      {`sessions active:${props.activeSessionId ?? 'none'}`}
+    </button>
+  ),
+}))
+
+// Keep the heavy shared <Chat> tree out of this focused UI test.
+vi.mock('@/next/dynamic', () => ({
+  default: () => (props: { chatList: { id: string; content: string }[] }) => (
+    <div data-testid="chat">
+      {props.chatList.map((m) => (
+        <div key={m.id}>{m.content}</div>
+      ))}
+    </div>
+  ),
+}))
+
+function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSessionResult {
+  return {
+    messages: [],
+    instanceStatus: 'ready',
+    isRunning: false,
+    canSend: true,
+    error: null,
+    sendMessage: vi.fn(async () => {}),
+    stop: vi.fn(),
+    refresh: vi.fn(async () => {}),
+    onEvent: vi.fn(),
+    ...overrides,
+  }
+}
+
+describe('AgentPreviewSessionChat', () => {
+  it('mounts the session list and forwards selection to onSessionIdChange', () => {
+    sessionState.current = makeSession()
+    const onSessionIdChange = vi.fn()
+    render(
+      <AgentPreviewSessionChat
+        agentId="a"
+        sessionId="current-session"
+        onSessionIdChange={onSessionIdChange}
+      />,
+    )
+
+    // The dropdown trigger's accessible name is the (untranslated) i18n key here.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.sessionList.title',
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /sessions active:current-session/ }))
+    expect(onSessionIdChange).toHaveBeenCalledWith('picked-session')
+  })
+
+  it('renders the unavailable notice with a retry action when degraded', () => {
+    const refresh = vi.fn(async () => {})
+    sessionState.current = makeSession({ instanceStatus: 'unavailable', canSend: false, refresh })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.unavailable.title'),
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.unavailable.retry',
+      }),
+    )
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it('shows the maintenance notice without a retry action', () => {
+    sessionState.current = makeSession({ instanceStatus: 'maintenance', canSend: false })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.unavailable.retry',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('renders session messages through the chat surface', () => {
+    sessionState.current = makeSession({
+      messages: [
+        { id: 'u1', role: 'user', content: 'hi there' },
+        { id: 'a1', role: 'assistant', content: 'hello back' },
+      ],
+    })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(screen.getByText('hi there')).toBeInTheDocument()
+    expect(screen.getByText('hello back')).toBeInTheDocument()
+  })
+})

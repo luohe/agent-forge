@@ -306,4 +306,50 @@ describe('useAgentSession', () => {
     renderHook(() => useAgentSession({ agentId: 'a', sessionId: 's', transport }))
     await waitFor(() => expect(listSessions).toHaveBeenCalledWith('a'))
   })
+
+  it('hydrates history from the selected session projection', async () => {
+    const getSession = vi.fn(async () => ({
+      instanceStatus: 'ready',
+      messages: [
+        { id: 'm1', role: 'user', content: 'earlier question' },
+        { id: 'm2', role: 'assistant', content: 'earlier answer' },
+      ],
+    }))
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 'prior-session', transport }),
+    )
+
+    await waitFor(() => expect(result.current.messages.length).toBe(2))
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'earlier question' },
+      { role: 'assistant', content: 'earlier answer' },
+    ])
+    expect(getSession).toHaveBeenCalledWith('a', 'prior-session')
+  })
+
+  it('loads the newly selected session history when sessionId changes', async () => {
+    const getSession = vi.fn(async (_agentId: string, sessionId: string) => ({
+      instanceStatus: 'ready',
+      messages:
+        sessionId === 's2'
+          ? [{ id: 'b1', role: 'assistant', content: 'from session two' }]
+          : [{ id: 'a1', role: 'assistant', content: 'from session one' }],
+    }))
+    const { transport } = createFakeTransport({ getSession })
+    const { result, rerender } = renderHook(
+      ({ sessionId }: { sessionId: string }) =>
+        useAgentSession({ agentId: 'a', sessionId, transport }),
+      { initialProps: { sessionId: 's1' } },
+    )
+
+    await waitFor(() =>
+      expect(result.current.messages).toMatchObject([{ content: 'from session one' }]),
+    )
+
+    rerender({ sessionId: 's2' })
+    await waitFor(() =>
+      expect(result.current.messages).toMatchObject([{ content: 'from session two' }]),
+    )
+  })
 })

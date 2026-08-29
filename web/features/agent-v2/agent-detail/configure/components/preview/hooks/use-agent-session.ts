@@ -15,7 +15,7 @@
 
 import type { SessionState } from '../session-command-state'
 import type { SessionStreamEvent } from '../session-stream-adapter'
-import type { PreviewFileRef, SessionTransport } from '../session-transport'
+import type { PreviewFileRef, ProjectedMessage, SessionTransport } from '../session-transport'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createInitialSessionState, reduceSessionState } from '../session-command-state'
 import { previewSessionTransport } from '../session-transport'
@@ -79,6 +79,18 @@ function newId(): string {
   )
 }
 
+// Map the node's stored session projection (contract §3) into the UI's message
+// shape. Unknown roles fall back to assistant; the projection order is
+// preserved so `<Chat>` renders each user turn directly above its answer.
+function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
+  return messages.map((m) => ({
+    id: typeof m.id === 'string' ? m.id : newId(),
+    role: m.role === 'user' ? 'user' : 'assistant',
+    content: typeof m.content === 'string' ? m.content : '',
+    status: 'done',
+  }))
+}
+
 export function useAgentSession({
   agentId,
   sessionId,
@@ -97,6 +109,9 @@ export function useAgentSession({
   const abortRef = useRef<(() => void) | null>(null)
   const sessionIdRef = useRef<string | null>(sessionId)
   sessionIdRef.current = sessionId
+  // True once the user has driven local activity (sent a message) for the
+  // current session, so a late history fetch never clobbers optimistic state.
+  const hasLocalActivityRef = useRef(false)
 
   // Freeze the finished assistant turn into history. Called once per run at its
   // terminal event; the in-flight turn itself lives only in runState (see the
@@ -173,6 +188,8 @@ export function useAgentSession({
   const sendMessage = useCallback(
     async ({ text, files }: SendMessageInput) => {
       const clientMessageId = newId()
+      // Local activity: a late history fetch must not clobber this optimistic turn.
+      hasLocalActivityRef.current = true
       setHistory((items) => [
         ...items,
         { id: clientMessageId, role: 'user', content: text, clientMessageId, status: 'sending' },
@@ -213,32 +230,43 @@ export function useAgentSession({
     }
     setHistory([])
     setError(null)
+    hasLocalActivityRef.current = false
     const fresh = createInitialSessionState()
     runStateRef.current = fresh
     setRunState(fresh)
   }, [agentId, transport, onSessionIdChange])
 
-  // Probe the instance once on mount + list sessions. No polling.
+  // Probe the instance once per session + list sessions, and load the selected
+  // session's stored history. Re-runs when sessionId changes (session switch).
+  // No polling.
   useEffect(() => {
     let cancelled = false
+    // A new session selection starts clean; allow history hydration for it.
+    hasLocalActivityRef.current = false
     void transport.listSessions(agentId).catch(() => [])
-    if (sessionIdRef.current) {
-      transport
-        .getSession(agentId, sessionIdRef.current)
-        .then((res) => {
-          if (cancelled) return
-          const mapped = INSTANCE_FAULT_STATUS[res.instanceStatus]
-          setInstanceStatus(mapped ?? (res.instanceStatus === 'ready' ? 'ready' : 'ready'))
-        })
-        .catch((probeError) => {
-          if (cancelled) return
-          setInstanceStatus(faultStatus(probeError) ?? 'unavailable')
-        })
-    }
+    if (!sessionId) return () => {}
+    transport
+      .getSession(agentId, sessionId)
+      .then((res) => {
+        if (cancelled) return
+        const mapped = INSTANCE_FAULT_STATUS[res.instanceStatus]
+        setInstanceStatus(mapped ?? 'ready')
+        // Hydrate the selected session's stored history — but never clobber
+        // local optimistic state if the user has already started sending.
+        if (hasLocalActivityRef.current) return
+        setHistory(projectHistory(res.messages))
+        const fresh = createInitialSessionState()
+        runStateRef.current = fresh
+        setRunState(fresh)
+      })
+      .catch((probeError) => {
+        if (cancelled) return
+        setInstanceStatus(faultStatus(probeError) ?? 'unavailable')
+      })
     return () => {
       cancelled = true
     }
-  }, [agentId, transport])
+  }, [agentId, sessionId, transport])
 
   const messages = useMemo<PreviewChatMessage[]>(() => {
     // Finished turns live in history; the in-flight assistant turn is derived
