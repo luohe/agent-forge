@@ -66,6 +66,17 @@ if [[ "${MODE}" == "worker" ]]; then
 elif [[ "${MODE}" == "agent_worker" ]]; then
   exec python -m entrypoints.agent_worker
 
+elif [[ "${MODE}" == "agent_runner" ]]; then
+  # App container runtime process (contract §5): one ClaudeSDKClient host per
+  # App, bound to 127.0.0.1:${AGENT_RUNNER_PORT:-8080} inside the container.
+  exec python -m entrypoints.agent_runner
+
+elif [[ "${MODE}" == "agent_node" ]]; then
+  # App node agent (contract §4): host-side process that manages App containers
+  # and proxies the Runner SSE. Normally run under systemd on the node host, but
+  # supported here for containerized/dev deployments.
+  exec python -m entrypoints.agent_node
+
 elif [[ "${MODE}" == "beat" ]]; then
   exec celery -A app.celery beat --loglevel ${LOG_LEVEL:-INFO}
 

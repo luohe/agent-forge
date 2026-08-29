@@ -1,0 +1,66 @@
+# App Node Agent — systemd unit (Claude Agent SDK App container runtime, contract §4)
+#
+# The App node runs on a host SEPARATE from the control plane. It schedules App
+# containers (one per App) on the local Docker daemon, proxies each session's
+# Runner SSE (:8080, bound to 127.0.0.1 inside the container), and heartbeats to
+# the control plane's Redis so the scheduler can place Apps.
+#
+# Install:
+#   1. Put the dify-api image on the host (docker pull langgenius/dify-api:<ver>),
+#      or build it. The App container image already bundles the claude-code CLI.
+#   2. Copy this unit to /etc/systemd/system/agent-node.service and create
+#      /etc/agent-node/agent-node.env from docker/agent-node/agent-node.env.example.
+#   3. systemctl daemon-reload && systemctl enable --now agent-node
+#
+# This unit runs the node agent process directly on the host (it needs the
+# Docker socket to manage App containers). The process itself is the dify-api
+# image's MODE=agent_node entrypoint; here we invoke it via `docker run` so the
+# host only needs Docker, not a Python environment.
+
+[Unit]
+Description=AgentForge App Node Agent
+Documentation=https://joyspace.jd.com/  # internal: App container runtime TRD
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/agent-node/agent-node.env
+# Named container so restarts replace cleanly; --rm so a crash leaves no husk.
+ExecStartPre=-/usr/bin/docker rm -f agent-node
+ExecStart=/usr/bin/docker run --rm --name agent-node \
+  --network host \
+  -e MODE=agent_node \
+  -e AGENT_NODE_ID \
+  -e AGENT_NODE_BIND_HOST \
+  -e AGENT_NODE_BIND_PORT \
+  -e AGENT_NODE_INTERNAL_URL \
+  -e AGENT_NODE_APPS_ROOT \
+  -e AGENT_APP_IMAGE \
+  -e AGENT_APP_DEFAULT_LAYER_SIZE \
+  -e AGENT_RUNNER_TOKEN \
+  -e ANTHROPIC_BASE_URL \
+  -e ANTHROPIC_AUTH_TOKEN \
+  -e ANTHROPIC_API_KEY \
+  -e AGENT_RUNNER_MODEL \
+  -e REDIS_HOST \
+  -e REDIS_PORT \
+  -e REDIS_PASSWORD \
+  -e REDIS_DB \
+  -e SQLALCHEMY_DATABASE_URI \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ${AGENT_NODE_APPS_ROOT}:${AGENT_NODE_APPS_ROOT} \
+  ${AGENT_APP_IMAGE}
+ExecStop=/usr/bin/docker stop agent-node
+# Resilience (Release It!): always restart with backoff so a transient Docker or
+# network fault does not take the node offline permanently.
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+# The node process itself is lightweight; App containers carry their own limits.
+TimeoutStartSec=120
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
