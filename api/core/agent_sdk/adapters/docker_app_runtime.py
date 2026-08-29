@@ -65,8 +65,15 @@ class DockerAppRuntime:
         self._default_layer_size = default_layer_size
 
     async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
-        """Create (idempotent) the App's hardened container and return its ref."""
+        """Create and start the App's hardened container, returning its ref.
+
+        ``ensure`` promises a usable instance, so the container is started here —
+        its Runner (:8080) is up by the time callers inspect for the loopback
+        endpoint. Creation carries the label, so a concurrent/duplicate ensure is
+        de-duplicated one layer up by the container manager's label re-check.
+        """
         container = self.client.containers.create(**self._container_spec(app_id, data_path))
+        container.start()
         return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
 
     async def start(self, runtime_id: str) -> None:
@@ -120,6 +127,7 @@ class DockerAppRuntime:
 
     def _environment(self) -> dict[str, str]:
         env = {
+            "MODE": "agent_runner",  # entrypoint.sh dispatches this to the in-container Runner
             "AGENT_RUNNER_TOKEN": self._runner_token,
             "AGENT_RUNNER_WORKSPACE": _WORKSPACE_MOUNT,
             "CLAUDE_CONFIG_DIR": _CLAUDE_MOUNT,

@@ -31,14 +31,25 @@ class FakeContainerManager:
 
 class FakeRunnerProxy:
     def __init__(self) -> None:
-        self.stop_calls: list[str] = []
+        self.stop_calls: list[tuple[str, str]] = []
+        self.list_calls: list[str] = []
+        self.messages_calls: list[tuple[str, str]] = []
 
     async def stream_sse(self, app_id, session_id, body):
         yield b'data: {"event":"message_accepted"}\n\n'
         yield b'data: {"event":"message_end"}\n\n'
 
-    async def proxy_upload(self, app_id, filename, content):
-        return {"path": f"uploads/{filename}", "name": filename, "size": len(content)}
+    async def stop(self, app_id, session_id):
+        self.stop_calls.append((app_id, session_id))
+        return {"accepted": True}
+
+    async def list_sessions(self, app_id):
+        self.list_calls.append(app_id)
+        return [{"session_id": "s1"}]
+
+    async def get_messages(self, app_id, session_id):
+        self.messages_calls.append((app_id, session_id))
+        return [{"role": "user", "content": "hi"}]
 
 
 class FakeContainerCleaner:
@@ -183,6 +194,60 @@ def test_file_delete_removes_file(tmp_path) -> None:
             r = await client.delete("/nodes/apps/app-1/files?scope=workspace&path=x.txt")
             assert r.status == 200
             assert not (wdir / "x.txt").exists()
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- stop routes to the Runner stop endpoint (Task 14 §4) --------------------
+
+
+def test_stop_calls_runner_stop(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/sessions/s1/stop")
+            assert r.status == 200
+            assert await r.json() == {"accepted": True}
+            assert proxy.stop_calls == [("app-1", "s1")]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- session GET routes proxy to the Runner (Task 14 §5) ---------------------
+
+
+def test_list_sessions_proxies_to_runner(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/sessions")
+            assert r.status == 200
+            assert await r.json() == [{"session_id": "s1"}]
+            assert proxy.list_calls == ["app-1"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_get_session_messages_proxies_to_runner(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
+            assert r.status == 200
+            assert await r.json() == [{"role": "user", "content": "hi"}]
+            assert proxy.messages_calls == [("app-1", "s1")]
         finally:
             await client.close()
 

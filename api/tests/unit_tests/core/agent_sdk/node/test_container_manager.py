@@ -13,7 +13,6 @@ import asyncio
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
-from core.agent_sdk.node.runner_proxy import RunnerProxy
 
 
 class FakeRuntime:
@@ -162,47 +161,6 @@ def test_heartbeat_registers_node_and_reports_once() -> None:
 
 
 # --- RunnerProxy -------------------------------------------------------------
-
-
-class FakeRunnerClient:
-    """Fake Runner HTTP client: yields SSE chunks and records upload calls."""
-
-    def __init__(self) -> None:
-        self.uploads: list[tuple[str, bytes]] = []
-        self._chunks = [
-            b'data: {"event":"message_accepted"}\n\n',
-            b": ping\n\n",
-            b'data: {"event":"message_end"}\n\n',
-        ]
-
-    async def stream_sse(self, path: str, body: dict):
-        for chunk in self._chunks:
-            yield chunk
-
-    async def upload(self, path: str, filename: str, content: bytes) -> dict:
-        self.uploads.append((filename, content))
-        return {"path": f"uploads/{filename}", "name": filename, "size": len(content)}
-
-
-def test_runner_proxy_forwards_sse_chunks_verbatim() -> None:
-    async def run() -> None:
-        client = FakeRunnerClient()
-        proxy = RunnerProxy(client=client)
-        chunks = [c async for c in proxy.stream_sse("app-1", "s1", {"text": "hi"})]
-        assert chunks[0].startswith(b"data:")
-        assert b"message_accepted" in chunks[0]
-        assert chunks[-1].endswith(b"\n\n")
-        assert b"message_end" in chunks[-1]
-
-    asyncio.run(run())
-
-
-def test_runner_proxy_forwards_upload() -> None:
-    async def run() -> None:
-        client = FakeRunnerClient()
-        proxy = RunnerProxy(client=client)
-        result = await proxy.proxy_upload("app-1", "report.pdf", b"bytes")
-        assert result["name"] == "report.pdf"
-        assert client.uploads == [("report.pdf", b"bytes")]
-
-    asyncio.run(run())
+# RunnerProxy has its own focused suite in test_runner_proxy.py (endpoint
+# resolution, ensure-before-reach, stop/list/get, not-reachable). It is not a
+# ContainerManager concern, so it is not re-tested here.

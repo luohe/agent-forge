@@ -132,12 +132,24 @@ def test_ensure_instance_binds_loopback_and_injects_env() -> None:
         assert host_ip == "127.0.0.1"
 
         env = spec["environment"]
+        assert env["MODE"] == "agent_runner"
         assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
         assert env["ANTHROPIC_AUTH_TOKEN"] == "secret"
         assert env["CLAUDE_CONFIG_DIR"] == "/app-data/claude"
         assert env["HOME"].startswith("/app-data/runtime")
         assert env["TMPDIR"].startswith("/app-data/runtime")
         assert env["XDG_CACHE_HOME"].startswith("/app-data/runtime")
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_starts_the_container() -> None:
+    # ensure promises a usable instance, so the Runner must be up — a created but
+    # unstarted container would never bind its loopback port for callers to reach.
+    async def run() -> None:
+        rt = _runtime()
+        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        assert rt.client.containers.get(ref.runtime_id).started is True
 
     asyncio.run(run())
 

@@ -19,7 +19,7 @@ the injected container manager / cleaner.
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Protocol
 
 from aiohttp import web
@@ -38,8 +38,10 @@ class _ContainerManagerLike(Protocol):
 
 
 class _RunnerProxyLike(Protocol):
-    def stream_sse(self, app_id: str, session_id: str, body: dict[str, Any]): ...
-    async def proxy_upload(self, app_id: str, filename: str, content: bytes) -> dict[str, Any]: ...
+    def stream_sse(self, app_id: str, session_id: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
+    async def stop(self, app_id: str, session_id: str) -> dict[str, Any]: ...
+    async def list_sessions(self, app_id: str) -> Any: ...
+    async def get_messages(self, app_id: str, session_id: str) -> Any: ...
 
 
 class _ContainerCleaner(Protocol):
@@ -81,10 +83,21 @@ async def _stop(request: web.Request) -> web.Response:
     app_id = request.match_info["app_id"]
     session_id = request.match_info["session_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    # Stop is proxied to the Runner as a message-less SSE-less control call.
-    async for _ in proxy.stream_sse(app_id, session_id, {"__control__": "stop"}):
-        break
-    return web.json_response({"accepted": True})
+    result = await proxy.stop(app_id, session_id)
+    return web.json_response(result)
+
+
+async def _sessions_list(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    return web.json_response(await proxy.list_sessions(app_id))
+
+
+async def _session_messages(request: web.Request) -> web.Response:
+    app_id = request.match_info["app_id"]
+    session_id = request.match_info["session_id"]
+    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    return web.json_response(await proxy.get_messages(app_id, session_id))
 
 
 def _file_store(request: web.Request, app_id: str):
@@ -151,6 +164,8 @@ def create_node_app(
     app.router.add_post("/nodes/apps/{app_id}/ensure", _ensure)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/messages", _messages)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/stop", _stop)
+    app.router.add_get("/nodes/apps/{app_id}/sessions", _sessions_list)
+    app.router.add_get("/nodes/apps/{app_id}/sessions/{session_id}/messages", _session_messages)
     app.router.add_get("/nodes/apps/{app_id}/files", _files_list)
     app.router.add_post("/nodes/apps/{app_id}/files", _files_upload)
     app.router.add_delete("/nodes/apps/{app_id}/files", _files_delete)

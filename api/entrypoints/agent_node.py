@@ -74,7 +74,9 @@ def build_node_app(*, runner_token: str) -> web.Application:
     return create_node_app(
         node_id=node_id,
         container_manager=manager,
-        runner_proxy=_build_runner_proxy(),
+        runner_proxy=_build_runner_proxy(
+            locator=manager, node_id=node_id, apps_root=apps_root, runner_token=runner_token
+        ),
         file_store_factory=file_store_factory,
         apps_root=apps_root,
         container_cleaner=cleaner,
@@ -87,26 +89,17 @@ def _provider_env() -> dict[str, str]:
     return {key: os.environ[key] for key in keys if os.environ.get(key)}
 
 
-def _build_runner_proxy():
-    # The concrete Runner HTTP client (aiohttp to the container's 127.0.0.1 port)
-    # is constructed per request from the container endpoint; a placeholder proxy
-    # is wired at the surface. Real client wiring is validated in the target
-    # environment (Task 14).
+def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_token: str):
+    """Wire the real aiohttp Runner client behind the topology-aware RunnerProxy."""
+    from core.agent_sdk.adapters.runner_http_client import RunnerHttpClient
     from core.agent_sdk.node.runner_proxy import RunnerProxy
 
-    return RunnerProxy(client=_UnconfiguredRunnerClient())
-
-
-class _UnconfiguredRunnerClient:
-    """Guard client: real Runner HTTP wiring is environment-specific (Task 14)."""
-
-    async def stream_sse(self, path: str, body: dict):
-        if False:  # pragma: no cover - makes this an async generator without a live yield
-            yield b""
-        raise RuntimeError("runner client not configured; wire the container endpoint (Task 14)")
-
-    async def upload(self, path: str, filename: str, content: bytes) -> dict:
-        raise RuntimeError("runner client not configured; wire the container endpoint (Task 14)")
+    return RunnerProxy(
+        client=RunnerHttpClient(runner_token=runner_token),
+        locator=locator,
+        node_id=node_id,
+        apps_root=apps_root,
+    )
 
 
 def main() -> None:
