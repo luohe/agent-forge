@@ -1,0 +1,75 @@
+"""Console → Node Agent HTTP transport (Task 14) — the gevent-side wiring.
+
+``NodeAgentClient`` (Task 10) is transport-agnostic: it forwards Node Agent
+traffic through an injected ``_Transport``. This module is that transport for the
+Console API, which runs on gevent (G-5), so it uses a synchronous pooled
+``httpx.Client`` and yields SSE bytes verbatim — no asyncio loop, no body parsing.
+
+Nodes live on the internal network at private addresses, so requests go direct
+(``trust_env=False``) and must NOT route through the SSRF/Squid proxy, which
+rejects private targets. Every call is bounded by a timeout (Release It!); the
+streaming read timeout is deliberately long because a Runner SSE turn can idle
+between deltas while the model thinks.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+
+from core.helper.http_client_pooling import get_pooled_http_client
+
+# A message turn can idle between SSE deltas while the model thinks, so the read
+# timeout is generous; connect/write stay short to fail fast on a dead node.
+_STREAM_READ_TIMEOUT_SECONDS = 300.0
+_CONNECT_TIMEOUT_SECONDS = 10.0
+_WRITE_TIMEOUT_SECONDS = 30.0
+_POOL_TIMEOUT_SECONDS = 10.0
+
+
+def _build_client() -> httpx.Client:
+    return httpx.Client(
+        trust_env=False,
+        timeout=httpx.Timeout(
+            connect=_CONNECT_TIMEOUT_SECONDS,
+            read=_STREAM_READ_TIMEOUT_SECONDS,
+            write=_WRITE_TIMEOUT_SECONDS,
+            pool=_POOL_TIMEOUT_SECONDS,
+        ),
+        limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
+    )
+
+
+class NodeHttpTransport:
+    """Synchronous gevent-friendly transport that talks to a Node Agent over HTTP."""
+
+    def __init__(self, *, client: httpx.Client | None = None) -> None:
+        self._client = client or get_pooled_http_client("agent_node", _build_client)
+
+    def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]:
+        """POST and yield the response body chunk-by-chunk, unmodified.
+
+        The stream is opened inside the generator and closed in ``finally`` so the
+        pooled connection is released even if the consumer stops early. Bytes are
+        forwarded verbatim — decoding or line-splitting is the Console layer's job.
+        """
+        with self._client.stream("POST", url, json=json) as response:
+            response.raise_for_status()
+            yield from response.iter_bytes()
+
+    def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]:
+        response = self._client.post(url, json=json)
+        response.raise_for_status()
+        return response.json()
+
+    def get(self, url: str) -> Any:
+        response = self._client.get(url)
+        response.raise_for_status()
+        return response.json()
+
+    def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]:
+        response = self._client.post(url, files={"file": (filename, content)})
+        response.raise_for_status()
+        return response.json()

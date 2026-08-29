@@ -100,11 +100,29 @@ def build_instance_service() -> Any:
 def build_node_client(node_id: str) -> tuple[Any, str]:
     """Construct a NodeAgentClient for the bound node; returns (client, node_id).
 
-    The real gevent HTTP transport to the node's internal URL is wired in the
-    target environment (Task 14). Kept behind this seam so the controller and its
-    tests do not depend on live node networking.
+    The node's internal URL is read from the trusted ``nodes`` table (durable
+    identity registered by the Node Agent at startup). Redis carries the volatile
+    heartbeat/water-mark, but ``RedisRuntimeState`` is async and the Console API
+    is a gevent sync stack (G-5), so the sync ``nodes`` row is the authority here.
+    The gevent HTTP transport is injected; kept behind this seam so the controller
+    and its tests do not depend on live node networking.
     """
-    raise NotImplementedError("node client transport wiring is environment-specific (Task 14)")
+    from configs import dify_config
+    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+    from core.db.session_factory import session_factory
+    from models import Node
+
+    with session_factory.create_session() as session:
+        node = session.get(Node, node_id)
+        internal_url = node.internal_url if node is not None else None
+
+    if not internal_url:
+        internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
+    if not internal_url:
+        raise AppInstanceUnavailableHTTPError()
+
+    return NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url), node_id
 
 
 # --- helpers -----------------------------------------------------------------
