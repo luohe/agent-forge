@@ -53,6 +53,12 @@ def build_node_app(*, runner_token: str) -> web.Application:
     if not node_id:
         raise SystemExit("AGENT_NODE_ID is required for the Node Agent")
 
+    internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(
+        dify_config, "AGENT_NODE_INTERNAL_URL", None
+    )
+    if not internal_url:
+        raise SystemExit("AGENT_NODE_INTERNAL_URL is required so the control plane can reach this node")
+
     apps_root = getattr(dify_config, "AGENT_NODE_APPS_ROOT", "/data/agent-apps")
     image = getattr(dify_config, "AGENT_APP_IMAGE", "agentforge-app:latest")
     layer_size = getattr(dify_config, "AGENT_APP_DEFAULT_LAYER_SIZE", "2G")
@@ -71,7 +77,7 @@ def build_node_app(*, runner_token: str) -> web.Application:
     def file_store_factory(app_id: str) -> LocalFileStore:
         return LocalFileStore(app_id=app_id, data_path=f"{apps_root.rstrip('/')}/{app_id}")
 
-    return create_node_app(
+    app = create_node_app(
         node_id=node_id,
         container_manager=manager,
         runner_proxy=_build_runner_proxy(
@@ -81,6 +87,51 @@ def build_node_app(*, runner_token: str) -> web.Application:
         apps_root=apps_root,
         container_cleaner=cleaner,
     )
+    _attach_heartbeat(app, node_id=node_id, internal_url=internal_url, apps_root=apps_root)
+    return app
+
+
+def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, apps_root: str) -> None:
+    """Register this node online and beat its water-mark for the whole app lifetime.
+
+    Without this the ``nodes`` table stays empty and the control plane's
+    ``PgNodeScheduler`` can never pick this node (the missing Task 8/9 wiring).
+    The sync engine is configured here so the registrar's ``asyncio.to_thread``
+    write has a session factory (mirrors ``entrypoints/agent_worker.py``).
+    """
+    import redis.asyncio as aioredis
+    from sqlalchemy import create_engine
+
+    from configs import dify_config
+    from core.agent_sdk.adapters.pg_node_registrar import PgNodeRegistrar
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
+    from core.db.session_factory import SessionFactory, configure_session_factory
+
+    engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
+    configure_session_factory(engine)
+
+    heartbeat = Heartbeat(
+        identity=NodeIdentity(node_id=node_id, internal_url=internal_url),
+        redis_state=RedisRuntimeState(aioredis.from_url(_redis_url(dify_config))),
+        registrar=PgNodeRegistrar(session_factory=SessionFactory.create_session),
+        resource_sampler=lambda: sample_resources(apps_root),
+    )
+
+    async def _on_startup(_app: web.Application) -> None:
+        await heartbeat.start()
+
+    async def _on_cleanup(_app: web.Application) -> None:
+        await heartbeat.stop()
+
+    app.on_startup.append(_on_startup)
+    app.on_cleanup.append(_on_cleanup)
+
+
+def _redis_url(config: object) -> str:
+    from entrypoints.agent_worker import build_redis_url
+
+    return build_redis_url(config)
 
 
 def _provider_env() -> dict[str, str]:

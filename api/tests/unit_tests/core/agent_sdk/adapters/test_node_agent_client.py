@@ -91,6 +91,15 @@ def test_stop_posts_control_call() -> None:
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/stop")
 
 
+def test_ensure_posts_to_ensure_endpoint() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.ensure("app-1")
+    assert result == {"accepted": True}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/ensure")
+    assert transport.posted[0][1] == {}
+
+
 def test_list_and_get_are_non_stream() -> None:
     transport = FakeTransport()
     client = _client(transport)

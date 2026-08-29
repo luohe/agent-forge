@@ -268,6 +268,20 @@ def test_entrypoint_requires_node_id(monkeypatch) -> None:
         agent_node.build_node_app(runner_token="tok")
 
 
+def test_entrypoint_requires_internal_url(monkeypatch) -> None:
+    # A node must advertise a reachable internal_url or the control plane can
+    # never ensure/reach it — fail fast before touching docker/DB.
+    import pytest
+
+    from entrypoints import agent_node
+
+    monkeypatch.setenv("AGENT_NODE_ID", "node-a")
+    monkeypatch.delenv("AGENT_NODE_INTERNAL_URL", raising=False)
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_INTERNAL_URL", None, raising=False)
+    with pytest.raises(SystemExit):
+        agent_node.build_node_app(runner_token="tok")
+
+
 def test_entrypoint_sample_resources_shape(tmp_path) -> None:
     from entrypoints import agent_node
 

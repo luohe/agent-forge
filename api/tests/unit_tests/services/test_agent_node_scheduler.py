@@ -8,9 +8,12 @@ healthiest remaining candidate; when none qualify it raises ``NoAvailableNode``.
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
-from services.agent_node_scheduler import AgentNodeScheduler, NoAvailableNode
+from models.agent_app_instance import Node, NodeStatus
+from services.agent_node_scheduler import AgentNodeScheduler, NoAvailableNode, PgNodeScheduler
 
 
 class _FakeRedis:
@@ -54,3 +57,37 @@ def test_scheduler_raises_when_no_online_nodes() -> None:
     redis = _FakeRedis([])
     with pytest.raises(NoAvailableNode):
         AgentNodeScheduler(redis_state=redis).pick_node()
+
+
+# --- PgNodeScheduler: sync selection from the nodes table (Task 8/9 wiring) ---
+
+
+@pytest.fixture
+def node_session_factory():
+    engine = create_engine("sqlite://")
+    Node.__table__.create(engine)
+    return sessionmaker(bind=engine, class_=Session)
+
+
+def _seed_node(session_factory, node_id, *, status, internal_url="http://10.0.0.1:8100"):
+    with session_factory() as session:
+        session.add(Node(node_id=node_id, internal_url=internal_url, status=status))
+        session.commit()
+
+
+def test_pg_scheduler_picks_online_node(node_session_factory) -> None:
+    _seed_node(node_session_factory, "node-a", status=NodeStatus.ONLINE)
+    picked = PgNodeScheduler(session_factory=node_session_factory).pick_node()
+    assert picked.node_id == "node-a"
+    assert picked.internal_url == "http://10.0.0.1:8100"
+
+
+def test_pg_scheduler_skips_offline_node(node_session_factory) -> None:
+    _seed_node(node_session_factory, "node-off", status=NodeStatus.OFFLINE)
+    with pytest.raises(NoAvailableNode):
+        PgNodeScheduler(session_factory=node_session_factory).pick_node()
+
+
+def test_pg_scheduler_raises_when_no_nodes(node_session_factory) -> None:
+    with pytest.raises(NoAvailableNode):
+        PgNodeScheduler(session_factory=node_session_factory).pick_node()

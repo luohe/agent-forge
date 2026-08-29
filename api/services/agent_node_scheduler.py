@@ -10,9 +10,14 @@ surface a 409 instead of binding to an unusable node.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
+from sqlalchemy.orm import Session
+
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
+from models.agent_app_instance import Node, NodeStatus
 
 # Below this free-disk percentage a node is "protected" and never scheduled onto.
 DISK_PROTECTION_LINE_PCT = 10.0
@@ -45,3 +50,38 @@ class AgentNodeScheduler:
         if not eligible:
             raise NoAvailableNode("no online node above the disk protection line")
         return max(eligible, key=lambda node: node.disk_free_pct)
+
+
+@dataclass(frozen=True)
+class PickedNode:
+    """A node choice from the PG nodes table (no Redis water-mark here)."""
+
+    node_id: str
+    internal_url: str | None
+
+
+class PgNodeScheduler:
+    """Picks an online node by reading the PG ``nodes`` table synchronously.
+
+    The Console API is a gevent sync stack (G-5) and cannot ``await`` the async
+    ``RedisRuntimeState``, so this scheduler reads node liveness from the durable
+    ``nodes`` table (``status == online``) instead of the Redis water-marks. The
+    trade-off is that the disk protection line (a Redis-only metric) is not
+    applied — acceptable for the single-node case; multi-node load balancing can
+    layer a Redis-backed scheduler back on later.
+    """
+
+    def __init__(self, *, session_factory: Callable[[], Session]) -> None:
+        self._session_factory = session_factory
+
+    def pick_node(self) -> PickedNode:
+        with self._session_factory() as session:
+            node = (
+                session.query(Node)
+                .filter(Node.status == NodeStatus.ONLINE)
+                .order_by(Node.updated_at.desc())
+                .first()
+            )
+        if node is None:
+            raise NoAvailableNode("no online node registered in the nodes table")
+        return PickedNode(node_id=node.node_id, internal_url=node.internal_url)
