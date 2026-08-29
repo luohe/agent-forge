@@ -472,40 +472,6 @@ vi.mock('../components/preview/agent-preview-session-chat', async () => {
   }
 })
 
-vi.mock('../components/preview/preview-chat', () => ({
-  AgentPreviewChat: (props: {
-    clearChatList?: boolean
-    conversationId?: string | null
-    draftType?: 'debug_build'
-    onSaveDraftBeforeRun?: () => Promise<unknown>
-    onConversationIdChange?: (conversationId: string) => void
-  }) => {
-    return (
-      <div role="region" aria-label="preview-chat">
-        <span>{`preview:${props.conversationId ?? 'none'}`}</span>
-        <span>{`clear:${props.clearChatList ? 'yes' : 'no'}`}</span>
-        <span>{`draftType:${props.draftType ?? 'draft'}`}</span>
-        <button
-          type="button"
-          onClick={() => props.onConversationIdChange?.('preview-conversation-new')}
-        >
-          save preview conversation
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            void props.onSaveDraftBeforeRun?.().then(() => {
-              props.onConversationIdChange?.('preview-conversation-new')
-            })
-          }}
-        >
-          send preview message
-        </button>
-      </div>
-    )
-  },
-}))
-
 vi.mock('../components/preview/chat-features-panel', () => ({
   AgentChatFeaturesPanel: (props: {
     appFeatures?: {
