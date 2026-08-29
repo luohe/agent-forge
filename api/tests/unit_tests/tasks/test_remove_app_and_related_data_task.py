@@ -12,6 +12,7 @@ from models import AppStar
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.workflow import WorkflowArchiveLog
 from tasks.remove_app_and_related_data_task import (
+    _delete_agent_app_instance,
     _delete_app_stars,
     _delete_app_workflow_archive_logs,
     _delete_archived_workflow_run_files,
@@ -189,3 +190,72 @@ class TestDeleteArchivedWorkflowRunFiles:
         storage.list_objects.assert_called_once_with("tenant-1/app_id=app-1/")
         storage.delete_object.assert_has_calls([call("key-1"), call("key-2")], any_order=False)
         assert "Deleted 2 archive objects for app app-1" in caplog.text
+
+
+class TestDeleteAgentAppInstance:
+    """Symmetric teardown of the App container instance binding + Redis water-mark."""
+
+    def _factory(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from models.agent_app_instance import AgentAppInstance, Node
+
+        engine = create_engine("sqlite://")
+        Node.__table__.create(engine)
+        AgentAppInstance.__table__.create(engine)
+        return sessionmaker(bind=engine, class_=Session)
+
+    def _seed(self, factory, *, app_id, tenant_id):
+        from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
+
+        with factory() as session:
+            session.add(
+                AgentAppInstance(
+                    app_id=app_id,
+                    tenant_id=tenant_id,
+                    node_id="node-a",
+                    status=AppInstanceStatus.READY,
+                    generation=0,
+                    local_data_path=f"/data/agent-apps/{app_id}",
+                )
+            )
+            session.commit()
+
+    def test_deletes_row_and_clears_redis(self, monkeypatch):
+        import tasks.remove_app_and_related_data_task as task_module
+        from models.agent_app_instance import AgentAppInstance
+
+        factory = self._factory()
+        self._seed(factory, app_id="app-1", tenant_id="tenant-1")
+        # A different tenant's row with the same app_id must survive (scoping).
+        self._seed(factory, app_id="app-2", tenant_id="tenant-2")
+
+        monkeypatch.setattr(task_module.session_factory, "create_session", factory)
+        redis = MagicMock()
+        monkeypatch.setattr("extensions.ext_redis.redis_client", redis)
+
+        _delete_agent_app_instance("tenant-1", "app-1")
+
+        with factory() as session:
+            assert session.query(AgentAppInstance).filter_by(app_id="app-1").count() == 0
+            assert session.query(AgentAppInstance).filter_by(app_id="app-2").count() == 1
+        # Redis water-mark cleared with the sync client, correct key shape.
+        redis.delete.assert_called_once()
+        assert redis.delete.call_args[0][0].endswith("agent:app:runtime:app-1")
+
+    def test_redis_failure_does_not_raise(self, monkeypatch, caplog: pytest.LogCaptureFixture):
+        import tasks.remove_app_and_related_data_task as task_module
+
+        factory = self._factory()
+        self._seed(factory, app_id="app-1", tenant_id="tenant-1")
+
+        monkeypatch.setattr(task_module.session_factory, "create_session", factory)
+        redis = MagicMock()
+        redis.delete.side_effect = Exception("redis down")
+        monkeypatch.setattr("extensions.ext_redis.redis_client", redis)
+
+        with caplog.at_level(logging.WARNING, logger=task_module.logger.name):
+            _delete_agent_app_instance("tenant-1", "app-1")
+
+        assert "Failed to clear agent app runtime key for app app-1" in caplog.text

@@ -63,6 +63,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
     start_at = time.perf_counter()
     try:
         _cleanup_active_agent_runtime_sessions_for_app(tenant_id, app_id)
+        _delete_agent_app_instance(tenant_id, app_id)
         # Delete related data
         _delete_app_model_configs(tenant_id, app_id)
         _delete_app_site(tenant_id, app_id)
@@ -166,6 +167,36 @@ def _cleanup_active_agent_runtime_sessions_for_app(tenant_id: str, app_id: str, 
                 app_id,
             )
             return
+
+
+def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
+    """Delete the App container instance binding + its Redis runtime water-mark.
+
+    The symmetric teardown for provisioning: drops the ``agent_app_instances``
+    row (scoped by tenant, api-tenant-boundary) and clears the volatile Redis
+    runtime key. Redis is cleared with the *synchronous* client — the service's
+    ``clear_app_runtime`` is async and cannot be awaited from this sync Celery
+    worker — using the same key shape (``agent:app:runtime:{app_id}``).
+    Container / local-dir teardown on the node is a separate concern.
+    """
+    from extensions.ext_redis import redis_client
+    from extensions.redis_names import serialize_redis_name
+    from models.agent_app_instance import AgentAppInstance
+
+    with session_factory.create_session() as session:
+        session.execute(
+            delete(AgentAppInstance)
+            .where(AgentAppInstance.app_id == app_id, AgentAppInstance.tenant_id == tenant_id)
+            .execution_options(synchronize_session=False)
+        )
+        session.commit()
+
+    try:
+        redis_client.delete(serialize_redis_name(f"agent:app:runtime:{app_id}"))
+    except Exception:
+        # A stale water-mark is reaped by the node membership TTL; never fail
+        # app deletion on a Redis hiccup.
+        logger.warning("Failed to clear agent app runtime key for app %s", app_id, exc_info=True)
 
 
 def _delete_app_model_configs(tenant_id: str, app_id: str):
