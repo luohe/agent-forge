@@ -18,6 +18,7 @@ text with no files is 422. Domain faults translate at this boundary:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -29,6 +30,7 @@ from werkzeug.exceptions import NotFound
 
 from controllers.console import console_ns
 from controllers.console.agent.error import (
+    AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
     EmptyMessageHTTPError,
@@ -39,11 +41,21 @@ from controllers.console.wraps import (
     setup_required,
     with_current_user,
 )
-from core.agent_sdk.exceptions import AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from libs.login import login_required
 from models import Account
+from models.agent_app_instance import AppInstanceStatus
+
+logger = logging.getLogger(__name__)
 
 _MAX_TEXT_BYTES = 65536
+
+# Instance statuses for which the node can answer a message/history projection.
+# Anything else (initializing / unavailable / maintenance / deleting) is reported
+# by status alone, without a node call.
+_SERVICEABLE_STATUSES = frozenset(
+    {AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED}
+)
 
 
 # --- payload / response contracts (Pydantic v2, extra forbidden) -------------
@@ -149,6 +161,25 @@ def _resolve_serviceable(service: Any, *, agent_id: str, tenant_id: str) -> Any:
         raise AppInstanceUnavailableHTTPError() from exc
     except AppInstanceMaintenance as exc:
         raise AppInstanceMaintenanceHTTPError() from exc
+    except AppInstanceInitializing as exc:
+        raise AppInstanceInitializingHTTPError() from exc
+
+
+def _trigger_provisioning(app_id: str, tenant_id: str) -> None:
+    """Kick off async instance provisioning for an app that has no instance yet.
+
+    The lazy (cold-path) counterpart to the ``app_was_created`` signal: an app
+    whose instance was never provisioned (signal missed, or no node was online at
+    creation) gets one enqueued on first Preview access. Idempotent and
+    non-blocking — a duplicate enqueue is safe, and a broker hiccup must not turn
+    a "still starting" answer into a 500.
+    """
+    from tasks.create_agent_app_instance_task import create_agent_app_instance_task
+
+    try:
+        create_agent_app_instance_task.delay(app_id)
+    except Exception:
+        logger.exception("Failed to queue lazy provisioning for app %s", app_id)
 
 
 def _sse_response(stream: Callable[[], Any]) -> Response:
@@ -200,12 +231,17 @@ class PreviewSessionMessagesApi(Resource):
     def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
         """Send a message; stream the Runner SSE back verbatim (first: message_accepted)."""
         tenant_id = current_user.current_tenant_id
-        _require_app_id(tenant_id=tenant_id, agent_id=str(agent_id))
+        app_id = _require_app_id(tenant_id=tenant_id, agent_id=str(agent_id))
         payload = PreviewMessagePayload.model_validate(request.get_json() or {})
         _validate_message(payload)
 
         service = build_instance_service()
         resolved = _resolve_serviceable(service, agent_id=str(agent_id), tenant_id=tenant_id)
+        if resolved is None:
+            # No instance yet (signal missed or no node was online at creation):
+            # kick off provisioning and tell the client to wait, rather than 500.
+            _trigger_provisioning(app_id, tenant_id)
+            raise AppInstanceInitializingHTTPError()
         client, _ = build_node_client(resolved.node_id)
 
         body = payload.model_dump()
@@ -247,7 +283,23 @@ class PreviewSessionDetailApi(Resource):
         service = build_instance_service()
         resolved = service.resolve_for_request(agent_id=str(agent_id), tenant_id=tenant_id)
         if resolved is None:
-            raise NotFound("Agent not found")
+            # The app exists (owner chain matched) but has no instance yet: kick off
+            # provisioning and report "initializing" so the UI shows a starting
+            # notice and polls, instead of a 404 that reads as "agent gone".
+            _trigger_provisioning(app_id, tenant_id)
+            return {
+                "session_id": str(session_id),
+                "instance_status": AppInstanceStatus.INITIALIZING.value,
+                "messages": [],
+            }, 200
+        if resolved.status not in _SERVICEABLE_STATUSES:
+            # Still starting / not serviceable: report status without a node call
+            # (the node cannot answer a message projection for a down instance).
+            return {
+                "session_id": str(session_id),
+                "instance_status": str(resolved.status),
+                "messages": [],
+            }, 200
         client, _ = build_node_client(resolved.node_id)
         messages = client.get_messages(app_id, str(session_id))
         return {

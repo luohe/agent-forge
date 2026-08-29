@@ -18,6 +18,7 @@ from werkzeug.exceptions import NotFound
 
 from controllers.console import console_ns
 from controllers.console.agent.error import (
+    AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
     EmptyMessageHTTPError,
@@ -29,7 +30,7 @@ from controllers.console.agent.preview_sessions import (
     PreviewSessionMessagesApi,
     PreviewSessionStopApi,
 )
-from core.agent_sdk.exceptions import AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 
 
 def _urls_for(resource: type) -> set[str]:
@@ -183,3 +184,113 @@ def test_maintenance_instance_409(app: Flask, monkeypatch) -> None:
     ):
         with pytest.raises(AppInstanceMaintenanceHTTPError):
             unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+
+
+# --- initializing instance -> 409 (A1) ---------------------------------------
+
+
+def test_initializing_instance_409(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    service = Mock()
+    service.resolve_for_request = Mock(side_effect=AppInstanceInitializing("starting"))
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+    api = PreviewSessionMessagesApi()
+    valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=valid
+    ):
+        with pytest.raises(AppInstanceInitializingHTTPError):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+
+
+# --- lazy provisioning: no instance -> trigger + initializing (A2/A3) --------
+
+
+def test_message_with_no_instance_triggers_provisioning(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    service = Mock()
+    service.resolve_for_request = Mock(return_value=None)  # owner chain ok, no instance row
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+    delay = Mock()
+    monkeypatch.setattr(
+        "tasks.create_agent_app_instance_task.create_agent_app_instance_task.delay",
+        delay,
+    )
+    api = PreviewSessionMessagesApi()
+    valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=valid
+    ):
+        with pytest.raises(AppInstanceInitializingHTTPError):
+            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+    # Instead of a 500 on None.node_id, the cold path enqueues provisioning.
+    delay.assert_called_once_with("app-1")
+
+
+def test_detail_with_no_instance_reports_initializing(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    service = Mock()
+    service.resolve_for_request = Mock(return_value=None)
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+    delay = Mock()
+    monkeypatch.setattr(
+        "tasks.create_agent_app_instance_task.create_agent_app_instance_task.delay",
+        delay,
+    )
+    node_client = Mock()
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_node_client",
+        Mock(return_value=(node_client, "node-a")),
+    )
+    api = PreviewSessionDetailApi()
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}", method="GET"):
+        body, status = unwrap(api.get)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+    assert status == 200
+    assert body["instance_status"] == "initializing"
+    assert body["messages"] == []
+    delay.assert_called_once_with("app-1")
+    node_client.get_messages.assert_not_called()  # no node call for a missing instance
+
+
+def test_detail_with_initializing_instance_skips_node_call(app: Flask, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.resolve_preview_app_id",
+        Mock(return_value="app-1"),
+    )
+    resolved = SimpleNamespace(app_id="app-1", node_id="node-a", status="initializing")
+    service = Mock()
+    service.resolve_for_request = Mock(return_value=resolved)
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_instance_service",
+        Mock(return_value=service),
+    )
+    node_client = Mock()
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_sessions.build_node_client",
+        Mock(return_value=(node_client, "node-a")),
+    )
+    api = PreviewSessionDetailApi()
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}", method="GET"):
+        body, status = unwrap(api.get)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+    assert status == 200
+    assert body["instance_status"] == "initializing"
+    assert body["messages"] == []
+    node_client.get_messages.assert_not_called()
