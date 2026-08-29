@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
-from core.agent_sdk.exceptions import AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from services.agent_app_instance_service import AgentAppInstanceService
 
@@ -96,6 +96,20 @@ def test_resolve_maps_maintenance_to_error(session_factory) -> None:
         app_resolver=lambda tenant_id, agent_id: app_id,
     )
     with pytest.raises(AppInstanceMaintenance):
+        service.resolve_for_request(agent_id="a-1", tenant_id="t-1", require_serviceable=True)
+
+
+def test_resolve_maps_initializing_to_distinct_error(session_factory) -> None:
+    # initializing is a distinct fault (not unavailable) so the UI shows "starting".
+    app_id = "3a3a3a3a-3a3a-3a3a-3a3a-3a3a3a3a3a3a"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING)
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        app_resolver=lambda tenant_id, agent_id: app_id,
+    )
+    with pytest.raises(AppInstanceInitializing):
         service.resolve_for_request(agent_id="a-1", tenant_id="t-1", require_serviceable=True)
 
 
@@ -208,3 +222,49 @@ def test_delete_instance_removes_row_and_clears_redis(session_factory) -> None:
     service.delete_instance(app_id=app_id)
     assert service.get_instance(app_id) is None
     assert redis.cleared == [app_id]
+
+
+# --- create_instance idempotency (Celery retry / duplicate signal safe) ------
+
+
+def _provisioning_service(session_factory, ensured: list[tuple]):
+    return AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda a, n, d: ensured.append((a, n, d)),
+    )
+
+
+def test_create_instance_is_idempotent_on_repeat(session_factory) -> None:
+    # A duplicate signal / Celery retry must not hit the UNIQUE(app_id) constraint.
+    app_id = "88888888-8888-8888-8888-888888888888"
+    ensured: list[tuple] = []
+    service = _provisioning_service(session_factory, ensured)
+
+    first = service.create_instance(app_id=app_id, tenant_id="t-1")
+    second = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert first.status == AppInstanceStatus.READY
+    assert second.status == AppInstanceStatus.READY
+    # The second call is a no-op: no duplicate node ensure, single row.
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    with session_factory() as session:
+        assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
+
+
+def test_create_instance_redrives_an_unavailable_row(session_factory) -> None:
+    # A prior failed provision (unavailable) is recovered, not duplicated.
+    app_id = "99999999-9999-9999-9999-999999999999"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.UNAVAILABLE)
+    ensured: list[tuple] = []
+    service = _provisioning_service(session_factory, ensured)
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.status == AppInstanceStatus.READY
+    # Reused the existing row's node/path, re-drove ensure once.
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    with session_factory() as session:
+        assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1

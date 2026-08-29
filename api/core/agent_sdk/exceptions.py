@@ -74,6 +74,16 @@ class AppInstanceMaintenance(AppInstanceError):  # noqa: N818
     code = "app_instance_maintenance"
 
 
+class AppInstanceInitializing(AppInstanceError):  # noqa: N818
+    """Instance is still being provisioned; the client should wait/poll (HTTP 409).
+
+    Distinct from ``AppInstanceUnavailable`` so the UI can show a "starting"
+    notice (retryable, expected) rather than a failure notice.
+    """
+
+    code = "app_instance_initializing"
+
+
 class SessionIncompatible(AppInstanceError):  # noqa: N818
     """Session is incompatible with the current container/SDK version (HTTP 409)."""
 

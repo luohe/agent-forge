@@ -25,6 +25,12 @@ class AppInstanceMaintenanceHTTPError(BaseHTTPException):
     code = 409
 
 
+class AppInstanceInitializingHTTPError(BaseHTTPException):
+    error_code = "app_instance_initializing"
+    description = "The App instance is being provisioned; wait and retry."
+    code = 409
+
+
 class MessageTooLargeHTTPError(BaseHTTPException):
     error_code = "message_too_large"
     description = "The message text exceeds the 65536-byte limit."

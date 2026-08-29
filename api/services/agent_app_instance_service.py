@@ -26,14 +26,21 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.agent_sdk.exceptions import AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
 
-# Statuses that cannot serve a message/file request and map to 409.
-_UNAVAILABLE_STATUSES = frozenset(
-    {AppInstanceStatus.UNAVAILABLE, AppInstanceStatus.DELETING, AppInstanceStatus.INITIALIZING}
+# Statuses that cannot serve a message/file request and map to 409 unavailable.
+# INITIALIZING is deliberately NOT here — it maps to a distinct "initializing"
+# fault so the UI can show a "starting" notice rather than a failure.
+_UNAVAILABLE_STATUSES = frozenset({AppInstanceStatus.UNAVAILABLE, AppInstanceStatus.DELETING})
+
+# Statuses that mean the instance is already provisioned; create_instance treats
+# them as a no-op (idempotent).
+_PROVISIONED_STATUSES = frozenset(
+    {AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED}
 )
 
 
@@ -58,8 +65,12 @@ class _RuntimeLike(Protocol):
     ...
 
 
+class _PickedNodeLike(Protocol):
+    node_id: str
+
+
 class _SchedulerLike(Protocol):
-    def pick_node(self) -> object: ...
+    def pick_node(self) -> _PickedNodeLike: ...
 
 
 class AgentAppInstanceService:
@@ -119,6 +130,8 @@ class AgentAppInstanceService:
     def _require_serviceable(self, resolved: ResolvedInstance) -> None:
         if resolved.status == AppInstanceStatus.MAINTENANCE:
             raise AppInstanceMaintenance(f"app {resolved.app_id} is in maintenance mode")
+        if resolved.status == AppInstanceStatus.INITIALIZING:
+            raise AppInstanceInitializing(f"app {resolved.app_id} instance is still initializing")
         if resolved.status in _UNAVAILABLE_STATUSES:
             raise AppInstanceUnavailable(f"app {resolved.app_id} instance is not serviceable: {resolved.status}")
 
@@ -143,19 +156,64 @@ class AgentAppInstanceService:
             return _to_resolved(instance) if instance is not None else None
 
     def create_instance(self, *, app_id: str, tenant_id: str) -> ResolvedInstance:
-        """Pick a node, persist an ``initializing`` row, then ensure the node OUT of txn.
+        """Idempotently provision an App instance: pick node, persist row, ensure node.
+
+        Idempotent so a Celery retry or a duplicate ``app_was_created`` signal is
+        safe (the row carries ``UNIQUE(app_id)``):
+
+        - an already-provisioned instance (ready/running/stopped) is returned
+          as-is (no-op);
+        - an ``initializing``/``unavailable`` row is reused and re-driven through
+          node ensure (recover a half-finished or failed provision);
+        - otherwise a node is picked and an ``initializing`` row is inserted,
+          with an ``IntegrityError`` fallback for the concurrent-insert race.
 
         On a successful Node ensure+self-check the row transitions to ``ready``;
-        on failure it transitions to ``unavailable`` (the maintenance scan reaps
-        it). The Node I/O never runs inside an open DB transaction.
+        on failure it transitions to ``unavailable``. Node I/O never runs inside
+        an open DB transaction.
         """
         if self._scheduler is None:
             raise RuntimeError("create_instance requires a scheduler")
+
+        existing = self.get_instance(app_id)
+        if existing is not None:
+            if existing.status in _PROVISIONED_STATUSES:
+                return existing
+            # A half-finished (initializing) or failed (unavailable) row: reuse it
+            # and re-drive node ensure rather than inserting a duplicate.
+            return self._ensure_node_and_finalize(
+                app_id=app_id,
+                node_id=existing.node_id,
+                data_path=existing.local_data_path,
+                generation=existing.generation,
+            )
+
         node = self._scheduler.pick_node()
         node_id = node.node_id
         data_path = f"{self._apps_root}/{app_id}"
 
         # 1) durable initializing row (committed before any external I/O)
+        generation = self._insert_initializing(app_id, tenant_id, node_id, data_path)
+        if generation is None:
+            # Lost the insert race to a concurrent provision; reuse the winner.
+            winner = self.get_instance(app_id)
+            if winner is not None and winner.status in _PROVISIONED_STATUSES:
+                return winner
+            assert winner is not None
+            return self._ensure_node_and_finalize(
+                app_id=app_id,
+                node_id=winner.node_id,
+                data_path=winner.local_data_path,
+                generation=winner.generation,
+            )
+
+        # 2) Node ensure + self-check OUTSIDE the transaction, then mark ready.
+        return self._ensure_node_and_finalize(
+            app_id=app_id, node_id=node_id, data_path=data_path, generation=generation
+        )
+
+    def _insert_initializing(self, app_id: str, tenant_id: str, node_id: str, data_path: str) -> int | None:
+        """Insert the initializing row; return its generation, or None on a UNIQUE race."""
         with self._session_factory() as session:
             instance = AgentAppInstance(
                 app_id=app_id,
@@ -166,10 +224,17 @@ class AgentAppInstanceService:
                 local_data_path=data_path,
             )
             session.add(instance)
-            session.commit()
-            generation = instance.generation
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                return None
+            return instance.generation
 
-        # 2) Node ensure + self-check OUTSIDE the transaction
+    def _ensure_node_and_finalize(
+        self, *, app_id: str, node_id: str, data_path: str, generation: int
+    ) -> ResolvedInstance:
+        """Run node ensure outside any txn, then transition ready (unavailable on failure)."""
         try:
             if self._node_ensure is not None:
                 self._node_ensure(app_id, node_id, data_path)
@@ -177,7 +242,6 @@ class AgentAppInstanceService:
             self.transition(app_id, AppInstanceStatus.UNAVAILABLE, generation=generation)
             raise
 
-        # 3) mark ready (generation-fenced)
         self.transition(app_id, AppInstanceStatus.READY, generation=generation)
         resolved = self.get_instance(app_id)
         assert resolved is not None
