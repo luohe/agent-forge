@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "Pratinjau {{name}}",
   "agentDetail.configure.preview.endUserAuth": "Autentikasi pengguna akhir",
   "agentDetail.configure.preview.error.streamInterrupted": "Respons terputus. Coba kirim lagi.",
+  "agentDetail.configure.preview.initializing.description": "Lingkungan pratinjau sedang dibuat. Ini hanya butuh sebentar.",
+  "agentDetail.configure.preview.initializing.title": "Menyiapkan pratinjau",
   "agentDetail.configure.preview.inputPlaceholder": "Kirim pesan ke {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Agen ini sedang dalam pemeliharaan. Saat ini hanya manajemen file yang tersedia.",
   "agentDetail.configure.preview.notReady.missingModel": "Pilih model untuk mulai men-debug.",

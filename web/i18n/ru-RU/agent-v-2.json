@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "Предпросмотр {{name}}",
   "agentDetail.configure.preview.endUserAuth": "Аутентификация конечного пользователя",
   "agentDetail.configure.preview.error.streamInterrupted": "Ответ прерван. Попробуйте отправить ещё раз.",
+  "agentDetail.configure.preview.initializing.description": "Создаётся среда предпросмотра. Это займёт всего мгновение.",
+  "agentDetail.configure.preview.initializing.title": "Подготовка предпросмотра",
   "agentDetail.configure.preview.inputPlaceholder": "Написать {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Этот агент на обслуживании. Сейчас доступно только управление файлами.",
   "agentDetail.configure.preview.notReady.missingModel": "Выберите модель, чтобы начать отладку.",

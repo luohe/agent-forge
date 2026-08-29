@@ -114,6 +114,21 @@ function DegradedNotice({
   )
 }
 
+function CreatingNotice() {
+  const { t } = useTranslation('agentV2')
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-12 text-center">
+      <span aria-hidden className="i-ri-loader-4-line size-6 animate-spin text-text-tertiary" />
+      <div className="system-md-medium text-text-secondary">
+        {t(($) => $['agentDetail.configure.preview.initializing.title'])}
+      </div>
+      <p className="max-w-100 body-md-regular text-text-tertiary">
+        {t(($) => $['agentDetail.configure.preview.initializing.description'])}
+      </p>
+    </div>
+  )
+}
+
 export function AgentPreviewSessionChat({
   agentId,
   agentName,
@@ -163,6 +178,14 @@ export function AgentPreviewSessionChat({
           status={instanceStatus as 'unavailable' | 'maintenance'}
           onRetry={() => void refresh()}
         />
+      </div>
+    )
+  }
+
+  if (instanceStatus === 'initializing') {
+    return (
+      <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+        <CreatingNotice />
       </div>
     )
   }

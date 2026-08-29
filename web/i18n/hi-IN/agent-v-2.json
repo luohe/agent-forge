@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "{{name}} का पूर्वावलोकन",
   "agentDetail.configure.preview.endUserAuth": "अंतिम-उपयोगकर्ता प्रमाणीकरण",
   "agentDetail.configure.preview.error.streamInterrupted": "प्रतिक्रिया बाधित हो गई। फिर से भेजने का प्रयास करें।",
+  "agentDetail.configure.preview.initializing.description": "पूर्वावलोकन वातावरण बनाया जा रहा है। इसमें बस एक पल लगता है।",
+  "agentDetail.configure.preview.initializing.title": "पूर्वावलोकन तैयार किया जा रहा है",
   "agentDetail.configure.preview.inputPlaceholder": "{{name}} को संदेश भेजें",
   "agentDetail.configure.preview.maintenance.description": "यह एजेंट रखरखाव में है। अभी केवल फ़ाइल प्रबंधन उपलब्ध है।",
   "agentDetail.configure.preview.notReady.missingModel": "डिबगिंग शुरू करने के लिए एक मॉडल चुनें.",

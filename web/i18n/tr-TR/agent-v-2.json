@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "{{name}} önizlemesi",
   "agentDetail.configure.preview.endUserAuth": "Son kullanıcı kimlik doğrulaması",
   "agentDetail.configure.preview.error.streamInterrupted": "Yanıt kesildi. Yeniden göndermeyi deneyin.",
+  "agentDetail.configure.preview.initializing.description": "Önizleme ortamı oluşturuluyor. Bu yalnızca birkaç saniye sürer.",
+  "agentDetail.configure.preview.initializing.title": "Önizleme hazırlanıyor",
   "agentDetail.configure.preview.inputPlaceholder": "{{name}} ile mesajlaş",
   "agentDetail.configure.preview.maintenance.description": "Bu aracı bakımda. Şu anda yalnızca dosya yönetimi kullanılabilir.",
   "agentDetail.configure.preview.notReady.missingModel": "Hata ayıklamaya başlamak için bir model seçin.",

@@ -101,6 +101,50 @@ describe('useAgentSession', () => {
     }
   })
 
+  it('maps a ready instance status value from the probe (not through the fault codes)', async () => {
+    // Regression: getSession returns the raw status *value* ("ready"), which must
+    // map to ready — not fall through a fault-code table and mis-resolve.
+    const { transport } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
+    expect(result.current.canSend).toBe(true)
+  })
+
+  it('stays initializing and cannot send while the probe reports initializing', async () => {
+    const getSession = vi.fn(async () => ({
+      instanceStatus: 'initializing',
+      messages: [] as ProjectedMessage[],
+    }))
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    await waitFor(() => expect(getSession).toHaveBeenCalled())
+    expect(result.current.instanceStatus).toBe('initializing')
+    // Composer is closed until the instance is ready.
+    expect(result.current.canSend).toBe(false)
+  })
+
+  it('polls while initializing and flips to ready once the instance is provisioned', async () => {
+    let call = 0
+    const getSession = vi.fn(async () => {
+      call += 1
+      return {
+        instanceStatus: call >= 2 ? 'ready' : 'initializing',
+        messages: [] as ProjectedMessage[],
+      }
+    })
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    // First probe: initializing (starts polling). A later poll sees ready.
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'), { timeout: 5000 })
+    expect(getSession.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
   it('accumulates multi-turn history without letting a new run overwrite prior turns', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() =>

@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "Vista previa de {{name}}",
   "agentDetail.configure.preview.endUserAuth": "Autenticación de usuario final",
   "agentDetail.configure.preview.error.streamInterrupted": "La respuesta se interrumpió. Intenta enviarla de nuevo.",
+  "agentDetail.configure.preview.initializing.description": "Se está creando el entorno de vista previa. Esto solo tomará un momento.",
+  "agentDetail.configure.preview.initializing.title": "Preparando la vista previa",
   "agentDetail.configure.preview.inputPlaceholder": "Enviar mensaje a {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Este agente está en mantenimiento. Por ahora solo está disponible la gestión de archivos.",
   "agentDetail.configure.preview.notReady.missingModel": "Selecciona un modelo para empezar a depurar.",

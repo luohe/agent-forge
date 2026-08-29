@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "Previzualizează {{name}}",
   "agentDetail.configure.preview.endUserAuth": "Autentificare utilizator final",
   "agentDetail.configure.preview.error.streamInterrupted": "Răspunsul a fost întrerupt. Încearcă să trimiți din nou.",
+  "agentDetail.configure.preview.initializing.description": "Mediul de previzualizare este în curs de creare. Durează doar o clipă.",
+  "agentDetail.configure.preview.initializing.title": "Se pregătește previzualizarea",
   "agentDetail.configure.preview.inputPlaceholder": "Trimite mesaj către {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Acest agent este în mentenanță. Momentan este disponibilă doar gestionarea fișierelor.",
   "agentDetail.configure.preview.notReady.missingModel": "Selectează un model pentru a începe depanarea.",

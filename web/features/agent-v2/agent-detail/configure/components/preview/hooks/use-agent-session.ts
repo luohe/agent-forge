@@ -59,7 +59,24 @@ export type UseAgentSessionResult = {
 const INSTANCE_FAULT_STATUS: Record<string, PreviewInstanceStatus> = {
   app_instance_unavailable: 'unavailable',
   app_instance_maintenance: 'maintenance',
+  app_instance_initializing: 'initializing',
 }
+
+// The detail probe returns the raw instance *status value* (contract §3), not an
+// error code — mapped here separately from the 409 fault codes above.
+const INSTANCE_STATUS_VALUE: Record<string, PreviewInstanceStatus> = {
+  initializing: 'initializing',
+  ready: 'ready',
+  running: 'ready',
+  stopped: 'ready',
+  unavailable: 'unavailable',
+  maintenance: 'maintenance',
+}
+
+// Stop polling for readiness after this long so a permanently stuck instance
+// does not poll forever; the user still has the manual restart control.
+const INITIALIZING_POLL_INTERVAL_MS = 2000
+const INITIALIZING_POLL_TIMEOUT_MS = 120000
 
 function faultStatus(error: unknown): PreviewInstanceStatus | null {
   if (typeof error !== 'object' || error === null) return null
@@ -238,33 +255,59 @@ export function useAgentSession({
 
   // Probe the instance once per session + list sessions, and load the selected
   // session's stored history. Re-runs when sessionId changes (session switch).
-  // No polling.
+  // Polls ONLY while the backend reports "initializing" (instance still being
+  // provisioned), with a hard timeout so a stuck instance never polls forever.
   useEffect(() => {
     let cancelled = false
+    let pollTimer: ReturnType<typeof setInterval> | null = null
+    const startedAt = Date.now()
     // A new session selection starts clean; allow history hydration for it.
     hasLocalActivityRef.current = false
     void transport.listSessions(agentId).catch(() => [])
     if (!sessionId) return () => {}
-    transport
-      .getSession(agentId, sessionId)
-      .then((res) => {
-        if (cancelled) return
-        const mapped = INSTANCE_FAULT_STATUS[res.instanceStatus]
-        setInstanceStatus(mapped ?? 'ready')
-        // Hydrate the selected session's stored history — but never clobber
-        // local optimistic state if the user has already started sending.
-        if (hasLocalActivityRef.current) return
-        setHistory(projectHistory(res.messages))
-        const fresh = createInitialSessionState()
-        runStateRef.current = fresh
-        setRunState(fresh)
-      })
-      .catch((probeError) => {
-        if (cancelled) return
-        setInstanceStatus(faultStatus(probeError) ?? 'unavailable')
-      })
+
+    const stopPolling = () => {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer)
+        pollTimer = null
+      }
+    }
+
+    const probe = () => {
+      transport
+        .getSession(agentId, sessionId)
+        .then((res) => {
+          if (cancelled) return
+          const mapped = INSTANCE_STATUS_VALUE[res.instanceStatus] ?? 'unavailable'
+          setInstanceStatus(mapped)
+          if (mapped === 'initializing') {
+            // Keep polling until ready (or timeout); do not hydrate an empty
+            // history over the top of nothing repeatedly.
+            if (pollTimer === null && Date.now() - startedAt < INITIALIZING_POLL_TIMEOUT_MS)
+              pollTimer = setInterval(probe, INITIALIZING_POLL_INTERVAL_MS)
+            else if (Date.now() - startedAt >= INITIALIZING_POLL_TIMEOUT_MS) stopPolling()
+            return
+          }
+          stopPolling()
+          // Hydrate the selected session's stored history — but never clobber
+          // local optimistic state if the user has already started sending.
+          if (hasLocalActivityRef.current) return
+          setHistory(projectHistory(res.messages))
+          const fresh = createInitialSessionState()
+          runStateRef.current = fresh
+          setRunState(fresh)
+        })
+        .catch((probeError) => {
+          if (cancelled) return
+          stopPolling()
+          setInstanceStatus(faultStatus(probeError) ?? 'unavailable')
+        })
+    }
+
+    probe()
     return () => {
       cancelled = true
+      stopPolling()
     }
   }, [agentId, sessionId, transport])
 
@@ -284,8 +327,9 @@ export function useAgentSession({
     ]
   }, [history, runState.answer, runState.isRunning, runState.currentRunId])
 
-  const canSend =
-    (instanceStatus === 'ready' || instanceStatus === 'initializing') && !!sessionIdRef.current
+  // Only a ready instance accepts a message. While initializing/unavailable/
+  // maintenance the composer is closed; message_accepted flips status to ready.
+  const canSend = instanceStatus === 'ready' && !!sessionIdRef.current
 
   return {
     messages,

@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "Xem trước {{name}}",
   "agentDetail.configure.preview.endUserAuth": "Xác thực người dùng cuối",
   "agentDetail.configure.preview.error.streamInterrupted": "Phản hồi đã bị gián đoạn. Hãy thử gửi lại.",
+  "agentDetail.configure.preview.initializing.description": "Đang tạo môi trường xem trước. Quá trình này chỉ mất một lát.",
+  "agentDetail.configure.preview.initializing.title": "Đang chuẩn bị bản xem trước",
   "agentDetail.configure.preview.inputPlaceholder": "Nhắn cho {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Tác nhân này đang bảo trì. Hiện chỉ có thể quản lý tệp.",
   "agentDetail.configure.preview.notReady.missingModel": "Chọn một mô hình để bắt đầu gỡ lỗi.",

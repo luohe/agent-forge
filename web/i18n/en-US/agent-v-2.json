@@ -160,6 +160,8 @@
   "agentDetail.configure.preview.empty.title": "Preview {{name}}",
   "agentDetail.configure.preview.endUserAuth": "End-user authentication",
   "agentDetail.configure.preview.error.streamInterrupted": "The response was interrupted. Try sending again.",
+  "agentDetail.configure.preview.initializing.description": "The preview environment is being created. This only takes a moment.",
+  "agentDetail.configure.preview.initializing.title": "Preparing preview",
   "agentDetail.configure.preview.inputPlaceholder": "Message {{name}}",
   "agentDetail.configure.preview.maintenance.description": "This agent is under maintenance. Only file management is available right now.",
   "agentDetail.configure.preview.notReady.missingModel": "Select a model to start debugging.",

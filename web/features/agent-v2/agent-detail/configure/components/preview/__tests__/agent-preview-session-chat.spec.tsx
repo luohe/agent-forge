@@ -106,6 +106,22 @@ describe('AgentPreviewSessionChat', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('shows the creating notice while the instance is initializing', () => {
+    sessionState.current = makeSession({ instanceStatus: 'initializing', canSend: false })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.initializing.title'),
+    ).toBeInTheDocument()
+    // Not degraded: no unavailable retry, and no composer yet.
+    expect(
+      screen.queryByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.unavailable.retry',
+      }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByTestId('chat')).not.toBeInTheDocument()
+  })
+
   it('renders session messages through the chat surface', () => {
     sessionState.current = makeSession({
       messages: [
