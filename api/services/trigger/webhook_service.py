@@ -793,9 +793,7 @@ class WebhookService:
         TODO: Route to AgentForge runtime when ready.
         Exit condition: AgentForge runtime supports webhook-triggered agent execution.
         """
-        raise NotImplementedError(
-            "Legacy workflow execution removed; awaiting AgentForge runtime integration"
-        )
+        raise NotImplementedError("Legacy workflow execution removed; awaiting AgentForge runtime integration")
 
     @classmethod
     def generate_webhook_response(cls, node_config: NodeConfigDict) -> tuple[dict[str, Any], int]:

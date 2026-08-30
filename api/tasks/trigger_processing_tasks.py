@@ -53,28 +53,33 @@ if TYPE_CHECKING:
 # Stub types for removed workflow modules
 class PluginTriggerMetadata:
     """Stub for removed services.workflow.entities.PluginTriggerMetadata"""
+
     def __init__(self, **kwargs: Any) -> None:
         for k, v in kwargs.items():
             setattr(self, k, v)
 
     def model_dump_json(self) -> str:
         import json
+
         return json.dumps(dict(self.__dict__))
 
 
 class PluginTriggerData:
     """Stub for removed services.workflow.entities.PluginTriggerData"""
+
     def __init__(self, **kwargs: Any) -> None:
         for k, v in kwargs.items():
             setattr(self, k, v)
 
     def model_dump_json(self) -> str:
         import json
+
         return json.dumps(dict(self.__dict__))
 
 
 class PluginTriggerDispatchData:
     """Stub for removed services.workflow.entities.PluginTriggerDispatchData"""
+
     @classmethod
     def model_validate(cls, data: Any) -> "PluginTriggerDispatchData":
         obj = cls()
