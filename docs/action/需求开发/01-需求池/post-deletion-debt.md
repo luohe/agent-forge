@@ -63,7 +63,23 @@
 
 ## P0：删除 Agent App 未拆除运行时容器 / 本地目录 / 节点内存
 
-> 状态: 待处理 | 日期: 2026-08-30
+> 状态: 已完成 | 日期: 2026-08-30
+
+### 修复结论（2026-08-30）
+
+采用**方案 A**：删除主链（异步 `remove_app_and_related_data_task`）通知 node 拆容器 + 删本地目录。commit `d276072`（已合入 main）。
+
+- `api/core/agent_sdk/adapters/node_agent_client.py`：新增 `destroy(app_id)`（对称 `ensure`，POST `/nodes/apps/{app_id}/destroy`）。
+- `api/core/agent_sdk/node/http_surface.py`：新增 `_destroy` handler + 路由——`manager.destroy(app_id)` 删容器，再 `shutil.rmtree(_app_data_path, ignore_errors=True)` 全删本地目录（workspace+claude，方案 A）；目录删除失败仅记 warning。
+- `api/tasks/remove_app_and_related_data_task.py`：`_delete_agent_app_instance` 修顺序——**先读** `AgentAppInstance` 行拿 `node_id`（删行前）→ `_notify_node_destroy` 通知 node → **再删** DB 行 + Redis。node 不可达仅记 warning 不抛（靠 node 重启 `remove_labelled` 兜底）；`node_id` 从按 `tenant_id` 过滤的行读取，不信 payload。
+- 回归测试全绿：`test_node_agent_client.py`、`test_node_http_surface.py`、`test_remove_app_and_related_data_task.py`（destroy 发 POST、删容器+目录、目录不存在不报错、先读 node_id 再删行的顺序、node 通知失败被吞不抛）。
+- 真实 E2E：造 agent → 容器+目录起来 → 删除 → 容器被 remove、`agent-apps/{app_id}/` 目录消失、DB 行 + Redis 键清除，异步耗时 0.59s。
+
+节点内存 `SessionRegistry` / `SessionActor` 随容器销毁一并回收（只在容器内 Runner 实例化），无需单独处理。
+
+以下为原始需求记录，保留备查。
+
+---
 
 **现象（实证）：** 删除 Agent App 后，DB 与 Redis 清理干净，但**容器残留**。定位删除 405 时抓到活证据：运行中容器 `priceless_kilby` 的 label `agentforge-app=fa2f43ab-...`，而该 app 已不在 DB agent 列表中；`~/.agentforge/agent-apps/fa2f43ab-.../` 目录也残留。
 
