@@ -100,6 +100,15 @@ def test_ensure_posts_to_ensure_endpoint() -> None:
     assert transport.posted[0][1] == {}
 
 
+def test_destroy_posts_to_destroy_endpoint() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.destroy("app-1")
+    assert result == {"accepted": True}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/destroy")
+    assert transport.posted[0][1] == {}
+
+
 def test_list_and_get_are_non_stream() -> None:
     transport = FakeTransport()
     client = _client(transport)

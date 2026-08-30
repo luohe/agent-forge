@@ -19,12 +19,16 @@ the injected container manager / cleaner.
 from __future__ import annotations
 
 import json
+import logging
+import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Protocol
 
 from aiohttp import web
 
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
+
+logger = logging.getLogger(__name__)
 
 _NODE_ID_KEY = web.AppKey("node_id", str)
 _MANAGER_KEY = web.AppKey("container_manager", object)
@@ -62,6 +66,25 @@ async def _ensure(request: web.Request) -> web.Response:
     node_id = request.app[_NODE_ID_KEY]
     await manager.ensure(app_id, node_id, _app_data_path(request, app_id))
     return web.json_response({"ensured": True})
+
+
+async def _destroy(request: web.Request) -> web.Response:
+    """Tear down the App's container and remove its local data dir (option A: full).
+
+    Container removal is the point of this call; the local-dir removal is
+    best-effort — a missing or partially-removed dir must not fail the request
+    (the container is already gone, and a stale dir is harmless). The dir is the
+    App's own ``{apps_root}/{app_id}`` subtree (workspace + claude), never outside.
+    """
+    app_id = request.match_info["app_id"]
+    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    await manager.destroy(app_id)
+    app_dir = _app_data_path(request, app_id)
+    try:
+        shutil.rmtree(app_dir, ignore_errors=True)
+    except Exception:
+        logger.warning("Failed to remove local dir for app %s", app_id, exc_info=True)
+    return web.json_response({"destroyed": True})
 
 
 async def _messages(request: web.Request) -> web.StreamResponse:
@@ -180,6 +203,7 @@ def create_node_app(
     app[_APPS_ROOT_KEY] = apps_root
 
     app.router.add_post("/nodes/apps/{app_id}/ensure", _ensure)
+    app.router.add_post("/nodes/apps/{app_id}/destroy", _destroy)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/messages", _messages)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/stop", _stop)
     app.router.add_get("/nodes/apps/{app_id}/sessions", _sessions_list)

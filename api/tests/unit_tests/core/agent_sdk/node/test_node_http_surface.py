@@ -19,6 +19,7 @@ from core.agent_sdk.node.http_surface import create_node_app
 class FakeContainerManager:
     def __init__(self) -> None:
         self.ensured: list[tuple[str, str, str]] = []
+        self.destroyed: list[str] = []
 
     async def ensure(self, app_id: str, node_id: str, data_path: str):
         self.ensured.append((app_id, node_id, data_path))
@@ -27,6 +28,9 @@ class FakeContainerManager:
             runtime_id = f"cid-{app_id}"
 
         return _Ref()
+
+    async def destroy(self, app_id: str) -> None:
+        self.destroyed.append(app_id)
 
 
 class FakeRunnerProxy:
@@ -133,6 +137,45 @@ def test_ensure_triggers_container_manager(tmp_path) -> None:
             r = await client.post("/nodes/apps/app-1/ensure")
             assert r.status == 200
             assert manager.ensured == [("app-1", "node-a", str(tmp_path / "app-1"))]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        # Seed the app's local dir (workspace + claude) as if it had been provisioned.
+        app_dir = tmp_path / "app-1"
+        (app_dir / "workspace").mkdir(parents=True)
+        (app_dir / "claude").mkdir(parents=True)
+        (app_dir / "claude" / "session.jsonl").write_text("history")
+
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/destroy")
+            assert r.status == 200
+            assert manager.destroyed == ["app-1"]
+            assert not app_dir.exists()  # workspace + claude fully removed (option A)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
+    # Destroying an app whose local dir was never created (or already gone) must
+    # still succeed — the container teardown is what matters, dir removal is best-effort.
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/ghost-app/destroy")
+            assert r.status == 200
+            assert manager.destroyed == ["ghost-app"]
         finally:
             await client.close()
 

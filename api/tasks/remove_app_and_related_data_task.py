@@ -169,19 +169,60 @@ def _cleanup_active_agent_runtime_sessions_for_app(tenant_id: str, app_id: str, 
             return
 
 
-def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
-    """Delete the App container instance binding + its Redis runtime water-mark.
+def _notify_node_destroy(node_id: str, app_id: str) -> None:
+    """Tell the bound node to tear down the App's container + local dir.
 
-    The symmetric teardown for provisioning: drops the ``agent_app_instances``
-    row (scoped by tenant, api-tenant-boundary) and clears the volatile Redis
-    runtime key. Redis is cleared with the *synchronous* client — the service's
-    ``clear_app_runtime`` is async and cannot be awaited from this sync Celery
-    worker — using the same key shape (``agent:app:runtime:{app_id}``).
-    Container / local-dir teardown on the node is a separate concern.
+    Resolves the node's ``internal_url`` from the trusted ``nodes`` row (falling
+    back to the configured default) and drives the sync ``NodeAgentClient`` — the
+    same worker→node pattern as provisioning's ``node_ensure``. Best-effort: the
+    caller swallows failures so app deletion never blocks on an offline node (the
+    node's own startup sweep reaps orphaned containers).
+    """
+    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+    from models import Node
+
+    with session_factory.create_session() as session:
+        node = session.get(Node, node_id)
+        internal_url = node.internal_url if node is not None else None
+    if not internal_url:
+        internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
+    if not internal_url:
+        raise RuntimeError(f"node {node_id} has no reachable internal_url")
+    NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url).destroy(app_id)
+
+
+def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
+    """Tear down the App container instance: notify node, then drop binding + Redis.
+
+    Ordering matters (api-tenant-boundary + node teardown): the bound ``node_id``
+    lives on the ``agent_app_instances`` row, so we must read it and notify the
+    node to destroy the container + local dir *before* deleting the row — once the
+    row is gone we can no longer locate the node. The Redis runtime water-mark
+    (``agent:app:runtime:{app_id}``) is cleared with the *synchronous* client
+    (the async ``clear_app_runtime`` cannot be awaited from this sync Celery
+    worker). Both the node call and the Redis delete are best-effort: an offline
+    node or a Redis hiccup must never fail app deletion (a stale container is
+    reaped by the node's startup sweep; a stale water-mark by the node TTL).
     """
     from extensions.ext_redis import redis_client
     from extensions.redis_names import serialize_redis_name
     from models.agent_app_instance import AgentAppInstance
+
+    with session_factory.create_session() as session:
+        node_id = session.scalar(
+            select(AgentAppInstance.node_id).where(
+                AgentAppInstance.app_id == app_id, AgentAppInstance.tenant_id == tenant_id
+            )
+        )
+
+    if node_id:
+        try:
+            _notify_node_destroy(node_id, app_id)
+        except Exception:
+            # Node offline / unreachable: the row + Redis are still cleaned below,
+            # and the orphaned container is reaped by the node's startup sweep.
+            logger.warning("Failed to notify node %s to destroy app %s", node_id, app_id, exc_info=True)
 
     with session_factory.create_session() as session:
         session.execute(

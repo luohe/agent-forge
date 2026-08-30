@@ -81,6 +81,10 @@ class NodeAgentClient:
         """Ask the Node Agent to (re)build the App's container (cold-start)."""
         return self._transport.post(self._url(app_id, "/ensure"), {})
 
+    def destroy(self, app_id: str) -> dict[str, Any]:
+        """Ask the Node Agent to tear down the App's container and local dir."""
+        return self._transport.post(self._url(app_id, "/destroy"), {})
+
     def stop(self, app_id: str, session_id: str) -> dict[str, Any]:
         return self._transport.post(self._url(app_id, f"/sessions/{session_id}/stop"), {})
 

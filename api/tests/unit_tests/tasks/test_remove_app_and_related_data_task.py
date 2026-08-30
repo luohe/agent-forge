@@ -259,3 +259,55 @@ class TestDeleteAgentAppInstance:
             _delete_agent_app_instance("tenant-1", "app-1")
 
         assert "Failed to clear agent app runtime key for app app-1" in caplog.text
+
+    def test_notifies_node_destroy_before_deleting_row(self, monkeypatch):
+        # The node must be told to tear down the container BEFORE the binding row
+        # is deleted — otherwise node_id is gone and we can no longer locate the
+        # node. Assert both the call and its ordering.
+        import tasks.remove_app_and_related_data_task as task_module
+        from models.agent_app_instance import AgentAppInstance
+
+        factory = self._factory()
+        self._seed(factory, app_id="app-1", tenant_id="tenant-1")
+        monkeypatch.setattr(task_module.session_factory, "create_session", factory)
+        monkeypatch.setattr("extensions.ext_redis.redis_client", MagicMock())
+
+        events: list[str] = []
+
+        def fake_notify(node_id: str, app_id: str) -> None:
+            # Row must still exist when the node is notified (ordering guarantee).
+            with factory() as session:
+                still_present = session.query(AgentAppInstance).filter_by(app_id="app-1").count()
+            events.append(f"notify:{node_id}:{app_id}:row={still_present}")
+
+        monkeypatch.setattr(task_module, "_notify_node_destroy", fake_notify)
+
+        _delete_agent_app_instance("tenant-1", "app-1")
+
+        assert events == ["notify:node-a:app-1:row=1"]  # notified with the node, before the row was deleted
+        with factory() as session:
+            assert session.query(AgentAppInstance).filter_by(app_id="app-1").count() == 0
+
+    def test_node_notify_failure_does_not_block_deletion(self, monkeypatch, caplog: pytest.LogCaptureFixture):
+        # Node offline / unreachable must not fail app deletion: the row + Redis
+        # are still cleaned, and the container is reaped by the node's own restart
+        # sweep. Failure is logged, never raised.
+        import tasks.remove_app_and_related_data_task as task_module
+        from models.agent_app_instance import AgentAppInstance
+
+        factory = self._factory()
+        self._seed(factory, app_id="app-1", tenant_id="tenant-1")
+        monkeypatch.setattr(task_module.session_factory, "create_session", factory)
+        monkeypatch.setattr("extensions.ext_redis.redis_client", MagicMock())
+
+        def boom(node_id: str, app_id: str) -> None:
+            raise RuntimeError("node unreachable")
+
+        monkeypatch.setattr(task_module, "_notify_node_destroy", boom)
+
+        with caplog.at_level(logging.WARNING, logger=task_module.logger.name):
+            _delete_agent_app_instance("tenant-1", "app-1")
+
+        with factory() as session:
+            assert session.query(AgentAppInstance).filter_by(app_id="app-1").count() == 0
+        assert "app-1" in caplog.text
