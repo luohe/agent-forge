@@ -320,7 +320,7 @@ class ClaudeSdkSessionReader:
 
     async def get_session_messages(self, session_id: str) -> list[dict[str, Any]]:
         messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
-        return [_session_message_to_row(message) for message in messages]
+        return _project_transcript(messages)
 
 
 def _session_info_to_row(info: Any) -> dict[str, Any]:
@@ -332,35 +332,119 @@ def _session_info_to_row(info: Any) -> dict[str, Any]:
     }
 
 
-def _session_message_to_row(message: Any) -> dict[str, Any]:
-    """Project one ``SessionMessage`` to a message-projection row.
+@dataclass
+class _ToolEvent:
+    """One tool call, paired with its result once the matching block arrives."""
 
-    Only the neutral surface fields are mapped here; the deep transcript ``content``
-    shape is materialised during real-SDK integration (Task 14) — text is extracted
-    best-effort so the projection stays lossless for the common string form.
+    tool_use_id: str
+    name: str
+    args: dict[str, Any]
+    result: Any = None
+    is_error: bool = False
+    has_result: bool = False
+
+    def to_row(self) -> dict[str, Any]:
+        row: dict[str, Any] = {"tool_use_id": self.tool_use_id, "name": self.name, "args": self.args}
+        if self.has_result:
+            row["result"] = self.result
+        row["is_error"] = self.is_error
+        return row
+
+
+@dataclass
+class _AssistantTurn:
+    """Assistant fragments sharing one Anthropic ``message.id``, merged into one row."""
+
+    message_id: str
+    run_id: str | None
+    text: str = ""
+    tool_events: list[_ToolEvent] = field(default_factory=list)
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "id": self.message_id,
+            "role": "assistant",
+            "content": self.text,
+            "created_at": 0,
+            "run_id": self.run_id,
+            "tool_events": [event.to_row() for event in self.tool_events],
+        }
+
+
+def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
+    """Aggregate SDK ``SessionMessage`` objects into projection rows by turn.
+
+    The SDK already filters transcript noise (``_is_visible_message`` keeps only
+    user/assistant, drops meta/sidechain), so this only shapes the survivors:
+
+    - A user message whose ``content`` is a string is a real question → one user
+      row. A user message whose ``content`` is a list holds ``tool_result``
+      blocks → not a row of its own; each result is stashed for pairing.
+    - Adjacent-or-not assistant fragments that share one Anthropic ``message.id``
+      collapse into one assistant row (``content`` = joined text, ``tool_events``
+      = its ``tool_use`` blocks). ``thinking`` blocks are dropped (MVP).
+    - Each ``tool_use`` is then paired with its ``tool_result`` by
+      ``tool_use_id``, filling ``result``/``is_error`` (``is_error`` None → False).
+
+    ``created_at`` stays 0: the SDK's ``SessionMessage`` no longer carries the
+    transcript's top-level timestamp.
     """
-    return {
-        "id": message.uuid,
-        "role": message.type,
-        "content": _extract_message_text(message.message),
-        "created_at": 0,
-    }
+    tool_results: dict[str, tuple[Any, bool]] = {}
+    turns: dict[str, _AssistantTurn] = {}
+    # Rows in emission order; assistant entries are the mutable _AssistantTurn,
+    # user entries the finished dict. Converted to plain rows at the end.
+    ordered: list[dict[str, Any] | _AssistantTurn] = []
 
+    for message in messages:
+        raw = message.message
+        content = raw.get("content") if isinstance(raw, dict) else raw
+        if message.type == "user":
+            if isinstance(content, str):
+                ordered.append({"id": message.uuid, "role": "user", "content": content, "created_at": 0})
+            elif isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_result":
+                        is_error = block.get("is_error")
+                        tool_results[block.get("tool_use_id", "")] = (
+                            block.get("content"),
+                            False if is_error is None else bool(is_error),
+                        )
+            continue
 
-def _extract_message_text(raw: Any) -> str:
-    """Best-effort text extraction from a raw SDK transcript message payload."""
-    if isinstance(raw, str):
-        return raw
-    if isinstance(raw, dict):
-        content = raw.get("content")
-        if isinstance(content, str):
-            return content
+        # assistant: merge fragments by message.id (falls back to uuid).
+        message_id = raw.get("id") if isinstance(raw, dict) else None
+        group_key = message_id or message.uuid
+        turn = turns.get(group_key)
+        if turn is None:
+            turn = _AssistantTurn(message_id=group_key, run_id=message_id)
+            turns[group_key] = turn
+            ordered.append(turn)
         if isinstance(content, list):
-            parts = [
-                block.get("text", "") for block in content if isinstance(block, dict) and block.get("type") == "text"
-            ]
-            return "".join(parts)
-    return ""
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                block_type = block.get("type")
+                if block_type == "text":
+                    turn.text += block.get("text", "")
+                elif block_type == "tool_use":
+                    turn.tool_events.append(
+                        _ToolEvent(
+                            tool_use_id=block.get("id", ""),
+                            name=block.get("name", ""),
+                            args=block.get("input", {}),
+                        )
+                    )
+        elif isinstance(content, str):
+            turn.text += content
+
+    for turn in turns.values():
+        for event in turn.tool_events:
+            paired = tool_results.get(event.tool_use_id)
+            if paired is not None:
+                event.result, event.is_error = paired
+                event.has_result = True
+
+    return [entry.to_row() if isinstance(entry, _AssistantTurn) else entry for entry in ordered]
 
 
 # Structural conformance: fail fast at import if the shapes drift from the port.

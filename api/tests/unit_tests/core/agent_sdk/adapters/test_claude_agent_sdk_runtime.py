@@ -430,20 +430,177 @@ def test_session_reader_lists_and_projects_sessions(monkeypatch) -> None:
     asyncio.run(run())
 
 
-def test_session_reader_gets_and_projects_messages(monkeypatch) -> None:
-    async def run() -> None:
-        messages = [
-            _FakeSessionMessage("user", "u-1", {"role": "user", "content": "hi"}),
-            _FakeSessionMessage(
-                "assistant",
-                "a-1",
-                {"role": "assistant", "content": [{"type": "text", "text": "hello"}]},
-            ),
-        ]
+# --- history projection: raw-dict SessionMessage builders -------------------
+#
+# The reader consumes SDK ``SessionMessage`` objects whose ``.message`` is the
+# raw Anthropic message dict (role/content/id, content = block dicts). These
+# builders mirror that shape (unlike the real-object builders above, which the
+# real-time translator path uses).
+
+
+def _hist_user_text(uuid: str, text: str) -> _FakeSessionMessage:
+    return _FakeSessionMessage("user", uuid, {"role": "user", "content": text})
+
+
+def _hist_tool_result(uuid: str, tool_use_id: str, content, is_error=None) -> _FakeSessionMessage:
+    block: dict = {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
+    if is_error is not None:
+        block["is_error"] = is_error
+    return _FakeSessionMessage("user", uuid, {"role": "user", "content": [block]})
+
+
+def _hist_assistant(uuid: str, message_id: str, blocks: list) -> _FakeSessionMessage:
+    return _FakeSessionMessage("assistant", uuid, {"role": "assistant", "id": message_id, "content": blocks})
+
+
+def _text_block(text: str) -> dict:
+    return {"type": "text", "text": text}
+
+
+def _thinking_block(text: str) -> dict:
+    return {"type": "thinking", "thinking": text}
+
+
+def _tool_use_block(tool_use_id: str, name: str, args: dict) -> dict:
+    return {"type": "tool_use", "id": tool_use_id, "name": name, "input": args}
+
+
+def _read_messages(monkeypatch, messages: list) -> list[dict]:
+    async def run() -> list[dict]:
         monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: messages)
         reader = car.ClaudeSdkSessionReader(directory="/app-data/workspace")
-        rows = await reader.get_session_messages("s-1")
-        assert rows[0] == {"id": "u-1", "role": "user", "content": "hi", "created_at": 0}
-        assert rows[1] == {"id": "a-1", "role": "assistant", "content": "hello", "created_at": 0}
+        return await reader.get_session_messages("s-1")
 
-    asyncio.run(run())
+    return asyncio.run(run())
+
+
+def test_session_reader_projects_plain_text_turn(monkeypatch) -> None:
+    """A user question + a text-only assistant reply project to two clean rows.
+
+    The assistant row now carries ``run_id`` (= its ``message.id``) and an empty
+    ``tool_events`` list; the user row keeps the minimal shape.
+    """
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_user_text("u-1", "hi"),
+            _hist_assistant("a-1", "msg-A", [_text_block("hello")]),
+        ],
+    )
+    assert rows[0] == {"id": "u-1", "role": "user", "content": "hi", "created_at": 0}
+    assert rows[1] == {
+        "id": "msg-A",
+        "role": "assistant",
+        "content": "hello",
+        "created_at": 0,
+        "run_id": "msg-A",
+        "tool_events": [],
+    }
+
+
+def test_session_reader_pairs_single_tool_into_tool_events(monkeypatch) -> None:
+    """A one-tool turn: tool_use (assistant) + tool_result (separate user msg)
+    pair into one ``tool_events`` item on the assistant row; the final text
+    answer is a distinct assistant row (different ``message.id``)."""
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_user_text("u-1", "读取文件"),
+            _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-X", "Read", {"file_path": "/x"})]),
+            _hist_tool_result("u-2", "tu-X", "hello auto dify"),  # is_error absent → None
+            _hist_assistant("a-2", "msg-B", [_text_block("文件内容是 hello auto dify")]),
+        ],
+    )
+    assert len(rows) == 3
+    assert rows[0] == {"id": "u-1", "role": "user", "content": "读取文件", "created_at": 0}
+    assert rows[1] == {
+        "id": "msg-A",
+        "role": "assistant",
+        "content": "",
+        "created_at": 0,
+        "run_id": "msg-A",
+        "tool_events": [
+            {
+                "tool_use_id": "tu-X",
+                "name": "Read",
+                "args": {"file_path": "/x"},
+                "result": "hello auto dify",
+                "is_error": False,
+            }
+        ],
+    }
+    assert rows[2]["content"] == "文件内容是 hello auto dify"
+    assert rows[2]["tool_events"] == []
+
+
+def test_session_reader_groups_parallel_tools_sharing_message_id(monkeypatch) -> None:
+    """Two tool_use blocks that share one ``message.id`` collapse into ONE
+    assistant row even though a tool_result user message sits between them
+    (non-adjacent fragments). Guards the message.id-keyed accumulation."""
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant("a-1", "msg-P", [_tool_use_block("tu-X", "Read", {"file_path": "/x"})]),
+            _hist_tool_result("u-1", "tu-X", "content-x"),
+            _hist_assistant("a-2", "msg-P", [_tool_use_block("tu-Y", "Bash", {"command": "ls"})]),
+            _hist_tool_result("u-2", "tu-Y", "content-y", is_error=False),
+            _hist_assistant("a-3", "msg-Q", [_text_block("完成")]),
+        ],
+    )
+    assistant_rows = [r for r in rows if r["role"] == "assistant"]
+    assert len(assistant_rows) == 2  # msg-P (2 tools) + msg-Q (text)
+    grouped = assistant_rows[0]
+    assert grouped["id"] == "msg-P"
+    assert len(grouped["tool_events"]) == 2
+    assert grouped["tool_events"][0] == {
+        "tool_use_id": "tu-X",
+        "name": "Read",
+        "args": {"file_path": "/x"},
+        "result": "content-x",
+        "is_error": False,
+    }
+    assert grouped["tool_events"][1] == {
+        "tool_use_id": "tu-Y",
+        "name": "Bash",
+        "args": {"command": "ls"},
+        "result": "content-y",
+        "is_error": False,
+    }
+
+
+def test_session_reader_marks_failed_tool(monkeypatch) -> None:
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-X", "Bash", {"command": "boom"})]),
+            _hist_tool_result("u-1", "tu-X", "error output", is_error=True),
+        ],
+    )
+    ev = rows[0]["tool_events"][0]
+    assert ev["is_error"] is True
+    assert ev["result"] == "error output"
+
+
+def test_session_reader_keeps_unfinished_tool_without_result(monkeypatch) -> None:
+    """A tool_use with no matching tool_result (in-progress turn) still yields a
+    tool_event, but without a ``result`` key and with ``is_error`` False."""
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-X", "Read", {"file_path": "/x"})]),
+        ],
+    )
+    ev = rows[0]["tool_events"][0]
+    assert "result" not in ev
+    assert ev["is_error"] is False
+
+
+def test_session_reader_drops_thinking_blocks(monkeypatch) -> None:
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant("a-1", "msg-A", [_thinking_block("secret reasoning"), _text_block("visible answer")]),
+        ],
+    )
+    assert rows[0]["content"] == "visible answer"
+    assert "secret" not in rows[0]["content"]

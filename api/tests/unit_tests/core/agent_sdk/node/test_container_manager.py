@@ -89,6 +89,48 @@ def test_ensure_reuses_existing_container_from_label() -> None:
     asyncio.run(run())
 
 
+def test_ensure_reuses_cached_ref_when_container_still_present() -> None:
+    """The fast path (cached ref) must survive when the container is still there:
+    validating against the label index must not force a needless rebuild."""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        first = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", first.runtime_id)  # label now reflects the live container
+
+        second = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        assert second.runtime_id == first.runtime_id
+        assert runtime.create_calls == 1  # reused, not rebuilt
+
+    asyncio.run(run())
+
+
+def test_ensure_rebuilds_when_cached_container_was_removed_out_of_band() -> None:
+    """Regression: a cached ref whose container was removed (docker rm / prune /
+    reap) must not be returned as a dead reference — ensure drops it and rebuilds,
+    instead of handing back an id that every downstream inspect fails on."""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        first = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", first.runtime_id)
+
+        # Container vanishes out-of-band: label index no longer finds it, and the
+        # runtime is free to hand out a fresh id on the next create.
+        index.existing.pop("app-1", None)
+        runtime._existing = None
+
+        rebuilt = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        assert runtime.create_calls == 2  # stale ref rejected → rebuilt
+        assert rebuilt.runtime_id == "cid-app-1"
+
+    asyncio.run(run())
+
+
 def test_stop_and_destroy_delegate() -> None:
     async def run() -> None:
         runtime = FakeRuntime()

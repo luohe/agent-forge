@@ -1,0 +1,45 @@
+# Agent 配置注入（AgentSoulConfig → 容器化 Claude 运行时）
+
+> 状态: 已确认 | 日期: 2026-08-30
+
+## 关联文档
+
+- 总体规划: [roadmap](../00-总体规划/roadmap.md)（第二期）
+- 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)
+- 相关需求: [agent-preview-session-resume](./agent-preview-session-resume.md)、[post-deletion-debt](./post-deletion-debt.md)
+
+---
+
+## 一句话
+
+让容器化的 Claude Agent 运行时**真正作为「这个 agent」运行**——把 `AgentSoulConfig`（人设、模型、权限、工具、技能、文件等）落到容器里，替代当前"裸 Claude Code 运行时"。
+
+## 优先级
+
+**P0（第二期地基）**——这是删除旧全局 Worker 链的硬前置。
+
+## 背景（实证）
+
+第一期容器化 preview 链只把一个 `model` 字符串注入容器，agent 的 system prompt / 工具 / 权限 / 技能**一样都没进去**。今天的容器是一个"裸 Claude Code 运行时"，不是"这个 agent 的运行"。真正读 `AgentConfigSnapshot`、注入配置的代码，只长在**要删的旧全局 Worker 链**（`worker.py` + `adapter.py`）上。
+
+**含义**：删旧链 = 新容器链必须重新长出"把 agent 配置注入容器"的能力，否则 preview/publish 永远是裸运行时。这不是可选优化，是删旧链的前置条件。
+
+## 两个已确认的关键安全洞（实证）
+
+1. **运行时违反配置模型的安全约定**：`build_options` 硬编码 `permission_mode="bypassPermissions"`（`api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py:93`），而 `AgentSoulSdkConfig` 特意把 `permission_mode` 限死为 `default/plan/acceptEdits`（注释明写"防生产环境意外绕过权限系统"）。
+2. **node 级共享 key**：Anthropic key 以容器 env 注入，且当前是**整个 node 一把共享 key**（`entrypoints/agent_node.py:135` 启动读一次，节点上所有 App 容器共用）——多租户下 A 租户容器用着为 B 配的 key。
+
+## 范围
+
+对 `AgentSoulConfig` 全部 24 项配置逐项确认了取舍。完整决策见 ADR。第一刀边界：
+
+- **做**：L1/L2 结构化注入（人设/模型/凭证/权限/工具/sdk 参数）+ L3 路线二文件能力（技能/MCP文件/CLAUDE.md/附件走文件编辑器）+ env.variables + 开场白/建议问题（纯前端）。
+- **独立后续工程**：Dify 工具桥接、RAG 检索工具、cli_tools 自动安装、agent 密钥库。
+- **对外开放前必做**：目录快照、跨用户隔离、网络出口隔离、HITL 审批 UI、平台托管+额度扣减。
+- **明确不做**：sandbox 自定义容器（与固定规格冲突）、语音/内容审核、app_variables、人工介入、misc_legacy。
+
+## 退出条件
+
+- 容器化 preview 运行时按 agent 配置运行（有人设、模型、权限、工具、可编辑文件类配置），不再是裸运行时。
+- 旧全局 Worker 链可安全退役（其唯一不可替代的能力——配置注入——已在新链复现）。
+- permission bypass 洞与 node 级共享 key 洞在 3a 落地时一并收敛。

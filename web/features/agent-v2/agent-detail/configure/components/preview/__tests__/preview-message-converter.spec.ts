@@ -1,0 +1,133 @@
+import type { PreviewChatMessage } from '../hooks/use-agent-session'
+import { toThreadMessageLike } from '../preview-message-converter'
+
+function msg(overrides: Partial<PreviewChatMessage> & { id: string }): PreviewChatMessage {
+  return {
+    id: overrides.id,
+    role: overrides.role ?? 'assistant',
+    content: overrides.content ?? '',
+    clientMessageId: overrides.clientMessageId,
+    status: overrides.status,
+    toolInvocations: overrides.toolInvocations,
+  }
+}
+
+describe('toThreadMessageLike', () => {
+  it('maps a user message to a user ThreadMessageLike with a text part', () => {
+    const out = toThreadMessageLike(msg({ id: 'u1', role: 'user', content: 'hello' }))
+    expect(out.role).toBe('user')
+    expect(out.id).toBe('u1')
+    expect(out.content).toEqual([{ type: 'text', text: 'hello' }])
+  })
+
+  it('maps an assistant message to an assistant ThreadMessageLike with a text part', () => {
+    const out = toThreadMessageLike(msg({ id: 'a1', role: 'assistant', content: 'hi there' }))
+    expect(out.role).toBe('assistant')
+    expect(out.id).toBe('a1')
+    expect(out.content).toEqual([{ type: 'text', text: 'hi there' }])
+  })
+
+  it('preserves the message id for keyed diffing', () => {
+    const out = toThreadMessageLike(msg({ id: 'run-r1', content: 'partial' }))
+    expect(out.id).toBe('run-r1')
+  })
+
+  // Reference-stability contract (TRD §6): the converter is a module-level
+  // function with a stable identity — so assistant-ui never discards its whole
+  // conversion cache. Distinct source objects must still convert independently
+  // (the WeakMap is keyed by source reference, not by our function).
+  it('is a stable module-level reference across imports', async () => {
+    const again = (await import('../preview-message-converter')).toThreadMessageLike
+    expect(again).toBe(toThreadMessageLike)
+  })
+
+  it('converts distinct source objects independently', () => {
+    const a = toThreadMessageLike(msg({ id: 'a', content: 'first' }))
+    const b = toThreadMessageLike(msg({ id: 'b', content: 'second' }))
+    expect(a.content).toEqual([{ type: 'text', text: 'first' }])
+    expect(b.content).toEqual([{ type: 'text', text: 'second' }])
+    expect(a).not.toBe(b)
+  })
+
+  it('maps a running tool invocation to a tool-call part (no result yet)', () => {
+    const out = toThreadMessageLike(
+      msg({
+        id: 'a1',
+        content: '',
+        toolInvocations: [
+          { toolUseId: 'tu-1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+        ],
+      }),
+    )
+    // A tool that has produced no answer text yet renders as just the tool-call
+    // part — no empty trailing text part to leave a blank line.
+    expect(out.content).toEqual([
+      { type: 'tool-call', toolCallId: 'tu-1', toolName: 'Read', args: { file_path: '/x' } },
+    ])
+  })
+
+  it('emits tool-call parts before the answer text, in call order', () => {
+    const out = toThreadMessageLike(
+      msg({
+        id: 'a1',
+        content: 'here is the file',
+        toolInvocations: [
+          {
+            toolUseId: 'tu-1',
+            name: 'Read',
+            args: { file_path: '/x' },
+            result: 'contents',
+            isError: false,
+            status: 'done',
+          },
+        ],
+      }),
+    )
+    // Tools run to produce the answer, so their parts precede the answer text.
+    expect(out.content).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'tu-1',
+        toolName: 'Read',
+        args: { file_path: '/x' },
+        result: 'contents',
+        isError: false,
+      },
+      { type: 'text', text: 'here is the file' },
+    ])
+  })
+
+  it('marks an errored tool result with isError on the part', () => {
+    const out = toThreadMessageLike(
+      msg({
+        id: 'a1',
+        content: '',
+        toolInvocations: [
+          {
+            toolUseId: 'tu-9',
+            name: 'Bash',
+            args: {},
+            result: 'boom',
+            isError: true,
+            status: 'error',
+          },
+        ],
+      }),
+    )
+    expect(out.content).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'tu-9',
+        toolName: 'Bash',
+        args: {},
+        result: 'boom',
+        isError: true,
+      },
+    ])
+  })
+
+  it('keeps a plain text part when there are no tool invocations', () => {
+    const out = toThreadMessageLike(msg({ id: 'a1', content: 'just text' }))
+    expect(out.content).toEqual([{ type: 'text', text: 'just text' }])
+  })
+})

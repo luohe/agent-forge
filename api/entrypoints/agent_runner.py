@@ -62,7 +62,10 @@ def build_app() -> web.Application:
 
     workspace = os.environ.get("AGENT_RUNNER_WORKSPACE", _DEFAULT_WORKSPACE)
     claude_config_dir = os.environ.get("CLAUDE_CONFIG_DIR", _DEFAULT_CLAUDE_CONFIG)
-    model = os.environ.get("AGENT_RUNNER_MODEL") or None
+    # ANTHROPIC_MODEL is the name the Node Agent forwards into the container
+    # (its _provider_env whitelist); accept it as a fallback so the configured
+    # model reaches the Runner without plumbing a second env name end to end.
+    model = os.environ.get("AGENT_RUNNER_MODEL") or os.environ.get("ANTHROPIC_MODEL") or None
 
     registry = build_registry(workspace=workspace, claude_config_dir=claude_config_dir, model=model)
     session_reader = ClaudeSdkSessionReader(directory=workspace)

@@ -17,6 +17,7 @@
 // list/get/stop/create/upload move to `consoleClient`; only `streamMessage`
 // (SSE) stays hand-written. The SSE reader mirrors `sseGeneratorPost`.
 
+import type { ProjectedToolEvent } from './session-command-state'
 import type { SessionStreamEvent } from './session-stream-adapter'
 import Cookies from 'js-cookie'
 import { API_PREFIX, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@/config'
@@ -39,6 +40,8 @@ export type SessionSummary = {
 export type ProjectedMessage = {
   role?: string
   content?: string
+  tool_events?: ProjectedToolEvent[]
+  run_id?: string | null
   [key: string]: unknown
 }
 

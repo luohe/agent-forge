@@ -15,6 +15,22 @@ export type SessionStreamEventName =
   | 'message_end'
   | 'error'
 
+// Tool activity carried by `agent_thought` (backend contract: kind discriminates
+// call vs result; tool_use_id pairs them; tool_result has no name).
+export type SessionToolEvent =
+  | {
+      kind: 'tool_use'
+      toolUseId: string
+      name: string
+      input?: Record<string, unknown>
+    }
+  | {
+      kind: 'tool_result'
+      toolUseId: string
+      resultContent?: unknown
+      isError?: boolean
+    }
+
 export type SessionStreamEvent = {
   event: SessionStreamEventName
   sessionId: string
@@ -25,6 +41,8 @@ export type SessionStreamEvent = {
   code?: string
   answer?: string
   clientMessageId?: string
+  // Structured tool activity, promoted from an `agent_thought` payload.
+  tool?: SessionToolEvent
   // A neutral terminal (agent_stopped) is a clean stop, not a failure.
   neutral: boolean
   // The full flattened payload, for fields not promoted above (e.g. tool events).
@@ -43,6 +61,38 @@ function stripDataPrefix(line: string): string | null {
   return trimmed // tolerate a bare JSON line
 }
 
+// Promote the tool fields of an `agent_thought` payload into a typed union.
+// `name` is only present on tool_use (backend leaves it empty on tool_result),
+// and the tool data lives in `payload` (input for tool_use, {content,is_error}
+// for tool_result). Returns undefined when the payload is not a tool event.
+function extractTool(payload: Record<string, unknown>): SessionToolEvent | undefined {
+  const kind = payload.kind
+  const toolUseId = typeof payload.tool_use_id === 'string' ? payload.tool_use_id : undefined
+  if (!toolUseId) return undefined
+  const inner =
+    typeof payload.payload === 'object' && payload.payload !== null
+      ? (payload.payload as Record<string, unknown>)
+      : {}
+
+  if (kind === 'tool_use') {
+    return {
+      kind: 'tool_use',
+      toolUseId,
+      name: typeof payload.name === 'string' ? payload.name : '',
+      input: inner,
+    }
+  }
+  if (kind === 'tool_result') {
+    return {
+      kind: 'tool_result',
+      toolUseId,
+      resultContent: inner.content,
+      isError: typeof inner.is_error === 'boolean' ? inner.is_error : undefined,
+    }
+  }
+  return undefined
+}
+
 export function parseSessionEvent(line: string): SessionStreamEvent | null {
   const jsonText = stripDataPrefix(line)
   if (jsonText === null) return null
@@ -57,8 +107,9 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     return null
 
   const code = typeof payload.code === 'string' ? payload.code : undefined
+  const event = payload.event as SessionStreamEventName
   return {
-    event: payload.event as SessionStreamEventName,
+    event,
     sessionId: typeof payload.session_id === 'string' ? payload.session_id : '',
     sdkSessionId: typeof payload.sdk_session_id === 'string' ? payload.sdk_session_id : null,
     runId: typeof payload.run_id === 'string' ? payload.run_id : null,
@@ -68,6 +119,7 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     answer: typeof payload.answer === 'string' ? payload.answer : undefined,
     clientMessageId:
       typeof payload.client_message_id === 'string' ? payload.client_message_id : undefined,
+    tool: event === 'agent_thought' ? extractTool(payload) : undefined,
     neutral: code === AGENT_STOPPED_CODE,
     raw: payload,
   }

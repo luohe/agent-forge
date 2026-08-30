@@ -187,4 +187,15 @@ html[data-theme='dark'] {
     rgba(200, 206, 218, 0.14) 0%,
     rgba(0, 0, 0, 0) 212.5%
   );
+
+  /* Agent preview (Claude-style) scoped palette — dark. Warm-neutral surfaces
+   * that keep the ochre accent readable against a dark canvas. */
+  --color-preview-canvas: #262624;
+  --color-preview-fg: #f5f3ee;
+  --color-preview-muted: #a7a297;
+  --color-preview-accent: #d97757;
+  --color-preview-accent-fg: #1a1a18;
+  --color-preview-user-bubble: #3a3733;
+  --color-preview-border: #423e38;
+  --color-preview-surface: #302e2b;
 }

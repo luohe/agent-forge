@@ -15,12 +15,58 @@
 
 import type { SessionStreamEvent } from './session-stream-adapter'
 
+// One tool call surfaced by agent_thought. A tool_use opens it (running); the
+// matching tool_result (by toolUseId) fills result/isError and closes it.
+export type ToolInvocation = {
+  toolUseId: string
+  name: string
+  args?: Record<string, unknown>
+  result?: unknown
+  isError?: boolean
+  status: 'running' | 'done' | 'error'
+}
+
+// One persisted tool event from the history projection (backend contract §4):
+// tool_use already paired with its tool_result into a single flat item. Distinct
+// from the real-time SSE `tool` shape, which arrives as two separate events.
+export type ProjectedToolEvent = {
+  tool_use_id: string
+  name?: string
+  args?: Record<string, unknown>
+  result?: unknown
+  is_error?: boolean
+}
+
+// Map persisted history tool_events (already paired, snake_case) to the UI's
+// ToolInvocation. Unlike `reduceToolEvent`, which folds live SSE events one at a
+// time, each history item is a complete call, so this is a 1:1 map. `status` is
+// derived: a present result closes it (error/done); no result reads as running.
+export function toolEventsToInvocations(
+  events: ProjectedToolEvent[] | undefined,
+): ToolInvocation[] {
+  if (!events) return []
+  return events.map((event) => {
+    const hasResult = 'result' in event
+    const isError = event.is_error ?? false
+    const invocation: ToolInvocation = {
+      toolUseId: event.tool_use_id,
+      name: event.name ?? '',
+      args: event.args,
+      isError,
+      status: hasResult ? (isError ? 'error' : 'done') : 'running',
+    }
+    if (hasResult) invocation.result = event.result
+    return invocation
+  })
+}
+
 export type SessionState = {
   sessionId: string | null
   sdkSessionId: string | null
   currentRunId: string | null
   isRunning: boolean
   answer: string
+  toolInvocations: ToolInvocation[]
   error: string | null
   lastSequence: number
 }
@@ -32,9 +78,39 @@ export function createInitialSessionState(): SessionState {
     currentRunId: null,
     isRunning: false,
     answer: '',
+    toolInvocations: [],
     error: null,
     lastSequence: -1,
   }
+}
+
+// Fold an agent_thought's tool event into the invocation list. tool_use appends
+// a running entry; tool_result pairs onto the matching toolUseId. Only the
+// changed entry is rebuilt (new object) — the rest keep their reference so the
+// downstream converter's per-message cache is not invalidated (TRD §4.2/§6).
+function reduceToolEvent(
+  invocations: ToolInvocation[],
+  tool: NonNullable<SessionStreamEvent['tool']>,
+): ToolInvocation[] {
+  if (tool.kind === 'tool_use') {
+    return [
+      ...invocations,
+      { toolUseId: tool.toolUseId, name: tool.name, args: tool.input, status: 'running' },
+    ]
+  }
+  // tool_result: pair onto the matching tool_use (backend leaves name empty here).
+  let matched = false
+  const next = invocations.map((inv) => {
+    if (inv.toolUseId !== tool.toolUseId) return inv
+    matched = true
+    return {
+      ...inv,
+      result: tool.resultContent,
+      isError: tool.isError,
+      status: tool.isError ? 'error' : 'done',
+    } satisfies ToolInvocation
+  })
+  return matched ? next : invocations
 }
 
 export function reduceSessionState(state: SessionState, event: SessionStreamEvent): SessionState {
@@ -56,6 +132,7 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
         currentRunId: event.runId,
         isRunning: true,
         answer: '',
+        toolInvocations: [],
         error: null,
       }
 
@@ -66,9 +143,10 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
     }
 
     case 'agent_thought':
-      // Tool events do not change the answer text; the UI reads them off the
-      // event stream separately. State only advances the sequence.
-      return base
+      // Tool events do not change the answer text; they fold into the tool
+      // invocation list, which the UI renders alongside the streaming answer.
+      if (!event.tool) return base
+      return { ...base, toolInvocations: reduceToolEvent(base.toolInvocations, event.tool) }
 
     case 'message_end':
       // End the current run; the session content is retained.

@@ -29,6 +29,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 > **第一期 = Claude Agent SDK Client 迁移（App 容器运行时）**，Task 0–15，见 [07-任务拆解与排期/claude-agent-sdk-client-migration.md](../07-任务拆解与排期/claude-agent-sdk-client-migration.md)。核心链路已收尾并经真实浏览器 E2E 验证（2026-08-30），验收见 [08-测试验收/claude-agent-sdk-client-migration.md](../08-测试验收/claude-agent-sdk-client-migration.md)。剩余：旧全局 Worker 链退役（Task 15 剩余）、目标环境发布门禁。
 > **第二期 = Agent Session 持久化**（完整 Session 管理），见 [00-总体规划/agent-session-persistence-roadmap.md](./agent-session-persistence-roadmap.md)。
+> **第二期先聊可用性**：其中「配置注入」（让容器化 agent 真正按 `AgentSoulConfig` 运行，删旧链前置）已完成 24 项逐项需求讨论，见需求池 [agent-config-injection](../01-需求池/agent-config-injection.md) 与决策记录 [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)。
 
 ---
 

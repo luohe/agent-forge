@@ -58,7 +58,15 @@ class ContainerManager:
         async with self._lock_for(app_id):
             cached = self._refs.get(app_id)
             if cached is not None:
-                return cached
+                # Validate the cached ref against the label index: the container
+                # may have been removed out-of-band (docker rm, host prune, a
+                # crash-driven reap) since we cached it. A stale ref would make
+                # every downstream inspect/proxy call fail with NotFound and never
+                # self-heal, so drop it and fall through to rebuild when the
+                # labelled container is gone.
+                if await self._index.find_by_app(app_id) == cached.runtime_id:
+                    return cached
+                self._refs.pop(app_id, None)
 
             # Label re-check inside the critical section: a container may already
             # exist from a previous Node Agent run (survives restart).

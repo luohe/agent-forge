@@ -1,8 +1,14 @@
-import type { ReactNode } from 'react'
 import type { UseAgentSessionResult } from '../hooks/use-agent-session'
 import { fireEvent, screen } from '@testing-library/react'
 import { render } from '@/test/console/render'
 import { AgentPreviewSessionChat } from '../agent-preview-session-chat'
+
+// PreviewThread's TextPart now renders assistant text through base/markdown,
+// which loads via dynamic(ssr:false) — async in tests. Mock it to a synchronous
+// div so the message-rendering assertions below stay deterministic.
+vi.mock('@/app/components/base/markdown', () => ({
+  Markdown: ({ content }: { content: string }) => <div>{String(content)}</div>,
+}))
 
 vi.mock('@/context/account-state', async () => {
   const { createAccountStateModuleMock } = await import('@/test/console/state-fixture')
@@ -29,21 +35,6 @@ vi.mock('../session-list', () => ({
     <button type="button" onClick={() => props.onSelect('picked-session')}>
       {`sessions active:${props.activeSessionId ?? 'none'}`}
     </button>
-  ),
-}))
-
-// Keep the heavy shared <Chat> tree out of this focused UI test. The stub
-// renders chatNode (the empty-state slot) and a composer marker so the panel's
-// "input area always present, even on an empty session" contract is assertable.
-vi.mock('@/next/dynamic', () => ({
-  default: () => (props: { chatList: { id: string; content: string }[]; chatNode?: unknown }) => (
-    <div data-testid="chat">
-      {props.chatNode as ReactNode}
-      {props.chatList.map((m) => (
-        <div key={m.id}>{m.content}</div>
-      ))}
-      <div data-testid="chat-input" />
-    </div>
   ),
 }))
 
@@ -118,16 +109,16 @@ describe('AgentPreviewSessionChat', () => {
     expect(
       screen.getByText('agentV2.agentDetail.configure.preview.initializing.title'),
     ).toBeInTheDocument()
-    // Not degraded: no unavailable retry, and no composer yet.
+    // Not degraded: no unavailable retry, and no composer yet (Thread not mounted).
     expect(
       screen.queryByRole('button', {
         name: 'agentV2.agentDetail.configure.preview.unavailable.retry',
       }),
     ).not.toBeInTheDocument()
-    expect(screen.queryByTestId('chat')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
-  it('renders session messages through the chat surface', () => {
+  it('renders session messages through the assistant-ui thread', () => {
     sessionState.current = makeSession({
       messages: [
         { id: 'u1', role: 'user', content: 'hi there' },
@@ -147,10 +138,19 @@ describe('AgentPreviewSessionChat', () => {
     sessionState.current = makeSession({ messages: [] })
     render(<AgentPreviewSessionChat agentId="a" sessionId="s" agentName="Scout" />)
 
-    // The chat surface (and thus its input area) is mounted, not hidden.
-    expect(screen.getByTestId('chat')).toBeInTheDocument()
-    expect(screen.getByTestId('chat-input')).toBeInTheDocument()
-    // The welcome/empty state rides along as chatNode.
+    // The composer input is mounted even on an empty session.
+    expect(screen.getByRole('textbox')).toBeInTheDocument()
+    // The welcome/empty state rides along.
     expect(screen.getByText('Scout')).toBeInTheDocument()
+  })
+
+  it('shows a Claude-style sparkle prompt on the empty state', () => {
+    sessionState.current = makeSession({ messages: [] })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" agentName="Scout" />)
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.empty.prompt'),
+    ).toBeInTheDocument()
+    expect(document.querySelector('.i-ri-sparkling-fill')).toBeInTheDocument()
   })
 })

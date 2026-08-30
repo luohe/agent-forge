@@ -1,49 +1,24 @@
 'use client'
 
+import type { AppendMessage } from '@assistant-ui/react'
 import type { AgentIconType } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentPreviewChatController } from './chat-conversation'
-import type { PreviewChatMessage, UseAgentSessionResult } from './hooks/use-agent-session'
-import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
+import type { UseAgentSessionResult } from './hooks/use-agent-session'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import { Avatar } from '@langgenius/dify-ui/avatar'
+import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useAtomValue } from 'jotai'
-import { useCallback, useImperativeHandle, useMemo } from 'react'
+import { useCallback, useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { userProfileAtom } from '@/context/account-state'
-import dynamic from '@/next/dynamic'
 import { useAgentSession } from './hooks/use-agent-session'
+import { toThreadMessageLike } from './preview-message-converter'
+import { PreviewThread } from './preview-thread'
 import { AgentPreviewSessionList } from './session-list'
-
-const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
-
-// <Chat>'s input area calls useFile(config.file_upload) unconditionally and
-// asserts it non-null, so a config carrying a file_upload object must be
-// supplied even though Preview does not surface a file-upload button yet. Only
-// file_upload is read on this path (every other ChatConfig field is accessed
-// optionally), and an empty fileUploadConfig lets useFileSizeLimit fall back to
-// its built-in defaults.
-const PREVIEW_CHAT_CONFIG = {
-  file_upload: { fileUploadConfig: {} },
-} as unknown as ChatConfig
 
 // The App runtime session is unusable for sending in these states; the panel
 // shows a notice + retry instead of a live composer.
 const DEGRADED_STATUSES = new Set(['unavailable', 'maintenance'])
-
-function toChatList(messages: PreviewChatMessage[]): ChatItem[] {
-  // <Chat> renders the item at index-1 as the question above each answer, so a
-  // user item must immediately precede its assistant item — which our history
-  // order already guarantees.
-  return messages.map((m) => ({
-    id: m.id,
-    content: m.content,
-    isAnswer: m.role === 'assistant',
-    isError: m.status === 'error',
-  }))
-}
 
 export type AgentPreviewSessionChatProps = {
   agentId: string
@@ -81,10 +56,17 @@ function EmptyState({
         imageUrl={imageUrl}
         className="bg-background-default"
       />
-      <div className="mt-3 max-w-full truncate system-md-medium text-text-secondary">
+      <div className="mt-3 max-w-full truncate font-serif text-lg text-[var(--color-preview-fg)]">
         {agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])}
       </div>
-      <p className="mt-1 max-w-full body-md-regular text-text-tertiary">
+      <div className="mt-4 flex items-center gap-2 font-serif text-2xl text-[var(--color-preview-fg)]">
+        <span
+          aria-hidden
+          className="i-ri-sparkling-fill size-6 text-[var(--color-preview-accent)]"
+        />
+        {t(($) => $['agentDetail.configure.preview.empty.prompt'])}
+      </div>
+      <p className="mt-2 max-w-full body-md-regular text-[var(--color-preview-muted)]">
         {t(($) => $['agentDetail.configure.preview.empty.description'])}
       </p>
     </div>
@@ -150,7 +132,6 @@ export function AgentPreviewSessionChat({
   onSessionIdChange,
 }: AgentPreviewSessionChatProps) {
   const { t } = useTranslation('agentV2')
-  const userProfile = useAtomValue(userProfileAtom)
   const session: UseAgentSessionResult = useAgentSession({
     agentId,
     sessionId,
@@ -158,7 +139,6 @@ export function AgentPreviewSessionChat({
   })
   const { messages, instanceStatus, isRunning, canSend, sendMessage, stop, refresh } = session
 
-  const chatList = useMemo(() => toChatList(messages), [messages])
   const handleSend = useCallback(
     (message: string, files?: FileEntity[]) => {
       if (disabled || !canSend) return
@@ -169,6 +149,28 @@ export function AgentPreviewSessionChat({
     },
     [disabled, canSend, sendMessage],
   )
+
+  // ExternalStore bridge: our self-owned messages/isRunning drive the runtime;
+  // onNew forwards the composer's text to our SSE send (attachments arrive in
+  // Phase 2). convertMessage is the stable module-level converter (TRD §4.3/§6).
+  const onNew = useCallback(
+    async (message: AppendMessage) => {
+      const text = message.content
+        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+        .map((part) => part.text)
+        .join('')
+      handleSend(text)
+    },
+    [handleSend],
+  )
+
+  const runtime = useExternalStoreRuntime({
+    messages,
+    isRunning,
+    onNew,
+    onCancel: async () => stop(),
+    convertMessage: toThreadMessageLike,
+  })
 
   useImperativeHandle(
     controllerRef,
@@ -199,7 +201,7 @@ export function AgentPreviewSessionChat({
     )
   }
 
-  const isEmpty = chatList.length === 0
+  const isEmpty = messages.length === 0
   const agentDisplayName =
     agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])
 
@@ -228,33 +230,26 @@ export function AgentPreviewSessionChat({
         </Popover>
       </div>
       <div className="min-h-0 flex-1">
-        <Chat
-          config={PREVIEW_CHAT_CONFIG}
-          chatList={chatList}
-          chatNode={
-            isEmpty ? (
-              <div className="flex min-h-0 flex-1 items-center justify-center">
-                <EmptyState
-                  agentName={agentName}
-                  agentIcon={agentIcon}
-                  agentIconBackground={agentIconBackground}
-                  agentIconType={agentIconType}
-                />
-              </div>
-            ) : undefined
-          }
-          isResponding={isRunning}
-          onSend={handleSend}
-          onStopResponding={stop}
-          inputDisabled={disabled || !canSend}
-          inputPlaceholder={t(($) => $['agentDetail.configure.preview.inputPlaceholder'], {
-            name: agentDisplayName,
-          })}
-          questionIcon={
-            <Avatar avatar={userProfile.avatar_url} name={userProfile.name} size="xl" />
-          }
-          noSpacing
-        />
+        <AssistantRuntimeProvider runtime={runtime}>
+          <PreviewThread
+            inputDisabled={disabled || !canSend}
+            inputPlaceholder={t(($) => $['agentDetail.configure.preview.inputPlaceholder'], {
+              name: agentDisplayName,
+            })}
+            emptyState={
+              isEmpty ? (
+                <div className="flex min-h-0 flex-1 items-center justify-center">
+                  <EmptyState
+                    agentName={agentName}
+                    agentIcon={agentIcon}
+                    agentIconBackground={agentIconBackground}
+                    agentIconType={agentIconType}
+                  />
+                </div>
+              ) : undefined
+            }
+          />
+        </AssistantRuntimeProvider>
       </div>
     </div>
   )

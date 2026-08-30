@@ -1,0 +1,52 @@
+// Preview session message converter (TRD §4.3): maps our self-owned
+// `PreviewChatMessage` into assistant-ui's `ThreadMessageLike`, so the
+// ExternalStoreRuntime can render our SSE-driven state without us adopting its
+// runtime.
+//
+// Reference stability contract (TRD §6, spike-critical): assistant-ui caches
+// converted messages in a WeakMap keyed by the SOURCE object reference. This
+// module-level function keeps a stable identity so the whole conversion cache is
+// not discarded on every render; callers must pass it as-is (never wrap inline).
+// Our `messages` memo already keeps history objects referentially stable and
+// only rebuilds the streaming message each frame, which matches the cache's
+// reuse condition.
+
+import type { ThreadMessageLike } from '@assistant-ui/react'
+import type { PreviewChatMessage } from './hooks/use-agent-session'
+import type { ToolInvocation } from './session-command-state'
+
+type MessagePart = Extract<ThreadMessageLike['content'], readonly unknown[]>[number]
+type ToolCallArgs = Extract<MessagePart, { type: 'tool-call' }>['args']
+
+// A tool invocation becomes assistant-ui's native `tool-call` part. toolCallId
+// pairs the call with its result cell; result/isError are omitted while the
+// tool is still running (result undefined) so the part reads as in-flight.
+function toToolCallPart(inv: ToolInvocation): MessagePart {
+  return {
+    type: 'tool-call',
+    toolCallId: inv.toolUseId,
+    toolName: inv.name,
+    // args originate from JSON tool input, so they are JSON-safe at runtime; the
+    // cast bridges our Record<string, unknown> to the part's JSON-object type.
+    args: (inv.args ?? {}) as ToolCallArgs,
+    ...(inv.result !== undefined ? { result: inv.result } : {}),
+    ...(inv.isError !== undefined ? { isError: inv.isError } : {}),
+  }
+}
+
+export function toThreadMessageLike(message: PreviewChatMessage): ThreadMessageLike {
+  const tools = message.toolInvocations ?? []
+  if (tools.length === 0) {
+    return {
+      id: message.id,
+      role: message.role,
+      content: [{ type: 'text', text: message.content }],
+    }
+  }
+  // Tools run to produce the answer, so their parts precede the answer text.
+  // An empty answer (tool still running, no text yet) contributes no text part
+  // so the message does not render a blank trailing line.
+  const parts: MessagePart[] = tools.map(toToolCallPart)
+  if (message.content !== '') parts.push({ type: 'text', text: message.content })
+  return { id: message.id, role: message.role, content: parts }
+}

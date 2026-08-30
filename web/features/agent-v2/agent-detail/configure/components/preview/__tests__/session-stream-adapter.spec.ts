@@ -46,12 +46,38 @@ describe('parseSessionEvent', () => {
     expect(e?.neutral).toBe(false)
   })
 
-  it('parses agent_thought and carries the tool payload', () => {
+  it('parses agent_thought tool_use into a typed tool field', () => {
     const e = parseSessionEvent(
-      'data: {"event":"agent_thought","session_id":"s","run_id":"r","sequence":2,"tool_use_id":"tu-1","name":"Read"}',
+      'data: {"event":"agent_thought","session_id":"s","run_id":"r","sequence":2,"kind":"tool_use","tool_use_id":"tu-1","name":"Read","payload":{"file_path":"/x"}}',
     )
     expect(e).toMatchObject({ event: 'agent_thought', sequence: 2 })
+    expect(e?.tool).toEqual({
+      kind: 'tool_use',
+      toolUseId: 'tu-1',
+      name: 'Read',
+      input: { file_path: '/x' },
+    })
+    // raw still carries the full payload for anything not promoted.
     expect(e?.raw.tool_use_id).toBe('tu-1')
+  })
+
+  it('parses agent_thought tool_result with content and error flag', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"agent_thought","session_id":"s","run_id":"r","sequence":3,"kind":"tool_result","tool_use_id":"tu-1","payload":{"content":"file contents","is_error":false}}',
+    )
+    expect(e?.tool).toEqual({
+      kind: 'tool_result',
+      toolUseId: 'tu-1',
+      resultContent: 'file contents',
+      isError: false,
+    })
+  })
+
+  it('leaves tool undefined for non-tool events', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"message","session_id":"s","run_id":"r","sequence":1,"answer":"hi"}',
+    )
+    expect(e?.tool).toBeUndefined()
   })
 
   it('returns null for a ping comment', () => {

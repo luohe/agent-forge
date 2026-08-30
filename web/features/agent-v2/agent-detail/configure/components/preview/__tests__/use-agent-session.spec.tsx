@@ -21,6 +21,7 @@ function evt(
     code: overrides.code,
     answer: overrides.answer,
     clientMessageId: overrides.clientMessageId,
+    tool: overrides.tool,
     neutral: overrides.neutral ?? false,
     raw: overrides.raw ?? {},
   }
@@ -179,6 +180,72 @@ describe('useAgentSession', () => {
       { role: 'assistant', content: 'A2' },
       { role: 'user', content: 'second' },
       { role: 'assistant', content: 'B' },
+    ])
+  })
+
+  it('surfaces tool invocations on the streaming turn even before any answer text', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'read a file', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      // The tool call arrives before any answer delta: the streaming assistant
+      // turn must still appear so a running tool is visible while it works.
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 1,
+          runId: 'r1',
+          tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Read', input: { file_path: '/x' } },
+        }),
+      )
+    })
+    const streaming = result.current.messages.at(-1)
+    expect(streaming).toMatchObject({ role: 'assistant', status: 'streaming' })
+    expect(streaming?.toolInvocations).toEqual([
+      { toolUseId: 'tu-1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+    ])
+  })
+
+  it('freezes tool invocations into the finished turn so they persist after the run ends', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'go', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 1,
+          runId: 'r1',
+          tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Read', input: {} },
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 2,
+          runId: 'r1',
+          tool: { kind: 'tool_result', toolUseId: 'tu-1', resultContent: 'ok', isError: false },
+        }),
+      )
+      captured.onEvent(evt({ event: 'message', sequence: 3, runId: 'r1', answer: 'done' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 4, runId: 'r1', code: 'completed' }))
+    })
+    const finished = result.current.messages.at(-1)
+    expect(finished).toMatchObject({ role: 'assistant', content: 'done', status: 'done' })
+    expect(finished?.toolInvocations).toEqual([
+      { toolUseId: 'tu-1', name: 'Read', args: {}, result: 'ok', isError: false, status: 'done' },
     ])
   })
 
@@ -374,6 +441,46 @@ describe('useAgentSession', () => {
       { role: 'assistant', content: 'earlier answer' },
     ])
     expect(getSession).toHaveBeenCalledWith('a', 'prior-session')
+  })
+
+  it('maps tool_events on a hydrated assistant turn into toolInvocations so tool cards survive refresh', async () => {
+    const getSession = vi.fn(async () => ({
+      instanceStatus: 'ready',
+      messages: [
+        { id: 'u1', role: 'user', content: 'write hello.txt' },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: 'created hello.txt',
+          tool_events: [
+            {
+              tool_use_id: 'tu-1',
+              name: 'Write',
+              args: { file_path: '/app-data/workspace/hello.txt', content: 'hello' },
+              result: 'File created',
+              is_error: false,
+            },
+          ],
+        },
+      ],
+    }))
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 'prior-session', transport }),
+    )
+
+    await waitFor(() => expect(result.current.messages.length).toBe(2))
+    const assistant = result.current.messages[1]!
+    expect(assistant.toolInvocations).toEqual([
+      {
+        toolUseId: 'tu-1',
+        name: 'Write',
+        args: { file_path: '/app-data/workspace/hello.txt', content: 'hello' },
+        result: 'File created',
+        isError: false,
+        status: 'done',
+      },
+    ])
   })
 
   it('loads the newly selected session history when sessionId changes', async () => {

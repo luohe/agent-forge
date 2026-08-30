@@ -13,11 +13,15 @@
 // plus a per-message error status — the initial return is a valid empty state,
 // so the UI never white-screens.
 
-import type { SessionState } from '../session-command-state'
+import type { SessionState, ToolInvocation } from '../session-command-state'
 import type { SessionStreamEvent } from '../session-stream-adapter'
 import type { PreviewFileRef, ProjectedMessage, SessionTransport } from '../session-transport'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createInitialSessionState, reduceSessionState } from '../session-command-state'
+import {
+  createInitialSessionState,
+  reduceSessionState,
+  toolEventsToInvocations,
+} from '../session-command-state'
 import { previewSessionTransport } from '../session-transport'
 
 export type PreviewInstanceStatus = 'initializing' | 'ready' | 'unavailable' | 'maintenance'
@@ -30,6 +34,7 @@ export type PreviewChatMessage = {
   content: string
   clientMessageId?: string
   status?: PreviewMessageStatus
+  toolInvocations?: ToolInvocation[]
 }
 
 export type SendMessageInput = {
@@ -98,14 +103,20 @@ function newId(): string {
 
 // Map the node's stored session projection (contract §3) into the UI's message
 // shape. Unknown roles fall back to assistant; the projection order is
-// preserved so `<Chat>` renders each user turn directly above its answer.
+// preserved so `<Chat>` renders each user turn directly above its answer. A
+// turn's paired tool_events become toolInvocations so tool cards survive a
+// refresh (same downstream converter as the live stream).
 function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
-  return messages.map((m) => ({
-    id: typeof m.id === 'string' ? m.id : newId(),
-    role: m.role === 'user' ? 'user' : 'assistant',
-    content: typeof m.content === 'string' ? m.content : '',
-    status: 'done',
-  }))
+  return messages.map((m) => {
+    const toolInvocations = toolEventsToInvocations(m.tool_events)
+    return {
+      id: typeof m.id === 'string' ? m.id : newId(),
+      role: m.role === 'user' ? 'user' : 'assistant',
+      content: typeof m.content === 'string' ? m.content : '',
+      status: 'done',
+      ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
+    }
+  })
 }
 
 export function useAgentSession({
@@ -136,10 +147,23 @@ export function useAgentSession({
 
   // Freeze the finished assistant turn into history. Called once per run at its
   // terminal event; the in-flight turn itself lives only in runState (see the
-  // `messages` memo), so it is never double-counted.
-  const commitAssistantTurn = useCallback((content: string, status: PreviewMessageStatus) => {
-    setHistory((items) => [...items, { id: newId(), role: 'assistant', content, status }])
-  }, [])
+  // `messages` memo), so it is never double-counted. Any tool invocations from
+  // the run are frozen alongside the text so they persist after it ends.
+  const commitAssistantTurn = useCallback(
+    (content: string, status: PreviewMessageStatus, toolInvocations: ToolInvocation[]) => {
+      setHistory((items) => [
+        ...items,
+        {
+          id: newId(),
+          role: 'assistant',
+          content,
+          status,
+          ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
+        },
+      ])
+    },
+    [],
+  )
 
   const onEvent = useCallback(
     (event: SessionStreamEvent) => {
@@ -157,14 +181,14 @@ export function useAgentSession({
           break
         case 'message_end':
           // Freeze the completed answer; runState will reset on the next run.
-          commitAssistantTurn(next.answer, 'done')
+          commitAssistantTurn(next.answer, 'done', next.toolInvocations)
           break
         case 'error':
           if (next.error === null) {
             // Neutral stop (agent_stopped): keep the partial answer, finish clean.
-            commitAssistantTurn(prev.answer, 'done')
+            commitAssistantTurn(prev.answer, 'done', prev.toolInvocations)
           } else {
-            commitAssistantTurn(prev.answer, 'error')
+            commitAssistantTurn(prev.answer, 'error', prev.toolInvocations)
             setError(next.error)
             const mapped = INSTANCE_FAULT_STATUS[event.code ?? '']
             if (mapped) setInstanceStatus(mapped)
@@ -189,7 +213,11 @@ export function useAgentSession({
       else {
         // A stream read error is not a global failure: freeze the partial turn
         // as errored and keep the session usable.
-        commitAssistantTurn(runStateRef.current.answer, 'error')
+        commitAssistantTurn(
+          runStateRef.current.answer,
+          'error',
+          runStateRef.current.toolInvocations,
+        )
         const fresh = createInitialSessionState()
         runStateRef.current = fresh
         setRunState(fresh)
@@ -346,9 +374,11 @@ export function useAgentSession({
 
   const messages = useMemo<PreviewChatMessage[]>(() => {
     // Finished turns live in history; the in-flight assistant turn is derived
-    // live from runState.answer and appended only once real delta text has
-    // arrived — so `message_accepted` alone leaves the user message last.
-    if (!runState.isRunning || !runState.currentRunId || runState.answer === '') return history
+    // live from runState. It appears once the run has produced anything visible
+    // — answer text OR a tool call — so `message_accepted` alone still leaves
+    // the user message last, but a tool that runs before any answer is shown.
+    const hasVisibleOutput = runState.answer !== '' || runState.toolInvocations.length > 0
+    if (!runState.isRunning || !runState.currentRunId || !hasVisibleOutput) return history
     return [
       ...history,
       {
@@ -356,9 +386,18 @@ export function useAgentSession({
         role: 'assistant',
         content: runState.answer,
         status: 'streaming',
+        ...(runState.toolInvocations.length > 0
+          ? { toolInvocations: runState.toolInvocations }
+          : {}),
       },
     ]
-  }, [history, runState.answer, runState.isRunning, runState.currentRunId])
+  }, [
+    history,
+    runState.answer,
+    runState.isRunning,
+    runState.currentRunId,
+    runState.toolInvocations,
+  ])
 
   // Only a ready instance accepts a message. While initializing/unavailable/
   // maintenance the composer is closed; message_accepted flips status to ready.

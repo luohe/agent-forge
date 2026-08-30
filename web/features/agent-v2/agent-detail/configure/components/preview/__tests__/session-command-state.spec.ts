@@ -1,6 +1,10 @@
 import type { SessionState } from '../session-command-state'
 import type { SessionStreamEvent } from '../session-stream-adapter'
-import { createInitialSessionState, reduceSessionState } from '../session-command-state'
+import {
+  createInitialSessionState,
+  reduceSessionState,
+  toolEventsToInvocations,
+} from '../session-command-state'
 
 function evt(
   overrides: Partial<SessionStreamEvent> & { event: SessionStreamEvent['event'] },
@@ -15,6 +19,7 @@ function evt(
     code: overrides.code,
     answer: overrides.answer,
     clientMessageId: overrides.clientMessageId,
+    tool: overrides.tool,
     neutral: overrides.neutral ?? false,
     raw: overrides.raw ?? {},
   }
@@ -101,5 +106,153 @@ describe('reduceSessionState', () => {
       evt({ event: 'message_accepted', sequence: 0, sdkSessionId: 'sdk-xyz' }),
     )
     expect(s.sdkSessionId).toBe('sdk-xyz')
+  })
+
+  it('records a tool_use as a running tool invocation', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0 }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Read', input: { file_path: '/x' } },
+      }),
+    )
+    expect(s.toolInvocations).toEqual([
+      { toolUseId: 'tu-1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+    ])
+  })
+
+  it('pairs a tool_result back onto its tool_use by tool_use_id', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0 }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Read', input: {} },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 2,
+        tool: { kind: 'tool_result', toolUseId: 'tu-1', resultContent: 'ok', isError: false },
+      }),
+    )
+    expect(s.toolInvocations).toEqual([
+      {
+        toolUseId: 'tu-1',
+        name: 'Read',
+        args: {},
+        result: 'ok',
+        isError: false,
+        status: 'done',
+      },
+    ])
+  })
+
+  it('marks a tool invocation errored when the result is an error', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0 }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        tool: { kind: 'tool_use', toolUseId: 'tu-9', name: 'Bash', input: {} },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 2,
+        tool: { kind: 'tool_result', toolUseId: 'tu-9', resultContent: 'boom', isError: true },
+      }),
+    )
+    expect(s.toolInvocations[0]).toMatchObject({ status: 'error', isError: true, result: 'boom' })
+  })
+
+  it('resets tool invocations when a new run starts', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0 }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Read', input: {} },
+      }),
+    )
+    expect(s.toolInvocations).toHaveLength(1)
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 2, runId: 'r2' }))
+    expect(s.toolInvocations).toEqual([])
+  })
+})
+
+describe('toolEventsToInvocations', () => {
+  it('maps a paired tool event to a done invocation', () => {
+    expect(
+      toolEventsToInvocations([
+        {
+          tool_use_id: 'tu-1',
+          name: 'Read',
+          args: { file_path: '/x' },
+          result: 'hello',
+          is_error: false,
+        },
+      ]),
+    ).toEqual([
+      {
+        toolUseId: 'tu-1',
+        name: 'Read',
+        args: { file_path: '/x' },
+        result: 'hello',
+        status: 'done',
+        isError: false,
+      },
+    ])
+  })
+
+  it('maps a failed tool event to an error invocation', () => {
+    const invs = toolEventsToInvocations([
+      { tool_use_id: 'tu-2', name: 'Bash', args: {}, result: 'boom', is_error: true },
+    ])
+    const inv = invs[0]!
+    expect(inv.status).toBe('error')
+    expect(inv.isError).toBe(true)
+    expect(inv.result).toBe('boom')
+  })
+
+  it('maps an unfinished tool event (no result) to a running invocation', () => {
+    const invs = toolEventsToInvocations([{ tool_use_id: 'tu-3', name: 'Read', args: {} }])
+    const inv = invs[0]!
+    expect(inv.status).toBe('running')
+    expect('result' in inv).toBe(false)
+  })
+
+  it('maps multiple events preserving order', () => {
+    const invs = toolEventsToInvocations([
+      { tool_use_id: 'tu-a', name: 'Read', args: {}, result: 'a', is_error: false },
+      { tool_use_id: 'tu-b', name: 'Bash', args: {}, result: 'b', is_error: false },
+    ])
+    expect(invs.map((i) => i.toolUseId)).toEqual(['tu-a', 'tu-b'])
+  })
+
+  it('returns an empty array for no events', () => {
+    expect(toolEventsToInvocations([])).toEqual([])
+    expect(toolEventsToInvocations(undefined)).toEqual([])
   })
 })
