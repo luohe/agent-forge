@@ -191,14 +191,9 @@ html[data-theme='light'] {
     rgba(255, 255, 255, 0) 212.5%
   );
 
-  /* Agent preview (Claude-style) scoped palette. Only the preview surface reads
-   * these via bg-[var(--color-preview-*)]; they do not leak into global tokens. */
-  --color-preview-canvas: #f0ece0;
-  --color-preview-fg: #1a1a18;
-  --color-preview-muted: #5b5950;
-  --color-preview-accent: #c96442;
+  /* Agent preview accent: the send/stop button's solid disc. Neutral surfaces,
+   * text and borders come from Dify semantic tokens; only this accent is preview
+   * scoped so the disc reads black on light (mirrored to white on dark). */
+  --color-preview-accent: #0d0d0d;
   --color-preview-accent-fg: #ffffff;
-  --color-preview-user-bubble: #e5e0d6;
-  --color-preview-border: #e5e0d6;
-  --color-preview-surface: #ffffff;
 }

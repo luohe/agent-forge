@@ -122,4 +122,24 @@ describe('PreviewThread markdown + actions', () => {
       }),
     ).toBeInTheDocument()
   })
+
+  it('keeps the copy action mounted on a non-last assistant message (no hover-jitter)', () => {
+    // Regression: with autohide="not-last" the action bar unmounts (height 0)
+    // for every non-last message and remounts on hover, growing the message and
+    // shifting content below it. Keeping it always mounted (opacity-only toggle)
+    // reserves the height, so both assistant messages expose a copy button.
+    render(
+      <ThreadHarness
+        messages={[
+          { id: 'a1', role: 'assistant', content: 'first' },
+          { id: 'a2', role: 'assistant', content: 'second' },
+        ]}
+      />,
+    )
+    expect(
+      screen.getAllByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.actions.copy',
+      }),
+    ).toHaveLength(2)
+  })
 })

@@ -188,14 +188,8 @@ html[data-theme='dark'] {
     rgba(0, 0, 0, 0) 212.5%
   );
 
-  /* Agent preview (Claude-style) scoped palette — dark. Warm-neutral surfaces
-   * that keep the ochre accent readable against a dark canvas. */
-  --color-preview-canvas: #262624;
-  --color-preview-fg: #f5f3ee;
-  --color-preview-muted: #a7a297;
-  --color-preview-accent: #d97757;
-  --color-preview-accent-fg: #1a1a18;
-  --color-preview-user-bubble: #3a3733;
-  --color-preview-border: #423e38;
-  --color-preview-surface: #302e2b;
+  /* Agent preview accent — dark: mirrored to a white disc with dark glyph, so
+   * the send/stop button stays high-contrast against the dark chat surface. */
+  --color-preview-accent: #ffffff;
+  --color-preview-accent-fg: #0d0d0d;
 }

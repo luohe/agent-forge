@@ -65,12 +65,8 @@ describe('AgentPreviewSessionChat', () => {
       />,
     )
 
-    // The dropdown trigger's accessible name is the (untranslated) i18n key here.
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'agentV2.agentDetail.configure.preview.sessionList.title',
-      }),
-    )
+    // The session list is now a persistent left rail (no dropdown trigger to
+    // open first), so the mocked list button is directly present.
     fireEvent.click(screen.getByRole('button', { name: /sessions active:current-session/ }))
     expect(onSessionIdChange).toHaveBeenCalledWith('picked-session')
   })
@@ -140,8 +136,11 @@ describe('AgentPreviewSessionChat', () => {
 
     // The composer input is mounted even on an empty session.
     expect(screen.getByRole('textbox')).toBeInTheDocument()
-    // The welcome/empty state rides along.
-    expect(screen.getByText('Scout')).toBeInTheDocument()
+    // The welcome/empty state rides along (the sparkle prompt is unique to it;
+    // the agent name now also appears in the right-pane top bar).
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.empty.prompt'),
+    ).toBeInTheDocument()
   })
 
   it('shows a Claude-style sparkle prompt on the empty state', () => {

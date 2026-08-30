@@ -32,6 +32,11 @@ export type PreviewFileRef = {
 
 export type SessionSummary = {
   session_id: string
+  // Populated by the node's list projection: a human title (may be empty) and
+  // the last-activity epoch millis used for time grouping. Kept optional so a
+  // partial/legacy payload still satisfies the type.
+  title?: string
+  updated_at?: number
   // The node's session projection shape is finalized in Task 14; keep this
   // loose so the list survives partial/added fields.
   [key: string]: unknown

@@ -7,8 +7,7 @@ import type { AgentPreviewChatController } from './chat-conversation'
 import type { UseAgentSessionResult } from './hooks/use-agent-session'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useImperativeHandle } from 'react'
+import { useCallback, useImperativeHandle, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { useAgentSession } from './hooks/use-agent-session'
@@ -56,17 +55,17 @@ function EmptyState({
         imageUrl={imageUrl}
         className="bg-background-default"
       />
-      <div className="mt-3 max-w-full truncate font-serif text-lg text-[var(--color-preview-fg)]">
+      <div className="mt-3 max-w-full truncate text-lg text-text-primary">
         {agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])}
       </div>
-      <div className="mt-4 flex items-center gap-2 font-serif text-2xl text-[var(--color-preview-fg)]">
+      <div className="mt-4 flex items-center gap-2 text-2xl text-text-primary">
         <span
           aria-hidden
           className="i-ri-sparkling-fill size-6 text-[var(--color-preview-accent)]"
         />
         {t(($) => $['agentDetail.configure.preview.empty.prompt'])}
       </div>
-      <p className="mt-2 max-w-full body-md-regular text-[var(--color-preview-muted)]">
+      <p className="mt-2 max-w-full body-md-regular text-text-tertiary">
         {t(($) => $['agentDetail.configure.preview.empty.description'])}
       </p>
     </div>
@@ -132,6 +131,7 @@ export function AgentPreviewSessionChat({
   onSessionIdChange,
 }: AgentPreviewSessionChatProps) {
   const { t } = useTranslation('agentV2')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const session: UseAgentSessionResult = useAgentSession({
     agentId,
     sessionId,
@@ -206,50 +206,68 @@ export function AgentPreviewSessionChat({
     agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-end px-3 pt-2">
-        <Popover>
-          <PopoverTrigger
-            aria-label={t(($) => $['agentDetail.configure.preview.sessionList.title'])}
-            className="flex items-center gap-1 rounded-md border-0 bg-transparent px-2 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+    <div className="relative flex h-full min-h-0 overflow-hidden">
+      <aside
+        className={`flex shrink-0 flex-col border-r border-divider-subtle bg-background-section transition-[width] duration-200 ${
+          sidebarCollapsed ? 'w-12' : 'w-56'
+        }`}
+      >
+        <div className="flex h-10 shrink-0 items-center gap-1 px-2">
+          <button
+            type="button"
+            aria-label={
+              sidebarCollapsed
+                ? t(($) => $['agentDetail.configure.preview.sessionList.expand'])
+                : t(($) => $['agentDetail.configure.preview.sessionList.collapse'])
+            }
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           >
-            <span aria-hidden className="i-ri-chat-history-line size-4" />
-            {t(($) => $['agentDetail.configure.preview.sessionList.title'])}
-          </PopoverTrigger>
-          <PopoverContent
-            placement="bottom-end"
-            sideOffset={2}
-            popupClassName="w-64 rounded-xl bg-components-panel-bg py-1 shadow-lg"
-          >
+            <span aria-hidden className="i-ri-side-bar-line size-4" />
+          </button>
+          {!sidebarCollapsed && (
+            <span className="truncate system-xs-medium text-text-tertiary">
+              {t(($) => $['agentDetail.configure.preview.sessionList.title'])}
+            </span>
+          )}
+        </div>
+        {!sidebarCollapsed && (
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <AgentPreviewSessionList
               agentId={agentId}
               activeSessionId={sessionId}
               onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
             />
-          </PopoverContent>
-        </Popover>
-      </div>
-      <div className="min-h-0 flex-1">
-        <AssistantRuntimeProvider runtime={runtime}>
-          <PreviewThread
-            inputDisabled={disabled || !canSend}
-            inputPlaceholder={t(($) => $['agentDetail.configure.preview.inputPlaceholder'], {
-              name: agentDisplayName,
-            })}
-            emptyState={
-              isEmpty ? (
-                <div className="flex min-h-0 flex-1 items-center justify-center">
-                  <EmptyState
-                    agentName={agentName}
-                    agentIcon={agentIcon}
-                    agentIconBackground={agentIconBackground}
-                    agentIconType={agentIconType}
-                  />
-                </div>
-              ) : undefined
-            }
-          />
-        </AssistantRuntimeProvider>
+          </div>
+        )}
+      </aside>
+
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex h-10 shrink-0 items-center border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">
+          <span className="truncate">{agentDisplayName}</span>
+        </div>
+        <div className="min-h-0 flex-1">
+          <AssistantRuntimeProvider runtime={runtime}>
+            <PreviewThread
+              inputDisabled={disabled || !canSend}
+              inputPlaceholder={t(($) => $['agentDetail.configure.preview.inputPlaceholder'], {
+                name: agentDisplayName,
+              })}
+              emptyState={
+                isEmpty ? (
+                  <div className="flex min-h-0 flex-1 items-center justify-center">
+                    <EmptyState
+                      agentName={agentName}
+                      agentIcon={agentIcon}
+                      agentIconBackground={agentIconBackground}
+                      agentIconType={agentIconType}
+                    />
+                  </div>
+                ) : undefined
+              }
+            />
+          </AssistantRuntimeProvider>
+        </div>
       </div>
     </div>
   )
