@@ -1,5 +1,27 @@
 # Claude Agent SDK Client 迁移（App 容器运行时）— 测试验收
 
+> 状态: 已完成（核心链路真实验证）| 日期: 2026-08-30
+
+## 2026-08-30 收尾更新
+
+第一期功能主体已收尾并经真实浏览器 E2E 验证，本节为准，下方 08-29 记录保留备查（部分描述已过时，见「已过时项」）。
+
+- **真实 E2E 已跑通**：浏览器 ↔ Console API ↔ Node Agent ↔ Runner 三段链路在本机真实容器上验证通过 —— 冷启动、多轮、Stop（中性保留文本）、刷新恢复、会话 resume（Runner 重启后复用持久会话）、删除资源回收（容器 + 本地目录 + DB 行 + Redis 键全清）。
+- **Task 15 旧运行时清理（新链路部分）已完成**：`DifySessionStore` / `redis_session_streams` / `sqlalchemy_agent_session_repository` / `owner_generation` / `XREADGROUP` 在 `api/core/agent_sdk`、`api/controllers/console` 全 0 命中；`dify_session_store.py`、`redis_session_streams.py` 已删。
+
+### 已过时项（08-29 阻塞项现已不成立）
+
+- 阻塞项 1「`build_node_client()` 仍 `raise NotImplementedError`」**已不成立**：`api/controllers/console/agent/preview_sessions.py:111` 的 `build_node_client` 已接线为从可信 `nodes` 表读 `internal_url` + 构造真实 `NodeAgentClient(NodeHttpTransport())`。
+
+### 后续项（不阻塞第一期收尾）
+
+- **旧全局 Worker 链退役**（Task 15 剩余）：`entrypoints/agent_worker.py` → `core/agent_sdk/worker.py` → `adapter.py`（`ClaudeAdapter`）+ `event_translator.py` 仍存在，且 `agent_worker` 入口仍挂在 `api/docker/entrypoint.sh:66` 与 `docker/docker-compose.yaml` service。新 Preview 链路（Node Agent + 容器内 Runner）已不依赖这条链，但退役它牵连 entrypoint 分派与 compose service，需按引用图独立处置，不在本次收尾范围。判定：`investigate` → 旧全局 Worker 整条链待独立退役，非漏删。
+- **目标环境发布门禁**：storage-opt xfs pquota 核对、节点不可用场景 E2E hook 仍需生产级目标环境，见下方 08-29 记录第 3/4 项。
+
+---
+
+## 2026-08-29 记录（保留备查）
+
 > 状态: 进行中 | 日期: 2026-08-29
 
 ## 关联文档
