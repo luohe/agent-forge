@@ -60,3 +60,44 @@
 
 - 如果 AgentForge 引入新的 plugin trigger 类型，在 `api/controllers/trigger/trigger.py` 中添加新 handler
 - 当前是单 handler 直接调用，如需多 handler 可恢复处理链模式
+
+## P0：删除 Agent App 未拆除运行时容器 / 本地目录 / 节点内存
+
+> 状态: 待处理 | 日期: 2026-08-30
+
+**现象（实证）：** 删除 Agent App 后，DB 与 Redis 清理干净，但**容器残留**。定位删除 405 时抓到活证据：运行中容器 `priceless_kilby` 的 label `agentforge-app=fa2f43ab-...`，而该 app 已不在 DB agent 列表中；`~/.agentforge/agent-apps/fa2f43ab-.../` 目录也残留。
+
+**根因：**
+
+- `AppService.delete_app` → `remove_app_and_related_data_task` → `_delete_agent_app_instance` 只清 `agent_app_instances` 行 + Redis 水位 `agent:app:runtime:{app_id}`，注释明确写 "Container / local-dir teardown on the node is a separate concern"。
+- `app_was_deleted` 信号**无任何订阅者**；删除链**从不调用** node 的 `destroy(app_id)`。
+- node 侧**有** `ContainerManager.destroy` / http_surface 的 destroy 能力，但删除时无人触发。
+- 结果：容器只能靠 **agent-node 重启时 `remove_labelled` 兜底** 或 idle 断开被动清理，删除动作本身不拆容器。
+
+**未清理清单：**
+
+- App 运行时容器（残留，直到 node 重启）
+- `~/.agentforge/agent-apps/{app_id}/` 本地目录（workspace/claude/runtime）
+- node 内存的 `SessionRegistry` / `SessionActor`（若该 app 有活跃会话）
+
+**退出条件：**
+
+- 删除 Agent App 后，其容器被拆除、本地目录被清理（或按保留策略明确归档）、node 内存 registry 中该 app 的 actor 被关闭。
+- 覆盖回归测试：删除链触发 node teardown；node 收到 destroy 后容器/目录/actor 均清理。
+
+**候选方案（待评审）：**
+
+- 方案 A：删除链（Celery task 或 `app_was_deleted` handler）调用 node client 的 `destroy(app_id)`，由 node 统一拆容器 + 删目录 + 关 actor。需把 node client / 节点解析注入到 worker 上下文。
+- 方案 B：仅依赖 node 重启兜底 + 增加一个定期 reaper（对比 DB 与在跑容器，清理孤儿）。弱一致，但不改删除主链。
+
+**涉及文件：**
+
+- `api/tasks/remove_app_and_related_data_task.py`（`_delete_agent_app_instance`）
+- `api/services/app_service.py`（`delete_app` / `app_was_deleted`）
+- `api/core/agent_sdk/node/http_surface.py`、`ContainerManager.destroy`（node 拆除入口）
+- `api/controllers/console/agent/roster.py`（`RosterAgentDetailApi.delete`，删除入口）
+
+**备注：**
+
+- 本缺口在修复「DELETE /agent/<id> 返回 405」（roster 加 delete 方法复用 delete_app）时发现；405 修复是纯增益、DB/Redis 级联正确，已单独提交。容器 teardown 是**更早就存在**的独立缺口，非该次修复引入。
+- 与 [[agent-preview-session-resume]] 的会话生命周期相关：teardown 时若不关 actor，与 resume 的持久化语义需一并对齐。

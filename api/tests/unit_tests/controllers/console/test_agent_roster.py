@@ -289,3 +289,41 @@ def test_put_composer_success_passes_soul_and_account(app: Flask, monkeypatch: p
     assert save.call_args.kwargs["tenant_id"] == "tenant-a"
     assert save.call_args.kwargs["account_id"] == "acc-1"
     assert save.call_args.kwargs["soul"] == soul
+
+
+def test_delete_agent_unreachable_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The backing App is resolved server-side under the tenant owner chain; when
+    # it is unreachable (missing / cross-tenant) the delete is a 404, never a
+    # blind delete on a client-supplied id.
+    resolve = Mock(return_value=None)
+    monkeypatch.setattr("controllers.console.agent.roster.resolve_runtime_app", resolve)
+    delete_app = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.AppService.delete_app", delete_app)
+    api = RosterAgentDetailApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-b")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001", method="DELETE"):
+        with pytest.raises(NotFound):
+            unwrap(api.delete)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+    delete_app.assert_not_called()
+
+
+def test_delete_agent_deletes_backing_app_and_returns_204(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    backing_app = SimpleNamespace(id="00000000-0000-0000-0000-0000000000aa", tenant_id="tenant-a")
+    resolve = Mock(return_value=backing_app)
+    monkeypatch.setattr("controllers.console.agent.roster.resolve_runtime_app", resolve)
+    delete_app = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.AppService.delete_app", delete_app)
+    api = RosterAgentDetailApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001", method="DELETE"):
+        body, status = unwrap(api.delete)(
+            api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001"
+        )
+
+    assert status == 204
+    # Resolution is tenant-scoped and driven by the agent id, never a client app id.
+    assert resolve.call_args.kwargs["tenant_id"] == "tenant-a"
+    assert resolve.call_args.kwargs["agent_id"] == "00000000-0000-0000-0000-000000000001"
+    assert delete_app.call_args.args[0] is backing_app

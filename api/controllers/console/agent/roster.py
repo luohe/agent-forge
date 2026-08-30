@@ -51,6 +51,7 @@ from services.agent_roster_service import (
     get_roster_agent,
     get_roster_agent_by_app_id,
     list_roster_agents,
+    resolve_runtime_app,
     save_composer,
 )
 from services.app_service import AppService, CreateAppParams
@@ -285,6 +286,35 @@ class RosterAgentDetailApi(Resource):
             if agent is None:
                 raise NotFound("Agent not found")
             return dump_response(RosterAgentResponse, agent), 200
+
+    @console_ns.doc("delete_roster_agent")
+    @console_ns.doc(description="Delete an Agent App by its roster agent id")
+    @console_ns.doc(params={"agent_id": "Agent ID"})
+    @console_ns.response(204, "Agent deleted")
+    @console_ns.response(403, "Insufficient permissions")
+    @console_ns.response(404, "Agent not found")
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_DELETE)
+    @edit_permission_required
+    @with_current_user
+    def delete(self, current_user: Account, agent_id: UUID):
+        # An Agent is a mode=agent App; deleting the agent deletes that App.
+        # The backing App is resolved server-side under the tenant owner chain
+        # (never from a client-supplied app id), and AppService.delete_app runs
+        # the same cascade as app deletion — including the agent_app_instances /
+        # Redis water-mark teardown symmetric to provisioning.
+        with session_factory.create_session() as session:
+            app = resolve_runtime_app(
+                session=session,
+                tenant_id=current_user.current_tenant_id,
+                agent_id=str(agent_id),
+            )
+            if app is None:
+                raise NotFound("Agent not found")
+            AppService().delete_app(app, session=session)
+        return "", 204
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
