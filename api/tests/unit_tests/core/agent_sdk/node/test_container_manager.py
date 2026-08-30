@@ -69,9 +69,7 @@ def test_ensure_is_single_container_under_concurrency() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
         manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
-        refs = await asyncio.gather(
-            *[manager.ensure("app-1", "node-a", "/data/agent-apps/app-1") for _ in range(5)]
-        )
+        refs = await asyncio.gather(*[manager.ensure("app-1", "node-a", "/data/agent-apps/app-1") for _ in range(5)])
         assert runtime.create_calls == 1
         assert all(r.runtime_id == "cid-app-1" for r in refs)
 

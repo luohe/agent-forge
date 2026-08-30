@@ -104,3 +104,98 @@ def test_missing_endpoint_raises_not_reachable() -> None:
             raise AssertionError("expected RunnerNotReachableError when endpoint is unknown")
 
     asyncio.run(run())
+
+
+def test_list_sessions_folds_cold_start_connection_error_into_not_reachable() -> None:
+    # The endpoint resolves (container just cold-started) but the Runner has not
+    # begun accepting connections yet, so the first list call is refused/dropped
+    # mid-handshake. That race means "no sessions yet", so the proxy folds the
+    # aiohttp connection error into its own RunnerNotReachableError — which the
+    # HTTP surface answers as an empty list. A live Runner's HTTP status error
+    # (ClientResponseError) is a different type and must still surface.
+    import aiohttp
+
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49204")
+
+        async def _boom(method, base_url, path, body=None):
+            raise aiohttp.ServerDisconnectedError("runner not up yet")
+
+        client.request_json = _boom  # type: ignore[assignment]
+        try:
+            await proxy.list_sessions("app-1")
+        except RunnerNotReachableError:
+            pass
+        else:
+            raise AssertionError("expected RunnerNotReachableError on cold-start connection drop")
+
+    asyncio.run(run())
+
+
+def test_list_sessions_does_not_swallow_http_status_error() -> None:
+    # A live Runner returning a real HTTP error is a genuine fault, not a
+    # cold-start race — it must propagate, never be masked as an empty list.
+    import aiohttp
+
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49205")
+
+        async def _status_error(method, base_url, path, body=None):
+            raise aiohttp.ClientResponseError(request_info=None, history=(), status=500)  # type: ignore[arg-type]
+
+        client.request_json = _status_error  # type: ignore[assignment]
+        try:
+            await proxy.list_sessions("app-1")
+        except aiohttp.ClientResponseError:
+            pass
+        except RunnerNotReachableError:
+            raise AssertionError("HTTP status error must not be folded into not-reachable")
+
+    asyncio.run(run())
+
+
+def test_get_messages_folds_cold_start_connection_error_into_not_reachable() -> None:
+    # Same cold-start race as list_sessions, on the history-hydrate path: a
+    # session is selected the instant Preview opens, so the endpoint may resolve
+    # a beat before the Runner accepts connections. That race means "no readable
+    # history yet", not a fault — fold the connection error into
+    # RunnerNotReachableError so the HTTP surface answers an empty history.
+    import aiohttp
+
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49206")
+
+        async def _boom(method, base_url, path, body=None):
+            raise aiohttp.ServerDisconnectedError("runner not up yet")
+
+        client.request_json = _boom  # type: ignore[assignment]
+        try:
+            await proxy.get_messages("app-1", "s1")
+        except RunnerNotReachableError:
+            pass
+        else:
+            raise AssertionError("expected RunnerNotReachableError on cold-start connection drop")
+
+    asyncio.run(run())
+
+
+def test_get_messages_does_not_swallow_http_status_error() -> None:
+    # A live Runner's HTTP error on the history path is a genuine fault and must
+    # propagate, never be masked as empty history.
+    import aiohttp
+
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49207")
+
+        async def _status_error(method, base_url, path, body=None):
+            raise aiohttp.ClientResponseError(request_info=None, history=(), status=500)  # type: ignore[arg-type]
+
+        client.request_json = _status_error  # type: ignore[assignment]
+        try:
+            await proxy.get_messages("app-1", "s1")
+        except aiohttp.ClientResponseError:
+            pass
+        except RunnerNotReachableError:
+            raise AssertionError("HTTP status error must not be folded into not-reachable")
+
+    asyncio.run(run())

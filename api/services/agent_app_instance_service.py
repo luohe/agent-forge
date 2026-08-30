@@ -39,9 +39,7 @@ _UNAVAILABLE_STATUSES = frozenset({AppInstanceStatus.UNAVAILABLE, AppInstanceSta
 
 # Statuses that mean the instance is already provisioned; create_instance treats
 # them as a no-op (idempotent).
-_PROVISIONED_STATUSES = frozenset(
-    {AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED}
-)
+_PROVISIONED_STATUSES = frozenset({AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED})
 
 
 @dataclass(frozen=True)
@@ -61,8 +59,7 @@ class _RedisStateLike(Protocol):
     def clear_app_runtime(self, app_id: str) -> None: ...
 
 
-class _RuntimeLike(Protocol):
-    ...
+class _RuntimeLike(Protocol): ...
 
 
 class _PickedNodeLike(Protocol):

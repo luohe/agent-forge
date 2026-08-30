@@ -326,6 +326,77 @@ def test_session_messages_called_once_per_session() -> None:
     asyncio.run(run())
 
 
+# --- open(): create-vs-resume resolution (Fix A) ----------------------------
+#
+# The platform session_id is passed to the CLI as ``--session-id`` (create) on
+# first open. But the CLI transcript persists in the bind-mounted ``claude/``
+# dir, while the in-memory SessionRegistry is cleared on Runner restart. So a
+# second open of the *same* id (after restart / container rebuild) must resume,
+# not re-create — re-creating an existing id fails with "already in use".
+# ``open`` probes ``get_session_info`` and rewrites the options accordingly.
+
+
+def test_open_creates_when_session_absent(monkeypatch) -> None:
+    """Unknown session id -> pass session_id (create), leave resume unset."""
+
+    async def run() -> None:
+        monkeypatch.setattr(car, "get_session_info", lambda session_id, directory=None: None)
+        seen: list[object] = []
+
+        def factory(options):
+            seen.append(options)
+            return FakeClaudeSDKClient()
+
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        await runtime.open("new-uuid", build_options(RuntimeLaunchRequest(session_id="new-uuid")))
+
+        assert len(seen) == 1
+        assert seen[0].session_id == "new-uuid"
+        assert seen[0].resume is None
+
+    asyncio.run(run())
+
+
+def test_open_resumes_when_session_exists(monkeypatch) -> None:
+    """Known session id -> resume it, drop session_id (avoid 'already in use')."""
+
+    async def run() -> None:
+        info = _FakeSessionInfo("old-uuid", "prior chat", 123)
+        monkeypatch.setattr(car, "get_session_info", lambda session_id, directory=None: info)
+        seen: list[object] = []
+
+        def factory(options):
+            seen.append(options)
+            return FakeClaudeSDKClient()
+
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        await runtime.open("old-uuid", build_options(RuntimeLaunchRequest(session_id="old-uuid")))
+
+        assert len(seen) == 1
+        assert seen[0].resume == "old-uuid"
+        assert seen[0].session_id is None
+
+    asyncio.run(run())
+
+
+def test_open_probes_session_in_cwd_directory(monkeypatch) -> None:
+    """The existence probe must look in the options' cwd (the SDK project dir)."""
+
+    async def run() -> None:
+        calls: list[tuple[str, object]] = []
+
+        def fake_get_session_info(session_id, directory=None):
+            calls.append((session_id, directory))
+
+        monkeypatch.setattr(car, "get_session_info", fake_get_session_info)
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: FakeClaudeSDKClient())
+        await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        assert calls == [("s1", WORKSPACE_CWD)]
+
+    asyncio.run(run())
+
+
 # --- ClaudeSdkSessionReader projection (Task 6 dependency) -------------------
 
 

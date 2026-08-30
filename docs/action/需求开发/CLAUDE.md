@@ -168,6 +168,17 @@ agent-sdk-mvp          ← 需求简称（全局唯一）
 
 ---
 
+## 本地启动与验证
+
+需要真实启动项目做验证时，**先到仓库根目录 `dev/` 找现成脚本**，不要手敲零散命令。脚本已封装路径切换、`.env` 加载、依赖安装、DB 迁移等前置步骤。
+
+- 一次性校验（可日常运行）：`dev/reformat`（格式化+lint）、`dev/ty-check` / `dev/pyrefly-check-local <路径>`（类型检查）、`dev/sync-uv`（锁文件校验）。
+- 长服务（需用户明确要求才启动）：`dev/start-docker-compose`（中间件）→ `dev/start-api`（后端，自动迁移，:5001）→ `dev/start-worker`（异步）→ `dev/start-web`（前端，:3000）。
+- 完整脚本清单与验证流程见 [08-测试验收/local-dev-startup.md](docs/action/需求开发/08-测试验收/local-dev-startup.md)。
+- 容器化部署编排（`docker/` 目录:全栈 compose、开发中间件、Agent 节点 systemd）见 [09-发布运维/docker-deployment.md](docs/action/需求开发/09-发布运维/docker-deployment.md)。
+
+---
+
 ## 开发工作流 — Superpowers（自动触发）
 
 本项目使用 **obra/superpowers** 作为核心开发方法论。Skills 在会话启动时自动加载，按需触发，不需要手动指定。

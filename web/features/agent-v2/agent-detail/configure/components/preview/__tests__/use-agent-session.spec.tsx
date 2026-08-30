@@ -197,7 +197,11 @@ describe('useAgentSession', () => {
     })
     act(() => result.current.stop())
 
-    expect(abort).toHaveBeenCalled()
+    // Stop must NOT abort the SSE stream: the backend's interrupt sends an
+    // `agent_stopped` terminal frame back over that same live stream, and the
+    // run state resets when it arrives. Aborting the stream here would drop that
+    // frame, stranding isRunning=true forever (the composer never re-enables).
+    expect(abort).not.toHaveBeenCalled()
     expect(transport.stop).toHaveBeenCalled()
 
     act(() =>
@@ -395,5 +399,36 @@ describe('useAgentSession', () => {
     await waitFor(() =>
       expect(result.current.messages).toMatchObject([{ content: 'from session two' }]),
     )
+  })
+
+  it('reuses the most recent session when entering with no session selected', async () => {
+    // First entry into Preview (sessionId=null): without picking a session the
+    // instance-status probe never runs and the panel is stuck "initializing".
+    // The most recent stored session must be adopted (history preserved).
+    const listSessions = vi.fn(
+      async () => [{ session_id: 'recent' }, { session_id: 'older' }] as SessionSummary[],
+    )
+    const createSession = vi.fn(async () => ({ sessionId: 'should-not-be-called' }))
+    const onSessionIdChange = vi.fn()
+    const { transport } = createFakeTransport({ listSessions, createSession })
+    renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: null, transport, onSessionIdChange }),
+    )
+
+    await waitFor(() => expect(onSessionIdChange).toHaveBeenCalledWith('recent'))
+    expect(createSession).not.toHaveBeenCalled()
+  })
+
+  it('creates a fresh session when entering with no session and no history', async () => {
+    const listSessions = vi.fn(async () => [] as SessionSummary[])
+    const createSession = vi.fn(async () => ({ sessionId: 'brand-new' }))
+    const onSessionIdChange = vi.fn()
+    const { transport } = createFakeTransport({ listSessions, createSession })
+    renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: null, transport, onSessionIdChange }),
+    )
+
+    await waitFor(() => expect(createSession).toHaveBeenCalledWith('a'))
+    expect(onSessionIdChange).toHaveBeenCalledWith('brand-new')
   })
 })

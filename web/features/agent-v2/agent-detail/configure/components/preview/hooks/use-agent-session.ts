@@ -123,12 +123,16 @@ export function useAgentSession({
   // transport callback on every token.
   const runStateRef = useRef<SessionState>(runState)
   runStateRef.current = runState
-  const abortRef = useRef<(() => void) | null>(null)
   const sessionIdRef = useRef<string | null>(sessionId)
   sessionIdRef.current = sessionId
   // True once the user has driven local activity (sent a message) for the
   // current session, so a late history fetch never clobbers optimistic state.
   const hasLocalActivityRef = useRef(false)
+  // Parent passes a fresh inline callback each render; hold it in a ref so the
+  // probe effect can call it without listing it as a dependency (which would
+  // otherwise re-run the effect on every parent render).
+  const onSessionIdChangeRef = useRef(onSessionIdChange)
+  onSessionIdChangeRef.current = onSessionIdChange
 
   // Freeze the finished assistant turn into history. Called once per run at its
   // terminal event; the in-flight turn itself lives only in runState (see the
@@ -218,7 +222,7 @@ export function useAgentSession({
         setInstanceStatus('unavailable')
         return
       }
-      const handle = transport.streamMessage({
+      transport.streamMessage({
         agentId,
         sessionId: activeSessionId,
         body: { client_message_id: clientMessageId, text, files },
@@ -226,13 +230,16 @@ export function useAgentSession({
         onError: handleStreamError,
         onDone: () => {},
       })
-      abortRef.current = handle.abort
     },
     [agentId, transport, ensureSession, onEvent, handleStreamError],
   )
 
   const stop = useCallback(() => {
-    abortRef.current?.()
+    // Do NOT abort the SSE stream. The backend's interrupt emits an
+    // `agent_stopped` terminal frame back over that same live stream, and
+    // `onEvent` resets the run state when it arrives. Aborting here would drop
+    // that frame, leaving isRunning=true forever so the composer never
+    // re-enables — the stream ends on its own once the run is interrupted.
     const activeSessionId = sessionIdRef.current
     if (activeSessionId) void transport.stop(agentId, activeSessionId, '').catch(() => {})
   }, [agentId, transport])
@@ -263,8 +270,34 @@ export function useAgentSession({
     const startedAt = Date.now()
     // A new session selection starts clean; allow history hydration for it.
     hasLocalActivityRef.current = false
+
+    // No session selected yet (first entry into Preview): pick one before probing.
+    // The instance-status probe rides on a sessionId, so without this the panel
+    // would never leave its initial "initializing" state. Reuse the most recent
+    // stored session (history preserved) or create a fresh one; the resulting id
+    // is lifted to the page-level state, which re-runs this effect with it set.
+    if (!sessionId) {
+      transport
+        .listSessions(agentId)
+        .then((items) => {
+          if (cancelled) return
+          const mostRecent = items[0]?.session_id
+          if (typeof mostRecent === 'string' && mostRecent) {
+            onSessionIdChangeRef.current?.(mostRecent)
+            return
+          }
+          return transport.createSession(agentId).then(({ sessionId: created }) => {
+            if (!cancelled) onSessionIdChangeRef.current?.(created)
+          })
+        })
+        .catch(() => {
+          if (!cancelled) setInstanceStatus('unavailable')
+        })
+      return () => {
+        cancelled = true
+      }
+    }
     void transport.listSessions(agentId).catch(() => [])
-    if (!sessionId) return () => {}
 
     const stopPolling = () => {
       if (pollTimer !== null) {

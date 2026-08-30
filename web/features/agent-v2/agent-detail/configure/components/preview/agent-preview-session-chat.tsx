@@ -4,10 +4,9 @@ import type { AgentIconType } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentPreviewChatController } from './chat-conversation'
 import type { PreviewChatMessage, UseAgentSessionResult } from './hooks/use-agent-session'
-import type { ChatItem } from '@/app/components/base/chat/types'
+import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Avatar } from '@langgenius/dify-ui/avatar'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
 import { useCallback, useImperativeHandle, useMemo } from 'react'
@@ -19,6 +18,16 @@ import { useAgentSession } from './hooks/use-agent-session'
 import { AgentPreviewSessionList } from './session-list'
 
 const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
+
+// <Chat>'s input area calls useFile(config.file_upload) unconditionally and
+// asserts it non-null, so a config carrying a file_upload object must be
+// supplied even though Preview does not surface a file-upload button yet. Only
+// file_upload is read on this path (every other ChatConfig field is accessed
+// optionally), and an empty fileUploadConfig lets useFileSizeLimit fall back to
+// its built-in defaults.
+const PREVIEW_CHAT_CONFIG = {
+  file_upload: { fileUploadConfig: {} },
+} as unknown as ChatConfig
 
 // The App runtime session is unusable for sending in these states; the panel
 // shows a notice + retry instead of a live composer.
@@ -218,19 +227,22 @@ export function AgentPreviewSessionChat({
           </PopoverContent>
         </Popover>
       </div>
-      {isEmpty ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center">
-          <EmptyState
-            agentName={agentName}
-            agentIcon={agentIcon}
-            agentIconBackground={agentIconBackground}
-            agentIconType={agentIconType}
-          />
-        </div>
-      ) : null}
-      <div className={cn('min-h-0 flex-1', isEmpty && 'hidden')}>
+      <div className="min-h-0 flex-1">
         <Chat
+          config={PREVIEW_CHAT_CONFIG}
           chatList={chatList}
+          chatNode={
+            isEmpty ? (
+              <div className="flex min-h-0 flex-1 items-center justify-center">
+                <EmptyState
+                  agentName={agentName}
+                  agentIcon={agentIcon}
+                  agentIconBackground={agentIconBackground}
+                  agentIconType={agentIconType}
+                />
+              </div>
+            ) : undefined
+          }
           isResponding={isRunning}
           onSend={handleSend}
           onStopResponding={stop}

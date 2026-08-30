@@ -76,12 +76,7 @@ class PgNodeScheduler:
 
     def pick_node(self) -> PickedNode:
         with self._session_factory() as session:
-            node = (
-                session.query(Node)
-                .filter(Node.status == NodeStatus.ONLINE)
-                .order_by(Node.updated_at.desc())
-                .first()
-            )
+            node = session.query(Node).filter(Node.status == NodeStatus.ONLINE).order_by(Node.updated_at.desc()).first()
         if node is None:
             raise NoAvailableNode("no online node registered in the nodes table")
         return PickedNode(node_id=node.node_id, internal_url=node.internal_url)

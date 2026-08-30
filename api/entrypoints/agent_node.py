@@ -53,9 +53,7 @@ def build_node_app(*, runner_token: str) -> web.Application:
     if not node_id:
         raise SystemExit("AGENT_NODE_ID is required for the Node Agent")
 
-    internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(
-        dify_config, "AGENT_NODE_INTERNAL_URL", None
-    )
+    internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
     if not internal_url:
         raise SystemExit("AGENT_NODE_INTERNAL_URL is required so the control plane can reach this node")
 

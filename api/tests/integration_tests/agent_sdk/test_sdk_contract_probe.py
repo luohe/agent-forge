@@ -142,7 +142,7 @@ class ContractProbe:
             (
                 "#!/bin/sh",
                 f"env | cut -d= -f1 | sort > {shlex.quote(str(self._environment_capture))}",
-                f"exec {shlex.quote(str(bundled_cli))} \"$@\"",
+                f'exec {shlex.quote(str(bundled_cli))} "$@"',
                 "",
             )
         )

@@ -40,9 +40,7 @@ class RunnerHttpClient:
                 async for chunk in response.content.iter_any():
                     yield chunk
 
-    async def request_json(
-        self, method: str, base_url: str, path: str, body: dict[str, Any] | None = None
-    ) -> Any:
+    async def request_json(self, method: str, base_url: str, path: str, body: dict[str, Any] | None = None) -> Any:
         """Issue a bounded JSON request (stop/list/get) and return the parsed body."""
         async with aiohttp.ClientSession(headers=self._headers, timeout=_JSON_TIMEOUT) as session:
             async with session.request(method, f"{base_url}{path}", json=body) as response:

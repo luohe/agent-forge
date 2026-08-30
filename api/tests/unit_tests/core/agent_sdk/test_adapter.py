@@ -219,9 +219,7 @@ def test_execute_raises_timeout_error_and_terminates_process(monkeypatch: pytest
 def test_normalize_tool_use_accepts_object_or_json_string_input() -> None:
     adapter = ClaudeAdapter()
 
-    object_event = adapter._normalize_line(
-        b'{"type":"tool_use","name":"Write","input":{"path":"a.py"},"position":1}\n'
-    )
+    object_event = adapter._normalize_line(b'{"type":"tool_use","name":"Write","input":{"path":"a.py"},"position":1}\n')
     string_event = adapter._normalize_line(
         b'{"type":"tool_use","name":"Write","input":"{\\"path\\":\\"a.py\\"}","position":1}\n'
     )

@@ -254,6 +254,81 @@ def test_get_session_messages_proxies_to_runner(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None:
+    # Regression: a cold-started (or freshly swept) container has no reachable
+    # Runner yet, so list_sessions raises RunnerNotReachableError. Enumeration is
+    # read-only — the answer is "no sessions", 200 [], not a 500 that the Console
+    # would propagate and that would strand Preview on "unavailable". The detail
+    # probe drives the initializing wait that pulls the container up.
+    from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
+
+    async def run() -> None:
+        from core.agent_sdk.node.local_file_store import LocalFileStore
+
+        class NotReachableProxy(FakeRunnerProxy):
+            async def list_sessions(self, app_id):
+                raise RunnerNotReachableError(app_id)
+
+        def file_store_factory(app_id: str) -> LocalFileStore:
+            return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
+
+        app = create_node_app(
+            node_id="node-a",
+            container_manager=FakeContainerManager(),
+            runner_proxy=NotReachableProxy(),
+            file_store_factory=file_store_factory,
+            apps_root=str(tmp_path),
+        )
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/sessions")
+            assert r.status == 200
+            assert await r.json() == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_get_session_messages_returns_empty_when_runner_not_reachable(tmp_path) -> None:
+    # Regression: selecting a session the instant Preview opens hits the same
+    # cold-start race as listing — the endpoint resolves a beat before the Runner
+    # accepts connections, so get_messages raises RunnerNotReachableError.
+    # Reading history is read-only: answer "no history yet" with 200 [], not a
+    # 500 that surfaces as an Internal Server Error in the UI. The detail probe
+    # re-hydrates history once the container is ready.
+    from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
+
+    async def run() -> None:
+        from core.agent_sdk.node.local_file_store import LocalFileStore
+
+        class NotReachableProxy(FakeRunnerProxy):
+            async def get_messages(self, app_id, session_id):
+                raise RunnerNotReachableError(app_id)
+
+        def file_store_factory(app_id: str) -> LocalFileStore:
+            return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
+
+        app = create_node_app(
+            node_id="node-a",
+            container_manager=FakeContainerManager(),
+            runner_proxy=NotReachableProxy(),
+            file_store_factory=file_store_factory,
+            apps_root=str(tmp_path),
+        )
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
+            assert r.status == 200
+            assert await r.json() == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 # --- entrypoint composition (agent_node) -------------------------------------
 
 

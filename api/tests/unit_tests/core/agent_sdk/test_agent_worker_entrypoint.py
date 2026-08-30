@@ -65,9 +65,7 @@ def test_create_redis_clients_uses_default_and_broadcast_urls() -> None:
     ]
 
 
-def test_preflight_check_verifies_cli_redis_db_and_workspace(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_preflight_check_verifies_cli_redis_db_and_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async def run() -> None:
         proc = AsyncMock()
         proc.wait = AsyncMock(return_value=0)
@@ -91,9 +89,7 @@ def test_preflight_check_verifies_cli_redis_db_and_workspace(
     asyncio.run(run())
 
 
-def test_preflight_check_prefers_agent_workspace_root_env(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_preflight_check_prefers_agent_workspace_root_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async def run() -> None:
         proc = AsyncMock()
         proc.wait = AsyncMock(return_value=0)

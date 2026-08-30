@@ -53,9 +53,7 @@ _MAX_TEXT_BYTES = 65536
 # Instance statuses for which the node can answer a message/history projection.
 # Anything else (initializing / unavailable / maintenance / deleting) is reported
 # by status alone, without a node call.
-_SERVICEABLE_STATUSES = frozenset(
-    {AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED}
-)
+_SERVICEABLE_STATUSES = frozenset({AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED})
 
 
 # --- payload / response contracts (Pydantic v2, extra forbidden) -------------
@@ -106,6 +104,7 @@ def build_instance_service() -> Any:
         session_factory=session_factory.create_session,
         redis_state=RedisRuntimeState(redis_client),
         runtime=None,
+        app_resolver=lambda tenant_id, agent_id: resolve_preview_app_id(tenant_id=tenant_id, agent_id=agent_id),
     )
 
 

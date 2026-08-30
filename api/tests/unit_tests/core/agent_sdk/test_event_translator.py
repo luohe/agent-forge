@@ -45,7 +45,7 @@ def test_translate_tool_use_parses_json_string_input_to_object() -> None:
 
 def test_translate_tool_use_invalid_json_string_input_returns_empty_object() -> None:
     translated = translate_event(
-        AgentEvent(type="tool_use", data={"name": "Write", "input": '{invalid json', "position": 1}),
+        AgentEvent(type="tool_use", data={"name": "Write", "input": "{invalid json", "position": 1}),
         task_id="task-1",
         message_id="message-1",
         conversation_id="conversation-1",

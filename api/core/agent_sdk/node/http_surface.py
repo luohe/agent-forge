@@ -24,6 +24,8 @@ from typing import Any, Protocol
 
 from aiohttp import web
 
+from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
+
 _NODE_ID_KEY = web.AppKey("node_id", str)
 _MANAGER_KEY = web.AppKey("container_manager", object)
 _PROXY_KEY = web.AppKey("runner_proxy", object)
@@ -90,14 +92,30 @@ async def _stop(request: web.Request) -> web.Response:
 async def _sessions_list(request: web.Request) -> web.Response:
     app_id = request.match_info["app_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    return web.json_response(await proxy.list_sessions(app_id))
+    # Listing is a read-only enumeration: before the container's Runner is
+    # reachable (cold start still rebuilding, or just swept on restart) there are
+    # no sessions to enumerate, so answer an empty list rather than a 500. The
+    # control plane's detail probe drives the "initializing" wait that pulls the
+    # container up; send/stop/messages still surface not-reachable as a fault.
+    try:
+        return web.json_response(await proxy.list_sessions(app_id))
+    except RunnerNotReachableError:
+        return web.json_response([])
 
 
 async def _session_messages(request: web.Request) -> web.Response:
     app_id = request.match_info["app_id"]
     session_id = request.match_info["session_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    return web.json_response(await proxy.get_messages(app_id, session_id))
+    # Reading a session's history is read-only: before the container's Runner is
+    # reachable (cold start still rebuilding, or just swept on restart) there is
+    # no history to hydrate, so answer an empty list rather than a 500 that would
+    # surface as an Internal Server Error. The control plane's detail probe drives
+    # the initializing wait and re-hydrates once the container is ready.
+    try:
+        return web.json_response(await proxy.get_messages(app_id, session_id))
+    except RunnerNotReachableError:
+        return web.json_response([])
 
 
 def _file_store(request: web.Request, app_id: str):

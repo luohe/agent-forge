@@ -83,27 +83,28 @@ def _runtime(**overrides) -> DockerAppRuntime:
 # --- ensure_instance spec assertions (plan Step 1, verbatim semantics) -------
 
 
-def test_ensure_instance_mounts_only_persisted_dirs() -> None:
+def test_ensure_instance_mounts_only_persisted_dirs(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        data_path = str(tmp_path / "app-1")
+        ref = await rt.ensure_instance("app-1", "node-a", data_path)
         assert isinstance(ref, RuntimeRef)
         assert ref.runtime_backend == "docker"
 
         spec = rt.client.containers.created_spec
         mounts = _normalized_mounts(spec)
         assert mounts == [
-            ("/data/agent-apps/app-1/workspace", "/app-data/workspace", "rw"),
-            ("/data/agent-apps/app-1/claude", "/app-data/claude", "rw"),
+            (f"{data_path}/workspace", "/app-data/workspace", "rw"),
+            (f"{data_path}/claude", "/app-data/claude", "rw"),
         ]
 
     asyncio.run(run())
 
 
-def test_ensure_instance_security_and_resource_spec() -> None:
+def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
         spec = rt.client.containers.created_spec
 
         assert spec["read_only"] is False
@@ -120,10 +121,10 @@ def test_ensure_instance_security_and_resource_spec() -> None:
     asyncio.run(run())
 
 
-def test_ensure_instance_binds_loopback_and_injects_env() -> None:
+def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
         spec = rt.client.containers.created_spec
 
         # port 8080 bound to a 127.0.0.1 host port only
@@ -139,25 +140,41 @@ def test_ensure_instance_binds_loopback_and_injects_env() -> None:
         assert env["HOME"].startswith("/app-data/runtime")
         assert env["TMPDIR"].startswith("/app-data/runtime")
         assert env["XDG_CACHE_HOME"].startswith("/app-data/runtime")
+        # The image venv bin must stay on PATH ahead of the system interpreter, or
+        # `exec python` finds one without the app deps (agent_runner needs aiohttp).
+        assert "/app/api/.venv/bin" in env["PATH"].split(":")
 
     asyncio.run(run())
 
 
-def test_ensure_instance_starts_the_container() -> None:
+def test_ensure_instance_starts_the_container(tmp_path) -> None:
     # ensure promises a usable instance, so the Runner must be up — a created but
     # unstarted container would never bind its loopback port for callers to reach.
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        ref = await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
         assert rt.client.containers.get(ref.runtime_id).started is True
 
     asyncio.run(run())
 
 
-def test_ensure_instance_runs_non_root_uid() -> None:
+def test_ensure_instance_creates_bind_mount_source_dirs(tmp_path) -> None:
+    # A bind mount fails if its host source dir does not exist; ensure must create
+    # {data_path}/workspace and {data_path}/claude before creating the container.
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        data_path = str(tmp_path / "app-1")
+        await rt.ensure_instance("app-1", "node-a", data_path)
+        assert (tmp_path / "app-1" / "workspace").is_dir()
+        assert (tmp_path / "app-1" / "claude").is_dir()
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_runs_non_root_uid(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime()
+        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
         spec = rt.client.containers.created_spec
         assert str(spec["user"]).startswith("1001")
 
@@ -167,10 +184,10 @@ def test_ensure_instance_runs_non_root_uid() -> None:
 # --- lifecycle ---------------------------------------------------------------
 
 
-def test_start_stop_destroy_delegate_to_container() -> None:
+def test_start_stop_destroy_delegate_to_container(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        ref = await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
         container = rt.client.containers.get(ref.runtime_id)
 
         await rt.start(ref.runtime_id)
@@ -183,10 +200,10 @@ def test_start_stop_destroy_delegate_to_container() -> None:
     asyncio.run(run())
 
 
-def test_inspect_reports_running_and_health_and_endpoint() -> None:
+def test_inspect_reports_running_and_health_and_endpoint(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", "/data/agent-apps/app-1")
+        ref = await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
         status = await rt.inspect(ref.runtime_id)
         assert isinstance(status, RuntimeStatus)
         assert status.running is True

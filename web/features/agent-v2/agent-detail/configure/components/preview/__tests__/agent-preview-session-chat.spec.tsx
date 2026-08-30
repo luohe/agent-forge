@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { UseAgentSessionResult } from '../hooks/use-agent-session'
 import { fireEvent, screen } from '@testing-library/react'
 import { render } from '@/test/console/render'
@@ -31,13 +32,17 @@ vi.mock('../session-list', () => ({
   ),
 }))
 
-// Keep the heavy shared <Chat> tree out of this focused UI test.
+// Keep the heavy shared <Chat> tree out of this focused UI test. The stub
+// renders chatNode (the empty-state slot) and a composer marker so the panel's
+// "input area always present, even on an empty session" contract is assertable.
 vi.mock('@/next/dynamic', () => ({
-  default: () => (props: { chatList: { id: string; content: string }[] }) => (
+  default: () => (props: { chatList: { id: string; content: string }[]; chatNode?: unknown }) => (
     <div data-testid="chat">
+      {props.chatNode as ReactNode}
       {props.chatList.map((m) => (
         <div key={m.id}>{m.content}</div>
       ))}
+      <div data-testid="chat-input" />
     </div>
   ),
 }))
@@ -133,5 +138,19 @@ describe('AgentPreviewSessionChat', () => {
 
     expect(screen.getByText('hi there')).toBeInTheDocument()
     expect(screen.getByText('hello back')).toBeInTheDocument()
+  })
+
+  it('keeps the composer present on a ready empty session, alongside the empty state', () => {
+    // Regression: the empty state must not hide the whole chat surface, or the
+    // user can never send the first message (composer gated behind non-empty
+    // history is a dead end). Ready + no messages must still show the input.
+    sessionState.current = makeSession({ messages: [] })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" agentName="Scout" />)
+
+    // The chat surface (and thus its input area) is mounted, not hidden.
+    expect(screen.getByTestId('chat')).toBeInTheDocument()
+    expect(screen.getByTestId('chat-input')).toBeInTheDocument()
+    // The welcome/empty state rides along as chatNode.
+    expect(screen.getByText('Scout')).toBeInTheDocument()
   })
 })

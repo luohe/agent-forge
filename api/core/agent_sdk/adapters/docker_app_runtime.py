@@ -37,6 +37,12 @@ _CONTAINER_UID = 1001
 _RUNNER_PORT = "8080/tcp"
 _LABEL_KEY = "agentforge-app"
 
+# The image installs Python deps into this venv (Dockerfile VIRTUAL_ENV) and puts
+# its bin first on PATH; ``agent_runner`` imports aiohttp from there. Our PATH
+# override must keep it ahead of the system interpreter, or ``exec python`` finds
+# /usr/local/bin/python (no app deps) and the Runner dies with ModuleNotFoundError.
+_VENV_BIN = "/app/api/.venv/bin"
+
 # Resource caps (Global Constraints): 2GB / 1CPU / 256 PID.
 _MEM_LIMIT = "2g"
 _NANO_CPUS = 1_000_000_000
@@ -72,6 +78,7 @@ class DockerAppRuntime:
         endpoint. Creation carries the label, so a concurrent/duplicate ensure is
         de-duplicated one layer up by the container manager's label re-check.
         """
+        self._ensure_mount_sources(data_path)
         container = self.client.containers.create(**self._container_spec(app_id, data_path))
         container.start()
         return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
@@ -96,6 +103,28 @@ class DockerAppRuntime:
         return RuntimeStatus(runtime_id=runtime_id, running=running, healthy=healthy, endpoint=endpoint)
 
     # -- spec -----------------------------------------------------------------
+
+    def _ensure_mount_sources(self, data_path: str) -> None:
+        """Create the bind-mount source dirs before ``create`` (docker requires them).
+
+        A bind mount fails if its host source path does not exist, so the two
+        persistent App dirs must exist before container creation. This is a
+        docker-bind concern (other backends have no such rule), so it lives here.
+        The dirs are chowned to the container UID (G-9) so the non-root Runner can
+        write them; chown is best-effort — an unprivileged Node Agent host (e.g.
+        local dev) cannot chown to another uid, and there the ambient owner already
+        matches, so a failure is tolerated.
+        """
+        import os
+
+        base = data_path.rstrip("/")
+        for sub in ("workspace", "claude"):
+            path = f"{base}/{sub}"
+            os.makedirs(path, exist_ok=True)
+            try:
+                os.chown(path, _CONTAINER_UID, _CONTAINER_UID)
+            except (PermissionError, OSError):
+                pass
 
     def _container_spec(self, app_id: str, data_path: str) -> dict[str, Any]:
         return {
@@ -136,7 +165,7 @@ class DockerAppRuntime:
             "XDG_CACHE_HOME": f"{_RUNTIME_DIR}/cache",
             "PIP_CACHE_DIR": f"{_RUNTIME_DIR}/cache/pip",
             "NPM_CONFIG_CACHE": f"{_RUNTIME_DIR}/cache/npm",
-            "PATH": f"{_RUNTIME_DIR}/bin:/usr/local/bin:/usr/bin:/bin",
+            "PATH": f"{_RUNTIME_DIR}/bin:{_VENV_BIN}:/usr/local/bin:/usr/bin:/bin",
         }
         # Provider credentials injected at runtime; never written to workspace/disk.
         env.update(self._provider_env)
@@ -188,9 +217,7 @@ class DockerContainerIndex:
         return await asyncio.to_thread(self._find_by_app_blocking, app_id)
 
     def _find_by_app_blocking(self, app_id: str) -> str | None:
-        containers = self._client.containers.list(
-            all=True, filters={"label": f"{_LABEL_KEY}={app_id}"}
-        )
+        containers = self._client.containers.list(all=True, filters={"label": f"{_LABEL_KEY}={app_id}"})
         return containers[0].id if containers else None
 
 

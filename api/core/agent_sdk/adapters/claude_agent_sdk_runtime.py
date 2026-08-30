@@ -23,6 +23,7 @@ Two responsibilities live here:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -37,6 +38,7 @@ from claude_agent_sdk import (
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
+    get_session_info,
     get_session_messages,
     list_sessions,
 )
@@ -263,9 +265,32 @@ class ClaudeAgentSdkRuntime:
         self._client_factory = client_factory or _default_client_factory
 
     async def open(self, session_id: str, options: Any) -> RuntimeSession:
-        client = self._client_factory(options)
+        resolved = await self._resolve_create_or_resume(session_id, options)
+        client = self._client_factory(resolved)
         await client.connect()
         return _ClaudeRuntimeSession(client)
+
+    async def _resolve_create_or_resume(self, session_id: str, options: Any) -> Any:
+        """Pick create vs resume for this open, by whether the session already exists.
+
+        The platform ``session_id`` is used as the CLI ``--session-id`` (create)
+        the first time a Session opens. Its transcript persists in the
+        bind-mounted ``claude/`` dir, but the in-memory ``SessionRegistry`` is
+        cleared whenever the Runner process restarts / the container is rebuilt.
+        On the next open of that same id the CLI record still exists, so a second
+        create fails with "Session ID ... is already in use". We therefore probe
+        the local transcripts (``get_session_info`` reads the same ``claude/``
+        files) and, when the session already exists, resume it instead — dropping
+        ``session_id`` since ``resume`` and ``session_id`` are mutually exclusive.
+
+        The probe is a synchronous file read, so it runs in a thread to keep the
+        Runner event loop responsive (consistent with ``ClaudeSdkSessionReader``).
+        """
+        directory = getattr(options, "cwd", None)
+        info = await asyncio.to_thread(get_session_info, session_id, directory=directory)
+        if info is not None:
+            return dataclasses.replace(options, session_id=None, resume=session_id)
+        return dataclasses.replace(options, session_id=session_id, resume=None)
 
 
 def _default_client_factory(options: ClaudeAgentOptions) -> ClaudeSDKClient:
@@ -332,9 +357,7 @@ def _extract_message_text(raw: Any) -> str:
             return content
         if isinstance(content, list):
             parts = [
-                block.get("text", "")
-                for block in content
-                if isinstance(block, dict) and block.get("type") == "text"
+                block.get("text", "") for block in content if isinstance(block, dict) and block.get("type") == "text"
             ]
             return "".join(parts)
     return ""

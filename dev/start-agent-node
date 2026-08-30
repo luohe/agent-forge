@@ -1,0 +1,66 @@
+#!/bin/bash
+
+set -x
+
+# Local dev launcher for the App Node Agent (entrypoints/agent_node).
+#
+# The Node Agent manages one Docker "App" container per Agent app via the host
+# docker socket, proxies the Runner SSE, and beats its heartbeat into Redis/PG.
+# In the dev-hybrid topology it runs on your machine alongside start-api /
+# start-worker / start-web, while middleware (PG/Redis) runs in docker-compose.
+#
+# Non-secret dev defaults are set below and can be overridden from the shell.
+# Secrets (ANTHROPIC_*) are NEVER hardcoded here — they are inherited from
+# api/.env via `dotenv --no-override`, which leaves any value already exported
+# in the environment (the dev defaults below) untouched.
+
+SCRIPT_DIR="$(dirname "$(realpath "$0")")"
+cd "$SCRIPT_DIR/../api"
+
+# --- Node identity (dev defaults) ---
+# api/worker reach this node at INTERNAL_URL; on a single dev box that is localhost.
+export AGENT_NODE_ID="${AGENT_NODE_ID:-node-local}"
+export AGENT_NODE_INTERNAL_URL="${AGENT_NODE_INTERNAL_URL:-http://127.0.0.1:8100}"
+# G-12: keep the node agent off any public interface. Bind loopback in dev.
+export AGENT_NODE_BIND_HOST="${AGENT_NODE_BIND_HOST:-127.0.0.1}"
+export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"
+
+# --- App containers (dev defaults) ---
+# Locally built image carrying the new MODE branches + claude-code CLI.
+export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-langgenius/dify-api:local}"
+# Host root for each App's {workspace,claude} dirs. /data/... needs root, so dev
+# uses a user-writable path; must be under Docker Desktop's shared file paths.
+export AGENT_NODE_APPS_ROOT="${AGENT_NODE_APPS_ROOT:-$HOME/.agentforge/agent-apps}"
+
+# --- Runner auth (dev default; NOT a secret gateway credential) ---
+# Per-container Bearer token for the in-App Runner (:8080). Override in prod.
+export AGENT_RUNNER_TOKEN="${AGENT_RUNNER_TOKEN:-dev-runner-token}"
+
+# --- Docker socket (dev only) ---
+# create_docker_client() uses docker.from_env(), which reads DOCKER_HOST. On
+# macOS/Docker Desktop the socket is NOT at /var/run/docker.sock, so resolve the
+# active context's endpoint when DOCKER_HOST is unset. Production Linux nodes
+# have the default socket and skip this.
+if [[ -z "${DOCKER_HOST:-}" ]]; then
+  DOCKER_ENDPOINT="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"
+  if [[ -n "${DOCKER_ENDPOINT}" && "${DOCKER_ENDPOINT}" != "unix:///var/run/docker.sock" ]]; then
+    export DOCKER_HOST="${DOCKER_ENDPOINT}"
+  fi
+fi
+
+mkdir -p "$AGENT_NODE_APPS_ROOT"
+
+# App containers reach Anthropic through the credentials in api/.env
+# (ANTHROPIC_BASE_URL + its paired ANTHROPIC_AUTH_TOKEN). A local Claude proxy
+# (e.g. DongCC) may have exported ANTHROPIC_BASE_URL=http://127.0.0.1:8787 into
+# this shell — but 127.0.0.1 inside a container is the container's own loopback,
+# not the host proxy, so the SDK call there hangs and never streams. Because the
+# loader below runs with --no-override, that shell value would win. Drop the
+# shell-injected pair here so the paired api/.env credentials take effect; the
+# token is paired with the base_url, so both must go together (a mixed pair
+# authenticates against the wrong gateway).
+unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+
+# Load api/.env for DB/Redis/ANTHROPIC_* without overriding the dev defaults above.
+uv run \
+  dotenv -f .env run --no-override -- python -m entrypoints.agent_node

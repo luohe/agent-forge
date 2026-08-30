@@ -23,11 +23,7 @@ def test_get_anthropic_api_key_prefers_provider_credentials(monkeypatch: pytest.
     class FakeProviderManager:
         def get_configurations(self, tenant_id: str):
             assert tenant_id == "tenant-1"
-            return {
-                ANTHROPIC_PROVIDER_KEY: SimpleNamespace(
-                    credentials={"anthropic_api_key": "sk-provider"}
-                )
-            }
+            return {ANTHROPIC_PROVIDER_KEY: SimpleNamespace(credentials={"anthropic_api_key": "sk-provider"})}
 
     monkeypatch.setattr("core.agent_sdk.credentials.ProviderManager", FakeProviderManager)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-env")
@@ -60,11 +56,7 @@ def test_get_anthropic_api_key_builds_provider_manager_with_runtime(monkeypatch:
 
         def get_configurations(self, tenant_id: str):
             assert tenant_id == "tenant-1"
-            return {
-                ANTHROPIC_PROVIDER_KEY: SimpleNamespace(
-                    credentials={"anthropic_api_key": "sk-provider"}
-                )
-            }
+            return {ANTHROPIC_PROVIDER_KEY: SimpleNamespace(credentials={"anthropic_api_key": "sk-provider"})}
 
     monkeypatch.setattr("core.agent_sdk.credentials.ProviderManager", FakeProviderManager)
     monkeypatch.setattr(

@@ -25,9 +25,7 @@ from core.agent_sdk.application.contracts import RuntimeStatus
 
 class _RunnerClient(Protocol):
     def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
-    async def request_json(
-        self, method: str, base_url: str, path: str, body: dict[str, Any] | None = None
-    ) -> Any: ...
+    async def request_json(self, method: str, base_url: str, path: str, body: dict[str, Any] | None = None) -> Any: ...
 
 
 class _ContainerLocator(Protocol):
@@ -84,9 +82,36 @@ class RunnerProxy:
         return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop")
 
     async def list_sessions(self, app_id: str) -> Any:
+        # Listing is a read-only enumeration issued as soon as Preview opens,
+        # which is exactly when ``_base_url`` may have just cold-started the
+        # container: the endpoint can be resolved a beat before the Runner
+        # accepts connections, so the first call races and the socket is refused
+        # or dropped mid-handshake. That race means "no sessions yet", not a
+        # fault — fold the transport-level connection error into the proxy's own
+        # not-reachable signal so the caller answers an empty list (the detail
+        # probe drives the initializing wait). A real HTTP status from a live
+        # Runner (ClientResponseError) is NOT caught here and still surfaces.
+        import aiohttp
+
         base_url = await self._base_url(app_id)
-        return await self._client.request_json("GET", base_url, "/sessions")
+        try:
+            return await self._client.request_json("GET", base_url, "/sessions")
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerNotReachableError(app_id) from exc
 
     async def get_messages(self, app_id: str, session_id: str) -> Any:
+        # Same cold-start race as list_sessions: a session is selected the instant
+        # Preview opens, so the endpoint can resolve a beat before the Runner
+        # accepts connections and this history read is refused / dropped
+        # mid-handshake. That means "no readable history yet", not a fault — fold
+        # the transport-level connection error into the not-reachable signal so
+        # the caller answers an empty history (the detail probe re-hydrates once
+        # the container is ready). A real HTTP status (ClientResponseError) from a
+        # live Runner is NOT caught here and still surfaces.
+        import aiohttp
+
         base_url = await self._base_url(app_id)
-        return await self._client.request_json("GET", base_url, f"/sessions/{session_id}/messages")
+        try:
+            return await self._client.request_json("GET", base_url, f"/sessions/{session_id}/messages")
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerNotReachableError(app_id) from exc

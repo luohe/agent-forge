@@ -11,8 +11,8 @@ RUN pip install --no-cache-dir uv==${UV_VERSION}
 
 FROM base AS packages
 
-# if you located in China, you can use aliyun mirror to speed up
-# RUN sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list.d/debian.sources
+# if you located in China, you can use a domestic mirror to speed up
+RUN sed -i 's@deb.debian.org@mirrors.ustc.edu.cn@g' /etc/apt/sources.list.d/debian.sources
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -57,10 +57,17 @@ ARG NODE_PACKAGE_VERSION=22.21.0-1nodesource1
 ARG NODESOURCE_KEY_FPR=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
 RUN groupadd -r -g ${dify_uid} dify && \
     useradd -r -u ${dify_uid} -g ${dify_uid} -s /bin/bash dify && \
-    chown -R dify:dify /app
+    chown -R dify:dify /app && \
+    # Agent App runtime bind-mounts workspace/ and claude/ under /app-data; the
+    # SDK subprocess (uid 1001) also creates /app-data/runtime for HOME/cache/tmp
+    # at runtime. Docker auto-creates /app-data root:root, which blocks that mkdir,
+    # so pre-create it owned by dify.
+    mkdir -p /app-data && chown dify:dify /app-data
 
 RUN \
-    apt-get update \
+    # if you located in China, you can use a domestic mirror to speed up
+    sed -i 's@deb.debian.org@mirrors.ustc.edu.cn@g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \

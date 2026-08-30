@@ -294,3 +294,33 @@ def test_detail_with_initializing_instance_skips_node_call(app: Flask, monkeypat
     assert body["instance_status"] == "initializing"
     assert body["messages"] == []
     node_client.get_messages.assert_not_called()
+
+
+# --- build_instance_service wiring (regression: app_resolver must be injected) ---
+
+
+def test_build_instance_service_injects_owner_chain_app_resolver(monkeypatch) -> None:
+    """Regression: build_instance_service MUST inject app_resolver.
+
+    Without it the service falls back to ``lambda: None`` and resolve_for_request
+    returns None for every instance — so every ready instance reads as
+    "initializing" and Preview is stuck forever. Assert the constructed service's
+    resolver delegates to the owner-chain resolve_preview_app_id.
+    """
+    from controllers.console.agent import preview_sessions
+
+    seen: dict[str, str] = {}
+
+    def _fake_owner_chain(*, tenant_id: str, agent_id: str) -> str:
+        seen["tenant_id"] = tenant_id
+        seen["agent_id"] = agent_id
+        return "resolved-app"
+
+    monkeypatch.setattr(preview_sessions, "resolve_preview_app_id", _fake_owner_chain)
+
+    service = preview_sessions.build_instance_service()
+
+    # The service exposes the injected resolver privately; calling it must route
+    # through the owner chain (not the default None-returning lambda).
+    assert service._app_resolver("tenant-x", "agent-y") == "resolved-app"
+    assert seen == {"tenant_id": "tenant-x", "agent_id": "agent-y"}

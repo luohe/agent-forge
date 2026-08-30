@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.model_template import default_app_templates
-from core.agent_sdk.workspace import ensure_workspace
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from core.tools.entities.agent_tool_entity import AgentToolEntity
@@ -636,7 +635,6 @@ class AppService:
             agent.active_config_snapshot_id = snapshot.id
             agent.active_config_has_model = False
             agent.active_config_is_published = False
-            ensure_workspace(app.id)
 
         session.flush()
 
