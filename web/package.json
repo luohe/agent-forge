@@ -40,6 +40,7 @@
   "dependencies": {
     "@amplitude/analytics-browser": "catalog:",
     "@amplitude/plugin-session-replay-browser": "catalog:",
+    "@assistant-ui/react": "catalog:",
     "@base-ui/react": "catalog:",
     "@emoji-mart/data": "catalog:",
     "@floating-ui/react": "catalog:",
