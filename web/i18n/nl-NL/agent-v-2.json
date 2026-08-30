@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Deze agent is in onderhoud. Op dit moment is alleen bestandsbeheer beschikbaar.",
   "agentDetail.configure.preview.notReady.missingModel": "Selecteer een model om te beginnen met debuggen.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Voeg een instructie toe om te beginnen met debuggen.",
-  "agentDetail.configure.preview.restart": "Voorbeeld opnieuw starten",
+  "agentDetail.configure.preview.restart": "Nieuwe sessie",
   "agentDetail.configure.preview.sandboxNotice": "De agent wordt uitgevoerd in een Linux-sandbox.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "In Dify Community Edition draait elk van je agents in een Linux 7.0.0-10060-aws-sandboxomgeving binnen je Docker. Je wijzigingen aan de omgeving via Build Chats blijven behouden.",
   "agentDetail.configure.preview.sessionList.empty": "Nog geen sessies.",

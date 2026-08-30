@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Bu aracı bakımda. Şu anda yalnızca dosya yönetimi kullanılabilir.",
   "agentDetail.configure.preview.notReady.missingModel": "Hata ayıklamaya başlamak için bir model seçin.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Hata ayıklamaya başlamak için bir talimat ekleyin.",
-  "agentDetail.configure.preview.restart": "Önizlemeyi yeniden başlat",
+  "agentDetail.configure.preview.restart": "Yeni oturum",
   "agentDetail.configure.preview.sandboxNotice": "Agent bir Linux korumalı alanında çalışır.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "Dify Community Edition’da, agent’larınızın her biri Docker’ınız içinde Linux 7.0.0-10060-aws korumalı alan ortamında çalışır. Build Chats üzerinden ortamda yaptığınız düzenlemeler kalıcıdır.",
   "agentDetail.configure.preview.sessionList.empty": "Henüz oturum yok.",

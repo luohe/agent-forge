@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "该 Agent 正在维护中，当前仅支持文件管理。",
   "agentDetail.configure.preview.notReady.missingModel": "还需要选择模型。",
   "agentDetail.configure.preview.notReady.missingPrompt": "还需要填写提示词。",
-  "agentDetail.configure.preview.restart": "重新开始预览",
+  "agentDetail.configure.preview.restart": "新建会话",
   "agentDetail.configure.preview.sandboxNotice": "Agent 运行在 Linux 沙盒中。",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "在 Dify Community Edition 中，每个 Agent 都运行在你 Docker 内的 Linux 7.0.0-10060-aws 沙盒环境中。你通过 Build Chats 对环境所做的编辑会持久保留。",
   "agentDetail.configure.preview.sessionList.empty": "暂无会话。",

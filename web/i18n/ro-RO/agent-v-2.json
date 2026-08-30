@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Acest agent este în mentenanță. Momentan este disponibilă doar gestionarea fișierelor.",
   "agentDetail.configure.preview.notReady.missingModel": "Selectează un model pentru a începe depanarea.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Adaugă o instrucțiune pentru a începe depanarea.",
-  "agentDetail.configure.preview.restart": "Reporniți previzualizarea",
+  "agentDetail.configure.preview.restart": "Sesiune nouă",
   "agentDetail.configure.preview.sandboxNotice": "Agentul rulează într-un sandbox Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "În Dify Community Edition, fiecare dintre agenții tăi rulează într-un mediu sandbox Linux 7.0.0-10060-aws în Dockerul tău. Modificările aduse mediului prin Build Chats sunt persistente.",
   "agentDetail.configure.preview.sessionList.empty": "Încă nu există sesiuni.",

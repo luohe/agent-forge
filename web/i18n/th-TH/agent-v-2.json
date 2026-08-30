@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "เอเจนต์นี้อยู่ระหว่างการบำรุงรักษา ขณะนี้ใช้ได้เฉพาะการจัดการไฟล์",
   "agentDetail.configure.preview.notReady.missingModel": "เลือกโมเดลเพื่อเริ่มการดีบัก",
   "agentDetail.configure.preview.notReady.missingPrompt": "เพิ่มคำสั่งเพื่อเริ่มการดีบัก",
-  "agentDetail.configure.preview.restart": "เริ่มการแสดงตัวอย่างใหม่",
+  "agentDetail.configure.preview.restart": "เซสชันใหม่",
   "agentDetail.configure.preview.sandboxNotice": "Agent ทำงานในแซนด์บ็อกซ์ Linux",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "สำหรับ Dify Community Edition Agent แต่ละตัวของคุณจะทำงานในสภาพแวดล้อมแซนด์บ็อกซ์ Linux 7.0.0-10060-aws ภายใน Docker ของคุณ การแก้ไขสภาพแวดล้อมผ่าน Build Chats จะคงอยู่ถาวร",
   "agentDetail.configure.preview.sessionList.empty": "ยังไม่มีเซสชัน",

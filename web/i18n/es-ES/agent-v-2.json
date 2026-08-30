@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Este agente está en mantenimiento. Por ahora solo está disponible la gestión de archivos.",
   "agentDetail.configure.preview.notReady.missingModel": "Selecciona un modelo para empezar a depurar.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Añade una instrucción para empezar a depurar.",
-  "agentDetail.configure.preview.restart": "Reiniciar vista previa",
+  "agentDetail.configure.preview.restart": "Nueva sesión",
   "agentDetail.configure.preview.sandboxNotice": "El agente se ejecuta en un sandbox de Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "En Dify Community Edition, cada uno de tus agentes se ejecuta en un entorno sandbox Linux 7.0.0-10060-aws dentro de tu Docker. Tus cambios en el entorno mediante Build Chats son persistentes.",
   "agentDetail.configure.preview.sessionList.empty": "Aún no hay sesiones.",

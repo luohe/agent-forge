@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "このエージェントはメンテナンス中です。現在はファイル管理のみ利用できます。",
   "agentDetail.configure.preview.notReady.missingModel": "デバッグを開始するにはモデルを選択してください。",
   "agentDetail.configure.preview.notReady.missingPrompt": "デバッグを開始するには指示を追加してください。",
-  "agentDetail.configure.preview.restart": "プレビューを再開",
+  "agentDetail.configure.preview.restart": "新しいセッション",
   "agentDetail.configure.preview.sandboxNotice": "Agent は Linux サンドボックスで実行されます。",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "Dify Community Edition では、各 Agent は Docker 内の Linux 7.0.0-10060-aws サンドボックス環境で実行されます。Build Chats で行った環境への編集は永続化されます。",
   "agentDetail.configure.preview.sessionList.empty": "セッションはまだありません。",

@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Этот агент на обслуживании. Сейчас доступно только управление файлами.",
   "agentDetail.configure.preview.notReady.missingModel": "Выберите модель, чтобы начать отладку.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Добавьте инструкцию, чтобы начать отладку.",
-  "agentDetail.configure.preview.restart": "Перезапустить предпросмотр",
+  "agentDetail.configure.preview.restart": "Новый сеанс",
   "agentDetail.configure.preview.sandboxNotice": "Agent работает в песочнице Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "В Dify Community Edition каждый ваш Agent работает в среде песочницы Linux 7.0.0-10060-aws внутри вашего Docker. Изменения среды через Build Chats сохраняются.",
   "agentDetail.configure.preview.sessionList.empty": "Сессий пока нет.",

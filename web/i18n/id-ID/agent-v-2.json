@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Agen ini sedang dalam pemeliharaan. Saat ini hanya manajemen file yang tersedia.",
   "agentDetail.configure.preview.notReady.missingModel": "Pilih model untuk mulai men-debug.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Tambahkan instruksi untuk mulai men-debug.",
-  "agentDetail.configure.preview.restart": "Mulai ulang pratinjau",
+  "agentDetail.configure.preview.restart": "Sesi baru",
   "agentDetail.configure.preview.sandboxNotice": "Agent berjalan di sandbox Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "Di Dify Community Edition, setiap Agent Anda berjalan di lingkungan sandbox Linux 7.0.0-10060-aws di dalam Docker Anda. Perubahan yang Anda buat pada lingkungan melalui Build Chats bersifat persisten.",
   "agentDetail.configure.preview.sessionList.empty": "Belum ada sesi.",

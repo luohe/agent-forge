@@ -166,7 +166,7 @@
   "agentDetail.configure.preview.maintenance.description": "Ten agent jest w trakcie konserwacji. Obecnie dostępne jest tylko zarządzanie plikami.",
   "agentDetail.configure.preview.notReady.missingModel": "Wybierz model, aby rozpocząć debugowanie.",
   "agentDetail.configure.preview.notReady.missingPrompt": "Dodaj instrukcję, aby rozpocząć debugowanie.",
-  "agentDetail.configure.preview.restart": "Uruchom podgląd ponownie",
+  "agentDetail.configure.preview.restart": "Nowa sesja",
   "agentDetail.configure.preview.sandboxNotice": "Agent działa w piaskownicy Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "W Dify Community Edition każdy z Twoich agentów działa w środowisku piaskownicy Linux 7.0.0-10060-aws w Twoim Dockerze. Zmiany środowiska wprowadzone przez Build Chats są trwałe.",
   "agentDetail.configure.preview.sessionList.empty": "Brak sesji.",
