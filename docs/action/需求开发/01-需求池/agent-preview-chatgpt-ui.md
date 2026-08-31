@@ -1,6 +1,13 @@
-# Agent Preview 会话界面全量对齐 Claude 风格
+# Agent Preview 会话界面精修
 
-> 状态: 草稿 | 日期: 2026-08-30 | 用途: 需求入口
+> 状态: 已完成 | 日期: 2026-08-31 | 用途: 需求入口
+
+> **最终交付说明（2026-08-31）**：视觉方向经历一次改定。初版按 Claude 风（奶油底 `#F0ECE0` + 赭石 accent `#c96442` + 衬线）落地并通过验证；随后用户对照 assistant-ui demo 改定为 **黑白灰极简线框风 + 常驻左侧会话栏两栏布局**，作为最终交付形态。实际实现：
+> - **两栏布局**：常驻左侧会话栏（显会话标题、按今天/昨天/更早分组、新建按钮、可折叠）+ 右侧聊天区（顶栏显 Agent 名）。取代原右上角 Popover 切会话。
+> - **黑白灰配色**：中性面用 Dify 语义 token（`bg-background-default`/`bg-background-section`/`border-divider-*`/`text-text-*`，自带明暗适配），仅发送/停止圆钮保留 `--color-preview-accent`（light 黑 / dark 白）。去掉衬线，回落默认 sans。
+> - **抖动修复**：ActionBar 去 `autohide="not-last"`，复制按钮常驻挂载仅 opacity 显隐，hover 不再撑高。
+> - 工具卡片三态、Dify Markdown 代码块、复制、滚到底部保留。
+> 详见[前端 TRD](../03-TRD/agent-preview-chatgpt-ui-frontend.md)。文件名仍沿用 `agent-preview-chatgpt-ui` 前缀（不改名以免断链）。
 
 ## 关联文档
 

@@ -20,9 +20,15 @@
 
 **核心策略**：借鉴 demo 的布局/交互结构，用 Dify 设计系统重写；不搬 demo 硬编码色值与 lucide 图标；Markdown 复用 Dify 已有 `base/markdown` 栈。
 
-> **实现完成（2026-08-30）**：`preview-thread.tsx` 已接 Dify `<Markdown>`（`useMessagePartText` 取文本）、复制 ActionBar、ScrollToBottom、Claude 布局（居中列/浅褐用户气泡/衬线正文）；Sparkle 空状态落在容器 `agent-preview-session-chat.tsx` 的 `EmptyState`（保留 Agent 身份 + `i-ri-sparkling-fill` + `empty.prompt` 文案）。配色采策略 B：`--color-preview-*` 定义在 `themes/manual-{light,dark}.css`，preview 内用 `bg-[var(--color-preview-*)]`。i18n 新增 `actions.copy`/`actions.scrollToBottom`/`empty.prompt`，同步 23 个 locale。测试：preview-thread.spec + 容器 spec 扩测，preview 目录 140 用例全绿。
+> **实现完成（2026-08-30，初版 Claude 风）**：`preview-thread.tsx` 已接 Dify `<Markdown>`（`useMessagePartText` 取文本）、复制 ActionBar、ScrollToBottom、Claude 布局（居中列/浅褐用户气泡/衬线正文）；Sparkle 空状态落在容器 `agent-preview-session-chat.tsx` 的 `EmptyState`（保留 Agent 身份 + `i-ri-sparkling-fill` + `empty.prompt` 文案）。配色采策略 B：`--color-preview-*` 定义在 `themes/manual-{light,dark}.css`，preview 内用 `bg-[var(--color-preview-*)]`。i18n 新增 `actions.copy`/`actions.scrollToBottom`/`empty.prompt`，同步 23 个 locale。测试：preview-thread.spec + 容器 spec 扩测，preview 目录 140 用例全绿。
 
-## 现状事实基线（代码查实 2026-08-30）
+> **v2 改版完成（2026-08-31，最终交付：黑白灰两栏）**：用户对照 demo 改定方向，在初版基础上：
+> - **两栏化**：容器 `agent-preview-session-chat.tsx` ready 分支从单栏改为常驻左侧会话栏 + 右侧聊天区。删掉右上角 session Popover；左栏渲染增强版 `session-list.tsx`（显 `title`、按 `updated_at` 分组今天/昨天/更早、新建会话按钮、`w-56`↔`w-12` 折叠、当前高亮）；右侧加顶栏显 Agent 名。`SessionSummary` 加 `title?`/`updated_at?`。
+> - **黑白灰配色**：`preview-thread.tsx` 13 处 `var(--color-preview-*)` 中性引用改为 Dify 语义 token（`bg-background-default`/`bg-background-section`/`border-divider-*`/`text-text-*`/`state-destructive-*`）；`themes/manual-{light,dark}.css` 删 canvas/fg/muted/surface/border/user-bubble 六个变量，仅留 `--color-preview-accent`（light `#0d0d0d`/dark `#ffffff`）+ `--color-preview-accent-fg` 给发送/停止圆钮。全部 `font-serif` 去除，回落默认 sans。
+> - **抖动修复**：ActionBar 去 `autohide="not-last"`，常驻挂载仅 opacity 显隐。
+> - i18n 再增 5 key（`sessionList.group.{today,yesterday,earlier}`、`sessionList.{expand,collapse}`），同步 23 locale。测试：新增 `session-list.spec.tsx`、抖动回归、容器两栏用例；preview 目录 146 用例全绿；tsc/lint 通过。
+
+## 现状事实基线（代码查实 2026-08-30，初版基线；v2 改版见上方 v2 说明）
 
 - **runtime 挂载**：[agent-preview-session-chat.tsx:160](../../../web/features/agent-v2/agent-detail/configure/components/preview/agent-preview-session-chat.tsx) `useExternalStoreRuntime({messages, isRunning, onNew, onCancel, convertMessage})` + `AssistantRuntimeProvider` + `<PreviewThread>`。
 - **容器已有成熟实现（必须保留融合，不被 demo 覆盖）**：三态通知 degraded/initializing（:178-195）、session 列表 Popover（:204-223）、`EmptyState` 带 Agent 图标（:35-67）、i18n key（`agentV2` 命名空间）、`controllerRef` 契约 send/stop/restart（:168-176）。

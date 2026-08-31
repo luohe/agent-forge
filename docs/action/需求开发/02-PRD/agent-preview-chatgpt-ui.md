@@ -1,6 +1,8 @@
-# Agent Preview 会话界面全量对齐 Claude 风格 — PRD
+# Agent Preview 会话界面精修 — PRD
 
-> 状态: 草稿 | 日期: 2026-08-30
+> 状态: 已完成 | 日期: 2026-08-31
+
+> **最终交付说明（2026-08-31）**：本 PRD 正文记录的是初版 Claude 风格目标（已落地验证）。最终交付经用户改定为**黑白灰极简线框风 + 常驻左侧会话栏两栏布局**——去掉奶油/赭石/衬线，中性面切 Dify 语义 token，仅发送圆钮保留黑白 accent；右上角 Popover 切会话改为常驻左栏（标题/时间分组/新建/折叠）；修复复制按钮 hover 抖动。交付形态与验收以[需求池最终交付说明](../01-需求池/agent-preview-chatgpt-ui.md)与[前端 TRD](../03-TRD/agent-preview-chatgpt-ui-frontend.md)为准。
 
 ## 关联文档
 
