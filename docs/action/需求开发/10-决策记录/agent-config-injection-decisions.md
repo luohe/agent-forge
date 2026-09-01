@@ -5,6 +5,9 @@
 ## 关联文档
 
 - 需求来源: [agent-config-injection](../01-需求池/agent-config-injection.md)
+- PRD（第一刀边界）: [agent-config-injection](../02-PRD/agent-config-injection.md)
+- 后端 TRD（第一刀技术方案）: [agent-config-injection-backend](../03-TRD/agent-config-injection-backend.md)
+- 前端 TRD（第一刀技术方案）: [agent-config-injection-frontend](../03-TRD/agent-config-injection-frontend.md)
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)（第二期）
 - 相关决策: [claude-agent-sdk-client-migration-app-runtime-decisions](./claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - 相关需求: [agent-preview-session-resume](../01-需求池/agent-preview-session-resume.md)

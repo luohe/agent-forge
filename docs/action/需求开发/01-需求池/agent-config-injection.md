@@ -6,7 +6,12 @@
 
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)（第二期）
 - 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)
-- 相关需求: [agent-preview-session-resume](./agent-preview-session-resume.md)、[post-deletion-debt](./post-deletion-debt.md)
+- PRD（第一刀边界）: [agent-config-injection](../02-PRD/agent-config-injection.md)
+- 后端 TRD（第一刀技术方案）: [agent-config-injection-backend](../03-TRD/agent-config-injection-backend.md)
+- 前端 TRD（第一刀技术方案）: [agent-config-injection-frontend](../03-TRD/agent-config-injection-frontend.md)
+- 相关需求: [agent-preview-session-resume](./agent-preview-session-resume.md)、[post-deletion-debt](./post-deletion-debt.md)、[agent-workspace-files](./agent-workspace-files.md)（L3 文件能力承接）
+- 拆出需求（2026-09-01）: [agent-permission-hitl](./agent-permission-hitl.md)（permission 菜单 I-2 + HITL M-3 + 限流 M-2）、[agent-publish-data-layer](./agent-publish-data-layer.md)（发布数据层 E-3 + provider 校验 C-4）
+- 衍生技术债（2026-09-01）: [contracts-regeneration-fix](./contracts-regeneration-fix.md)（F-1 前端因契约无法重新生成而临时用本地手写类型，需修复生成体系后清理）
 
 ---
 
