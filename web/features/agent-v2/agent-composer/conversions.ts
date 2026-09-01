@@ -15,6 +15,7 @@ import type {
   AgentProviderTool,
   AgentSkill,
   AgentSoulConfigFormState,
+  AgentSoulConfigWithSdk,
   AgentTool,
   EnvVariable,
 } from './form-state'
@@ -557,6 +558,19 @@ const getModelProviderPluginId = (
   return model.provider ? `langgenius/${model.provider}` : ''
 }
 
+const toSdkConfig = (
+  formState: AgentSoulConfigFormState,
+  baseConfig?: AgentSoulConfig,
+): AgentSoulConfigWithSdk['sdk'] => {
+  const baseSdk = (baseConfig as AgentSoulConfigWithSdk | undefined)?.sdk
+  // undefined whitelist means "keep the container default (full tool set)":
+  // drop the key entirely rather than sending an empty list (which would
+  // wrongly narrow the agent to zero tools). Other sdk fields are backend-
+  // injected (permission_mode/effort/max_turns) and must survive untouched.
+  if (formState.sdkAllowedTools === undefined) return baseSdk
+  return { ...baseSdk, allowed_tools: formState.sdkAllowedTools }
+}
+
 export const formStateToAgentSoulConfig = ({
   baseConfig,
   formState,
@@ -565,9 +579,11 @@ export const formStateToAgentSoulConfig = ({
   baseConfig?: AgentSoulConfig
   formState: AgentSoulConfigFormState
   currentModel?: AgentComposerModel
-}): AgentSoulConfig => {
+}): AgentSoulConfigWithSdk => {
+  const sdk = toSdkConfig(formState, baseConfig)
   return {
     ...baseConfig,
+    ...(sdk ? { sdk } : {}),
     prompt: {
       ...baseConfig?.prompt,
       system_prompt: formState.prompt,
@@ -613,5 +629,6 @@ export const agentSoulConfigToFormState = (
     knowledgeRetrievals: toKnowledgeRetrievalFormState(config),
     envVariables: toEnvVariableFormState(config),
     toolSettings: providerToolState.toolSettings,
+    sdkAllowedTools: (config as AgentSoulConfigWithSdk | undefined)?.sdk?.allowed_tools,
   }
 }

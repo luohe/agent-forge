@@ -5,6 +5,10 @@ vi.mock('../env', () => ({
   AgentEnvEditor: () => <div>advanced-env-editor</div>,
 }))
 
+vi.mock('../tool-whitelist', () => ({
+  AgentToolWhitelist: () => <div>advanced-tool-whitelist</div>,
+}))
+
 vi.mock('../content-moderation', () => ({
   AgentContentModerationSettings: () => <div>advanced-content-moderation</div>,
 }))
@@ -18,11 +22,13 @@ describe('AgentAdvancedSettings', () => {
 
     expect(triggers[0]).not.toHaveAttribute('data-panel-open')
     expect(screen.queryByText('advanced-env-editor')).not.toBeInTheDocument()
+    expect(screen.queryByText('advanced-tool-whitelist')).not.toBeInTheDocument()
     expect(screen.queryByText('advanced-content-moderation')).not.toBeInTheDocument()
 
     fireEvent.click(triggers[0]!)
 
     expect(screen.getByText('advanced-env-editor')).toBeInTheDocument()
+    expect(screen.getByText('advanced-tool-whitelist')).toBeInTheDocument()
     expect(screen.queryByText('advanced-content-moderation')).not.toBeInTheDocument()
   })
 })
