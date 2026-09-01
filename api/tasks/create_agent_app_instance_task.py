@@ -61,6 +61,121 @@ def _resolve_tenant_id(app_id: str) -> str | None:
         return session.scalar(select(App.tenant_id).where(App.id == app_id))
 
 
+def _load_agent_config(app_id: str, tenant_id: str):
+    """Load the bound Agent's active config snapshot for an app, or None.
+
+    Runs the same owner chain as the readiness gate: app (tenant-scoped) → bound
+    agent → active config snapshot. Returns the persisted ``AgentSoulConfig`` or
+    ``None`` when the app has no bound agent / no active snapshot (nothing to
+    inject — provisioning falls back to a bare ensure).
+    """
+    from sqlalchemy import select
+
+    from core.db.session_factory import session_factory
+    from models import App
+    from models.agent import AgentConfigSnapshot
+
+    with session_factory.create_session() as session:
+        app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))
+        if app is None:
+            return None
+        agent = app.agent_app_binding_with_session(session=session)
+        if agent is None or not agent.active_config_snapshot_id:
+            return None
+        snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+        return snapshot.config_snapshot if snapshot is not None else None
+
+
+def _resolve_credentials(tenant_id: str, model_config) -> tuple[str, str | None]:
+    """Resolve the tenant's Anthropic key + optional endpoint for this model.
+
+    Uses the tenant-scoped credential store (same path the legacy worker used),
+    so the container runs on the tenant's own key rather than the shared
+    node-level key (决策 3a). Raises ``CredentialNotFoundError`` when unresolved.
+    """
+    from core.agent_sdk.credentials import get_anthropic_runtime_credentials
+
+    credentials = get_anthropic_runtime_credentials(
+        tenant_id=tenant_id,
+        provider=model_config.model_provider,
+        model=model_config.model,
+    )
+    return credentials.api_key, credentials.api_url
+
+
+def resolve_runtime_env(*, app_id: str, tenant_id: str) -> dict[str, str] | None:
+    """Resolve the per-agent container env increment for provisioning, or None.
+
+    Best-effort: an app with no runnable config, or a tenant with no resolvable
+    Anthropic credential, yields ``None`` so the container cold-starts on its
+    node-level fallback env (first-phase behavior) rather than failing to
+    provision. The readiness gate on the send path still surfaces the config gap
+    to the user; provisioning must not be the thing that breaks.
+    """
+    from core.agent_sdk.config_injection import build_runtime_env
+    from core.agent_sdk.exceptions import CredentialNotFoundError
+
+    config = _load_agent_config(app_id, tenant_id)
+    if config is None or config.model is None or not config.model.model:
+        logger.info("resolve_runtime_env: app %s has no runnable config, bare ensure", app_id)
+        return None
+    try:
+        api_key, api_url = _resolve_credentials(tenant_id, config.model)
+    except CredentialNotFoundError:
+        logger.info("resolve_runtime_env: no Anthropic credential for app %s, bare ensure", app_id)
+        return None
+    return build_runtime_env(config=config, api_key=api_key, api_url=api_url)
+
+
+def _make_node_ensure(*, client_factory):
+    """Build the node_ensure closure: resolve config → env, then Node Agent ensure.
+
+    The owning tenant is re-derived from the trusted apps row by ``app_id`` inside
+    the closure (never trust an ambient value — api-tenant-boundary), so config
+    resolution is scoped to the app's real tenant. Config resolution runs outside
+    any DB write txn and must never raise past here — a resolution failure degrades
+    to a bare ensure so a half-provisioned app still comes up.
+    """
+
+    def node_ensure(app_id: str, node_id: str, _data_path: str) -> None:
+        tenant_id = _resolve_tenant_id(app_id)
+        runtime_env = resolve_runtime_env(app_id=app_id, tenant_id=tenant_id) if tenant_id else None
+        client = client_factory(node_id)
+        client.ensure(app_id, runtime_env=runtime_env)
+
+    return node_ensure
+
+
+def _make_node_recreate(*, client_factory):
+    """Build the node_recreate closure: tear down the App's container on its node,
+    keeping its persistent data dir.
+
+    The node hosting the App is re-derived from the trusted ``agent_app_instances``
+    row by ``app_id`` (never an ambient value), then the Node Agent's **recreate**
+    is driven so the next ensure rebuilds the container with fresh config env while
+    the bind-mounted data dir (workspace + claude/session transcripts) survives. A
+    missing instance row means there is nothing to tear down (no-op).
+
+    Must NOT use ``destroy`` here: that is the app-deletion path and would rmtree
+    the persistent data dir, wiping session history on every config save.
+    """
+
+    def node_recreate(app_id: str) -> None:
+        from sqlalchemy import select
+
+        from core.db.session_factory import session_factory
+        from models.agent_app_instance import AgentAppInstance
+
+        with session_factory.create_session() as session:
+            node_id = session.scalar(select(AgentAppInstance.node_id).where(AgentAppInstance.app_id == app_id))
+        if node_id is None:
+            return
+        client = client_factory(node_id)
+        client.recreate(app_id)
+
+    return node_recreate
+
+
 def build_provisioning_instance_service():
     """Assemble an AgentAppInstanceService able to provision (scheduler + node ensure).
 
@@ -68,7 +183,9 @@ def build_provisioning_instance_service():
     ``PgNodeScheduler`` (pick an online node from the ``nodes`` table) and a
     ``node_ensure`` closure that performs the Node Agent cold-start call. The
     closure resolves the picked node's ``internal_url`` from the trusted ``nodes``
-    row and drives the sync ``NodeAgentClient.ensure`` — no asyncio here.
+    row, resolves the bound Agent's config into the per-agent container env, and
+    drives the sync ``NodeAgentClient.ensure`` — no asyncio here. A ``node_destroy``
+    closure enables ``refresh_config`` to rebuild a container after a config save.
     """
     from configs import dify_config
     from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
@@ -80,7 +197,7 @@ def build_provisioning_instance_service():
     from services.agent_app_instance_service import AgentAppInstanceService
     from services.agent_node_scheduler import PgNodeScheduler
 
-    def node_ensure(app_id: str, node_id: str, _data_path: str) -> None:
+    def client_factory(node_id: str) -> NodeAgentClient:
         with session_factory.create_session() as session:
             node = session.get(Node, node_id)
             internal_url = node.internal_url if node is not None else None
@@ -88,13 +205,45 @@ def build_provisioning_instance_service():
             internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
         if not internal_url:
             raise RuntimeError(f"node {node_id} has no reachable internal_url")
-        client = NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url)
-        client.ensure(app_id)
+        return NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url)
 
     return AgentAppInstanceService(
         session_factory=session_factory.create_session,
         redis_state=RedisRuntimeState(redis_client),
         runtime=None,
         scheduler=PgNodeScheduler(session_factory=session_factory.create_session),
-        node_ensure=node_ensure,
+        node_ensure=_make_node_ensure(client_factory=client_factory),
+        node_recreate=_make_node_recreate(client_factory=client_factory),
     )
+
+
+@shared_task(queue="agent_app", bind=True, max_retries=3)
+def refresh_agent_app_instance_config_task(self, app_id: str) -> None:
+    """Rebuild an AGENT app's container so a newly-saved config snapshot applies.
+
+    Fired off the request path when ``save_composer`` activates a new snapshot: the
+    running container keeps the env it was built with, so it must be rebuilt to pick
+    up the new persona/model/tools. Runs in a Celery worker (sync), so it drives the
+    sync ``AgentAppInstanceService.refresh_config`` directly. ``refresh_config`` is a
+    no-op when the app has no instance yet (a later cold-start reads the latest
+    snapshot anyway). ``NoAvailableNode`` is swallowed (not retried), mirroring the
+    provisioning task's non-blocking policy.
+
+    Tenant boundary (api-tenant-boundary): ``tenant_id`` is re-derived from the
+    trusted ``apps`` row by ``app_id`` and a deleted app short-circuits to a skip.
+    """
+    from services.agent_node_scheduler import NoAvailableNode
+
+    tenant_id = _resolve_tenant_id(app_id)
+    if tenant_id is None:
+        # App was deleted between save and execution — nothing to rebuild.
+        logger.info("refresh_agent_app_instance_config_task: app %s no longer exists, skipping", app_id)
+        return
+
+    service = build_provisioning_instance_service()
+    try:
+        service.refresh_config(app_id=app_id)
+    except NoAvailableNode:
+        # Non-blocking: no online node right now. A later lazy trigger rebuilds.
+        logger.info("refresh_agent_app_instance_config_task: no available node for app %s, deferring", app_id)
+        return

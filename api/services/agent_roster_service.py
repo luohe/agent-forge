@@ -167,7 +167,7 @@ def save_composer(
         session.get(AgentConfigSnapshot, agent.active_config_snapshot_id) if agent.active_config_snapshot_id else None
     )
     if current is not None and current.config_snapshot_dict == config.model_dump():
-        return {"snapshot_id": current.id, "version": current.version, "runtime_ready": True}
+        return {"snapshot_id": current.id, "version": current.version, "runtime_ready": True, "created": False}
 
     next_version = (
         session.scalar(select(func.max(AgentConfigSnapshot.version)).where(AgentConfigSnapshot.agent_id == agent.id))
@@ -189,4 +189,4 @@ def save_composer(
     agent.updated_by = account_id
     session.commit()
 
-    return {"snapshot_id": snapshot.id, "version": snapshot.version, "runtime_ready": True}
+    return {"snapshot_id": snapshot.id, "version": snapshot.version, "runtime_ready": True, "created": True}

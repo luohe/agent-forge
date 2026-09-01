@@ -77,13 +77,33 @@ class NodeAgentClient:
             return True
         return False
 
-    def ensure(self, app_id: str) -> dict[str, Any]:
-        """Ask the Node Agent to (re)build the App's container (cold-start)."""
-        return self._transport.post(self._url(app_id, "/ensure"), {})
+    def ensure(self, app_id: str, runtime_env: dict[str, str] | None = None) -> dict[str, Any]:
+        """Ask the Node Agent to (re)build the App's container (cold-start).
+
+        ``runtime_env`` is the per-agent env increment (resolved model / tenant
+        credentials / declared vars) the control plane resolved for this App; it
+        rides in the ensure body so the Node Agent injects it at container create
+        time. Omitted (bare ensure) for lazy cold-start where no config is at hand.
+        """
+        body: dict[str, Any] = {"runtime_env": runtime_env} if runtime_env else {}
+        return self._transport.post(self._url(app_id, "/ensure"), body)
 
     def destroy(self, app_id: str) -> dict[str, Any]:
-        """Ask the Node Agent to tear down the App's container and local dir."""
+        """Ask the Node Agent to tear down the App's container and local dir.
+
+        This is the app-deletion path (removes the persistent data dir too). For a
+        config-change rebuild use :meth:`recreate`, which keeps the data dir.
+        """
         return self._transport.post(self._url(app_id, "/destroy"), {})
+
+    def recreate(self, app_id: str) -> dict[str, Any]:
+        """Ask the Node Agent to tear down the container but KEEP its data dir.
+
+        Used to apply a config change: the container is torn down so the next
+        ensure rebuilds it with fresh env, while workspace + claude/session
+        transcripts (bind-mounted) survive.
+        """
+        return self._transport.post(self._url(app_id, "/recreate"), {})
 
     def stop(self, app_id: str, session_id: str) -> dict[str, Any]:
         return self._transport.post(self._url(app_id, f"/sessions/{session_id}/stop"), {})

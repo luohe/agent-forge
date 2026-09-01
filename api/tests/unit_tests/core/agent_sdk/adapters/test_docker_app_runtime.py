@@ -147,6 +147,35 @@ def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_ensure_instance_injects_runtime_env_over_provider_env(tmp_path) -> None:
+    # Per-agent runtime env (resolved model/key/url/declared vars) must reach the
+    # container and win over the node-level provider_env fallback — that is how a
+    # tenant's own key replaces the shared node key (决策 3a).
+    async def run() -> None:
+        rt = _runtime()
+        runtime_env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_AUTH_TOKEN": "per-agent", "FOO": "bar"}
+        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"), runtime_env=runtime_env)
+        env = rt.client.containers.created_spec["environment"]
+        assert env["AGENT_RUNNER_MODEL"] == "claude-opus-4-5"
+        assert env["ANTHROPIC_AUTH_TOKEN"] == "per-agent"  # overrides node-level "secret"
+        assert env["FOO"] == "bar"
+        # platform-owned container vars are still protected from override
+        assert env["MODE"] == "agent_runner"
+        assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_without_runtime_env_keeps_provider_env(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime()
+        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        env = rt.client.containers.created_spec["environment"]
+        assert env["ANTHROPIC_AUTH_TOKEN"] == "secret"  # node-level fallback unchanged
+
+    asyncio.run(run())
+
+
 def test_ensure_instance_starts_the_container(tmp_path) -> None:
     # ensure promises a usable instance, so the Runner must be up — a created but
     # unstarted container would never bind its loopback port for callers to reach.

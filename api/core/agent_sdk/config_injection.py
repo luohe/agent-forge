@@ -1,0 +1,127 @@
+"""config_injection — translate an Agent's ``AgentSoulConfig`` into what the
+container runtime needs to run *as that agent* (第二期配置注入第一刀).
+
+The first-phase container chain only injected a model string; every other knob
+(system prompt, tools, turn/effort caps, per-tenant credentials, declared env
+vars) stayed at their hardcoded / node-level defaults. This module is the
+config-resolution layer the decision record calls for: two pure translators that
+turn a resolved ``AgentSoulConfig`` (+ credentials resolved outside) into
+
+1. the **container env increment** (:func:`build_runtime_env`) the Node Agent
+   injects at ensure time — model name, Anthropic key/url, and declared
+   ``env.variables``; and
+2. the backend-neutral **launch knobs** (:func:`build_launch_options_config`) the
+   in-container Runner feeds to ``build_options`` — append-style system prompt,
+   tool whitelist, ``max_turns``, ``effort``.
+
+Both are side-effect free (no DB, no SDK, no Docker) so they are unit-tested in
+isolation and reused by the provisioning path and the Runner composition root.
+
+Scope (决策 agent-config-injection-decisions, 稳妥切片): L1/L2 structured
+injection only. ``permission_mode`` stays at the container's current
+``bypassPermissions`` because removing it without the HITL reverse channel would
+strand any non-bypass turn on ``can_use_tool`` — that is a separate, larger task.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from dataclasses import dataclass
+from typing import Final
+
+from models.agent_config_entities import AgentSoulConfig
+
+# The env name the in-container Runner reads the model from (agent_runner reads
+# AGENT_RUNNER_MODEL first, then ANTHROPIC_MODEL). Keep it in one place so the
+# provisioning side and the Runner side never drift.
+RUNTIME_ENV_MODEL: Final[str] = "AGENT_RUNNER_MODEL"
+# The env name carrying the SDK launch knobs as one JSON blob (system prompt
+# append, tool whitelist, turn/effort caps); agent_runner.load_launch_config reads it.
+RUNTIME_ENV_LAUNCH_CONFIG: Final[str] = "AGENT_RUNNER_LAUNCH_CONFIG"
+_ENV_API_KEY: Final[str] = "ANTHROPIC_API_KEY"
+_ENV_BASE_URL: Final[str] = "ANTHROPIC_BASE_URL"
+
+# Env names the platform owns: a tenant's declared env.variables must never
+# clobber these (that would let a tenant redirect its own key or model, or
+# tamper with the resolved launch knobs).
+_RESERVED_ENV_NAMES: Final[frozenset[str]] = frozenset(
+    {RUNTIME_ENV_MODEL, RUNTIME_ENV_LAUNCH_CONFIG, _ENV_API_KEY, _ENV_BASE_URL}
+)
+
+
+@dataclass(frozen=True)
+class LaunchOptionsConfig:
+    """Backend-neutral SDK launch knobs resolved from an Agent's config.
+
+    Carried into the container's env (JSON) and rebuilt Runner-side into a
+    :class:`RuntimeLaunchRequest`. ``None`` means "the runtime keeps its default":
+    an empty tool list becomes ``None`` so an unconfigured agent still gets the
+    platform's full Claude Code tool set rather than zero tools.
+    """
+
+    system_prompt_append: str | None = None
+    allowed_tools: list[str] | None = None
+    max_turns: int | None = None
+    effort: str | None = None
+
+
+def build_runtime_env(*, config: AgentSoulConfig, api_key: str, api_url: str | None) -> dict[str, str]:
+    """Build the container env increment for one Agent's run.
+
+    Order matters: declared ``env.variables`` are laid down first, then the
+    platform-owned credential/model/launch vars overwrite them, so a tenant
+    variable can never shadow the key/url/model or the resolved launch knobs
+    (决策 3-管道 / 3a).
+    """
+    env: dict[str, str] = {}
+
+    for variable in config.env.variables:
+        name = _env_variable_name(variable)
+        if name is None or name in _RESERVED_ENV_NAMES:
+            continue
+        value = _env_variable_value(variable)
+        if value is None:
+            continue
+        env[name] = value
+
+    model_config = config.model
+    if model_config is not None and model_config.model:
+        env[RUNTIME_ENV_MODEL] = model_config.model
+    env[_ENV_API_KEY] = api_key
+    if api_url:
+        env[_ENV_BASE_URL] = api_url
+    launch = build_launch_options_config(config)
+    env[RUNTIME_ENV_LAUNCH_CONFIG] = json.dumps(dataclasses.asdict(launch))
+    return env
+
+
+def build_launch_options_config(config: AgentSoulConfig) -> LaunchOptionsConfig:
+    """Resolve the append-style system prompt, tool whitelist, and SDK caps."""
+    system_prompt = config.prompt.system_prompt.strip()
+    sdk_config = config.sdk
+    return LaunchOptionsConfig(
+        system_prompt_append=system_prompt or None,
+        allowed_tools=list(sdk_config.allowed_tools) or None,
+        max_turns=sdk_config.max_turns,
+        effort=sdk_config.effort,
+    )
+
+
+def _env_variable_name(variable: object) -> str | None:
+    """Pick the env var name from the flexible name fields, in priority order."""
+    for attr in ("env_name", "name", "key", "variable"):
+        candidate = getattr(variable, attr, None)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def _env_variable_value(variable: object) -> str | None:
+    """Resolve the value (falling back to default); stringify for the shell env."""
+    value = getattr(variable, "value", None)
+    if value is None:
+        value = getattr(variable, "default", None)
+    if value is None:
+        return None
+    return value if isinstance(value, str) else str(value)

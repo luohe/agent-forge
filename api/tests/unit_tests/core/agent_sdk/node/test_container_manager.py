@@ -24,10 +24,14 @@ class FakeRuntime:
         self.started: list[str] = []
         self.stopped: list[str] = []
         self.destroyed: list[str] = []
+        self.ensure_env: list[dict[str, str] | None] = []
         self._existing: str | None = None
 
-    async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
+    async def ensure_instance(
+        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, str] | None = None
+    ) -> RuntimeRef:
         self.ensure_calls += 1
+        self.ensure_env.append(runtime_env)
         if self._existing is None:
             # simulate a slow create so concurrent callers overlap in the critical section
             await asyncio.sleep(0)
@@ -127,6 +131,27 @@ def test_ensure_rebuilds_when_cached_container_was_removed_out_of_band() -> None
         rebuilt = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
         assert runtime.create_calls == 2  # stale ref rejected → rebuilt
         assert rebuilt.runtime_id == "cid-app-1"
+
+    asyncio.run(run())
+
+
+def test_ensure_forwards_runtime_env_to_runtime() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
+        await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1", runtime_env=env)
+        assert runtime.ensure_env == [env]
+
+    asyncio.run(run())
+
+
+def test_ensure_defaults_runtime_env_to_none_when_unset() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        assert runtime.ensure_env == [None]
 
     asyncio.run(run())
 

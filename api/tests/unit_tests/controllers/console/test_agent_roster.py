@@ -274,8 +274,14 @@ def test_put_composer_unsupported_config_returns_422(app: Flask, monkeypatch: py
 
 
 def test_put_composer_success_passes_soul_and_account(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    save = Mock(return_value={"snapshot_id": "snap-1", "version": 3, "runtime_ready": True})
+    save = Mock(return_value={"snapshot_id": "snap-1", "version": 3, "runtime_ready": True, "created": True})
     monkeypatch.setattr("controllers.console.agent.roster.save_composer", save)
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-1"))
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", Mock()
+    )
     api = RosterAgentComposerApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
     soul = {"prompt": {"system_prompt": "hi"}}
@@ -285,10 +291,53 @@ def test_put_composer_success_passes_soul_and_account(app: Flask, monkeypatch: p
         body, status = unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
 
     assert status == 200
+    # `created` is an internal rebuild signal, not part of the API contract — the
+    # response model omits it.
     assert body == {"snapshot_id": "snap-1", "version": 3, "runtime_ready": True}
     assert save.call_args.kwargs["tenant_id"] == "tenant-a"
     assert save.call_args.kwargs["account_id"] == "acc-1"
     assert save.call_args.kwargs["soul"] == soul
+
+
+def test_put_composer_triggers_container_rebuild_when_created(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A new activated version must rebuild the bound App's container so the new
+    # config env takes effect; the app_id is resolved server-side (owner chain).
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.save_composer",
+        Mock(return_value={"snapshot_id": "snap-2", "version": 4, "runtime_ready": True, "created": True}),
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-42"))
+    )
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentComposerApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer", method="PUT", json=payload):
+        unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    delay.assert_called_once_with("app-42")
+
+
+def test_put_composer_noop_does_not_rebuild(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An identical save (created=False) activates no new version → no rebuild, so
+    # the container is not needlessly torn down.
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.save_composer",
+        Mock(return_value={"snapshot_id": "snap-1", "version": 3, "runtime_ready": True, "created": False}),
+    )
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentComposerApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer", method="PUT", json=payload):
+        unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    delay.assert_not_called()
 
 
 def test_delete_agent_unreachable_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

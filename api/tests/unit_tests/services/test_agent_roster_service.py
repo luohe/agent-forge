@@ -1,4 +1,3 @@
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -21,10 +20,6 @@ def _disable_create_app_external_side_effects(monkeypatch: pytest.MonkeyPatch) -
         Mock(return_value=SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False))),
     )
     monkeypatch.setattr("services.app_service.dify_config.BILLING_ENABLED", False)
-    monkeypatch.setattr(
-        "services.app_service.ensure_workspace",
-        lambda app_id, *, root=None: Path("/tmp/workspaces") / app_id,
-    )
 
 
 def _create_agent_app(session: Session, tenant_id: str, name: str, account_id: str = "account-1") -> Agent:
@@ -152,6 +147,7 @@ def test_save_composer_creates_and_activates_snapshot(monkeypatch: pytest.Monkey
 
     assert result["version"] == 2
     assert result["runtime_ready"] is True
+    assert result["created"] is True  # a new version was activated → caller rebuilds the container
     sqlite_session.refresh(agent)
     assert agent.active_config_snapshot_id == result["snapshot_id"]
     assert agent.active_config_has_model is True
@@ -201,6 +197,7 @@ def test_save_composer_noop_when_identical(monkeypatch: pytest.MonkeyPatch, sqli
 
     assert second["snapshot_id"] == first["snapshot_id"]
     assert second["version"] == first["version"]
+    assert second["created"] is False  # identical config → no new version → caller must NOT rebuild
 
 
 def test_get_composer_reports_runtime_ready_after_save(

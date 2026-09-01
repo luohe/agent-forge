@@ -268,3 +268,75 @@ def test_create_instance_redrives_an_unavailable_row(session_factory) -> None:
     assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
     with session_factory() as session:
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
+
+
+# --- refresh_config: apply a new snapshot by rebuilding the container --------
+
+
+def _refreshable_service(session_factory, ensured: list[tuple], destroyed: list[str]):
+    return AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=lambda a, n, d: ensured.append((a, n, d)),
+        node_recreate=lambda a: destroyed.append(a),
+    )
+
+
+def test_refresh_config_destroys_then_reensures_keeping_row(session_factory) -> None:
+    # Editing an agent's config must rebuild its container so the new snapshot's
+    # env takes effect — destroy the stale container, re-ensure, keep the DB row.
+    app_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+    ensured: list[tuple] = []
+    destroyed: list[str] = []
+    service = _refreshable_service(session_factory, ensured, destroyed)
+
+    resolved = service.refresh_config(app_id=app_id)
+
+    assert destroyed == [app_id]  # stale container torn down first
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]  # rebuilt with fresh env
+    assert resolved is not None
+    assert resolved.status == AppInstanceStatus.READY
+    with session_factory() as session:
+        # The instance row survives — only the container is replaced.
+        assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
+
+
+def test_refresh_config_is_noop_without_instance(session_factory) -> None:
+    # No provisioned instance yet (config saved before any preview run): nothing
+    # to rebuild — must not call node I/O nor raise.
+    ensured: list[tuple] = []
+    destroyed: list[str] = []
+    service = _refreshable_service(session_factory, ensured, destroyed)
+
+    resolved = service.refresh_config(app_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+
+    assert resolved is None
+    assert destroyed == []
+    assert ensured == []
+
+
+def test_refresh_config_marks_unavailable_on_rebuild_failure(session_factory) -> None:
+    # A node failure during rebuild leaves the instance unavailable (same failure
+    # semantics as create), never silently on the stale container.
+    app_id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+
+    def _boom(a, n, d):
+        raise RuntimeError("node ensure failed")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=_boom,
+        node_recreate=lambda a: None,
+    )
+
+    with pytest.raises(RuntimeError):
+        service.refresh_config(app_id=app_id)
+
+    with session_factory() as session:
+        inst = session.query(AgentAppInstance).filter_by(app_id=app_id).one()
+        assert inst.status == AppInstanceStatus.UNAVAILABLE

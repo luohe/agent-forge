@@ -70,3 +70,108 @@ def test_task_skips_when_app_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     create_agent_app_instance_task.run("gone")
 
     assert built is False
+
+
+# --- resolve_runtime_env: config → container env (第二期配置注入接线) -----------
+
+
+def _agent_config(**sdk_kwargs):
+    from models.agent_config_entities import (
+        AgentSoulConfig,
+        AgentSoulModelConfig,
+        AgentSoulPromptConfig,
+        AgentSoulSdkConfig,
+    )
+
+    return AgentSoulConfig(
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/anthropic", model_provider="anthropic", model="claude-opus-4-5"
+        ),
+        prompt=AgentSoulPromptConfig(system_prompt="You are a payroll expert."),
+        sdk=AgentSoulSdkConfig(**sdk_kwargs),
+    )
+
+
+def test_resolve_runtime_env_builds_env_from_config_and_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from core.agent_sdk.config_injection import RUNTIME_ENV_MODEL
+
+    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
+    monkeypatch.setattr(
+        task_module,
+        "_resolve_credentials",
+        lambda tenant_id, model_config: ("sk-tenant", "https://proxy.internal"),
+    )
+
+    env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9")
+
+    assert env is not None
+    assert env[RUNTIME_ENV_MODEL] == "claude-opus-4-5"
+    assert env["ANTHROPIC_API_KEY"] == "sk-tenant"
+    assert env["ANTHROPIC_BASE_URL"] == "https://proxy.internal"
+
+
+def test_resolve_runtime_env_returns_none_when_no_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An app with no runnable active snapshot must not block provisioning: fall
+    # back to a bare ensure (first-phase behavior) rather than raising.
+    import tasks.create_agent_app_instance_task as task_module
+
+    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: None)
+
+    assert task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9") is None
+
+
+def test_resolve_runtime_env_returns_none_when_credentials_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from core.agent_sdk.exceptions import CredentialNotFoundError
+
+    def _raise(tenant_id, model_config):
+        raise CredentialNotFoundError("no key")
+
+    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
+    monkeypatch.setattr(task_module, "_resolve_credentials", _raise)
+
+    # A missing credential must not crash provisioning; container cold-starts with
+    # its node-level fallback env, and the readiness gate surfaces the config gap.
+    assert task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9") is None
+
+
+def test_node_ensure_forwards_resolved_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The provisioning node_ensure closure must pass the resolved per-agent env to
+    # NodeAgentClient.ensure, so config actually reaches container create time.
+    import tasks.create_agent_app_instance_task as task_module
+
+    captured: dict[str, object] = {}
+
+    class _FakeClient:
+        def ensure(self, app_id, runtime_env=None):
+            captured["app_id"] = app_id
+            captured["runtime_env"] = runtime_env
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: {"AGENT_RUNNER_MODEL": "m"})
+
+    node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
+    node_ensure("app-1", "node-a", "/data/agent-apps/app-1")
+
+    assert captured["app_id"] == "app-1"
+    assert captured["runtime_env"] == {"AGENT_RUNNER_MODEL": "m"}
+
+
+def test_node_ensure_bare_when_tenant_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    # App deleted between provision enqueue and ensure: no tenant → bare ensure,
+    # never a crash (the row/app is gone, provisioning should degrade quietly).
+    import tasks.create_agent_app_instance_task as task_module
+
+    captured: dict[str, object] = {}
+
+    class _FakeClient:
+        def ensure(self, app_id, runtime_env=None):
+            captured["runtime_env"] = runtime_env
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: None)
+
+    node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
+    node_ensure("app-1", "node-a", "/data/agent-apps/app-1")
+
+    assert captured["runtime_env"] is None

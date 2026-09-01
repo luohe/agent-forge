@@ -72,6 +72,11 @@ class RuntimeLaunchRequest:
     composition root (Task 6) builds and hands to :func:`build_options`. The
     Provider credentials are injected into the container environment by the Node
     Agent (Task 8), never carried here.
+
+    ``system_prompt_append`` / ``allowed_tools`` / ``max_turns`` / ``effort`` are
+    the per-agent config knobs (第二期配置注入): when unset the container keeps its
+    first-phase defaults (full tool set, no persona append, SDK-default caps), so
+    an unconfigured launch is unchanged.
     """
 
     session_id: str
@@ -80,14 +85,20 @@ class RuntimeLaunchRequest:
     claude_config_dir: str = CLAUDE_CONFIG_DIR
     resume: str | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
+    system_prompt_append: str | None = None
+    allowed_tools: list[str] | None = None
+    max_turns: int | None = None
+    effort: str | None = None
 
 
 def build_options(request: RuntimeLaunchRequest) -> ClaudeAgentOptions:
     """Build the ``ClaudeAgentOptions`` for one App container Session."""
     env = {"CLAUDE_CONFIG_DIR": request.claude_config_dir, **request.extra_env}
+    tools = list(request.allowed_tools) if request.allowed_tools else list(ALL_TOOLS)
+    system_prompt = _append_system_prompt(request.system_prompt_append)
     return ClaudeAgentOptions(
-        tools=list(ALL_TOOLS),
-        allowed_tools=list(ALL_TOOLS),
+        tools=tools,
+        allowed_tools=tools,
         setting_sources=["project", "local", "user"],
         include_partial_messages=True,
         permission_mode="bypassPermissions",
@@ -97,7 +108,22 @@ def build_options(request: RuntimeLaunchRequest) -> ClaudeAgentOptions:
         session_id=request.session_id,
         resume=request.resume,
         session_store=None,
+        system_prompt=system_prompt,
+        max_turns=request.max_turns,
+        effort=request.effort,
     )
+
+
+def _append_system_prompt(append: str | None) -> Any:
+    """Append the agent persona onto the claude_code preset (决策 1: 追加式).
+
+    Keeps Claude Code's tool-use discipline as the base and layers the agent's
+    persona on top, rather than replacing the whole system prompt. ``None`` (no
+    persona configured) leaves the SDK on its own default prompt.
+    """
+    if not append:
+        return None
+    return {"type": "preset", "preset": "claude_code", "append": append}
 
 
 class SdkMessageTranslator:

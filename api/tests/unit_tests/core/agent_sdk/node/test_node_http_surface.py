@@ -19,10 +19,12 @@ from core.agent_sdk.node.http_surface import create_node_app
 class FakeContainerManager:
     def __init__(self) -> None:
         self.ensured: list[tuple[str, str, str]] = []
+        self.ensured_env: list[dict | None] = []
         self.destroyed: list[str] = []
 
-    async def ensure(self, app_id: str, node_id: str, data_path: str):
+    async def ensure(self, app_id: str, node_id: str, data_path: str, runtime_env: dict | None = None):
         self.ensured.append((app_id, node_id, data_path))
+        self.ensured_env.append(runtime_env)
 
         class _Ref:
             runtime_id = f"cid-{app_id}"
@@ -137,6 +139,40 @@ def test_ensure_triggers_container_manager(tmp_path) -> None:
             r = await client.post("/nodes/apps/app-1/ensure")
             assert r.status == 200
             assert manager.ensured == [("app-1", "node-a", str(tmp_path / "app-1"))]
+            assert manager.ensured_env == [None]  # no body → no per-agent env
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
+            r = await client.post("/nodes/apps/app-1/ensure", json={"runtime_env": env})
+            assert r.status == 200
+            assert manager.ensured_env == [env]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_ensure_tolerates_empty_or_missing_body(tmp_path) -> None:
+    # A bare ensure (empty body, or no JSON) must still cold-start with no per-agent
+    # env, never 500 — provisioning and lazy cold-start both post a bare ensure.
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/ensure", data=b"")
+            assert r.status == 200
+            assert manager.ensured_env == [None]
         finally:
             await client.close()
 
@@ -159,6 +195,32 @@ def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
             assert r.status == 200
             assert manager.destroyed == ["app-1"]
             assert not app_dir.exists()  # workspace + claude fully removed (option A)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
+    # Config-change rebuild path: the container must be torn down (so the next
+    # ensure rebuilds it with fresh env) but the bind-mounted data dir
+    # (workspace + claude/session transcripts) MUST survive — only true app
+    # deletion (/destroy) may rmtree it.
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        app_dir = tmp_path / "app-1"
+        (app_dir / "workspace").mkdir(parents=True)
+        (app_dir / "claude").mkdir(parents=True)
+        (app_dir / "claude" / "session.jsonl").write_text("history")
+
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/recreate")
+            assert r.status == 200
+            assert manager.destroyed == ["app-1"]  # container torn down
+            assert app_dir.exists()  # data dir preserved
+            assert (app_dir / "claude" / "session.jsonl").read_text() == "history"
         finally:
             await client.close()
 

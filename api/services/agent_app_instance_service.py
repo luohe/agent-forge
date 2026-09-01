@@ -82,6 +82,7 @@ class AgentAppInstanceService:
         app_resolver: Callable[[str, str], str | None] | None = None,
         scheduler: _SchedulerLike | None = None,
         node_ensure: Callable[[str, str, str], None] | None = None,
+        node_recreate: Callable[[str], None] | None = None,
         apps_root: str = "/data/agent-apps",
     ) -> None:
         self._session_factory = session_factory
@@ -95,6 +96,11 @@ class AgentAppInstanceService:
         # node_ensure: (app_id, node_id, data_path) -> None. The Node Agent
         # ensure+self-check call, injected so it can run OUTSIDE any DB txn.
         self._node_ensure = node_ensure
+        # node_recreate: (app_id) -> None. Tears down the App's container (KEEPING
+        # its persistent data dir) so the next ensure rebuilds it with fresh config
+        # env. Injected (like ensure) so it runs OUTSIDE any DB txn; used by
+        # refresh_config. Must not be the app-deletion path (which rmtrees data).
+        self._node_recreate = node_recreate
         self._apps_root = apps_root.rstrip("/")
 
     def resolve_for_request(
@@ -275,6 +281,36 @@ class AgentAppInstanceService:
             raise
         self.transition(app_id, AppInstanceStatus.RUNNING, generation=instance.generation)
         return self.get_instance(app_id)
+
+    def refresh_config(self, *, app_id: str) -> ResolvedInstance | None:
+        """Rebuild the App's container so a newly-saved config snapshot takes effect.
+
+        Config is injected into the container env at create time (see
+        ``config_injection`` / the ensure chain), so a running container keeps the
+        env it was built with — editing the agent's config does nothing until the
+        container is replaced. This tears the stale container down and re-ensures
+        it; the injected ``node_ensure`` closure re-reads the *current* active
+        snapshot, so the rebuild picks up the new config without this method
+        touching config at all.
+
+        Returns ``None`` (no-op) when the app has no provisioned instance yet
+        (config saved before any Preview run — the eventual cold-start ensure will
+        read the latest snapshot anyway). A node failure during rebuild leaves the
+        instance ``unavailable`` (same failure semantics as create/ensure), never
+        silently serving on the torn-down container. Node I/O runs OUTSIDE any DB
+        transaction.
+        """
+        instance = self.get_instance(app_id)
+        if instance is None:
+            return None
+        if self._node_recreate is not None:
+            self._node_recreate(app_id)
+        return self._ensure_node_and_finalize(
+            app_id=app_id,
+            node_id=instance.node_id,
+            data_path=instance.local_data_path,
+            generation=instance.generation,
+        )
 
 
 def _to_resolved(instance: AgentAppInstance) -> ResolvedInstance:

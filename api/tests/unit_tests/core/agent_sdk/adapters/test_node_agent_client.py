@@ -97,7 +97,17 @@ def test_ensure_posts_to_ensure_endpoint() -> None:
     result = client.ensure("app-1")
     assert result == {"accepted": True}
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/ensure")
-    assert transport.posted[0][1] == {}
+    assert transport.posted[0][1] == {}  # no config → bare ensure body
+
+
+def test_ensure_forwards_runtime_env_in_body() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
+    result = client.ensure("app-1", runtime_env=env)
+    assert result == {"accepted": True}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/ensure")
+    assert transport.posted[0][1] == {"runtime_env": env}
 
 
 def test_destroy_posts_to_destroy_endpoint() -> None:
@@ -106,6 +116,17 @@ def test_destroy_posts_to_destroy_endpoint() -> None:
     result = client.destroy("app-1")
     assert result == {"accepted": True}
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/destroy")
+    assert transport.posted[0][1] == {}
+
+
+def test_recreate_posts_to_recreate_endpoint() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.recreate("app-1")
+    assert result == {"accepted": True}
+    # Rebuild path: hits /recreate (container-only teardown), NOT /destroy (which
+    # rmtrees the persistent data dir).
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/recreate")
     assert transport.posted[0][1] == {}
 
 

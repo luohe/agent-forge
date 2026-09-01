@@ -15,7 +15,10 @@ the SDK stays behind the Task 5 adapter so the import-boundary scan holds.
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+from typing import Any
 
 from aiohttp import web
 
@@ -29,14 +32,44 @@ from core.agent_sdk.application.runner.http_surface import create_runner_app
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
 
+logger = logging.getLogger(__name__)
+
 _DEFAULT_WORKSPACE = "/app-data/workspace"
 _DEFAULT_CLAUDE_CONFIG = "/app-data/claude"
 _DEFAULT_PORT = 8080
 
+# The Node Agent forwards the per-agent launch knobs (system prompt append, tool
+# whitelist, turn/effort caps) as one JSON env var so the whole config crosses the
+# container boundary without a bespoke env name per field.
+_LAUNCH_CONFIG_ENV = "AGENT_RUNNER_LAUNCH_CONFIG"
 
-def build_registry(*, workspace: str, claude_config_dir: str, model: str | None) -> SessionRegistry:
+
+def load_launch_config(raw: str | None) -> dict[str, Any] | None:
+    """Parse the injected launch-config JSON; tolerate a missing/malformed value.
+
+    A boot must never fail because the launch config is absent or corrupt — the
+    agent then simply launches with container defaults (full tools, no persona).
+    """
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        logger.warning("Ignoring malformed %s", _LAUNCH_CONFIG_ENV)
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def build_registry(
+    *,
+    workspace: str,
+    claude_config_dir: str,
+    model: str | None,
+    launch_config: dict[str, Any] | None = None,
+) -> SessionRegistry:
     """Wire a SessionRegistry whose actors open real SDK sessions for this App."""
     runtime = ClaudeAgentSdkRuntime()
+    launch = launch_config or {}
 
     def runtime_factory(_session_id: str) -> SdkRuntimePort:
         return runtime
@@ -48,6 +81,10 @@ def build_registry(*, workspace: str, claude_config_dir: str, model: str | None)
                 model=model,
                 cwd=workspace,
                 claude_config_dir=claude_config_dir,
+                system_prompt_append=launch.get("system_prompt_append"),
+                allowed_tools=launch.get("allowed_tools"),
+                max_turns=launch.get("max_turns"),
+                effort=launch.get("effort"),
             )
         )
 
@@ -66,8 +103,11 @@ def build_app() -> web.Application:
     # (its _provider_env whitelist); accept it as a fallback so the configured
     # model reaches the Runner without plumbing a second env name end to end.
     model = os.environ.get("AGENT_RUNNER_MODEL") or os.environ.get("ANTHROPIC_MODEL") or None
+    launch_config = load_launch_config(os.environ.get(_LAUNCH_CONFIG_ENV))
 
-    registry = build_registry(workspace=workspace, claude_config_dir=claude_config_dir, model=model)
+    registry = build_registry(
+        workspace=workspace, claude_config_dir=claude_config_dir, model=model, launch_config=launch_config
+    )
     session_reader = ClaudeSdkSessionReader(directory=workspace)
     return create_runner_app(registry=registry, token=token, session_reader=session_reader)
 

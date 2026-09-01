@@ -132,6 +132,40 @@ def test_build_options_injects_claude_config_dir_and_model() -> None:
     assert o.model == "claude-opus-4-5"
 
 
+def test_build_options_defaults_keep_full_tool_set_and_bypass() -> None:
+    # With no per-agent config the container keeps its first-phase behavior: full
+    # tool set, bypass permission (HITL reverse channel not built yet).
+    o = build_options(RuntimeLaunchRequest(session_id="s1"))
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch"} <= set(o.allowed_tools)
+    assert o.permission_mode == "bypassPermissions"
+    assert o.system_prompt is None
+    assert o.max_turns is None
+
+
+def test_build_options_appends_agent_system_prompt_as_preset() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", system_prompt_append="You are a payroll expert."))
+    # Append-style (决策 1): keep the claude_code preset base, append the persona.
+    assert o.system_prompt == {"type": "preset", "preset": "claude_code", "append": "You are a payroll expert."}
+
+
+def test_build_options_applies_agent_tool_whitelist() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "Grep"]))
+    assert set(o.allowed_tools) == {"Read", "Grep"}
+    assert set(o.tools) == {"Read", "Grep"}
+
+
+def test_build_options_applies_turn_and_effort_caps() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", max_turns=50, effort="medium"))
+    assert o.max_turns == 50
+    assert o.effort == "medium"
+
+
+def test_build_options_turn_cap_defaults_to_none_when_unset() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1"))
+    assert o.max_turns is None
+    assert o.effort is None
+
+
 # --- translator: partial text is not duplicated by the complete AssistantMessage
 
 

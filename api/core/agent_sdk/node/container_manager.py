@@ -20,7 +20,9 @@ from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 
 
 class _RuntimeLike(Protocol):
-    async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef: ...
+    async def ensure_instance(
+        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, str] | None = None
+    ) -> RuntimeRef: ...
     async def start(self, runtime_id: str) -> None: ...
     async def stop(self, runtime_id: str) -> None: ...
     async def destroy(self, runtime_id: str) -> None: ...
@@ -49,11 +51,19 @@ class ContainerManager:
             self._locks[app_id] = lock
         return lock
 
-    async def ensure(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
+    async def ensure(
+        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, str] | None = None
+    ) -> RuntimeRef:
         """Ensure exactly one container for ``app_id`` (cold-start rebuild).
 
         Under concurrency, callers serialize on the per-app lock; the first
         creates, the rest observe the cached/label-found ref and reuse it.
+
+        ``runtime_env`` (per-agent resolved config: model / credentials / declared
+        vars) is applied only when a container is actually created here. A reused
+        container keeps the env it was built with — config changes take effect on
+        the next rebuild (决策: session 不固定快照, 但容器 env 随重建刷新), which is
+        why an edit must re-ensure (destroy + ensure) to pick up new config.
         """
         async with self._lock_for(app_id):
             cached = self._refs.get(app_id)
@@ -76,7 +86,7 @@ class ContainerManager:
                 self._refs[app_id] = ref
                 return ref
 
-            ref = await self._runtime.ensure_instance(app_id, node_id, data_path)
+            ref = await self._runtime.ensure_instance(app_id, node_id, data_path, runtime_env=runtime_env)
             self._refs[app_id] = ref
             return ref
 

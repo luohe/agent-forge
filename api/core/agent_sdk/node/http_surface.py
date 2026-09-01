@@ -38,7 +38,9 @@ _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 
 
 class _ContainerManagerLike(Protocol):
-    async def ensure(self, app_id: str, node_id: str, data_path: str) -> Any: ...
+    async def ensure(
+        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, Any] | None = None
+    ) -> Any: ...
     async def stop(self, app_id: str) -> None: ...
     async def destroy(self, app_id: str) -> None: ...
 
@@ -64,12 +66,40 @@ async def _ensure(request: web.Request) -> web.Response:
     app_id = request.match_info["app_id"]
     manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
     node_id = request.app[_NODE_ID_KEY]
-    await manager.ensure(app_id, node_id, _app_data_path(request, app_id))
+    runtime_env = await _read_runtime_env(request)
+    await manager.ensure(app_id, node_id, _app_data_path(request, app_id), runtime_env=runtime_env)
     return web.json_response({"ensured": True})
+
+
+async def _read_runtime_env(request: web.Request) -> dict[str, str] | None:
+    """Read the optional per-agent env increment off the ensure body.
+
+    ``ensure`` is posted three ways: with a ``runtime_env`` (provisioning has the
+    resolved config), with an empty/absent body (lazy cold-start, restart sweep),
+    or with a body that carries no env. All must succeed — a missing or malformed
+    body simply means "no per-agent env", never a 400.
+    """
+    if not request.can_read_body:
+        return None
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    runtime_env = body.get("runtime_env")
+    if not isinstance(runtime_env, dict):
+        return None
+    return {str(k): str(v) for k, v in runtime_env.items()}
 
 
 async def _destroy(request: web.Request) -> web.Response:
     """Tear down the App's container and remove its local data dir (option A: full).
+
+    This is the **app-deletion** path: it removes both the container and the
+    bind-mounted data dir. For a config-change rebuild use ``/recreate`` instead,
+    which keeps the data dir — do NOT route rebuilds here or session transcripts
+    and workspace files are lost.
 
     Container removal is the point of this call; the local-dir removal is
     best-effort — a missing or partially-removed dir must not fail the request
@@ -84,6 +114,21 @@ async def _destroy(request: web.Request) -> web.Response:
         shutil.rmtree(app_dir, ignore_errors=True)
     except Exception:
         logger.warning("Failed to remove local dir for app %s", app_id, exc_info=True)
+    return web.json_response({"destroyed": True})
+
+
+async def _recreate(request: web.Request) -> web.Response:
+    """Tear down the App's container but KEEP its local data dir (rebuild path).
+
+    Used when a config change must take effect: the container carries its config
+    as start-time env, so it has to be torn down and re-ensured. The bind-mounted
+    data dir (workspace + claude/session transcripts) is persistent and MUST
+    survive — the next ``ensure`` rebuilds the container and re-mounts the same
+    dir. Only true app deletion (``/destroy``) may remove the data dir.
+    """
+    app_id = request.match_info["app_id"]
+    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    await manager.destroy(app_id)
     return web.json_response({"destroyed": True})
 
 
@@ -204,6 +249,7 @@ def create_node_app(
 
     app.router.add_post("/nodes/apps/{app_id}/ensure", _ensure)
     app.router.add_post("/nodes/apps/{app_id}/destroy", _destroy)
+    app.router.add_post("/nodes/apps/{app_id}/recreate", _recreate)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/messages", _messages)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/stop", _stop)
     app.router.add_get("/nodes/apps/{app_id}/sessions", _sessions_list)

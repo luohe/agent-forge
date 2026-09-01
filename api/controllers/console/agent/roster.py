@@ -43,6 +43,7 @@ from fields.base import ResponseModel
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from libs.login import login_required
 from models import Account
+from models.agent_config_entities import AgentSoulConfig
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
     RosterAgentNotFoundError,
@@ -57,6 +58,7 @@ from services.agent_roster_service import (
 from services.app_service import AppService, CreateAppParams
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.feature_service import FeatureService
+from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
 
@@ -139,7 +141,13 @@ class RosterAgentListResponse(ResponseModel):
 
 
 class ComposerResponse(ResponseModel):
-    agent_soul: dict[str, Any]
+    # Structured (not dict[str, Any]) so the exported OpenAPI carries the full
+    # AgentSoulConfig shape — including AgentSoulSdkConfig.allowed_tools — and the
+    # front-end contracts regenerate with real types. The *request* payload stays
+    # dict[str, Any] on purpose: structural validation lives in save_composer,
+    # which translates it into a business 422, and moving that check to the entry
+    # would degrade the error contract to a raw 400 (see agent-config-injection).
+    agent_soul: AgentSoulConfig
     active_config_snapshot: dict[str, Any] | None = None
     runtime_ready: bool
 
@@ -350,6 +358,7 @@ class RosterAgentComposerApi(Resource):
     @with_current_user
     def put(self, current_user: Account, agent_id: UUID):
         payload = ComposerSavePayload.model_validate(request.get_json() or {})
+        rebuild_app_id: str | None = None
         with session_factory.create_session() as session:
             try:
                 result = save_composer(
@@ -365,4 +374,16 @@ class RosterAgentComposerApi(Resource):
                 raise UnsupportedRuntimeConfigHTTPError(str(exc))
             except AgentConfigNotReadyError as exc:
                 raise AgentConfigNotReadyHTTPError(str(exc))
-            return dump_response(ComposerSaveResponse, result), 200
+            # A newly-activated version must rebuild the bound App's container so
+            # the new config env takes effect (a running container keeps the env it
+            # was built with). Resolve the app under the tenant owner chain here,
+            # then fire the async rebuild after the save txn is committed. An
+            # identical save (created=False) activates no new version → no rebuild.
+            if result.get("created"):
+                app = resolve_runtime_app(
+                    session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id)
+                )
+                rebuild_app_id = app.id if app is not None else None
+        if rebuild_app_id is not None:
+            refresh_agent_app_instance_config_task.delay(rebuild_app_id)
+        return dump_response(ComposerSaveResponse, result), 200

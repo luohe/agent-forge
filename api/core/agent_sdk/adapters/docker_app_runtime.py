@@ -70,16 +70,23 @@ class DockerAppRuntime:
         self._provider_env = dict(provider_env or {})
         self._default_layer_size = default_layer_size
 
-    async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
+    async def ensure_instance(
+        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, str] | None = None
+    ) -> RuntimeRef:
         """Create and start the App's hardened container, returning its ref.
 
         ``ensure`` promises a usable instance, so the container is started here —
         its Runner (:8080) is up by the time callers inspect for the loopback
         endpoint. Creation carries the label, so a concurrent/duplicate ensure is
         de-duplicated one layer up by the container manager's label re-check.
+
+        ``runtime_env`` is the per-agent env increment (resolved model / tenant
+        credentials / declared vars); it is layered over the node-level
+        ``provider_env`` fallback but can never overwrite the platform-owned
+        container control vars (see :meth:`_environment`).
         """
         self._ensure_mount_sources(data_path)
-        container = self.client.containers.create(**self._container_spec(app_id, data_path))
+        container = self.client.containers.create(**self._container_spec(app_id, data_path, runtime_env or {}))
         container.start()
         return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
 
@@ -126,7 +133,7 @@ class DockerAppRuntime:
             except (PermissionError, OSError):
                 pass
 
-    def _container_spec(self, app_id: str, data_path: str) -> dict[str, Any]:
+    def _container_spec(self, app_id: str, data_path: str, runtime_env: dict[str, str]) -> dict[str, Any]:
         return {
             "image": self._image,
             "detach": True,
@@ -140,7 +147,7 @@ class DockerAppRuntime:
             "storage_opt": {"size": self._default_layer_size},
             "mounts": self._mounts(data_path),
             "ports": {_RUNNER_PORT: ("127.0.0.1", None)},  # random loopback host port
-            "environment": self._environment(),
+            "environment": self._environment(runtime_env),
             "labels": {_LABEL_KEY: app_id},
             "log_config": {"type": "json-file", "config": {"max-size": "10m", "max-file": "3"}},
         }
@@ -154,8 +161,11 @@ class DockerAppRuntime:
             Mount(target=_CLAUDE_MOUNT, source=f"{base}/claude", type="bind", read_only=False),
         ]
 
-    def _environment(self) -> dict[str, str]:
-        env = {
+    def _environment(self, runtime_env: dict[str, str]) -> dict[str, str]:
+        # Platform-owned container control vars: the Runner boot contract and the
+        # hardened paths. Laid down LAST so neither the node-level provider_env nor
+        # a tenant's per-agent runtime_env can overwrite them.
+        platform_env = {
             "MODE": "agent_runner",  # entrypoint.sh dispatches this to the in-container Runner
             "AGENT_RUNNER_TOKEN": self._runner_token,
             "AGENT_RUNNER_WORKSPACE": _WORKSPACE_MOUNT,
@@ -167,8 +177,13 @@ class DockerAppRuntime:
             "NPM_CONFIG_CACHE": f"{_RUNTIME_DIR}/cache/npm",
             "PATH": f"{_RUNTIME_DIR}/bin:{_VENV_BIN}:/usr/local/bin:/usr/bin:/bin",
         }
-        # Provider credentials injected at runtime; never written to workspace/disk.
+        env: dict[str, str] = {}
+        # Node-level provider credentials (fallback), then the per-agent increment
+        # (tenant key/model/declared vars) which overrides the shared node key,
+        # then the platform vars which nothing may override.
         env.update(self._provider_env)
+        env.update(runtime_env)
+        env.update(platform_env)
         return env
 
 
