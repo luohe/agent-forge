@@ -1,6 +1,8 @@
 # Agent 配置注入（第一刀） — PRD
 
-> 状态: 草稿 | 日期: 2026-08-31
+> 状态: 已完成 | 日期: 2026-09-01
+>
+> 交付范围：C-1~C-3 / I-1 / I-3 / I-4 / I-5 / I-8 / E-1 / M-1 已实现并测试通过（分支 `feat/agent-config-injection`）。I-2 权限菜单 + M-3 HITL + M-2 限流、E-3 发布数据层、C-4 provider 校验已拆为独立后续需求（见 §3.1 范围调整）。
 
 > **范围说明**：本 PRD 只覆盖决策记录定的**第一刀边界**（让 preview 从"裸 Claude Code 运行时"变成"真正按 `AgentSoulConfig` 运行的 agent"，作为删旧全局 Worker 链的前置）。24 项配置的完整取舍见[决策记录](../10-决策记录/agent-config-injection-decisions.md)；标注"独立后续工程 / 对外开放前必做 / 明确不做"的项不在本期。
 

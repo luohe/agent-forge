@@ -1,11 +1,12 @@
 # Preview 会话列表刷新（发消息/建会话后不更新）
 
-> 状态: 草稿 | 日期: 2026-09-01
+> 状态: 已完成 | 日期: 2026-09-01
 
 ## 关联文档
 
+- 拆分来源: [agent-config-injection](./agent-config-injection.md)（E2E 验证时发现）
 - 相关需求: [agent-preview-session-resume](./agent-preview-session-resume.md)、[agent-session-history](./agent-session-history.md)、[agent-preview-chatgpt-ui](./agent-preview-chatgpt-ui.md)、[agent-chat-assistant-ui](./agent-chat-assistant-ui.md)
-- 发现于: agent-config-injection 全流程验证（2026-09-01，浏览器实测工具白名单/模型注入时顺带发现）
+- 已于 agent-config-injection 收尾时修复（列表在一轮对话完成后刷新，见其任务拆解"实现补记"）。
 
 ---
 

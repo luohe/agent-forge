@@ -4,9 +4,9 @@
 
 ## 关联文档
 
-- 相关需求: [session-persistence-fallback 相关](./agent-preview-session-list-refresh.md)、[agent-preview-session-resume](./agent-preview-session-resume.md)
+- 拆分来源: [agent-config-injection](./agent-config-injection.md)（E2E 验证时用户实测发现）
+- 相关需求: [agent-preview-session-list-refresh](./agent-preview-session-list-refresh.md)、[agent-preview-session-resume](./agent-preview-session-resume.md)
 - 相关决策: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（config 注入触发容器重建 + session 持久化缺口）
-- 发现于: agent-config-injection 全流程验证（2026-09-01，用户实测换端点后旧会话不可用）
 
 ---
 

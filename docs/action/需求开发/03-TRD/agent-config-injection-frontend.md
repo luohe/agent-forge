@@ -1,6 +1,9 @@
 # Agent 配置注入（第一刀） — 前端 TRD
 
-> 状态: 草稿 | 日期: 2026-08-31
+> 状态: 已完成 | 日期: 2026-09-01
+>
+> 已交付（分支 `feat/agent-config-injection`，前端 413 测试通过）：F-1 工具白名单入口、F-2 采样参数隐藏；F-3 开场白归位评估后不做。
+> 附注：F-1 因契约生成体系问题（重新生成会误删活接口）暂用本地手写类型过渡，待修复后清理 → [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
 
 > **代码基线**：落点在 2026-08-31 对 `web/features/agent-v2` 查实。**文档不等同代码事实**——实现前回查 `conversions.ts` / `form-state.ts` / `orchestrate/**` 当前结构。
 

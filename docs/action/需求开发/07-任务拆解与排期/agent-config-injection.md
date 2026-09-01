@@ -1,6 +1,8 @@
 # Agent 配置注入 — 第一刀实现交接
 
-> 状态: 进行中 | 日期: 2026-08-31 | 分支: `feat/agent-config-injection`
+> 状态: 已完成 | 日期: 2026-09-01 | 分支: `feat/agent-config-injection`
+>
+> 第一刀 L1/L2 注入 + 第二刀配置生效闭环（refresh_config）均已交付并测试通过（后端 297 + 前端 413）。推迟项（permission/HITL、E-3 发布、旧 Worker 链退役等）保持"明确推迟"，已拆为后续需求。实现中另修复三个 bug（见文末"实现补记"）。
 
 ## 关联文档
 
@@ -96,7 +98,7 @@ create_agent_app_instance_task（Celery worker）
 
 # 第二刀：接配置端到端生效闭环（2026-08-31 追加）
 
-> 状态: 进行中 | 触发: 用户明确"接配置=界面改的配置能真正生效"，端到端完整闭环
+> 状态: 已完成 | 触发: 用户明确"接配置=界面改的配置能真正生效"，端到端完整闭环
 
 ## 背景：为什么第一刀还不算"接配置"
 
@@ -152,3 +154,25 @@ create_agent_app_instance_task（Celery worker）
 ## 依赖顺序
 
 R-1（service 方法）→ R-2（task 包装）→ R-3（触发）；前端 F-1/F-2 独立可并行。
+
+---
+
+# 实现补记（2026-09-01 收尾）
+
+## 最终验证
+- 后端 297 测试通过，前端 413 测试通过，tsc 零新增错误。
+- 完成真实浏览器 + 容器 E2E：改配置保存 → 容器按新配置重建、宿主持久化目录（session/workspace）保留；工具白名单 UI 勾选 → 生效并持久化；模型/endpoint 注入容器 env 生效。
+
+## 提交（分支 `feat/agent-config-injection`，未合 main）
+1. `feat: inject agent config into container runtime` — 配置注入链 + `/recreate` 端点
+2. `feat: add tool whitelist to agent composer` — F-1 白名单 + 23 locale i18n + F-2
+3. `fix: keep composer draft and refresh session list on save` — 下述 bug 1、3
+4. `docs: agent config injection requirements and follow-up specs`
+
+## 实现中发现并修复的三个 bug（均既有问题，非本期新引入，但阻塞交付故一并修）
+1. **composerSessionKey 竞态**：`activeVersionId`（每次保存产生新 snapshot id）进了 Composer 的 React key，导致每次保存重挂组件、草稿被重置。修复：key 移除 activeVersionId，抽 `buildComposerSessionKey` 纯函数并加单测。
+2. **配置保存误删持久化数据（P0）**：refresh 重建容器误用了"删应用"的 `/destroy`（含 `shutil.rmtree`），把 session transcript/workspace 一起删了。修复：新增 Node `/recreate` 端点（只删容器、保留 bind-mount 数据目录），refresh 走它；`/destroy` 留给真删应用；`node_destroy`→`node_recreate` 全链改名。
+3. **新建会话后 session 列表不刷新**：列表拉取 effect 只在挂载/换 agent 时触发；改为在一轮对话完成（isRunning true→false）后刷新，此时后端已列出新会话（activeSessionId 变化触发过早，撞后端最终一致性）。
+
+## 仍未做（明确留给后续需求）
+permission 菜单 + HITL 双向通道、M-2 限流透出、E-3 发布数据层、C-4 provider 配置期校验、contracts 生成体系修复、旧全局 Worker 链退役。见需求池对应条目。
