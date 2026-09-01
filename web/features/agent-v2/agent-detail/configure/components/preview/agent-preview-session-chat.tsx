@@ -7,7 +7,7 @@ import type { AgentPreviewChatController } from './chat-conversation'
 import type { UseAgentSessionResult } from './hooks/use-agent-session'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
-import { useCallback, useImperativeHandle, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { useAgentSession } from './hooks/use-agent-session'
@@ -139,6 +139,16 @@ export function AgentPreviewSessionChat({
   })
   const { messages, instanceStatus, isRunning, canSend, sendMessage, stop, refresh } = session
 
+  // Refresh the session list when a turn finishes (isRunning true→false). By then
+  // the backend has the just-created session listed; refreshing earlier (on
+  // activeSessionId change) races its eventual consistency and misses it.
+  const [sessionListRefresh, setSessionListRefresh] = useState(0)
+  const prevIsRunningRef = useRef(isRunning)
+  useEffect(() => {
+    if (prevIsRunningRef.current && !isRunning) setSessionListRefresh((n) => n + 1)
+    prevIsRunningRef.current = isRunning
+  }, [isRunning])
+
   const handleSend = useCallback(
     (message: string, files?: FileEntity[]) => {
       if (disabled || !canSend) return
@@ -236,6 +246,7 @@ export function AgentPreviewSessionChat({
             <AgentPreviewSessionList
               agentId={agentId}
               activeSessionId={sessionId}
+              refreshSignal={sessionListRefresh}
               onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
             />
           </div>

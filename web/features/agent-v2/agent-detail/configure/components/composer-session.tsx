@@ -34,6 +34,7 @@ import {
 } from '../use-agent-configure-build-draft'
 import { useAgentConfigureSessionController } from '../use-agent-configure-session-controller'
 import { useAgentConfigureSync } from '../use-agent-configure-sync'
+import { buildComposerSessionKey } from './composer-session-key'
 import { AgentConfigureClearSessionConfirmDialog } from './confirm-clear-session-dialog'
 import { AgentOrchestratePanel } from './orchestrate'
 import { AgentBuildDraftBar } from './orchestrate/build-draft-bar'
@@ -98,7 +99,11 @@ export function AgentConfigureComposerScope({
 
   initializedComposerAgentIdRef.current = agentId
   const composerHydrationState = composerQuery.data === undefined ? 'unavailable' : 'loaded'
-  const composerSessionKey = `${agentId}:${activeVersionId ?? selectedVersionId ?? 'draft'}:${composerHydrationState}:${composerRebaseRevision}`
+  const composerSessionKey = buildComposerSessionKey({
+    agentId,
+    composerHydrationState,
+    composerRebaseRevision,
+  })
 
   return (
     <AgentConfigurePageComposerSession

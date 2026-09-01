@@ -9,6 +9,7 @@ import {
   agentComposerSavedDraftAtom,
 } from '@/features/agent-v2/agent-composer/store'
 import { agentComposerFilesAtom } from '@/features/agent-v2/agent-composer/store-modules/files'
+import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
 import { agentComposerSkillsAtom } from '@/features/agent-v2/agent-composer/store-modules/skills'
 import { useAgentConfigureSync } from '../use-agent-configure-sync'
@@ -275,6 +276,120 @@ describe('useAgentConfigureSync', () => {
       active_config_is_published: true,
       name: 'Agent',
     })
+  })
+
+  it('autosaves once when the model changes through the draft atom', async () => {
+    // Mirror the real data flow: the model picker writes agentComposerModelAtom
+    // (which mutates draft.model), and `currentModel` is derived by reading that
+    // same atom back (useAgentConfigureModelOptions). So the hook's currentModel
+    // must track draft.model, which we reproduce by reading it from the store.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const store = createStore()
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={queryClient}>
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      </QueryClientProvider>
+    )
+    queryClient.setQueryData(['agent-detail', 'agent-1'], {
+      active_config_is_published: true,
+      name: 'Agent',
+    })
+
+    const readModel = () => store.get(agentComposerDraftAtom).model
+    const { rerender } = renderHook(
+      () =>
+        useAgentConfigureSync({
+          agentId: 'agent-1',
+          agentName: 'Agent',
+          currentModel: readModel() as Parameters<typeof useAgentConfigureSync>[0]['currentModel'],
+          enabled: true,
+        }),
+      { wrapper },
+    )
+
+    act(() => {
+      store.set(agentComposerModelAtom, {
+        provider: 'langgenius/anthropic/anthropic',
+        model: 'claude-haiku-4-5',
+      })
+    })
+    rerender()
+
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
+    expect(composerPutMutationFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          agent_soul: expect.objectContaining({
+            model: expect.objectContaining({ model: 'claude-haiku-4-5' }),
+          }),
+        }),
+      }),
+    )
+
+    // Nothing else changes — autosave must not keep firing (no 5s pulse loop).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000)
+      rerender()
+      await vi.advanceTimersByTimeAsync(30000)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not loop autosave when currentModel is an unstable reference', async () => {
+    // Reproduces the regression: hooks.ts derives `currentModel = model ?? defaultModel`
+    // where defaultModel is a fresh object literal each render, so currentModel's
+    // reference is never stable. A model-watching effect keyed on that ref, combined
+    // with baseConfig never refetching after a silent save, previously self-triggered
+    // an endless 5s autosave pulse. Here we feed an unstable currentModel and a
+    // differing baseConfig.model, then let many debounce windows elapse.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const store = createStore()
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={queryClient}>
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      </QueryClientProvider>
+    )
+    queryClient.setQueryData(['agent-detail', 'agent-1'], {
+      active_config_is_published: true,
+      name: 'Agent',
+    })
+
+    const { rerender } = renderHook(
+      () =>
+        useAgentConfigureSync({
+          agentId: 'agent-1',
+          agentName: 'Agent',
+          baseConfig: {
+            model: { model_provider: 'langgenius/anthropic/anthropic', model: 'claude-opus-5' },
+          } as Parameters<typeof useAgentConfigureSync>[0]['baseConfig'],
+          // Fresh object literal every render → reference is never stable.
+          currentModel: {
+            provider: 'langgenius/anthropic/anthropic',
+            model: 'claude-haiku-4-5',
+          } as Parameters<typeof useAgentConfigureSync>[0]['currentModel'],
+          enabled: true,
+        }),
+      { wrapper },
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000)
+      rerender()
+      await vi.advanceTimersByTimeAsync(30000)
+    })
+
+    // A model-only difference must not, by itself, drive repeated autosaves.
+    expect(composerPutMutationFn.mock.calls.length).toBeLessThanOrEqual(1)
   })
 
   it('should cancel pending autosave when the draft returns to the saved baseline', async () => {

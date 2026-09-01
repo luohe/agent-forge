@@ -96,6 +96,64 @@ describe('AgentPreviewSessionList', () => {
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith('new-1'))
   })
 
+  it('re-fetches the list when refreshSignal bumps (turn completed)', async () => {
+    const listSessions = vi.fn(async () => [] as SessionSummary[])
+    const transport = createFakeTransport({ listSessions })
+    const { rerender } = render(
+      <AgentPreviewSessionList
+        agentId="a"
+        activeSessionId={null}
+        transport={transport}
+        onSelect={vi.fn()}
+        refreshSignal={0}
+      />,
+    )
+    await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(1))
+
+    // A completed turn bumps refreshSignal — by then the backend lists the new
+    // session, so the list must re-fetch.
+    rerender(
+      <AgentPreviewSessionList
+        agentId="a"
+        activeSessionId={null}
+        transport={transport}
+        onSelect={vi.fn()}
+        refreshSignal={1}
+      />,
+    )
+    await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(2))
+  })
+
+  it('does NOT re-fetch on activeSessionId change alone (avoids racing backend consistency)', async () => {
+    const listSessions = vi.fn(async () => [] as SessionSummary[])
+    const transport = createFakeTransport({ listSessions })
+    const { rerender } = render(
+      <AgentPreviewSessionList
+        agentId="a"
+        activeSessionId={null}
+        transport={transport}
+        onSelect={vi.fn()}
+        refreshSignal={0}
+      />,
+    )
+    await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(1))
+
+    // activeSessionId flips (new/switched session) but refreshSignal is unchanged:
+    // fetching here would race the backend (session not yet listed), so we must NOT.
+    rerender(
+      <AgentPreviewSessionList
+        agentId="a"
+        activeSessionId="new-1"
+        transport={transport}
+        onSelect={vi.fn()}
+        refreshSignal={0}
+      />,
+    )
+    // Give any errant effect a chance to fire, then assert it did not re-fetch.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(listSessions).toHaveBeenCalledTimes(1)
+  })
+
   it('marks the active session with aria-current', async () => {
     const now = startOfTodayMs() + 1000
     const listSessions = vi.fn(

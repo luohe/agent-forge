@@ -10,6 +10,11 @@ export type SessionListProps = {
   activeSessionId: string | null
   transport?: SessionTransport
   onSelect: (sessionId: string) => void
+  // Bump to force a re-fetch of the list. The parent increments this after a
+  // conversation turn completes (message_end), by which point the backend has
+  // the newly-created session listed — fetching earlier (e.g. on activeSessionId
+  // change) races the backend's eventual consistency and misses the new session.
+  refreshSignal?: number
 }
 
 const DAY_MS = 86_400_000
@@ -51,6 +56,7 @@ export function AgentPreviewSessionList({
   activeSessionId,
   transport = previewSessionTransport,
   onSelect,
+  refreshSignal,
 }: SessionListProps) {
   const { t } = useTranslation('agentV2')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
@@ -73,7 +79,10 @@ export function AgentPreviewSessionList({
     return () => {
       cancelled = true
     }
-  }, [agentId, transport])
+    // Re-fetch on mount, agent switch, and whenever refreshSignal bumps (the
+    // parent bumps it after a turn completes, when the backend has the new
+    // session listed).
+  }, [agentId, transport, refreshSignal])
 
   const groups = useMemo(() => groupSessions(sessions), [sessions])
 
