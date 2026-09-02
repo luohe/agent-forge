@@ -1,6 +1,8 @@
 # 删除旧 Agent 运行时代码（agent-sdk-mvp 旧链退役）
 
-> 状态: 草稿 | 优先级: P1 | 日期: 2026-09-02
+> 状态: 已完成（代码删除）| 优先级: P1 | 日期: 2026-09-02（更新: 2026-09-03）
+
+> **2026-09-03 执行说明**：按"先删旧链代码、不影响新链 Preview 功能、主聊天接入生产后续单独推进"的口径完成代码删除。**与本文原计划的差异**：原计划前置为"依赖 release-gate 通过 + 主聊天切到 app-runtime"，实际执行将**代码删除**与**主链路切换/release-gate**解耦——旧链运行时代码已全部移除，但主聊天切换到 app-runtime 与 release-gate 验证**未做**，留待后续需求。执行记录见 [99-归档/remove-legacy-agent-runtime-execution](../99-归档/remove-legacy-agent-runtime-execution.md)。
 
 ## 一句话
 

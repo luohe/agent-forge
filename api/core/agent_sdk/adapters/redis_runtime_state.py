@@ -10,8 +10,7 @@ authoritative rows behind.
 
 Boundary rules (brief hard constraints):
 - Redis client is dependency-injected (``__init__(self, redis)``), an async
-  client mirroring ``core.agent_sdk.worker.AgentWorker``. This module never
-  imports the global ``redis_client``.
+  client. This module never imports the global ``redis_client``.
 - Physical key names always go through ``extensions.redis_names.serialize_redis_name``
   so the configured ``REDIS_KEY_PREFIX`` is applied consistently — no hand-rolled
   prefixing.

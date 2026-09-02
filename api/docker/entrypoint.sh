@@ -63,9 +63,6 @@ if [[ "${MODE}" == "worker" ]]; then
     -Q ${DEFAULT_QUEUES} \
     --prefetch-multiplier=${CELERY_PREFETCH_MULTIPLIER:-1}
 
-elif [[ "${MODE}" == "agent_worker" ]]; then
-  exec python -m entrypoints.agent_worker
-
 elif [[ "${MODE}" == "agent_runner" ]]; then
   # App container runtime process (contract §5): one ClaudeSDKClient host per
   # App, bound to 127.0.0.1:${AGENT_RUNNER_PORT:-8080} inside the container.

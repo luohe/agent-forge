@@ -95,7 +95,7 @@ def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, 
     Without this the ``nodes`` table stays empty and the control plane's
     ``PgNodeScheduler`` can never pick this node (the missing Task 8/9 wiring).
     The sync engine is configured here so the registrar's ``asyncio.to_thread``
-    write has a session factory (mirrors ``entrypoints/agent_worker.py``).
+    write has a session factory.
     """
     import redis.asyncio as aioredis
     from sqlalchemy import create_engine
@@ -127,7 +127,7 @@ def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, 
 
 
 def _redis_url(config: object) -> str:
-    from entrypoints.agent_worker import build_redis_url
+    from core.agent_sdk.node.redis_url import build_redis_url
 
     return build_redis_url(config)
 

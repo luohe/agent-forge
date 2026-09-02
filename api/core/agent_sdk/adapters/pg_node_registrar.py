@@ -2,9 +2,8 @@
 
 The Node Agent's ``Heartbeat.register()`` is async (it runs on the aiohttp event
 loop), but the ``nodes`` table is reached through the synchronous
-``session_factory``. So the sync write is offloaded with ``asyncio.to_thread``,
-mirroring how ``entrypoints/agent_worker.py`` runs sync ORM work from its asyncio
-entrypoint. Registering marks the node ``online`` so the control plane's
+``session_factory``. So the sync write is offloaded with ``asyncio.to_thread``.
+Registering marks the node ``online`` so the control plane's
 ``PgNodeScheduler`` can pick it.
 
 Adapters layer: may import models + sync SQLAlchemy, never docker/claude_agent_sdk.

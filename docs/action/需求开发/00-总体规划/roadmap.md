@@ -57,7 +57,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | 需求 | 状态 | 优先级 | 依赖 / 说明 |
 |---|---|---|---|
 | [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | 迁移主体已完成，待目标环境真实 E2E 发布门禁（storage-opt 配额 / 节点不可用场景）|
-| [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 草稿 | P1 | **依赖 release-gate 通过**；删 agent-sdk-mvp 旧链（全局 Worker + Redis 队列 + CLI subprocess），主聊天链路切到 app-runtime |
+| [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 旧链代码已删除（全局 Worker + Redis 队列 + CLI subprocess + 三个 chat 端点）；**主聊天切 app-runtime 与 release-gate 依赖解耦后延**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
 | [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
 
 ### 通用分区 · 第二期可用性（配置注入第一刀拆出）
