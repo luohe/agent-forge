@@ -40,3 +40,37 @@
 - 真实发布门禁 E2E（三段 SSE、容器规格、双 App、节点不可用）在目标环境全绿并留存证据。
 - storage-opt 配额在目标环境存储驱动上核实生效。
 - 通过后解除 [remove-legacy-agent-runtime](./remove-legacy-agent-runtime.md) 的执行前置门禁。
+
+## 门禁四项判据（2026-09-03 与代码核对后确认）
+
+执行命令：`E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-runtime"`
+
+| 项 | 算过的判据 | 关键约束 |
+|---|---|---|
+| A1 三段 SSE | `@agent-v2 and @preview-app-runtime` 3 个 scenario 全 PASS，无 undefined/skip/fail；三跳 SSE 真实产生。环境缺失时首个 Given 带补救提示失败、绝不静默 skip | feature 现覆盖：冷启动/多轮/Stop（中性保留文本）/restart 后清空/双 App 隔离。**不含刷新恢复历史**（见下方出入点 1） |
+| A2 容器规格 | 路线甲：单元测试已覆盖 spec 构造正确；目标环境人工/脚本 `docker inspect` 对真实容器核对 7 项 + 留证。不要求自动化 E2E step | 7 项：非 root UID 1001 / 仅 workspace+claude 为 bind 挂载 / 非只读 rootfs / drop ALL caps / 无 docker.sock / storage-opt 生效 / Runner 绑 127.0.0.1。规格源：`api/core/agent_sdk/adapters/docker_app_runtime.py` |
+| A3 storage-opt | **写满触发 ENOSPC**：进真容器写 >2G 必须被拦成 No space left；配额内正常；`docker info` 驱动 + mount pquota 选项 + ENOSPC 回显归档 | 阈值用生产默认 2G（`_DEFAULT_LAYER_SIZE`）。⚠️ 只看 inspect 参数被接受 ≠ 过——overlay2+xfs 未开 pquota 会静默不限流 |
+| A4 节点不可用 | **停 node agent 进程** → 等心跳超时（~30s，ADR-5 三次未命中）→ 节点 offline → 后端回 409 → 前端显示 `Preview unavailable` + Retry + 输入禁用。前端提示态正确即认定 409 已传导 | `AGENT_NODE_OFFLINE_HOOK` 需目标环境接「停绑定节点 node agent 进程」入口（URL）；E2E 等待窗口须 ≥30s |
+
+**总口径**：四项全达标 + 证据归档才算通过；任一项用「参数被接受 / step 抛错跳过 / 前端凑巧显示」糊弄，按「环境不可用不得判定完成」约定，不算过。
+
+### 与代码核对发现的文档出入点（待处置，非本次执行范围）
+
+1. **刷新恢复历史缺 feature 场景**：产品预期是「刷新页面 → 重连原 session → 恢复历史」，但 `preview-app-runtime.feature` 场景 1 结尾的 `restart` step 点的是「Restart preview」按钮 = 开新 session **清空**历史（`steps.ts:99-105` 注释「a fresh session clears history」）。二者是不同能力。刷新恢复历史当前门禁命令**覆盖不到**，需另开需求补 refresh scenario。
+2. **Probe#1 / mid-turn 判定为过期噪声**：早期清单列的这两项在 feature/steps 里无对应 step，语义不明，已从判据清单删除。
+
+## 执行状态（2026-09-03 本机探测）
+
+> 状态：**环境未就绪，门禁待执行**。本机不具备目标环境，门禁未跑。
+
+本机探测结果（实证需求「本机无目标节点环境」）：
+
+| 前置项 | 本机状态 | 影响 |
+|---|---|---|
+| `E2E_START_AGENT_BACKEND` / `AGENT_BACKEND_BASE_URL` | 未设置 | 无真实 runtime 后端，首个 Given 失败 |
+| `AGENT_NODE_OFFLINE_HOOK` | 未设置 | A4 scenario 必抛错 |
+| Docker 存储驱动 | overlayfs（非 overlay2） | A3 xfs pquota 配额几乎必然不生效 |
+| 控制面 api:5001 / web:3000 | 未启动（unreachable） | 浏览器 E2E 无从跑起 |
+| Claude 端点（ANTHROPIC_*） | 已设置 | 唯一具备项 |
+
+**结论**：四项前置三缺，存储驱动也非 A3 所需，本机强跑只会在首个 Given 红，且非「控制面与节点物理分离」的真实形态，结果不作数。按需求原意，待独立 App 节点主机（systemd 跑 `MODE=agent_node`）+ 真实 Claude 端点 + 控制面/节点物理分离（G-10）就绪后执行本门禁。
