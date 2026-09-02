@@ -7,7 +7,7 @@
 
 - Product Brief: [Claude Agent SDK Client 迁移](../00-总体规划/claude-agent-sdk-client-migration-brief.md)
 - PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- Session 路线: [Agent Session 持久化路线](../00-总体规划/agent-session-persistence-roadmap.md)
+- Session 路线（同归档）: [Agent Session 持久化路线](./agent-session-persistence-roadmap.md)
 - 前序架构: [初版迁移架构设计](./claude-agent-sdk-client-migration-architecture.md)
 - 当前决策: [Session Runtime 架构决策](./claude-agent-sdk-client-migration-session-runtime-decisions.md)
 - TRD: [Claude Agent SDK Client 迁移分端 TRD](../03-TRD/)

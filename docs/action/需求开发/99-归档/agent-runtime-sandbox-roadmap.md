@@ -1,14 +1,24 @@
 # Agent Runtime 应用级沙箱路线规划
 
-> 状态: 草稿 | 日期: 2026-08-14
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本路线图已废弃（方案变更），2026-09-02 归档。** 本文整份基于旧架构（共享全局 Worker + Claude CLI subprocess）编写，该执行方案已被 app-runtime 容器化方案取代。经代码核实：
+> - **文件系统隔离、进程隔离、最小环境变量、资源限制（S0/S1 大部分 P0 目标）已由 app-runtime 天然实现**——每 App 独立 Docker 容器、非 root（uid1001）、`cap_drop=ALL`、`no-new-privileges`、CPU/内存/PID 限制、只挂 workspace、禁挂 Docker socket、symlink 逃逸防护（见 `api/core/agent_sdk/adapters/docker_app_runtime.py`、`node/local_file_store.py`）。文档 §6 的 `SandboxRunner` 端口已被 `AppRuntime`/`DockerAppRuntime` 落地取代。
+> - **仍真实存在的安全缺口（网络出口隔离 + workspace 目录配额）已转独立需求承接**：见 [agent-runtime-network-quota-hardening](../01-需求池/agent-runtime-network-quota-hardening.md)。
+> - 文档描述的"旧 Worker + subprocess 现状"随 [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) 退役后将完全不成立。
+>
+> 本文仅作历史参考（威胁建模、安全不变量 §4、测试矩阵 §8 仍有参考价值），不代表当前架构或待办。
 
 ## 关联文档
 
-- 总体路线图: [roadmap](./roadmap.md)
-- Agent SDK MVP PRD（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/02-PRD-agent-sdk-mvp.md)
-- Agent SDK MVP TRD（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/03-TRD-agent-sdk-mvp.md)
-- Agent SDK MVP 架构设计（旧方案已废弃归档）: [agent-sdk-mvp-codebase-design](../99-归档/agent-sdk-mvp-legacy/04-agent-sdk-mvp-codebase-design.md)
-- Agent SDK MVP 测试验收（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/08-agent-sdk-mvp.md)
+- 总体路线图: [roadmap](../00-总体规划/roadmap.md)
+- 缺口承接需求: [agent-runtime-network-quota-hardening](../01-需求池/agent-runtime-network-quota-hardening.md)
+- 旧链退役需求: [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)
+- 当前运行时架构: [app-runtime-architecture](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- Agent SDK MVP PRD（旧方案已废弃归档）: [agent-sdk-mvp](./agent-sdk-mvp-legacy/02-PRD-agent-sdk-mvp.md)
+- Agent SDK MVP TRD（旧方案已废弃归档）: [agent-sdk-mvp](./agent-sdk-mvp-legacy/03-TRD-agent-sdk-mvp.md)
+- Agent SDK MVP 架构设计（旧方案已废弃归档）: [agent-sdk-mvp-codebase-design](./agent-sdk-mvp-legacy/04-agent-sdk-mvp-codebase-design.md)
+- Agent SDK MVP 测试验收（旧方案已废弃归档）: [agent-sdk-mvp](./agent-sdk-mvp-legacy/08-agent-sdk-mvp.md)
 
 ---
 

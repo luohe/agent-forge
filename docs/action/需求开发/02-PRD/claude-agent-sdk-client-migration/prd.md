@@ -8,12 +8,14 @@ updated: 2026-08-16
 # PRD: Claude Agent SDK Client 迁移
 
 > 状态: 已完成 | 日期: 2026-08-16 | 完成口径: 2026-09-02（主体已交付、核心链路本地 E2E 验证；遗留=目标环境发布门禁 + 旧链退役 + 契约生成，已拆独立需求）
+>
+> **⚠️ 机制方向已变更（2026-09-02 标注）：本 PRD 正文按迁移早期方向②「Dify Storage Shared Session Store + Redis Wakeup/Input/Event Streams + 跨 Worker Resume + owner generation」编写，该实现方向已被 [App 容器运行时架构](../../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代为「每 App 绑定节点 + 容器内本地文件 Session + Node Agent 转发」。** 阅读时按下述换算：Shared Session Store（Dify Storage）→ 容器内本地会话文件（`claude/`）；跨 Worker / 任意 Worker 恢复 → 同一绑定节点上容器重建后 resume；Redis Input/Event/Wakeup Stream → 容器内 Queue + Runner→Node→Console 的 SSE 直传；owner generation CAS → 节点绑定 + 容器归属校验。**PRD 的用户可见行为与验收（流式、mid-turn、Stop 后续、刷新恢复、双租户隔离、PG 只存元数据）在 app-runtime 下仍成立**；仅底层机制名词按上表换算。术语以已更新的 [CONTEXT](../../03-TRD/CONTEXT.md) 为准。
 
 ## 关联文档
 
 - Product Brief: [Claude Agent SDK Client 迁移](../../00-总体规划/claude-agent-sdk-client-migration-brief.md)
 - 需求路线图: [Claude Agent SDK Client Migration Roadmap](../../00-总体规划/claude-agent-sdk-client-migration-roadmap.md)
-- Session 路线: [Agent Session 持久化路线](../../00-总体规划/agent-session-persistence-roadmap.md)
+- Session 路线（旧方向②路线图已废弃归档，待 app-runtime 下重新立项）: [agent-session-persistence-roadmap](../../99-归档/agent-session-persistence-roadmap.md)
 - 架构设计: [App 运行时架构](../../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
 - 架构决策: [App 运行时架构决策](../../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - 后端 TRD: [后端](../../03-TRD/claude-agent-sdk-client-migration-backend.md)
@@ -21,9 +23,9 @@ updated: 2026-08-16
 
 ## 0. 文档目的
 
-本 PRD 定义 Agent Console Configure Preview 的 Claude Agent SDK Session Runtime。它以长期 Claude Session 替换旧“每条消息启动自管 CLI subprocess”的执行模型：用户可持续向同一 Session 输入，Claude 负责 mid-turn 消息调度，完整交互由 Shared Session Store 保存。
+本 PRD 定义 Agent Console Configure Preview 的 Claude Agent SDK Session Runtime。它以长期 Claude Session 替换旧“每条消息启动自管 CLI subprocess”的执行模型：用户可持续向同一 Session 输入，Claude 负责 mid-turn 消息调度，完整交互由 Session Store 保存（按头部标注：app-runtime 下为**容器内本地会话文件**，非 Dify Storage）。
 
-本文定义用户可见行为和验收结果；SDK Client 生命周期、Redis Streams、Storage 适配、Docker 配置和数据库模型由分端 TRD 与接口契约定义。
+本文定义用户可见行为和验收结果；SDK Client 生命周期、Session 存储、容器运行时配置和数据库模型由分端 TRD 与接口契约定义（原文提及的 Redis Streams / Storage 适配按头部换算表理解）。
 
 ## 1. 愿景与背景
 
@@ -31,7 +33,7 @@ updated: 2026-08-16
 
 迁移后的目标是：AgentForge 业务代码只通过官方 `claude-agent-sdk==0.2.139` 使用 Claude。SDK 管理其受支持的 Claude Code Runtime；业务代码不再自管 CLI subprocess、CLI 参数、stream-json、退出码或 OS 信号。Agent Console Preview 以长期 Session 交互：用户可以在 Claude 执行中继续发送消息，Stop 只中断当前运行，随后仍可继续同一 Session。
 
-完整 Session Transcript、工具记录和 Resume 上下文由 SDK Shared Session Store 保存到 Dify Storage。PostgreSQL 每个 Session 仅保存 tenant/owner/Agent 权限索引、短标题、状态、存储引用和有限诊断；不保存完整用户输入、Claude 输出、工具结果、文件内容、内容哈希或 per-turn 记录。
+完整 Session Transcript、工具记录和 Resume 上下文由 Claude Code 保存在**容器内本地会话文件**（app-runtime；原文"SDK Shared Session Store 保存到 Dify Storage"为旧方向②，见头部换算）。PostgreSQL 每个 Session 仅保存 tenant/owner/Agent 权限索引、短标题、状态、节点绑定和有限诊断；不保存完整用户输入、Claude 输出、工具结果、文件内容、内容哈希或 per-turn 记录。
 
 ## 2. 用户与任务
 
@@ -241,6 +243,6 @@ SDK 成功 Result 必须以 `message_end` 表达当前 Run 完成，Session 仍�
 
 ## 9. 开放问题
 
-1. 完整 Session 列表、删除、TTL、分享和审计由 [Session 持久化路线](../../00-总体规划/agent-session-persistence-roadmap.md) 后续定义。
+1. 完整 Session 列表、删除、TTL、分享和审计待在 app-runtime 基础上重新立项定义（原 [Session 持久化路线](../../99-归档/agent-session-persistence-roadmap.md) 已废弃归档）。
 2. 严格消息幂等在工具/MCP/外部副作用进入范围前重新评估。
 3. SDK v0.2.139 的精确 SessionStore、动态配置和双向输入行为由实施前 Contract Probe 冻结；不通过时采用 Adapter 内部兼容降级。

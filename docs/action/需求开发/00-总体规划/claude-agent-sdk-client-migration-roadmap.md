@@ -15,7 +15,7 @@
 - 当前决策: [App 运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - 分端 TRD: [Claude Agent SDK Client 迁移](../03-TRD/)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
-- 后续完整 Session 管理: [Agent Session 持久化路线](./agent-session-persistence-roadmap.md)
+- 后续完整 Session 管理（旧方向②路线图已废弃归档，待 app-runtime 下重新立项）: [agent-session-persistence-roadmap](../99-归档/agent-session-persistence-roadmap.md)
 
 ## 1. 目标
 
@@ -24,6 +24,8 @@
 平台业务代码不再直接创建 `claude` subprocess、拼接 CLI 参数、解析 CLI stdout/stderr、依据 CLI exit code 决定业务状态或回退旧 CLI Adapter。SDK 管理其受支持的 Claude Code Runtime；这不等于操作系统中不存在 SDK 管理的底层 runtime 进程。
 
 ## 2. 当前实施范围
+
+> **注：本节「包含」与第 3 节「目标链路」按迁移早期方向②编写，其中 Redis Wakeup/Input/Event Streams、Dify Storage Shared Session Store、owner generation CAS、asyncio Agent Worker 等已被 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代为「每 App 绑定节点 + 容器内 Runner + 容器内本地文件 Session + Node Agent 转发」。功能范围不变，底层机制以 app-runtime 为准（同第 4 节里程碑的方向变更说明）。**
 
 ### 包含
 
@@ -106,4 +108,4 @@ Probe 不通过时，Adapter 可以内部降级输入方式，但不得回退自
 - [ ] 当前 config/tenant Provider 动态生效且不串租户；
 - [ ] Preview-only 真实前后端、双 Worker、文件、64KiB、Stop 和双租户 E2E 通过；
 - [ ] 文档、架构、ADR、契约和测试结论一致；
-- [ ] 本规划完成后归档，完整 Session 管理由 [Agent Session 持久化路线](./agent-session-persistence-roadmap.md) 继续维护。
+- [ ] 本规划完成后归档；完整 Session 管理待在 app-runtime 基础上重新立项（原 [持久化路线](../99-归档/agent-session-persistence-roadmap.md) 已废弃归档）。

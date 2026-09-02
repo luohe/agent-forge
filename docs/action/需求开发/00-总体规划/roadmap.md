@@ -7,9 +7,7 @@
 - 目标形态: [platform-vision](../../目标形态/platform-vision.md)
 - 当前主线 PRD: [claude-agent-sdk-client-migration](../02-PRD/claude-agent-sdk-client-migration/prd.md)
 - 迁移规划: [claude-agent-sdk-client-migration-roadmap](./claude-agent-sdk-client-migration-roadmap.md)
-- Session 持久化路线: [agent-session-persistence-roadmap](./agent-session-persistence-roadmap.md)
-- 应用级沙箱路线: [agent-runtime-sandbox-roadmap](./agent-runtime-sandbox-roadmap.md)
-- 旧方案归档族（agent-sdk-mvp，已废弃）: [agent-sdk-mvp-legacy](../99-归档/agent-sdk-mvp-legacy/README.md)
+- 需求池管理规范: [CLAUDE.md](../CLAUDE.md)
 
 ## 愿景
 
@@ -32,22 +30,6 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 - 优先级：`P0`（当前必做）｜`P1`｜`待做`（后续工程，形态待定）。
 - 新增需求 → 先在 `01-需求池/` 建文件 → 在对应分区补一行；需求完成 → 状态改 `已完成` → 从看板移入「已完成基线」。
 - 分区依据 AgentForge 目标形态（通用/知识/能力/编排/运行/分发）。
-
----
-
-## 历史阶段（已完成，仅存档）
-
-删除后基线整备到 Agent SDK 首个方案设计，分四阶段完成，产物已归档，仅作追溯：
-
-| 阶段 | 结果 | 产物 |
-|---|---|---|
-| A 稳定化基线 | ✅ 删除后仓库可启动、边界清晰 | [post-deletion-debt-cleanup-plan](../99-归档/post-deletion-debt-cleanup-plan.md) |
-| B Stub 债务审计 | ✅ 残留 stub 分层归类、加固 fail-fast | [stub-debt-audit](../99-归档/stub-debt-audit.md) |
-| C+D Agent SDK MVP 设计与实现 | ⚠️ **方案已废弃** | agent-sdk-mvp（Claude session 走数据库 + 全局 Worker + CLI subprocess）方案被 app-runtime 容器化方案取代，整族归档见 [agent-sdk-mvp-legacy](../99-归档/agent-sdk-mvp-legacy/README.md) |
-
-> **删除后债务总台账**：[post-deletion-debt](../01-需求池/post-deletion-debt.md)（已确认）记录 legacy 执行层删除后需重新对接的功能点；其中各 P0 项已拆为独立需求分别跟进（见看板：webhook/schedule 触发、trigger 桥接等），本台账作为债务索引保留。
-
-> agent-sdk-mvp 方案虽废弃，但其旧运行时代码仍存在于仓库、仍是主聊天链路，退役由需求 [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) 承接（见下方看板）。
 
 ---
 
@@ -111,15 +93,13 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | [agent-secret-store](../01-需求池/agent-secret-store.md) | 草稿 | 待做 | 密钥库 env.secret_refs（ADR 决策 16 定为独立后续）|
 | [agent-cli-tools-provisioning](../01-需求池/agent-cli-tools-provisioning.md) | 草稿 | 待做 | cli_tools 自动安装管线（ADR 决策 13 定为独立后续）|
 | [agent-rag-retrieval-tool](../01-需求池/agent-rag-retrieval-tool.md) | 草稿 | 待做 | 知识库包装成检索工具/MCP（ADR 决策 18 要做，形态待定）|
+| [agent-runtime-network-quota-hardening](../01-需求池/agent-runtime-network-quota-hardening.md) | 草稿 | 中 | 运行时安全加固：容器网络出口隔离 + workspace 配额（**对外开放前必做**；文件/进程隔离已由 app-runtime 实现）|
 
 ---
 
 ## 基础设施路线（roadmap 级，非单一需求池条目）
 
-| 路线 | 分区 | 说明 |
-|---|---|---|
-| [Agent Session 持久化](./agent-session-persistence-roadmap.md) | 运行 | 完整 Session 管理：列表/标题/删除/TTL/分享；触发器接入的前置 |
-| [Agent Runtime 应用级沙箱](./agent-runtime-sandbox-roadmap.md) | 运行 | 从最小加固演进到每任务容器、网络出口隔离、租户资源治理。注：该路线要求在 `01-需求池/` 建 `agent-runtime-sandbox` 入口，**当前尚未建，待补** |
+> **完整 Session 管理**（列表/标题/删除 UI/TTL/过期清理/分享/分支/审计）是触发器接入等后续能力的方向性前置，待需要时在 app-runtime（容器内本地文件 Session）基础上重新立项为独立需求。最小多轮 Session + 同节点 resume 已由迁移主线落地。
 
 ---
 
@@ -153,9 +133,4 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 |---|---|
 | 目标形态 | `docs/action/目标形态/platform-vision.md` |
 | 需求池管理规范 | `docs/action/需求开发/CLAUDE.md` |
-| 旧方案归档族 | `docs/action/需求开发/99-归档/agent-sdk-mvp-legacy/README.md` |
-| 删除后债务清理 | `docs/action/需求开发/99-归档/post-deletion-debt-cleanup-plan.md` |
-| Stub 债务审计 | `docs/action/需求开发/99-归档/stub-debt-audit.md` |
 | Claude Agent SDK 索引 | `.claude/source/claude-agent-sdk/python-sdk-index.md` |
-
-> 注：历史迁移目录 `docs/action/reform/`、`docs/action/修改进度总结/` 当前不在仓库中，历史归档以 `docs/action/需求开发/99-归档/` 为准。

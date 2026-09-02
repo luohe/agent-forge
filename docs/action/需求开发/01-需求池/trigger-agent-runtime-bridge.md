@@ -7,7 +7,7 @@
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)（第二期之后 · 运行分区能力扩展）
 - 目标形态: [modules-runtime](../../目标形态/modules-runtime.md)（运行分区 · 会话启动与自动调度）
 - 债务来源: [post-deletion-debt](./post-deletion-debt.md)（trigger 执行链「管理层 preserve、执行层 stub」的退出条件）
-- 依赖前置: [agent-session-persistence-roadmap](../00-总体规划/agent-session-persistence-roadmap.md)（第二期 Session 持久化）、[agent-config-injection](./agent-config-injection.md)（容器按 agent 配置运行）
+- 依赖前置: 完整 Session 管理（列表/删除/TTL 等，待在 app-runtime 下重新立项；最小多轮 + resume 已由迁移主线落地）、[agent-config-injection](./agent-config-injection.md)（容器按 agent 配置运行）
 - 承接触发源: [schedule-trigger-agent](./schedule-trigger-agent.md)（定时触发）、[webhook-trigger-agent](./webhook-trigger-agent.md)（入站 webhook 触发）
 - PRD: 待创建
 - TRD: 待创建（技术路线交由 TRD 探索后确定）
@@ -50,7 +50,7 @@
 
 **交给 TRD 探索决定**：
 
-- 会话启动是走现有 agent worker（`agent_worker` 容器）派发，还是新增系统触发专用路径；与第二期 Session 持久化的 Shared Session Store / Resume 如何衔接。
+- 会话启动如何接入 app-runtime（Console API → Node Agent → 容器 Runner）：新增系统触发专用非交互入口，还是复用 preview 会话链路；与第二期 Session 持久化（容器内本地文件 Session + 同节点 resume）如何衔接。
 - 无 SSE 订阅者时，流式事件的落库与（可选）回放策略。
 - 事件触发会话的 permission_mode 取值——非交互不等待 HITL，但也不能默认 `bypassPermissions`（参见 config-injection 已确认的安全洞）。
 
@@ -69,7 +69,7 @@
 
 ## 依赖与时序（重要）
 
-- **持久化地基已具备**：Shared Session Store、最小多轮、跨 Worker Resume 已在第一期 SDK Client 迁移中落地并 E2E 验证（见 [persistence 路线](../00-总体规划/agent-session-persistence-roadmap.md) :17）。本底座**不**再等它——它需要的"会话能持久化 + 能 resume"已经有了。
+- **持久化地基已具备**：最小多轮 Session + 同节点容器重建后 resume 已在第一期 SDK Client 迁移（app-runtime 容器化方案）中落地并核心链路 E2E 验证——session 走容器内本地文件、App 绑定节点。本底座**不**再等它——它需要的"会话能持久化 + 能 resume"已经有了。
 - **真正待补的是无人值守会话的留证**：普通会话有用户在场，事件触发是无人值守，跑完必须能追溯。这块走**简单审计方案**（见范围），不阻塞底座落地。
 - **依赖 config-injection**：无人值守会话同样要求「容器按 agent 配置运行」，否则触发的是裸运行时。
 - 时序上排在**第二期主线之后**，不与当前主线抢占。
