@@ -1,10 +1,27 @@
 # 换模型端点后旧 session 失效处理
 
-> 状态: 草稿 | 日期: 2026-09-01
+> 状态: 已完成 | 日期: 2026-09-01 | 核对: 2026-09-03
+>
+> 核对代码后确认：本需求的核心——"换端点触发容器重建后旧 session 无法延续"——已由既有实现闭环（见下方「核对结论」）。原退出条件第二条中"换错端点导致发消息连不通"属于另一类问题（配置错误的运行期反馈，非 session 失效），已拆为独立需求 [agent-endpoint-change-error-feedback](./agent-endpoint-change-error-feedback.md)。
+
+## 核对结论（2026-09-03）
+
+需求背景（下方第「背景」节第 3 点）称"容器重建后旧 session 运行时上下文无法延续"——此前提**已被既有代码推翻**，会话失效链路已闭环：
+
+| 环节 | 代码位置 | 行为 |
+|---|---|---|
+| 配置变更触发重建 | `api/services/agent_app_instance_service.py` `refresh_config` | 走 `node_recreate` 而非 delete |
+| 重建**保留** transcript | `api/core/agent_sdk/node/http_surface.py` `_recreate` | 只拆容器，保留宿主 bind-mount data dir（注释明确禁止走 `/destroy`，否则 transcript 丢失）|
+| 重开 session 自动续接 | `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py` `_resolve_create_or_resume` | 探测本地 transcript，存在则 `resume` 而非 create |
+
+旁证：[agent-config-injection 测试验收](../08-测试验收/agent-config-injection.md) 第 29 行 P0 回归——改配置重建后 transcript + workspace 完整保留。resume/recreate 引入于 commit `46bc4ad8`(2026-08-30) 与 `c423f095`(2026-09-01)。
+
+> 使用前仍需结合当时代码验证：以上位置为 2026-09-03 核对时的事实，后续演进可能变化。
 
 ## 关联文档
 
 - 拆分来源: [agent-config-injection](./agent-config-injection.md)（E2E 验证时用户实测发现）
+- 拆出需求（2026-09-03）: [agent-endpoint-change-error-feedback](./agent-endpoint-change-error-feedback.md)（换错端点/凭证导致运行期连不通的错误反馈，本需求未覆盖）
 - 相关需求: [agent-preview-session-list-refresh](./agent-preview-session-list-refresh.md)、[agent-preview-session-resume](./agent-preview-session-resume.md)
 - 相关决策: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（config 注入触发容器重建 + session 持久化缺口）
 

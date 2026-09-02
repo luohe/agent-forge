@@ -15,7 +15,7 @@
 - 拆出需求（2026-09-01）: [agent-permission-hitl](./agent-permission-hitl.md)（permission 菜单 I-2 + HITL M-3 + 限流 M-2）、[agent-publish-data-layer](./agent-publish-data-layer.md)（发布数据层 E-3 + provider 校验 C-4）
 - 后续工程承接（2026-09-01）: [agent-tool-bridge](./agent-tool-bridge.md)（承接本文档范围中列为「独立后续工程」的 Dify 工具桥接，并补齐 SDK 内置工具的白名单治理）
 - 衍生技术债（2026-09-01）: [contracts-regeneration-fix](./contracts-regeneration-fix.md)（F-1 前端因契约无法重新生成而临时用本地手写类型，需修复生成体系后清理）
-- E2E 验证发现的 bug 拆分（2026-09-01）: [agent-preview-session-list-refresh](./agent-preview-session-list-refresh.md)（已修，session 列表刷新）、[agent-endpoint-change-session-invalidation](./agent-endpoint-change-session-invalidation.md)（换端点后旧 session 失效处理）
+- E2E 验证发现的 bug 拆分（2026-09-01）: [agent-preview-session-list-refresh](./agent-preview-session-list-refresh.md)（已修，session 列表刷新）、[agent-endpoint-change-session-invalidation](./agent-endpoint-change-session-invalidation.md)（换端点后旧 session 失效处理，核对后确认已闭环）、[agent-endpoint-change-error-feedback](./agent-endpoint-change-error-feedback.md)（2026-09-03 拆出：换错端点/凭证运行期连不通的错误反馈）
 
 ---
 

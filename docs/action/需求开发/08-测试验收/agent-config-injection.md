@@ -35,7 +35,7 @@
 - permission 非 bypass 运行、HITL 审批流：本期未做（`bypassPermissions` 保持），已拆 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)。
 - 发布数据层 E-3、provider 配置期校验 C-4：已拆 [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
 - contracts 生成体系修复（前端暂用本地手写类型）：已拆 [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
-- 换端点后旧 session 失效的产品化处理：已拆 [agent-endpoint-change-session-invalidation](../01-需求池/agent-endpoint-change-session-invalidation.md)。
+- 换端点后旧 session 失效的产品化处理：核对后确认会话失效链路已由 recreate（保留 transcript）+ resume 闭环，[agent-endpoint-change-session-invalidation](../01-需求池/agent-endpoint-change-session-invalidation.md) 已标记完成；剩余"换错端点/凭证运行期连不通的错误反馈"拆为 [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md)。
 
 ## 部署注意（记账）
 

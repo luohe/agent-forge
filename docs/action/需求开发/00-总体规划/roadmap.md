@@ -44,6 +44,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | [agent-preview-session-resume](../01-需求池/agent-preview-session-resume.md) | 运行 | 已完成 | SessionActor 区分创建/恢复，Runner 重启后 resume 续接 |
 | [agent-preview-session-list-refresh](../01-需求池/agent-preview-session-list-refresh.md) | 运行 | 已完成 | 会话列表刷新 |
 | [agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md) | 通用 | 已完成 | 前端渲染层接入 assistant-ui（Phase 0/1/2）；Phase3 后端 HITL 已转 agent-permission-hitl |
+| [agent-endpoint-change-session-invalidation](../01-需求池/agent-endpoint-change-session-invalidation.md) | 运行 | 已完成 | 换端点重建容器后旧 session 经 recreate 保留 transcript + resume 续接闭环；连不通反馈已拆 error-feedback |
 
 ---
 
@@ -57,7 +58,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 |---|---|---|---|
 | [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | 迁移主体已完成，待目标环境真实 E2E 发布门禁（storage-opt 配额 / 节点不可用场景）|
 | [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 草稿 | P1 | **依赖 release-gate 通过**；删 agent-sdk-mvp 旧链（全局 Worker + Redis 队列 + CLI subprocess），主聊天链路切到 app-runtime |
-| [agent-endpoint-change-session-invalidation](../01-需求池/agent-endpoint-change-session-invalidation.md) | 草稿 | P1 | 配置变更→容器重建后的会话失效处理（提示/开新会话）|
+| [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
 
 ### 通用分区 · 第二期可用性（配置注入第一刀拆出）
 
