@@ -1,14 +1,18 @@
 # Claude Agent SDK Client 迁移规划
 
-> 状态: 进行中 | 优先级: P0 | 日期: 2026-08-16
+> 状态: 进行中 | 优先级: P0 | 日期: 2026-08-30
+>
+> 核心 Preview 链路已 E2E 验证通过；剩余 M5 旧 CLI/Worker 链退役（旧 subprocess 仍是主聊天链路）。详见第 4 节实际进度更新。
+>
+> **进度收口（2026-09-02）**：设计与主体实现文档（PRD/TRD×6/架构/接口）已标「已完成」；roadmap 保持「进行中」因两项遗留未了，均已拆为独立需求：① 目标环境发布门禁 → [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)；② 旧 Worker 链退役 → [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)（以①通过为前置）。两者收尾后本 roadmap 方可转「已完成」。
 
 ## 关联文档
 
 - 总体路线: [AgentForge 开发路线图](./roadmap.md)
 - Product Brief: [Claude Agent SDK Client 迁移](./claude-agent-sdk-client-migration-brief.md)
 - PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- 当前架构: [Session Runtime 架构](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
-- 当前决策: [Session Runtime 架构决策](../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- 当前架构: [App 运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 当前决策: [App 运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - 分端 TRD: [Claude Agent SDK Client 迁移](../03-TRD/)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 - 后续完整 Session 管理: [Agent Session 持久化路线](./agent-session-persistence-roadmap.md)
@@ -65,15 +69,17 @@ Celery/Beat
 
 ## 4. 里程碑
 
+> **实际进度更新（结合代码与 08-测试验收，2026-08-30）：** 本节里程碑按迁移最初的「SessionStore + 跨 Worker Resume」方向编制，后被 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代为「App 绑定节点 + 容器内文件 Session」方向，故 M1/M2/M4 中 Dify SessionStore Adapter、Redis Session 路由、跨 Worker Resume 等具体交付已不适用，以 app-runtime 架构为准重新理解。**核心 Preview 链路已经真实浏览器 E2E 验证通过**（冷启动/多轮/Stop/刷新恢复/会话 resume/删除回收，见 [08-测试验收](../08-测试验收/claude-agent-sdk-client-migration.md)）。**剩余：M5 旧 CLI/Worker 链退役未完成——`api/core/agent_sdk/worker.py` + `adapter.py` 仍存在且是主聊天链路（`console/agent/chat.py`），仅 Preview 走新 SDK 容器路；旧全局 Worker 整条链待独立退役。** 因此本规划尚不整体归档，待 M5 完成后再移入 99-归档。
+
 | 阶段 | 状态 | 交付 |
 |---|---|---|
-| M0 SDK contract probe | 待实现 | v0.2.139 wheel/runtime、Streaming Input、Stop、SessionStore、环境、消息 shape 验证 |
-| M1 Session 数据与 Storage | 待实现 | AgentSession migration、Dify SessionStore Adapter、Session Reader |
-| M2 Redis Session 路由 | 待实现 | Wakeup/Input/Event Streams、owner generation、Session Runner |
-| M3 Preview 接入 | 待实现 | 新 API/生成契约、SSE 适配、刷新和 Stop UI |
-| M4 多 Worker 与维护 | 待实现 | Worker A/B Resume、Celery reconciliation、容量/idle/清理 |
-| M5 CLI 遗留清理 | 待实现 | 删除旧 Adapter、配置、CLI preflight、无锁定 npm runtime 和旧测试 |
-| M6 验收与归档 | 待实现 | 真实 E2E、双租户、文档状态更新；本规划移入归档 |
+| M0 SDK contract probe | ✅ 已完成 | v0.2.139 wheel/runtime、Streaming Input、Stop、环境、消息 shape 验证（SessionStore 项随方向变更由容器内文件 Session 取代） |
+| M1 Session 数据与 Storage | ⚠️ 方向变更 | 原 Dify SessionStore Adapter 已不适用；改为容器内文件 Session + PG 权限/状态索引（`AgentRuntimeSession`），已落地 |
+| M2 Redis Session 路由 | ⚠️ 方向变更 | 原 Redis Wakeup/Input/Event Streams 已不适用；改为 App 绑定节点 + Node Agent + 容器 Runner，已落地 |
+| M3 Preview 接入 | ✅ 已完成 | 新 API/生成契约、SSE 适配、刷新和 Stop UI，已真实 E2E 验证 |
+| M4 多 Worker 与维护 | ⚠️ 方向变更 | 原跨 Worker Resume 已不适用（App 绑定单节点）；idle/清理/容量治理部分随沙箱路线继续 |
+| M5 CLI 遗留清理 | ⬜ 进行中 | 删除旧 Adapter、CLI preflight、旧测试；**旧 subprocess Worker 链未退役，仍是主聊天链路** |
+| M6 验收与归档 | ⬜ 进行中 | 真实 E2E 已通过、文档状态已更新；本规划待 M5 完成后移入归档 |
 
 ## 5. SDK Contract Probe 门槛
 

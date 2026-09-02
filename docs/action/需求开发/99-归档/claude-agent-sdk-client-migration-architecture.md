@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移架构设计
 
-> 状态: 已被后续 Session Runtime 架构替代 | 日期: 2026-08-16
+> 状态: 已废弃 | 日期: 2026-08-16（已被后续 Session Runtime 架构替代，该 Session Runtime 方向又被 App 容器运行时取代）
 
 > 替代文档: [Claude Agent SDK Client 迁移 — Session Runtime 架构设计](./claude-agent-sdk-client-migration-session-runtime-architecture.md)。本文件保留初版单次任务、`AgentExecution`、Redis List 与 Outbox/lease 方案的决策轨迹，不可作为当前实现依据。
 
@@ -9,12 +9,12 @@
 - Product Brief: [Claude Agent SDK Client 迁移](../00-总体规划/claude-agent-sdk-client-migration-brief.md)
 - PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
 - PRD 技术输入: [Addendum](../02-PRD/claude-agent-sdk-client-migration/addendum.md)
-- 旧代码架构: [Agent SDK MVP 代码架构设计](./agent-sdk-mvp-codebase-design.md)
-- 旧领域模型: [Agent SDK MVP 领域建模](./agent-sdk-mvp-domain-model.md)
-- 旧架构决策: [Agent SDK MVP 架构决策](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
-- 旧异步执行决策: [Agent Worker 异步执行层技术选型](../10-决策记录/agent-sdk-mvp-async-worker-tech.md)
-- 凭证决策: [Agent SDK MVP 凭证管理](../10-决策记录/agent-sdk-mvp-credential-management.md)
-- 架构决策: [Claude Agent SDK Client 迁移架构决策](../10-决策记录/claude-agent-sdk-client-migration-architecture-decisions.md)
+- 旧代码架构: [Agent SDK MVP 代码架构设计](./agent-sdk-mvp-legacy/04-agent-sdk-mvp-codebase-design.md)
+- 旧领域模型: [Agent SDK MVP 领域建模](./agent-sdk-mvp-legacy/04-agent-sdk-mvp-domain-model.md)
+- 旧架构决策: [Agent SDK MVP 架构决策](./agent-sdk-mvp-legacy/10-agent-sdk-mvp-architecture-decisions.md)
+- 旧异步执行决策: [Agent Worker 异步执行层技术选型](./agent-sdk-mvp-legacy/10-agent-sdk-mvp-async-worker-tech.md)
+- 凭证决策: [Agent SDK MVP 凭证管理](./agent-sdk-mvp-legacy/10-agent-sdk-mvp-credential-management.md)
+- 架构决策: [Claude Agent SDK Client 迁移架构决策](./claude-agent-sdk-client-migration-architecture-decisions.md)
 - 接口契约: 待创建
 - TRD: 待创建
 

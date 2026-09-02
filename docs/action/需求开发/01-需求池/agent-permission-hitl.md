@@ -7,6 +7,7 @@
 - 拆分来源: [agent-config-injection](./agent-config-injection.md)（本需求从其第一刀边界拆出）
 - 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（决策 5、消息链路缺口、安全三条）
 - 相关需求: [agent-edit-publish-frontend](./agent-edit-publish-frontend.md)、[agent-preview-session-resume](./agent-preview-session-resume.md)
+- 前端审批 UI 承接: [agent-chat-assistant-ui](./agent-chat-assistant-ui.md)（其 Phase 3 前端审批卡片部分并入本需求交付；assistant-ui 提供 `respondToApproval`/`ToolApprovalOption` 能力）
 
 ---
 

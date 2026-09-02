@@ -1,6 +1,6 @@
 # Agent 配置注入决策记录
 
-> 状态: 已确认 | 日期: 2026-08-30
+> 状态: 已确认 | 日期: 2026-08-30 | 实现进度更新: 2026-09-02（L1/L2 注入已落地 c423f095，见「实现进度」）
 
 ## 关联文档
 
@@ -19,6 +19,23 @@
 **核心事实**：第一期容器链只注入 `model` 字符串，其余配置未进容器；唯一做配置注入的是要删的旧全局 Worker 链。删旧链 = 新链须重建配置注入能力。
 
 **文档不等同代码事实**——实现前须回查当前代码与 SDK 0.2.139 落点。
+
+> ## 实现进度（代码核实 2026-09-02）
+>
+> **config-injection 第一刀已完成**（L1/L2 结构化注入），见 commit `c423f095`（2026-09-01，"feat: inject agent config into container runtime"），后端 297 测试通过。本文多处"现状缺口/待接线"描述写于决策当时（8-30），已被该提交追平，逐处以 `【已落地 c423f095】` 标注。
+>
+> 已落地要点：
+> - 新增 [config_injection.py](../../../../api/core/agent_sdk/config_injection.py)：`build_runtime_env`（模型名/凭证/endpoint/env.variables → 容器 env 增量）+ `build_launch_options_config`（追加式 system_prompt / 工具白名单 / max_turns / effort）。两个纯翻译函数，无 DB/SDK/Docker 副作用。
+> - per-tenant 管道贯通：`create_agent_app_instance_task.resolve_runtime_env` → 按租户解析 Anthropic key/endpoint（决策 3/3a）→ `NodeAgentClient.ensure(app_id, runtime_env)` → `ContainerManager.ensure` / `DockerAppRuntime.ensure_instance` 均已收 `runtime_env` 参数并在容器 create 时注入。
+> - 平台保留 env（key/url/model/launch）不可被租户 `env.variables` 覆盖（`_RESERVED_ENV_NAMES`）。
+> - 配置变更触发 rebuild 的 refresh task 也已实现（保留 data 目录、仅重建容器）。
+>
+> **非第一刀项：已拆为独立后续需求（不是 config-injection 的欠账）**。第一刀边界只含 L1/L2 结构化注入；决策记录里 permission/HITL/L3/发布数据层等属于 24 项全景，实现后核对已按边界拆出：
+> - **L3 路线二文件能力**（`.claude` 文件编辑器 + 文件管理，决策 11/14/17）→ [[agent-workspace-files]]。代码里尚不存在。
+> - **permission 菜单 + HITL 双向通道 + 限流透出**（决策 5 + 消息链路缺口 M-2/M-3）→ [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)。permission_mode 现仍硬编码 `bypassPermissions`（`config_injection.py` 顶部注释明说：去 bypass 依赖 HITL 反向通道，须与 permission 同批交付）。
+> - **发布数据层 + provider 校验**（E-3 + C-4）→ [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
+>
+> 因此本文下方"第一刀边界"清单里被标 ⬜ 的项，不代表 config-injection 未完成，而是已迁往上述独立需求。
 
 ---
 
@@ -106,34 +123,36 @@ Claude 读两处目录（都是 bind-mount 持久化）：
 
 ## 决策总览
 
-| # | 配置项 | 层 | 决策 |
-|---|---|---|---|
-| 1 | prompt.system_prompt | L1 | **追加式**（保留 claude_code preset + append 人设），非替换式 |
-| 2 | model | L1 | 只认 Anthropic 官方模型；非 anthropic provider 校验期拒绝 |
-| 3-管道 | 模型配置接线 | L1 | **第一刀硬前置**：model名+key+endpoint 一次性穿过 ensure 注入容器，替掉 node 级固定配置。与 3a 合并 |
-| 3a | 凭证注入 | L1 | 必做地基：租户自配凭证按 app/租户注入容器 env（走 3-管道），替掉 node 级共享 key |
-| 3b | 平台托管+额度 | L1 | 近期：复用现成 CreditPoolService；平台托管作 fallback；容器外挂扣减钩子 |
-| 4 | model.model_settings | L1 | 只注能生效的（最多 max_tokens）；采样参数不注入，**UI 直接隐藏** |
-| 5 | sdk.permission_mode | L2 | **菜单机制**：编辑者定义 publish 下终端用户可选参数（含 bypass），终端用户菜单内选 |
-| 6 | sdk.allowed_tools | L2 | 编辑者配置工具集（替掉硬编码 ALL_TOOLS）；平台不设硬上限；Bash+bypass UI 风险提示 |
-| 7 | sdk.disallowed_tools | L2 | 不暴露给编辑者；仅平台内部兜底 |
-| 8 | sdk.max_turns | L2 | 注入配置默认 200 作失控保护；不在 UI 暴露 |
-| 9 | sdk.effort | L2 | SDK 0.2.139 确认支持；注入默认 high；不在 UI 暴露 |
-| 10 | sdk.max_budget_tokens | L2 | 保持 None；靠 max_turns + 3b 配额治理；不在 UI 暴露 |
-| 11 | config_skills/files.skills | L3 | 路线二：编辑者直接编辑 `.claude/skills/`，SDK 自动发现 |
-| 12 | tools.dify_tools | L3 | 标准 MCP→路线二（.mcp.json）；**Dify 工具桥接→平台核心能力，独立后续工程** |
-| 13 | tools.cli_tools | L3 | 自动安装管线先不做（独立后续）；内部阶段编辑者手动装 |
-| 14 | config_note/memory | L3 | CLAUDE.md 走路线二；memory.artifacts 结构化概念先不碰 |
-| 15 | env.variables | L3 | 第一刀做：明文变量注入容器 env；顺带补容器链 env 注入通道 |
-| 16 | env.secret_refs | L3 | 先不做，独立后续项（与 12 一批）；存储方式留待独立设计 |
-| 17 | config_files/files.files | L3 | 路线二文件管理，上传落 workspace；跟目录快照一致 |
-| 18 | knowledge.sets | L4 | RAG 要做，形态=知识库包装成检索工具/MCP；归 12 批次，后续工程 |
-| 19 | human.* | L4 | 不做；"人在环路"走 HITL 审批线 |
-| 20 | app_features | L4 | 仅保留开场白+建议问题（纯前端）；语音/审核/答后建议 不做 |
-| 21 | app_variables | L4 | 不做；"带参启动"将来单独设计 |
-| 22 | sandbox | L4 | **明确不做**，与固定容器规格冲突；资源分级是平台运维能力 |
-| 23 | misc_legacy | L4 | 丢弃 |
-| 24 | schema_version | 元 | 不注入，仅解析用 |
+| # | 配置项 | 层 | 决策 | 实现 |
+|---|---|---|---|---|
+| 1 | prompt.system_prompt | L1 | **追加式**（保留 claude_code preset + append 人设），非替换式 | ✅ c423f095 |
+| 2 | model | L1 | 只认 Anthropic 官方模型；非 anthropic provider 校验期拒绝 | ✅ c423f095 |
+| 3-管道 | 模型配置接线 | L1 | **第一刀硬前置**：model名+key+endpoint 一次性穿过 ensure 注入容器，替掉 node 级固定配置。与 3a 合并 | ✅ c423f095 |
+| 3a | 凭证注入 | L1 | 必做地基：租户自配凭证按 app/租户注入容器 env（走 3-管道），替掉 node 级共享 key | ✅ c423f095 |
+| 3b | 平台托管+额度 | L1 | 近期：复用现成 CreditPoolService；平台托管作 fallback；容器外挂扣减钩子 | ⬜ 未做 |
+| 4 | model.model_settings | L1 | 只注能生效的（最多 max_tokens）；采样参数不注入，**UI 直接隐藏** | ◑ 部分（launch 未含 max_tokens） |
+| 5 | sdk.permission_mode | L2 | **菜单机制**：编辑者定义 publish 下终端用户可选参数（含 bypass），终端用户菜单内选 | ⬜ 未做（仍硬编码 bypass，依赖 HITL） |
+| 6 | sdk.allowed_tools | L2 | 编辑者配置工具集（替掉硬编码 ALL_TOOLS）；平台不设硬上限；Bash+bypass UI 风险提示 | ✅ c423f095（后端注入） |
+| 7 | sdk.disallowed_tools | L2 | 不暴露给编辑者；仅平台内部兜底 | ⬜ 未做 |
+| 8 | sdk.max_turns | L2 | 注入配置默认 200 作失控保护；不在 UI 暴露 | ✅ c423f095 |
+| 9 | sdk.effort | L2 | SDK 0.2.139 确认支持；注入默认 high；不在 UI 暴露 | ✅ c423f095 |
+| 10 | sdk.max_budget_tokens | L2 | 保持 None；靠 max_turns + 3b 配额治理；不在 UI 暴露 | ✅（保持 None，无需注入） |
+| 11 | config_skills/files.skills | L3 | 路线二：编辑者直接编辑 `.claude/skills/`，SDK 自动发现 | ⬜ 未做（[[agent-workspace-files]] 承接） |
+| 12 | tools.dify_tools | L3 | 标准 MCP→路线二（.mcp.json）；**Dify 工具桥接→平台核心能力，独立后续工程** | ⬜ 未做 |
+| 13 | tools.cli_tools | L3 | 自动安装管线先不做（独立后续）；内部阶段编辑者手动装 | ⬜ 未做 |
+| 14 | config_note/memory | L3 | CLAUDE.md 走路线二；memory.artifacts 结构化概念先不碰 | ⬜ 未做（[[agent-workspace-files]] 承接） |
+| 15 | env.variables | L3 | 第一刀做：明文变量注入容器 env；顺带补容器链 env 注入通道 | ✅ c423f095 |
+| 16 | env.secret_refs | L3 | 先不做，独立后续项（与 12 一批）；存储方式留待独立设计 | ⬜ 未做 |
+| 17 | config_files/files.files | L3 | 路线二文件管理，上传落 workspace；跟目录快照一致 | ⬜ 未做（[[agent-workspace-files]] 承接） |
+| 18 | knowledge.sets | L4 | RAG 要做，形态=知识库包装成检索工具/MCP；归 12 批次，后续工程 | ⬜ 未做 |
+| 19 | human.* | L4 | 不做；"人在环路"走 HITL 审批线 | ⬜ 不做 |
+| 20 | app_features | L4 | 仅保留开场白+建议问题（纯前端）；语音/审核/答后建议 不做 | — 纯前端 |
+| 21 | app_variables | L4 | 不做；"带参启动"将来单独设计 | ⬜ 不做 |
+| 22 | sandbox | L4 | **明确不做**，与固定容器规格冲突；资源分级是平台运维能力 | ⬜ 不做 |
+| 23 | misc_legacy | L4 | 丢弃 | ⬜ 不做 |
+| 24 | schema_version | 元 | 不注入，仅解析用 | — |
+
+> 状态列（2026-09-02 代码核实）：✅ 已落地 | ◑ 部分 | ⬜ 未做/不做 | — 不适用。L1/L2 结构化注入随 `c423f095` 完成；L3 文件类整体未做，其中 `.claude` 文件编辑/管理由 [[agent-workspace-files]] 承接；permission_mode（决策 5）因依赖 HITL 反向通道仍未做。
 
 ---
 
@@ -146,6 +165,8 @@ Claude 读两处目录（都是 bind-mount 持久化）：
 **理由**：整个平台围绕 Claude Code 工具能力建，追加式保留 Claude Code 的工具调用规范/文件操作纪律底座，agent = "会用工具的专家"；替换式会丢掉底座、退化成纯角色对话体，浪费容器里的 Bash/Edit/Skills。旧链用的是替换式（`--system-prompt`）。
 
 **实现注**：SDK `ClaudeAgentOptions` 追加式对应 preset+append 形态，实现时按 0.2.139 核准确字段名。
+
+> **【已落地 c423f095】** `build_launch_options_config` 产出 `system_prompt_append`（`config_injection.py:104`），经 `AGENT_RUNNER_LAUNCH_CONFIG` env 传入容器，Runner 侧重建为启动参数。
 
 ### 2 — model：只认 Anthropic 官方
 
@@ -177,6 +198,8 @@ provision（create_agent_app_instance_task → create_instance → node ensure�
 
 **现状缺口（查实）**：容器模型/key/endpoint 全来自 node 级 host env（`agent_node.py:135` `_provider_env`，节点启动冻死、tenant-agnostic）。`NodeAgentClient.ensure` 只收 `app_id`；`ContainerManager.ensure`/`DockerAppRuntime.ensure_instance` 不收 per-app model/凭证；`provider_env` 启动冻结。能按租户解析的 `get_anthropic_runtime_credentials` 只被旧链 `worker.py:239` 调。整条 per-tenant 管道在新容器链**不存在**，需新建。
 
+> **【已落地 c423f095】**（2026-09-02 核实）此缺口已补齐：`NodeAgentClient.ensure(app_id, runtime_env)`、`ContainerManager.ensure` / `DockerAppRuntime.ensure_instance` 均已加 `runtime_env` 参数；`create_agent_app_instance_task.resolve_runtime_env` 按租户解析凭证 + `build_runtime_env` 组装后穿过 ensure 注入容器。node 级 `_provider_env` 降级为兜底（租户 `runtime_env` 覆盖它，见 `docker_app_runtime.py:185`）。
+
 **改动点**：`NodeAgentClient.ensure` 加 model/凭证参数；`ContainerManager.ensure`/`DockerAppRuntime.ensure_instance` 收 per-app 参数；`provider_env` 不再启动冻死，改为 per-app 解析注入。
 
 ### 3a — 凭证按 app/租户注入（必做地基，见 3-管道）
@@ -186,6 +209,8 @@ provision（create_agent_app_instance_task → create_instance → node ensure�
 **理由**：现状是 node 级共享一把 key（`agent_node.py:135`），多租户安全洞。凭证纪律：`credential_ref` 存引用不存明文，运行时从租户凭证库解析，不信 payload，不落 snapshot/log/git。
 
 **现状**：`get_anthropic_runtime_credentials`（`credentials.py:36`）能解析，但只接了旧链；新容器链凭证从没跨过线（ensure body 空、消息 body 只有 text/files），容器只有 node 级 env key。
+
+> **【已落地 c423f095】**（2026-09-02 核实）凭证已跨线：`resolve_runtime_env` → `_resolve_credentials(tenant_id, model_config)` 按租户解析真 key/endpoint，经 `build_runtime_env` 写入 `ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL` 进 ensure body 注入容器；`credential_ref` 纪律（不落 snapshot/log、运行时解析）维持不变。
 
 ### 3b — 平台托管 + 额度扣减（近期）
 
@@ -367,11 +392,15 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 ## 第一刀边界与后续分批
 
 **第一刀（让 preview 从裸运行时→真正作为 agent 运行，删旧链前置）**：
-- L1/L2 结构化注入（通道 A）：prompt 追加、model、凭证 3a、permission 菜单、工具白名单、max_turns/effort/max_budget。
-- L3 路线二文件能力：一个文件编辑器 + 文件管理，统管技能/MCP文件/CLAUDE.md/附件。
-- 零散：env.variables 注入（补 env 通道）、开场白/建议问题（纯前端）。
-- **模型配置接线（3-管道）**：model名+key+endpoint 穿过 ensure 注入容器——硬前置。
-- **消息链路缺口**：工具调用实时渲染（低）、限流等系统消息透出（低）、**问答/审批 HITL 双向通道（高，架构级，单独子任务）**。
+
+> **实现进度（2026-09-02 核实）**：下列 ✅ 项随 `c423f095` 落地；⬜ 项仍未做。第一刀并非整体完成——结构化注入（L1/L2）done，文件能力与 HITL 通道未 done。
+
+- ✅ L1/L2 结构化注入（通道 A）：prompt 追加、model、凭证 3a、工具白名单、max_turns/effort。（**permission 菜单除外**——见下）
+- ⬜ L3 路线二文件能力：一个文件编辑器 + 文件管理，统管技能/MCP文件/CLAUDE.md/附件。→ 由 [[agent-workspace-files]] 承接。
+- ◑ 零散：✅ env.variables 注入（补 env 通道）done；开场白/建议问题（纯前端，另计）。
+- ✅ **模型配置接线（3-管道）**：model名+key+endpoint 穿过 ensure 注入容器——硬前置。
+- ⬜ **permission 菜单（决策 5）**：仍硬编码 bypass，依赖下面的 HITL 通道，未做。
+- ⬜ **消息链路缺口**：工具调用实时渲染（低）、限流等系统消息透出（低）、**问答/审批 HITL 双向通道（高，架构级，单独子任务）**。
 
 **独立后续工程**：Dify 工具桥接（12，核心能力）、RAG 检索工具（18）、cli_tools 自动安装（13）、agent 密钥库（16）。
 

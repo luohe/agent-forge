@@ -1,6 +1,10 @@
 # Agent 会话前端接入 assistant-ui（前端实现选型）
 
-> 状态: 已确认 | 日期: 2026-08-30 | 用途: assistant-ui 接入评估结论 + 路线图，新 session 冷启动交接
+> 状态: 已完成 | 日期: 2026-09-02 | 用途: assistant-ui 接入评估结论 + 路线图，新 session 冷启动交接
+>
+> **结项说明（2026-09-02）：本需求的前端渲染层职责（Phase 0/1/2）已全部落地并核实，予以结项。** preview 会话渲染层已接入 assistant-ui（`agent-preview-session-chat.tsx` 用 `AssistantRuntimeProvider` + `useExternalStoreRuntime` + `<PreviewThread>` + `toThreadMessageLike`，`web/package.json` 已加 `@assistant-ui/react`）；工具调用已贯通（`session-stream-adapter.ts` 提取 tool_use/tool_result → `session-command-state.ts` `ToolInvocation`/`reduceToolEvent` → `preview-message-converter.ts` 转 native tool-call part）。**下方第一、二、三节中描述为"当前现状/尚未实现"的 Phase 1/2 目标（渲染层仍用 Dify `<Chat>`、工具数据不进 messages）均为实现前基线，现已完成。**
+>
+> **Phase 3（后端 HITL 双向通道 + 前端审批 UI）已转独立需求跟进，不在本需求范围内**：见 [agent-permission-hitl](./agent-permission-hitl.md)（P0，权限模式 + HITL `can_use_tool` 反向通道）。该需求完成前，运行时仍硬编码 `permission_mode="bypassPermissions"`；其前端审批卡片部分复用本文 Phase 3 节评估的 assistant-ui `respondToApproval`/`ToolApprovalOption` 能力。
 >
 > **已定方案（2026-08-30）：选定路线 A「完全接入」，范围仅限新 SSE preview 会话路——渲染层 100% 换 assistant-ui、不留 Dify `<Chat>`；底层保留自研 SSE 状态栈（ExternalStore 接法）；build 旧路与共享 `base/chat` 均不在范围、不碰。详见第四节。**
 >
@@ -100,7 +104,9 @@ README 自我定位 = "The frontend library for AI agents"，必须 "connect to 
 
 **Phase 0 最有价值的产出（修正了 Phase 1 任务构成）**：**工具调用渲染（第2项）不是纯前端接线**——tool 数据当前完全不进 `messages`（`agent_thought` 只在 SSE `raw`、reducer 只推进 sequence），前置压着"SSE adapter 提取 + reducer/类型扩 tool 状态"两段自研改造，详见 Phase 1。
 
-### Phase 1 — 消息渲染层替换（核心，不卡后端）
+### Phase 1 — 消息渲染层替换（核心，不卡后端）✅ 已实现（代码核实 2026-09-02）
+
+> 本阶段目标已落地：`agent-preview-session-chat.tsx` 已用 `AssistantRuntimeProvider`+`useExternalStoreRuntime`+`<PreviewThread>` 替掉 Dify `<Chat>`；工具调用渲染已贯通（见下方各项，`session-stream-adapter.ts`/`session-command-state.ts`/`preview-message-converter.ts`）。以下条目为实现前的任务描述，保留备查。
 
 只依赖后端**已上线**数据，可独立交付。
 - 引 `@assistant-ui/react`（**锁版本**）；建 `AssistantRuntimeProvider`+`useExternalStoreRuntime` 空壳包住预览路。
@@ -115,14 +121,16 @@ README 自我定位 = "The frontend library for AI agents"，必须 "connect to 
 - 后端小活：限流等系统消息 Layer1 补翻译 +新事件（决策"低成本"项）。
 - **验收**：发消息、流式显示、**工具调用实时可见**（补掉当前"空白像卡住"），视觉与 Dify 一致。
 
-### Phase 2 — 附件 + 会话管理迁移（前端，已有能力搬家）
+### Phase 2 — 附件 + 会话管理迁移（前端，已有能力搬家）✅ 主体已实现（代码核实 2026-09-02）
 
 「完全接入」下把 preview 会话管理接到 assistant-ui 体系（第5/7/8项现状能跑，此阶段迁移到新体系；因 build 不在范围，无并存冲突）。
 - **第6项** `AttachmentAdapter` 接 `/files`（后端已通）+ Composer 附件按钮。
 - **第7/8项** session 切换/新建接它 ThreadList runtime（`useRemoteThreadListRuntime`，Phase 0 验可接性；不可接则旁路保留自研列表壳）。
 - **验收**：附件可传、会话可切换/新建，行为不回退。
 
-### Phase 3 — HITL 双向通道（前后端协同，最重）
+### Phase 3 — HITL 双向通道（前后端协同，最重）➡️ 已转独立需求 [agent-permission-hitl](./agent-permission-hitl.md) 跟进（2026-09-02）
+
+> 本需求（assistant-ui 前端渲染）已结项，Phase 3 不在其范围。后端 `can_use_tool` 双向通道 + 前端审批 UI 由 [agent-permission-hitl](./agent-permission-hitl.md)（P0）统一交付；其完成前运行时仍硬编码 `permission_mode="bypassPermissions"`（`api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py`）。下方为原路线图评估，保留供 permission-hitl 实现时参考（assistant-ui 侧 `respondToApproval` 能力）。
 
 铁律：permission 菜单只要放非 bypass 档，SDK 就发 `can_use_tool`，无 HITL 通道接住则**会话卡死**。前后端必须成对交付。
 - **后端（架构级，决策文档已列）**：① `build_options` 去 bypass、传 `can_use_tool` 回调；② 中性 union+SSE 新增 `permission_request`/`question`；③ Runner/Node 新端点 `POST /sessions/{id}/permissions/{request_id}`；④ SessionActor writer 接**第三种命令**解开在途请求。
@@ -177,10 +185,11 @@ README 自我定位 = "The frontend library for AI agents"，必须 "connect to 
 - ~~依赖冲突~~ → 无冲突，zod 两侧均 4.4.3、zustand/react 兼容，radix-ui 等纯新增。
 - ~~流式增量 + reducer 稳定引用~~ → PASS，我方 `messages`/`...history` 引用形态恰好命中 assistant-ui WeakMap 缓存；`convertMessage` 需 `useCallback([])`（唯一实现约束）。
 
-**仍待实现前/Phase 1 内回查**：
-- **第2项前置**：`session-stream-adapter.ts` 从 `raw` 提取 tool 字段 + `session-command-state.ts`/`PreviewChatMessage` 扩 tool 状态的具体改动面（当前 tool 数据完全不进 `messages`）。
-- `useRemoteThreadListRuntime`（legacy-runtime）接我方 session 端点的可行性 vs 旁路自研列表壳的取舍（Phase 1/2 内实机验）。
-- Dify Tailwind 挂 assistant-ui primitive（`Thread` 由 shadcn 注册表生成）的样式工作量（Phase 1 内评估）。
-- 后端 HITL 双向通道完整改动面（见 [config-injection 决策](../10-决策记录/agent-config-injection-decisions.md) 待核实项）。
+**已实现（代码核实 2026-09-02，原为 Phase 1/2 待回查项，现已落地）**：
+- ~~第2项前置：`session-stream-adapter.ts` 从 `raw` 提取 tool 字段 + `session-command-state.ts`/`PreviewChatMessage` 扩 tool 状态~~ → 已实现（`session-stream-adapter.ts` 提取 tool_use/tool_result；`session-command-state.ts` 有 `ToolInvocation`/`reduceToolEvent`/`toolInvocations`；`preview-message-converter.ts` 转 native tool-call part）。
+- ~~`useRemoteThreadListRuntime` 接入 vs 旁路取舍、Dify Tailwind 挂 primitive 样式工作量~~ → 已随 Phase 1/2 落地（渲染层已在 assistant-ui `AssistantRuntimeProvider` 下运行）。
+
+**已转出（Phase 3，不在本需求范围）**：
+- 后端 HITL 双向通道完整改动面（`can_use_tool` 回调 + SSE `permission_request`/`question` 事件 + Runner/Node 回答端点 + SessionActor 第三种命令）+ 前端审批 UI，已转独立需求 [agent-permission-hitl](./agent-permission-hitl.md)（P0）统一跟进；另见 [config-injection 决策](../10-决策记录/agent-config-injection-decisions.md) 待核实项。其完成前运行时仍硬编码 `permission_mode="bypassPermissions"`。
 
 > **文档不等同代码事实**：本文结论基于 2026-08-30 对 assistant-ui v0.15.17 与当前 dify 前端的只读审计，实现前须回查两侧当前代码。

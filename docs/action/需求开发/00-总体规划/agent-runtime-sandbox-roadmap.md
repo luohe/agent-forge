@@ -5,10 +5,10 @@
 ## 关联文档
 
 - 总体路线图: [roadmap](./roadmap.md)
-- Agent SDK MVP PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
-- Agent SDK MVP TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
-- Agent SDK MVP 架构设计: [agent-sdk-mvp-codebase-design](../04-架构设计/agent-sdk-mvp-codebase-design.md)
-- Agent SDK MVP 测试验收: [agent-sdk-mvp](../08-测试验收/agent-sdk-mvp.md)
+- Agent SDK MVP PRD（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/02-PRD-agent-sdk-mvp.md)
+- Agent SDK MVP TRD（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/03-TRD-agent-sdk-mvp.md)
+- Agent SDK MVP 架构设计（旧方案已废弃归档）: [agent-sdk-mvp-codebase-design](../99-归档/agent-sdk-mvp-legacy/04-agent-sdk-mvp-codebase-design.md)
+- Agent SDK MVP 测试验收（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/08-agent-sdk-mvp.md)
 
 ---
 

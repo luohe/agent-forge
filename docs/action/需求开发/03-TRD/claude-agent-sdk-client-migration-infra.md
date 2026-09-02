@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — 基础设施 TRD
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（部署配置主体已就位并本地验证；真实发布门禁 + storage-opt 配额属目标环境遗留，已拆 [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)）
 
 > **本文已按 App 容器运行时方向整篇重写。** 旧方向（对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 全局共享 `agent_worker` compose 服务 + 受控 HOME/CLAUDE_CLI_PATH）已被取代。新方向为：**App 绑定节点的容器化运行时 + 宿主机 systemd Node Agent + 每 App 一个 Docker 容器**。旧 infra TRD 中的 `agent_worker` compose 服务、Redis Streams 配置、Dify Storage SessionStore 挂载、Celery 维护任务链、受控 HOME 章节均已废弃，不再作为实施依据。本文所列文件改动为建议方案，**最终以实施为准**。
 

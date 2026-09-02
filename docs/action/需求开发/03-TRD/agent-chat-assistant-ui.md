@@ -1,6 +1,8 @@
 # TRD — Agent 会话前端接入 assistant-ui
 
-> 状态: 草稿 | 日期: 2026-08-30 | 范围: 仅 agent-v2 新 SSE preview 会话路渲染层
+> 状态: 已完成 | 日期: 2026-09-02 | 范围: 仅 agent-v2 新 SSE preview 会话路渲染层
+>
+> **结项同步（2026-09-02）：** 随需求 [agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md) 一并结项。前端渲染层（Phase 0/1/2）已落地：`agent-preview-session-chat.tsx` 接入 assistant-ui（`AssistantRuntimeProvider`+`useExternalStoreRuntime`+`<PreviewThread>`），工具调用经 `session-stream-adapter.ts`→`session-command-state.ts`→`preview-message-converter.ts` 贯通。Phase 3 后端 HITL 双向通道 + 前端审批 UI 已转独立需求 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)（P0）跟进，不在本 TRD 范围。下方为原技术方案，保留备查。
 
 ## 关联文档
 

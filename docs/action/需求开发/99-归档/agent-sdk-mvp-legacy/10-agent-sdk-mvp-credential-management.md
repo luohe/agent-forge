@@ -1,12 +1,16 @@
 # Agent SDK MVP — ANTHROPIC_API_KEY 凭证管理方案
 
-> 状态: 已确认 | 日期: 2026-08-09
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本文档属 agent-sdk-mvp 旧方案（Claude session 走数据库 + 全局 Worker + CLI subprocess），已于 2026-09-02 整族废弃归档。** 设计方向已被 app-runtime 容器化方案取代；但对应旧运行时代码（`api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py` 等）仍部分存在于仓库且仍是主聊天链路，退役见活跃需求 [remove-legacy-agent-runtime](../../01-需求池/remove-legacy-agent-runtime.md)。取代方案见活跃目录 `04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`，本族索引见 [README](./README.md)。
+>
+> （原状态行：状态: 已确认 | 日期: 2026-08-09）
 
 ## 关联文档
 
-- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
-- 压测记录: [agent-sdk-mvp-pressure-test](../03-TRD/agent-sdk-mvp-pressure-test.md)（G-18）
-- 架构决策: [agent-sdk-mvp-architecture-decisions](agent-sdk-mvp-architecture-decisions.md)
+- TRD: [agent-sdk-mvp](./03-TRD-agent-sdk-mvp.md)
+- 压测记录: [agent-sdk-mvp-pressure-test](./03-TRD-agent-sdk-mvp-pressure-test.md)（G-18）
+- 架构决策: [agent-sdk-mvp-architecture-decisions](./10-agent-sdk-mvp-architecture-decisions.md)
 
 ## 背景
 

@@ -7,15 +7,15 @@ updated: 2026-08-16
 
 # PRD: Claude Agent SDK Client 迁移
 
-> 状态: 已确认 | 日期: 2026-08-16
+> 状态: 已完成 | 日期: 2026-08-16 | 完成口径: 2026-09-02（主体已交付、核心链路本地 E2E 验证；遗留=目标环境发布门禁 + 旧链退役 + 契约生成，已拆独立需求）
 
 ## 关联文档
 
 - Product Brief: [Claude Agent SDK Client 迁移](../../00-总体规划/claude-agent-sdk-client-migration-brief.md)
 - 需求路线图: [Claude Agent SDK Client Migration Roadmap](../../00-总体规划/claude-agent-sdk-client-migration-roadmap.md)
 - Session 路线: [Agent Session 持久化路线](../../00-总体规划/agent-session-persistence-roadmap.md)
-- 架构设计: [Session Runtime 架构](../../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
-- 架构决策: [Session Runtime 架构决策](../../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- 架构设计: [App 运行时架构](../../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 架构决策: [App 运行时架构决策](../../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - 后端 TRD: [后端](../../03-TRD/claude-agent-sdk-client-migration-backend.md)
 - 接口契约: [Session 接口与数据契约](../../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 

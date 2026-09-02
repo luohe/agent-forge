@@ -67,11 +67,18 @@ E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-
 
 ### 阻塞项（Task 14 目标环境待接线）
 
-1. **后端 `build_node_client()` 仍 `raise NotImplementedError`**（`api/controllers/console/agent/preview_sessions.py`）：真实 gevent/httpx 流式 transport 从 Redis/DB 取 node internal_url 后接线；`agent_node.py` 的 `_UnconfiguredRunnerClient` 同样待接真实 Runner HTTP client。
-2. **前端 orpc 契约生成**：本地缺 libmagic 无法安全跑契约生成（Task 12 遗留）。契约生成后，前端 `session-transport.ts` 的 list/get/stop/create/upload 迁 `consoleClient`（doc-comment 已记退出条件）。
-3. **App 容器镜像 storage-opt 配额**：依赖 overlay2 + xfs pquota，目标环境需核对存储驱动支持（Task 7 遗留）。
-4. **节点不可用场景 E2E**：`the bound App node is unavailable` step 需目标环境的节点下线钩子（停 node agent / Redis 标记 offline），当前显式抛错而非 skip。
+> **进度更正（代码核实 2026-09-02）**：下方第 1 条已过时——`build_node_client` 已接线（commit `9667a4ed`，8-29），本条记录的是更早基线，非当前事实。第 2 条已拆为独立需求。第 3、4 条仍是目标环境遗留。
+
+1. ~~**后端 `build_node_client()` 仍 `raise NotImplementedError`**~~ → **✅ 已接线**（`preview_sessions.py:111`）：从 `nodes` 表读 node `internal_url` → 构造 `NodeAgentClient(transport=NodeHttpTransport(), ...)`，已被 5 处 preview 端点调用；`agent_node.py:147` 亦已用真实 `RunnerHttpClient`。接线于 commit `9667a4ed`（"wire console-to-node http transport for preview sessions"，8-29），本文写于 8-30 但沿用了更早基线的描述。
+2. **前端 orpc 契约生成**：本地缺 libmagic 无法安全跑契约生成（Task 12 遗留）。契约生成后，前端 `session-transport.ts` 的 list/get/stop/create/upload 迁 `consoleClient`（doc-comment 已记退出条件）。**仍成立**（`session-transport.ts` 仍手写，退出条件未满足）→ 已拆为独立需求 [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
+3. **App 容器镜像 storage-opt 配额**：依赖 overlay2 + xfs pquota，目标环境需核对存储驱动支持（Task 7 遗留）。**仍是目标环境遗留**（非代码缺口）。
+4. **节点不可用场景 E2E**：`the bound App node is unavailable` step 需目标环境的节点下线钩子（停 node agent / Redis 标记 offline），当前显式抛错而非 skip。**仍是目标环境遗留**（非代码缺口）。
 
 ## 结论
 
 部署配置（compose 模板 + .env + systemd unit + entrypoint 分支）与可执行 E2E 场景（feature + steps，dry-run 全绑定）已就位并本地验证；真实发布门禁（`E2E_START_AGENT_BACKEND=1` 三段 SSE + 容器规格 + 双 App/节点不可用）是**目标环境遗留**，未执行不判定完成。**Task 15（清理旧运行时）门禁 = 本门禁真实 E2E 全绿，未满足前不得执行。**
+
+> **遗留去向（2026-09-02）**：主体核心链路已本地 E2E 验证、代码就位；剩余遗留已拆为独立需求，不再阻塞主体收尾：
+> - 真实发布门禁 E2E + storage-opt 配额 + 节点不可用场景 → [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)（目标环境遗留）。
+> - 旧全局 Worker 链退役（Task 15） → [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)（以上门禁通过为前置）。
+> - 前端 consoleClient 迁移（契约生成） → [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。

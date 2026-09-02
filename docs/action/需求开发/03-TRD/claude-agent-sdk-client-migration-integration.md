@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — SDK 与外部集成 TRD
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（SDK 集成主体已交付、核心链路本地 E2E 验证；遗留已拆独立需求，见迁移测试验收文档结论）
 
 > **本文已按 App 容器运行时方向重写，取代对象存储 SessionStore 方案。** 此前基于 `DifySessionStore`（Dify Storage/OSS + immutable chunk + compaction）、Redis Session Streams、跨 Worker owner fencing 与 `setting_sources=[]`/仅文件工具的集成方案已废弃。本文只描述“App 绑定节点、容器内 Agent Runner、Claude Code 托管本地会话文件”方向下的 SDK 集成边界。
 

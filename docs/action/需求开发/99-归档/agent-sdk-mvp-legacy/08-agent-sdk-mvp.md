@@ -1,13 +1,17 @@
 # Agent SDK MVP — 测试验收
 
-> 状态: 进行中 | 日期: 2026-08-13
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本文档属 agent-sdk-mvp 旧方案（Claude session 走数据库 + 全局 Worker + CLI subprocess），已于 2026-09-02 整族废弃归档。** 设计方向已被 app-runtime 容器化方案取代；但对应旧运行时代码（`api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py` 等）仍部分存在于仓库且仍是主聊天链路，退役见活跃需求 [remove-legacy-agent-runtime](../../01-需求池/remove-legacy-agent-runtime.md)。取代方案见活跃目录 `04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`，本族索引见 [README](./README.md)。
+>
+> （原状态行：状态: 进行中 | 日期: 2026-08-13）
 
 ## 关联文档
 
-- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
-- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
-- 任务拆解: [agent-sdk-mvp](../07-任务拆解与排期/agent-sdk-mvp.md)
-- 接口契约: [agent-session-api](../05-接口与数据契约/agent-session-api.md)
+- PRD: [agent-sdk-mvp](./02-PRD-agent-sdk-mvp.md)
+- TRD: [agent-sdk-mvp](./03-TRD-agent-sdk-mvp.md)
+- 任务拆解: [agent-sdk-mvp](./07-agent-sdk-mvp.md)
+- 接口契约: [agent-session-api](./05-agent-session-api.md)
 
 ## 自动化验证
 

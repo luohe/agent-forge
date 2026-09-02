@@ -13,10 +13,10 @@ updated: 2026-08-16
 
 - 需求来源: [Claude Agent SDK Client Migration Roadmap](./claude-agent-sdk-client-migration-roadmap.md)
 - 总体路线: [AgentForge 开发路线图](./roadmap.md)
-- 历史一期参考: [Agent SDK MVP](../07-任务拆解与排期/agent-sdk-mvp.md)
+- 历史一期参考（旧方案已废弃归档）: [Agent SDK MVP](../99-归档/agent-sdk-mvp-legacy/07-agent-sdk-mvp.md)
 - PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- 架构设计: [Session Runtime 架构](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
-- 架构决策: [Session Runtime 架构决策](../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- 架构设计: [App 运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 架构决策: [App 运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - TRD: [Claude Agent SDK Client 迁移分端 TRD](../03-TRD/)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 

@@ -1,9 +1,9 @@
 # Agent 配置注入（第一刀） — 后端 TRD
 
-> 状态: 部分完成 | 日期: 2026-09-01
+> 状态: 已完成 | 日期: 2026-09-01 | 完成口径更新: 2026-09-02（第一刀边界后端已交付；非第一刀项已拆出为独立需求，不属本 TRD 范围）
 >
-> 已交付（分支 `feat/agent-config-injection`，后端 297 测试通过）：设计一 3-管道（模型名/凭证/endpoint 接线）、设计二 L1/L2 结构化注入、设计四 env.variables、第二刀 refresh_config 重建闭环。
-> 未做 / 已拆出：设计三 HITL 双向通道 + M-2 限流透出 → [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)；E-3 发布数据层 + C-4 provider 校验 → [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
+> 已交付（分支 `feat/agent-config-injection`，后端 297 测试通过，commit `c423f095`）：设计一 3-管道（模型名/凭证/endpoint 接线）、设计二 L1/L2 结构化注入、设计四 env.variables、第二刀 refresh_config 重建闭环。
+> 未做 / 已拆出（不计入本 TRD 完成度）：设计三 HITL 双向通道 + M-2 限流透出 → [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)；E-3 发布数据层 + C-4 provider 校验 → [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)；L3 文件能力 → [agent-workspace-files](../01-需求池/agent-workspace-files.md)。
 > 实现偏差（与本 TRD 初稿不同，已按实际落地）：SDK 启动参数用单一 JSON env `AGENT_RUNNER_LAUNCH_CONFIG`（非分键）；config→env 解析在 `create_agent_app_instance_task.py` 而非独立 resolver；配置变更用 destroy+rebuild（`/recreate` 端点，保留数据目录）而非 fingerprint 智能判断。
 
 > **代码基线**：本 TRD 的所有落点在 2026-08-31 对当前代码查实（含本会话已改的 `agent_runner.py` model 兜底、`container_manager.ensure` 缓存校验）。**文档不等同代码事实**——实现前仍需回查文件与 SDK 0.2.139。

@@ -1,6 +1,8 @@
 # Agent 配置注入（AgentSoulConfig → 容器化 Claude 运行时）
 
-> 状态: 已确认 | 日期: 2026-08-30
+> 状态: 已完成（第一刀） | 日期: 2026-08-30 | 更新: 2026-09-02
+>
+> 第一刀（L1/L2 结构化注入）已交付，commit `c423f095`。非第一刀项已拆为独立需求：permission/HITL/限流 → [agent-permission-hitl](./agent-permission-hitl.md)；发布数据层/provider 校验 → [agent-publish-data-layer](./agent-publish-data-layer.md)；L3 文件能力 → [agent-workspace-files](./agent-workspace-files.md)。
 
 ## 关联文档
 
@@ -41,7 +43,7 @@
 对 `AgentSoulConfig` 全部 24 项配置逐项确认了取舍。完整决策见 ADR。第一刀边界：
 
 - **做**：L1/L2 结构化注入（人设/模型/凭证/权限/工具/sdk 参数）+ L3 路线二文件能力（技能/MCP文件/CLAUDE.md/附件走文件编辑器）+ env.variables + 开场白/建议问题（纯前端）。
-- **独立后续工程**：Dify 工具桥接、RAG 检索工具、cli_tools 自动安装、agent 密钥库。
+- **独立后续工程**：Dify 工具桥接（→ [agent-tool-bridge](./agent-tool-bridge.md)）、RAG 检索工具（→ [agent-rag-retrieval-tool](./agent-rag-retrieval-tool.md)）、cli_tools 自动安装（→ [agent-cli-tools-provisioning](./agent-cli-tools-provisioning.md)）、agent 密钥库（→ [agent-secret-store](./agent-secret-store.md)）。
 - **对外开放前必做**：目录快照、跨用户隔离、网络出口隔离、HITL 审批 UI、平台托管+额度扣减。
 - **明确不做**：sandbox 自定义容器（与固定规格冲突）、语音/内容审核、app_variables、人工介入、misc_legacy。
 

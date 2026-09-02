@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — 前端 TRD
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（前端主体已交付；`session-transport.ts` 仍手写待契约生成后迁 consoleClient，已拆 [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)）
 
 > 本文已按 **App 容器运行时 + preview/sessions surface** 重写。此前基于旧 SSE envelope（`contract_version`/`owner_generation`/`task_id` 过渡字段）与对象存储 SessionStore 方向的前端方案整篇作废。第一期前端**只做对话**，不做独立文件管理面板。
 

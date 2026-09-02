@@ -1,14 +1,18 @@
 # Agent Console MVP 前端闭环 — 产品需求文档（PRD）
 
-> 状态：已确认 | 日期：2026-08-14
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本文档属 agent-sdk-mvp 旧方案（Claude session 走数据库 + 全局 Worker + CLI subprocess），已于 2026-09-02 整族废弃归档。** 设计方向已被 app-runtime 容器化方案取代；但对应旧运行时代码（`api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py` 等）仍部分存在于仓库且仍是主聊天链路，退役见活跃需求 [remove-legacy-agent-runtime](../../01-需求池/remove-legacy-agent-runtime.md)。取代方案见活跃目录 `04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`，本族索引见 [README](./README.md)。
+>
+> （原状态行：状态：已确认 | 日期：2026-08-14）
 
 ## 关联文档
 
-- 产品简报：[Agent Console MVP 前端闭环](../01-需求池/brief-agent-console-mvp-2026-08-14/brief.md)
-- 上位 PRD：[Agent SDK MVP](./agent-sdk-mvp.md)
-- TRD：[Agent Console MVP 前端闭环](../03-TRD/agent-console-mvp.md)
-- 上位 TRD：[Agent SDK MVP](../03-TRD/agent-sdk-mvp.md)
-- 现有接口契约：[Agent Session API](../05-接口与数据契约/agent-session-api.md)
+- 产品简报：[Agent Console MVP 前端闭环](./brief-agent-console-mvp-2026-08-14/brief.md)
+- 上位 PRD：[Agent SDK MVP](./02-PRD-agent-sdk-mvp.md)
+- TRD：[Agent Console MVP 前端闭环](./03-TRD-agent-console-mvp.md)
+- 上位 TRD：[Agent SDK MVP](./03-TRD-agent-sdk-mvp.md)
+- 现有接口契约：[Agent Session API](./05-agent-session-api.md)
 
 ## 1. 文档定位
 

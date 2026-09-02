@@ -1,5 +1,9 @@
 # Agent SDK MVP Implementation Plan
 
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本文档属 agent-sdk-mvp 旧方案（Claude session 走数据库 + 全局 Worker + CLI subprocess），已于 2026-09-02 整族废弃归档。** 设计方向已被 app-runtime 容器化方案取代；但对应旧运行时代码（`api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py` 等）仍部分存在于仓库且仍是主聊天链路，退役见活跃需求 [remove-legacy-agent-runtime](../../01-需求池/remove-legacy-agent-runtime.md)。取代方案见活跃目录 `04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`，本族索引见 [README](./README.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 落地最小可用的 Claude Agent 会话链路：用户创建 Agent App，发送消息，Agent Worker 调用 Claude CLI 执行，并通过 SSE 返回结果。
@@ -42,16 +46,16 @@
 
 ## 关联文档
 
-- 总体规划: [roadmap](../00-总体规划/roadmap.md)
-- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
-- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
-- 压测结果: [agent-sdk-mvp-pressure-test](../03-TRD/agent-sdk-mvp-pressure-test.md)
-- 代码架构设计: [agent-sdk-mvp-codebase-design](../04-架构设计/agent-sdk-mvp-codebase-design.md)
-- 领域模型: [agent-sdk-mvp-domain-model](../04-架构设计/agent-sdk-mvp-domain-model.md)
-- 接口契约: [agent-session-api](../05-接口与数据契约/agent-session-api.md)
-- 架构决策: [agent-sdk-mvp-architecture-decisions](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
-- 异步执行层决策: [agent-sdk-mvp-async-worker-tech](../10-决策记录/agent-sdk-mvp-async-worker-tech.md)
-- 凭证管理决策: [agent-sdk-mvp-credential-management](../10-决策记录/agent-sdk-mvp-credential-management.md)
+- 总体规划: [roadmap](../../00-总体规划/roadmap.md)
+- PRD: [agent-sdk-mvp](./02-PRD-agent-sdk-mvp.md)
+- TRD: [agent-sdk-mvp](./03-TRD-agent-sdk-mvp.md)
+- 压测结果: [agent-sdk-mvp-pressure-test](./03-TRD-agent-sdk-mvp-pressure-test.md)
+- 代码架构设计: [agent-sdk-mvp-codebase-design](./04-agent-sdk-mvp-codebase-design.md)
+- 领域模型: [agent-sdk-mvp-domain-model](./04-agent-sdk-mvp-domain-model.md)
+- 接口契约: [agent-session-api](./05-agent-session-api.md)
+- 架构决策: [agent-sdk-mvp-architecture-decisions](./10-agent-sdk-mvp-architecture-decisions.md)
+- 异步执行层决策: [agent-sdk-mvp-async-worker-tech](./10-agent-sdk-mvp-async-worker-tech.md)
+- 凭证管理决策: [agent-sdk-mvp-credential-management](./10-agent-sdk-mvp-credential-management.md)
 
 ## File Structure
 
@@ -2824,10 +2828,10 @@ git commit -m "feat: add agent app creation entry"
 
 ## 关联文档
 
-- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
-- TRD: [agent-sdk-mvp](../03-TRD/agent-sdk-mvp.md)
-- 任务拆解: [agent-sdk-mvp](../07-任务拆解与排期/agent-sdk-mvp.md)
-- 接口契约: [agent-session-api](../05-接口与数据契约/agent-session-api.md)
+- PRD: [agent-sdk-mvp](./02-PRD-agent-sdk-mvp.md)
+- TRD: [agent-sdk-mvp](./03-TRD-agent-sdk-mvp.md)
+- 任务拆解: [agent-sdk-mvp](./07-agent-sdk-mvp.md)
+- 接口契约: [agent-session-api](./05-agent-session-api.md)
 
 ## 自动化验证
 

@@ -1,12 +1,16 @@
 # Agent Console MVP 前端闭环 — 设计压测
 
-> 状态：已确认 | 日期：2026-08-15 | 执行：主会话（design-pressure-test skill 本会话不可用，按门禁意图在主会话补测）
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本文档属 agent-sdk-mvp 旧方案（Claude session 走数据库 + 全局 Worker + CLI subprocess），已于 2026-09-02 整族废弃归档。** 设计方向已被 app-runtime 容器化方案取代；但对应旧运行时代码（`api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py` 等）仍部分存在于仓库且仍是主聊天链路，退役见活跃需求 [remove-legacy-agent-runtime](../../01-需求池/remove-legacy-agent-runtime.md)。取代方案见活跃目录 `04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`，本族索引见 [README](./README.md)。
+>
+> （原状态行：状态：已确认 | 日期：2026-08-15 | 执行：主会话（design-pressure-test skill 本会话不可用，按门禁意图在主会话补测））
 
 ## 关联文档
 
-- TRD：[agent-console-mvp](./agent-console-mvp.md)
-- PRD：[agent-console-mvp](../02-PRD/agent-console-mvp.md)
-- 任务拆解：[agent-console-mvp](../07-任务拆解与排期/agent-console-mvp.md)
+- TRD：[agent-console-mvp](./03-TRD-agent-console-mvp.md)
+- PRD：[agent-console-mvp](./02-PRD-agent-console-mvp.md)
+- 任务拆解：[agent-console-mvp](./07-agent-console-mvp.md)
 
 ## 结论摘要
 

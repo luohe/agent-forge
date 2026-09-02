@@ -1,13 +1,15 @@
 # AgentForge 开发路线图
 
-> 状态: 已确认 | 日期: 2026-08-13
+> 状态: 已确认 | 日期: 2026-09-02
 
 ## 关联文档
 
-- 需求池: [post-deletion-debt](../01-需求池/post-deletion-debt.md)
-- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
-- 决策记录: [架构决策](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
 - 目标形态: [platform-vision](../../目标形态/platform-vision.md)
+- 当前主线 PRD: [claude-agent-sdk-client-migration](../02-PRD/claude-agent-sdk-client-migration/prd.md)
+- 迁移规划: [claude-agent-sdk-client-migration-roadmap](./claude-agent-sdk-client-migration-roadmap.md)
+- Session 持久化路线: [agent-session-persistence-roadmap](./agent-session-persistence-roadmap.md)
+- 应用级沙箱路线: [agent-runtime-sandbox-roadmap](./agent-runtime-sandbox-roadmap.md)
+- 旧方案归档族（agent-sdk-mvp，已废弃）: [agent-sdk-mvp-legacy](../99-归档/agent-sdk-mvp-legacy/README.md)
 
 ## 愿景
 
@@ -15,177 +17,123 @@
 
 ## 当前位置
 
-Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离。仓库保留多租户 RBAC、知识库、插件、MCP、PostgreSQL、Redis、Celery、Docker 等基座。API / Worker / Web 可正常启动。
+Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离，仓库保留多租户 RBAC、知识库、插件、MCP、PostgreSQL、Redis、Celery、Docker 等基座。
 
-## 阶段总览
-
-```text
-阶段 A：稳定化基线           ✅ 已完成
-阶段 B：Stub 债务审计         ✅ 已完成
-阶段 C：Agent SDK MVP 设计    ✅ 基本完成（PRD/TRD/架构/ADR 已确认，接口契约为草稿）
-阶段 D：Agent SDK MVP 实现    ✅ 由「Claude Agent SDK Client 迁移（App 容器运行时）」承接并真实 E2E 验证
-阶段 E：能力扩展（下一步：Agent Session 持久化 = 第二期）
-```
-
-> **第一期 = Claude Agent SDK Client 迁移（App 容器运行时）**，Task 0–15，见 [07-任务拆解与排期/claude-agent-sdk-client-migration.md](../07-任务拆解与排期/claude-agent-sdk-client-migration.md)。核心链路已收尾并经真实浏览器 E2E 验证（2026-08-30），验收见 [08-测试验收/claude-agent-sdk-client-migration.md](../08-测试验收/claude-agent-sdk-client-migration.md)。剩余：旧全局 Worker 链退役（Task 15 剩余）、目标环境发布门禁。
-> **第二期 = Agent Session 持久化**（完整 Session 管理），见 [00-总体规划/agent-session-persistence-roadmap.md](./agent-session-persistence-roadmap.md)。
-> **第二期先聊可用性**：其中「配置注入」（让容器化 agent 真正按 `AgentSoulConfig` 运行，删旧链前置）已完成 24 项逐项需求讨论，见需求池 [agent-config-injection](../01-需求池/agent-config-injection.md) 与决策记录 [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)。
+**Claude Agent SDK Client 迁移（App 容器运行时）核心链路已经真实浏览器 E2E 验证通过**（冷启动/多轮/Stop/刷新恢复/会话 resume/删除回收）；配置注入第一刀、preview 会话 UI（含 assistant-ui 渲染层）、会话历史投影均已交付。当前处于**第二期可用性**推进阶段：主链路旧运行时退役、权限/HITL、发布数据层、工具接入等需求陆续展开。
 
 ---
 
-## 阶段 A：稳定化基线
+## 如何使用本路线图
 
-**目标：** 把删除后的仓库变成可验证、可启动、边界清晰的稳定基座。
+本文件是**需求池的进度管理台账**，不是一次性叙事文档。约定：
 
-| 任务 | 状态 | 说明 |
-|---|---|---|
-| Worker 默认队列清理 | ✅ | 移除 legacy workflow 执行队列 |
-| 已删 task 导出清理 | ✅ | `tasks.app_generate` 不再导出已删任务 |
-| Docker worker 队列清理 | ✅ | `entrypoint.sh` 移除 legacy workflow 队列 |
-| 高风险 stub 显式 fail-fast | ✅ | WorkflowService / TriggerService / ModelManager 等不再静默成功 |
-| API 启动验证 | ✅ | `dev/start-api` 通过 |
-| Worker 启动验证 | ✅ | `dev/start-worker` 通过 |
-| Web 启动验证 | ✅ | `dev/start-web` 通过 |
-| 前端 typecheck / build | ✅ | 通过 |
-| 债务清理台账文档 | ✅ | `docs/action/需求开发/99-归档/post-deletion-debt-cleanup-plan.md` |
-
-**产物：**
-
-- [post-deletion-debt-cleanup-plan.md](./post-deletion-debt-cleanup-plan.md)
+- **需求看板**中每一条对应 `01-需求池/` 的一个需求文件，状态字段必须与该文件首行状态**保持一致**（改需求文件状态时同步改这里）。
+- 状态取值：`草稿`（需求入口，未进 PRD）｜`已确认`（方案已定待实现）｜`进行中`｜`已完成`｜`已废弃`。
+- 优先级：`P0`（当前必做）｜`P1`｜`待做`（后续工程，形态待定）。
+- 新增需求 → 先在 `01-需求池/` 建文件 → 在对应分区补一行；需求完成 → 状态改 `已完成` → 从看板移入「已完成基线」。
+- 分区依据 AgentForge 目标形态（通用/知识/能力/编排/运行/分发）。
 
 ---
 
-## 阶段 B：Stub 债务审计
+## 历史阶段（已完成，仅存档）
 
-**目标：** 把残留 stub 分层归类，能删的删，不能删的边界明确。
+删除后基线整备到 Agent SDK 首个方案设计，分四阶段完成，产物已归档，仅作追溯：
 
-| 任务 | 状态 | 说明 |
+| 阶段 | 结果 | 产物 |
 |---|---|---|
-| 列出所有 stub 和兼容占位 | ✅ | 扫描 NotImplementedError / pass / return None — 35 处 fail-fast + 13 处空 stub + 30+ 合法接口 |
-| 标记运行时是否允许调用 | ✅ | 分为 raise / 兼容占位 / 应删除 三类 |
-| 删除已无引用 stub | ✅ | AgentConfigManager / workflow-history-store / 孤立 .pyc |
-| trigger 执行链路决策 | ✅ | webhook/schedule/plugin trigger — 管理层 preserve，执行层 stub with 退出条件 |
-| 旧 Agent/Workflow 测试清理 | ✅ | 删除 30+ 个对应已删生产代码的测试文件/目录 |
-| 前端 workflow-shared 二次归类 | ✅ | 拆分为共享类型 / RAG 依赖 / 待删 / 待替换（详见审计文档） |
-| 形成 stub-debt-audit 文档 | ✅ | `docs/action/需求开发/00-总体规划/stub-debt-audit.md` |
-| P0 修复：编译断裂 + fail-fast 加固 | ✅ | workflow_schedule_tasks / ModelManager / TriggerManager / Provider |
+| A 稳定化基线 | ✅ 删除后仓库可启动、边界清晰 | [post-deletion-debt-cleanup-plan](../99-归档/post-deletion-debt-cleanup-plan.md) |
+| B Stub 债务审计 | ✅ 残留 stub 分层归类、加固 fail-fast | [stub-debt-audit](../99-归档/stub-debt-audit.md) |
+| C+D Agent SDK MVP 设计与实现 | ⚠️ **方案已废弃** | agent-sdk-mvp（Claude session 走数据库 + 全局 Worker + CLI subprocess）方案被 app-runtime 容器化方案取代，整族归档见 [agent-sdk-mvp-legacy](../99-归档/agent-sdk-mvp-legacy/README.md) |
 
-**产物：**
+> **删除后债务总台账**：[post-deletion-debt](../01-需求池/post-deletion-debt.md)（已确认）记录 legacy 执行层删除后需重新对接的功能点；其中各 P0 项已拆为独立需求分别跟进（见看板：webhook/schedule 触发、trigger 桥接等），本台账作为债务索引保留。
 
-- [stub-debt-audit.md](./stub-debt-audit.md)
-
-**验收标准：**
-
-- ✅ 不存在可实例化但无行为的核心对象（ModelManager / TriggerManager / PluginTriggerProviderController 已加固为 fail-fast）。
-- ✅ 旧测试集不再覆盖已删除功能（30+ 测试文件已删除）。
-- ✅ `workflow-shared` 每个子目录有归属标记（审计文档中详细分类）。
+> agent-sdk-mvp 方案虽废弃，但其旧运行时代码仍存在于仓库、仍是主聊天链路，退役由需求 [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) 承接（见下方看板）。
 
 ---
 
-## 阶段 C：Agent SDK MVP 设计
+## 已完成基线（已交付需求，可追溯）
 
-**目标：** 产出一个最小闭环的技术方案，覆盖"用户发起 → Claude Agent 执行 → 结果返回"。
-
-| 任务 | 状态 | 说明 |
-|---|---|---|
-| 读 Claude Agent SDK 索引和速查 | ✅ | `.claude/source/claude-agent-sdk/`；结论沉淀在 PRD / TRD / ADR |
-| 设计后端 adapter 边界 | ✅ | 见 TRD 与代码架构设计，包含 SDK subprocess 封装、错误处理、事件翻译 |
-| 设计 session/message/run 数据模型 | ✅ | 设计已调整为复用 `AgentRuntimeSession` / `Conversation` / `Message`，不新建 `AgentSession` / `AgentMessage` / `AgentRun` 独立表 |
-| 设计 tenant/cwd/env/tool 权限边界 | ✅ | 见 TRD、领域建模、凭证管理 ADR、接口契约 |
-| 设计流式推送方案 | ✅ | 见 TRD 与接口契约，复用现有 SSE / Redis Streams / BroadcastChannel 链路 |
-| 设计前端最小会话页面 | ✅ | MVP 前端范围收敛为创建 Agent 类型入口并复用 agent v2 配置页与 preview chat panel |
-| 输出 MVP spec | ✅ | 已产出 PRD、TRD、领域建模、代码架构设计、接口契约、ADR |
-
-**产物：**
-
-- `docs/action/需求开发/02-PRD/agent-sdk-mvp.md`
-- `docs/action/需求开发/03-TRD/agent-sdk-mvp.md`
-- `docs/action/需求开发/04-架构设计/agent-sdk-mvp-domain-model.md`
-- `docs/action/需求开发/04-架构设计/agent-sdk-mvp-codebase-design.md`
-- `docs/action/需求开发/05-接口与数据契约/agent-session-api.md`（草稿）
-- `docs/action/需求开发/10-决策记录/agent-sdk-mvp-architecture-decisions.md`
-- `docs/action/需求开发/10-决策记录/agent-sdk-mvp-async-worker-tech.md`
-- `docs/action/需求开发/10-决策记录/agent-sdk-mvp-credential-management.md`
-
-**验收标准：**
-
-- ✅ 数据模型明确；阶段 C 设计结论为复用已有模型，接口契约仍为草稿，migration 是否需要以阶段 D 代码审计为准。
-- ✅ 权限边界有明确规则，不依赖"上线后再想"。
-- ✅ 前端 MVP 范围已明确：新增 Agent 类型入口，复用现有 agent v2 配置页和 preview chat panel。
-
-**注意：** 阶段 C 的“已完成”仅表示设计文档闭环完成；阶段 D 实现状态必须结合当前代码和测试重新验证。
+| 需求 | 分区 | 状态 | 交付要点 |
+|---|---|---|---|
+| [claude-agent-sdk-client-migration](../02-PRD/claude-agent-sdk-client-migration/prd.md) | 通用/运行 | 进行中 | app-runtime 容器化运行时核心链路已 E2E 验证；剩余 release-gate + remove-legacy（见看板）|
+| [agent-config-injection](../01-需求池/agent-config-injection.md) | 通用 | 已完成 | 第一刀：L1/L2 结构化注入 + 模型/凭证/endpoint 接线 + env.variables（permission/HITL/publish 已拆出）|
+| [agent-session-history](../01-需求池/agent-session-history.md) | 运行 | 已完成 | preview/sessions 会话历史投影（SessionMessageView + 工具事件聚合）|
+| [agent-preview-chatgpt-ui](../01-需求池/agent-preview-chatgpt-ui.md) | 通用 | 已完成 | preview 会话前端 Phase1 骨架 |
+| [agent-preview-session-resume](../01-需求池/agent-preview-session-resume.md) | 运行 | 已完成 | SessionActor 区分创建/恢复，Runner 重启后 resume 续接 |
+| [agent-preview-session-list-refresh](../01-需求池/agent-preview-session-list-refresh.md) | 运行 | 已完成 | 会话列表刷新 |
+| [agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md) | 通用 | 已完成 | 前端渲染层接入 assistant-ui（Phase 0/1/2）；Phase3 后端 HITL 已转 agent-permission-hitl |
 
 ---
 
-## 阶段 D：Agent SDK MVP 实现
+## 需求看板（活跃需求，按分区）
 
-**目标：** 落地最小可用的 Claude Agent 会话链路。
+> 每条状态与 `01-需求池/` 对应文件同步。
 
-### 后端
+### 运行分区 · 迁移收尾（当前主线）
 
-| 任务 | 状态 | 说明 |
-|---|---|---|
-| AgentSession / AgentMessage / AgentRun 模型 + migration | ✅ | 后端单元测试覆盖 runtime session/message/thought 持久化与 app 创建 |
-| Claude Agent SDK adapter service | ✅ | 后端单元测试覆盖 query / stream / abort、resume、timeout、stop |
-| 流式推送 (WebSocket/SSE) | ✅ | 后端 controller 单元测试覆盖 Console / Service API SSE 订阅与分发 |
-| 最小权限策略 | ✅ | 后端单元测试覆盖 `bypassPermissions` 禁用、TaskPayload 不携带明文 API key |
-| cwd/env 隔离 | ✅ | 后端单元测试覆盖 app workspace UUID 校验、路径穿越拒绝与凭证 fallback |
-| session persistence | ✅ | 后端单元测试覆盖 `AgentRuntimeSession` 保存与 `resume_session_id` 复用 |
-| 审计日志 | ⬜ | 未在本次 automated/manual smoke 中验证 |
+| 需求 | 状态 | 优先级 | 依赖 / 说明 |
+|---|---|---|---|
+| [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | 迁移主体已完成，待目标环境真实 E2E 发布门禁（storage-opt 配额 / 节点不可用场景）|
+| [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 草稿 | P1 | **依赖 release-gate 通过**；删 agent-sdk-mvp 旧链（全局 Worker + Redis 队列 + CLI subprocess），主聊天链路切到 app-runtime |
+| [agent-endpoint-change-session-invalidation](../01-需求池/agent-endpoint-change-session-invalidation.md) | 草稿 | P1 | 配置变更→容器重建后的会话失效处理（提示/开新会话）|
 
-### 前端
+### 通用分区 · 第二期可用性（配置注入第一刀拆出）
 
-| 任务 | 状态 | 说明 |
-|---|---|---|
-| 最小 Agent Chat 页面 | ⬜ | |
-| 会话列表 | ⬜ | |
-| 消息流展示 | ⬜ | |
-| Tool permission confirmation UI | ⬜ | 占位 |
-| 错误 / 中断 / 重试状态 | ⬜ | |
+| 需求 | 状态 | 优先级 | 依赖 / 说明 |
+|---|---|---|---|
+| [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) | 草稿 | **P0** | 权限模式 + HITL `can_use_tool` 双向通道（架构级，含 assistant-ui Phase3 前端审批 UI）；当前运行时仍硬编码 bypassPermissions |
+| [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md) | 草稿 | **P0** | 发布数据层 E-3 + provider 配置期校验（PRD 第一刀必做，实现被剔除需补齐）|
+| [agent-edit-publish-frontend](../01-需求池/agent-edit-publish-frontend.md) | 草稿 | 中 | edit/publish 前端界面（母需求，assistant-ui 是其实现选型）|
+| [agent-workspace-files](../01-需求池/agent-workspace-files.md) | 草稿 | 中 | 文件管理 CRUD；地基（local_file_store/路径校验）已落地，中间层 read/write + 前端面板待建 |
+| [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md) | 草稿 | P1 | 契约生成体系修复（重新生成即删活接口，前端 session-transport 待迁 consoleClient）|
 
-### 验证
+### 能力分区 · 工具接入（伞需求 + 子需求）
 
-| 任务 | 状态 | 说明 |
-|---|---|---|
-| smoke test：单租户发起会话并收到响应 | ⬜ | 完整手工 smoke 未执行；后端单元测试仅覆盖 Controller → Service → Worker/Translator 最小链路 |
-| 权限确认链路 e2e | ⬜ | 未在本次 automated/manual smoke 中验证 |
-| 多租户隔离验证 | ✅ | 后端单元测试覆盖 app/conversation/message owner 与 tenant/app scope 校验 |
+| 需求 | 状态 | 优先级 | 依赖 / 说明 |
+|---|---|---|---|
+| [agent-tool-bridge](../01-需求池/agent-tool-bridge.md) | 草稿 | P1 | 伞需求：SDK 内置工具治理 + Dify 四类工具桥接 |
+| [agent-tool-bridge-mcp](../01-需求池/agent-tool-bridge-mcp.md) | 草稿 | P1 | 桥接框架 + MCP 首批（SDK 原生 mcp_servers，成本最低，先行验证框架）|
+| [agent-tool-bridge-native](../01-需求池/agent-tool-bridge-native.md) | 草稿 | P1 | **依赖 mcp 子需求先定框架**；内置/自定义API/插件工具进程内适配 |
+| [agent-builtin-tool-governance](../01-需求池/agent-builtin-tool-governance.md) | 草稿 | P1 | 内置工具白名单治理（前端已部分落地，补后端；低风险可独立先行）|
 
-**验证缺口：**
+### 运行分区 · 触发器接入（依赖 Session 持久化）
 
-- `审计日志` 未在本次 automated/manual smoke 中验证，保持未完成。
-- `权限确认链路 e2e` 未执行真实浏览器/Worker 手工链路，保持未完成。
-- `smoke test：单租户发起会话并收到响应` 未执行完整 API + Redis + DB + Agent Worker + Anthropic 凭证手工链路，保持未完成；后端单元测试覆盖情况仅作为自动化验证说明。
+| 需求 | 状态 | 优先级 | 依赖 / 说明 |
+|---|---|---|---|
+| [trigger-agent-runtime-bridge](../01-需求池/trigger-agent-runtime-bridge.md) | 草稿 | P1（第二期后）| 事件触发 Agent Session 统一底座；**依赖 Session 持久化** |
+| [schedule-trigger-agent](../01-需求池/schedule-trigger-agent.md) | 草稿 | P1（第二期后）| **依赖 trigger 桥接**；重注册 Beat poller + run_schedule_trigger 唤起会话 |
+| [webhook-trigger-agent](../01-需求池/webhook-trigger-agent.md) | 草稿 | P1（第二期后）| **依赖 trigger 桥接**；入站 webhook 唤起会话 + 鉴权/配额 |
 
-**验收标准：**
+### 运行分区 · 后续工程（配置注入 ADR 明确"独立后续"）
 
-- 单租户能发起 Claude Agent 会话、流式收到响应、消息持久化。
-- 高危工具调用被拦截或需确认。
-- 不同租户的 session 互不可见。
+| 需求 | 状态 | 优先级 | 依赖 / 说明 |
+|---|---|---|---|
+| [agent-secret-store](../01-需求池/agent-secret-store.md) | 草稿 | 待做 | 密钥库 env.secret_refs（ADR 决策 16 定为独立后续）|
+| [agent-cli-tools-provisioning](../01-需求池/agent-cli-tools-provisioning.md) | 草稿 | 待做 | cli_tools 自动安装管线（ADR 决策 13 定为独立后续）|
+| [agent-rag-retrieval-tool](../01-需求池/agent-rag-retrieval-tool.md) | 草稿 | 待做 | 知识库包装成检索工具/MCP（ADR 决策 18 要做，形态待定）|
 
 ---
 
-## 阶段 E：能力扩展
+## 基础设施路线（roadmap 级，非单一需求池条目）
 
-**目标：** 根据 MVP 结果，推进下一模块。
-
-候选模块（按预期优先级排序，实际顺序由 MVP 结果决定）：
-
-| 模块 | 对应目标形态 | 说明 |
+| 路线 | 分区 | 说明 |
 |---|---|---|
-| Skills | 知识分区 | 可复用知识单元，Agent 按需调用 |
-| Rules | 知识分区 | 路径敏感条件指令 |
-| MCP 管理 | 能力分区 | 外部工具连接协议管理 |
-| Commands | 通用分区 | 用户触发的编排入口 |
-| Agents 编辑器 | 通用分区 | 带围栏的专职子代理管理 |
-| Memory | 知识分区 | 跨会话持久化记忆 |
-| Agent Teams | 编排分区 | 多代理协作 |
-| Dynamic Workflows | 编排分区 | JS 脚本控制并行执行 |
-| Claude Agent SDK Client 迁移 | 通用分区 | **P0**：将直接 Claude CLI subprocess 迁移为官方 SDK 边界；详见 [Claude Agent SDK Client 迁移规划](./claude-agent-sdk-client-migration-roadmap.md) |
-| Agent Session 持久化 | 运行分区 | **待实现**：单轮 MVP 后实现 Shared Session Store、跨 Worker Resume、Session Index 与用户删除；详见 [Agent Session 持久化路线](./agent-session-persistence-roadmap.md) |
-| Claude 兼容模型代理 | 通用分区 | 后续评估 Anthropic-compatible proxy provider，让 Claude Agent SDK 可通过兼容 Anthropic API 的聚合服务访问非官方 Anthropic 模型；不纳入当前 Anthropic 官方模型对接主线 |
-| Agent Runtime 应用级沙箱 | 运行分区 | 从最小环境与路径加固演进到每任务容器、网络出口隔离、租户资源治理；详见 [Agent Runtime 应用级沙箱路线规划](./agent-runtime-sandbox-roadmap.md) |
-| Marketplace | 分发分区 | 能力打包与复用 |
+| [Agent Session 持久化](./agent-session-persistence-roadmap.md) | 运行 | 完整 Session 管理：列表/标题/删除/TTL/分享；触发器接入的前置 |
+| [Agent Runtime 应用级沙箱](./agent-runtime-sandbox-roadmap.md) | 运行 | 从最小加固演进到每任务容器、网络出口隔离、租户资源治理。注：该路线要求在 `01-需求池/` 建 `agent-runtime-sandbox` 入口，**当前尚未建，待补** |
+
+---
+
+## 远期愿景（对应目标形态，尚未进入需求池）
+
+按 AgentForge 目标形态分区，待迁移收尾与第二期可用性稳定后评估纳入：
+
+| 分区 | 候选能力 |
+|---|---|
+| 知识 | Skills（可复用知识单元）、Rules（路径敏感指令）、Memory（跨会话记忆）|
+| 能力 | LSP、Hooks |
+| 编排 | Agent Teams（多代理协作）、Dynamic Workflows（JS 脚本并行）、Ultracode |
+| 通用 | Commands（编排入口）、Agents 编辑器（专职子代理）、Claude 兼容模型代理（Anthropic-compatible proxy）|
+| 分发 | Plugins、Marketplace |
 
 ---
 
@@ -193,9 +141,9 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 1. **不再按名称大规模删除** — 后续删除必须基于引用图和影响面扫描。
 2. **已删执行路径不能静默成功** — stub 要么 raise，要么彻底移除。
-3. **文档和代码同步** — 每批清理后更新台账，不让规划和现实漂移。
+3. **文档和代码同步** — 每批变更后更新台账，不让规划和现实漂移。
 4. **先稳后建** — 在基线清晰前不铺开 AgentForge 全量功能。
-5. **最小切片验证** — 每个阶段只做一个垂直闭环，验证后再扩展。
+5. **最小切片验证** — 每个需求只做一个垂直闭环，验证后再扩展。
 
 ---
 
@@ -204,7 +152,10 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | 文档 | 路径 |
 |---|---|
 | 目标形态 | `docs/action/目标形态/platform-vision.md` |
+| 需求池管理规范 | `docs/action/需求开发/CLAUDE.md` |
+| 旧方案归档族 | `docs/action/需求开发/99-归档/agent-sdk-mvp-legacy/README.md` |
 | 删除后债务清理 | `docs/action/需求开发/99-归档/post-deletion-debt-cleanup-plan.md` |
 | Stub 债务审计 | `docs/action/需求开发/99-归档/stub-debt-audit.md` |
-| Agent / Workflow 删除历史 | 旧引用目录 `docs/action/reform/`、`docs/action/修改进度总结/` 当前不在仓库中；历史归档以 `docs/action/需求开发/99-归档/` 为准 |
 | Claude Agent SDK 索引 | `.claude/source/claude-agent-sdk/python-sdk-index.md` |
+
+> 注：历史迁移目录 `docs/action/reform/`、`docs/action/修改进度总结/` 当前不在仓库中，历史归档以 `docs/action/需求开发/99-归档/` 为准。

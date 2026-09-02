@@ -1,5 +1,9 @@
 # Claude Agent SDK Client 迁移 — Writing Plans 启动指南
 
+> 状态: 已归档 | 日期: 2026-09-02
+>
+> 本文档为历史归档（迁移计划 bootstrap（历史）），仅作追溯参考，不代表当前架构或待办。
+
 > 本文件用于在新会话中快速启动 writing-plans skill，不需要重新讨论已确认的设计决策。
 
 ## 启动命令

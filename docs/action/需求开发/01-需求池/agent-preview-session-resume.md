@@ -21,7 +21,7 @@
 ## 关联文档
 
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)
-- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
+- PRD（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/02-PRD-agent-sdk-mvp.md)
 
 在浏览器真实 E2E 中定位到的一个真实架构缺陷（未修复）。Preview 会话首条消息可正常触发 Claude 流式返回，但会话记录一旦在容器侧持久化、随后 Runner 重启（agent-node 重启 / 容器重建）后，再向同一会话发消息即失败。
 

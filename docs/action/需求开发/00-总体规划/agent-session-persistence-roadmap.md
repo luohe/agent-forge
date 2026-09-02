@@ -7,8 +7,8 @@
 - 总体路线图: [AgentForge 开发路线图](./roadmap.md)
 - 前置迁移: [Claude Agent SDK Client 迁移](./claude-agent-sdk-client-migration-roadmap.md)
 - 当前 PRD: [Claude Agent SDK Client 迁移 PRD](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- 当前架构: [Session Runtime 架构](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
-- 当前决策: [Session Runtime 架构决策](../10-决策记录/claude-agent-sdk-client-migration-session-runtime-decisions.md)
+- 当前架构: [App 运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
+- 当前决策: [App 运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
 - 分端 TRD: [Claude Agent SDK Client 迁移](../03-TRD/)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 

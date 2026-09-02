@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — App 容器运行时架构设计
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（架构已落地实现、核心链路本地 E2E 验证；遗留已拆独立需求，见迁移测试验收文档结论）
 
 ## 关联文档
 
@@ -22,7 +22,7 @@
 - 每条 Session 可在任意 Worker 恢复；
 - 全局共享 Agent Worker 消费所有 App 的输入。
 
-本文尚处评审中，未经压力测试；实现前必须回查当前代码和真实 Probe 结果。
+本文所述 App 容器化运行时方向已经设计压测（见上方"设计压测"链接）并在第一期实现中经真实浏览器 E2E 验证（核心链路：冷启动 / 多轮 / Stop / 刷新恢复 / 会话 resume / 删除回收，见 [08-测试验收/claude-agent-sdk-client-migration.md](../08-测试验收/claude-agent-sdk-client-migration.md)）。实现细节以当前代码 `api/core/agent_sdk/`（`node/`、`runner/`、`adapters/claude_agent_sdk_runtime.py`）为准；旧 subprocess Worker 链（`worker.py` / `adapter.py`）尚未退役，仍是主聊天链路，Preview 链路才走本文所述新运行时。
 
 ## 1. 结论
 

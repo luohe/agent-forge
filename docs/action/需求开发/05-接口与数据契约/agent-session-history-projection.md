@@ -10,7 +10,7 @@
 - 决策记录: [agent-session-history-decisions](../10-决策记录/agent-session-history-decisions.md)
 - 上游 session 契约: [claude-agent-sdk-client-migration-session-contract](./claude-agent-sdk-client-migration-session-contract.md)
 
-> **注意**：本契约针对 agent-v2 **新** `preview/sessions` 路（数据源 = Claude SDK transcript）。与 [agent-session-api](./agent-session-api.md)（旧 Agent SDK MVP，基于 Dify Conversation/Message 模型）是**两条不同的路**，勿混。
+> **注意**：本契约针对 agent-v2 **新** `preview/sessions` 路（数据源 = Claude SDK transcript）。与 [agent-session-api](../99-归档/agent-sdk-mvp-legacy/05-agent-session-api.md)（旧 Agent SDK MVP，基于 Dify Conversation/Message 模型，已废弃归档）是**两条不同的路**，勿混。
 
 ---
 

@@ -1,12 +1,16 @@
 # Agent SDK MVP — Design Pressure Test
 
-> 状态: 已完成 | 日期: 2026-08-09
+> 状态: 已废弃 | 日期: 2026-09-02
+>
+> **本文档属 agent-sdk-mvp 旧方案（Claude session 走数据库 + 全局 Worker + CLI subprocess），已于 2026-09-02 整族废弃归档。** 设计方向已被 app-runtime 容器化方案取代；但对应旧运行时代码（`api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py` 等）仍部分存在于仓库且仍是主聊天链路，退役见活跃需求 [remove-legacy-agent-runtime](../../01-需求池/remove-legacy-agent-runtime.md)。取代方案见活跃目录 `04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`，本族索引见 [README](./README.md)。
+>
+> （原状态行：状态: 已完成 | 日期: 2026-08-09）
 
 ## 关联文档
 
-- Spec (TRD): [agent-sdk-mvp](agent-sdk-mvp.md)
-- ADR: [agent-sdk-mvp-architecture-decisions](../10-决策记录/agent-sdk-mvp-architecture-decisions.md)
-- ADR: [agent-sdk-mvp-credential-management](../10-决策记录/agent-sdk-mvp-credential-management.md)（G-18 凭证管理）
+- Spec (TRD): [agent-sdk-mvp](./03-TRD-agent-sdk-mvp.md)
+- ADR: [agent-sdk-mvp-architecture-decisions](./10-agent-sdk-mvp-architecture-decisions.md)
+- ADR: [agent-sdk-mvp-credential-management](./10-agent-sdk-mvp-credential-management.md)（G-18 凭证管理）
 
 ---
 
@@ -106,7 +110,7 @@
 
 #### G-18 [P2] ANTHROPIC_API_KEY 的管理方式
 
-> **决策记录：** [agent-sdk-mvp-credential-management](../10-决策记录/agent-sdk-mvp-credential-management.md)
+> **决策记录：** [agent-sdk-mvp-credential-management](./10-agent-sdk-mvp-credential-management.md)
 
 **问题：** Worker 启动 Claude CLI 时需要 API key。POC 阶段是全局环境变量，后续多租户时如何扩展？
 

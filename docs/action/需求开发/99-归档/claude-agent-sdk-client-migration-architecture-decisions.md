@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移架构决策
 
-> 状态: 已被后续 Session Runtime 决策替代 | 日期: 2026-08-16
+> 状态: 已废弃 | 日期: 2026-08-16（已被后续 Session Runtime 决策替代，该方向又被 App 容器运行时取代）
 
 > 替代文档: [Claude Agent SDK Client 迁移 — Session Runtime 架构决策](./claude-agent-sdk-client-migration-session-runtime-decisions.md)。本文件保留初版任务级可靠执行取舍，不可作为当前实现依据。
 
@@ -8,9 +8,9 @@
 
 - Product Brief: [Claude Agent SDK Client 迁移](../00-总体规划/claude-agent-sdk-client-migration-brief.md)
 - PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- 架构设计: [Claude Agent SDK Client 迁移架构设计](../04-架构设计/claude-agent-sdk-client-migration-architecture.md)
-- 被替代决策: [Agent SDK MVP 架构决策](./agent-sdk-mvp-architecture-decisions.md)
-- 被修订决策: [Agent SDK MVP 凭证管理](./agent-sdk-mvp-credential-management.md)
+- 架构设计: [Claude Agent SDK Client 迁移架构设计](./claude-agent-sdk-client-migration-architecture.md)
+- 被替代决策: [Agent SDK MVP 架构决策](./agent-sdk-mvp-legacy/10-agent-sdk-mvp-architecture-decisions.md)
+- 被修订决策: [Agent SDK MVP 凭证管理](./agent-sdk-mvp-legacy/10-agent-sdk-mvp-credential-management.md)
 - TRD: 待创建
 
 ## 背景

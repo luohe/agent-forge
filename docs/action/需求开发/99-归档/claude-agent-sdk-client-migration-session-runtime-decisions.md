@@ -6,7 +6,7 @@
 ## 关联文档
 
 - PRD: [Claude Agent SDK Client 迁移](../02-PRD/claude-agent-sdk-client-migration/prd.md)
-- Session Runtime 架构: [Session Runtime 架构设计](../04-架构设计/claude-agent-sdk-client-migration-session-runtime-architecture.md)
+- Session Runtime 架构: [Session Runtime 架构设计](./claude-agent-sdk-client-migration-session-runtime-architecture.md)
 - 分端 TRD: [Claude Agent SDK Client 迁移](../03-TRD/)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 - 被替代 ADR: [初版迁移架构决策](./claude-agent-sdk-client-migration-architecture-decisions.md)

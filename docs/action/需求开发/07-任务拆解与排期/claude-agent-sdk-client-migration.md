@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 > 状态：已确认（计划编制）| 日期：2026-08-18
-> 本计划取代旧“对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 跨 Worker owner fencing”任务链。旧 Task 1–5 已提交代码按架构 §16.1 保留分支历史、不回滚，随 Task 15 清理阶段处置。
+> 本计划取代旧“对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 跨 Worker owner fencing”任务链。旧 Task 1–5 已提交代码按架构 §16.1 保留分支历史、不回滚，其退役由独立需求 [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) 处置。
 
 **Goal:** 把 Agent Console Preview 迁移到「App 绑定节点的容器化运行时」：一个 App = 一台绑定 Node 上的一个 Docker 容器 + 一套本地文件空间，容器内每个 Session 独占一个 `ClaudeSDKClient`，会话由 Claude Code 本地文件承载。
 
@@ -47,9 +47,11 @@
 
 ## Task Dependency Order
 
-`0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15`
+`0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14`
 
-阻塞门禁：Task 0（镜像构建链路 + Probe #1）未通过前，不得执行依赖真实容器的 Task 5、7、9、14 的组件验证；Task 15（旧 CLI/Streams 清理）必须在真实 Preview E2E（Task 14）通过后才执行。
+阻塞门禁：Task 0（镜像构建链路 + Probe #1）未通过前，不得执行依赖真实容器的 Task 5、7、9、14 的组件验证。
+
+> **旧运行时清理（原 Task 15）已拆为独立需求** [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)，以真实 Preview E2E（Task 14 / [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)）通过为前置，不再在本计划内跟踪。
 
 ---
 
@@ -865,56 +867,6 @@ git commit -m "test: gate preview app runtime release"
 
 ---
 
-### Task 15: 清理旧对象存储/Redis Streams/CLI 运行时
-
-**Files:**
-
-- Modify/Delete: `api/core/agent_sdk/worker.py`、`adapter.py`、`event_translator.py`
-- Modify/Delete: `api/core/agent_sdk/adapters/{dify_session_store,redis_session_streams,sqlalchemy_agent_session_repository,dify_credential_resolver}.py`
-- Modify: `api/core/agent_sdk/application/session_*.py`（旧 owner/cursor/reconciliation）
-- Modify: `api/controllers/console/agent/chat.py`（旧 chat-messages Redis 路径）
-- Modify: 对应旧测试
-
-**Interfaces:**
-
-- Consumes: Task 14 真实 Preview E2E 全绿；确认 Build/Debug/app-id/Service API 不依赖待删模块。
-- Produces: Preview 链路无旧全局 Worker、Redis Session Streams、DifySessionStore chunk、跨 Worker CAS/fencing、旧 chat-messages Redis 路径。
-
-- [ ] **Step 1: 写“新链路无旧依赖”architecture 测试**
-
-```python
-def test_new_runtime_has_no_legacy_deps():
-    src = read_sources("api/core/agent_sdk/application", "api/core/agent_sdk/node",
-                       "api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py",
-                       "api/controllers/console/agent/preview_sessions.py")
-    for tok in ("DifySessionStore", "redis_session_streams", "TaskPayload",
-                "agent_tasks", "owner_generation", "XREADGROUP"):
-        assert tok not in src
-```
-
-- [ ] **Step 2: 运行确认旧符号仍在**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk -k legacy -q`
-Expected: FAIL（architecture 测试报旧符号存在）。
-
-- [ ] **Step 3: 按引用扫描删除**
-
-先 `rg -n 'DifySessionStore|redis_session_streams|sqlalchemy_agent_session_repository|TaskPayload|agent_tasks|owner_generation' api`，逐项确认归属；删除 Preview 链路已不用的旧模块与测试；若 Build/Debug/app-id/Service API 仍依赖某符号则保留并只移除 Preview 引用，直到独立迁移覆盖。旧 `agent_worker` compose 服务与 Redis Streams 配置一并清理（infra）。
-
-- [ ] **Step 4: 全套 targeted 回归 + 最终扫描**
-
-Run: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/controllers/console api/tests/unit_tests/services -q && uv run --project api ruff check api/core/agent_sdk && rg -n 'redis_session_streams|DifySessionStore' api/core/agent_sdk/application api/core/agent_sdk/node api/controllers/console/agent/preview_sessions.py`
-Expected: 测试/ruff PASS；最终 rg 无 Preview/新链路命中。随后复跑 Task 14 `@preview-app-runtime` E2E，PASS。
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add -A api/core/agent_sdk api/controllers/console/agent api/tests/unit_tests docker
-git commit -m "refactor: remove legacy session store and redis streams runtime"
-```
-
----
-
 ## Final Verification Matrix
 
 - [ ] Backend unit: `uv run --project api pytest api/tests/unit_tests/core/agent_sdk api/tests/unit_tests/services api/tests/unit_tests/controllers/console api/tests/unit_tests/models/test_agent_app_instance.py -q`
@@ -938,7 +890,6 @@ git commit -m "refactor: remove legacy session store and redis streams runtime"
 - Preview surface/SSE/上传/错误码：Task 11。
 - 生成契约/前端协议/useAgentSession/UI/i18n：Task 12、13。
 - 镜像构建/Probe #1/部署/真实 E2E：Task 0、14。
-- 旧运行时清理：Task 15。
 - 各端 TRD、接口契约、压测 G-1~G-16：Global Constraints 全量承接。
 
 ## Open Questions（实现中验证，非阻塞设计）

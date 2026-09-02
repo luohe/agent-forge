@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — 后端 TRD
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（后端主体已交付、核心链路本地 E2E 验证；`build_node_client` 已接线 commit `9667a4ed`；遗留=目标环境发布门禁 + 旧链退役，已拆独立需求）
 
 > 本文已按 **App 容器运行时**方向重写，取代旧的“对象存储 SessionStore + Redis Streams（Wakeup/Input/Event）+ 跨 Worker 恢复”后端方案。旧方向下的全局 Agent Worker、DifySessionStore chunk、Repository CAS/owner fencing、Redis Session Streams 均不再是本文的目标形态；按架构 §16.1，旧模块保留在分支历史、不立即回滚，随其他 legacy 在专门清理阶段处理。
 

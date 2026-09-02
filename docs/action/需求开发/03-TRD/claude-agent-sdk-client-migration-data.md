@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — 数据与存储 TRD
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（数据/存储主体已交付；遗留已拆独立需求，见迁移测试验收文档结论）
 
 > 本文对齐 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)。旧“对象存储 SessionStore + immutable chunk + owner-generation 跨 Worker fencing + Redis Wakeup/Input/Event Streams”方案已被取代。
 

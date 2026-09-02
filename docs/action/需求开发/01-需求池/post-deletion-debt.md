@@ -5,7 +5,7 @@
 ## 关联文档
 
 - 总体规划: [roadmap](../00-总体规划/roadmap.md)
-- PRD: [agent-sdk-mvp](../02-PRD/agent-sdk-mvp.md)
+- PRD（旧方案已废弃归档）: [agent-sdk-mvp](../99-归档/agent-sdk-mvp-legacy/02-PRD-agent-sdk-mvp.md)
 - 归档参考: [cleanup-plan](../99-归档/post-deletion-debt-cleanup-plan.md)
 - 归档参考: [stub-debt-audit](../99-归档/stub-debt-audit.md)
 
