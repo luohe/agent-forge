@@ -73,8 +73,6 @@ export type BrandingModel = {
   workspace_logo: string
 }
 
-export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
-
 export type ChatMessagePayload = {
   conversation_id?: string | null
   files?: Array<{
@@ -141,26 +139,7 @@ export type EmailCodeLoginVerifyPayload = {
   token: string
 }
 
-export type EventStreamResponse = string
-
 export type ExecutionContentType = 'human_input'
-
-export type FileInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  output_variable_name: string
-  type?: 'file'
-}
-
-export type FileListInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  number_limits?: number
-  output_variable_name: string
-  type?: 'file-list'
-}
 
 export type FileResponse = {
   conversation_id?: string | null
@@ -179,10 +158,6 @@ export type FileResponse = {
   tenant_id?: string | null
   user_id?: string | null
 }
-
-export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
-
-export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
 
 export type FileWithSignedUrl = {
   created_at: number | null
@@ -212,20 +187,6 @@ export type ForgotPasswordSendPayload = {
   language?: string | null
 }
 
-export type FormInputConfig =
-  | ({
-      type: 'paragraph'
-    } & ParagraphInputConfig)
-  | ({
-      type: 'select'
-    } & SelectInputConfig)
-  | ({
-      type: 'file'
-    } & FileInputConfig)
-  | ({
-      type: 'file-list'
-    } & FileListInputConfig)
-
 export type GeneratedAppResponse = JsonValue
 
 export type HumanInputContent = {
@@ -236,34 +197,19 @@ export type HumanInputContent = {
   workflow_run_id: string
 }
 
-export type HumanInputFileUploadFormPayload = {
-  url?: string | null
-}
-
 export type HumanInputFormDefinition = {
-  actions?: Array<UserActionConfig>
+  actions?: Array<unknown>
   display_in_ui?: boolean
   expiration_time: number
   form_content: string
   form_id: string
   form_token?: string | null
-  inputs?: Array<FormInputConfig>
+  inputs?: Array<unknown>
   node_id: string
   node_title: string
   resolved_default_values?: {
     [key: string]: unknown
   }
-}
-
-export type HumanInputFormDefinitionResponse = {
-  expiration_time: number
-  form_content: string
-  inputs: Array<FormInputConfig>
-  resolved_default_values: {
-    [key: string]: string
-  }
-  site?: WebAppSiteResponse | null
-  user_actions: Array<UserActionConfig>
 }
 
 export type HumanInputFormSubmissionData = {
@@ -277,36 +223,11 @@ export type HumanInputFormSubmissionData = {
   } | null
 }
 
-export type HumanInputFormSubmitPayload = {
-  action: string
-  inputs: {
-    [key: string]: JsonValue2
-  }
-}
-
-export type HumanInputFormSubmitResponse = {
-  [key: string]: unknown
-}
-
-export type HumanInputUploadTokenResponse = {
-  expires_at: number
-  upload_token: string
-}
-
 export type JsonObject = {
   [key: string]: unknown
 }
 
-export type JsonValue =
-  | string
-  | number
-  | number
-  | boolean
-  | {
-      [key: string]: unknown
-    }
-  | Array<unknown>
-  | null
+export type JsonValue = unknown
 
 export type JsonValueType = unknown
 
@@ -358,12 +279,6 @@ export type MessageListQuery = {
 
 export type MessageMoreLikeThisQuery = {
   response_mode: 'blocking' | 'streaming'
-}
-
-export type ParagraphInputConfig = {
-  default?: StringSource | null
-  output_variable_name: string
-  type?: 'paragraph'
 }
 
 export type Parameters = {
@@ -460,12 +375,6 @@ export type SavedMessageListQuery = {
   limit?: number
 }
 
-export type SelectInputConfig = {
-  option_source: StringListSource
-  output_variable_name: string
-  type?: 'select'
-}
-
 export type SimpleConversation = {
   created_at?: number | null
   id: string
@@ -489,18 +398,6 @@ export type SimpleResultDataResponse = {
 
 export type SimpleResultResponse = {
   result: string
-}
-
-export type StringListSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: Array<string>
-}
-
-export type StringSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: string
 }
 
 export type SuggestedQuestionsResponse = {
@@ -546,14 +443,6 @@ export type TextToAudioPayload = {
   text?: string | null
   voice?: string | null
 }
-
-export type UserActionConfig = {
-  button_style?: ButtonStyle
-  id: string
-  title: string
-}
-
-export type ValueSourceType = 'constant' | 'variable'
 
 export type VerificationTokenResponse = {
   email: string
@@ -652,23 +541,7 @@ export type WebSiteResponse = {
   use_icon_as_answer_icon?: boolean | null
 }
 
-export type WorkflowRunPayload = {
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-}
-
 export type GeneratedAppResponseWritable = JsonValue
-
-export type HumanInputFormSubmitResponseWritable = {
-  [key: string]: unknown
-}
 
 export type WebMessageInfiniteScrollPaginationWritable = {
   data: Array<WebMessageListItemWritable>
@@ -1055,88 +928,6 @@ export type PostForgotPasswordValidityResponses = {
 
 export type PostForgotPasswordValidityResponse =
   PostForgotPasswordValidityResponses[keyof PostForgotPasswordValidityResponses]
-
-export type GetFormHumanInputByFormTokenData = {
-  body?: never
-  path: {
-    form_token: string
-  }
-  query?: never
-  url: '/form/human_input/{form_token}'
-}
-
-export type GetFormHumanInputByFormTokenErrors = {
-  403: unknown
-  404: unknown
-  412: unknown
-  429: unknown
-}
-
-export type GetFormHumanInputByFormTokenResponses = {
-  200: HumanInputFormDefinitionResponse
-}
-
-export type GetFormHumanInputByFormTokenResponse =
-  GetFormHumanInputByFormTokenResponses[keyof GetFormHumanInputByFormTokenResponses]
-
-export type PostFormHumanInputByFormTokenData = {
-  body: HumanInputFormSubmitPayload
-  path: {
-    form_token: string
-  }
-  query?: never
-  url: '/form/human_input/{form_token}'
-}
-
-export type PostFormHumanInputByFormTokenErrors = {
-  400: unknown
-  404: unknown
-  412: unknown
-  429: unknown
-}
-
-export type PostFormHumanInputByFormTokenResponses = {
-  200: HumanInputFormSubmitResponse
-}
-
-export type PostFormHumanInputByFormTokenResponse =
-  PostFormHumanInputByFormTokenResponses[keyof PostFormHumanInputByFormTokenResponses]
-
-export type PostFormHumanInputByFormTokenUploadTokenData = {
-  body?: never
-  path: {
-    form_token: string
-  }
-  query?: never
-  url: '/form/human_input/{form_token}/upload-token'
-}
-
-export type PostFormHumanInputByFormTokenUploadTokenErrors = {
-  404: unknown
-  412: unknown
-  429: unknown
-}
-
-export type PostFormHumanInputByFormTokenUploadTokenResponses = {
-  200: HumanInputUploadTokenResponse
-}
-
-export type PostFormHumanInputByFormTokenUploadTokenResponse =
-  PostFormHumanInputByFormTokenUploadTokenResponses[keyof PostFormHumanInputByFormTokenUploadTokenResponses]
-
-export type PostHumanInputFormsFilesData = {
-  body?: never
-  path?: never
-  query?: never
-  url: '/human-input-forms/files'
-}
-
-export type PostHumanInputFormsFilesResponses = {
-  201: FileResponse
-}
-
-export type PostHumanInputFormsFilesResponse =
-  PostHumanInputFormsFilesResponses[keyof PostHumanInputFormsFilesResponses]
 
 export type PostLoginData = {
   body: LoginPayload
@@ -1572,64 +1363,3 @@ export type GetWebappPermissionResponses = {
 
 export type GetWebappPermissionResponse =
   GetWebappPermissionResponses[keyof GetWebappPermissionResponses]
-
-export type GetWorkflowByTaskIdEventsData = {
-  body?: never
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/workflow/{task_id}/events'
-}
-
-export type GetWorkflowByTaskIdEventsResponses = {
-  200: EventStreamResponse
-}
-
-export type GetWorkflowByTaskIdEventsResponse =
-  GetWorkflowByTaskIdEventsResponses[keyof GetWorkflowByTaskIdEventsResponses]
-
-export type PostWorkflowsRunData = {
-  body: WorkflowRunPayload
-  path?: never
-  query?: never
-  url: '/workflows/run'
-}
-
-export type PostWorkflowsRunErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostWorkflowsRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostWorkflowsRunResponse = PostWorkflowsRunResponses[keyof PostWorkflowsRunResponses]
-
-export type PostWorkflowsTasksByTaskIdStopData = {
-  body?: never
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/workflows/tasks/{task_id}/stop'
-}
-
-export type PostWorkflowsTasksByTaskIdStopErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostWorkflowsTasksByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostWorkflowsTasksByTaskIdStopResponse =
-  PostWorkflowsTasksByTaskIdStopResponses[keyof PostWorkflowsTasksByTaskIdStopResponses]

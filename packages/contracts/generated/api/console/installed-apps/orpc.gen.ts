@@ -61,11 +61,6 @@ import {
   zPostInstalledAppsByInstalledAppIdTextToAudioBody,
   zPostInstalledAppsByInstalledAppIdTextToAudioPath,
   zPostInstalledAppsByInstalledAppIdTextToAudioResponse,
-  zPostInstalledAppsByInstalledAppIdWorkflowsRunBody,
-  zPostInstalledAppsByInstalledAppIdWorkflowsRunPath,
-  zPostInstalledAppsByInstalledAppIdWorkflowsRunResponse,
-  zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopPath,
-  zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponse,
   zPostInstalledAppsResponse,
 } from './zod.gen'
 
@@ -452,62 +447,6 @@ export const textToAudio = {
   post: post9,
 }
 
-/**
- * Run workflow
- */
-export const post10 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postInstalledAppsByInstalledAppIdWorkflowsRun',
-    path: '/installed-apps/{installed_app_id}/workflows/run',
-    summary: 'Run workflow',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostInstalledAppsByInstalledAppIdWorkflowsRunBody,
-      params: zPostInstalledAppsByInstalledAppIdWorkflowsRunPath,
-    }),
-  )
-  .output(zPostInstalledAppsByInstalledAppIdWorkflowsRunResponse)
-
-export const run = {
-  post: post10,
-}
-
-/**
- * Stop workflow task
- */
-export const post11 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStop',
-    path: '/installed-apps/{installed_app_id}/workflows/tasks/{task_id}/stop',
-    summary: 'Stop workflow task',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopPath }))
-  .output(zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponse)
-
-export const stop3 = {
-  post: post11,
-}
-
-export const byTaskId3 = {
-  stop: stop3,
-}
-
-export const tasks = {
-  byTaskId: byTaskId3,
-}
-
-export const workflows = {
-  run,
-  tasks,
-}
-
 export const delete3 = oc
   .route({
     inputStructure: 'detailed',
@@ -548,7 +487,6 @@ export const byInstalledAppId = {
   parameters,
   savedMessages,
   textToAudio,
-  workflows,
 }
 
 export const get8 = oc
@@ -562,7 +500,7 @@ export const get8 = oc
   .input(z.object({ query: zGetInstalledAppsQuery.optional() }))
   .output(zGetInstalledAppsResponse)
 
-export const post12 = oc
+export const post10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -575,7 +513,7 @@ export const post12 = oc
 
 export const installedApps = {
   get: get8,
-  post: post12,
+  post: post10,
   byInstalledAppId,
 }
 

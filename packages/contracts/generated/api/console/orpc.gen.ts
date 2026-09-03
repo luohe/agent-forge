@@ -33,15 +33,10 @@ export const contractLoaders = {
   files: () => import('./files/orpc.gen').then(({ files }) => ({ files })),
   forgotPassword: () =>
     import('./forgot-password/orpc.gen').then(({ forgotPassword }) => ({ forgotPassword })),
-  form: () => import('./form/orpc.gen').then(({ form }) => ({ form })),
   info: () => import('./info/orpc.gen').then(({ info }) => ({ info })),
   init: () => import('./init/orpc.gen').then(({ init }) => ({ init })),
   installedApps: () =>
     import('./installed-apps/orpc.gen').then(({ installedApps }) => ({ installedApps })),
-  instructionGenerate: () =>
-    import('./instruction-generate/orpc.gen').then(({ instructionGenerate }) => ({
-      instructionGenerate,
-    })),
   login: () => import('./login/orpc.gen').then(({ login }) => ({ login })),
   logout: () => import('./logout/orpc.gen').then(({ logout }) => ({ logout })),
   notification: () =>
@@ -50,22 +45,12 @@ export const contractLoaders = {
   oauth: () => import('./oauth/orpc.gen').then(({ oauth }) => ({ oauth })),
   onboarding: () => import('./onboarding/orpc.gen').then(({ onboarding }) => ({ onboarding })),
   ping: () => import('./ping/orpc.gen').then(({ ping }) => ({ ping })),
-  rag: () => import('./rag/orpc.gen').then(({ rag }) => ({ rag })),
   refreshToken: () =>
     import('./refresh-token/orpc.gen').then(({ refreshToken }) => ({ refreshToken })),
   remoteFiles: () => import('./remote-files/orpc.gen').then(({ remoteFiles }) => ({ remoteFiles })),
   resetPassword: () =>
     import('./reset-password/orpc.gen').then(({ resetPassword }) => ({ resetPassword })),
-  ruleCodeGenerate: () =>
-    import('./rule-code-generate/orpc.gen').then(({ ruleCodeGenerate }) => ({ ruleCodeGenerate })),
-  ruleGenerate: () =>
-    import('./rule-generate/orpc.gen').then(({ ruleGenerate }) => ({ ruleGenerate })),
-  ruleStructuredOutputGenerate: () =>
-    import('./rule-structured-output-generate/orpc.gen').then(
-      ({ ruleStructuredOutputGenerate }) => ({ ruleStructuredOutputGenerate }),
-    ),
   setup: () => import('./setup/orpc.gen').then(({ setup }) => ({ setup })),
-  snippets: () => import('./snippets/orpc.gen').then(({ snippets }) => ({ snippets })),
   spec: () => import('./spec/orpc.gen').then(({ spec }) => ({ spec })),
   systemFeatures: () =>
     import('./system-features/orpc.gen').then(({ systemFeatures }) => ({ systemFeatures })),
@@ -76,12 +61,5 @@ export const contractLoaders = {
   trialModels: () => import('./trial-models/orpc.gen').then(({ trialModels }) => ({ trialModels })),
   version: () => import('./version/orpc.gen').then(({ version }) => ({ version })),
   website: () => import('./website/orpc.gen').then(({ website }) => ({ website })),
-  workflow: () => import('./workflow/orpc.gen').then(({ workflow }) => ({ workflow })),
-  workflowGenerate: () =>
-    import('./workflow-generate/orpc.gen').then(({ workflowGenerate }) => ({ workflowGenerate })),
-  workflowRunArchives: () =>
-    import('./workflow-run-archives/orpc.gen').then(({ workflowRunArchives }) => ({
-      workflowRunArchives,
-    })),
   workspaces: () => import('./workspaces/orpc.gen').then(({ workspaces }) => ({ workspaces })),
 }

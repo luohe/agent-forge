@@ -24,93 +24,6 @@ export type TenantInfoResponse = {
   trial_end_reason?: string | null
 }
 
-export type AgentProviderResponse = {
-  [key: string]: unknown
-}
-
-export type AgentProviderListResponse = Array<{
-  [key: string]: unknown
-}>
-
-export type SnippetPaginationResponse = {
-  data: Array<SnippetListItemResponse>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
-export type CreateSnippetPayload = {
-  description?: string | null
-  graph?: {
-    [key: string]: unknown
-  } | null
-  icon_info?: IconInfo | null
-  input_fields?: Array<InputFieldDefinition> | null
-  name: string
-  type?: 'group' | 'node'
-}
-
-export type SnippetResponse = {
-  created_at: number
-  created_by: SimpleAccountResponse | null
-  description: string | null
-  graph: {
-    [key: string]: unknown
-  }
-  icon_info: {
-    [key: string]: unknown
-  } | null
-  id: string
-  input_fields: Array<{
-    [key: string]: unknown
-  }>
-  is_published: boolean
-  name: string
-  tags: Array<SnippetTagResponse>
-  type: SnippetType
-  updated_at: number
-  updated_by: SimpleAccountResponse | null
-  use_count: number
-  version: number
-}
-
-export type SnippetImportPayload = {
-  description?: string | null
-  mode: string
-  name?: string | null
-  snippet_id?: string | null
-  yaml_content?: string | null
-  yaml_url?: string | null
-}
-
-export type SnippetImportResponse = {
-  current_dsl_version: string
-  error: string
-  id: string
-  imported_dsl_version: string
-  snippet_id: string | null
-  status: ImportStatus
-  warnings: Array<DslImportWarning>
-}
-
-export type UpdateSnippetPayload = {
-  description?: string | null
-  icon_info?: IconInfo | null
-  name?: string | null
-}
-
-export type SnippetDependencyCheckResponse = {
-  leaked_dependencies: Array<PluginDependency>
-}
-
-export type TextFileResponse = string
-
-export type SnippetUseCountResponse = {
-  result: string
-  use_count: number
-}
-
 export type AccountWithRoleListResponse = {
   accounts: Array<AccountWithRoleResponse>
 }
@@ -855,64 +768,10 @@ export type McpAuthResponse = {
   result?: 'success' | null
 }
 
-export type WorkflowToolCreatePayload = {
-  description: string
-  icon: ToolEmojiIcon
-  label: string
-  labels?: Array<string> | null
-  name: string
-  parameters?: Array<WorkflowToolParameterConfiguration>
-  privacy_policy?: string | null
-  workflow_app_id: string
-}
-
-export type WorkflowToolDeletePayload = {
-  workflow_tool_id: string
-}
-
-export type WorkflowToolDetailResponse = {
-  description: string
-  icon: ToolEmojiIcon
-  label: string
-  name: string
-  output_schema?: {
-    [key: string]: unknown
-  }
-  parameters: Array<WorkflowToolParameterConfiguration>
-  privacy_policy?: string | null
-  synced: boolean
-  tool: ToolApiEntity
-  workflow_app_id: string
-  workflow_tool_id: string
-}
-
-export type WorkflowToolUpdatePayload = {
-  description: string
-  icon: ToolEmojiIcon
-  label: string
-  labels?: Array<string> | null
-  name: string
-  parameters?: Array<WorkflowToolParameterConfiguration>
-  privacy_policy?: string | null
-  workflow_tool_id: string
-}
-
 export type ToolProviderListResponse = Array<ToolProviderApiEntityResponse>
 
 export type TriggerProviderApiEntity = {
-  author: string
-  description: I18nObject
-  events: Array<EventApiEntity>
-  icon?: string | null
-  icon_dark?: string | null
-  label: I18nObject
-  name: string
-  plugin_id?: string | null
-  plugin_unique_identifier?: string | null
-  subscription_constructor?: SubscriptionConstructor | null
-  subscription_schema?: Array<ProviderConfig>
-  supported_creation_methods?: Array<TriggerCreationMethod>
-  tags?: Array<string>
+  [key: string]: unknown
 }
 
 export type TriggerOAuthClientResponse = {
@@ -960,20 +819,7 @@ export type TriggerSubscriptionBuilderLogsResponse = {
 }
 
 export type SubscriptionBuilderApiEntity = {
-  credential_type: CredentialType
-  credentials: {
-    [key: string]: string
-  }
-  endpoint: string
-  id: string
-  name: string
-  parameters: {
-    [key: string]: unknown
-  }
-  properties: {
-    [key: string]: unknown
-  }
-  provider: string
+  [key: string]: unknown
 }
 
 export type TriggerSubscriptionBuilderVerifyPayload = {
@@ -1040,74 +886,6 @@ export type TenantListItemResponse = {
 export type WorkspaceCustomConfigResponse = {
   remove_webapp_brand?: boolean | null
   replace_webapp_logo?: string | null
-}
-
-export type SnippetListItemResponse = {
-  author_name: string | null
-  created_at: number
-  created_by: string | null
-  description: string | null
-  icon_info: {
-    [key: string]: unknown
-  } | null
-  id: string
-  is_published: boolean
-  name: string
-  tags: Array<SnippetTagResponse>
-  type: SnippetType
-  updated_at: number
-  updated_by: string | null
-  use_count: number
-  version: number
-}
-
-export type IconInfo = {
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: 'emoji' | 'image' | null
-  icon_url?: string | null
-}
-
-export type InputFieldDefinition = {
-  default?: string | null
-  hint?: boolean | null
-  label?: string | null
-  max_length?: number | null
-  options?: Array<string> | null
-  placeholder?: string | null
-  required?: boolean | null
-  type?: string | null
-}
-
-export type SimpleAccountResponse = {
-  email: string
-  id: string
-  name: string
-}
-
-export type SnippetTagResponse = {
-  id: string
-  name: string
-  type: string
-}
-
-export type SnippetType = 'group' | 'node'
-
-export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
-
-export type DslImportWarning = {
-  code: string
-  details?: {
-    [key: string]: unknown
-  }
-  message: string
-  path: string
-}
-
-export type PluginDependency = {
-  current_identifier?: string | null
-  type: PluginDependencyType
-  value: Github | Marketplace | Package
 }
 
 export type AccountWithRoleResponse = {
@@ -1607,77 +1385,12 @@ export type ToolProviderType =
 
 export type IdentityMode = 'idp_token' | 'off'
 
-export type WorkflowToolParameterConfiguration = {
-  description: string
-  form: ToolParameterForm
-  name: string
-}
-
-export type EventApiEntity = {
-  description: I18nObject
-  identity: EventIdentity
-  name: string
-  output_schema: {
-    [key: string]: unknown
-  } | null
-  parameters: Array<EventParameter>
-}
-
-export type SubscriptionConstructor = {
-  credentials_schema?: Array<ProviderConfig>
-  oauth_schema?: OAuthSchema | null
-  parameters?: Array<EventParameter>
-}
-
-export type TriggerCreationMethod = 'APIKEY' | 'MANUAL' | 'OAUTH'
-
 export type RequestLog = {
-  created_at: string
-  endpoint: string
-  id: string
-  request: {
-    [key: string]: unknown
-  }
-  response: {
-    [key: string]: unknown
-  }
+  [key: string]: unknown
 }
 
 export type TriggerProviderSubscriptionApiEntity = {
-  credential_type: CredentialType
-  credentials: {
-    [key: string]: unknown
-  }
-  endpoint: string
-  id: string
-  name: string
-  parameters: {
-    [key: string]: unknown
-  }
-  properties: {
-    [key: string]: unknown
-  }
-  provider: string
-  workflows_in_use: number
-}
-
-export type PluginDependencyType = 'github' | 'marketplace' | 'package'
-
-export type Github = {
-  github_plugin_unique_identifier: string
-  package: string
-  repo: string
-  version: string
-}
-
-export type Marketplace = {
-  marketplace_plugin_unique_identifier: string
-  version?: string | null
-}
-
-export type Package = {
-  plugin_unique_identifier: string
-  version?: string | null
+  [key: string]: unknown
 }
 
 export type SimpleProviderEntityResponse = {
@@ -1881,10 +1594,7 @@ export type ToolProviderEntity = {
 }
 
 export type TriggerProviderEntity = {
-  events?: Array<EventEntity>
-  identity: TriggerProviderIdentity
-  subscription_constructor?: SubscriptionConstructor | null
-  subscription_schema?: Array<ProviderConfig>
+  [key: string]: unknown
 }
 
 export type PluginInstallTaskPluginStatus = {
@@ -1942,6 +1652,24 @@ export type PluginDeclarationResponse = {
 }
 
 export type PluginBundleDependencyType = 'github' | 'marketplace' | 'package'
+
+export type Github = {
+  packages: string
+  release: string
+  repo: string
+  repo_address: string
+}
+
+export type Marketplace = {
+  organization: string
+  plugin: string
+  version: string
+}
+
+export type Package = {
+  manifest: PluginDeclaration
+  unique_identifier: string
+}
 
 export type AuthorizedCategory = 'community' | 'langgenius' | 'partner'
 
@@ -2036,37 +1764,6 @@ export type ProviderConfigType =
   | 'secret-input'
   | 'select'
   | 'text-input'
-
-export type ToolParameterForm = 'form' | 'llm' | 'schema'
-
-export type EventIdentity = {
-  author: string
-  label: I18nObject
-  name: string
-  provider?: string | null
-}
-
-export type EventParameter = {
-  auto_generate?: PluginParameterAutoGenerate | null
-  default?: number | number | string | Array<unknown> | null
-  description?: I18nObject | null
-  label: I18nObject
-  max?: number | number | null
-  min?: number | number | null
-  multiple?: boolean
-  name: string
-  options?: Array<PluginParameterOption> | null
-  precision?: number | null
-  required?: boolean
-  scope?: string | null
-  template?: PluginParameterTemplate | null
-  type: EventParameterType
-}
-
-export type OAuthSchema = {
-  client_schema?: Array<ProviderConfig>
-  credentials_schema?: Array<ProviderConfig>
-}
 
 export type AiModelEntityResponse = {
   deprecated?: boolean
@@ -2166,6 +1863,11 @@ export type DatasourceProviderIdentity = {
   tags?: Array<ToolLabelEnum> | null
 }
 
+export type OAuthSchema = {
+  client_schema?: Array<ProviderConfig>
+  credentials_schema?: Array<ProviderConfig>
+}
+
 export type DatasourceProviderType =
   | 'local_file'
   | 'online_document'
@@ -2210,25 +1912,6 @@ export type ToolProviderIdentity = {
   tags?: Array<ToolLabelEnum> | null
 }
 
-export type EventEntity = {
-  description: CoreToolsEntitiesCommonEntitiesI18nObject
-  identity: EventIdentity
-  output_schema?: {
-    [key: string]: unknown
-  } | null
-  parameters?: Array<EventParameter>
-}
-
-export type TriggerProviderIdentity = {
-  author: string
-  description: CoreToolsEntitiesCommonEntitiesI18nObject
-  icon?: string | null
-  icon_dark?: string | null
-  label: CoreToolsEntitiesCommonEntitiesI18nObject
-  name: string
-  tags?: Array<string>
-}
-
 export type ProviderEntityResponse = {
   background?: string | null
   configurate_methods: Array<ConfigurateMethod>
@@ -2252,6 +1935,8 @@ export type PluginParameterAutoGenerate = {
   type: PluginParameterAutoGenerateType
 }
 
+export type ToolParameterForm = 'form' | 'llm' | 'schema'
+
 export type PluginParameterTemplate = {
   enabled?: boolean
 }
@@ -2272,20 +1957,6 @@ export type ToolParameterType =
   | 'select'
   | 'string'
   | 'system-files'
-
-export type EventParameterType =
-  | 'app-selector'
-  | 'array'
-  | 'boolean'
-  | 'checkbox'
-  | 'dynamic-select'
-  | 'file'
-  | 'files'
-  | 'model-selector'
-  | 'number'
-  | 'object'
-  | 'select'
-  | 'string'
 
 export type PriceConfigResponse = {
   currency: string
@@ -2401,6 +2072,19 @@ export type AccountWithRoleListResponseWritable = {
   accounts: Array<AccountWithRoleResponseWritable>
 }
 
+export type TriggerProviderApiEntityWritable = {
+  [key: string]: unknown
+}
+
+export type SubscriptionBuilderApiEntityWritable = {
+  [key: string]: unknown
+}
+
+export type TriggerProviderSubscriptionListResponseWritable =
+  Array<TriggerProviderSubscriptionApiEntityWritable>
+
+export type TriggerProviderListResponseWritable = Array<TriggerProviderApiEntityWritable>
+
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -2414,6 +2098,18 @@ export type AccountWithRoleResponseWritable = {
     [key: string]: string
   }>
   status: string
+}
+
+export type RequestLogWritable = {
+  [key: string]: unknown
+}
+
+export type TriggerProviderSubscriptionApiEntityWritable = {
+  [key: string]: unknown
+}
+
+export type TriggerProviderEntityWritable = {
+  [key: string]: unknown
 }
 
 export type GetWorkspacesData = {
@@ -2442,237 +2138,6 @@ export type PostWorkspacesCurrentResponses = {
 
 export type PostWorkspacesCurrentResponse =
   PostWorkspacesCurrentResponses[keyof PostWorkspacesCurrentResponses]
-
-export type GetWorkspacesCurrentAgentProviderByProviderNameData = {
-  body?: never
-  path: {
-    provider_name: string
-  }
-  query?: never
-  url: '/workspaces/current/agent-provider/{provider_name}'
-}
-
-export type GetWorkspacesCurrentAgentProviderByProviderNameResponses = {
-  200: AgentProviderResponse
-}
-
-export type GetWorkspacesCurrentAgentProviderByProviderNameResponse =
-  GetWorkspacesCurrentAgentProviderByProviderNameResponses[keyof GetWorkspacesCurrentAgentProviderByProviderNameResponses]
-
-export type GetWorkspacesCurrentAgentProvidersData = {
-  body?: never
-  path?: never
-  query?: never
-  url: '/workspaces/current/agent-providers'
-}
-
-export type GetWorkspacesCurrentAgentProvidersResponses = {
-  200: AgentProviderListResponse
-}
-
-export type GetWorkspacesCurrentAgentProvidersResponse =
-  GetWorkspacesCurrentAgentProvidersResponses[keyof GetWorkspacesCurrentAgentProvidersResponses]
-
-export type GetWorkspacesCurrentCustomizedSnippetsData = {
-  body?: never
-  path?: never
-  query?: {
-    creators?: Array<string>
-    is_published?: boolean
-    keyword?: string
-    limit?: number
-    page?: number
-    tag_ids?: Array<string>
-  }
-  url: '/workspaces/current/customized-snippets'
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsResponses = {
-  200: SnippetPaginationResponse
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsResponse =
-  GetWorkspacesCurrentCustomizedSnippetsResponses[keyof GetWorkspacesCurrentCustomizedSnippetsResponses]
-
-export type PostWorkspacesCurrentCustomizedSnippetsData = {
-  body: CreateSnippetPayload
-  path?: never
-  query?: never
-  url: '/workspaces/current/customized-snippets'
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsErrors = {
-  400: unknown
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsResponses = {
-  201: SnippetResponse
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsResponse =
-  PostWorkspacesCurrentCustomizedSnippetsResponses[keyof PostWorkspacesCurrentCustomizedSnippetsResponses]
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsData = {
-  body: SnippetImportPayload
-  path?: never
-  query?: never
-  url: '/workspaces/current/customized-snippets/imports'
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsErrors = {
-  400: unknown
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsResponses = {
-  200: SnippetImportResponse
-  202: SnippetImportResponse
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsResponse =
-  PostWorkspacesCurrentCustomizedSnippetsImportsResponses[keyof PostWorkspacesCurrentCustomizedSnippetsImportsResponses]
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmData = {
-  body?: never
-  path: {
-    import_id: string
-  }
-  query?: never
-  url: '/workspaces/current/customized-snippets/imports/{import_id}/confirm'
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmErrors = {
-  400: unknown
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmResponses = {
-  200: SnippetImportResponse
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmResponse =
-  PostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmResponses[keyof PostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmResponses]
-
-export type DeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdData = {
-  body?: never
-  path: {
-    snippet_id: string
-  }
-  query?: never
-  url: '/workspaces/current/customized-snippets/{snippet_id}'
-}
-
-export type DeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdErrors = {
-  404: unknown
-}
-
-export type DeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses = {
-  204: void
-}
-
-export type DeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdResponse =
-  DeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses[keyof DeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses]
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdData = {
-  body?: never
-  path: {
-    snippet_id: string
-  }
-  query?: never
-  url: '/workspaces/current/customized-snippets/{snippet_id}'
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdErrors = {
-  404: unknown
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses = {
-  200: SnippetResponse
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdResponse =
-  GetWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses[keyof GetWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses]
-
-export type PatchWorkspacesCurrentCustomizedSnippetsBySnippetIdData = {
-  body: UpdateSnippetPayload
-  path: {
-    snippet_id: string
-  }
-  query?: never
-  url: '/workspaces/current/customized-snippets/{snippet_id}'
-}
-
-export type PatchWorkspacesCurrentCustomizedSnippetsBySnippetIdErrors = {
-  400: unknown
-  404: unknown
-}
-
-export type PatchWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses = {
-  200: SnippetResponse
-}
-
-export type PatchWorkspacesCurrentCustomizedSnippetsBySnippetIdResponse =
-  PatchWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses[keyof PatchWorkspacesCurrentCustomizedSnippetsBySnippetIdResponses]
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesData = {
-  body?: never
-  path: {
-    snippet_id: string
-  }
-  query?: never
-  url: '/workspaces/current/customized-snippets/{snippet_id}/check-dependencies'
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesErrors = {
-  404: unknown
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesResponses = {
-  200: SnippetDependencyCheckResponse
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesResponse =
-  GetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesResponses[keyof GetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesResponses]
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportData = {
-  body?: never
-  path: {
-    snippet_id: string
-  }
-  query?: {
-    include_secret?: string
-  }
-  url: '/workspaces/current/customized-snippets/{snippet_id}/export'
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportErrors = {
-  404: unknown
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportResponses = {
-  200: TextFileResponse
-}
-
-export type GetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportResponse =
-  GetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportResponses[keyof GetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportResponses]
-
-export type PostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementData = {
-  body?: never
-  path: {
-    snippet_id: string
-  }
-  query?: never
-  url: '/workspaces/current/customized-snippets/{snippet_id}/use-count/increment'
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementErrors = {
-  404: unknown
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementResponses = {
-  200: SnippetUseCountResponse
-}
-
-export type PostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementResponse =
-  PostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementResponses[keyof PostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementResponses]
 
 export type GetWorkspacesCurrentDatasetOperatorsData = {
   body?: never
@@ -5080,81 +4545,6 @@ export type GetWorkspacesCurrentToolProviderMcpUpdateByProviderIdResponses = {
 export type GetWorkspacesCurrentToolProviderMcpUpdateByProviderIdResponse =
   GetWorkspacesCurrentToolProviderMcpUpdateByProviderIdResponses[keyof GetWorkspacesCurrentToolProviderMcpUpdateByProviderIdResponses]
 
-export type PostWorkspacesCurrentToolProviderWorkflowCreateData = {
-  body: WorkflowToolCreatePayload
-  path?: never
-  query?: never
-  url: '/workspaces/current/tool-provider/workflow/create'
-}
-
-export type PostWorkspacesCurrentToolProviderWorkflowCreateResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostWorkspacesCurrentToolProviderWorkflowCreateResponse =
-  PostWorkspacesCurrentToolProviderWorkflowCreateResponses[keyof PostWorkspacesCurrentToolProviderWorkflowCreateResponses]
-
-export type PostWorkspacesCurrentToolProviderWorkflowDeleteData = {
-  body: WorkflowToolDeletePayload
-  path?: never
-  query?: never
-  url: '/workspaces/current/tool-provider/workflow/delete'
-}
-
-export type PostWorkspacesCurrentToolProviderWorkflowDeleteResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostWorkspacesCurrentToolProviderWorkflowDeleteResponse =
-  PostWorkspacesCurrentToolProviderWorkflowDeleteResponses[keyof PostWorkspacesCurrentToolProviderWorkflowDeleteResponses]
-
-export type GetWorkspacesCurrentToolProviderWorkflowGetData = {
-  body?: never
-  path?: never
-  query?: {
-    workflow_app_id?: string
-    workflow_tool_id?: string
-  }
-  url: '/workspaces/current/tool-provider/workflow/get'
-}
-
-export type GetWorkspacesCurrentToolProviderWorkflowGetResponses = {
-  200: WorkflowToolDetailResponse
-}
-
-export type GetWorkspacesCurrentToolProviderWorkflowGetResponse =
-  GetWorkspacesCurrentToolProviderWorkflowGetResponses[keyof GetWorkspacesCurrentToolProviderWorkflowGetResponses]
-
-export type GetWorkspacesCurrentToolProviderWorkflowToolsData = {
-  body?: never
-  path?: never
-  query: {
-    workflow_tool_id: string
-  }
-  url: '/workspaces/current/tool-provider/workflow/tools'
-}
-
-export type GetWorkspacesCurrentToolProviderWorkflowToolsResponses = {
-  200: ToolApiListResponse
-}
-
-export type GetWorkspacesCurrentToolProviderWorkflowToolsResponse =
-  GetWorkspacesCurrentToolProviderWorkflowToolsResponses[keyof GetWorkspacesCurrentToolProviderWorkflowToolsResponses]
-
-export type PostWorkspacesCurrentToolProviderWorkflowUpdateData = {
-  body: WorkflowToolUpdatePayload
-  path?: never
-  query?: never
-  url: '/workspaces/current/tool-provider/workflow/update'
-}
-
-export type PostWorkspacesCurrentToolProviderWorkflowUpdateResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostWorkspacesCurrentToolProviderWorkflowUpdateResponse =
-  PostWorkspacesCurrentToolProviderWorkflowUpdateResponses[keyof PostWorkspacesCurrentToolProviderWorkflowUpdateResponses]
-
 export type GetWorkspacesCurrentToolProvidersData = {
   body?: never
   path?: never
@@ -5212,20 +4602,6 @@ export type GetWorkspacesCurrentToolsMcpResponses = {
 
 export type GetWorkspacesCurrentToolsMcpResponse =
   GetWorkspacesCurrentToolsMcpResponses[keyof GetWorkspacesCurrentToolsMcpResponses]
-
-export type GetWorkspacesCurrentToolsWorkflowData = {
-  body?: never
-  path?: never
-  query?: never
-  url: '/workspaces/current/tools/workflow'
-}
-
-export type GetWorkspacesCurrentToolsWorkflowResponses = {
-  200: ToolProviderListResponse
-}
-
-export type GetWorkspacesCurrentToolsWorkflowResponse =
-  GetWorkspacesCurrentToolsWorkflowResponses[keyof GetWorkspacesCurrentToolsWorkflowResponses]
 
 export type GetWorkspacesCurrentTriggerProviderByProviderIconData = {
   body?: never

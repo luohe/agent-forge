@@ -3,43 +3,6 @@
 import * as z from 'zod'
 
 /**
- * AgentProviderResponse
- */
-export const zAgentProviderResponse = z.record(z.string(), z.unknown())
-
-/**
- * AgentProviderListResponse
- */
-export const zAgentProviderListResponse = z.array(z.record(z.string(), z.unknown()))
-
-/**
- * SnippetImportPayload
- *
- * Payload for importing snippet from DSL.
- */
-export const zSnippetImportPayload = z.object({
-  description: z.string().nullish(),
-  mode: z.string(),
-  name: z.string().nullish(),
-  snippet_id: z.string().nullish(),
-  yaml_content: z.string().nullish(),
-  yaml_url: z.string().nullish(),
-})
-
-/**
- * TextFileResponse
- */
-export const zTextFileResponse = z.string()
-
-/**
- * SnippetUseCountResponse
- */
-export const zSnippetUseCountResponse = z.object({
-  result: z.string(),
-  use_count: z.int(),
-})
-
-/**
  * SimpleResultResponse
  */
 export const zSimpleResultResponse = z.object({
@@ -512,11 +475,9 @@ export const zMcpAuthResponse = z.object({
 })
 
 /**
- * WorkflowToolDeletePayload
+ * TriggerProviderApiEntity
  */
-export const zWorkflowToolDeletePayload = z.object({
-  workflow_tool_id: z.string(),
-})
+export const zTriggerProviderApiEntity = z.record(z.string(), z.unknown())
 
 /**
  * TriggerOAuthClientPayload
@@ -544,6 +505,18 @@ export const zTriggerSubscriptionBuilderCreatePayload = z.object({
 })
 
 /**
+ * SubscriptionBuilderApiEntity
+ */
+export const zSubscriptionBuilderApiEntity = z.record(z.string(), z.unknown())
+
+/**
+ * TriggerSubscriptionBuilderCreateResponse
+ */
+export const zTriggerSubscriptionBuilderCreateResponse = z.object({
+  subscription_builder: zSubscriptionBuilderApiEntity,
+})
+
+/**
  * TriggerSubscriptionBuilderVerifyPayload
  */
 export const zTriggerSubscriptionBuilderVerifyPayload = z.object({
@@ -563,6 +536,20 @@ export const zTriggerVerificationResponse = z.object({
 export const zTriggerProviderErrorResponse = z.object({
   error: z.string(),
 })
+
+/**
+ * TriggerOAuthAuthorizeResponse
+ */
+export const zTriggerOAuthAuthorizeResponse = z.object({
+  authorization_url: z.string(),
+  subscription_builder: zSubscriptionBuilderApiEntity,
+  subscription_builder_id: z.string(),
+})
+
+/**
+ * TriggerProviderListResponse
+ */
+export const zTriggerProviderListResponse = z.array(zTriggerProviderApiEntity)
 
 /**
  * WorkspaceCustomConfigPayload
@@ -654,166 +641,6 @@ export const zWorkspaceTenantResultResponse = z.object({
 export const zSwitchWorkspaceResponse = z.object({
   new_tenant: zTenantInfoResponse,
   result: z.string(),
-})
-
-/**
- * IconInfo
- *
- * Icon information model.
- */
-export const zIconInfo = z.object({
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: z.enum(['emoji', 'image']).nullish(),
-  icon_url: z.string().nullish(),
-})
-
-/**
- * UpdateSnippetPayload
- *
- * Payload for updating a snippet.
- */
-export const zUpdateSnippetPayload = z.object({
-  description: z.string().max(2000).nullish(),
-  icon_info: zIconInfo.nullish(),
-  name: z.string().min(1).max(255).nullish(),
-})
-
-/**
- * InputFieldDefinition
- *
- * Input field definition for snippet parameters.
- */
-export const zInputFieldDefinition = z.object({
-  default: z.string().nullish(),
-  hint: z.boolean().nullish(),
-  label: z.string().nullish(),
-  max_length: z.int().nullish(),
-  options: z.array(z.string()).nullish(),
-  placeholder: z.string().nullish(),
-  required: z.boolean().nullish(),
-  type: z.string().nullish(),
-})
-
-/**
- * CreateSnippetPayload
- *
- * Payload for creating a new snippet.
- */
-export const zCreateSnippetPayload = z.object({
-  description: z.string().max(2000).nullish(),
-  graph: z.record(z.string(), z.unknown()).nullish(),
-  icon_info: zIconInfo.nullish(),
-  input_fields: z.array(zInputFieldDefinition).nullish(),
-  name: z.string().min(1).max(255),
-  type: z.enum(['group', 'node']).optional().default('node'),
-})
-
-/**
- * SimpleAccountResponse
- */
-export const zSimpleAccountResponse = z.object({
-  email: z.string(),
-  id: z.string(),
-  name: z.string(),
-})
-
-/**
- * SnippetTagResponse
- */
-export const zSnippetTagResponse = z.object({
-  id: z.string(),
-  name: z.string(),
-  type: z.string(),
-})
-
-/**
- * SnippetType
- *
- * Snippet Type Enum
- */
-export const zSnippetType = z.enum(['group', 'node'])
-
-/**
- * SnippetResponse
- */
-export const zSnippetResponse = z.object({
-  created_at: z.int(),
-  created_by: zSimpleAccountResponse.nullable(),
-  description: z.string().nullable(),
-  graph: z.record(z.string(), z.unknown()),
-  icon_info: z.record(z.string(), z.unknown()).nullable(),
-  id: z.string(),
-  input_fields: z.array(z.record(z.string(), z.unknown())),
-  is_published: z.boolean(),
-  name: z.string(),
-  tags: z.array(zSnippetTagResponse),
-  type: zSnippetType,
-  updated_at: z.int(),
-  updated_by: zSimpleAccountResponse.nullable(),
-  use_count: z.int(),
-  version: z.int(),
-})
-
-/**
- * SnippetListItemResponse
- */
-export const zSnippetListItemResponse = z.object({
-  author_name: z.string().nullable(),
-  created_at: z.int(),
-  created_by: z.string().nullable(),
-  description: z.string().nullable(),
-  icon_info: z.record(z.string(), z.unknown()).nullable(),
-  id: z.string(),
-  is_published: z.boolean(),
-  name: z.string(),
-  tags: z.array(zSnippetTagResponse),
-  type: zSnippetType,
-  updated_at: z.int(),
-  updated_by: z.string().nullable(),
-  use_count: z.int(),
-  version: z.int(),
-})
-
-/**
- * SnippetPaginationResponse
- */
-export const zSnippetPaginationResponse = z.object({
-  data: z.array(zSnippetListItemResponse),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
-
-/**
- * ImportStatus
- */
-export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'failed', 'pending'])
-
-/**
- * DslImportWarning
- *
- * Portable DSL reference that could not be restored in the target workspace.
- */
-export const zDslImportWarning = z.object({
-  code: z.string(),
-  details: z.record(z.string(), z.unknown()).optional(),
-  message: z.string(),
-  path: z.string(),
-})
-
-/**
- * SnippetImportResponse
- */
-export const zSnippetImportResponse = z.object({
-  current_dsl_version: z.string(),
-  error: z.string(),
-  id: z.string(),
-  imported_dsl_version: z.string(),
-  snippet_id: z.string().nullable(),
-  status: zImportStatus,
-  warnings: z.array(zDslImportWarning),
 })
 
 /**
@@ -1334,36 +1161,6 @@ export const zBuiltinToolAddPayload = z.object({
 })
 
 /**
- * SubscriptionBuilderApiEntity
- */
-export const zSubscriptionBuilderApiEntity = z.object({
-  credential_type: zCredentialType,
-  credentials: z.record(z.string(), z.string()),
-  endpoint: z.string(),
-  id: z.string(),
-  name: z.string(),
-  parameters: z.record(z.string(), z.unknown()),
-  properties: z.record(z.string(), z.unknown()),
-  provider: z.string(),
-})
-
-/**
- * TriggerSubscriptionBuilderCreateResponse
- */
-export const zTriggerSubscriptionBuilderCreateResponse = z.object({
-  subscription_builder: zSubscriptionBuilderApiEntity,
-})
-
-/**
- * TriggerOAuthAuthorizeResponse
- */
-export const zTriggerOAuthAuthorizeResponse = z.object({
-  authorization_url: z.string(),
-  subscription_builder: zSubscriptionBuilderApiEntity,
-  subscription_builder_id: z.string(),
-})
-
-/**
  * ToolProviderCredentialApiEntity
  */
 export const zToolProviderCredentialApiEntity = z.object({
@@ -1509,20 +1306,9 @@ export const zMcpProviderUpdatePayload = z.object({
 })
 
 /**
- * TriggerCreationMethod
- */
-export const zTriggerCreationMethod = z.enum(['APIKEY', 'MANUAL', 'OAUTH'])
-
-/**
  * RequestLog
  */
-export const zRequestLog = z.object({
-  created_at: z.iso.datetime(),
-  endpoint: z.string(),
-  id: z.string(),
-  request: z.record(z.string(), z.unknown()),
-  response: z.record(z.string(), z.unknown()),
-})
+export const zRequestLog = z.record(z.string(), z.unknown())
 
 /**
  * TriggerSubscriptionBuilderLogsResponse
@@ -1534,17 +1320,7 @@ export const zTriggerSubscriptionBuilderLogsResponse = z.object({
 /**
  * TriggerProviderSubscriptionApiEntity
  */
-export const zTriggerProviderSubscriptionApiEntity = z.object({
-  credential_type: zCredentialType,
-  credentials: z.record(z.string(), z.unknown()),
-  endpoint: z.string(),
-  id: z.string(),
-  name: z.string(),
-  parameters: z.record(z.string(), z.unknown()),
-  properties: z.record(z.string(), z.unknown()),
-  provider: z.string(),
-  workflows_in_use: z.int(),
-})
+export const zTriggerProviderSubscriptionApiEntity = z.record(z.string(), z.unknown())
 
 /**
  * TriggerProviderSubscriptionListResponse
@@ -1552,53 +1328,6 @@ export const zTriggerProviderSubscriptionApiEntity = z.object({
 export const zTriggerProviderSubscriptionListResponse = z.array(
   zTriggerProviderSubscriptionApiEntity,
 )
-
-/**
- * PluginDependencyType
- */
-export const zPluginDependencyType = z.enum(['github', 'marketplace', 'package'])
-
-/**
- * Github
- */
-export const zGithub = z.object({
-  github_plugin_unique_identifier: z.string(),
-  package: z.string(),
-  repo: z.string(),
-  version: z.string(),
-})
-
-/**
- * Marketplace
- */
-export const zMarketplace = z.object({
-  marketplace_plugin_unique_identifier: z.string(),
-  version: z.string().nullish(),
-})
-
-/**
- * Package
- */
-export const zPackage = z.object({
-  plugin_unique_identifier: z.string(),
-  version: z.string().nullish(),
-})
-
-/**
- * PluginDependency
- */
-export const zPluginDependency = z.object({
-  current_identifier: z.string().nullish(),
-  type: zPluginDependencyType,
-  value: z.union([zGithub, zMarketplace, zPackage]),
-})
-
-/**
- * SnippetDependencyCheckResponse
- */
-export const zSnippetDependencyCheckResponse = z.object({
-  leaked_dependencies: z.array(zPluginDependency),
-})
 
 /**
  * ConfigurateMethod
@@ -1894,6 +1623,11 @@ export const zPlugins = z.object({
 })
 
 /**
+ * TriggerProviderEntity
+ */
+export const zTriggerProviderEntity = z.record(z.string(), z.unknown())
+
+/**
  * PluginInstallTaskStatus
  */
 export const zPluginInstallTaskStatus = z.enum(['failed', 'pending', 'running', 'success'])
@@ -1958,17 +1692,23 @@ export const zPluginInstallationSource = z.enum(['github', 'marketplace', 'packa
 export const zPluginBundleDependencyType = z.enum(['github', 'marketplace', 'package'])
 
 /**
- * PluginBundleDependency
+ * Github
  */
-export const zPluginBundleDependency = z.object({
-  type: zPluginBundleDependencyType,
-  value: z.union([zGithub, zMarketplace, zPackage]),
+export const zGithub = z.object({
+  packages: z.string(),
+  release: z.string(),
+  repo: z.string(),
+  repo_address: z.string(),
 })
 
 /**
- * PluginBundleUploadResponse
+ * Marketplace
  */
-export const zPluginBundleUploadResponse = z.array(zPluginBundleDependency)
+export const zMarketplace = z.object({
+  organization: z.string(),
+  plugin: z.string(),
+  version: z.string(),
+})
 
 /**
  * AuthorizedCategory
@@ -2189,72 +1929,6 @@ export const zTriggerOAuthClientResponse = z.object({
 })
 
 /**
- * ToolParameterForm
- */
-export const zToolParameterForm = z.enum(['form', 'llm', 'schema'])
-
-/**
- * WorkflowToolParameterConfiguration
- *
- * Workflow tool configuration
- */
-export const zWorkflowToolParameterConfiguration = z.object({
-  description: z.string(),
-  form: zToolParameterForm,
-  name: z.string(),
-})
-
-/**
- * WorkflowToolCreatePayload
- */
-export const zWorkflowToolCreatePayload = z.object({
-  description: z.string(),
-  icon: zToolEmojiIcon,
-  label: z.string(),
-  labels: z.array(z.string()).nullish(),
-  name: z.string(),
-  parameters: z.array(zWorkflowToolParameterConfiguration).optional(),
-  privacy_policy: z.string().nullish().default(''),
-  workflow_app_id: z.string(),
-})
-
-/**
- * WorkflowToolUpdatePayload
- */
-export const zWorkflowToolUpdatePayload = z.object({
-  description: z.string(),
-  icon: zToolEmojiIcon,
-  label: z.string(),
-  labels: z.array(z.string()).nullish(),
-  name: z.string(),
-  parameters: z.array(zWorkflowToolParameterConfiguration).optional(),
-  privacy_policy: z.string().nullish().default(''),
-  workflow_tool_id: z.string(),
-})
-
-/**
- * EventIdentity
- *
- * The identity of the event
- */
-export const zEventIdentity = z.object({
-  author: z.string(),
-  label: zI18nObject,
-  name: z.string(),
-  provider: z.string().nullish(),
-})
-
-/**
- * OAuthSchema
- *
- * OAuth schema
- */
-export const zOAuthSchema = z.object({
-  client_schema: z.array(zProviderConfig).optional(),
-  credentials_schema: z.array(zProviderConfig).optional(),
-})
-
-/**
  * EndpointDeclarationResponse
  */
 export const zEndpointDeclarationResponse = z.object({
@@ -2316,6 +1990,16 @@ export const zFieldModelSchema = z.object({
 export const zProviderQuotaType = z.enum(['free', 'paid', 'trial'])
 
 /**
+ * OAuthSchema
+ *
+ * OAuth schema
+ */
+export const zOAuthSchema = z.object({
+  client_schema: z.array(zProviderConfig).optional(),
+  credentials_schema: z.array(zProviderConfig).optional(),
+})
+
+/**
  * DatasourceProviderType
  *
  * Enum class for datasource provider
@@ -2349,19 +2033,9 @@ export const zEndpointProviderDeclaration = z.object({
 })
 
 /**
- * TriggerProviderIdentity
- *
- * The identity of the trigger provider
+ * ToolParameterForm
  */
-export const zTriggerProviderIdentity = z.object({
-  author: z.string(),
-  description: zCoreToolsEntitiesCommonEntitiesI18nObject,
-  icon: z.string().nullish(),
-  icon_dark: z.string().nullish(),
-  label: zCoreToolsEntitiesCommonEntitiesI18nObject,
-  name: z.string(),
-  tags: z.array(z.string()).optional(),
-})
+export const zToolParameterForm = z.enum(['form', 'llm', 'schema'])
 
 /**
  * PluginParameterTemplate
@@ -2391,26 +2065,6 @@ export const zToolParameterType = z.enum([
   'select',
   'string',
   'system-files',
-])
-
-/**
- * EventParameterType
- *
- * The type of the parameter
- */
-export const zEventParameterType = z.enum([
-  'app-selector',
-  'array',
-  'boolean',
-  'checkbox',
-  'dynamic-select',
-  'file',
-  'files',
-  'model-selector',
-  'number',
-  'object',
-  'select',
-  'string',
 ])
 
 /**
@@ -3043,6 +2697,103 @@ export const zPluginResourceRequirements = z.object({
 })
 
 /**
+ * PluginDeclaration
+ */
+export const zPluginDeclaration = z.object({
+  agent_strategy: zAgentStrategyProviderEntity.nullish(),
+  author: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+    .nullable(),
+  category: zPluginCategory,
+  created_at: z.iso.datetime(),
+  datasource: zDatasourceProviderEntity.nullish(),
+  description: zCoreToolsEntitiesCommonEntitiesI18nObject,
+  endpoint: zEndpointProviderDeclaration.nullish(),
+  icon: z.string(),
+  icon_dark: z.string().nullish(),
+  label: zCoreToolsEntitiesCommonEntitiesI18nObject,
+  meta: zMeta,
+  model: zProviderEntity.nullish(),
+  name: z.string().regex(/^[a-z0-9_-]{1,128}$/),
+  plugins: zPlugins,
+  repo: z.string().nullish(),
+  resource: zPluginResourceRequirements,
+  tags: z.array(z.string()).optional(),
+  tool: zToolProviderEntity.nullish(),
+  trigger: zTriggerProviderEntity.nullish(),
+  verified: z.boolean().optional().default(false),
+  version: z.string(),
+})
+
+/**
+ * PluginManifestResponse
+ */
+export const zPluginManifestResponse = z.object({
+  manifest: zPluginDeclaration,
+})
+
+/**
+ * PluginDecodeResponse
+ */
+export const zPluginDecodeResponse = z.object({
+  manifest: zPluginDeclaration,
+  unique_identifier: z.string(),
+  verification: zPluginVerification.nullish(),
+})
+
+/**
+ * PluginEntity
+ */
+export const zPluginEntity = z.object({
+  checksum: z.string(),
+  created_at: z.iso.datetime(),
+  declaration: zPluginDeclaration,
+  endpoints_active: z.int(),
+  endpoints_setups: z.int(),
+  id: z.string(),
+  installation_id: z.string(),
+  meta: z.record(z.string(), z.unknown()),
+  name: z.string(),
+  plugin_id: z.string(),
+  plugin_unique_identifier: z.string(),
+  runtime_type: z.string(),
+  source: zPluginInstallationSource,
+  tenant_id: z.string(),
+  updated_at: z.iso.datetime(),
+  version: z.string(),
+})
+
+/**
+ * PluginListResponse
+ */
+export const zPluginListResponse = z.object({
+  plugins: z.array(zPluginEntity),
+  total: z.int(),
+})
+
+/**
+ * Package
+ */
+export const zPackage = z.object({
+  manifest: zPluginDeclaration,
+  unique_identifier: z.string(),
+})
+
+/**
+ * PluginBundleDependency
+ */
+export const zPluginBundleDependency = z.object({
+  type: zPluginBundleDependencyType,
+  value: z.union([zGithub, zMarketplace, zPackage]),
+})
+
+/**
+ * PluginBundleUploadResponse
+ */
+export const zPluginBundleUploadResponse = z.array(zPluginBundleDependency)
+
+/**
  * PluginParameterAutoGenerateType
  */
 export const zPluginParameterAutoGenerateType = z.enum(['prompt_instruction'])
@@ -3185,194 +2936,24 @@ export const zToolProviderApiEntityResponse = z.object({
 })
 
 /**
- * WorkflowToolDetailResponse
- */
-export const zWorkflowToolDetailResponse = z.object({
-  description: z.string(),
-  icon: zToolEmojiIcon,
-  label: z.string(),
-  name: z.string(),
-  output_schema: z.record(z.string(), z.unknown()).optional(),
-  parameters: z.array(zWorkflowToolParameterConfiguration),
-  privacy_policy: z.string().nullish(),
-  synced: z.boolean(),
-  tool: zToolApiEntity,
-  workflow_app_id: z.string(),
-  workflow_tool_id: z.string(),
-})
-
-/**
  * ToolProviderListResponse
  */
 export const zToolProviderListResponse = z.array(zToolProviderApiEntityResponse)
 
 /**
- * EventParameter
- *
- * The parameter of the event
- */
-export const zEventParameter = z.object({
-  auto_generate: zPluginParameterAutoGenerate.nullish(),
-  default: z.union([z.int(), z.number(), z.string(), z.array(z.unknown())]).nullish(),
-  description: zI18nObject.nullish(),
-  label: zI18nObject,
-  max: z.union([z.number(), z.int()]).nullish(),
-  min: z.union([z.number(), z.int()]).nullish(),
-  multiple: z.boolean().optional().default(false),
-  name: z.string(),
-  options: z.array(zPluginParameterOption).nullish(),
-  precision: z.int().nullish(),
-  required: z.boolean().optional().default(false),
-  scope: z.string().nullish(),
-  template: zPluginParameterTemplate.nullish(),
-  type: zEventParameterType,
-})
-
-/**
- * EventApiEntity
- */
-export const zEventApiEntity = z.object({
-  description: zI18nObject,
-  identity: zEventIdentity,
-  name: z.string(),
-  output_schema: z.record(z.string(), z.unknown()).nullable(),
-  parameters: z.array(zEventParameter),
-})
-
-/**
- * SubscriptionConstructor
- *
- * The subscription constructor of the trigger provider
- */
-export const zSubscriptionConstructor = z.object({
-  credentials_schema: z.array(zProviderConfig).optional(),
-  oauth_schema: zOAuthSchema.nullish(),
-  parameters: z.array(zEventParameter).optional(),
-})
-
-/**
  * TriggerProviderApiEntity
  */
-export const zTriggerProviderApiEntity = z.object({
-  author: z.string(),
-  description: zI18nObject,
-  events: z.array(zEventApiEntity),
-  icon: z.string().nullish(),
-  icon_dark: z.string().nullish(),
-  label: zI18nObject,
-  name: z.string(),
-  plugin_id: z.string().nullish().default(''),
-  plugin_unique_identifier: z.string().nullish().default(''),
-  subscription_constructor: zSubscriptionConstructor.nullish(),
-  subscription_schema: z.array(zProviderConfig).optional(),
-  supported_creation_methods: z.array(zTriggerCreationMethod).optional(),
-  tags: z.array(z.string()).optional(),
-})
+export const zTriggerProviderApiEntityWritable = z.record(z.string(), z.unknown())
+
+/**
+ * SubscriptionBuilderApiEntity
+ */
+export const zSubscriptionBuilderApiEntityWritable = z.record(z.string(), z.unknown())
 
 /**
  * TriggerProviderListResponse
  */
-export const zTriggerProviderListResponse = z.array(zTriggerProviderApiEntity)
-
-/**
- * EventEntity
- *
- * The configuration of an event
- */
-export const zEventEntity = z.object({
-  description: zCoreToolsEntitiesCommonEntitiesI18nObject,
-  identity: zEventIdentity,
-  output_schema: z.record(z.string(), z.unknown()).nullish(),
-  parameters: z.array(zEventParameter).optional(),
-})
-
-/**
- * TriggerProviderEntity
- *
- * The configuration of a trigger provider
- */
-export const zTriggerProviderEntity = z.object({
-  events: z.array(zEventEntity).optional(),
-  identity: zTriggerProviderIdentity,
-  subscription_constructor: zSubscriptionConstructor.nullish(),
-  subscription_schema: z.array(zProviderConfig).optional(),
-})
-
-/**
- * PluginDeclaration
- */
-export const zPluginDeclaration = z.object({
-  agent_strategy: zAgentStrategyProviderEntity.nullish(),
-  author: z
-    .string()
-    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
-    .nullable(),
-  category: zPluginCategory,
-  created_at: z.iso.datetime(),
-  datasource: zDatasourceProviderEntity.nullish(),
-  description: zCoreToolsEntitiesCommonEntitiesI18nObject,
-  endpoint: zEndpointProviderDeclaration.nullish(),
-  icon: z.string(),
-  icon_dark: z.string().nullish(),
-  label: zCoreToolsEntitiesCommonEntitiesI18nObject,
-  meta: zMeta,
-  model: zProviderEntity.nullish(),
-  name: z.string().regex(/^[a-z0-9_-]{1,128}$/),
-  plugins: zPlugins,
-  repo: z.string().nullish(),
-  resource: zPluginResourceRequirements,
-  tags: z.array(z.string()).optional(),
-  tool: zToolProviderEntity.nullish(),
-  trigger: zTriggerProviderEntity.nullish(),
-  verified: z.boolean().optional().default(false),
-  version: z.string(),
-})
-
-/**
- * PluginManifestResponse
- */
-export const zPluginManifestResponse = z.object({
-  manifest: zPluginDeclaration,
-})
-
-/**
- * PluginDecodeResponse
- */
-export const zPluginDecodeResponse = z.object({
-  manifest: zPluginDeclaration,
-  unique_identifier: z.string(),
-  verification: zPluginVerification.nullish(),
-})
-
-/**
- * PluginEntity
- */
-export const zPluginEntity = z.object({
-  checksum: z.string(),
-  created_at: z.iso.datetime(),
-  declaration: zPluginDeclaration,
-  endpoints_active: z.int(),
-  endpoints_setups: z.int(),
-  id: z.string(),
-  installation_id: z.string(),
-  meta: z.record(z.string(), z.unknown()),
-  name: z.string(),
-  plugin_id: z.string(),
-  plugin_unique_identifier: z.string(),
-  runtime_type: z.string(),
-  source: zPluginInstallationSource,
-  tenant_id: z.string(),
-  updated_at: z.iso.datetime(),
-  version: z.string(),
-})
-
-/**
- * PluginListResponse
- */
-export const zPluginListResponse = z.object({
-  plugins: z.array(zPluginEntity),
-  total: z.int(),
-})
+export const zTriggerProviderListResponseWritable = z.array(zTriggerProviderApiEntityWritable)
 
 /**
  * AccountWithRoleResponse
@@ -3398,6 +2979,28 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * RequestLog
+ */
+export const zRequestLogWritable = z.record(z.string(), z.unknown())
+
+/**
+ * TriggerProviderSubscriptionApiEntity
+ */
+export const zTriggerProviderSubscriptionApiEntityWritable = z.record(z.string(), z.unknown())
+
+/**
+ * TriggerProviderSubscriptionListResponse
+ */
+export const zTriggerProviderSubscriptionListResponseWritable = z.array(
+  zTriggerProviderSubscriptionApiEntityWritable,
+)
+
+/**
+ * TriggerProviderEntity
+ */
+export const zTriggerProviderEntityWritable = z.record(z.string(), z.unknown())
+
+/**
  * Success
  */
 export const zGetWorkspacesResponse = zTenantListResponse
@@ -3406,120 +3009,6 @@ export const zGetWorkspacesResponse = zTenantListResponse
  * Success
  */
 export const zPostWorkspacesCurrentResponse = zTenantInfoResponse
-
-export const zGetWorkspacesCurrentAgentProviderByProviderNamePath = z.object({
-  provider_name: z.string(),
-})
-
-/**
- * Success
- */
-export const zGetWorkspacesCurrentAgentProviderByProviderNameResponse = zAgentProviderResponse
-
-/**
- * Success
- */
-export const zGetWorkspacesCurrentAgentProvidersResponse = zAgentProviderListResponse
-
-export const zGetWorkspacesCurrentCustomizedSnippetsQuery = z.object({
-  creators: z.array(z.string()).optional(),
-  is_published: z.boolean().optional(),
-  keyword: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  page: z.int().gte(1).lte(99999).optional().default(1),
-  tag_ids: z.array(z.string()).optional(),
-})
-
-/**
- * Snippets retrieved successfully
- */
-export const zGetWorkspacesCurrentCustomizedSnippetsResponse = zSnippetPaginationResponse
-
-export const zPostWorkspacesCurrentCustomizedSnippetsBody = zCreateSnippetPayload
-
-/**
- * Snippet created successfully
- */
-export const zPostWorkspacesCurrentCustomizedSnippetsResponse = zSnippetResponse
-
-export const zPostWorkspacesCurrentCustomizedSnippetsImportsBody = zSnippetImportPayload
-
-/**
- * Snippet imported successfully
- */
-export const zPostWorkspacesCurrentCustomizedSnippetsImportsResponse = zSnippetImportResponse
-
-export const zPostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmPath = z.object({
-  import_id: z.string(),
-})
-
-/**
- * Import confirmed successfully
- */
-export const zPostWorkspacesCurrentCustomizedSnippetsImportsByImportIdConfirmResponse =
-  zSnippetImportResponse
-
-export const zDeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdPath = z.object({
-  snippet_id: z.uuid(),
-})
-
-/**
- * Snippet deleted successfully
- */
-export const zDeleteWorkspacesCurrentCustomizedSnippetsBySnippetIdResponse = z.void()
-
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdPath = z.object({
-  snippet_id: z.uuid(),
-})
-
-/**
- * Snippet retrieved successfully
- */
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdResponse = zSnippetResponse
-
-export const zPatchWorkspacesCurrentCustomizedSnippetsBySnippetIdBody = zUpdateSnippetPayload
-
-export const zPatchWorkspacesCurrentCustomizedSnippetsBySnippetIdPath = z.object({
-  snippet_id: z.uuid(),
-})
-
-/**
- * Snippet updated successfully
- */
-export const zPatchWorkspacesCurrentCustomizedSnippetsBySnippetIdResponse = zSnippetResponse
-
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesPath = z.object({
-  snippet_id: z.uuid(),
-})
-
-/**
- * Dependencies checked successfully
- */
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdCheckDependenciesResponse =
-  zSnippetDependencyCheckResponse
-
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportPath = z.object({
-  snippet_id: z.uuid(),
-})
-
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportQuery = z.object({
-  include_secret: z.string().optional().default('false'),
-})
-
-/**
- * Snippet exported successfully
- */
-export const zGetWorkspacesCurrentCustomizedSnippetsBySnippetIdExportResponse = zTextFileResponse
-
-export const zPostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementPath = z.object({
-  snippet_id: z.uuid(),
-})
-
-/**
- * Use count incremented successfully
- */
-export const zPostWorkspacesCurrentCustomizedSnippetsBySnippetIdUseCountIncrementResponse =
-  zSnippetUseCountResponse
 
 /**
  * Success
@@ -4975,46 +4464,6 @@ export const zGetWorkspacesCurrentToolProviderMcpUpdateByProviderIdPath = z.obje
 export const zGetWorkspacesCurrentToolProviderMcpUpdateByProviderIdResponse =
   zToolProviderApiEntityResponse
 
-export const zPostWorkspacesCurrentToolProviderWorkflowCreateBody = zWorkflowToolCreatePayload
-
-/**
- * Workflow tool created successfully
- */
-export const zPostWorkspacesCurrentToolProviderWorkflowCreateResponse = zSimpleResultResponse
-
-export const zPostWorkspacesCurrentToolProviderWorkflowDeleteBody = zWorkflowToolDeletePayload
-
-/**
- * Workflow tool deleted successfully
- */
-export const zPostWorkspacesCurrentToolProviderWorkflowDeleteResponse = zSimpleResultResponse
-
-export const zGetWorkspacesCurrentToolProviderWorkflowGetQuery = z.object({
-  workflow_app_id: z.string().optional(),
-  workflow_tool_id: z.string().optional(),
-})
-
-/**
- * Workflow tool retrieved successfully
- */
-export const zGetWorkspacesCurrentToolProviderWorkflowGetResponse = zWorkflowToolDetailResponse
-
-export const zGetWorkspacesCurrentToolProviderWorkflowToolsQuery = z.object({
-  workflow_tool_id: z.string(),
-})
-
-/**
- * Workflow provider tools retrieved successfully
- */
-export const zGetWorkspacesCurrentToolProviderWorkflowToolsResponse = zToolApiListResponse
-
-export const zPostWorkspacesCurrentToolProviderWorkflowUpdateBody = zWorkflowToolUpdatePayload
-
-/**
- * Workflow tool updated successfully
- */
-export const zPostWorkspacesCurrentToolProviderWorkflowUpdateResponse = zSimpleResultResponse
-
 export const zGetWorkspacesCurrentToolProvidersQuery = z.object({
   type: z.enum(['api', 'builtin', 'mcp', 'model', 'workflow']).optional(),
 })
@@ -5038,11 +4487,6 @@ export const zGetWorkspacesCurrentToolsBuiltinResponse = zToolProviderListRespon
  * MCP tools retrieved successfully
  */
 export const zGetWorkspacesCurrentToolsMcpResponse = zToolProviderListResponse
-
-/**
- * Workflow tools retrieved successfully
- */
-export const zGetWorkspacesCurrentToolsWorkflowResponse = zToolProviderListResponse
 
 export const zGetWorkspacesCurrentTriggerProviderByProviderIconPath = z.object({
   provider: z.string(),

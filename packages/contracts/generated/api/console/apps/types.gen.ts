@@ -17,7 +17,7 @@ export type CreateAppPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: IconType | null
-  mode: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
+  mode: 'advanced-chat' | 'agent' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
   name: string
 }
 
@@ -84,14 +84,6 @@ export type RecentAppListResponse = {
   data: Array<RecentAppResponse>
 }
 
-export type WorkflowOnlineUsersPayload = {
-  app_ids?: Array<string>
-}
-
-export type WorkflowOnlineUsersResponse = {
-  data: Array<WorkflowOnlineUsersByApp>
-}
-
 export type UpdateAppPayload = {
   description?: string | null
   icon?: string | null
@@ -100,231 +92,6 @@ export type UpdateAppPayload = {
   max_active_requests?: number | null
   name: string
   use_icon_as_answer_icon?: boolean | null
-}
-
-export type AdvancedChatWorkflowRunPaginationResponse = {
-  data: Array<AdvancedChatWorkflowRunForListResponse>
-  has_more: boolean
-  limit: number
-}
-
-export type WorkflowRunCountResponse = {
-  failed: number
-  partial_succeeded: number
-  running: number
-  stopped: number
-  succeeded: number
-  total: number
-}
-
-export type HumanInputFormPreviewPayload = {
-  inputs?: {
-    [key: string]: unknown
-  }
-}
-
-export type HumanInputFormPreviewResponse = {
-  actions?: Array<{
-    [key: string]: unknown
-  }>
-  display_in_ui?: boolean | null
-  expiration_time?: number | null
-  form_content: string
-  form_id: string
-  form_token?: string | null
-  inputs?: Array<{
-    [key: string]: unknown
-  }>
-  node_id: string
-  node_title: string
-  resolved_default_values?: {
-    [key: string]: unknown
-  }
-}
-
-export type HumanInputFormSubmitPayload = {
-  action: string
-  form_inputs: {
-    [key: string]: unknown
-  }
-  inputs: {
-    [key: string]: unknown
-  }
-}
-
-export type HumanInputFormSubmitResponse = {
-  [key: string]: unknown
-}
-
-export type IterationNodeRunPayload = {
-  inputs?: {
-    [key: string]: unknown
-  } | null
-}
-
-export type GeneratedAppResponse = JsonValue
-
-export type LoopNodeRunPayload = {
-  inputs?: {
-    [key: string]: unknown
-  } | null
-}
-
-export type AdvancedChatWorkflowRunPayload = {
-  conversation_id?: string | null
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
-  inputs?: {
-    [key: string]: unknown
-  } | null
-  parent_message_id?: string | null
-  query?: string
-}
-
-export type AgentConfigFileListResponse = {
-  agent_id: string
-  config_version: AgentConfigVersionResponse
-  items?: Array<AgentConfigFileItemResponse>
-}
-
-export type AgentConfigFileUploadPayload = {
-  upload_file_id: string
-}
-
-export type AgentConfigFileUploadResponse = {
-  config_version: AgentConfigVersionResponse
-  file: AgentConfigFileItemResponse
-}
-
-export type AgentConfigDeleteResponse = {
-  removed_names?: Array<string>
-  result: 'success'
-}
-
-export type AgentConfigDownloadResponse = {
-  url: string
-}
-
-export type AgentConfigFilePreviewResponse = {
-  binary: boolean
-  name: string
-  size?: number | null
-  text?: string | null
-  truncated: boolean
-}
-
-export type AgentConfigManifestResponse = {
-  agent_id: string
-  config_version: AgentConfigVersionResponse
-  env_keys?: Array<string>
-  files?: AgentConfigFileItemsResponse
-  note?: string
-  skills?: AgentConfigSkillItemsResponse
-}
-
-export type AgentConfigSkillListResponse = {
-  agent_id: string
-  config_version: AgentConfigVersionResponse
-  items?: Array<AgentConfigSkillItemResponse>
-}
-
-export type AgentConfigSkillUploadResponse = {
-  config_version: AgentConfigVersionResponse
-  skill: AgentConfigSkillItemResponse
-}
-
-export type AgentConfigSkillFilePreviewResponse = {
-  binary: boolean
-  path: string
-  size?: number | null
-  text?: string | null
-  truncated: boolean
-}
-
-export type AgentConfigSkillInspectResponse = {
-  description?: string
-  file_tree?: Array<{
-    [key: string]: unknown
-  }> | null
-  files?: Array<AgentConfigSkillFileResponse>
-  hash?: string | null
-  id: string
-  mime_type?: string | null
-  name: string
-  size?: number | null
-  skill_md: AgentConfigSkillMarkdownResponse
-  source: 'config_skill_zip'
-  warnings?: Array<string>
-}
-
-export type AgentDriveListResponse = {
-  items?: Array<AgentDriveItemResponse>
-}
-
-export type AgentDriveDownloadResponse = {
-  url: string
-}
-
-export type AgentDrivePreviewResponse = {
-  binary: boolean
-  key: string
-  size?: number | null
-  text?: string | null
-  truncated: boolean
-}
-
-export type AgentDriveSkillListResponse = {
-  items?: Array<AgentDriveSkillItemResponse>
-}
-
-export type AgentDriveSkillInspectResponse = {
-  archive_key?: string | null
-  created_at?: number | null
-  description: string
-  file_tree?: Array<{
-    [key: string]: unknown
-  }>
-  files?: Array<AgentDriveSkillFileResponse>
-  hash?: string | null
-  mime_type?: string | null
-  name: string
-  path: string
-  size?: number | null
-  skill_md: AgentDriveSkillMarkdownResponse
-  skill_md_key: string
-  source: string
-  warnings?: Array<string>
-}
-
-export type AgentDriveDeleteResponse = {
-  removed_keys?: Array<string>
-  result: string
-}
-
-export type AgentDriveFilePayload = {
-  upload_file_id: string
-}
-
-export type AgentDriveFileCommitResponse = {
-  file: AgentDriveFileResponse
-}
-
-export type AgentLogResponse = {
-  files?: Array<unknown>
-  iterations: Array<AgentIterationLogResponse>
-  meta: AgentLogMetaResponse
-}
-
-export type AgentSkillUploadResponse = {
-  manifest: SkillManifest
-  skill: AgentUploadedSkillResponse
-}
-
-export type SkillToolInferenceResult = {
-  cli_tools?: Array<CliToolSuggestion>
-  inferable: boolean
-  reason?: string | null
 }
 
 export type AnnotationReplyPayload = {
@@ -520,18 +287,6 @@ export type PaginatedConversationVariableResponse = {
   limit: number
   page: number
   total: number
-}
-
-export type ConvertToWorkflowPayload = {
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: string | null
-  name?: string | null
-}
-
-export type NewAppResponse = {
-  new_app_id: string
-  permission_keys?: Array<string>
 }
 
 export type CopyAppPayload = {
@@ -787,496 +542,6 @@ export type TraceConfigPayload = {
   tracing_provider: string
 }
 
-export type ParserEnable = {
-  enable_trigger: boolean
-  trigger_id: string
-}
-
-export type WorkflowTriggerResponse = {
-  created_at?: string | null
-  icon: string
-  id: string
-  node_id: string
-  provider_name: string
-  status: string
-  title: string
-  trigger_type: string
-  updated_at?: string | null
-}
-
-export type WorkflowTriggerListResponse = {
-  data: Array<WorkflowTriggerResponse>
-}
-
-export type WorkflowAppLogPaginationResponse = {
-  data: Array<WorkflowAppLogPartialResponse>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
-export type WorkflowArchivedLogPaginationResponse = {
-  data: Array<WorkflowArchivedLogPartialResponse>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
-export type WorkflowRunPaginationResponse = {
-  data: Array<WorkflowRunForListResponse>
-  has_more: boolean
-  limit: number
-}
-
-export type WorkflowRunDetailResponse = {
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  created_by_end_user?: SimpleEndUser | null
-  created_by_role?: string | null
-  elapsed_time?: number | null
-  error?: string | null
-  exceptions_count?: number | null
-  finished_at?: number | null
-  graph: unknown
-  id: string
-  inputs: unknown
-  outputs: unknown
-  status?: string | null
-  total_steps?: number | null
-  total_tokens?: number | null
-  version?: string | null
-}
-
-export type WorkflowRunExportResponse = {
-  presigned_url?: string | null
-  presigned_url_expires_at?: string | null
-  status: string
-}
-
-export type WorkflowRunNodeExecutionListResponse = {
-  data: Array<WorkflowRunNodeExecutionResponse>
-}
-
-export type SandboxListResponse = {
-  entries?: Array<SandboxFileEntryResponse>
-  path: string
-  truncated?: boolean
-}
-
-export type SandboxReadResponse = {
-  binary: boolean
-  path: string
-  size?: number | null
-  text?: string | null
-  truncated: boolean
-}
-
-export type WorkflowAgentSandboxUploadPayload = {
-  node_execution_id?: string | null
-  path: string
-}
-
-export type SandboxUploadResponse = {
-  url: string
-}
-
-export type WorkflowCommentBasicList = {
-  data: Array<WorkflowCommentBasic>
-}
-
-export type WorkflowCommentCreatePayload = {
-  content: string
-  mentioned_user_ids?: Array<string>
-  position_x: number
-  position_y: number
-}
-
-export type WorkflowCommentCreate = {
-  created_at?: number | null
-  id: string
-}
-
-export type WorkflowCommentMentionUsersPayload = {
-  users: Array<AccountWithRoleResponse>
-}
-
-export type WorkflowCommentDetail = {
-  content: string
-  created_at?: number | null
-  created_by: string
-  created_by_account?: WorkflowCommentAccount | null
-  id: string
-  mentions: Array<WorkflowCommentMention>
-  position_x: number
-  position_y: number
-  replies: Array<WorkflowCommentReply>
-  resolved: boolean
-  resolved_at?: number | null
-  resolved_by?: string | null
-  resolved_by_account?: WorkflowCommentAccount | null
-  updated_at?: number | null
-}
-
-export type WorkflowCommentUpdatePayload = {
-  content: string
-  mentioned_user_ids?: Array<string> | null
-  position_x?: number | null
-  position_y?: number | null
-}
-
-export type WorkflowCommentUpdate = {
-  id: string
-  updated_at?: number | null
-}
-
-export type WorkflowCommentReplyPayload = {
-  content: string
-  mentioned_user_ids?: Array<string>
-}
-
-export type WorkflowCommentReplyCreate = {
-  created_at?: number | null
-  id: string
-}
-
-export type WorkflowCommentReplyUpdate = {
-  id: string
-  updated_at?: number | null
-}
-
-export type WorkflowCommentResolve = {
-  id: string
-  resolved: boolean
-  resolved_at?: number | null
-  resolved_by?: string | null
-}
-
-export type WorkflowAverageAppInteractionStatisticResponse = {
-  data: Array<WorkflowAverageAppInteractionStatisticItem>
-}
-
-export type WorkflowDailyRunsStatisticResponse = {
-  data: Array<WorkflowDailyRunsStatisticItem>
-}
-
-export type WorkflowDailyTerminalsStatisticResponse = {
-  data: Array<WorkflowDailyTerminalsStatisticItem>
-}
-
-export type WorkflowDailyTokenCostStatisticResponse = {
-  data: Array<WorkflowDailyTokenCostStatisticItem>
-}
-
-export type WorkflowPaginationResponse = {
-  has_more: boolean
-  items: Array<WorkflowResponse>
-  limit: number
-  page: number
-}
-
-export type DefaultBlockConfigsResponse = Array<{
-  [key: string]: unknown
-}>
-
-export type DefaultBlockConfigResponse = {
-  [key: string]: unknown
-}
-
-export type WorkflowResponse = {
-  conversation_variables: Array<WorkflowConversationVariableResponse>
-  created_at: number
-  created_by?: SimpleAccountResponse | null
-  environment_variables: Array<WorkflowEnvironmentVariableResponse>
-  features: {
-    [key: string]: unknown
-  }
-  graph: {
-    [key: string]: unknown
-  }
-  hash: string
-  id: string
-  marked_comment: string
-  marked_name: string
-  rag_pipeline_variables: Array<PipelineVariableResponse>
-  tool_published: boolean
-  updated_at: number
-  updated_by?: SimpleAccountResponse | null
-  version: string
-}
-
-export type SyncDraftWorkflowPayload = {
-  _is_collaborative?: boolean
-  conversation_variables?: Array<{
-    [key: string]: unknown
-  }>
-  environment_variables?: Array<{
-    [key: string]: unknown
-  }>
-  features: {
-    [key: string]: unknown
-  }
-  graph: {
-    [key: string]: unknown
-  }
-  hash?: string | null
-}
-
-export type SyncDraftWorkflowResponse = {
-  hash: string
-  result: string
-  updated_at: number
-}
-
-export type WorkflowDraftVariableList = {
-  items?: Array<WorkflowDraftVariable>
-}
-
-export type ConversationVariableUpdatePayload = {
-  conversation_variables: Array<ConversationVariableItemPayload>
-}
-
-export type EnvironmentVariableListResponse = {
-  items: Array<EnvironmentVariableItemResponse>
-}
-
-export type EnvironmentVariableUpdatePayload = {
-  environment_variables: Array<EnvironmentVariableItemPayload>
-}
-
-export type WorkflowFeaturesPayload = {
-  features: WorkflowFeaturesConfigPayload
-}
-
-export type HumanInputDeliveryTestPayload = {
-  delivery_method_id: string
-  inputs?: {
-    [key: string]: unknown
-  }
-}
-
-export type EmptyObjectResponse = {
-  [key: string]: unknown
-}
-
-export type WorkflowAgentComposerResponse = {
-  active_config_snapshot?: AgentConfigSnapshotSummaryResponse | null
-  agent?: AgentComposerAgentResponse | null
-  agent_soul: AgentSoulConfig
-  app_id?: string | null
-  backing_app_id?: string | null
-  binding?: AgentComposerBindingResponse | null
-  chat_endpoint?: string | null
-  debug_conversation_has_messages?: boolean
-  debug_conversation_id?: string | null
-  debug_conversation_message_count?: number
-  effective_declared_outputs?: Array<DeclaredOutputConfig>
-  hidden_app_backed?: boolean
-  impact_summary?: AgentComposerImpactResponse | null
-  node_id?: string | null
-  node_job: WorkflowNodeJobConfig
-  save_options: Array<ComposerSaveStrategy>
-  soul_lock: AgentComposerSoulLockResponse
-  validation?: ComposerValidationFindingsResponse | null
-  variant: 'workflow'
-  workflow_id?: string | null
-}
-
-export type ComposerSavePayload = {
-  agent_soul?: AgentSoulConfig | null
-  binding?: ComposerBindingPayload | null
-  client_revision_id?: string | null
-  description?: string | null
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: AgentIconType | null
-  idempotency_key?: string | null
-  new_agent_name?: string | null
-  node_job?: WorkflowNodeJobConfig | null
-  role?: string | null
-  save_strategy: ComposerSaveStrategy
-  soul_lock?: ComposerSoulLockPayload
-  variant: ComposerVariant
-  version_note?: string | null
-}
-
-export type AgentComposerCandidatesResponse = {
-  allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
-  allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
-  capabilities?: ComposerCandidateCapabilities
-  truncated?: boolean
-  variant: ComposerVariant
-}
-
-export type WorkflowComposerCopyFromRosterPayload = {
-  idempotency_key?: string | null
-  source_agent_id: string
-  source_snapshot_id?: string | null
-}
-
-export type AgentComposerImpactResponse = {
-  bindings?: Array<AgentComposerImpactBindingResponse>
-  current_snapshot_id?: string | null
-  workflow_node_count: number
-}
-
-export type AgentComposerValidateResponse = {
-  errors?: Array<string>
-  knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
-  warnings?: Array<ComposerValidationWarningResponse>
-}
-
-export type WorkflowRunNodeExecutionResponse = {
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  created_by_end_user?: SimpleEndUser | null
-  created_by_role?: string | null
-  elapsed_time?: number | null
-  error?: string | null
-  execution_metadata?: unknown
-  extras?: unknown
-  finished_at?: number | null
-  id: string
-  index?: number | null
-  inputs?: unknown
-  inputs_truncated?: boolean | null
-  node_id?: string | null
-  node_type?: string | null
-  outputs?: unknown
-  outputs_truncated?: boolean | null
-  predecessor_node_id?: string | null
-  process_data?: unknown
-  process_data_truncated?: boolean | null
-  retry_index?: number | null
-  status?: string | null
-  title?: string | null
-}
-
-export type DraftWorkflowNodeRunPayload = {
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query?: string
-}
-
-export type DraftWorkflowRunPayload = {
-  datasource_info_list: Array<{
-    [key: string]: unknown
-  }>
-  datasource_type: string
-  inputs: {
-    [key: string]: unknown
-  }
-  start_node_id: string
-}
-
-export type WorkflowRunSnapshotView = {
-  node_outputs?: Array<NodeOutputsView>
-  workflow_run_id: string
-  workflow_run_status: WorkflowExecutionStatus
-}
-
-export type EventStreamResponse = string
-
-export type NodeOutputsView = {
-  node_completed_at?: string | null
-  node_display_name: string
-  node_id: string
-  node_kind: string
-  node_started_at?: string | null
-  node_status: NodeStatus
-  outputs?: Array<NodeOutputView>
-}
-
-export type OutputPreviewView = {
-  node_id: string
-  output_name: string
-  status: NodeOutputStatus
-  type?: DeclaredOutputType | null
-  value?: unknown
-}
-
-export type DraftWorkflowTriggerRunRequest = {
-  node_id: string
-}
-
-export type DraftWorkflowTriggerRunAllPayload = {
-  node_ids: Array<string>
-}
-
-export type WorkflowDraftVariableListWithoutValue = {
-  items?: Array<WorkflowDraftVariableWithoutValue>
-  total?: number
-}
-
-export type WorkflowDraftVariable = {
-  description?: string
-  edited?: boolean
-  full_content?: {
-    [key: string]: unknown
-  }
-  id?: string
-  is_truncated?: boolean
-  name?: string
-  selector?: Array<string>
-  type?: string
-  value?:
-    | string
-    | number
-    | number
-    | boolean
-    | {
-        [key: string]: unknown
-      }
-    | Array<unknown>
-    | null
-  value_type?: string
-  visible?: boolean
-}
-
-export type WorkflowDraftVariableUpdatePayload = {
-  name?: string | null
-  value?: unknown | null
-}
-
-export type PublishWorkflowPayload = {
-  knowledge_base_setting?: {
-    [key: string]: unknown
-  } | null
-  marked_comment?: string | null
-  marked_name?: string | null
-}
-
-export type WorkflowPublishResponse = {
-  created_at: number
-  result: string
-}
-
-export type WebhookTriggerResponse = {
-  created_at?: string | null
-  id: string
-  node_id: string
-  webhook_debug_url: string
-  webhook_id: string
-  webhook_url: string
-}
-
-export type WorkflowUpdatePayload = {
-  marked_comment?: string | null
-  marked_name?: string | null
-}
-
-export type WorkflowRestoreResponse = {
-  hash: string
-  result: string
-  updated_at: number
-}
-
 export type ApiKeyList = {
   data: Array<ApiKeyItem>
 }
@@ -1426,183 +691,6 @@ export type RecentAppResponse = {
   updated_at: number
 }
 
-export type WorkflowOnlineUsersByApp = {
-  app_id: string
-  users: Array<WorkflowOnlineUser>
-}
-
-export type AdvancedChatWorkflowRunForListResponse = {
-  conversation_id?: string | null
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  elapsed_time?: number | null
-  exceptions_count?: number | null
-  finished_at?: number | null
-  id: string
-  message_id?: string | null
-  retry_index?: number | null
-  status?: string | null
-  total_steps?: number | null
-  total_tokens?: number | null
-  version?: string | null
-}
-
-export type JsonValue =
-  | string
-  | number
-  | number
-  | boolean
-  | {
-      [key: string]: unknown
-    }
-  | Array<unknown>
-  | null
-
-export type AgentConfigVersionResponse = {
-  id: string
-  kind: 'build_draft' | 'draft' | 'snapshot'
-  writable: boolean
-}
-
-export type AgentConfigFileItemResponse = {
-  file_id?: string | null
-  hash?: string | null
-  id: string
-  is_missing?: boolean
-  mime_type?: string | null
-  name: string
-  size?: number | null
-}
-
-export type AgentConfigFileItemsResponse = {
-  items?: Array<AgentConfigFileItemResponse>
-}
-
-export type AgentConfigSkillItemsResponse = {
-  items?: Array<AgentConfigSkillItemResponse>
-}
-
-export type AgentConfigSkillItemResponse = {
-  description?: string
-  file_id?: string | null
-  hash?: string | null
-  id: string
-  is_missing?: boolean
-  mime_type?: string | null
-  name: string
-  size?: number | null
-}
-
-export type AgentConfigSkillFileResponse = {
-  downloadable: boolean
-  name: string
-  path: string
-  previewable: boolean
-  type: 'directory' | 'file'
-}
-
-export type AgentConfigSkillMarkdownResponse = {
-  binary: false
-  path: 'SKILL.md'
-  size?: number | null
-  text: string
-  truncated: boolean
-}
-
-export type AgentDriveItemResponse = {
-  created_at?: number | null
-  file_kind: string
-  hash?: string | null
-  is_skill?: boolean | null
-  key: string
-  mime_type?: string | null
-  size?: number | null
-  skill_metadata?: string | null
-}
-
-export type AgentDriveSkillItemResponse = {
-  archive_key?: string | null
-  created_at?: number | null
-  description: string
-  hash?: string | null
-  mime_type?: string | null
-  name: string
-  path: string
-  size?: number | null
-  skill_md_key: string
-}
-
-export type AgentDriveSkillFileResponse = {
-  available_in_drive: boolean
-  drive_key?: string | null
-  name: string
-  path: string
-  type: string
-}
-
-export type AgentDriveSkillMarkdownResponse = {
-  binary: boolean
-  key: string
-  size?: number | null
-  text?: string | null
-  truncated: boolean
-}
-
-export type AgentDriveFileResponse = {
-  drive_key: string
-  file_id: string
-  mime_type?: string | null
-  name: string
-  size?: number | null
-}
-
-export type AgentIterationLogResponse = {
-  created_at: string
-  files?: Array<unknown>
-  thought?: string | null
-  tokens: number
-  tool_calls: Array<AgentToolCallResponse>
-  tool_raw: {
-    [key: string]: unknown
-  }
-}
-
-export type AgentLogMetaResponse = {
-  agent_mode: string
-  elapsed_time?: number | null
-  executor: string
-  iterations: number
-  start_time: string
-  status: string
-  total_tokens: number
-}
-
-export type SkillManifest = {
-  description: string
-  entry_path: string
-  files: Array<string>
-  hash: string
-  name: string
-  size: number
-}
-
-export type AgentUploadedSkillResponse = {
-  archive_key?: string | null
-  description: string
-  name: string
-  path: string
-  skill_md_key: string
-}
-
-export type CliToolSuggestion = {
-  command?: string
-  description?: string
-  env_suggestions?: Array<EnvSuggestion>
-  inferred_from?: string
-  install_commands?: Array<string>
-  name: string
-}
-
 export type AnnotationSettingEmbeddingModelResponse = {
   embedding_model_name?: string | null
   embedding_provider_name?: string | null
@@ -1645,12 +733,12 @@ export type FeedbackStat = {
 }
 
 export type ModelConfig = {
-  completion_params?: {
-    [key: string]: unknown
-  }
-  mode: LlmMode
-  name: string
-  provider: string
+  agent_mode?: JsonValue | null
+  model?: JsonValue | null
+  opening_statement?: string | null
+  pre_prompt?: string | null
+  suggested_questions?: JsonValue | null
+  user_input_form?: JsonValue | null
 }
 
 export type Conversation = {
@@ -1754,6 +842,8 @@ export type Feedback = {
   rating: string
 }
 
+export type JsonValue = unknown
+
 export type MessageFile = {
   belongs_to?: string | null
   filename: string
@@ -1815,423 +905,6 @@ export type TextToSpeechVoiceResponse = {
   value: string
 }
 
-export type WorkflowAppLogPartialResponse = {
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  created_by_end_user?: SimpleEndUser | null
-  created_by_role?: string | null
-  created_from?: string | null
-  details?: unknown
-  id: string
-  workflow_run?: WorkflowRunForLogResponse | null
-}
-
-export type WorkflowArchivedLogPartialResponse = {
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  created_by_end_user?: SimpleEndUser | null
-  id: string
-  trigger_metadata?: unknown
-  workflow_run?: WorkflowRunForArchivedLogResponse | null
-}
-
-export type WorkflowRunForListResponse = {
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  elapsed_time?: number | null
-  exceptions_count?: number | null
-  finished_at?: number | null
-  id: string
-  retry_index?: number | null
-  status?: string | null
-  total_steps?: number | null
-  total_tokens?: number | null
-  version?: string | null
-}
-
-export type SimpleAccountResponse = {
-  email: string
-  id: string
-  name: string
-}
-
-export type SimpleEndUser = {
-  id: string
-  is_anonymous: boolean
-  session_id?: string | null
-  type: string
-}
-
-export type SandboxFileEntryResponse = {
-  mtime?: number | null
-  name: string
-  size?: number | null
-  type: 'dir' | 'file' | 'other' | 'symlink'
-}
-
-export type WorkflowCommentBasic = {
-  content: string
-  created_at?: number | null
-  created_by: string
-  created_by_account?: WorkflowCommentAccount | null
-  id: string
-  mention_count: number
-  participants: Array<WorkflowCommentAccount>
-  position_x: number
-  position_y: number
-  reply_count: number
-  resolved: boolean
-  resolved_at?: number | null
-  resolved_by?: string | null
-  resolved_by_account?: WorkflowCommentAccount | null
-  updated_at?: number | null
-}
-
-export type AccountWithRoleResponse = {
-  avatar?: string | null
-  readonly avatar_url: string | null
-  created_at?: number | null
-  email: string
-  id: string
-  last_active_at?: number | null
-  last_login_at?: number | null
-  name: string
-  role: string
-  roles?: Array<{
-    [key: string]: string
-  }>
-  status: string
-}
-
-export type WorkflowCommentAccount = {
-  readonly avatar_url: string | null
-  email: string
-  id: string
-  name: string
-}
-
-export type WorkflowCommentMention = {
-  mentioned_user_account?: WorkflowCommentAccount | null
-  mentioned_user_id: string
-  reply_id?: string | null
-}
-
-export type WorkflowCommentReply = {
-  content: string
-  created_at?: number | null
-  created_by: string
-  created_by_account?: WorkflowCommentAccount | null
-  id: string
-}
-
-export type WorkflowAverageAppInteractionStatisticItem = {
-  date: string
-  interactions: number
-}
-
-export type WorkflowDailyRunsStatisticItem = {
-  date: string
-  runs: number
-}
-
-export type WorkflowDailyTerminalsStatisticItem = {
-  date: string
-  terminal_count: number
-}
-
-export type WorkflowDailyTokenCostStatisticItem = {
-  date: string
-  token_count: number
-}
-
-export type WorkflowConversationVariableResponse = {
-  description: string
-  id: string
-  name: string
-  value: unknown
-  value_type: string
-}
-
-export type WorkflowEnvironmentVariableResponse = {
-  description: string
-  id: string
-  name: string
-  value: unknown
-  value_type: string
-}
-
-export type PipelineVariableResponse = {
-  allowed_file_extensions?: Array<string> | null
-  allowed_file_types?: Array<string> | null
-  allowed_file_upload_methods?: Array<string> | null
-  belong_to_node_id: string
-  default_value?: unknown
-  label: string
-  max_length?: number | null
-  options?: Array<string> | null
-  placeholder?: string | null
-  required: boolean
-  tooltips?: string | null
-  type: string
-  unit?: string | null
-  variable: string
-}
-
-export type ConversationVariableItemPayload = {
-  description?: string | null
-  id?: string | null
-  name?: string | null
-  value?: unknown | null
-  value_type?: string | null
-  [key: string]: unknown
-}
-
-export type EnvironmentVariableItemResponse = {
-  description?: string | null
-  editable: boolean
-  edited: boolean
-  id: string
-  name: string
-  selector: Array<string>
-  type: string
-  value: unknown
-  value_type: string
-  visible: boolean
-}
-
-export type EnvironmentVariableItemPayload = {
-  description?: string | null
-  id?: string | null
-  name?: string | null
-  value?: unknown | null
-  value_type?: string | null
-  [key: string]: unknown
-}
-
-export type WorkflowFeaturesConfigPayload = {
-  file_upload?: WorkflowFileUploadPayload | null
-  opening_statement?: string | null
-  retriever_resource?: WorkflowFeatureTogglePayload | null
-  sensitive_word_avoidance?: WorkflowSensitiveWordAvoidancePayload | null
-  speech_to_text?: WorkflowFeatureTogglePayload | null
-  suggested_questions?: Array<string> | null
-  suggested_questions_after_answer?: WorkflowSuggestedQuestionsAfterAnswerPayload | null
-  text_to_speech?: WorkflowTextToSpeechPayload | null
-  [key: string]: unknown
-}
-
-export type AgentConfigSnapshotSummaryResponse = {
-  agent_id?: string | null
-  created_at?: number | null
-  created_by?: string | null
-  display_version?: number | null
-  id: string
-  snapshot_version?: number | null
-  summary?: string | null
-  version: number
-  version_note?: string | null
-}
-
-export type AgentComposerAgentResponse = {
-  active_config_snapshot_id?: string | null
-  app_id?: string | null
-  backing_app_id?: string | null
-  description: string
-  hidden_app_backed?: boolean
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: string | null
-  id: string
-  name: string
-  role?: string | null
-  scope: AgentScope
-  source?: AgentSource | null
-  status: AgentStatus
-}
-
-export type AgentSoulConfig = {
-  app_features?: AgentSoulAppFeaturesConfig
-  app_variables?: Array<AppVariableConfig>
-  config_files?: Array<AgentConfigFileRefConfig>
-  config_note?: string
-  config_skills?: Array<AgentConfigSkillRefConfig>
-  env?: AgentSoulEnvConfig
-  files?: AgentSoulFilesConfig
-  human?: AgentSoulHumanConfig
-  knowledge?: AgentSoulKnowledgeConfig
-  memory?: AgentSoulMemoryConfig
-  misc_legacy?: AgentSoulAppFeaturesConfig
-  model?: AgentSoulModelConfig | null
-  prompt?: AgentSoulPromptConfig
-  sandbox?: AgentSoulSandboxConfig
-  schema_version?: number
-  tools?: AgentSoulToolsConfig
-}
-
-export type AgentComposerBindingResponse = {
-  agent_id?: string | null
-  binding_type: WorkflowAgentBindingType
-  current_snapshot_id?: string | null
-  id: string
-  node_id: string
-  workflow_id: string
-}
-
-export type DeclaredOutputConfig = {
-  array_item?: DeclaredArrayItem | null
-  check?: DeclaredOutputCheckConfig | null
-  children?: Array<{
-    array_item?: {
-      children?: Array<{
-        [key: string]: unknown
-      }>
-      description?: string | null
-      type?: 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
-      [key: string]: unknown
-    } | null
-    children?: Array<{
-      [key: string]: unknown
-    }>
-    description?: string | null
-    file?: {
-      [key: string]: unknown
-    } | null
-    name: string
-    required?: boolean
-    type: 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
-  }>
-  description?: string | null
-  failure_strategy?: DeclaredOutputFailureStrategy
-  file?: DeclaredOutputFileConfig | null
-  id?: string | null
-  name: string
-  required?: boolean
-  type: DeclaredOutputType
-}
-
-export type WorkflowNodeJobConfig = {
-  declared_outputs?: Array<DeclaredOutputConfig>
-  human_contacts?: Array<AgentHumanContactConfig>
-  metadata?: WorkflowNodeJobMetadata
-  mode?: WorkflowNodeJobMode
-  previous_node_output_refs?: Array<WorkflowPreviousNodeOutputRef>
-  schema_version?: number
-  workflow_prompt?: string
-}
-
-export type ComposerSaveStrategy =
-  | 'node_job_only'
-  | 'save_as_new_agent'
-  | 'save_as_new_version'
-  | 'save_to_current_version'
-  | 'save_to_roster'
-
-export type AgentComposerSoulLockResponse = {
-  can_unlock?: boolean
-  locked: boolean
-  reason?: string | null
-}
-
-export type ComposerValidationFindingsResponse = {
-  knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  warnings?: Array<ComposerValidationWarningResponse>
-}
-
-export type ComposerBindingPayload = {
-  agent_id?: string | null
-  binding_type: 'inline_agent' | 'roster_agent'
-  current_snapshot_id?: string | null
-}
-
-export type AgentIconType = 'emoji' | 'image' | 'link'
-
-export type ComposerSoulLockPayload = {
-  locked?: boolean
-  unlocked_from_version_id?: string | null
-}
-
-export type ComposerVariant = 'agent_app' | 'workflow'
-
-export type AgentComposerNodeJobCandidatesResponse = {
-  declare_output_types?: Array<DeclaredOutputType>
-  human_contacts?: Array<AgentHumanContactConfig>
-  previous_node_outputs?: Array<WorkflowPreviousNodeOutputRef>
-}
-
-export type AgentComposerSoulCandidatesResponse = {
-  cli_tools?: Array<AgentCliToolConfig>
-  dify_tools?: Array<AgentComposerDifyToolCandidateResponse>
-  human_contacts?: Array<AgentHumanContactConfig>
-  knowledge_sets?: Array<AgentComposerKnowledgeSetCandidateResponse>
-}
-
-export type ComposerCandidateCapabilities = {
-  human_roster_available?: boolean
-}
-
-export type AgentComposerImpactBindingResponse = {
-  app_id: string
-  node_id: string
-  workflow_id: string
-}
-
-export type ComposerKnowledgePlaceholderResponse = {
-  id: string
-  placeholder_name: string
-}
-
-export type ComposerValidationWarningResponse = {
-  code: string
-  id?: string | null
-  kind?: string | null
-  message?: string | null
-  surface?: string | null
-}
-
-export type WorkflowExecutionStatus =
-  | 'failed'
-  | 'partial-succeeded'
-  | 'paused'
-  | 'running'
-  | 'scheduled'
-  | 'stopped'
-  | 'succeeded'
-
-export type NodeStatus = 'failed' | 'idle' | 'ready' | 'running'
-
-export type NodeOutputView = {
-  name: string
-  output_check?: CheckResultView | null
-  retried?: number
-  status: NodeOutputStatus
-  type?: DeclaredOutputType | null
-  type_check?: CheckResultView | null
-  value_preview?: unknown
-}
-
-export type NodeOutputStatus =
-  | 'failed'
-  | 'not_produced'
-  | 'output_check_failed'
-  | 'pending'
-  | 'ready'
-  | 'running'
-  | 'type_check_failed'
-
-export type DeclaredOutputType = 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
-
-export type WorkflowDraftVariableWithoutValue = {
-  description?: string
-  edited?: boolean
-  id?: string
-  is_truncated?: boolean
-  name?: string
-  selector?: Array<string>
-  type?: string
-  value_type?: string
-  visible?: boolean
-}
-
 export type ModelConfigPartial = {
   created_at?: number | null
   created_by?: string | null
@@ -2244,50 +917,21 @@ export type ModelConfigPartial = {
 export type PluginDependencyType = 'github' | 'marketplace' | 'package'
 
 export type Github = {
-  github_plugin_unique_identifier: string
-  package: string
+  packages: string
+  release: string
   repo: string
-  version: string
+  repo_address: string
 }
 
 export type Marketplace = {
-  marketplace_plugin_unique_identifier: string
-  version?: string | null
+  organization: string
+  plugin: string
+  version: string
 }
 
 export type Package = {
-  plugin_unique_identifier: string
-  version?: string | null
-}
-
-export type WorkflowOnlineUser = {
-  avatar?: string | null
-  user_id: string
-  username: string
-}
-
-export type AgentToolCallResponse = {
-  error?: string | null
-  status: string
-  time_cost: number | number
-  tool_icon?: unknown
-  tool_input: {
-    [key: string]: unknown
-  }
-  tool_label: string
-  tool_name: string
-  tool_output: {
-    [key: string]: unknown
-  }
-  tool_parameters: {
-    [key: string]: unknown
-  }
-}
-
-export type EnvSuggestion = {
-  key: string
-  reason?: string
-  secret_likely?: boolean
+  manifest: PluginDeclaration
+  unique_identifier: string
 }
 
 export type SimpleModelConfig = {
@@ -2301,8 +945,6 @@ export type StatusCount = {
   paused: number
   success: number
 }
-
-export type LlmMode = 'chat' | 'completion'
 
 export type SimpleMessageDetail = {
   answer: string
@@ -2320,13 +962,13 @@ export type SimpleAccount = {
 }
 
 export type HumanInputFormDefinition = {
-  actions?: Array<UserActionConfig>
+  actions?: Array<unknown>
   display_in_ui?: boolean
   expiration_time: number
   form_content: string
   form_id: string
   form_token?: string | null
-  inputs?: Array<FormInputConfig>
+  inputs?: Array<unknown>
   node_id: string
   node_title: string
   resolved_default_values?: {
@@ -2347,752 +989,376 @@ export type HumanInputFormSubmissionData = {
 
 export type ExecutionContentType = 'human_input'
 
-export type WorkflowRunForLogResponse = {
-  created_at?: number | null
-  elapsed_time?: number | null
-  error?: string | null
-  exceptions_count?: number | null
-  finished_at?: number | null
-  id: string
-  status?: string | null
-  total_steps?: number | null
-  total_tokens?: number | null
-  triggered_from?: string | null
-  version?: string | null
-}
-
-export type WorkflowRunForArchivedLogResponse = {
-  elapsed_time?: number | null
-  id: string
-  status?: string | null
-  total_tokens?: number | null
-  triggered_from?: string | null
-}
-
-export type WorkflowFileUploadPayload = {
-  allowed_file_extensions?: Array<string> | null
-  allowed_file_types?: Array<string> | null
-  allowed_file_upload_methods?: Array<string> | null
-  audio?: WorkflowFileUploadTransferPayload | null
-  custom?: WorkflowFileUploadTransferPayload | null
-  document?: WorkflowFileUploadTransferPayload | null
-  enabled?: boolean | null
-  fileUploadConfig?: {
-    [key: string]: unknown
-  } | null
-  image?: WorkflowFileUploadImagePayload | null
-  number_limits?: number | null
-  preview_config?: WorkflowFileUploadPreviewConfigPayload | null
-  video?: WorkflowFileUploadTransferPayload | null
-  [key: string]: unknown
-}
-
-export type WorkflowFeatureTogglePayload = {
-  enabled?: boolean | null
-  [key: string]: unknown
-}
-
-export type WorkflowSensitiveWordAvoidancePayload = {
-  config?: {
-    [key: string]: unknown
-  } | null
-  enabled?: boolean | null
-  type?: string | null
-  [key: string]: unknown
-}
-
-export type WorkflowSuggestedQuestionsAfterAnswerPayload = {
-  enabled?: boolean | null
-  model?: {
-    [key: string]: unknown
-  } | null
-  prompt?: string | null
-  [key: string]: unknown
-}
-
-export type WorkflowTextToSpeechPayload = {
-  autoPlay?: string | null
-  enabled?: boolean | null
-  language?: string | null
-  voice?: string | null
-  [key: string]: unknown
-}
-
-export type AgentScope = 'roster' | 'workflow_only'
-
-export type AgentSource = 'agent_app' | 'imported' | 'roster' | 'system' | 'workflow'
-
-export type AgentStatus = 'active' | 'archived'
-
-export type AgentSoulAppFeaturesConfig = {
-  file_upload?: AgentFileUploadFeatureConfig
-  opening_statement?: string | null
-  retriever_resource?: AgentFeatureToggleConfig | null
-  sensitive_word_avoidance?: AgentSensitiveWordAvoidanceFeatureConfig | null
-  speech_to_text?: AgentFeatureToggleConfig | null
-  suggested_questions?: Array<string> | null
-  suggested_questions_after_answer?: AgentSuggestedQuestionsAfterAnswerFeatureConfig | null
-  text_to_speech?: AgentTextToSpeechFeatureConfig | null
-  [key: string]: unknown
-}
-
-export type AppVariableConfig = {
-  default?: unknown
+export type PluginDeclaration = {
+  agent_strategy?: AgentStrategyProviderEntity | null
+  author: string | null
+  category: PluginCategory
+  created_at: string
+  datasource?: DatasourceProviderEntity | null
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  endpoint?: EndpointProviderDeclaration | null
+  icon: string
+  icon_dark?: string | null
+  label: CoreToolsEntitiesCommonEntitiesI18nObject
+  meta: Meta
+  model?: ProviderEntity | null
   name: string
-  required?: boolean
-  type: string
+  plugins: Plugins
+  repo?: string | null
+  resource: PluginResourceRequirements
+  tags?: Array<string>
+  tool?: ToolProviderEntity | null
+  trigger?: TriggerProviderEntity | null
+  verified?: boolean
+  version: string
 }
-
-export type AgentConfigFileRefConfig = {
-  file_id?: string
-  file_kind: 'tool_file' | 'upload_file'
-  hash?: string | null
-  is_missing?: boolean
-  mime_type?: string | null
-  name: string
-  size?: number | null
-}
-
-export type AgentConfigSkillRefConfig = {
-  description?: string
-  file_id?: string
-  file_kind?: 'tool_file'
-  hash?: string | null
-  is_missing?: boolean
-  mime_type?: string | null
-  name: string
-  size?: number | null
-}
-
-export type AgentSoulEnvConfig = {
-  secret_refs?: Array<AgentSecretRefConfig>
-  variables?: Array<AgentEnvVariableConfig>
-}
-
-export type AgentSoulFilesConfig = {
-  files?: Array<AgentFileRefConfig>
-  skills?: Array<AgentSkillRefConfig>
-}
-
-export type AgentSoulHumanConfig = {
-  contacts?: Array<AgentHumanContactConfig>
-  tools?: Array<AgentHumanToolConfig>
-}
-
-export type AgentSoulKnowledgeConfig = {
-  sets?: Array<AgentKnowledgeSetConfig>
-}
-
-export type AgentSoulMemoryConfig = {
-  artifacts?: Array<AgentMemoryArtifactConfig>
-  budget?: string | null
-  scope?: string | null
-}
-
-export type AgentSoulModelConfig = {
-  credential_ref?: AgentSoulModelCredentialRef | null
-  model: string
-  model_provider: string
-  model_settings?: AgentSoulModelSettings
-  plugin_id: string
-}
-
-export type AgentSoulPromptConfig = {
-  system_prompt?: string
-}
-
-export type AgentSoulSandboxConfig = {
-  config?: AgentSandboxProviderConfig
-  provider?: string | null
-}
-
-export type AgentSoulToolsConfig = {
-  cli_tools?: Array<AgentCliToolConfig>
-  dify_tools?: Array<AgentSoulDifyToolConfig>
-}
-
-export type WorkflowAgentBindingType = 'inline_agent' | 'roster_agent'
-
-export type DeclaredArrayItem = {
-  children?: Array<{
-    array_item?: {
-      children?: Array<{
-        [key: string]: unknown
-      }>
-      description?: string | null
-      type?: 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
-      [key: string]: unknown
-    } | null
-    children?: Array<{
-      [key: string]: unknown
-    }>
-    description?: string | null
-    file?: {
-      [key: string]: unknown
-    } | null
-    name: string
-    required?: boolean
-    type: 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
-  }>
-  description?: string | null
-  type: DeclaredOutputType
-}
-
-export type DeclaredOutputCheckConfig = {
-  benchmark_file_ref?: AgentFileRefConfig | null
-  enabled?: boolean
-  model_ref?: AgentSoulModelConfig | null
-  prompt?: string | null
-}
-
-export type DeclaredOutputFailureStrategy = {
-  default_value?: unknown
-  on_failure?: OutputErrorStrategy
-  retry?: DeclaredOutputRetryConfig
-}
-
-export type DeclaredOutputFileConfig = {
-  extensions?: Array<string>
-  mime_types?: Array<string>
-}
-
-export type AgentHumanContactConfig = {
-  channel?: string | null
-  contact_id?: string | null
-  contact_method?: string | null
-  email?: string | null
-  human_id?: string | null
-  id?: string | null
-  method?: string | null
-  name?: string | null
-  tenant_id?: string | null
-  [key: string]: unknown
-}
-
-export type WorkflowNodeJobMetadata = {
-  agent_soul?: {
-    [key: string]: unknown
-  } | null
-  file_refs?: Array<AgentFileRefConfig> | null
-}
-
-export type WorkflowNodeJobMode = 'let_agent_figure_it_out' | 'tell_agent_what_to_do'
-
-export type WorkflowPreviousNodeOutputRef = {
-  key?: string | null
-  name?: string | null
-  node_id?: string | null
-  output?: string | null
-  selector?: Array<string | number | number | boolean | null> | null
-  value_selector?: Array<string | number | number | boolean | null> | null
-  variable?: string | null
-  variable_selector?: Array<string | number | number | boolean | null> | null
-  [key: string]: unknown
-}
-
-export type AgentCliToolConfig = {
-  approved?: boolean
-  authorization_status?: AgentCliToolAuthorizationStatus | null
-  command?: string | null
-  dangerous?: boolean
-  dangerous_accepted?: boolean
-  dangerous_acknowledged?: boolean
-  dangerous_command?: boolean
-  description?: string | null
-  enabled?: boolean
-  env?: AgentCliToolEnvConfig
-  id?: string | null
-  inferred_from?: string | null
-  install?: string | null
-  install_command?: string | null
-  install_commands?: Array<string>
-  invoke_metadata?: {
-    [key: string]: unknown
-  }
-  label?: string | null
-  name?: string | null
-  permission?: AgentPermissionConfig | null
-  pre_authorized?: boolean | null
-  requires_confirmation?: boolean
-  risk_accepted?: boolean
-  risk_level?: AgentCliToolRiskLevel | null
-  setup_command?: string | null
-  tool_name?: string | null
-  [key: string]: unknown
-}
-
-export type AgentComposerDifyToolCandidateResponse = {
-  description?: string | null
-  granularity?: string | null
-  id?: string | null
-  name?: string | null
-  plugin_id?: string | null
-  provider?: string | null
-  provider_id?: string | null
-  tools_count?: number | null
-}
-
-export type AgentComposerKnowledgeSetCandidateResponse = {
-  datasets?: Array<AgentComposerKnowledgeDatasetCandidateResponse>
-  description?: string | null
-  id: string
-  missing_dataset_ids?: Array<string>
-  name: string
-}
-
-export type CheckResultView = {
-  passed: boolean
-  reason?: string | null
-}
-
-export type UserActionConfig = {
-  button_style?: ButtonStyle
-  id: string
-  title: string
-}
-
-export type FormInputConfig =
-  | ({
-      type: 'paragraph'
-    } & ParagraphInputConfig)
-  | ({
-      type: 'select'
-    } & SelectInputConfig)
-  | ({
-      type: 'file'
-    } & FileInputConfig)
-  | ({
-      type: 'file-list'
-    } & FileListInputConfig)
 
 export type JsonValue2 = unknown
 
-export type WorkflowFileUploadTransferPayload = {
-  enabled?: boolean | null
-  number_limits?: number | null
-  transfer_methods?: Array<string> | null
-  [key: string]: unknown
-}
-
-export type WorkflowFileUploadImagePayload = {
-  detail?: string | null
-  enabled?: boolean | null
-  number_limits?: number | null
-  transfer_methods?: Array<string> | null
-  [key: string]: unknown
-}
-
-export type WorkflowFileUploadPreviewConfigPayload = {
-  file_type_list?: Array<string> | null
-  mode?: string | null
-}
-
-export type AgentFileUploadFeatureConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  enabled?: boolean
-  image?: AgentFileUploadImageFeatureConfig
-  number_limits?: number
-  [key: string]: unknown
-}
-
-export type AgentFeatureToggleConfig = {
-  enabled?: boolean
-  [key: string]: unknown
-}
-
-export type AgentSensitiveWordAvoidanceFeatureConfig = {
-  config?: AgentModerationProviderConfig | null
-  enabled?: boolean
-  type?: string | null
-  [key: string]: unknown
-}
-
-export type AgentSuggestedQuestionsAfterAnswerFeatureConfig = {
-  enabled?: boolean
-  model?: AgentSuggestedQuestionsAfterAnswerModelConfig | null
-  prompt?: string | null
-  [key: string]: unknown
-}
-
-export type AgentTextToSpeechFeatureConfig = {
-  autoPlay?: string | null
-  enabled?: boolean
-  language?: string | null
-  voice?: string | null
-  [key: string]: unknown
-}
-
-export type AgentSecretRefConfig = {
-  credential_id?: string | null
-  env_name?: string | null
-  id?: string | null
-  key?: string | null
-  name?: string | null
-  permission?: AgentPermissionConfig | null
-  permission_status?: string | null
-  provider?: string | null
-  provider_credential_id?: string | null
-  ref?: string | null
-  type?: string | null
-  value?: string | null
-  variable?: string | null
-  [key: string]: unknown
-}
-
-export type AgentEnvVariableConfig = {
-  default?:
-    | string
-    | number
-    | number
-    | boolean
-    | Array<string>
-    | Array<number>
-    | Array<number>
-    | Array<boolean>
-    | null
-  env_name?: string | null
-  key?: string | null
-  name?: string | null
-  required?: boolean
-  type?: string | null
-  value?:
-    | string
-    | number
-    | number
-    | boolean
-    | Array<string>
-    | Array<number>
-    | Array<number>
-    | Array<boolean>
-    | null
-  variable?: string | null
-  [key: string]: unknown
-}
-
-export type AgentFileRefConfig = {
-  drive_key?: string | null
-  file_id?: string | null
-  id?: string | null
-  name?: string | null
-  reference?: string | null
-  remote_url?: string | null
-  tenant_id?: string | null
-  transfer_method?: string | null
-  type?: string | null
-  upload_file_id?: string | null
-  url?: string | null
-  [key: string]: unknown
-}
-
-export type AgentSkillRefConfig = {
-  description?: string | null
-  file_id?: string | null
-  full_archive_file_id?: string | null
-  full_archive_key?: string | null
-  id?: string | null
-  manifest_files?: Array<string> | null
-  name?: string | null
-  path?: string | null
-  skill_md_file_id?: string | null
-  skill_md_key?: string | null
-  [key: string]: unknown
-}
-
-export type AgentHumanToolConfig = {
-  description?: string | null
-  enabled?: boolean
-  name?: string | null
-  [key: string]: unknown
-}
-
-export type AgentKnowledgeSetConfig = {
-  datasets: Array<AgentKnowledgeDatasetConfig>
-  description?: string | null
-  id: string
-  metadata_filtering?: AgentKnowledgeMetadataFilteringConfig
-  name: string
-  query: AgentKnowledgeQueryConfig
-  retrieval: AgentKnowledgeRetrievalConfig
-}
-
-export type AgentMemoryArtifactConfig = {
-  id?: string | null
-  name?: string | null
-  type?: string | null
-  url?: string | null
-  [key: string]: unknown
-}
-
-export type AgentSoulModelCredentialRef = {
-  id?: string | null
-  provider?: string | null
-  type: string
-}
-
-export type AgentSoulModelSettings = {
-  frequency_penalty?: number | null
-  max_tokens?: number | null
-  presence_penalty?: number | null
-  response_format?: AgentModelResponseFormatConfig | null
-  stop?: Array<string> | null
-  temperature?: number | null
-  top_p?: number | null
-}
-
-export type AgentSandboxProviderConfig = {
-  cpu?: number | null
-  env?: Array<AgentEnvVariableConfig>
-  image?: string | null
-  working_dir?: string | null
-  [key: string]: unknown
-}
-
-export type AgentSoulDifyToolConfig = {
-  credential_ref?: AgentSoulDifyToolCredentialRef | null
-  credential_type?: 'api-key' | 'oauth2' | 'unauthorized'
-  description?: string | null
-  enabled?: boolean
-  name?: string | null
+export type AgentStrategyProviderEntity = {
+  identity: AgentStrategyProviderIdentity
   plugin_id?: string | null
-  provider?: string | null
-  provider_id?: string | null
-  provider_type: ToolProviderType
-  runtime_parameters?: {
-    [key: string]:
-      | string
-      | number
-      | number
-      | boolean
-      | Array<string>
-      | Array<number>
-      | Array<number>
-      | Array<boolean>
-      | null
-  }
-  tool_name?: string | null
 }
 
-export type OutputErrorStrategy = 'default_value' | 'fail_branch' | 'stop'
+export type PluginCategory =
+  | 'agent-strategy'
+  | 'datasource'
+  | 'extension'
+  | 'model'
+  | 'tool'
+  | 'trigger'
 
-export type DeclaredOutputRetryConfig = {
-  enabled?: boolean
-  max_retries?: number
-  retry_interval_ms?: number
+export type DatasourceProviderEntity = {
+  credentials_schema?: Array<ProviderConfig>
+  identity: DatasourceProviderIdentity
+  oauth_schema?: OAuthSchema | null
+  provider_type: DatasourceProviderType
 }
 
-export type AgentCliToolAuthorizationStatus =
-  | 'allowed'
-  | 'authorized'
-  | 'denied'
-  | 'forbidden'
-  | 'not_required'
-  | 'pending'
-  | 'pre_authorized'
-  | 'unauthorized'
-
-export type AgentCliToolEnvConfig = {
-  secret_refs?: Array<AgentSecretRefConfig>
-  variables?: Array<AgentEnvVariableConfig>
+export type CoreToolsEntitiesCommonEntitiesI18nObject = {
+  en_US: string
+  ja_JP?: string | null
+  pt_BR?: string | null
+  zh_Hans?: string | null
 }
 
-export type AgentPermissionConfig = {
-  allowed?: boolean | null
-  state?: string | null
-  status?: string | null
+export type EndpointProviderDeclaration = {
+  endpoints?: Array<EndpointDeclaration> | null
+  settings?: Array<ProviderConfig>
 }
 
-export type AgentCliToolRiskLevel = 'dangerous' | 'safe' | 'unknown'
-
-export type AgentComposerKnowledgeDatasetCandidateResponse = {
-  description?: string | null
-  id?: string | null
-  missing?: boolean
-  name?: string | null
+export type Meta = {
+  minimum_dify_version?: string | null
+  version?: string | null
 }
 
-export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
-
-export type ParagraphInputConfig = {
-  default?: StringSource | null
-  output_variable_name: string
-  type?: 'paragraph'
-}
-
-export type SelectInputConfig = {
-  option_source: StringListSource
-  output_variable_name: string
-  type?: 'select'
-}
-
-export type FileInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  output_variable_name: string
-  type?: 'file'
-}
-
-export type FileListInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  number_limits?: number
-  output_variable_name: string
-  type?: 'file-list'
-}
-
-export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
-
-export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
-
-export type AgentFileUploadImageFeatureConfig = {
-  enabled?: boolean
-  [key: string]: unknown
-}
-
-export type AgentModerationProviderConfig = {
-  api_based_extension_id?: string | null
-  inputs_config?: AgentModerationIoConfig | null
-  keywords?: string | null
-  outputs_config?: AgentModerationIoConfig | null
-  [key: string]: unknown
-}
-
-export type AgentSuggestedQuestionsAfterAnswerModelConfig = {
-  completion_params?: {
-    [key: string]: unknown
+export type ProviderEntity = {
+  background?: string | null
+  configurate_methods: Array<ConfigurateMethod>
+  description?: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject | null
+  help?: ProviderHelpEntity | null
+  icon_small?: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject | null
+  icon_small_dark?: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject | null
+  label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+  model_credential_schema?: ModelCredentialSchema | null
+  models?: Array<AiModelEntity>
+  position?: {
+    [key: string]: Array<string>
   } | null
-  mode?: string | null
-  name: string
   provider: string
+  provider_credential_schema?: ProviderCredentialSchema | null
+  provider_name?: string
+  supported_model_types: Array<ModelType>
+}
+
+export type Plugins = {
+  datasources?: Array<string> | null
+  endpoints?: Array<string> | null
+  models?: Array<string> | null
+  tools?: Array<string> | null
+  triggers?: Array<string> | null
+}
+
+export type PluginResourceRequirements = {
+  memory: number
+  permission?: Permission | null
+}
+
+export type ToolProviderEntity = {
+  credentials_schema?: Array<ProviderConfig>
+  identity: ToolProviderIdentity
+  oauth_schema?: OAuthSchema | null
+  plugin_id?: string | null
+}
+
+export type TriggerProviderEntity = {
   [key: string]: unknown
 }
 
-export type AgentKnowledgeDatasetConfig = {
-  description?: string | null
-  id?: string | null
-  name?: string | null
-}
-
-export type AgentKnowledgeMetadataFilteringConfig = {
-  conditions?: AgentKnowledgeMetadataConditions | null
-  mode?: 'automatic' | 'disabled' | 'manual'
-  model_config?: AgentKnowledgeModelConfig | null
-}
-
-export type AgentKnowledgeQueryConfig = {
-  mode: AgentKnowledgeQueryMode
-  value?: string | null
-}
-
-export type AgentKnowledgeRetrievalConfig = {
-  mode: 'multiple' | 'single'
-  model?: AgentKnowledgeModelConfig | null
-  reranking_enable?: boolean
-  reranking_mode?: string
-  reranking_model?: AgentKnowledgeRerankingModelConfig | null
-  score_threshold?: number | null
-  top_k?: number | null
-  weights?: AgentKnowledgeWeightedScoreConfig | null
-}
-
-export type AgentModelResponseFormatConfig = {
-  type?: string | null
-  [key: string]: unknown
-}
-
-export type AgentSoulDifyToolCredentialRef = {
-  id?: string | null
-  provider?: string | null
-  type?: 'provider' | 'tool'
-}
-
-export type ToolProviderType =
-  | 'api'
-  | 'app'
-  | 'builtin'
-  | 'dataset-retrieval'
-  | 'mcp'
-  | 'plugin'
-  | 'workflow'
-
-export type StringSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: string
-}
-
-export type StringListSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: Array<string>
-}
-
-export type AgentModerationIoConfig = {
-  enabled?: boolean
-  preset_response?: string | null
-  [key: string]: unknown
-}
-
-export type AgentKnowledgeMetadataConditions = {
-  conditions?: Array<AgentKnowledgeMetadataCondition>
-  logical_operator?: 'and' | 'or'
-}
-
-export type AgentKnowledgeModelConfig = {
-  completion_params?: {
-    [key: string]: unknown
-  }
-  mode: string
+export type AgentStrategyProviderIdentity = {
+  author: string
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  icon: string
+  icon_dark?: string | null
+  label: CoreToolsEntitiesCommonEntitiesI18nObject
   name: string
-  provider: string
+  tags?: Array<ToolLabelEnum> | null
 }
 
-export type AgentKnowledgeQueryMode = 'generated_query' | 'user_query'
+export type ProviderConfig = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  multiple?: boolean
+  name: string
+  options?: Array<Option> | null
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: AppSelectorScope | ModelSelectorScope | ToolSelectorScope | null
+  type: ProviderConfigType
+  url?: string | null
+}
 
-export type AgentKnowledgeRerankingModelConfig = {
+export type DatasourceProviderIdentity = {
+  author: string
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  icon: string
+  label: CoreToolsEntitiesCommonEntitiesI18nObject
+  name: string
+  tags?: Array<ToolLabelEnum> | null
+}
+
+export type OAuthSchema = {
+  client_schema?: Array<ProviderConfig>
+  credentials_schema?: Array<ProviderConfig>
+}
+
+export type DatasourceProviderType =
+  | 'local_file'
+  | 'online_document'
+  | 'online_drive'
+  | 'website_crawl'
+
+export type EndpointDeclaration = {
+  hidden?: boolean
+  method: string
+  path: string
+}
+
+export type ConfigurateMethod = 'customizable-model' | 'predefined-model'
+
+export type GraphonModelRuntimeEntitiesCommonEntitiesI18nObject = {
+  en_US: string
+  zh_Hans?: string | null
+}
+
+export type ProviderHelpEntity = {
+  title: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+  url: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+}
+
+export type ModelCredentialSchema = {
+  credential_form_schemas: Array<CredentialFormSchema>
+  model: FieldModelSchema
+}
+
+export type AiModelEntity = {
+  deprecated?: boolean
+  features?: Array<ModelFeature> | null
+  fetch_from: FetchFrom
+  label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
   model: string
-  provider: string
+  model_properties: {
+    [key in ModelPropertyKey]?: unknown
+  }
+  model_type: ModelType
+  parameter_rules?: Array<ParameterRule>
+  pricing?: PriceConfig | null
 }
 
-export type AgentKnowledgeWeightedScoreConfig = {
-  keyword_setting?: {
-    [key: string]: unknown
-  } | null
-  vector_setting?: {
-    [key: string]: unknown
-  } | null
-  weight_type?: string | null
-  [key: string]: unknown
+export type ProviderCredentialSchema = {
+  credential_form_schemas: Array<CredentialFormSchema>
 }
 
-export type ValueSourceType = 'constant' | 'variable'
+export type ModelType = 'llm' | 'moderation' | 'rerank' | 'speech2text' | 'text-embedding' | 'tts'
 
-export type AgentKnowledgeMetadataCondition = {
-  comparison_operator:
-    | '<'
-    | '='
-    | '>'
-    | 'after'
-    | 'before'
-    | 'contains'
-    | 'empty'
-    | 'end with'
-    | 'in'
-    | 'is'
-    | 'is not'
-    | 'not contains'
-    | 'not empty'
-    | 'not in'
-    | 'start with'
-    | '≠'
-    | '≤'
-    | '≥'
+export type Permission = {
+  endpoint?: Endpoint | null
+  model?: Model | null
+  node?: Node | null
+  storage?: Storage | null
+  tool?: Tool | null
+}
+
+export type ToolProviderIdentity = {
+  author: string
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  icon: string
+  icon_dark?: string | null
+  label: CoreToolsEntitiesCommonEntitiesI18nObject
   name: string
-  value?: string | Array<string> | number | null
+  tags?: Array<ToolLabelEnum> | null
 }
+
+export type ToolLabelEnum =
+  | 'business'
+  | 'design'
+  | 'education'
+  | 'entertainment'
+  | 'finance'
+  | 'image'
+  | 'medical'
+  | 'news'
+  | 'other'
+  | 'productivity'
+  | 'rag'
+  | 'search'
+  | 'social'
+  | 'travel'
+  | 'utilities'
+  | 'videos'
+  | 'weather'
+
+export type I18nObject = {
+  en_US: string
+  ja_JP?: string | null
+  pt_BR?: string | null
+  zh_Hans?: string | null
+}
+
+export type Option = {
+  label: I18nObject
+  value: string
+}
+
+export type AppSelectorScope = 'all' | 'chat' | 'completion' | 'workflow'
+
+export type ModelSelectorScope =
+  | 'llm'
+  | 'moderation'
+  | 'rerank'
+  | 'speech2text'
+  | 'text-embedding'
+  | 'tts'
+  | 'vision'
+
+export type ToolSelectorScope = 'all' | 'builtin' | 'custom' | 'workflow'
+
+export type ProviderConfigType =
+  | 'app-selector'
+  | 'array[tools]'
+  | 'boolean'
+  | 'model-selector'
+  | 'secret-input'
+  | 'select'
+  | 'text-input'
+
+export type CredentialFormSchema = {
+  default?: string | null
+  label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+  max_length?: number
+  options?: Array<FormOption> | null
+  placeholder?: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject | null
+  required?: boolean
+  show_on?: Array<FormShowOnObject>
+  type: FormType
+  variable: string
+}
+
+export type FieldModelSchema = {
+  label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+  placeholder?: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject | null
+}
+
+export type ModelFeature =
+  | 'agent-thought'
+  | 'audio'
+  | 'document'
+  | 'multi-tool-call'
+  | 'polling'
+  | 'stream-tool-call'
+  | 'structured-output'
+  | 'tool-call'
+  | 'video'
+  | 'vision'
+
+export type FetchFrom = 'customizable-model' | 'predefined-model'
+
+export type ModelPropertyKey =
+  | 'audio_type'
+  | 'context_size'
+  | 'default_voice'
+  | 'file_upload_limit'
+  | 'max_characters_per_chunk'
+  | 'max_chunks'
+  | 'max_workers'
+  | 'mode'
+  | 'supported_file_extensions'
+  | 'voices'
+  | 'word_limit'
+
+export type ParameterRule = {
+  default?: unknown | null
+  help?: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject | null
+  label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+  max?: number | null
+  min?: number | null
+  name: string
+  options?: Array<string>
+  precision?: number | null
+  required?: boolean
+  type: ParameterType
+  use_template?: string | null
+}
+
+export type PriceConfig = {
+  currency: string
+  input: string
+  output?: string | null
+  unit: string
+}
+
+export type Endpoint = {
+  enabled?: boolean | null
+}
+
+export type Model = {
+  enabled?: boolean | null
+  llm?: boolean | null
+  moderation?: boolean | null
+  rerank?: boolean | null
+  speech2text?: boolean | null
+  text_embedding?: boolean | null
+  tts?: boolean | null
+}
+
+export type Node = {
+  enabled?: boolean | null
+}
+
+export type Storage = {
+  enabled?: boolean | null
+  size?: number
+}
+
+export type Tool = {
+  enabled?: boolean | null
+}
+
+export type FormOption = {
+  label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
+  show_on?: Array<FormShowOnObject>
+  value: string
+}
+
+export type FormShowOnObject = {
+  value: string
+  variable: string
+}
+
+export type FormType = 'radio' | 'secret-input' | 'select' | 'switch' | 'text-input'
+
+export type ParameterType = 'boolean' | 'float' | 'int' | 'string' | 'text'
 
 export type AppPaginationWritable = {
   data: Array<AppPartialWritable>
@@ -3134,33 +1400,6 @@ export type AppDetailWithSiteWritable = {
 
 export type RecentAppListResponseWritable = {
   data: Array<RecentAppResponseWritable>
-}
-
-export type GeneratedAppResponseWritable = JsonValue
-
-export type WorkflowCommentBasicListWritable = {
-  data: Array<WorkflowCommentBasicWritable>
-}
-
-export type WorkflowCommentMentionUsersPayloadWritable = {
-  users: Array<AccountWithRoleResponseWritable>
-}
-
-export type WorkflowCommentDetailWritable = {
-  content: string
-  created_at?: number | null
-  created_by: string
-  created_by_account?: WorkflowCommentAccountWritable | null
-  id: string
-  mentions: Array<WorkflowCommentMentionWritable>
-  position_x: number
-  position_y: number
-  replies: Array<WorkflowCommentReplyWritable>
-  resolved: boolean
-  resolved_at?: number | null
-  resolved_by?: string | null
-  resolved_by_account?: WorkflowCommentAccountWritable | null
-  updated_at?: number | null
 }
 
 export type AppPartialWritable = {
@@ -3231,57 +1470,8 @@ export type RecentAppResponseWritable = {
   updated_at: number
 }
 
-export type WorkflowCommentBasicWritable = {
-  content: string
-  created_at?: number | null
-  created_by: string
-  created_by_account?: WorkflowCommentAccountWritable | null
-  id: string
-  mention_count: number
-  participants: Array<WorkflowCommentAccountWritable>
-  position_x: number
-  position_y: number
-  reply_count: number
-  resolved: boolean
-  resolved_at?: number | null
-  resolved_by?: string | null
-  resolved_by_account?: WorkflowCommentAccountWritable | null
-  updated_at?: number | null
-}
-
-export type AccountWithRoleResponseWritable = {
-  avatar?: string | null
-  created_at?: number | null
-  email: string
-  id: string
-  last_active_at?: number | null
-  last_login_at?: number | null
-  name: string
-  role: string
-  roles?: Array<{
-    [key: string]: string
-  }>
-  status: string
-}
-
-export type WorkflowCommentAccountWritable = {
-  email: string
-  id: string
-  name: string
-}
-
-export type WorkflowCommentMentionWritable = {
-  mentioned_user_account?: WorkflowCommentAccountWritable | null
-  mentioned_user_id: string
-  reply_id?: string | null
-}
-
-export type WorkflowCommentReplyWritable = {
-  content: string
-  created_at?: number | null
-  created_by: string
-  created_by_account?: WorkflowCommentAccountWritable | null
-  id: string
+export type TriggerProviderEntityWritable = {
+  [key: string]: unknown
 }
 
 export type GetAppsData = {
@@ -3436,20 +1626,6 @@ export type GetAppsStarredResponses = {
 
 export type GetAppsStarredResponse = GetAppsStarredResponses[keyof GetAppsStarredResponses]
 
-export type PostAppsWorkflowsOnlineUsersData = {
-  body: WorkflowOnlineUsersPayload
-  path?: never
-  query?: never
-  url: '/apps/workflows/online-users'
-}
-
-export type PostAppsWorkflowsOnlineUsersResponses = {
-  200: WorkflowOnlineUsersResponse
-}
-
-export type PostAppsWorkflowsOnlineUsersResponse =
-  PostAppsWorkflowsOnlineUsersResponses[keyof PostAppsWorkflowsOnlineUsersResponses]
-
 export type DeleteAppsByAppIdData = {
   body?: never
   path: {
@@ -3503,654 +1679,6 @@ export type PutAppsByAppIdResponses = {
 }
 
 export type PutAppsByAppIdResponse = PutAppsByAppIdResponses[keyof PutAppsByAppIdResponses]
-
-export type GetAppsByAppIdAdvancedChatWorkflowRunsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    last_id?: string
-    limit?: number
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
-    triggered_from?: 'app-run' | 'debugging'
-  }
-  url: '/apps/{app_id}/advanced-chat/workflow-runs'
-}
-
-export type GetAppsByAppIdAdvancedChatWorkflowRunsResponses = {
-  200: AdvancedChatWorkflowRunPaginationResponse
-}
-
-export type GetAppsByAppIdAdvancedChatWorkflowRunsResponse =
-  GetAppsByAppIdAdvancedChatWorkflowRunsResponses[keyof GetAppsByAppIdAdvancedChatWorkflowRunsResponses]
-
-export type GetAppsByAppIdAdvancedChatWorkflowRunsCountData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
-    time_range?: string
-    triggered_from?: 'app-run' | 'debugging'
-  }
-  url: '/apps/{app_id}/advanced-chat/workflow-runs/count'
-}
-
-export type GetAppsByAppIdAdvancedChatWorkflowRunsCountResponses = {
-  200: WorkflowRunCountResponse
-}
-
-export type GetAppsByAppIdAdvancedChatWorkflowRunsCountResponse =
-  GetAppsByAppIdAdvancedChatWorkflowRunsCountResponses[keyof GetAppsByAppIdAdvancedChatWorkflowRunsCountResponses]
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreviewData = {
-  body: HumanInputFormPreviewPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/advanced-chat/workflows/draft/human-input/nodes/{node_id}/form/preview'
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponses = {
-  200: HumanInputFormPreviewResponse
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponse =
-  PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponses[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponses]
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRunData = {
-  body: HumanInputFormSubmitPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/advanced-chat/workflows/draft/human-input/nodes/{node_id}/form/run'
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRunResponses = {
-  200: HumanInputFormSubmitResponse
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRunResponse =
-  PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRunResponses[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRunResponses]
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunData = {
-  body: IterationNodeRunPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/advanced-chat/workflows/draft/iteration/nodes/{node_id}/run'
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunResponse =
-  PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunResponses[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunResponses]
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunData = {
-  body: LoopNodeRunPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/advanced-chat/workflows/draft/loop/nodes/{node_id}/run'
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunResponse =
-  PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunResponses[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunResponses]
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunData = {
-  body: AdvancedChatWorkflowRunPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/advanced-chat/workflows/draft/run'
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunErrors = {
-  400: unknown
-  403: unknown
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunResponse =
-  PostAppsByAppIdAdvancedChatWorkflowsDraftRunResponses[keyof PostAppsByAppIdAdvancedChatWorkflowsDraftRunResponses]
-
-export type GetAppsByAppIdAgentConfigFilesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/files'
-}
-
-export type GetAppsByAppIdAgentConfigFilesResponses = {
-  200: AgentConfigFileListResponse
-}
-
-export type GetAppsByAppIdAgentConfigFilesResponse =
-  GetAppsByAppIdAgentConfigFilesResponses[keyof GetAppsByAppIdAgentConfigFilesResponses]
-
-export type PostAppsByAppIdAgentConfigFilesData = {
-  body: AgentConfigFileUploadPayload
-  path: {
-    app_id: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/files'
-}
-
-export type PostAppsByAppIdAgentConfigFilesResponses = {
-  201: AgentConfigFileUploadResponse
-}
-
-export type PostAppsByAppIdAgentConfigFilesResponse =
-  PostAppsByAppIdAgentConfigFilesResponses[keyof PostAppsByAppIdAgentConfigFilesResponses]
-
-export type DeleteAppsByAppIdAgentConfigFilesByNameData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/files/{name}'
-}
-
-export type DeleteAppsByAppIdAgentConfigFilesByNameResponses = {
-  200: AgentConfigDeleteResponse
-}
-
-export type DeleteAppsByAppIdAgentConfigFilesByNameResponse =
-  DeleteAppsByAppIdAgentConfigFilesByNameResponses[keyof DeleteAppsByAppIdAgentConfigFilesByNameResponses]
-
-export type GetAppsByAppIdAgentConfigFilesByNameDownloadData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/files/{name}/download'
-}
-
-export type GetAppsByAppIdAgentConfigFilesByNameDownloadResponses = {
-  200: AgentConfigDownloadResponse
-}
-
-export type GetAppsByAppIdAgentConfigFilesByNameDownloadResponse =
-  GetAppsByAppIdAgentConfigFilesByNameDownloadResponses[keyof GetAppsByAppIdAgentConfigFilesByNameDownloadResponses]
-
-export type GetAppsByAppIdAgentConfigFilesByNamePreviewData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/files/{name}/preview'
-}
-
-export type GetAppsByAppIdAgentConfigFilesByNamePreviewResponses = {
-  200: AgentConfigFilePreviewResponse
-}
-
-export type GetAppsByAppIdAgentConfigFilesByNamePreviewResponse =
-  GetAppsByAppIdAgentConfigFilesByNamePreviewResponses[keyof GetAppsByAppIdAgentConfigFilesByNamePreviewResponses]
-
-export type GetAppsByAppIdAgentConfigManifestData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/manifest'
-}
-
-export type GetAppsByAppIdAgentConfigManifestResponses = {
-  200: AgentConfigManifestResponse
-}
-
-export type GetAppsByAppIdAgentConfigManifestResponse =
-  GetAppsByAppIdAgentConfigManifestResponses[keyof GetAppsByAppIdAgentConfigManifestResponses]
-
-export type GetAppsByAppIdAgentConfigSkillsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills'
-}
-
-export type GetAppsByAppIdAgentConfigSkillsResponses = {
-  200: AgentConfigSkillListResponse
-}
-
-export type GetAppsByAppIdAgentConfigSkillsResponse =
-  GetAppsByAppIdAgentConfigSkillsResponses[keyof GetAppsByAppIdAgentConfigSkillsResponses]
-
-export type PostAppsByAppIdAgentConfigSkillsUploadData = {
-  body: {
-    file: Blob | File
-  }
-  path: {
-    app_id: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills/upload'
-}
-
-export type PostAppsByAppIdAgentConfigSkillsUploadResponses = {
-  201: AgentConfigSkillUploadResponse
-}
-
-export type PostAppsByAppIdAgentConfigSkillsUploadResponse =
-  PostAppsByAppIdAgentConfigSkillsUploadResponses[keyof PostAppsByAppIdAgentConfigSkillsUploadResponses]
-
-export type DeleteAppsByAppIdAgentConfigSkillsByNameData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills/{name}'
-}
-
-export type DeleteAppsByAppIdAgentConfigSkillsByNameResponses = {
-  200: AgentConfigDeleteResponse
-}
-
-export type DeleteAppsByAppIdAgentConfigSkillsByNameResponse =
-  DeleteAppsByAppIdAgentConfigSkillsByNameResponses[keyof DeleteAppsByAppIdAgentConfigSkillsByNameResponses]
-
-export type GetAppsByAppIdAgentConfigSkillsByNameDownloadData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills/{name}/download'
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameDownloadResponses = {
-  200: AgentConfigDownloadResponse
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameDownloadResponse =
-  GetAppsByAppIdAgentConfigSkillsByNameDownloadResponses[keyof GetAppsByAppIdAgentConfigSkillsByNameDownloadResponses]
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesContentData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: never
-  url: '/apps/{app_id}/agent/config/skills/{name}/files/content'
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesContentResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesContentResponse =
-  GetAppsByAppIdAgentConfigSkillsByNameFilesContentResponses[keyof GetAppsByAppIdAgentConfigSkillsByNameFilesContentResponses]
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesDownloadData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    path: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills/{name}/files/download'
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesDownloadResponses = {
-  200: AgentConfigDownloadResponse
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesDownloadResponse =
-  GetAppsByAppIdAgentConfigSkillsByNameFilesDownloadResponses[keyof GetAppsByAppIdAgentConfigSkillsByNameFilesDownloadResponses]
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesPreviewData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    path: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills/{name}/files/preview'
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesPreviewResponses = {
-  200: AgentConfigSkillFilePreviewResponse
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameFilesPreviewResponse =
-  GetAppsByAppIdAgentConfigSkillsByNameFilesPreviewResponses[keyof GetAppsByAppIdAgentConfigSkillsByNameFilesPreviewResponses]
-
-export type GetAppsByAppIdAgentConfigSkillsByNameInspectData = {
-  body?: never
-  path: {
-    app_id: string
-    name: string
-  }
-  query?: {
-    draft_type?: 'debug_build' | 'draft'
-    node_id?: string
-    version_id?: string
-  }
-  url: '/apps/{app_id}/agent/config/skills/{name}/inspect'
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameInspectResponses = {
-  200: AgentConfigSkillInspectResponse
-}
-
-export type GetAppsByAppIdAgentConfigSkillsByNameInspectResponse =
-  GetAppsByAppIdAgentConfigSkillsByNameInspectResponses[keyof GetAppsByAppIdAgentConfigSkillsByNameInspectResponses]
-
-export type GetAppsByAppIdAgentDriveFilesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    node_id?: string
-    prefix?: string
-  }
-  url: '/apps/{app_id}/agent/drive/files'
-}
-
-export type GetAppsByAppIdAgentDriveFilesResponses = {
-  200: AgentDriveListResponse
-}
-
-export type GetAppsByAppIdAgentDriveFilesResponse =
-  GetAppsByAppIdAgentDriveFilesResponses[keyof GetAppsByAppIdAgentDriveFilesResponses]
-
-export type GetAppsByAppIdAgentDriveFilesDownloadData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query: {
-    key: string
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/drive/files/download'
-}
-
-export type GetAppsByAppIdAgentDriveFilesDownloadResponses = {
-  200: AgentDriveDownloadResponse
-}
-
-export type GetAppsByAppIdAgentDriveFilesDownloadResponse =
-  GetAppsByAppIdAgentDriveFilesDownloadResponses[keyof GetAppsByAppIdAgentDriveFilesDownloadResponses]
-
-export type GetAppsByAppIdAgentDriveFilesPreviewData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query: {
-    key: string
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/drive/files/preview'
-}
-
-export type GetAppsByAppIdAgentDriveFilesPreviewResponses = {
-  200: AgentDrivePreviewResponse
-}
-
-export type GetAppsByAppIdAgentDriveFilesPreviewResponse =
-  GetAppsByAppIdAgentDriveFilesPreviewResponses[keyof GetAppsByAppIdAgentDriveFilesPreviewResponses]
-
-export type GetAppsByAppIdAgentDriveSkillsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    node_id?: string
-    prefix?: string
-  }
-  url: '/apps/{app_id}/agent/drive/skills'
-}
-
-export type GetAppsByAppIdAgentDriveSkillsResponses = {
-  200: AgentDriveSkillListResponse
-}
-
-export type GetAppsByAppIdAgentDriveSkillsResponse =
-  GetAppsByAppIdAgentDriveSkillsResponses[keyof GetAppsByAppIdAgentDriveSkillsResponses]
-
-export type GetAppsByAppIdAgentDriveSkillsBySkillPathInspectData = {
-  body?: never
-  path: {
-    app_id: string
-    skill_path: string
-  }
-  query?: {
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/drive/skills/{skill_path}/inspect'
-}
-
-export type GetAppsByAppIdAgentDriveSkillsBySkillPathInspectResponses = {
-  200: AgentDriveSkillInspectResponse
-}
-
-export type GetAppsByAppIdAgentDriveSkillsBySkillPathInspectResponse =
-  GetAppsByAppIdAgentDriveSkillsBySkillPathInspectResponses[keyof GetAppsByAppIdAgentDriveSkillsBySkillPathInspectResponses]
-
-export type DeleteAppsByAppIdAgentFilesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query: {
-    key: string
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/files'
-}
-
-export type DeleteAppsByAppIdAgentFilesResponses = {
-  200: AgentDriveDeleteResponse
-}
-
-export type DeleteAppsByAppIdAgentFilesResponse =
-  DeleteAppsByAppIdAgentFilesResponses[keyof DeleteAppsByAppIdAgentFilesResponses]
-
-export type PostAppsByAppIdAgentFilesData = {
-  body: AgentDriveFilePayload
-  path: {
-    app_id: string
-  }
-  query?: {
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/files'
-}
-
-export type PostAppsByAppIdAgentFilesResponses = {
-  201: AgentDriveFileCommitResponse
-}
-
-export type PostAppsByAppIdAgentFilesResponse =
-  PostAppsByAppIdAgentFilesResponses[keyof PostAppsByAppIdAgentFilesResponses]
-
-export type GetAppsByAppIdAgentLogsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query: {
-    conversation_id: string
-    message_id: string
-  }
-  url: '/apps/{app_id}/agent/logs'
-}
-
-export type GetAppsByAppIdAgentLogsErrors = {
-  400: unknown
-}
-
-export type GetAppsByAppIdAgentLogsResponses = {
-  200: AgentLogResponse
-}
-
-export type GetAppsByAppIdAgentLogsResponse =
-  GetAppsByAppIdAgentLogsResponses[keyof GetAppsByAppIdAgentLogsResponses]
-
-export type PostAppsByAppIdAgentSkillsUploadData = {
-  body: {
-    file: Blob | File
-  }
-  path: {
-    app_id: string
-  }
-  query?: {
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/skills/upload'
-}
-
-export type PostAppsByAppIdAgentSkillsUploadErrors = {
-  400: unknown
-}
-
-export type PostAppsByAppIdAgentSkillsUploadResponses = {
-  201: AgentSkillUploadResponse
-}
-
-export type PostAppsByAppIdAgentSkillsUploadResponse =
-  PostAppsByAppIdAgentSkillsUploadResponses[keyof PostAppsByAppIdAgentSkillsUploadResponses]
-
-export type DeleteAppsByAppIdAgentSkillsBySlugData = {
-  body?: never
-  path: {
-    app_id: string
-    slug: string
-  }
-  query?: {
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/skills/{slug}'
-}
-
-export type DeleteAppsByAppIdAgentSkillsBySlugResponses = {
-  200: AgentDriveDeleteResponse
-}
-
-export type DeleteAppsByAppIdAgentSkillsBySlugResponse =
-  DeleteAppsByAppIdAgentSkillsBySlugResponses[keyof DeleteAppsByAppIdAgentSkillsBySlugResponses]
-
-export type PostAppsByAppIdAgentSkillsBySlugInferToolsData = {
-  body?: never
-  path: {
-    app_id: string
-    slug: string
-  }
-  query?: {
-    node_id?: string
-  }
-  url: '/apps/{app_id}/agent/skills/{slug}/infer-tools'
-}
-
-export type PostAppsByAppIdAgentSkillsBySlugInferToolsResponses = {
-  200: SkillToolInferenceResult
-}
-
-export type PostAppsByAppIdAgentSkillsBySlugInferToolsResponse =
-  PostAppsByAppIdAgentSkillsBySlugInferToolsResponses[keyof PostAppsByAppIdAgentSkillsBySlugInferToolsResponses]
 
 export type PostAppsByAppIdAnnotationReplyByActionData = {
   body: AnnotationReplyPayload
@@ -4744,27 +2272,6 @@ export type GetAppsByAppIdConversationVariablesResponses = {
 
 export type GetAppsByAppIdConversationVariablesResponse =
   GetAppsByAppIdConversationVariablesResponses[keyof GetAppsByAppIdConversationVariablesResponses]
-
-export type PostAppsByAppIdConvertToWorkflowData = {
-  body: ConvertToWorkflowPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/convert-to-workflow'
-}
-
-export type PostAppsByAppIdConvertToWorkflowErrors = {
-  400: unknown
-  403: unknown
-}
-
-export type PostAppsByAppIdConvertToWorkflowResponses = {
-  200: NewAppResponse
-}
-
-export type PostAppsByAppIdConvertToWorkflowResponse =
-  PostAppsByAppIdConvertToWorkflowResponses[keyof PostAppsByAppIdConvertToWorkflowResponses]
 
 export type PostAppsByAppIdCopyData = {
   body: CopyAppPayload
@@ -5430,1524 +2937,6 @@ export type PostAppsByAppIdTraceConfigResponses = {
 
 export type PostAppsByAppIdTraceConfigResponse =
   PostAppsByAppIdTraceConfigResponses[keyof PostAppsByAppIdTraceConfigResponses]
-
-export type PostAppsByAppIdTriggerEnableData = {
-  body: ParserEnable
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/trigger-enable'
-}
-
-export type PostAppsByAppIdTriggerEnableResponses = {
-  200: WorkflowTriggerResponse
-}
-
-export type PostAppsByAppIdTriggerEnableResponse =
-  PostAppsByAppIdTriggerEnableResponses[keyof PostAppsByAppIdTriggerEnableResponses]
-
-export type GetAppsByAppIdTriggersData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/triggers'
-}
-
-export type GetAppsByAppIdTriggersResponses = {
-  200: WorkflowTriggerListResponse
-}
-
-export type GetAppsByAppIdTriggersResponse =
-  GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
-
-export type GetAppsByAppIdWorkflowAppLogsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    created_at__after?: string
-    created_at__before?: string
-    created_by_account?: string
-    created_by_end_user_session_id?: string
-    detail?: boolean
-    keyword?: string
-    limit?: number
-    page?: number
-    status?:
-      | 'failed'
-      | 'partial-succeeded'
-      | 'paused'
-      | 'running'
-      | 'scheduled'
-      | 'stopped'
-      | 'succeeded'
-  }
-  url: '/apps/{app_id}/workflow-app-logs'
-}
-
-export type GetAppsByAppIdWorkflowAppLogsResponses = {
-  200: WorkflowAppLogPaginationResponse
-}
-
-export type GetAppsByAppIdWorkflowAppLogsResponse =
-  GetAppsByAppIdWorkflowAppLogsResponses[keyof GetAppsByAppIdWorkflowAppLogsResponses]
-
-export type GetAppsByAppIdWorkflowArchivedLogsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    created_at__after?: string
-    created_at__before?: string
-    created_by_account?: string
-    created_by_end_user_session_id?: string
-    detail?: boolean
-    keyword?: string
-    limit?: number
-    page?: number
-    status?:
-      | 'failed'
-      | 'partial-succeeded'
-      | 'paused'
-      | 'running'
-      | 'scheduled'
-      | 'stopped'
-      | 'succeeded'
-  }
-  url: '/apps/{app_id}/workflow-archived-logs'
-}
-
-export type GetAppsByAppIdWorkflowArchivedLogsResponses = {
-  200: WorkflowArchivedLogPaginationResponse
-}
-
-export type GetAppsByAppIdWorkflowArchivedLogsResponse =
-  GetAppsByAppIdWorkflowArchivedLogsResponses[keyof GetAppsByAppIdWorkflowArchivedLogsResponses]
-
-export type GetAppsByAppIdWorkflowRunsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    last_id?: string
-    limit?: number
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
-    triggered_from?: 'app-run' | 'debugging'
-  }
-  url: '/apps/{app_id}/workflow-runs'
-}
-
-export type GetAppsByAppIdWorkflowRunsResponses = {
-  200: WorkflowRunPaginationResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsResponse =
-  GetAppsByAppIdWorkflowRunsResponses[keyof GetAppsByAppIdWorkflowRunsResponses]
-
-export type GetAppsByAppIdWorkflowRunsCountData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
-    time_range?: string
-    triggered_from?: 'app-run' | 'debugging'
-  }
-  url: '/apps/{app_id}/workflow-runs/count'
-}
-
-export type GetAppsByAppIdWorkflowRunsCountResponses = {
-  200: WorkflowRunCountResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsCountResponse =
-  GetAppsByAppIdWorkflowRunsCountResponses[keyof GetAppsByAppIdWorkflowRunsCountResponses]
-
-export type PostAppsByAppIdWorkflowRunsTasksByTaskIdStopData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow-runs/tasks/{task_id}/stop'
-}
-
-export type PostAppsByAppIdWorkflowRunsTasksByTaskIdStopErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdWorkflowRunsTasksByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostAppsByAppIdWorkflowRunsTasksByTaskIdStopResponse =
-  PostAppsByAppIdWorkflowRunsTasksByTaskIdStopResponses[keyof PostAppsByAppIdWorkflowRunsTasksByTaskIdStopResponses]
-
-export type GetAppsByAppIdWorkflowRunsByRunIdData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow-runs/{run_id}'
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdResponses = {
-  200: WorkflowRunDetailResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdResponse =
-  GetAppsByAppIdWorkflowRunsByRunIdResponses[keyof GetAppsByAppIdWorkflowRunsByRunIdResponses]
-
-export type GetAppsByAppIdWorkflowRunsByRunIdExportData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow-runs/{run_id}/export'
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdExportResponses = {
-  200: WorkflowRunExportResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdExportResponse =
-  GetAppsByAppIdWorkflowRunsByRunIdExportResponses[keyof GetAppsByAppIdWorkflowRunsByRunIdExportResponses]
-
-export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow-runs/{run_id}/node-executions'
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsResponses = {
-  200: WorkflowRunNodeExecutionListResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsResponse =
-  GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsResponses[keyof GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsResponses]
-
-export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-    workflow_run_id: string
-  }
-  query?: {
-    node_execution_id?: string
-    path?: string
-  }
-  url: '/apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files'
-}
-
-export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesResponses = {
-  200: SandboxListResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesResponse =
-  GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesResponses[keyof GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesResponses]
-
-export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesReadData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-    workflow_run_id: string
-  }
-  query: {
-    node_execution_id?: string
-    path: string
-  }
-  url: '/apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files/read'
-}
-
-export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesReadResponses = {
-  200: SandboxReadResponse
-}
-
-export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesReadResponse =
-  GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesReadResponses[keyof GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesReadResponses]
-
-export type PostAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesUploadData = {
-  body: WorkflowAgentSandboxUploadPayload
-  path: {
-    app_id: string
-    node_id: string
-    workflow_run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files/upload'
-}
-
-export type PostAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesUploadResponses =
-  {
-    200: SandboxUploadResponse
-  }
-
-export type PostAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesUploadResponse =
-  PostAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesUploadResponses[keyof PostAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesUploadResponses]
-
-export type GetAppsByAppIdWorkflowCommentsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments'
-}
-
-export type GetAppsByAppIdWorkflowCommentsResponses = {
-  200: WorkflowCommentBasicList
-}
-
-export type GetAppsByAppIdWorkflowCommentsResponse =
-  GetAppsByAppIdWorkflowCommentsResponses[keyof GetAppsByAppIdWorkflowCommentsResponses]
-
-export type PostAppsByAppIdWorkflowCommentsData = {
-  body: WorkflowCommentCreatePayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments'
-}
-
-export type PostAppsByAppIdWorkflowCommentsResponses = {
-  201: WorkflowCommentCreate
-}
-
-export type PostAppsByAppIdWorkflowCommentsResponse =
-  PostAppsByAppIdWorkflowCommentsResponses[keyof PostAppsByAppIdWorkflowCommentsResponses]
-
-export type GetAppsByAppIdWorkflowCommentsMentionUsersData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/mention-users'
-}
-
-export type GetAppsByAppIdWorkflowCommentsMentionUsersResponses = {
-  200: WorkflowCommentMentionUsersPayload
-}
-
-export type GetAppsByAppIdWorkflowCommentsMentionUsersResponse =
-  GetAppsByAppIdWorkflowCommentsMentionUsersResponses[keyof GetAppsByAppIdWorkflowCommentsMentionUsersResponses]
-
-export type DeleteAppsByAppIdWorkflowCommentsByCommentIdData = {
-  body?: never
-  path: {
-    app_id: string
-    comment_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}'
-}
-
-export type DeleteAppsByAppIdWorkflowCommentsByCommentIdResponses = {
-  204: void
-}
-
-export type DeleteAppsByAppIdWorkflowCommentsByCommentIdResponse =
-  DeleteAppsByAppIdWorkflowCommentsByCommentIdResponses[keyof DeleteAppsByAppIdWorkflowCommentsByCommentIdResponses]
-
-export type GetAppsByAppIdWorkflowCommentsByCommentIdData = {
-  body?: never
-  path: {
-    app_id: string
-    comment_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}'
-}
-
-export type GetAppsByAppIdWorkflowCommentsByCommentIdResponses = {
-  200: WorkflowCommentDetail
-}
-
-export type GetAppsByAppIdWorkflowCommentsByCommentIdResponse =
-  GetAppsByAppIdWorkflowCommentsByCommentIdResponses[keyof GetAppsByAppIdWorkflowCommentsByCommentIdResponses]
-
-export type PutAppsByAppIdWorkflowCommentsByCommentIdData = {
-  body: WorkflowCommentUpdatePayload
-  path: {
-    app_id: string
-    comment_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}'
-}
-
-export type PutAppsByAppIdWorkflowCommentsByCommentIdResponses = {
-  200: WorkflowCommentUpdate
-}
-
-export type PutAppsByAppIdWorkflowCommentsByCommentIdResponse =
-  PutAppsByAppIdWorkflowCommentsByCommentIdResponses[keyof PutAppsByAppIdWorkflowCommentsByCommentIdResponses]
-
-export type PostAppsByAppIdWorkflowCommentsByCommentIdRepliesData = {
-  body: WorkflowCommentReplyPayload
-  path: {
-    app_id: string
-    comment_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}/replies'
-}
-
-export type PostAppsByAppIdWorkflowCommentsByCommentIdRepliesResponses = {
-  201: WorkflowCommentReplyCreate
-}
-
-export type PostAppsByAppIdWorkflowCommentsByCommentIdRepliesResponse =
-  PostAppsByAppIdWorkflowCommentsByCommentIdRepliesResponses[keyof PostAppsByAppIdWorkflowCommentsByCommentIdRepliesResponses]
-
-export type DeleteAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdData = {
-  body?: never
-  path: {
-    app_id: string
-    comment_id: string
-    reply_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}/replies/{reply_id}'
-}
-
-export type DeleteAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponses = {
-  204: void
-}
-
-export type DeleteAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponse =
-  DeleteAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponses[keyof DeleteAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponses]
-
-export type PutAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdData = {
-  body: WorkflowCommentReplyPayload
-  path: {
-    app_id: string
-    comment_id: string
-    reply_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}/replies/{reply_id}'
-}
-
-export type PutAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponses = {
-  200: WorkflowCommentReplyUpdate
-}
-
-export type PutAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponse =
-  PutAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponses[keyof PutAppsByAppIdWorkflowCommentsByCommentIdRepliesByReplyIdResponses]
-
-export type PostAppsByAppIdWorkflowCommentsByCommentIdResolveData = {
-  body?: never
-  path: {
-    app_id: string
-    comment_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflow/comments/{comment_id}/resolve'
-}
-
-export type PostAppsByAppIdWorkflowCommentsByCommentIdResolveResponses = {
-  200: WorkflowCommentResolve
-}
-
-export type PostAppsByAppIdWorkflowCommentsByCommentIdResolveResponse =
-  PostAppsByAppIdWorkflowCommentsByCommentIdResolveResponses[keyof PostAppsByAppIdWorkflowCommentsByCommentIdResolveResponses]
-
-export type GetAppsByAppIdWorkflowStatisticsAverageAppInteractionsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    end?: string
-    start?: string
-  }
-  url: '/apps/{app_id}/workflow/statistics/average-app-interactions'
-}
-
-export type GetAppsByAppIdWorkflowStatisticsAverageAppInteractionsResponses = {
-  200: WorkflowAverageAppInteractionStatisticResponse
-}
-
-export type GetAppsByAppIdWorkflowStatisticsAverageAppInteractionsResponse =
-  GetAppsByAppIdWorkflowStatisticsAverageAppInteractionsResponses[keyof GetAppsByAppIdWorkflowStatisticsAverageAppInteractionsResponses]
-
-export type GetAppsByAppIdWorkflowStatisticsDailyConversationsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    end?: string
-    start?: string
-  }
-  url: '/apps/{app_id}/workflow/statistics/daily-conversations'
-}
-
-export type GetAppsByAppIdWorkflowStatisticsDailyConversationsResponses = {
-  200: WorkflowDailyRunsStatisticResponse
-}
-
-export type GetAppsByAppIdWorkflowStatisticsDailyConversationsResponse =
-  GetAppsByAppIdWorkflowStatisticsDailyConversationsResponses[keyof GetAppsByAppIdWorkflowStatisticsDailyConversationsResponses]
-
-export type GetAppsByAppIdWorkflowStatisticsDailyTerminalsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    end?: string
-    start?: string
-  }
-  url: '/apps/{app_id}/workflow/statistics/daily-terminals'
-}
-
-export type GetAppsByAppIdWorkflowStatisticsDailyTerminalsResponses = {
-  200: WorkflowDailyTerminalsStatisticResponse
-}
-
-export type GetAppsByAppIdWorkflowStatisticsDailyTerminalsResponse =
-  GetAppsByAppIdWorkflowStatisticsDailyTerminalsResponses[keyof GetAppsByAppIdWorkflowStatisticsDailyTerminalsResponses]
-
-export type GetAppsByAppIdWorkflowStatisticsTokenCostsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    end?: string
-    start?: string
-  }
-  url: '/apps/{app_id}/workflow/statistics/token-costs'
-}
-
-export type GetAppsByAppIdWorkflowStatisticsTokenCostsResponses = {
-  200: WorkflowDailyTokenCostStatisticResponse
-}
-
-export type GetAppsByAppIdWorkflowStatisticsTokenCostsResponse =
-  GetAppsByAppIdWorkflowStatisticsTokenCostsResponses[keyof GetAppsByAppIdWorkflowStatisticsTokenCostsResponses]
-
-export type GetAppsByAppIdWorkflowsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    limit?: number
-    named_only?: boolean
-    page?: number
-    user_id?: string
-  }
-  url: '/apps/{app_id}/workflows'
-}
-
-export type GetAppsByAppIdWorkflowsResponses = {
-  200: WorkflowPaginationResponse
-}
-
-export type GetAppsByAppIdWorkflowsResponse =
-  GetAppsByAppIdWorkflowsResponses[keyof GetAppsByAppIdWorkflowsResponses]
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/default-workflow-block-configs'
-}
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsResponses = {
-  200: DefaultBlockConfigsResponse
-}
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsResponse =
-  GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsResponses[keyof GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsResponses]
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsByBlockTypeData = {
-  body?: never
-  path: {
-    app_id: string
-    block_type: string
-  }
-  query?: {
-    q?: string
-  }
-  url: '/apps/{app_id}/workflows/default-workflow-block-configs/{block_type}'
-}
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsByBlockTypeErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsByBlockTypeResponses = {
-  200: DefaultBlockConfigResponse
-}
-
-export type GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsByBlockTypeResponse =
-  GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsByBlockTypeResponses[keyof GetAppsByAppIdWorkflowsDefaultWorkflowBlockConfigsByBlockTypeResponses]
-
-export type GetAppsByAppIdWorkflowsDraftData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft'
-}
-
-export type GetAppsByAppIdWorkflowsDraftErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftResponses = {
-  200: WorkflowResponse
-}
-
-export type GetAppsByAppIdWorkflowsDraftResponse =
-  GetAppsByAppIdWorkflowsDraftResponses[keyof GetAppsByAppIdWorkflowsDraftResponses]
-
-export type PostAppsByAppIdWorkflowsDraftData = {
-  body: SyncDraftWorkflowPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft'
-}
-
-export type PostAppsByAppIdWorkflowsDraftErrors = {
-  400: unknown
-  403: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftResponses = {
-  200: SyncDraftWorkflowResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftResponse =
-  PostAppsByAppIdWorkflowsDraftResponses[keyof PostAppsByAppIdWorkflowsDraftResponses]
-
-export type GetAppsByAppIdWorkflowsDraftConversationVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/conversation-variables'
-}
-
-export type GetAppsByAppIdWorkflowsDraftConversationVariablesErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftConversationVariablesResponses = {
-  200: WorkflowDraftVariableList
-}
-
-export type GetAppsByAppIdWorkflowsDraftConversationVariablesResponse =
-  GetAppsByAppIdWorkflowsDraftConversationVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftConversationVariablesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftConversationVariablesData = {
-  body: ConversationVariableUpdatePayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/conversation-variables'
-}
-
-export type PostAppsByAppIdWorkflowsDraftConversationVariablesResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftConversationVariablesResponse =
-  PostAppsByAppIdWorkflowsDraftConversationVariablesResponses[keyof PostAppsByAppIdWorkflowsDraftConversationVariablesResponses]
-
-export type GetAppsByAppIdWorkflowsDraftEnvironmentVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/environment-variables'
-}
-
-export type GetAppsByAppIdWorkflowsDraftEnvironmentVariablesErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses = {
-  200: EnvironmentVariableListResponse
-}
-
-export type GetAppsByAppIdWorkflowsDraftEnvironmentVariablesResponse =
-  GetAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesData = {
-  body: EnvironmentVariableUpdatePayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/environment-variables'
-}
-
-export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponse =
-  PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses[keyof PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftFeaturesData = {
-  body: WorkflowFeaturesPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/features'
-}
-
-export type PostAppsByAppIdWorkflowsDraftFeaturesResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftFeaturesResponse =
-  PostAppsByAppIdWorkflowsDraftFeaturesResponses[keyof PostAppsByAppIdWorkflowsDraftFeaturesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTestData = {
-  body: HumanInputDeliveryTestPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/delivery-test'
-}
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTestResponses = {
-  200: EmptyObjectResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTestResponse =
-  PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTestResponses[keyof PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTestResponses]
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreviewData = {
-  body: HumanInputFormPreviewPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/preview'
-}
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponses = {
-  200: HumanInputFormPreviewResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponse =
-  PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponses[keyof PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreviewResponses]
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRunData = {
-  body: HumanInputFormSubmitPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRunResponses = {
-  200: HumanInputFormSubmitResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRunResponse =
-  PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRunResponses[keyof PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRunResponses]
-
-export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunData = {
-  body: IterationNodeRunPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/iteration/nodes/{node_id}/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunResponse =
-  PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunResponses[keyof PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunResponses]
-
-export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunData = {
-  body: LoopNodeRunPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/loop/nodes/{node_id}/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunResponse =
-  PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunResponses[keyof PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunResponses]
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: {
-    snapshot_id?: string
-  }
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer'
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses = {
-  200: WorkflowAgentComposerResponse
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
-  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses]
-
-export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerData = {
-  body: ComposerSavePayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer'
-}
-
-export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses = {
-  200: WorkflowAgentComposerResponse
-}
-
-export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
-  PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses[keyof PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses]
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates'
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesResponses = {
-  200: AgentComposerCandidatesResponse
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesResponse =
-  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterData = {
-  body: WorkflowComposerCopyFromRosterPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/copy-from-roster'
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses = {
-  200: WorkflowAgentComposerResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponse =
-  PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRosterResponses]
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactData = {
-  body: ComposerSavePayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/impact'
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses = {
-  200: AgentComposerImpactResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponse =
-  PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerImpactResponses]
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterData = {
-  body: ComposerSavePayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/save-to-roster'
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses = {
-  200: WorkflowAgentComposerResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponse =
-  PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterResponses]
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerValidateData = {
-  body: ComposerSavePayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/validate'
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerValidateResponses = {
-  200: AgentComposerValidateResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerValidateResponse =
-  PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerValidateResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerValidateResponses]
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/last-run'
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponses = {
-  200: WorkflowRunNodeExecutionResponse
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponse =
-  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponses]
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunData = {
-  body: DraftWorkflowNodeRunPayload
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunResponses = {
-  200: WorkflowRunNodeExecutionResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunResponse =
-  PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunResponses]
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdTriggerRunData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/trigger/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdTriggerRunErrors = {
-  403: unknown
-  500: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdTriggerRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdTriggerRunResponse =
-  PostAppsByAppIdWorkflowsDraftNodesByNodeIdTriggerRunResponses[keyof PostAppsByAppIdWorkflowsDraftNodesByNodeIdTriggerRunResponses]
-
-export type DeleteAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/variables'
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponses = {
-  204: void
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponse =
-  DeleteAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponses[keyof DeleteAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponses]
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/variables'
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponses = {
-  200: WorkflowDraftVariableList
-}
-
-export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponse =
-  GetAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdVariablesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftRunData = {
-  body: DraftWorkflowRunPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftRunErrors = {
-  403: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftRunResponse =
-  PostAppsByAppIdWorkflowsDraftRunResponses[keyof PostAppsByAppIdWorkflowsDraftRunResponses]
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs'
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsResponses = {
-  200: WorkflowRunSnapshotView
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsResponse =
-  GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsResponses[keyof GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsResponses]
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsEventsData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/events'
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsEventsErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsEventsResponses = {
-  200: EventStreamResponse
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsEventsResponse =
-  GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsEventsResponses[keyof GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsEventsResponses]
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/{node_id}'
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdResponses = {
-  200: NodeOutputsView
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdResponse =
-  GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdResponses[keyof GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdResponses]
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-    output_name: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/{node_id}/{output_name}/preview'
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponses =
-  {
-    200: OutputPreviewView
-  }
-
-export type GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponse =
-  GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponses[keyof GetAppsByAppIdWorkflowsDraftRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponses]
-
-export type GetAppsByAppIdWorkflowsDraftSystemVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/system-variables'
-}
-
-export type GetAppsByAppIdWorkflowsDraftSystemVariablesResponses = {
-  200: WorkflowDraftVariableList
-}
-
-export type GetAppsByAppIdWorkflowsDraftSystemVariablesResponse =
-  GetAppsByAppIdWorkflowsDraftSystemVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftSystemVariablesResponses]
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunData = {
-  body: DraftWorkflowTriggerRunRequest
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/trigger/run'
-}
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunErrors = {
-  403: unknown
-  500: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunResponse =
-  PostAppsByAppIdWorkflowsDraftTriggerRunResponses[keyof PostAppsByAppIdWorkflowsDraftTriggerRunResponses]
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunAllData = {
-  body: DraftWorkflowTriggerRunAllPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/trigger/run-all'
-}
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunAllErrors = {
-  403: unknown
-  500: unknown
-}
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunAllResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostAppsByAppIdWorkflowsDraftTriggerRunAllResponse =
-  PostAppsByAppIdWorkflowsDraftTriggerRunAllResponses[keyof PostAppsByAppIdWorkflowsDraftTriggerRunAllResponses]
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/variables'
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesResponses = {
-  204: void
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesResponse =
-  DeleteAppsByAppIdWorkflowsDraftVariablesResponses[keyof DeleteAppsByAppIdWorkflowsDraftVariablesResponses]
-
-export type GetAppsByAppIdWorkflowsDraftVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    limit?: number
-    page?: number
-  }
-  url: '/apps/{app_id}/workflows/draft/variables'
-}
-
-export type GetAppsByAppIdWorkflowsDraftVariablesResponses = {
-  200: WorkflowDraftVariableListWithoutValue
-}
-
-export type GetAppsByAppIdWorkflowsDraftVariablesResponse =
-  GetAppsByAppIdWorkflowsDraftVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftVariablesResponses]
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesByVariableIdData = {
-  body?: never
-  path: {
-    app_id: string
-    variable_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/variables/{variable_id}'
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesByVariableIdErrors = {
-  404: unknown
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses = {
-  204: void
-}
-
-export type DeleteAppsByAppIdWorkflowsDraftVariablesByVariableIdResponse =
-  DeleteAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses[keyof DeleteAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses]
-
-export type GetAppsByAppIdWorkflowsDraftVariablesByVariableIdData = {
-  body?: never
-  path: {
-    app_id: string
-    variable_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/variables/{variable_id}'
-}
-
-export type GetAppsByAppIdWorkflowsDraftVariablesByVariableIdErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses = {
-  200: WorkflowDraftVariable
-}
-
-export type GetAppsByAppIdWorkflowsDraftVariablesByVariableIdResponse =
-  GetAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses[keyof GetAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses]
-
-export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdData = {
-  body: WorkflowDraftVariableUpdatePayload
-  path: {
-    app_id: string
-    variable_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/variables/{variable_id}'
-}
-
-export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdErrors = {
-  404: unknown
-}
-
-export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses = {
-  200: WorkflowDraftVariable
-}
-
-export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdResponse =
-  PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses[keyof PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdResponses]
-
-export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetData = {
-  body?: never
-  path: {
-    app_id: string
-    variable_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/draft/variables/{variable_id}/reset'
-}
-
-export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetErrors = {
-  404: unknown
-}
-
-export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponses = {
-  200: WorkflowDraftVariable
-  204: void
-}
-
-export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponse =
-  PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponses[keyof PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponses]
-
-export type GetAppsByAppIdWorkflowsPublishData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/publish'
-}
-
-export type GetAppsByAppIdWorkflowsPublishResponses = {
-  200: WorkflowResponse
-}
-
-export type GetAppsByAppIdWorkflowsPublishResponse =
-  GetAppsByAppIdWorkflowsPublishResponses[keyof GetAppsByAppIdWorkflowsPublishResponses]
-
-export type PostAppsByAppIdWorkflowsPublishData = {
-  body: PublishWorkflowPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/publish'
-}
-
-export type PostAppsByAppIdWorkflowsPublishResponses = {
-  200: WorkflowPublishResponse
-}
-
-export type PostAppsByAppIdWorkflowsPublishResponse =
-  PostAppsByAppIdWorkflowsPublishResponses[keyof PostAppsByAppIdWorkflowsPublishResponses]
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/published/runs/{run_id}/node-outputs'
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsResponses = {
-  200: WorkflowRunSnapshotView
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsResponse =
-  GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsResponses[keyof GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsResponses]
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsEventsData = {
-  body?: never
-  path: {
-    app_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/events'
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsEventsErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsEventsResponses = {
-  200: EventStreamResponse
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsEventsResponse =
-  GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsEventsResponses[keyof GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsEventsResponses]
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdData = {
-  body?: never
-  path: {
-    app_id: string
-    node_id: string
-    run_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/{node_id}'
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdErrors = {
-  404: unknown
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdResponses = {
-  200: NodeOutputsView
-}
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdResponse =
-  GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdResponses[keyof GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdResponses]
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewData =
-  {
-    body?: never
-    path: {
-      app_id: string
-      node_id: string
-      output_name: string
-      run_id: string
-    }
-    query?: never
-    url: '/apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/{node_id}/{output_name}/preview'
-  }
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewErrors =
-  {
-    404: unknown
-  }
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponses =
-  {
-    200: OutputPreviewView
-  }
-
-export type GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponse =
-  GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponses[keyof GetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsByNodeIdByOutputNamePreviewResponses]
-
-export type GetAppsByAppIdWorkflowsTriggersWebhookData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query: {
-    node_id: string
-  }
-  url: '/apps/{app_id}/workflows/triggers/webhook'
-}
-
-export type GetAppsByAppIdWorkflowsTriggersWebhookResponses = {
-  200: WebhookTriggerResponse
-}
-
-export type GetAppsByAppIdWorkflowsTriggersWebhookResponse =
-  GetAppsByAppIdWorkflowsTriggersWebhookResponses[keyof GetAppsByAppIdWorkflowsTriggersWebhookResponses]
-
-export type DeleteAppsByAppIdWorkflowsByWorkflowIdData = {
-  body?: never
-  path: {
-    app_id: string
-    workflow_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/{workflow_id}'
-}
-
-export type DeleteAppsByAppIdWorkflowsByWorkflowIdResponses = {
-  204: void
-}
-
-export type DeleteAppsByAppIdWorkflowsByWorkflowIdResponse =
-  DeleteAppsByAppIdWorkflowsByWorkflowIdResponses[keyof DeleteAppsByAppIdWorkflowsByWorkflowIdResponses]
-
-export type PatchAppsByAppIdWorkflowsByWorkflowIdData = {
-  body: WorkflowUpdatePayload
-  path: {
-    app_id: string
-    workflow_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/{workflow_id}'
-}
-
-export type PatchAppsByAppIdWorkflowsByWorkflowIdErrors = {
-  403: unknown
-  404: unknown
-}
-
-export type PatchAppsByAppIdWorkflowsByWorkflowIdResponses = {
-  200: WorkflowResponse
-}
-
-export type PatchAppsByAppIdWorkflowsByWorkflowIdResponse =
-  PatchAppsByAppIdWorkflowsByWorkflowIdResponses[keyof PatchAppsByAppIdWorkflowsByWorkflowIdResponses]
-
-export type PostAppsByAppIdWorkflowsByWorkflowIdRestoreData = {
-  body?: never
-  path: {
-    app_id: string
-    workflow_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/workflows/{workflow_id}/restore'
-}
-
-export type PostAppsByAppIdWorkflowsByWorkflowIdRestoreErrors = {
-  400: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdWorkflowsByWorkflowIdRestoreResponses = {
-  200: WorkflowRestoreResponse
-}
-
-export type PostAppsByAppIdWorkflowsByWorkflowIdRestoreResponse =
-  PostAppsByAppIdWorkflowsByWorkflowIdRestoreResponses[keyof PostAppsByAppIdWorkflowsByWorkflowIdRestoreResponses]
 
 export type GetAppsByResourceIdApiKeysData = {
   body?: never

@@ -322,16 +322,6 @@ export const zImport = z.object({
   warnings: z.array(zDslImportWarning).optional(),
 })
 
-export const zJsonValue = z.unknown()
-
-/**
- * HumanInputFormSubmitPayload
- */
-export const zHumanInputFormSubmitPayload = z.object({
-  action: z.string(),
-  inputs: z.record(z.string(), zJsonValue),
-})
-
 /**
  * Marketplace
  */
@@ -798,43 +788,6 @@ export const zPostAppsByAppIdFilesPath = z.object({
  * File uploaded successfully
  */
 export const zPostAppsByAppIdFilesResponse = zFileResponse
-
-export const zGetAppsByAppIdHumanInputFormsByFormTokenPath = z.object({
-  app_id: z.string(),
-  form_token: z.string(),
-})
-
-/**
- * Form definition
- */
-export const zGetAppsByAppIdHumanInputFormsByFormTokenResponse = zHumanInputFormDefinitionResponse
-
-export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitBody = zHumanInputFormSubmitPayload
-
-export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitPath = z.object({
-  app_id: z.string(),
-  form_token: z.string(),
-})
-
-/**
- * Form submitted
- */
-export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse = zFormSubmitResponse
-
-export const zGetAppsByAppIdTasksByTaskIdEventsPath = z.object({
-  app_id: z.string(),
-  task_id: z.string(),
-})
-
-export const zGetAppsByAppIdTasksByTaskIdEventsQuery = z.object({
-  continue_on_pause: z.boolean().optional().default(false),
-  include_state_snapshot: z.boolean().optional().default(false),
-})
-
-/**
- * SSE event stream
- */
-export const zGetAppsByAppIdTasksByTaskIdEventsResponse = zEventStreamResponse
 
 export const zPostAppsByAppIdTasksByTaskIdStopPath = z.object({
   app_id: z.string(),

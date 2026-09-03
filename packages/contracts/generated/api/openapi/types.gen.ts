@@ -245,13 +245,6 @@ export type HumanInputFormDefinitionResponse = {
   }>
 }
 
-export type HumanInputFormSubmitPayload = {
-  action: string
-  inputs: {
-    [key: string]: JsonValue
-  }
-}
-
 export type Import = {
   app_id?: string | null
   app_mode?: string | null
@@ -265,8 +258,6 @@ export type Import = {
 }
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
-
-export type JsonValue = unknown
 
 export type Marketplace = {
   marketplace_plugin_unique_identifier: string
@@ -725,68 +716,6 @@ export type PostAppsByAppIdFilesResponses = {
 
 export type PostAppsByAppIdFilesResponse =
   PostAppsByAppIdFilesResponses[keyof PostAppsByAppIdFilesResponses]
-
-export type GetAppsByAppIdHumanInputFormsByFormTokenData = {
-  body?: never
-  path: {
-    app_id: string
-    form_token: string
-  }
-  query?: never
-  url: '/apps/{app_id}/human-input-forms/{form_token}'
-}
-
-export type GetAppsByAppIdHumanInputFormsByFormTokenResponses = {
-  200: HumanInputFormDefinitionResponse
-}
-
-export type GetAppsByAppIdHumanInputFormsByFormTokenResponse =
-  GetAppsByAppIdHumanInputFormsByFormTokenResponses[keyof GetAppsByAppIdHumanInputFormsByFormTokenResponses]
-
-export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitData = {
-  body: HumanInputFormSubmitPayload
-  path: {
-    app_id: string
-    form_token: string
-  }
-  query?: never
-  url: '/apps/{app_id}/human-input-forms/{form_token}:submit'
-}
-
-export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitError =
-  PostAppsByAppIdHumanInputFormsByFormTokenSubmitErrors[keyof PostAppsByAppIdHumanInputFormsByFormTokenSubmitErrors]
-
-export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses = {
-  200: FormSubmitResponse
-}
-
-export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse =
-  PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses[keyof PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses]
-
-export type GetAppsByAppIdTasksByTaskIdEventsData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: {
-    continue_on_pause?: boolean
-    include_state_snapshot?: boolean
-  }
-  url: '/apps/{app_id}/tasks/{task_id}/events'
-}
-
-export type GetAppsByAppIdTasksByTaskIdEventsResponses = {
-  200: EventStreamResponse
-}
-
-export type GetAppsByAppIdTasksByTaskIdEventsResponse =
-  GetAppsByAppIdTasksByTaskIdEventsResponses[keyof GetAppsByAppIdTasksByTaskIdEventsResponses]
 
 export type PostAppsByAppIdTasksByTaskIdStopData = {
   body?: never

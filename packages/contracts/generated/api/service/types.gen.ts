@@ -103,8 +103,6 @@ export type AudioTranscriptResponse = {
 
 export type BinaryFileResponse = Blob | File
 
-export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
-
 export type ChatRequestPayload = {
   auto_generate_name?: boolean
   conversation_id?: string | null
@@ -554,40 +552,6 @@ export type DatasetWeightedScoreResponse = {
   weight_type?: string | null
 }
 
-export type DatasourceCredentialInfoResponse = {
-  id?: string | null
-  is_default?: boolean | null
-  name?: string | null
-  type?: string | null
-}
-
-export type DatasourceNodeRunPayload = {
-  credential_id?: string | null
-  datasource_type: 'local_file' | 'online_document' | 'online_drive' | 'website_crawl'
-  inputs: {
-    [key: string]: unknown
-  }
-  is_published: boolean
-}
-
-export type DatasourcePluginListResponse = Array<DatasourcePluginResponse>
-
-export type DatasourcePluginResponse = {
-  credentials?: Array<DatasourceCredentialInfoResponse>
-  datasource_type?: string | null
-  node_id?: string | null
-  plugin_id?: string | null
-  provider_name?: string | null
-  title?: string | null
-  user_input_variables?: Array<{
-    [key: string]: unknown
-  }>
-}
-
-export type DatasourcePluginsQuery = {
-  is_published?: boolean
-}
-
 export type DocumentAndBatchResponse = {
   batch: string
   document: DocumentResponse
@@ -784,8 +748,6 @@ export type EndUserDetail = {
   updated_at: string
 }
 
-export type EventStreamResponse = string
-
 export type ExecutionContentType = 'human_input'
 
 export type FeedbackListQuery = {
@@ -794,23 +756,6 @@ export type FeedbackListQuery = {
 }
 
 export type FetchFrom = 'customizable-model' | 'predefined-model'
-
-export type FileInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  output_variable_name: string
-  type?: 'file'
-}
-
-export type FileListInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  number_limits?: number
-  output_variable_name: string
-  type?: 'file-list'
-}
 
 export type FilePreviewQuery = {
   as_attachment?: boolean
@@ -833,26 +778,6 @@ export type FileResponse = {
   tenant_id?: string | null
   user_id?: string | null
 }
-
-export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
-
-export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
-
-export type FormInputConfig =
-  | ({
-      type: 'paragraph'
-    } & ParagraphInputConfig)
-  | ({
-      type: 'select'
-    } & SelectInputConfig)
-  | ({
-      type: 'file'
-    } & FileInputConfig)
-  | ({
-      type: 'file-list'
-    } & FileListInputConfig)
-
-export type GeneratedAppResponse = JsonValue
 
 export type HitTestingChildChunk = {
   content: string
@@ -942,32 +867,18 @@ export type HumanInputContent = {
 }
 
 export type HumanInputFormDefinition = {
-  actions?: Array<UserActionConfig>
+  actions?: Array<unknown>
   display_in_ui?: boolean
   expiration_time: number
   form_content: string
   form_id: string
   form_token?: string | null
-  inputs?: Array<FormInputConfig>
+  inputs?: Array<unknown>
   node_id: string
   node_title: string
   resolved_default_values?: {
     [key: string]: unknown
   }
-}
-
-export type HumanInputFormDefinitionResponse = {
-  expiration_time?: number | null
-  form_content: string
-  inputs?: Array<{
-    [key: string]: unknown
-  }>
-  resolved_default_values: {
-    [key: string]: string
-  }
-  user_actions?: Array<{
-    [key: string]: unknown
-  }>
 }
 
 export type HumanInputFormSubmissionData = {
@@ -979,25 +890,6 @@ export type HumanInputFormSubmissionData = {
   submitted_data?: {
     [key: string]: JsonValue2
   } | null
-}
-
-export type HumanInputFormSubmitPayload = {
-  action: string
-  inputs: {
-    [key: string]: JsonValue2
-  }
-}
-
-export type HumanInputFormSubmitPayloadWithUser = {
-  action: string
-  inputs: {
-    [key: string]: JsonValue2
-  }
-  user: string
-}
-
-export type HumanInputFormSubmitResponse = {
-  [key: string]: never
 }
 
 export type I18nObject = {
@@ -1015,16 +907,7 @@ export type JsonObject = {
   [key: string]: unknown
 }
 
-export type JsonValue =
-  | string
-  | number
-  | number
-  | boolean
-  | {
-      [key: string]: unknown
-    }
-  | Array<unknown>
-  | null
+export type JsonValue = unknown
 
 export type JsonValueType = unknown
 
@@ -1162,12 +1045,6 @@ export type OptionalServiceApiUserPayload = {
   user?: string
 }
 
-export type ParagraphInputConfig = {
-  default?: StringSource | null
-  output_variable_name: string
-  type?: 'paragraph'
-}
-
 export type Parameters = {
   annotation_reply: JsonObject
   file_upload: JsonObject
@@ -1184,51 +1061,6 @@ export type Parameters = {
 }
 
 export type PermissionEnum = 'all_team_members' | 'only_me' | 'partial_members'
-
-export type PipelineRunApiEntity = {
-  datasource_info_list: Array<
-    | {
-        name?: string
-        reference: string
-      }
-    | {
-        credential_id?: string
-        page: {
-          page_id: string
-          page_name?: string
-          type: string
-        }
-        workspace_id: string
-      }
-    | {
-        title?: string
-        url: string
-      }
-    | {
-        bucket?: string
-        id: string
-        name?: string
-        type: 'file' | 'folder'
-      }
-  >
-  datasource_type: 'local_file' | 'online_document' | 'online_drive' | 'website_crawl'
-  inputs: {
-    [key: string]: unknown
-  }
-  is_published: boolean
-  response_mode: 'blocking' | 'streaming'
-  start_node_id: string
-}
-
-export type PipelineUploadFileResponse = {
-  created_at?: string | null
-  created_by: string
-  extension: string
-  id: string
-  mime_type?: string | null
-  name: string
-  size: number
-}
 
 export type PreProcessingRule = {
   enabled: boolean
@@ -1425,18 +1257,6 @@ export type Segmentation = {
   separator?: string
 }
 
-export type SelectInputConfig = {
-  option_source: StringListSource
-  output_variable_name: string
-  type?: 'select'
-}
-
-export type SimpleAccountResponse = {
-  email: string
-  id: string
-  name: string
-}
-
 export type SimpleConversation = {
   created_at?: number | null
   id: string
@@ -1447,13 +1267,6 @@ export type SimpleConversation = {
   name: string
   status: string
   updated_at?: number | null
-}
-
-export type SimpleEndUser = {
-  id: string
-  is_anonymous: boolean
-  session_id?: string | null
-  type: string
 }
 
 export type SimpleFeedback = {
@@ -1485,18 +1298,6 @@ export type Site = {
   show_workflow_steps: boolean
   title: string
   use_icon_as_answer_icon: boolean
-}
-
-export type StringListSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: Array<string>
-}
-
-export type StringSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: string
 }
 
 export type SystemParameters = {
@@ -1556,14 +1357,6 @@ export type UrlResponse = {
   url: string
 }
 
-export type UserActionConfig = {
-  button_style?: ButtonStyle
-  id: string
-  title: string
-}
-
-export type ValueSourceType = 'constant' | 'variable'
-
 export type WeightKeywordSetting = {
   keyword_weight: number
 }
@@ -1578,123 +1371,6 @@ export type WeightVectorSetting = {
   embedding_model_name: string
   embedding_provider_name: string
   vector_weight: number
-}
-
-export type WorkflowAppLogPaginationResponse = {
-  data: Array<WorkflowAppLogPartialResponse>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
-export type WorkflowAppLogPartialResponse = {
-  created_at?: number | null
-  created_by_account?: SimpleAccountResponse | null
-  created_by_end_user?: SimpleEndUser | null
-  created_by_role?: string | null
-  created_from?: string | null
-  details?:
-    | {
-        [key: string]: unknown
-      }
-    | Array<unknown>
-    | string
-    | number
-    | number
-    | boolean
-    | null
-  id: string
-  workflow_run?: WorkflowRunForLogResponse | null
-}
-
-export type WorkflowEventsQuery = {
-  continue_on_pause?: boolean
-  include_state_snapshot?: boolean
-  user: string
-}
-
-export type WorkflowLogQuery = {
-  created_at__after?: string | null
-  created_at__before?: string | null
-  created_by_account?: string | null
-  created_by_end_user_session_id?: string | null
-  keyword?: string | null
-  limit?: number
-  page?: number
-  status?: 'failed' | 'stopped' | 'succeeded' | null
-}
-
-export type WorkflowRunForLogResponse = {
-  created_at?: number | null
-  elapsed_time?: number | number | null
-  error?: string | null
-  exceptions_count?: number | null
-  finished_at?: number | null
-  id: string
-  status?: string | null
-  total_steps?: number | null
-  total_tokens?: number | null
-  triggered_from?: string | null
-  version?: string | null
-}
-
-export type WorkflowRunPayload = {
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  response_mode?: 'blocking' | 'streaming' | null
-}
-
-export type WorkflowRunPayloadWithUser = {
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  response_mode?: 'blocking' | 'streaming' | null
-  user: string
-}
-
-export type WorkflowRunResponse = {
-  created_at?: number | null
-  elapsed_time?: number | number | null
-  error?: string | null
-  finished_at?: number | null
-  id: string
-  inputs?:
-    | {
-        [key: string]: unknown
-      }
-    | Array<unknown>
-    | string
-    | number
-    | number
-    | boolean
-    | null
-  outputs?: {
-    [key: string]: unknown
-  }
-  status: string
-  total_steps?: number | null
-  total_tokens?: number | null
-  workflow_id: string
-}
-
-export type GeneratedAppResponseWritable = JsonValue
-
-export type HumanInputFormSubmitResponseWritable = {
-  [key: string]: never
 }
 
 export type MessageInfiniteScrollPaginationWritable = {
@@ -2195,30 +1871,6 @@ export type PostDatasetsResponses = {
 }
 
 export type PostDatasetsResponse = PostDatasetsResponses[keyof PostDatasetsResponses]
-
-export type PostDatasetsPipelineFileUploadData = {
-  body: {
-    file: Blob | File
-  }
-  path?: never
-  query?: never
-  url: '/datasets/pipeline/file-upload'
-}
-
-export type PostDatasetsPipelineFileUploadErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  413: unknown
-  415: unknown
-}
-
-export type PostDatasetsPipelineFileUploadResponses = {
-  201: PipelineUploadFileResponse
-}
-
-export type PostDatasetsPipelineFileUploadResponse =
-  PostDatasetsPipelineFileUploadResponses[keyof PostDatasetsPipelineFileUploadResponses]
 
 export type DeleteDatasetsTagsData = {
   body: TagDeletePayload
@@ -3207,78 +2859,6 @@ export type PatchDatasetsByDatasetIdMetadataByMetadataIdResponses = {
 export type PatchDatasetsByDatasetIdMetadataByMetadataIdResponse =
   PatchDatasetsByDatasetIdMetadataByMetadataIdResponses[keyof PatchDatasetsByDatasetIdMetadataByMetadataIdResponses]
 
-export type GetDatasetsByDatasetIdPipelineDatasourcePluginsData = {
-  body?: never
-  path: {
-    dataset_id: string
-  }
-  query?: {
-    is_published?: boolean
-  }
-  url: '/datasets/{dataset_id}/pipeline/datasource-plugins'
-}
-
-export type GetDatasetsByDatasetIdPipelineDatasourcePluginsErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetDatasetsByDatasetIdPipelineDatasourcePluginsResponses = {
-  200: DatasourcePluginListResponse
-}
-
-export type GetDatasetsByDatasetIdPipelineDatasourcePluginsResponse =
-  GetDatasetsByDatasetIdPipelineDatasourcePluginsResponses[keyof GetDatasetsByDatasetIdPipelineDatasourcePluginsResponses]
-
-export type PostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunData = {
-  body: DatasourceNodeRunPayload
-  path: {
-    dataset_id: string
-    node_id: string
-  }
-  query?: never
-  url: '/datasets/{dataset_id}/pipeline/datasource/nodes/{node_id}/run'
-}
-
-export type PostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponse =
-  PostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponses[keyof PostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponses]
-
-export type PostDatasetsByDatasetIdPipelineRunData = {
-  body: PipelineRunApiEntity
-  path: {
-    dataset_id: string
-  }
-  query?: never
-  url: '/datasets/{dataset_id}/pipeline/run'
-}
-
-export type PostDatasetsByDatasetIdPipelineRunErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostDatasetsByDatasetIdPipelineRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostDatasetsByDatasetIdPipelineRunResponse =
-  PostDatasetsByDatasetIdPipelineRunResponses[keyof PostDatasetsByDatasetIdPipelineRunResponses]
-
 export type PostDatasetsByDatasetIdRetrieveData = {
   body: HitTestingPayload
   path: {
@@ -3397,53 +2977,6 @@ export type GetFilesByFileIdPreviewResponses = {
 
 export type GetFilesByFileIdPreviewResponse =
   GetFilesByFileIdPreviewResponses[keyof GetFilesByFileIdPreviewResponses]
-
-export type GetFormHumanInputByFormTokenData = {
-  body?: never
-  path: {
-    form_token: string
-  }
-  query?: never
-  url: '/form/human_input/{form_token}'
-}
-
-export type GetFormHumanInputByFormTokenErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-  412: unknown
-}
-
-export type GetFormHumanInputByFormTokenResponses = {
-  200: HumanInputFormDefinitionResponse
-}
-
-export type GetFormHumanInputByFormTokenResponse =
-  GetFormHumanInputByFormTokenResponses[keyof GetFormHumanInputByFormTokenResponses]
-
-export type PostFormHumanInputByFormTokenData = {
-  body: HumanInputFormSubmitPayloadWithUser
-  path: {
-    form_token: string
-  }
-  query?: never
-  url: '/form/human_input/{form_token}'
-}
-
-export type PostFormHumanInputByFormTokenErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  412: unknown
-}
-
-export type PostFormHumanInputByFormTokenResponses = {
-  200: HumanInputFormSubmitResponse
-}
-
-export type PostFormHumanInputByFormTokenResponse =
-  PostFormHumanInputByFormTokenResponses[keyof PostFormHumanInputByFormTokenResponses]
 
 export type GetInfoData = {
   body?: never
@@ -3615,153 +3148,6 @@ export type PostTextToAudioResponses = {
 }
 
 export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]
-
-export type GetWorkflowByTaskIdEventsData = {
-  body?: never
-  path: {
-    task_id: string
-  }
-  query: {
-    continue_on_pause?: boolean
-    include_state_snapshot?: boolean
-    user: string
-  }
-  url: '/workflow/{task_id}/events'
-}
-
-export type GetWorkflowByTaskIdEventsErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetWorkflowByTaskIdEventsResponses = {
-  200: EventStreamResponse
-}
-
-export type GetWorkflowByTaskIdEventsResponse =
-  GetWorkflowByTaskIdEventsResponses[keyof GetWorkflowByTaskIdEventsResponses]
-
-export type GetWorkflowsLogsData = {
-  body?: never
-  path?: never
-  query?: {
-    created_at__after?: string
-    created_at__before?: string
-    created_by_account?: string
-    created_by_end_user_session_id?: string
-    keyword?: string
-    limit?: number
-    page?: number
-    status?: 'failed' | 'stopped' | 'succeeded'
-  }
-  url: '/workflows/logs'
-}
-
-export type GetWorkflowsLogsErrors = {
-  401: unknown
-  403: unknown
-}
-
-export type GetWorkflowsLogsResponses = {
-  200: WorkflowAppLogPaginationResponse
-}
-
-export type GetWorkflowsLogsResponse = GetWorkflowsLogsResponses[keyof GetWorkflowsLogsResponses]
-
-export type PostWorkflowsRunData = {
-  body: WorkflowRunPayloadWithUser
-  path?: never
-  query?: never
-  url: '/workflows/run'
-}
-
-export type PostWorkflowsRunErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  429: unknown
-  500: unknown
-}
-
-export type PostWorkflowsRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostWorkflowsRunResponse = PostWorkflowsRunResponses[keyof PostWorkflowsRunResponses]
-
-export type GetWorkflowsRunByWorkflowRunIdData = {
-  body?: never
-  path: {
-    workflow_run_id: string
-  }
-  query?: never
-  url: '/workflows/run/{workflow_run_id}'
-}
-
-export type GetWorkflowsRunByWorkflowRunIdErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetWorkflowsRunByWorkflowRunIdResponses = {
-  200: WorkflowRunResponse
-}
-
-export type GetWorkflowsRunByWorkflowRunIdResponse =
-  GetWorkflowsRunByWorkflowRunIdResponses[keyof GetWorkflowsRunByWorkflowRunIdResponses]
-
-export type PostWorkflowsTasksByTaskIdStopData = {
-  body: RequiredServiceApiUserPayload
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/workflows/tasks/{task_id}/stop'
-}
-
-export type PostWorkflowsTasksByTaskIdStopErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PostWorkflowsTasksByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostWorkflowsTasksByTaskIdStopResponse =
-  PostWorkflowsTasksByTaskIdStopResponses[keyof PostWorkflowsTasksByTaskIdStopResponses]
-
-export type PostWorkflowsByWorkflowIdRunData = {
-  body: WorkflowRunPayloadWithUser
-  path: {
-    workflow_id: string
-  }
-  query?: never
-  url: '/workflows/{workflow_id}/run'
-}
-
-export type PostWorkflowsByWorkflowIdRunErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  429: unknown
-  500: unknown
-}
-
-export type PostWorkflowsByWorkflowIdRunResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostWorkflowsByWorkflowIdRunResponse =
-  PostWorkflowsByWorkflowIdRunResponses[keyof PostWorkflowsByWorkflowIdRunResponses]
 
 export type GetWorkspacesCurrentModelsModelTypesByModelTypeData = {
   body?: never

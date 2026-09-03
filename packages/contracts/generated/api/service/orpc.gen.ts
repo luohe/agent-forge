@@ -54,9 +54,6 @@ import {
   zGetDatasetsByDatasetIdMetadataPath,
   zGetDatasetsByDatasetIdMetadataResponse,
   zGetDatasetsByDatasetIdPath,
-  zGetDatasetsByDatasetIdPipelineDatasourcePluginsPath,
-  zGetDatasetsByDatasetIdPipelineDatasourcePluginsQuery,
-  zGetDatasetsByDatasetIdPipelineDatasourcePluginsResponse,
   zGetDatasetsByDatasetIdResponse,
   zGetDatasetsByDatasetIdTagsPath,
   zGetDatasetsByDatasetIdTagsResponse,
@@ -68,8 +65,6 @@ import {
   zGetFilesByFileIdPreviewPath,
   zGetFilesByFileIdPreviewQuery,
   zGetFilesByFileIdPreviewResponse,
-  zGetFormHumanInputByFormTokenPath,
-  zGetFormHumanInputByFormTokenResponse,
   zGetInfoResponse,
   zGetMessagesByMessageIdSuggestedPath,
   zGetMessagesByMessageIdSuggestedQuery,
@@ -80,13 +75,6 @@ import {
   zGetParametersResponse,
   zGetRootResponse,
   zGetSiteResponse,
-  zGetWorkflowByTaskIdEventsPath,
-  zGetWorkflowByTaskIdEventsQuery,
-  zGetWorkflowByTaskIdEventsResponse,
-  zGetWorkflowsLogsQuery,
-  zGetWorkflowsLogsResponse,
-  zGetWorkflowsRunByWorkflowRunIdPath,
-  zGetWorkflowsRunByWorkflowRunIdResponse,
   zGetWorkspacesCurrentModelsModelTypesByModelTypePath,
   zGetWorkspacesCurrentModelsModelTypesByModelTypeResponse,
   zPatchDatasetsByDatasetIdBody,
@@ -174,17 +162,9 @@ import {
   zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse,
   zPostDatasetsByDatasetIdMetadataPath,
   zPostDatasetsByDatasetIdMetadataResponse,
-  zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunBody,
-  zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunPath,
-  zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponse,
-  zPostDatasetsByDatasetIdPipelineRunBody,
-  zPostDatasetsByDatasetIdPipelineRunPath,
-  zPostDatasetsByDatasetIdPipelineRunResponse,
   zPostDatasetsByDatasetIdRetrieveBody,
   zPostDatasetsByDatasetIdRetrievePath,
   zPostDatasetsByDatasetIdRetrieveResponse,
-  zPostDatasetsPipelineFileUploadBody,
-  zPostDatasetsPipelineFileUploadResponse,
   zPostDatasetsResponse,
   zPostDatasetsTagsBindingBody,
   zPostDatasetsTagsBindingResponse,
@@ -194,22 +174,11 @@ import {
   zPostDatasetsTagsUnbindingResponse,
   zPostFilesUploadBody,
   zPostFilesUploadResponse,
-  zPostFormHumanInputByFormTokenBody,
-  zPostFormHumanInputByFormTokenPath,
-  zPostFormHumanInputByFormTokenResponse,
   zPostMessagesByMessageIdFeedbacksBody,
   zPostMessagesByMessageIdFeedbacksPath,
   zPostMessagesByMessageIdFeedbacksResponse,
   zPostTextToAudioBody,
   zPostTextToAudioResponse,
-  zPostWorkflowsByWorkflowIdRunBody,
-  zPostWorkflowsByWorkflowIdRunPath,
-  zPostWorkflowsByWorkflowIdRunResponse,
-  zPostWorkflowsRunBody,
-  zPostWorkflowsRunResponse,
-  zPostWorkflowsTasksByTaskIdStopBody,
-  zPostWorkflowsTasksByTaskIdStopPath,
-  zPostWorkflowsTasksByTaskIdStopResponse,
   zPutAppsAnnotationsByAnnotationIdBody,
   zPutAppsAnnotationsByAnnotationIdPath,
   zPutAppsAnnotationsByAnnotationIdResponse,
@@ -678,39 +647,11 @@ export const conversations = {
 }
 
 /**
- * Upload Pipeline File
- *
- * Upload a file for use in a knowledge pipeline. Accepts a single file via `multipart/form-data`.
- */
-export const post9 = oc
-  .route({
-    description:
-      'Upload a file for use in a knowledge pipeline. Accepts a single file via `multipart/form-data`.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postDatasetsPipelineFileUpload',
-    path: '/datasets/pipeline/file-upload',
-    successStatus: 201,
-    summary: 'Upload Pipeline File',
-    tags: ['Knowledge Pipeline'],
-  })
-  .input(z.object({ body: zPostDatasetsPipelineFileUploadBody }))
-  .output(zPostDatasetsPipelineFileUploadResponse)
-
-export const fileUpload = {
-  post: post9,
-}
-
-export const pipeline = {
-  fileUpload,
-}
-
-/**
  * Create Tag Binding
  *
  * Bind one or more tags to a knowledge base. A knowledge base can have multiple tags.
  */
-export const post10 = oc
+export const post9 = oc
   .route({
     description:
       'Bind one or more tags to a knowledge base. A knowledge base can have multiple tags.',
@@ -726,7 +667,7 @@ export const post10 = oc
   .output(zPostDatasetsTagsBindingResponse)
 
 export const binding = {
-  post: post10,
+  post: post9,
 }
 
 /**
@@ -734,7 +675,7 @@ export const binding = {
  *
  * Remove one or more tags from a knowledge base.
  */
-export const post11 = oc
+export const post10 = oc
   .route({
     description: 'Remove one or more tags from a knowledge base.',
     inputStructure: 'detailed',
@@ -749,7 +690,7 @@ export const post11 = oc
   .output(zPostDatasetsTagsUnbindingResponse)
 
 export const unbinding = {
-  post: post11,
+  post: post10,
 }
 
 /**
@@ -812,7 +753,7 @@ export const patch = oc
  *
  * Create a new tag for organizing knowledge bases.
  */
-export const post12 = oc
+export const post11 = oc
   .route({
     description: 'Create a new tag for organizing knowledge bases.',
     inputStructure: 'detailed',
@@ -829,7 +770,7 @@ export const tags = {
   delete: delete3,
   get: get7,
   patch,
-  post: post12,
+  post: post11,
   binding,
   unbinding,
 }
@@ -839,7 +780,7 @@ export const tags = {
  *
  * Create a document by uploading a file. Supports common document formats (PDF, TXT, DOCX, etc.). Processing is asynchronous — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post13 = oc
+export const post12 = oc
   .route({
     description:
       'Create a document by uploading a file. Supports common document formats (PDF, TXT, DOCX, etc.). Processing is asynchronous — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.',
@@ -865,7 +806,7 @@ export const post13 = oc
  *
  * @deprecated
  */
-export const post14 = oc
+export const post13 = oc
   .route({
     deprecated: true,
     description:
@@ -886,7 +827,7 @@ export const post14 = oc
   .output(zPostDatasetsByDatasetIdDocumentCreateByFile2Response)
 
 export const createByFile = {
-  post: post14,
+  post: post13,
 }
 
 /**
@@ -894,7 +835,7 @@ export const createByFile = {
  *
  * Create a document from raw text content. The document is processed asynchronously — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post15 = oc
+export const post14 = oc
   .route({
     description:
       'Create a document from raw text content. The document is processed asynchronously — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.',
@@ -918,7 +859,7 @@ export const post15 = oc
  *
  * @deprecated
  */
-export const post16 = oc
+export const post15 = oc
   .route({
     deprecated: true,
     description:
@@ -938,7 +879,7 @@ export const post16 = oc
   .output(zPostDatasetsByDatasetIdDocumentCreateByText2Response)
 
 export const createByText = {
-  post: post16,
+  post: post15,
 }
 
 export const document_ = {
@@ -951,7 +892,7 @@ export const document_ = {
  *
  * Download multiple uploaded-file documents as a single ZIP archive. Accepts up to `100` document IDs.
  */
-export const post17 = oc
+export const post16 = oc
   .route({
     description:
       'Download multiple uploaded-file documents as a single ZIP archive. Accepts up to `100` document IDs.',
@@ -971,7 +912,7 @@ export const post17 = oc
   .output(zPostDatasetsByDatasetIdDocumentsDownloadZipResponse)
 
 export const downloadZip = {
-  post: post17,
+  post: post16,
 }
 
 /**
@@ -979,7 +920,7 @@ export const downloadZip = {
  *
  * Update metadata values for multiple documents at once. Each document in the request receives the specified metadata key-value pairs.
  */
-export const post18 = oc
+export const post17 = oc
   .route({
     description:
       'Update metadata values for multiple documents at once. Each document in the request receives the specified metadata key-value pairs.',
@@ -999,7 +940,7 @@ export const post18 = oc
   .output(zPostDatasetsByDatasetIdDocumentsMetadataResponse)
 
 export const metadata = {
-  post: post18,
+  post: post17,
 }
 
 /**
@@ -1170,7 +1111,7 @@ export const get10 = oc
  *
  * Create a child chunk under the specified segment.
  */
-export const post19 = oc
+export const post18 = oc
   .route({
     description: 'Create a child chunk under the specified segment.',
     inputStructure: 'detailed',
@@ -1190,7 +1131,7 @@ export const post19 = oc
 
 export const childChunks = {
   get: get10,
-  post: post19,
+  post: post18,
   byChildChunkId,
 }
 
@@ -1239,7 +1180,7 @@ export const get11 = oc
  *
  * Update a chunk's content, keywords, or answer. Re-triggers indexing for the modified chunk.
  */
-export const post20 = oc
+export const post19 = oc
   .route({
     description:
       "Update a chunk's content, keywords, or answer. Re-triggers indexing for the modified chunk.",
@@ -1261,7 +1202,7 @@ export const post20 = oc
 export const bySegmentId = {
   delete: delete5,
   get: get11,
-  post: post20,
+  post: post19,
   childChunks,
 }
 
@@ -1294,7 +1235,7 @@ export const get12 = oc
  *
  * Create one or more chunks within a document. Each chunk can include optional keywords and an answer field (for QA-mode documents).
  */
-export const post21 = oc
+export const post20 = oc
   .route({
     description:
       'Create one or more chunks within a document. Each chunk can include optional keywords and an answer field (for QA-mode documents).',
@@ -1315,7 +1256,7 @@ export const post21 = oc
 
 export const segments = {
   get: get12,
-  post: post21,
+  post: post20,
   bySegmentId,
 }
 
@@ -1326,7 +1267,7 @@ export const segments = {
  *
  * @deprecated
  */
-export const post22 = oc
+export const post21 = oc
   .route({
     deprecated: true,
     description:
@@ -1353,7 +1294,7 @@ export const post22 = oc
  *
  * @deprecated
  */
-export const post23 = oc
+export const post22 = oc
   .route({
     deprecated: true,
     description:
@@ -1374,7 +1315,7 @@ export const post23 = oc
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFile2Response)
 
 export const updateByFile = {
-  post: post23,
+  post: post22,
 }
 
 /**
@@ -1382,7 +1323,7 @@ export const updateByFile = {
  *
  * Update an existing document's text content, name, or processing configuration. Re-triggers indexing if content changes — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post24 = oc
+export const post23 = oc
   .route({
     description:
       "Update an existing document's text content, name, or processing configuration. Re-triggers indexing if content changes — use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.",
@@ -1406,7 +1347,7 @@ export const post24 = oc
  *
  * @deprecated
  */
-export const post25 = oc
+export const post24 = oc
   .route({
     deprecated: true,
     description:
@@ -1426,7 +1367,7 @@ export const post25 = oc
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText2Response)
 
 export const updateByText = {
-  post: post25,
+  post: post24,
 }
 
 /**
@@ -1544,7 +1485,7 @@ export const documents = {
  *
  * Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.
  */
-export const post26 = oc
+export const post25 = oc
   .route({
     description:
       'Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.',
@@ -1564,7 +1505,7 @@ export const post26 = oc
   .output(zPostDatasetsByDatasetIdHitTestingResponse)
 
 export const hitTesting = {
-  post: post26,
+  post: post25,
 }
 
 /**
@@ -1572,7 +1513,7 @@ export const hitTesting = {
  *
  * Enable or disable built-in metadata fields for the knowledge base.
  */
-export const post27 = oc
+export const post26 = oc
   .route({
     description: 'Enable or disable built-in metadata fields for the knowledge base.',
     inputStructure: 'detailed',
@@ -1586,7 +1527,7 @@ export const post27 = oc
   .output(zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse)
 
 export const byAction3 = {
-  post: post27,
+  post: post26,
 }
 
 /**
@@ -1685,7 +1626,7 @@ export const get16 = oc
  *
  * Create a custom metadata field for the knowledge base. Metadata fields can be used to annotate documents with structured information.
  */
-export const post28 = oc
+export const post27 = oc
   .route({
     description:
       'Create a custom metadata field for the knowledge base. Metadata fields can be used to annotate documents with structured information.',
@@ -1707,111 +1648,9 @@ export const post28 = oc
 
 export const metadata2 = {
   get: get16,
-  post: post28,
+  post: post27,
   builtIn,
   byMetadataId,
-}
-
-/**
- * List Datasource Plugins
- *
- * List the datasource nodes configured in the knowledge pipeline. Each node includes the plugin it uses plus the metadata needed to run it.
- */
-export const get17 = oc
-  .route({
-    description:
-      'List the datasource nodes configured in the knowledge pipeline. Each node includes the plugin it uses plus the metadata needed to run it.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getDatasetsByDatasetIdPipelineDatasourcePlugins',
-    path: '/datasets/{dataset_id}/pipeline/datasource-plugins',
-    summary: 'List Datasource Plugins',
-    tags: ['Knowledge Pipeline'],
-  })
-  .input(
-    z.object({
-      params: zGetDatasetsByDatasetIdPipelineDatasourcePluginsPath,
-      query: zGetDatasetsByDatasetIdPipelineDatasourcePluginsQuery.optional(),
-    }),
-  )
-  .output(zGetDatasetsByDatasetIdPipelineDatasourcePluginsResponse)
-
-export const datasourcePlugins = {
-  get: get17,
-}
-
-/**
- * Run Datasource Node
- *
- * Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.
- */
-export const post29 = oc
-  .route({
-    description:
-      'Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRun',
-    path: '/datasets/{dataset_id}/pipeline/datasource/nodes/{node_id}/run',
-    summary: 'Run Datasource Node',
-    tags: ['Knowledge Pipeline'],
-  })
-  .input(
-    z.object({
-      body: zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunBody,
-      params: zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunPath,
-    }),
-  )
-  .output(zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponse)
-
-export const run = {
-  post: post29,
-}
-
-export const byNodeId = {
-  run,
-}
-
-export const nodes = {
-  byNodeId,
-}
-
-export const datasource = {
-  nodes,
-}
-
-/**
- * Run Pipeline
- *
- * Execute the full knowledge pipeline for a knowledge base. Supports both streaming and blocking response modes.
- */
-export const post30 = oc
-  .route({
-    description:
-      'Execute the full knowledge pipeline for a knowledge base. Supports both streaming and blocking response modes.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postDatasetsByDatasetIdPipelineRun',
-    path: '/datasets/{dataset_id}/pipeline/run',
-    summary: 'Run Pipeline',
-    tags: ['Knowledge Pipeline'],
-  })
-  .input(
-    z.object({
-      body: zPostDatasetsByDatasetIdPipelineRunBody,
-      params: zPostDatasetsByDatasetIdPipelineRunPath,
-    }),
-  )
-  .output(zPostDatasetsByDatasetIdPipelineRunResponse)
-
-export const run2 = {
-  post: post30,
-}
-
-export const pipeline2 = {
-  datasourcePlugins,
-  datasource,
-  run: run2,
 }
 
 /**
@@ -1819,7 +1658,7 @@ export const pipeline2 = {
  *
  * Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.
  */
-export const post31 = oc
+export const post28 = oc
   .route({
     description:
       'Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.',
@@ -1839,7 +1678,7 @@ export const post31 = oc
   .output(zPostDatasetsByDatasetIdRetrieveResponse)
 
 export const retrieve = {
-  post: post31,
+  post: post28,
 }
 
 /**
@@ -1847,7 +1686,7 @@ export const retrieve = {
  *
  * Returns the list of tags bound to a specific knowledge base.
  */
-export const get18 = oc
+export const get17 = oc
   .route({
     description: 'Returns the list of tags bound to a specific knowledge base.',
     inputStructure: 'detailed',
@@ -1861,7 +1700,7 @@ export const get18 = oc
   .output(zGetDatasetsByDatasetIdTagsResponse)
 
 export const tags2 = {
-  get: get18,
+  get: get17,
 }
 
 /**
@@ -1889,7 +1728,7 @@ export const delete8 = oc
  *
  * Retrieve detailed information about a specific knowledge base, including its embedding model, retrieval configuration, and document statistics.
  */
-export const get19 = oc
+export const get18 = oc
   .route({
     description:
       'Retrieve detailed information about a specific knowledge base, including its embedding model, retrieval configuration, and document statistics.',
@@ -1924,13 +1763,12 @@ export const patch6 = oc
 
 export const byDatasetId = {
   delete: delete8,
-  get: get19,
+  get: get18,
   patch: patch6,
   document: document_,
   documents,
   hitTesting,
   metadata: metadata2,
-  pipeline: pipeline2,
   retrieve,
   tags: tags2,
 }
@@ -1940,7 +1778,7 @@ export const byDatasetId = {
  *
  * Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.
  */
-export const get20 = oc
+export const get19 = oc
   .route({
     description:
       'Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.',
@@ -1959,7 +1797,7 @@ export const get20 = oc
  *
  * Create a new empty knowledge base. After creation, use [Create Document by Text](/api-reference/documents/create-document-by-text) or [Create Document by File](/api-reference/documents/create-document-by-file) to add documents.
  */
-export const post32 = oc
+export const post29 = oc
   .route({
     description:
       'Create a new empty knowledge base. After creation, use [Create Document by Text](/api-reference/documents/create-document-by-text) or [Create Document by File](/api-reference/documents/create-document-by-file) to add documents.',
@@ -1974,9 +1812,8 @@ export const post32 = oc
   .output(zPostDatasetsResponse)
 
 export const datasets = {
-  get: get20,
-  post: post32,
-  pipeline,
+  get: get19,
+  post: post29,
   tags,
   byDatasetId,
 }
@@ -1986,7 +1823,7 @@ export const datasets = {
  *
  * Retrieve an end user by ID. Useful when other APIs return an end-user ID (e.g., `created_by` from [Upload File](/api-reference/files/upload-file)).
  */
-export const get21 = oc
+export const get20 = oc
   .route({
     description:
       'Retrieve an end user by ID. Useful when other APIs return an end-user ID (e.g., `created_by` from [Upload File](/api-reference/files/upload-file)).',
@@ -2001,7 +1838,7 @@ export const get21 = oc
   .output(zGetEndUsersByEndUserIdResponse)
 
 export const byEndUserId = {
-  get: get21,
+  get: get20,
 }
 
 export const endUsers = {
@@ -2013,7 +1850,7 @@ export const endUsers = {
  *
  * Upload a file for use when sending messages, enabling multimodal understanding of images, documents, audio, and video. Uploaded files are for use by the current end-user only.
  */
-export const post33 = oc
+export const post30 = oc
   .route({
     description:
       'Upload a file for use when sending messages, enabling multimodal understanding of images, documents, audio, and video. Uploaded files are for use by the current end-user only.',
@@ -2029,7 +1866,7 @@ export const post33 = oc
   .output(zPostFilesUploadResponse)
 
 export const upload = {
-  post: post33,
+  post: post30,
 }
 
 /**
@@ -2037,7 +1874,7 @@ export const upload = {
  *
  * Preview or download uploaded files previously uploaded via the [Upload File](/api-reference/files/upload-file) API. Files can only be accessed if they belong to messages within the requesting application.
  */
-export const get22 = oc
+export const get21 = oc
   .route({
     description:
       'Preview or download uploaded files previously uploaded via the [Upload File](/api-reference/files/upload-file) API. Files can only be accessed if they belong to messages within the requesting application.',
@@ -2057,7 +1894,7 @@ export const get22 = oc
   .output(zGetFilesByFileIdPreviewResponse)
 
 export const preview = {
-  get: get22,
+  get: get21,
 }
 
 export const byFileId = {
@@ -2070,67 +1907,11 @@ export const files = {
 }
 
 /**
- * Get Human Input Form
- *
- * Retrieve a paused Human Input form's contents using the `form_token` from a `human_input_required` event. Requires **WebApp** delivery.
- */
-export const get23 = oc
-  .route({
-    description:
-      "Retrieve a paused Human Input form's contents using the `form_token` from a `human_input_required` event. Requires **WebApp** delivery.",
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getFormHumanInputByFormToken',
-    path: '/form/human_input/{form_token}',
-    summary: 'Get Human Input Form',
-    tags: ['Human Input'],
-  })
-  .input(z.object({ params: zGetFormHumanInputByFormTokenPath }))
-  .output(zGetFormHumanInputByFormTokenResponse)
-
-/**
- * Submit Human Input Form
- *
- * Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.
- */
-export const post34 = oc
-  .route({
-    description:
-      "Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.",
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postFormHumanInputByFormToken',
-    path: '/form/human_input/{form_token}',
-    summary: 'Submit Human Input Form',
-    tags: ['Human Input'],
-  })
-  .input(
-    z.object({
-      body: zPostFormHumanInputByFormTokenBody,
-      params: zPostFormHumanInputByFormTokenPath,
-    }),
-  )
-  .output(zPostFormHumanInputByFormTokenResponse)
-
-export const byFormToken = {
-  get: get23,
-  post: post34,
-}
-
-export const humanInput = {
-  byFormToken,
-}
-
-export const form = {
-  humanInput,
-}
-
-/**
  * Get App Info
  *
  * Retrieve basic information about this application, including name, description, tags, and mode.
  */
-export const get24 = oc
+export const get22 = oc
   .route({
     description:
       'Retrieve basic information about this application, including name, description, tags, and mode.',
@@ -2144,7 +1925,7 @@ export const get24 = oc
   .output(zGetInfoResponse)
 
 export const info = {
-  get: get24,
+  get: get22,
 }
 
 /**
@@ -2152,7 +1933,7 @@ export const info = {
  *
  * Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.
  */
-export const post35 = oc
+export const post31 = oc
   .route({
     description:
       'Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.',
@@ -2172,7 +1953,7 @@ export const post35 = oc
   .output(zPostMessagesByMessageIdFeedbacksResponse)
 
 export const feedbacks2 = {
-  post: post35,
+  post: post31,
 }
 
 /**
@@ -2180,7 +1961,7 @@ export const feedbacks2 = {
  *
  * Get next questions suggestions for the current message.
  */
-export const get25 = oc
+export const get23 = oc
   .route({
     description: 'Get next questions suggestions for the current message.',
     inputStructure: 'detailed',
@@ -2199,7 +1980,7 @@ export const get25 = oc
   .output(zGetMessagesByMessageIdSuggestedResponse)
 
 export const suggested = {
-  get: get25,
+  get: get23,
 }
 
 export const byMessageId = {
@@ -2212,7 +1993,7 @@ export const byMessageId = {
  *
  * Returns historical chat records in a scrolling load format, with the first page returning the latest `limit` messages, i.e., in reverse order.
  */
-export const get26 = oc
+export const get24 = oc
   .route({
     description:
       'Returns historical chat records in a scrolling load format, with the first page returning the latest `limit` messages, i.e., in reverse order.',
@@ -2227,7 +2008,7 @@ export const get26 = oc
   .output(zGetMessagesResponse)
 
 export const messages = {
-  get: get26,
+  get: get24,
   byMessageId,
 }
 
@@ -2236,7 +2017,7 @@ export const messages = {
  *
  * Retrieve metadata about this application, including tool icons and other configuration details.
  */
-export const get27 = oc
+export const get25 = oc
   .route({
     description:
       'Retrieve metadata about this application, including tool icons and other configuration details.',
@@ -2250,7 +2031,7 @@ export const get27 = oc
   .output(zGetMetaResponse)
 
 export const meta = {
-  get: get27,
+  get: get25,
 }
 
 /**
@@ -2258,7 +2039,7 @@ export const meta = {
  *
  * Retrieve the application's input form configuration, including feature switches, input parameter names, types, and default values.
  */
-export const get28 = oc
+export const get26 = oc
   .route({
     description:
       "Retrieve the application's input form configuration, including feature switches, input parameter names, types, and default values.",
@@ -2272,7 +2053,7 @@ export const get28 = oc
   .output(zGetParametersResponse)
 
 export const parameters = {
-  get: get28,
+  get: get26,
 }
 
 /**
@@ -2280,7 +2061,7 @@ export const parameters = {
  *
  * Retrieve the WebApp settings of this application, including site configuration, theme, and customization options.
  */
-export const get29 = oc
+export const get27 = oc
   .route({
     description:
       'Retrieve the WebApp settings of this application, including site configuration, theme, and customization options.',
@@ -2294,7 +2075,7 @@ export const get29 = oc
   .output(zGetSiteResponse)
 
 export const site = {
-  get: get29,
+  get: get27,
 }
 
 /**
@@ -2302,7 +2083,7 @@ export const site = {
  *
  * Convert text to speech.
  */
-export const post36 = oc
+export const post32 = oc
   .route({
     description: 'Convert text to speech.',
     inputStructure: 'detailed',
@@ -2316,182 +2097,7 @@ export const post36 = oc
   .output(zPostTextToAudioResponse)
 
 export const textToAudio = {
-  post: post36,
-}
-
-/**
- * Stream Workflow Events
- *
- * Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.
- */
-export const get30 = oc
-  .route({
-    description:
-      'Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWorkflowByTaskIdEvents',
-    path: '/workflow/{task_id}/events',
-    summary: 'Stream Workflow Events',
-    tags: ['Chatflows', 'Workflows'],
-  })
-  .input(
-    z.object({ params: zGetWorkflowByTaskIdEventsPath, query: zGetWorkflowByTaskIdEventsQuery }),
-  )
-  .output(zGetWorkflowByTaskIdEventsResponse)
-
-export const events = {
-  get: get30,
-}
-
-export const byTaskId3 = {
-  events,
-}
-
-export const workflow = {
-  byTaskId: byTaskId3,
-}
-
-/**
- * List Workflow Logs
- *
- * Retrieve paginated workflow execution logs with filtering options.
- */
-export const get31 = oc
-  .route({
-    description: 'Retrieve paginated workflow execution logs with filtering options.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWorkflowsLogs',
-    path: '/workflows/logs',
-    summary: 'List Workflow Logs',
-    tags: ['Chatflows', 'Workflows'],
-  })
-  .input(z.object({ query: zGetWorkflowsLogsQuery.optional() }))
-  .output(zGetWorkflowsLogsResponse)
-
-export const logs = {
-  get: get31,
-}
-
-/**
- * Get Workflow Run Detail
- *
- * Retrieve the current execution results of a workflow task based on the workflow execution ID.
- */
-export const get32 = oc
-  .route({
-    description:
-      'Retrieve the current execution results of a workflow task based on the workflow execution ID.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWorkflowsRunByWorkflowRunId',
-    path: '/workflows/run/{workflow_run_id}',
-    summary: 'Get Workflow Run Detail',
-    tags: ['Chatflows', 'Workflows'],
-  })
-  .input(z.object({ params: zGetWorkflowsRunByWorkflowRunIdPath }))
-  .output(zGetWorkflowsRunByWorkflowRunIdResponse)
-
-export const byWorkflowRunId = {
-  get: get32,
-}
-
-/**
- * Run Workflow
- *
- * Execute a workflow. Cannot be executed without a published workflow.
- */
-export const post37 = oc
-  .route({
-    description: 'Execute a workflow. Cannot be executed without a published workflow.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowsRun',
-    path: '/workflows/run',
-    summary: 'Run Workflow',
-    tags: ['Workflows'],
-  })
-  .input(z.object({ body: zPostWorkflowsRunBody }))
-  .output(zPostWorkflowsRunResponse)
-
-export const run3 = {
-  post: post37,
-  byWorkflowRunId,
-}
-
-/**
- * Stop Workflow Task
- *
- * Stop a running workflow task. Only supported in `streaming` mode.
- */
-export const post38 = oc
-  .route({
-    description: 'Stop a running workflow task. Only supported in `streaming` mode.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowsTasksByTaskIdStop',
-    path: '/workflows/tasks/{task_id}/stop',
-    summary: 'Stop Workflow Task',
-    tags: ['Workflows'],
-  })
-  .input(
-    z.object({
-      body: zPostWorkflowsTasksByTaskIdStopBody,
-      params: zPostWorkflowsTasksByTaskIdStopPath,
-    }),
-  )
-  .output(zPostWorkflowsTasksByTaskIdStopResponse)
-
-export const stop3 = {
-  post: post38,
-}
-
-export const byTaskId4 = {
-  stop: stop3,
-}
-
-export const tasks = {
-  byTaskId: byTaskId4,
-}
-
-/**
- * Run Workflow by ID
- *
- * Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.
- */
-export const post39 = oc
-  .route({
-    description:
-      'Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowsByWorkflowIdRun',
-    path: '/workflows/{workflow_id}/run',
-    summary: 'Run Workflow by ID',
-    tags: ['Workflows'],
-  })
-  .input(
-    z.object({
-      body: zPostWorkflowsByWorkflowIdRunBody,
-      params: zPostWorkflowsByWorkflowIdRunPath,
-    }),
-  )
-  .output(zPostWorkflowsByWorkflowIdRunResponse)
-
-export const run4 = {
-  post: post39,
-}
-
-export const byWorkflowId = {
-  run: run4,
-}
-
-export const workflows = {
-  logs,
-  run: run3,
-  tasks,
-  byWorkflowId,
+  post: post32,
 }
 
 /**
@@ -2499,7 +2105,7 @@ export const workflows = {
  *
  * Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.
  */
-export const get33 = oc
+export const get28 = oc
   .route({
     description:
       'Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.',
@@ -2514,7 +2120,7 @@ export const get33 = oc
   .output(zGetWorkspacesCurrentModelsModelTypesByModelTypeResponse)
 
 export const byModelType = {
-  get: get33,
+  get: get28,
 }
 
 export const modelTypes = {
@@ -2544,14 +2150,11 @@ export const contract = {
   datasets,
   endUsers,
   files,
-  form,
   info,
   messages,
   meta,
   parameters,
   site,
   textToAudio,
-  workflow,
-  workflows,
   workspaces,
 }

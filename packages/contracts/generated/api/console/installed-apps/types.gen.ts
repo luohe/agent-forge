@@ -157,18 +157,6 @@ export type TextToAudioPayload = {
 
 export type AudioBinaryResponse = Blob | File
 
-export type WorkflowRunPayload = {
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-}
-
 export type InstalledAppResponse = {
   app: InstalledAppInfoResponse
   app_owner_tenant_id: string
@@ -179,16 +167,7 @@ export type InstalledAppResponse = {
   uninstallable: boolean
 }
 
-export type JsonValue =
-  | string
-  | number
-  | number
-  | boolean
-  | {
-      [key: string]: unknown
-    }
-  | Array<unknown>
-  | null
+export type JsonValue = unknown
 
 export type ExploreMessageListItem = {
   agent_thoughts: Array<AgentThought>
@@ -314,13 +293,13 @@ export type RetrieverResource = {
 }
 
 export type HumanInputFormDefinition = {
-  actions?: Array<UserActionConfig>
+  actions?: Array<unknown>
   display_in_ui?: boolean
   expiration_time: number
   form_content: string
   form_id: string
   form_token?: string | null
-  inputs?: Array<FormInputConfig>
+  inputs?: Array<unknown>
   node_id: string
   node_title: string
   resolved_default_values?: {
@@ -341,76 +320,7 @@ export type HumanInputFormSubmissionData = {
 
 export type ExecutionContentType = 'human_input'
 
-export type UserActionConfig = {
-  button_style?: ButtonStyle
-  id: string
-  title: string
-}
-
-export type FormInputConfig =
-  | ({
-      type: 'paragraph'
-    } & ParagraphInputConfig)
-  | ({
-      type: 'select'
-    } & SelectInputConfig)
-  | ({
-      type: 'file'
-    } & FileInputConfig)
-  | ({
-      type: 'file-list'
-    } & FileListInputConfig)
-
 export type JsonValue2 = unknown
-
-export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
-
-export type ParagraphInputConfig = {
-  default?: StringSource | null
-  output_variable_name: string
-  type?: 'paragraph'
-}
-
-export type SelectInputConfig = {
-  option_source: StringListSource
-  output_variable_name: string
-  type?: 'select'
-}
-
-export type FileInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  output_variable_name: string
-  type?: 'file'
-}
-
-export type FileListInputConfig = {
-  allowed_file_extensions?: Array<string>
-  allowed_file_types?: Array<FileType>
-  allowed_file_upload_methods?: Array<FileTransferMethod>
-  number_limits?: number
-  output_variable_name: string
-  type?: 'file-list'
-}
-
-export type StringSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: string
-}
-
-export type StringListSource = {
-  selector?: Array<string>
-  type: ValueSourceType
-  value?: Array<string>
-}
-
-export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
-
-export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
-
-export type ValueSourceType = 'constant' | 'variable'
 
 export type InstalledAppListResponseWritable = {
   installed_apps: Array<InstalledAppResponseWritable>
@@ -876,38 +786,3 @@ export type PostInstalledAppsByInstalledAppIdTextToAudioResponses = {
 
 export type PostInstalledAppsByInstalledAppIdTextToAudioResponse =
   PostInstalledAppsByInstalledAppIdTextToAudioResponses[keyof PostInstalledAppsByInstalledAppIdTextToAudioResponses]
-
-export type PostInstalledAppsByInstalledAppIdWorkflowsRunData = {
-  body: WorkflowRunPayload
-  path: {
-    installed_app_id: string
-  }
-  query?: never
-  url: '/installed-apps/{installed_app_id}/workflows/run'
-}
-
-export type PostInstalledAppsByInstalledAppIdWorkflowsRunResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostInstalledAppsByInstalledAppIdWorkflowsRunResponse =
-  PostInstalledAppsByInstalledAppIdWorkflowsRunResponses[keyof PostInstalledAppsByInstalledAppIdWorkflowsRunResponses]
-
-export type PostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopData = {
-  body?: never
-  path: {
-    installed_app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/installed-apps/{installed_app_id}/workflows/tasks/{task_id}/stop'
-}
-
-export type PostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponse =
-  PostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponses[keyof PostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponses]

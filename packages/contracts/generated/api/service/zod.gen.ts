@@ -131,13 +131,6 @@ export const zBinaryFileResponse = z.custom<Blob | File>(
 )
 
 /**
- * ButtonStyle
- *
- * Button styles for user actions.
- */
-export const zButtonStyle = z.enum(['accent', 'default', 'ghost', 'primary'])
-
-/**
  * ChatRequestPayload
  */
 export const zChatRequestPayload = z.object({
@@ -687,51 +680,6 @@ export const zDatasetListResponse = z.object({
 })
 
 /**
- * DatasourceCredentialInfoResponse
- */
-export const zDatasourceCredentialInfoResponse = z.object({
-  id: z.string().nullish(),
-  is_default: z.boolean().nullish(),
-  name: z.string().nullish(),
-  type: z.string().nullish(),
-})
-
-/**
- * DatasourceNodeRunPayload
- */
-export const zDatasourceNodeRunPayload = z.object({
-  credential_id: z.string().nullish(),
-  datasource_type: z.enum(['local_file', 'online_document', 'online_drive', 'website_crawl']),
-  inputs: z.record(z.string(), z.unknown()),
-  is_published: z.boolean(),
-})
-
-/**
- * DatasourcePluginResponse
- */
-export const zDatasourcePluginResponse = z.object({
-  credentials: z.array(zDatasourceCredentialInfoResponse).optional(),
-  datasource_type: z.string().nullish(),
-  node_id: z.string().nullish(),
-  plugin_id: z.string().nullish(),
-  provider_name: z.string().nullish(),
-  title: z.string().nullish(),
-  user_input_variables: z.array(z.record(z.string(), z.unknown())).optional(),
-})
-
-/**
- * DatasourcePluginListResponse
- */
-export const zDatasourcePluginListResponse = z.array(zDatasourcePluginResponse)
-
-/**
- * DatasourcePluginsQuery
- */
-export const zDatasourcePluginsQuery = z.object({
-  is_published: z.boolean().optional().default(true),
-})
-
-/**
  * DocumentBatchDownloadZipPayload
  *
  * Request payload for bulk downloading documents as a zip archive.
@@ -912,11 +860,6 @@ export const zEndUserDetail = z.object({
 })
 
 /**
- * EventStreamResponse
- */
-export const zEventStreamResponse = z.string()
-
-/**
  * ExecutionContentType
  */
 export const zExecutionContentType = z.enum(['human_input'])
@@ -962,44 +905,6 @@ export const zFileResponse = z.object({
   source_url: z.string().nullish(),
   tenant_id: z.string().nullish(),
   user_id: z.string().nullish(),
-})
-
-/**
- * FileTransferMethod
- */
-export const zFileTransferMethod = z.enum([
-  'datasource_file',
-  'local_file',
-  'remote_url',
-  'tool_file',
-])
-
-/**
- * FileType
- */
-export const zFileType = z.enum(['audio', 'custom', 'document', 'image', 'video'])
-
-/**
- * FileInputConfig
- */
-export const zFileInputConfig = z.object({
-  allowed_file_extensions: z.array(z.string()).optional(),
-  allowed_file_types: z.array(zFileType).optional(),
-  allowed_file_upload_methods: z.array(zFileTransferMethod).optional(),
-  output_variable_name: z.string(),
-  type: z.literal('file').optional().default('file'),
-})
-
-/**
- * FileListInputConfig
- */
-export const zFileListInputConfig = z.object({
-  allowed_file_extensions: z.array(z.string()).optional(),
-  allowed_file_types: z.array(zFileType).optional(),
-  allowed_file_upload_methods: z.array(zFileTransferMethod).optional(),
-  number_limits: z.int().gte(0).optional().default(0),
-  output_variable_name: z.string(),
-  type: z.literal('file-list').optional().default('file-list'),
 })
 
 /**
@@ -1092,20 +997,20 @@ export const zHitTestingResponse = z.object({
 })
 
 /**
- * HumanInputFormDefinitionResponse
+ * HumanInputFormDefinition
  */
-export const zHumanInputFormDefinitionResponse = z.object({
-  expiration_time: z.int().nullish(),
+export const zHumanInputFormDefinition = z.object({
+  actions: z.array(z.unknown()).optional(),
+  display_in_ui: z.boolean().optional().default(false),
+  expiration_time: z.int(),
   form_content: z.string(),
-  inputs: z.array(z.record(z.string(), z.unknown())).optional(),
-  resolved_default_values: z.record(z.string(), z.string()),
-  user_actions: z.array(z.record(z.string(), z.unknown())).optional(),
+  form_id: z.string(),
+  form_token: z.string().nullish(),
+  inputs: z.array(z.unknown()).optional(),
+  node_id: z.string(),
+  node_title: z.string(),
+  resolved_default_values: z.record(z.string(), z.unknown()).optional(),
 })
-
-/**
- * HumanInputFormSubmitResponse
- */
-export const zHumanInputFormSubmitResponse = z.record(z.string(), z.never())
 
 /**
  * I18nObject
@@ -1128,16 +1033,7 @@ export const zIndexInfoResponse = z.object({
 
 export const zJsonObject = z.record(z.string(), z.unknown())
 
-export const zJsonValue = z
-  .union([
-    z.string(),
-    z.int(),
-    z.number(),
-    z.boolean(),
-    z.record(z.string(), z.unknown()),
-    z.array(z.unknown()),
-  ])
-  .nullable()
+export const zJsonValue = z.unknown()
 
 /**
  * AgentThought
@@ -1157,11 +1053,6 @@ export const zAgentThought = z.object({
   tool_labels: zJsonValue,
 })
 
-/**
- * GeneratedAppResponse
- */
-export const zGeneratedAppResponse = zJsonValue
-
 export const zJsonValueType = z.unknown()
 
 export const zJsonValue2 = z.unknown()
@@ -1179,20 +1070,14 @@ export const zHumanInputFormSubmissionData = z.object({
 })
 
 /**
- * HumanInputFormSubmitPayload
+ * HumanInputContent
  */
-export const zHumanInputFormSubmitPayload = z.object({
-  action: z.string(),
-  inputs: z.record(z.string(), zJsonValue2),
-})
-
-/**
- * HumanInputFormSubmitPayload
- */
-export const zHumanInputFormSubmitPayloadWithUser = z.object({
-  action: z.string(),
-  inputs: z.record(z.string(), zJsonValue2),
-  user: z.string(),
+export const zHumanInputContent = z.object({
+  form_definition: zHumanInputFormDefinition.nullish(),
+  form_submission_data: zHumanInputFormSubmissionData.nullish(),
+  submitted: z.boolean(),
+  type: zExecutionContentType.optional().default('human_input'),
+  workflow_run_id: z.string(),
 })
 
 /**
@@ -1381,57 +1266,6 @@ export const zOptionalServiceApiUserPayload = z.object({
  * Shared permission levels for resources (datasets, credentials, etc.)
  */
 export const zPermissionEnum = z.enum(['all_team_members', 'only_me', 'partial_members'])
-
-/**
- * PipelineRunApiEntity
- */
-export const zPipelineRunApiEntity = z.object({
-  datasource_info_list: z.array(
-    z.union([
-      z.object({
-        name: z.string().optional(),
-        reference: z.string(),
-      }),
-      z.object({
-        credential_id: z.string().optional(),
-        page: z.object({
-          page_id: z.string(),
-          page_name: z.string().optional(),
-          type: z.string(),
-        }),
-        workspace_id: z.string(),
-      }),
-      z.object({
-        title: z.string().optional(),
-        url: z.string(),
-      }),
-      z.object({
-        bucket: z.string().optional(),
-        id: z.string(),
-        name: z.string().optional(),
-        type: z.enum(['file', 'folder']),
-      }),
-    ]),
-  ),
-  datasource_type: z.enum(['local_file', 'online_document', 'online_drive', 'website_crawl']),
-  inputs: z.record(z.string(), z.unknown()),
-  is_published: z.boolean(),
-  response_mode: z.enum(['blocking', 'streaming']),
-  start_node_id: z.string(),
-})
-
-/**
- * PipelineUploadFileResponse
- */
-export const zPipelineUploadFileResponse = z.object({
-  created_at: z.string().nullish(),
-  created_by: z.string(),
-  extension: z.string(),
-  id: z.string(),
-  mime_type: z.string().nullish(),
-  name: z.string(),
-  size: z.int(),
-})
 
 /**
  * PreProcessingRule
@@ -1691,15 +1525,6 @@ export const zProcessRule = z.object({
 })
 
 /**
- * SimpleAccountResponse
- */
-export const zSimpleAccountResponse = z.object({
-  email: z.string(),
-  id: z.string(),
-  name: z.string(),
-})
-
-/**
  * SimpleConversation
  */
 export const zSimpleConversation = z.object({
@@ -1722,20 +1547,48 @@ export const zConversationInfiniteScrollPagination = z.object({
 })
 
 /**
- * SimpleEndUser
- */
-export const zSimpleEndUser = z.object({
-  id: z.string(),
-  is_anonymous: z.boolean(),
-  session_id: z.string().nullish(),
-  type: z.string(),
-})
-
-/**
  * SimpleFeedback
  */
 export const zSimpleFeedback = z.object({
   rating: z.string().nullish(),
+})
+
+/**
+ * MessageListItem
+ */
+export const zMessageListItem = z.object({
+  agent_thoughts: z.array(zAgentThought),
+  answer: z.string(),
+  answer_tokens: z.int().optional().default(0),
+  conversation_id: z.string(),
+  created_at: z.int().nullish(),
+  currency: z.string().nullish(),
+  error: z.string().nullish(),
+  extra_contents: z.array(zHumanInputContent),
+  feedback: zSimpleFeedback.nullish(),
+  id: z.string(),
+  inputs: z.record(z.string(), zJsonValueType),
+  message_files: z.array(zMessageFile),
+  message_tokens: z.int().optional().default(0),
+  parent_message_id: z.string().nullish(),
+  provider_response_latency: z.number().optional().default(0),
+  query: z.string(),
+  retriever_resources: z.array(zRetrieverResource),
+  status: z.string(),
+  total_price: z
+    .string()
+    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
+    .nullish(),
+  total_tokens: z.int().readonly(),
+})
+
+/**
+ * MessageInfiniteScrollPagination
+ */
+export const zMessageInfiniteScrollPagination = z.object({
+  data: z.array(zMessageListItem),
+  has_more: z.boolean(),
+  limit: z.int(),
 })
 
 /**
@@ -1877,137 +1730,6 @@ export const zTextToAudioPayloadWithUser = z.object({
  */
 export const zUrlResponse = z.object({
   url: z.string(),
-})
-
-/**
- * UserActionConfig
- *
- * User action configuration.
- */
-export const zUserActionConfig = z.object({
-  button_style: zButtonStyle.optional().default('default'),
-  id: z.string().max(20),
-  title: z.string().max(100),
-})
-
-/**
- * ValueSourceType
- *
- * ValueSourceType records whether the value comes from a static setting
- * in form definition, or a variable while the workflow is running.
- */
-export const zValueSourceType = z.enum(['constant', 'variable'])
-
-/**
- * StringListSource
- */
-export const zStringListSource = z.object({
-  selector: z.array(z.string()).optional(),
-  type: zValueSourceType,
-  value: z.array(z.string()).optional(),
-})
-
-/**
- * SelectInputConfig
- */
-export const zSelectInputConfig = z.object({
-  option_source: zStringListSource,
-  output_variable_name: z.string(),
-  type: z.literal('select').optional().default('select'),
-})
-
-/**
- * StringSource
- *
- * Default configuration for form inputs.
- */
-export const zStringSource = z.object({
-  selector: z.array(z.string()).optional(),
-  type: zValueSourceType,
-  value: z.string().optional().default(''),
-})
-
-/**
- * ParagraphInputConfig
- *
- * Form input definition.
- */
-export const zParagraphInputConfig = z.object({
-  default: zStringSource.nullish(),
-  output_variable_name: z.string(),
-  type: z.literal('paragraph').optional().default('paragraph'),
-})
-
-export const zFormInputConfig = z.discriminatedUnion('type', [
-  zParagraphInputConfig.extend({ type: z.literal('paragraph') }),
-  zSelectInputConfig.extend({ type: z.literal('select') }),
-  zFileInputConfig.extend({ type: z.literal('file') }),
-  zFileListInputConfig.extend({ type: z.literal('file-list') }),
-])
-
-/**
- * HumanInputFormDefinition
- */
-export const zHumanInputFormDefinition = z.object({
-  actions: z.array(zUserActionConfig).optional(),
-  display_in_ui: z.boolean().optional().default(false),
-  expiration_time: z.int(),
-  form_content: z.string(),
-  form_id: z.string(),
-  form_token: z.string().nullish(),
-  inputs: z.array(zFormInputConfig).optional(),
-  node_id: z.string(),
-  node_title: z.string(),
-  resolved_default_values: z.record(z.string(), z.unknown()).optional(),
-})
-
-/**
- * HumanInputContent
- */
-export const zHumanInputContent = z.object({
-  form_definition: zHumanInputFormDefinition.nullish(),
-  form_submission_data: zHumanInputFormSubmissionData.nullish(),
-  submitted: z.boolean(),
-  type: zExecutionContentType.optional().default('human_input'),
-  workflow_run_id: z.string(),
-})
-
-/**
- * MessageListItem
- */
-export const zMessageListItem = z.object({
-  agent_thoughts: z.array(zAgentThought),
-  answer: z.string(),
-  answer_tokens: z.int().optional().default(0),
-  conversation_id: z.string(),
-  created_at: z.int().nullish(),
-  currency: z.string().nullish(),
-  error: z.string().nullish(),
-  extra_contents: z.array(zHumanInputContent),
-  feedback: zSimpleFeedback.nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValueType),
-  message_files: z.array(zMessageFile),
-  message_tokens: z.int().optional().default(0),
-  parent_message_id: z.string().nullish(),
-  provider_response_latency: z.number().optional().default(0),
-  query: z.string(),
-  retriever_resources: z.array(zRetrieverResource),
-  status: z.string(),
-  total_price: z
-    .string()
-    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
-    .nullish(),
-  total_tokens: z.int().readonly(),
-})
-
-/**
- * MessageInfiniteScrollPagination
- */
-export const zMessageInfiniteScrollPagination = z.object({
-  data: z.array(zMessageListItem),
-  has_more: z.boolean(),
-  limit: z.int(),
 })
 
 /**
@@ -2175,153 +1897,6 @@ export const zHitTestingPayload = z.object({
   query: z.string().max(250),
   retrieval_model: zRetrievalModel.nullish(),
 })
-
-/**
- * WorkflowEventsQuery
- */
-export const zWorkflowEventsQuery = z.object({
-  continue_on_pause: z.boolean().optional().default(false),
-  include_state_snapshot: z.boolean().optional().default(false),
-  user: z.string(),
-})
-
-/**
- * WorkflowLogQuery
- */
-export const zWorkflowLogQuery = z.object({
-  created_at__after: z.string().nullish(),
-  created_at__before: z.string().nullish(),
-  created_by_account: z.string().nullish(),
-  created_by_end_user_session_id: z.string().nullish(),
-  keyword: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  page: z.int().gte(1).lte(99999).optional().default(1),
-  status: z.enum(['failed', 'stopped', 'succeeded']).nullish(),
-})
-
-/**
- * WorkflowRunForLogResponse
- */
-export const zWorkflowRunForLogResponse = z.object({
-  created_at: z.int().nullish(),
-  elapsed_time: z.union([z.number(), z.int()]).nullish(),
-  error: z.string().nullish(),
-  exceptions_count: z.int().nullish(),
-  finished_at: z.int().nullish(),
-  id: z.string(),
-  status: z.string().nullish(),
-  total_steps: z.int().nullish(),
-  total_tokens: z.int().nullish(),
-  triggered_from: z.string().nullish(),
-  version: z.string().nullish(),
-})
-
-/**
- * WorkflowAppLogPartialResponse
- */
-export const zWorkflowAppLogPartialResponse = z.object({
-  created_at: z.int().nullish(),
-  created_by_account: zSimpleAccountResponse.nullish(),
-  created_by_end_user: zSimpleEndUser.nullish(),
-  created_by_role: z.string().nullish(),
-  created_from: z.string().nullish(),
-  details: z
-    .union([
-      z.record(z.string(), z.unknown()),
-      z.array(z.unknown()),
-      z.string(),
-      z.int(),
-      z.number(),
-      z.boolean(),
-    ])
-    .nullish(),
-  id: z.string(),
-  workflow_run: zWorkflowRunForLogResponse.nullish(),
-})
-
-/**
- * WorkflowAppLogPaginationResponse
- */
-export const zWorkflowAppLogPaginationResponse = z.object({
-  data: z.array(zWorkflowAppLogPartialResponse),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
-
-/**
- * WorkflowRunPayload
- */
-export const zWorkflowRunPayload = z.object({
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-})
-
-/**
- * WorkflowRunPayload
- */
-export const zWorkflowRunPayloadWithUser = z.object({
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  user: z.string(),
-})
-
-/**
- * WorkflowRunResponse
- */
-export const zWorkflowRunResponse = z.object({
-  created_at: z.int().nullish(),
-  elapsed_time: z.union([z.number(), z.int()]).nullish(),
-  error: z.string().nullish(),
-  finished_at: z.int().nullish(),
-  id: z.string(),
-  inputs: z
-    .union([
-      z.record(z.string(), z.unknown()),
-      z.array(z.unknown()),
-      z.string(),
-      z.int(),
-      z.number(),
-      z.boolean(),
-    ])
-    .nullish(),
-  outputs: z.record(z.string(), z.unknown()).optional(),
-  status: z.string(),
-  total_steps: z.int().nullish(),
-  total_tokens: z.int().nullish(),
-  workflow_id: z.string(),
-})
-
-/**
- * GeneratedAppResponse
- */
-export const zGeneratedAppResponseWritable = zJsonValue
-
-/**
- * HumanInputFormSubmitResponse
- */
-export const zHumanInputFormSubmitResponseWritable = z.record(z.string(), z.never())
 
 /**
  * MessageListItem
@@ -2593,15 +2168,6 @@ export const zPostDatasetsBody = zDatasetCreatePayload
  * Knowledge base created successfully.
  */
 export const zPostDatasetsResponse = zDatasetDetailResponse
-
-export const zPostDatasetsPipelineFileUploadBody = z.object({
-  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-})
-
-/**
- * File uploaded successfully.
- */
-export const zPostDatasetsPipelineFileUploadResponse = zPipelineUploadFileResponse
 
 export const zDeleteDatasetsTagsBody = zTagDeletePayload
 
@@ -3102,47 +2668,6 @@ export const zPatchDatasetsByDatasetIdMetadataByMetadataIdPath = z.object({
  */
 export const zPatchDatasetsByDatasetIdMetadataByMetadataIdResponse = zDatasetMetadataResponse
 
-export const zGetDatasetsByDatasetIdPipelineDatasourcePluginsPath = z.object({
-  dataset_id: z.uuid(),
-})
-
-export const zGetDatasetsByDatasetIdPipelineDatasourcePluginsQuery = z.object({
-  is_published: z.boolean().optional().default(true),
-})
-
-/**
- * List of datasource nodes configured in the pipeline.
- */
-export const zGetDatasetsByDatasetIdPipelineDatasourcePluginsResponse =
-  zDatasourcePluginListResponse
-
-export const zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunBody =
-  zDatasourceNodeRunPayload
-
-export const zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunPath = z.object({
-  dataset_id: z.uuid(),
-  node_id: z.string(),
-})
-
-/**
- * Streaming response with node execution events.
- */
-export const zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
-
-export const zPostDatasetsByDatasetIdPipelineRunBody = zPipelineRunApiEntity
-
-export const zPostDatasetsByDatasetIdPipelineRunPath = z.object({
-  dataset_id: z.uuid(),
-})
-
-/**
- * Pipeline execution result. Format depends on `response_mode`: streaming returns a `text/event-stream`, blocking returns a JSON object.
- */
-export const zPostDatasetsByDatasetIdPipelineRunResponse = zGeneratedAppResponse
-
 export const zPostDatasetsByDatasetIdRetrieveBody = zHitTestingPayload
 
 export const zPostDatasetsByDatasetIdRetrievePath = z.object({
@@ -3197,26 +2722,6 @@ export const zGetFilesByFileIdPreviewQuery = z.object({
 export const zGetFilesByFileIdPreviewResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
-
-export const zGetFormHumanInputByFormTokenPath = z.object({
-  form_token: z.string(),
-})
-
-/**
- * Form contents retrieved successfully.
- */
-export const zGetFormHumanInputByFormTokenResponse = zHumanInputFormDefinitionResponse
-
-export const zPostFormHumanInputByFormTokenBody = zHumanInputFormSubmitPayloadWithUser
-
-export const zPostFormHumanInputByFormTokenPath = z.object({
-  form_token: z.string(),
-})
-
-/**
- * Form submitted successfully. The response body is an empty object.
- */
-export const zPostFormHumanInputByFormTokenResponse = zHumanInputFormSubmitResponse
 
 /**
  * Basic information of the application.
@@ -3282,81 +2787,6 @@ export const zPostTextToAudioBody = zTextToAudioPayloadWithUser
 export const zPostTextToAudioResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
-
-export const zGetWorkflowByTaskIdEventsPath = z.object({
-  task_id: z.string(),
-})
-
-export const zGetWorkflowByTaskIdEventsQuery = z.object({
-  continue_on_pause: z.boolean().optional().default(false),
-  include_state_snapshot: z.boolean().optional().default(false),
-  user: z.string(),
-})
-
-/**
- * Server-Sent Events stream. Each event is delivered as `data: {JSON}\n\n`. Event payloads follow the same schemas as the original streaming response.
- */
-export const zGetWorkflowByTaskIdEventsResponse = zEventStreamResponse
-
-export const zGetWorkflowsLogsQuery = z.object({
-  created_at__after: z.iso.datetime().optional(),
-  created_at__before: z.iso.datetime().optional(),
-  created_by_account: z.string().optional(),
-  created_by_end_user_session_id: z.string().optional(),
-  keyword: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  page: z.int().gte(1).lte(99999).optional().default(1),
-  status: z.enum(['failed', 'stopped', 'succeeded']).optional(),
-})
-
-/**
- * Successfully retrieved workflow logs.
- */
-export const zGetWorkflowsLogsResponse = zWorkflowAppLogPaginationResponse
-
-export const zPostWorkflowsRunBody = zWorkflowRunPayloadWithUser
-
-/**
- * Successful response. The content type and structure depend on the `response_mode` parameter in the request.
- *
- * - If `response_mode` is `blocking`, returns `application/json` with a `WorkflowBlockingResponse` object.
- * - If `response_mode` is `streaming`, returns `text/event-stream` with a stream of `ChunkWorkflowEvent` objects.
- */
-export const zPostWorkflowsRunResponse = zGeneratedAppResponse
-
-export const zGetWorkflowsRunByWorkflowRunIdPath = z.object({
-  workflow_run_id: z.string(),
-})
-
-/**
- * Successfully retrieved workflow run details.
- */
-export const zGetWorkflowsRunByWorkflowRunIdResponse = zWorkflowRunResponse
-
-export const zPostWorkflowsTasksByTaskIdStopBody = zRequiredServiceApiUserPayload
-
-export const zPostWorkflowsTasksByTaskIdStopPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * Task stopped successfully
- */
-export const zPostWorkflowsTasksByTaskIdStopResponse = zSimpleResultResponse
-
-export const zPostWorkflowsByWorkflowIdRunBody = zWorkflowRunPayloadWithUser
-
-export const zPostWorkflowsByWorkflowIdRunPath = z.object({
-  workflow_id: z.string(),
-})
-
-/**
- * Successful response. The content type and structure depend on the `response_mode` parameter in the request.
- *
- * - If `response_mode` is `blocking`, returns `application/json` with a `WorkflowBlockingResponse` object.
- * - If `response_mode` is `streaming`, returns `text/event-stream` with a stream of `ChunkWorkflowEvent` objects.
- */
-export const zPostWorkflowsByWorkflowIdRunResponse = zGeneratedAppResponse
 
 export const zGetWorkspacesCurrentModelsModelTypesByModelTypePath = z.object({
   model_type: z.enum(['llm', 'moderation', 'rerank', 'speech2text', 'text-embedding', 'tts']),

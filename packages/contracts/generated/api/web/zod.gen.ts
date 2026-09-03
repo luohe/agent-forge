@@ -86,13 +86,6 @@ export const zBrandingModel = z.object({
 })
 
 /**
- * ButtonStyle
- *
- * Button styles for user actions.
- */
-export const zButtonStyle = z.enum(['accent', 'default', 'ghost', 'primary'])
-
-/**
  * ChatMessagePayload
  */
 export const zChatMessagePayload = z.object({
@@ -171,11 +164,6 @@ export const zEmailCodeLoginVerifyPayload = z.object({
 })
 
 /**
- * EventStreamResponse
- */
-export const zEventStreamResponse = z.string()
-
-/**
  * ExecutionContentType
  */
 export const zExecutionContentType = z.enum(['human_input'])
@@ -199,44 +187,6 @@ export const zFileResponse = z.object({
   source_url: z.string().nullish(),
   tenant_id: z.string().nullish(),
   user_id: z.string().nullish(),
-})
-
-/**
- * FileTransferMethod
- */
-export const zFileTransferMethod = z.enum([
-  'datasource_file',
-  'local_file',
-  'remote_url',
-  'tool_file',
-])
-
-/**
- * FileType
- */
-export const zFileType = z.enum(['audio', 'custom', 'document', 'image', 'video'])
-
-/**
- * FileInputConfig
- */
-export const zFileInputConfig = z.object({
-  allowed_file_extensions: z.array(z.string()).optional(),
-  allowed_file_types: z.array(zFileType).optional(),
-  allowed_file_upload_methods: z.array(zFileTransferMethod).optional(),
-  output_variable_name: z.string(),
-  type: z.literal('file').optional().default('file'),
-})
-
-/**
- * FileListInputConfig
- */
-export const zFileListInputConfig = z.object({
-  allowed_file_extensions: z.array(z.string()).optional(),
-  allowed_file_types: z.array(zFileType).optional(),
-  allowed_file_upload_methods: z.array(zFileTransferMethod).optional(),
-  number_limits: z.int().gte(0).optional().default(0),
-  output_variable_name: z.string(),
-  type: z.literal('file-list').optional().default('file-list'),
 })
 
 /**
@@ -280,39 +230,24 @@ export const zForgotPasswordSendPayload = z.object({
 })
 
 /**
- * HumanInputFileUploadFormPayload
- *
- * Parsed multipart form fields for HITL uploads.
+ * HumanInputFormDefinition
  */
-export const zHumanInputFileUploadFormPayload = z.object({
-  url: z.url().min(1).max(2083).nullish(),
-})
-
-/**
- * HumanInputFormSubmitResponse
- */
-export const zHumanInputFormSubmitResponse = z.record(z.string(), z.unknown())
-
-/**
- * HumanInputUploadTokenResponse
- */
-export const zHumanInputUploadTokenResponse = z.object({
-  expires_at: z.int(),
-  upload_token: z.string(),
+export const zHumanInputFormDefinition = z.object({
+  actions: z.array(z.unknown()).optional(),
+  display_in_ui: z.boolean().optional().default(false),
+  expiration_time: z.int(),
+  form_content: z.string(),
+  form_id: z.string(),
+  form_token: z.string().nullish(),
+  inputs: z.array(z.unknown()).optional(),
+  node_id: z.string(),
+  node_title: z.string(),
+  resolved_default_values: z.record(z.string(), z.unknown()).optional(),
 })
 
 export const zJsonObject = z.record(z.string(), z.unknown())
 
-export const zJsonValue = z
-  .union([
-    z.string(),
-    z.int(),
-    z.number(),
-    z.boolean(),
-    z.record(z.string(), z.unknown()),
-    z.array(z.unknown()),
-  ])
-  .nullable()
+export const zJsonValue = z.unknown()
 
 /**
  * AgentThought
@@ -354,11 +289,14 @@ export const zHumanInputFormSubmissionData = z.object({
 })
 
 /**
- * HumanInputFormSubmitPayload
+ * HumanInputContent
  */
-export const zHumanInputFormSubmitPayload = z.object({
-  action: z.string(),
-  inputs: z.record(z.string(), zJsonValue2),
+export const zHumanInputContent = z.object({
+  form_definition: zHumanInputFormDefinition.nullish(),
+  form_submission_data: zHumanInputFormSubmissionData.nullish(),
+  submitted: z.boolean(),
+  type: zExecutionContentType.optional().default('human_input'),
+  workflow_run_id: z.string(),
 })
 
 /**
@@ -641,99 +579,6 @@ export const zTextToAudioPayload = z.object({
 })
 
 /**
- * UserActionConfig
- *
- * User action configuration.
- */
-export const zUserActionConfig = z.object({
-  button_style: zButtonStyle.optional().default('default'),
-  id: z.string().max(20),
-  title: z.string().max(100),
-})
-
-/**
- * ValueSourceType
- *
- * ValueSourceType records whether the value comes from a static setting
- * in form definition, or a variable while the workflow is running.
- */
-export const zValueSourceType = z.enum(['constant', 'variable'])
-
-/**
- * StringListSource
- */
-export const zStringListSource = z.object({
-  selector: z.array(z.string()).optional(),
-  type: zValueSourceType,
-  value: z.array(z.string()).optional(),
-})
-
-/**
- * SelectInputConfig
- */
-export const zSelectInputConfig = z.object({
-  option_source: zStringListSource,
-  output_variable_name: z.string(),
-  type: z.literal('select').optional().default('select'),
-})
-
-/**
- * StringSource
- *
- * Default configuration for form inputs.
- */
-export const zStringSource = z.object({
-  selector: z.array(z.string()).optional(),
-  type: zValueSourceType,
-  value: z.string().optional().default(''),
-})
-
-/**
- * ParagraphInputConfig
- *
- * Form input definition.
- */
-export const zParagraphInputConfig = z.object({
-  default: zStringSource.nullish(),
-  output_variable_name: z.string(),
-  type: z.literal('paragraph').optional().default('paragraph'),
-})
-
-export const zFormInputConfig = z.discriminatedUnion('type', [
-  zParagraphInputConfig.extend({ type: z.literal('paragraph') }),
-  zSelectInputConfig.extend({ type: z.literal('select') }),
-  zFileInputConfig.extend({ type: z.literal('file') }),
-  zFileListInputConfig.extend({ type: z.literal('file-list') }),
-])
-
-/**
- * HumanInputFormDefinition
- */
-export const zHumanInputFormDefinition = z.object({
-  actions: z.array(zUserActionConfig).optional(),
-  display_in_ui: z.boolean().optional().default(false),
-  expiration_time: z.int(),
-  form_content: z.string(),
-  form_id: z.string(),
-  form_token: z.string().nullish(),
-  inputs: z.array(zFormInputConfig).optional(),
-  node_id: z.string(),
-  node_title: z.string(),
-  resolved_default_values: z.record(z.string(), z.unknown()).optional(),
-})
-
-/**
- * HumanInputContent
- */
-export const zHumanInputContent = z.object({
-  form_definition: zHumanInputFormDefinition.nullish(),
-  form_submission_data: zHumanInputFormSubmissionData.nullish(),
-  submitted: z.boolean(),
-  type: zExecutionContentType.optional().default('human_input'),
-  workflow_run_id: z.string(),
-})
-
-/**
  * VerificationTokenResponse
  */
 export const zVerificationTokenResponse = z.object({
@@ -905,43 +750,9 @@ export const zWebAppSiteResponse = z.object({
 })
 
 /**
- * HumanInputFormDefinitionResponse
- */
-export const zHumanInputFormDefinitionResponse = z.object({
-  expiration_time: z.int(),
-  form_content: z.string(),
-  inputs: z.array(zFormInputConfig),
-  resolved_default_values: z.record(z.string(), z.string()),
-  site: zWebAppSiteResponse.nullish(),
-  user_actions: z.array(zUserActionConfig),
-})
-
-/**
- * WorkflowRunPayload
- */
-export const zWorkflowRunPayload = z.object({
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-})
-
-/**
  * GeneratedAppResponse
  */
 export const zGeneratedAppResponseWritable = zJsonValue
-
-/**
- * HumanInputFormSubmitResponse
- */
-export const zHumanInputFormSubmitResponseWritable = z.record(z.string(), z.unknown())
 
 /**
  * WebMessageListItem
@@ -1116,40 +927,6 @@ export const zPostForgotPasswordValidityBody = zForgotPasswordCheckPayload
  */
 export const zPostForgotPasswordValidityResponse = zVerificationTokenResponse
 
-export const zGetFormHumanInputByFormTokenPath = z.object({
-  form_token: z.string(),
-})
-
-/**
- * Form retrieved successfully
- */
-export const zGetFormHumanInputByFormTokenResponse = zHumanInputFormDefinitionResponse
-
-export const zPostFormHumanInputByFormTokenBody = zHumanInputFormSubmitPayload
-
-export const zPostFormHumanInputByFormTokenPath = z.object({
-  form_token: z.string(),
-})
-
-/**
- * Form submitted successfully
- */
-export const zPostFormHumanInputByFormTokenResponse = zHumanInputFormSubmitResponse
-
-export const zPostFormHumanInputByFormTokenUploadTokenPath = z.object({
-  form_token: z.string(),
-})
-
-/**
- * Upload token issued successfully
- */
-export const zPostFormHumanInputByFormTokenUploadTokenResponse = zHumanInputUploadTokenResponse
-
-/**
- * File uploaded successfully
- */
-export const zPostHumanInputFormsFilesResponse = zFileResponse
-
 export const zPostLoginBody = zLoginPayload
 
 /**
@@ -1321,28 +1098,3 @@ export const zGetWebappPermissionQuery = z.object({
  * Success
  */
 export const zGetWebappPermissionResponse = zBooleanResultResponse
-
-export const zGetWorkflowByTaskIdEventsPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * SSE event stream
- */
-export const zGetWorkflowByTaskIdEventsResponse = zEventStreamResponse
-
-export const zPostWorkflowsRunBody = zWorkflowRunPayload
-
-/**
- * Success
- */
-export const zPostWorkflowsRunResponse = zGeneratedAppResponse
-
-export const zPostWorkflowsTasksByTaskIdStopPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostWorkflowsTasksByTaskIdStopResponse = zSimpleResultResponse
