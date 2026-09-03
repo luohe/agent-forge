@@ -26,8 +26,10 @@ export AGENT_NODE_BIND_HOST="${AGENT_NODE_BIND_HOST:-127.0.0.1}"
 export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"
 
 # --- App containers (dev defaults) ---
-# Locally built image carrying the new MODE branches + claude-code CLI.
-export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-langgenius/dify-api:local}"
+# Slim Agent Runner image (Dockerfile `agent-runner` target): only the `runner`
+# dependency group + node/claude-code CLI, ~1.7GB vs the full ~5GB dify-api image.
+# Build with: docker build -f api/Dockerfile --target agent-runner -t agentforge-app:latest .
+export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-agentforge-app:latest}"
 # Host root for each App's {workspace,claude} dirs. /data/... needs root, so dev
 # uses a user-writable path; must be under Docker Desktop's shared file paths.
 export AGENT_NODE_APPS_ROOT="${AGENT_NODE_APPS_ROOT:-$HOME/.agentforge/agent-apps}"

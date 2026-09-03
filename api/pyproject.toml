@@ -298,6 +298,25 @@ trace-opik = ["dify-trace-opik"]
 trace-tencent = ["dify-trace-tencent"]
 trace-weave = ["dify-trace-weave"]
 
+############################################################
+# [ Runner ] dependency group
+# The minimal closure the in-container Agent Runner
+# (entrypoints/agent_runner.py, MODE=agent_runner) needs to run "as an agent".
+# Its import closure (verified) touches only aiohttp + claude-agent-sdk (which
+# eager-loads mcp and its web stack) + pydantic; it never imports models /
+# configs / extensions / services, so none of the platform's storage / vdb /
+# trace / NLP weight belongs here. Pins MUST stay identical to the matching
+# entries in [project.dependencies] so uv.lock resolves one version per package.
+# The Agent Runner image builds with `uv sync --only-group runner`, which omits
+# the project and its (heavy) main dependencies entirely.
+runner = [
+    "claude-agent-sdk==0.2.139",
+    "aiohttp>=3.12.0,<4.0.0",
+    "httpx[socks]==0.28.1",
+    "httpx-sse==0.4.3",
+    "zstandard==0.25.0",
+]
+
 [tool.pyrefly]
 project-includes = ["."]
 project-excludes = [".venv", "migrations/"]

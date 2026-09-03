@@ -129,3 +129,91 @@ ENV NLTK_DATA=/usr/local/share/nltk_data
 USER dify
 
 ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
+
+
+# ---------------------------------------------------------------------------
+# Agent Runner image (MODE=agent_runner) — the per-App container runtime.
+#
+# The Runner's import closure (verified) needs only aiohttp + claude-agent-sdk
+# (+ its eager mcp web stack) + pydantic, and never touches models / configs /
+# extensions, so it must NOT carry the platform's storage / vdb / trace / NLP
+# weight. This slim lineage installs only the `runner` dependency group and skips
+# the nltk/tiktoken/CJK-font/build-tool baggage the full API image needs. Build
+# with `--target agent-runner`; publish as the AGENT_APP_IMAGE the Node Agent runs.
+# ---------------------------------------------------------------------------
+
+# Slim dependency layer: only the `runner` group (omits the project + its heavy
+# main dependencies, per `uv sync --only-group`).
+FROM base AS packages-runner
+
+RUN sed -i 's@deb.debian.org@mirrors.ustc.edu.cn@g' /etc/apt/sources.list.d/debian.sources
+
+COPY api/pyproject.toml api/uv.lock ./
+# Only the runner group is resolved/installed; no workspace members are needed
+# (the closure has no vdb/trace deps), so providers/ is not copied here.
+RUN uv sync --frozen --no-dev --no-editable --only-group runner
+
+
+FROM base AS agent-runner
+
+ENV DEPLOY_ENV=PRODUCTION
+ENV TZ=UTC
+ENV LANG=en_US.UTF-8
+ENV LC_ALL=en_US.UTF-8
+ENV PYTHONIOENCODING=utf-8
+
+WORKDIR /app/api
+
+# Same non-root user + /app-data contract as the full image (container runtime
+# bind-mounts workspace/ and claude/ under /app-data and runs as uid 1001).
+ARG dify_uid=1001
+ARG NODE_MAJOR=22
+ARG NODE_PACKAGE_VERSION=22.21.0-1nodesource1
+ARG NODESOURCE_KEY_FPR=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+RUN groupadd -r -g ${dify_uid} dify && \
+    useradd -r -u ${dify_uid} -g ${dify_uid} -s /bin/bash dify && \
+    chown -R dify:dify /app && \
+    mkdir -p /app-data && chown dify:dify /app-data
+
+# node + claude-code CLI are the only OS-level runtime deps: the Runner drives a
+# `claude` subprocess through the SDK. The full image's gmpy2/CJK-font/libmagic/
+# security-pin packages are platform-API concerns and are intentionally omitted.
+RUN \
+    sed -i 's@deb.debian.org@mirrors.ustc.edu.cn@g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        gnupg \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.gpg \
+    && gpg --show-keys --with-colons /tmp/nodesource.gpg \
+        | awk -F: '/^fpr:/ {print $10}' \
+        | grep -Fx "${NODESOURCE_KEY_FPR}" \
+    && gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource.gpg \
+    && rm -f /tmp/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
+        > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        nodejs=${NODE_PACKAGE_VERSION} \
+    && npm install -g @anthropic-ai/claude-code \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
+# Slim virtualenv from the runner-only dependency layer.
+ENV VIRTUAL_ENV=/app/api/.venv
+COPY --from=packages-runner --chown=dify:dify ${VIRTUAL_ENV} ${VIRTUAL_ENV}
+ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
+
+# Source + entrypoint (entrypoint dispatches MODE=agent_runner).
+COPY --chown=dify:dify api /app/api/
+COPY --chown=dify:dify --chmod=755 api/docker/entrypoint.sh /entrypoint.sh
+
+ARG COMMIT_SHA
+ENV COMMIT_SHA=${COMMIT_SHA}
+ENV MODE=agent_runner
+
+USER dify
+
+ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
