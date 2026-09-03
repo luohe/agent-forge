@@ -15,7 +15,6 @@ import type {
   AgentProviderTool,
   AgentSkill,
   AgentSoulConfigFormState,
-  AgentSoulConfigWithSdk,
   AgentTool,
   EnvVariable,
 } from './form-state'
@@ -561,8 +560,8 @@ const getModelProviderPluginId = (
 const toSdkConfig = (
   formState: AgentSoulConfigFormState,
   baseConfig?: AgentSoulConfig,
-): AgentSoulConfigWithSdk['sdk'] => {
-  const baseSdk = (baseConfig as AgentSoulConfigWithSdk | undefined)?.sdk
+): AgentSoulConfig['sdk'] => {
+  const baseSdk = baseConfig?.sdk
   // undefined whitelist means "keep the container default (full tool set)":
   // drop the key entirely rather than sending an empty list (which would
   // wrongly narrow the agent to zero tools). Other sdk fields are backend-
@@ -579,7 +578,7 @@ export const formStateToAgentSoulConfig = ({
   baseConfig?: AgentSoulConfig
   formState: AgentSoulConfigFormState
   currentModel?: AgentComposerModel
-}): AgentSoulConfigWithSdk => {
+}): AgentSoulConfig => {
   const sdk = toSdkConfig(formState, baseConfig)
   return {
     ...baseConfig,
@@ -629,6 +628,6 @@ export const agentSoulConfigToFormState = (
     knowledgeRetrievals: toKnowledgeRetrievalFormState(config),
     envVariables: toEnvVariableFormState(config),
     toolSettings: providerToolState.toolSettings,
-    sdkAllowedTools: (config as AgentSoulConfigWithSdk | undefined)?.sdk?.allowed_tools,
+    sdkAllowedTools: config?.sdk?.allowed_tools,
   }
 }

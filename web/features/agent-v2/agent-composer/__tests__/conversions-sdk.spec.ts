@@ -1,5 +1,4 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
-import type { AgentSoulConfigWithSdk } from '../form-state'
 import { describe, expect, it } from 'vitest'
 import { agentSoulConfigToFormState, formStateToAgentSoulConfig } from '../conversions'
 import { defaultAgentSoulConfigFormState } from '../form-state'
@@ -8,7 +7,7 @@ describe('agent composer sdk.allowed_tools round-trip', () => {
   it('writes formState.sdkAllowedTools into sdk.allowed_tools', () => {
     const result = formStateToAgentSoulConfig({
       formState: { ...defaultAgentSoulConfigFormState, sdkAllowedTools: ['Read', 'Grep'] },
-    }) as AgentSoulConfigWithSdk
+    })
 
     expect(result.sdk?.allowed_tools).toEqual(['Read', 'Grep'])
   })
@@ -16,7 +15,7 @@ describe('agent composer sdk.allowed_tools round-trip', () => {
   it('omits allowed_tools when no whitelist is set (undefined = full tool set)', () => {
     const result = formStateToAgentSoulConfig({
       formState: { ...defaultAgentSoulConfigFormState, sdkAllowedTools: undefined },
-    }) as AgentSoulConfigWithSdk
+    })
 
     expect(result.sdk?.allowed_tools).toBeUndefined()
   })
@@ -29,7 +28,7 @@ describe('agent composer sdk.allowed_tools round-trip', () => {
     const result = formStateToAgentSoulConfig({
       baseConfig,
       formState: { ...defaultAgentSoulConfigFormState, sdkAllowedTools: ['Bash'] },
-    }) as AgentSoulConfigWithSdk
+    })
 
     expect(result.sdk?.allowed_tools).toEqual(['Bash'])
     expect(result.sdk?.permission_mode).toBe('default')

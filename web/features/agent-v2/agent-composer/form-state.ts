@@ -1,7 +1,6 @@
 import type {
   AgentKnowledgeDatasetConfig,
   AgentSoulAppFeaturesConfig,
-  AgentSoulConfig,
   AgentSoulModelConfig,
   ToolProviderType,
 } from '@dify/contracts/api/console/agent/types.gen'
@@ -20,27 +19,6 @@ import type { RETRIEVE_TYPE } from '@/types/app'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 
 export type EnvScope = 'secret' | 'plain'
-
-// Local shape for the SDK knobs the backend persists under AgentSoulConfig.sdk.
-// The generated contract (packages/contracts) is stale and drops this whole
-// object — regenerating currently prunes dozens of live agent routes (a separate
-// contracts-export bug), so we mirror it locally, matching backend
-// AgentSoulSdkConfig (api/models/agent_config_entities.py). First cut wires only
-// allowed_tools through the UI; the rest are here so config round-trips keep them.
-// Remove once the generated AgentSoulConfig carries `sdk` again.
-export type AgentSoulSdkConfig = {
-  allowed_tools?: string[]
-  disallowed_tools?: string[]
-  effort?: 'low' | 'medium' | 'high'
-  max_turns?: number
-  max_budget_tokens?: number | null
-  permission_mode?: 'default' | 'plan' | 'acceptEdits'
-}
-
-// AgentSoulConfig augmented with the sdk field the stale contract omits.
-export type AgentSoulConfigWithSdk = AgentSoulConfig & {
-  sdk?: AgentSoulSdkConfig
-}
 
 export type AgentComposerModel = DefaultModel & {
   model_settings?: AgentSoulModelConfig['model_settings']
