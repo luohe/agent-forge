@@ -40,13 +40,14 @@ RUNTIME_ENV_MODEL: Final[str] = "AGENT_RUNNER_MODEL"
 # append, tool whitelist, turn/effort caps); agent_runner.load_launch_config reads it.
 RUNTIME_ENV_LAUNCH_CONFIG: Final[str] = "AGENT_RUNNER_LAUNCH_CONFIG"
 _ENV_API_KEY: Final[str] = "ANTHROPIC_API_KEY"
+_ENV_AUTH_TOKEN: Final[str] = "ANTHROPIC_AUTH_TOKEN"
 _ENV_BASE_URL: Final[str] = "ANTHROPIC_BASE_URL"
 
 # Env names the platform owns: a tenant's declared env.variables must never
 # clobber these (that would let a tenant redirect its own key or model, or
 # tamper with the resolved launch knobs).
 _RESERVED_ENV_NAMES: Final[frozenset[str]] = frozenset(
-    {RUNTIME_ENV_MODEL, RUNTIME_ENV_LAUNCH_CONFIG, _ENV_API_KEY, _ENV_BASE_URL}
+    {RUNTIME_ENV_MODEL, RUNTIME_ENV_LAUNCH_CONFIG, _ENV_API_KEY, _ENV_AUTH_TOKEN, _ENV_BASE_URL}
 )
 
 
@@ -66,8 +67,20 @@ class LaunchOptionsConfig:
     effort: str | None = None
 
 
-def build_runtime_env(*, config: AgentSoulConfig, api_key: str, api_url: str | None) -> dict[str, str]:
+def build_runtime_env(
+    *,
+    config: AgentSoulConfig,
+    api_key: str | None = None,
+    api_url: str | None = None,
+    auth_token: str | None = None,
+) -> dict[str, str]:
     """Build the container env increment for one Agent's run.
+
+    Auth is mutually exclusive: an ``auth_token`` (compatible gateway, bearer) is
+    written as ``ANTHROPIC_AUTH_TOKEN``, otherwise ``api_key`` (official Anthropic)
+    as ``ANTHROPIC_API_KEY``. Only one is ever emitted, so a node-level fallback of
+    the *other* kind cannot linger beside it once this increment is layered on
+    (the runtime layer clears the counterpart — see docker_app_runtime).
 
     Order matters: declared ``env.variables`` are laid down first, then the
     platform-owned credential/model/launch vars overwrite them, so a tenant
@@ -88,7 +101,10 @@ def build_runtime_env(*, config: AgentSoulConfig, api_key: str, api_url: str | N
     model_config = config.model
     if model_config is not None and model_config.model:
         env[RUNTIME_ENV_MODEL] = model_config.model
-    env[_ENV_API_KEY] = api_key
+    if auth_token:
+        env[_ENV_AUTH_TOKEN] = auth_token
+    elif api_key:
+        env[_ENV_API_KEY] = api_key
     if api_url:
         env[_ENV_BASE_URL] = api_url
     launch = build_launch_options_config(config)

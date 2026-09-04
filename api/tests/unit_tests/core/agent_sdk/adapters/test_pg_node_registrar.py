@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from core.agent_sdk.adapters.pg_node_registrar import PgNodeRegistrar
-from models.agent_app_instance import Node, NodeStatus
+from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 
 
 def _session_factory():
@@ -27,6 +27,7 @@ def _session_factory():
         poolclass=StaticPool,
     )
     Node.__table__.create(engine)
+    AgentAppInstance.__table__.create(engine)
     return sessionmaker(bind=engine, class_=Session)
 
 
@@ -76,3 +77,43 @@ def test_deregister_missing_node_is_noop() -> None:
     registrar = PgNodeRegistrar(session_factory=sf)
     asyncio.run(registrar.deregister("ghost"))  # must not raise
     assert _get_node(sf, "ghost") is None
+
+
+def _add_instance(sf, *, app_id, node_id, status) -> None:
+    with sf() as session:
+        session.add(
+            AgentAppInstance(
+                app_id=app_id,
+                tenant_id="tenant-a",
+                node_id=node_id,
+                status=status,
+                generation=0,
+                local_data_path=f"/data/{app_id}",
+            )
+        )
+        session.commit()
+
+
+def test_register_invalidates_stale_instances_on_this_node() -> None:
+    # On node restart the startup sweep removed every container, but the DB rows
+    # still say serviceable. register() must mark this node's provisioned rows
+    # UNAVAILABLE so the Preview send path rebuilds them on per-agent env rather
+    # than bare-ensuring on the node-level fallback.
+    sf = _session_factory()
+    _add_instance(sf, app_id="app-ready", node_id="node-a", status=AppInstanceStatus.READY)
+    _add_instance(sf, app_id="app-running", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    _add_instance(sf, app_id="app-init", node_id="node-a", status=AppInstanceStatus.INITIALIZING)
+    _add_instance(sf, app_id="app-other-node", node_id="node-b", status=AppInstanceStatus.READY)
+
+    registrar = PgNodeRegistrar(session_factory=sf)
+    asyncio.run(registrar.register("node-a", "http://10.0.0.1:8100"))
+
+    with sf() as session:
+        by_app = {i.app_id: i.status for i in session.query(AgentAppInstance).all()}
+    # This node's live-container rows are invalidated ...
+    assert by_app["app-ready"] == AppInstanceStatus.UNAVAILABLE
+    assert by_app["app-running"] == AppInstanceStatus.UNAVAILABLE
+    # ... an in-flight provision is left alone (not a live container) ...
+    assert by_app["app-init"] == AppInstanceStatus.INITIALIZING
+    # ... and another node's instance is untouched.
+    assert by_app["app-other-node"] == AppInstanceStatus.READY

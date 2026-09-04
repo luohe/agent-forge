@@ -182,6 +182,15 @@ class DockerAppRuntime:
         # (tenant key/model/declared vars) which overrides the shared node key,
         # then the platform vars which nothing may override.
         env.update(self._provider_env)
+        # Auth is mutually exclusive: ANTHROPIC_API_KEY (x-api-key) vs
+        # ANTHROPIC_AUTH_TOKEN (bearer). When the per-agent increment supplies one
+        # kind, drop the node-level fallback of the OTHER kind — otherwise both
+        # would coexist in the container and the CLI's choice is undefined
+        # (e.g. a tenant gateway token beside a stale host x-api-key).
+        if "ANTHROPIC_AUTH_TOKEN" in runtime_env:
+            env.pop("ANTHROPIC_API_KEY", None)
+        elif "ANTHROPIC_API_KEY" in runtime_env:
+            env.pop("ANTHROPIC_AUTH_TOKEN", None)
         env.update(runtime_env)
         env.update(platform_env)
         return env

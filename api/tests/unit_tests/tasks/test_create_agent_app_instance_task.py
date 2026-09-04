@@ -95,12 +95,15 @@ def _agent_config(**sdk_kwargs):
 def test_resolve_runtime_env_builds_env_from_config_and_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     import tasks.create_agent_app_instance_task as task_module
     from core.agent_sdk.config_injection import RUNTIME_ENV_MODEL
+    from core.agent_sdk.credentials import AnthropicRuntimeCredentials
 
     monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
     monkeypatch.setattr(
         task_module,
         "_resolve_credentials",
-        lambda tenant_id, model_config: ("sk-tenant", "https://proxy.internal"),
+        lambda tenant_id, model_config: AnthropicRuntimeCredentials(
+            api_key="sk-tenant", api_url="https://proxy.internal"
+        ),
     )
 
     env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9")
@@ -109,6 +112,28 @@ def test_resolve_runtime_env_builds_env_from_config_and_credentials(monkeypatch:
     assert env[RUNTIME_ENV_MODEL] == "claude-opus-4-5"
     assert env["ANTHROPIC_API_KEY"] == "sk-tenant"
     assert env["ANTHROPIC_BASE_URL"] == "https://proxy.internal"
+
+
+def test_resolve_runtime_env_builds_bearer_env_for_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A compatible-gateway credential (auth_token) injects ANTHROPIC_AUTH_TOKEN, not API_KEY."""
+    import tasks.create_agent_app_instance_task as task_module
+    from core.agent_sdk.credentials import AnthropicRuntimeCredentials
+
+    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
+    monkeypatch.setattr(
+        task_module,
+        "_resolve_credentials",
+        lambda tenant_id, model_config: AnthropicRuntimeCredentials(
+            auth_token="gw-token", api_url="http://llm-gw.jd.local/anthropic"
+        ),
+    )
+
+    env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9")
+
+    assert env is not None
+    assert env["ANTHROPIC_AUTH_TOKEN"] == "gw-token"
+    assert "ANTHROPIC_API_KEY" not in env
+    assert env["ANTHROPIC_BASE_URL"] == "http://llm-gw.jd.local/anthropic"
 
 
 def test_resolve_runtime_env_returns_none_when_no_config(monkeypatch: pytest.MonkeyPatch) -> None:

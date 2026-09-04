@@ -20,7 +20,6 @@ from controllers.console import console_ns
 from controllers.console.agent.error import (
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
-    AppInstanceUnavailableHTTPError,
     EmptyMessageHTTPError,
     MessageTooLargeHTTPError,
 )
@@ -30,7 +29,6 @@ from controllers.console.agent.preview_sessions import (
     PreviewSessionMessagesApi,
     PreviewSessionStopApi,
 )
-from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 
 
 def _urls_for(resource: type) -> set[str]:
@@ -146,33 +144,46 @@ def test_send_returns_sse_with_accepted(app: Flask, monkeypatch) -> None:
 # --- unavailable instance -> 409 (plan Step 1) -------------------------------
 
 
-def test_unavailable_instance_409(app: Flask, monkeypatch) -> None:
+def test_unavailable_instance_triggers_rebuild_and_reports_initializing(app: Flask, monkeypatch) -> None:
+    # An unavailable row (e.g. its container was swept on node restart) must not
+    # 409 nor bare-stream: it routes through the rebuild正道 and reports
+    # initializing so the UI polls while the container is rebuilt on per-agent env.
     monkeypatch.setattr(
         "controllers.console.agent.preview_sessions.resolve_preview_app_id",
         Mock(return_value="app-1"),
     )
+    resolved = SimpleNamespace(app_id="app-1", node_id="node-a", status="unavailable")
     service = Mock()
-    service.resolve_for_request = Mock(side_effect=AppInstanceUnavailable("offline"))
+    service.resolve_for_request = Mock(return_value=resolved)
     monkeypatch.setattr(
         "controllers.console.agent.preview_sessions.build_instance_service",
         Mock(return_value=service),
+    )
+    rebuild = Mock()
+    monkeypatch.setattr(
+        "tasks.create_agent_app_instance_task.refresh_agent_app_instance_config_task.delay",
+        rebuild,
     )
     api = PreviewSessionMessagesApi()
     valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
     with app.test_request_context(
         f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages", method="POST", json=valid
     ):
-        with pytest.raises(AppInstanceUnavailableHTTPError):
+        with pytest.raises(AppInstanceInitializingHTTPError):
             unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+    rebuild.assert_called_once_with("app-1")
 
 
 def test_maintenance_instance_409(app: Flask, monkeypatch) -> None:
+    # Maintenance is operator-driven: it must NOT auto-rebuild, so it still
+    # surfaces as its own 409 rather than being routed through the正道.
     monkeypatch.setattr(
         "controllers.console.agent.preview_sessions.resolve_preview_app_id",
         Mock(return_value="app-1"),
     )
+    resolved = SimpleNamespace(app_id="app-1", node_id="node-a", status="maintenance")
     service = Mock()
-    service.resolve_for_request = Mock(side_effect=AppInstanceMaintenance("over quota"))
+    service.resolve_for_request = Mock(return_value=resolved)
     monkeypatch.setattr(
         "controllers.console.agent.preview_sessions.build_instance_service",
         Mock(return_value=service),
@@ -189,17 +200,25 @@ def test_maintenance_instance_409(app: Flask, monkeypatch) -> None:
 # --- initializing instance -> 409 (A1) ---------------------------------------
 
 
-def test_initializing_instance_409(app: Flask, monkeypatch) -> None:
+def test_initializing_instance_reports_initializing_without_duplicate_task(app: Flask, monkeypatch) -> None:
+    # An initializing row means a lifecycle task is already in flight: report
+    # initializing so the UI keeps polling, but do NOT enqueue another rebuild
+    # (a duplicate would fight the running provision).
     monkeypatch.setattr(
         "controllers.console.agent.preview_sessions.resolve_preview_app_id",
         Mock(return_value="app-1"),
     )
+    resolved = SimpleNamespace(app_id="app-1", node_id="node-a", status="initializing")
     service = Mock()
-    service.resolve_for_request = Mock(side_effect=AppInstanceInitializing("starting"))
+    service.resolve_for_request = Mock(return_value=resolved)
     monkeypatch.setattr(
         "controllers.console.agent.preview_sessions.build_instance_service",
         Mock(return_value=service),
     )
+    create = Mock()
+    rebuild = Mock()
+    monkeypatch.setattr("tasks.create_agent_app_instance_task.create_agent_app_instance_task.delay", create)
+    monkeypatch.setattr("tasks.create_agent_app_instance_task.refresh_agent_app_instance_config_task.delay", rebuild)
     api = PreviewSessionMessagesApi()
     valid = {"client_message_id": SESSION_ID, "text": "hi", "files": []}
     with app.test_request_context(
@@ -207,6 +226,8 @@ def test_initializing_instance_409(app: Flask, monkeypatch) -> None:
     ):
         with pytest.raises(AppInstanceInitializingHTTPError):
             unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
+    create.assert_not_called()
+    rebuild.assert_not_called()
 
 
 # --- lazy provisioning: no instance -> trigger + initializing (A2/A3) --------

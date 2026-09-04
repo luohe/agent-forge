@@ -181,6 +181,46 @@ def _trigger_provisioning(app_id: str, tenant_id: str) -> None:
         logger.exception("Failed to queue lazy provisioning for app %s", app_id)
 
 
+def _trigger_rebuild(app_id: str) -> None:
+    """Kick off an async container rebuild for an existing-but-not-serviceable app.
+
+    An instance row exists but its container cannot serve — most commonly after a
+    node restart swept the container while the DB row was left behind (now marked
+    unavailable), or when the row is unavailable from a failed provision. The
+    rebuild task runs the destroy-then-ensure path, so the replacement container
+    comes up on the resolved per-agent runtime env rather than a bare cold-start
+    on the node-level fallback. Idempotent and non-blocking (mirrors
+    ``_trigger_provisioning``): a broker hiccup must not turn a "still starting"
+    answer into a 500.
+    """
+    from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+
+    try:
+        refresh_agent_app_instance_config_task.delay(app_id)
+    except Exception:
+        logger.exception("Failed to queue rebuild for app %s", app_id)
+
+
+def _provision_and_report_initializing(app_id: str, tenant_id: str, resolved: Any) -> None:
+    """Route a non-serviceable Preview request through the provisioning正道.
+
+    The caller then answers ``initializing`` so the UI polls instead of failing.
+
+    - ``resolved is None`` → no instance row yet → ``create`` (idempotent provision).
+    - an ``unavailable`` row → ``refresh`` (destroy-then-ensure): ``create_instance``
+      no-ops on a provisioned row and reuses a live-labelled container without
+      re-injecting env, so only refresh can replace a stale/host-env container with
+      one built on the resolved per-agent runtime env.
+    - an ``initializing``/``deleting`` row → a lifecycle task is already in flight;
+      do not enqueue another (a duplicate rebuild would fight the running one). Just
+      let the caller report the status and have the UI keep polling.
+    """
+    if resolved is None:
+        _trigger_provisioning(app_id, tenant_id)
+    elif str(resolved.status) == AppInstanceStatus.UNAVAILABLE.value:
+        _trigger_rebuild(app_id)
+
+
 def _sse_response(stream: Callable[[], Any]) -> Response:
     response = Response(stream_with_context(stream()), mimetype="text/event-stream")
     response.headers["Cache-Control"] = "no-cache"
@@ -235,11 +275,18 @@ class PreviewSessionMessagesApi(Resource):
         _validate_message(payload)
 
         service = build_instance_service()
-        resolved = _resolve_serviceable(service, agent_id=str(agent_id), tenant_id=tenant_id)
-        if resolved is None:
-            # No instance yet (signal missed or no node was online at creation):
-            # kick off provisioning and tell the client to wait, rather than 500.
-            _trigger_provisioning(app_id, tenant_id)
+        resolved = service.resolve_for_request(agent_id=str(agent_id), tenant_id=tenant_id)
+        if resolved is None or resolved.status not in _SERVICEABLE_STATUSES:
+            # Not serviceable: either no instance row yet, or a row whose container
+            # cannot serve (unavailable after a node-restart sweep, or still
+            # initializing). Route through the provisioning正道 so the (re)built
+            # container comes up on the resolved per-agent runtime env, and tell the
+            # client to wait — never a bare stream that would cold-start on the
+            # node-level fallback env. Maintenance is operator-driven and must not
+            # auto-rebuild, so it still surfaces as a distinct 409.
+            if resolved is not None and resolved.status == AppInstanceStatus.MAINTENANCE:
+                raise AppInstanceMaintenanceHTTPError()
+            _provision_and_report_initializing(app_id, tenant_id, resolved)
             raise AppInstanceInitializingHTTPError()
         client, _ = build_node_client(resolved.node_id)
 
@@ -281,22 +328,23 @@ class PreviewSessionDetailApi(Resource):
         app_id = _require_app_id(tenant_id=tenant_id, agent_id=str(agent_id))
         service = build_instance_service()
         resolved = service.resolve_for_request(agent_id=str(agent_id), tenant_id=tenant_id)
-        if resolved is None:
-            # The app exists (owner chain matched) but has no instance yet: kick off
-            # provisioning and report "initializing" so the UI shows a starting
-            # notice and polls, instead of a 404 that reads as "agent gone".
-            _trigger_provisioning(app_id, tenant_id)
+        if resolved is None or resolved.status not in _SERVICEABLE_STATUSES:
+            # Not serviceable: no instance row yet, or a row whose container cannot
+            # serve (unavailable after a node-restart sweep, or still initializing).
+            # Drive the provisioning正道 so a polling UI pulls the (re)built
+            # container up on the resolved per-agent runtime env, and report a
+            # status the UI keeps polling on. Maintenance is operator-driven — do
+            # not auto-rebuild it; surface its own status untouched.
+            if resolved is not None and resolved.status == AppInstanceStatus.MAINTENANCE:
+                return {
+                    "session_id": str(session_id),
+                    "instance_status": str(resolved.status),
+                    "messages": [],
+                }, 200
+            _provision_and_report_initializing(app_id, tenant_id, resolved)
             return {
                 "session_id": str(session_id),
                 "instance_status": AppInstanceStatus.INITIALIZING.value,
-                "messages": [],
-            }, 200
-        if resolved.status not in _SERVICEABLE_STATUSES:
-            # Still starting / not serviceable: report status without a node call
-            # (the node cannot answer a message projection for a down instance).
-            return {
-                "session_id": str(session_id),
-                "instance_status": str(resolved.status),
                 "messages": [],
             }, 200
         client, _ = build_node_client(resolved.node_id)

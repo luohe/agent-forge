@@ -86,21 +86,23 @@ def _load_agent_config(app_id: str, tenant_id: str):
         return snapshot.config_snapshot if snapshot is not None else None
 
 
-def _resolve_credentials(tenant_id: str, model_config) -> tuple[str, str | None]:
-    """Resolve the tenant's Anthropic key + optional endpoint for this model.
+def _resolve_credentials(tenant_id: str, model_config):
+    """Resolve the tenant's Anthropic-compatible credentials for this model.
 
     Uses the tenant-scoped credential store (same path the legacy worker used),
-    so the container runs on the tenant's own key rather than the shared
-    node-level key (决策 3a). Raises ``CredentialNotFoundError`` when unresolved.
+    so the container runs on the tenant's own credential rather than the shared
+    node-level key (决策 3a). Returns the resolved
+    :class:`AnthropicRuntimeCredentials` (carrying either an ``api_key`` for the
+    official Anthropic provider or an ``auth_token`` for a compatible gateway).
+    Raises ``CredentialNotFoundError`` when unresolved.
     """
     from core.agent_sdk.credentials import get_anthropic_runtime_credentials
 
-    credentials = get_anthropic_runtime_credentials(
+    return get_anthropic_runtime_credentials(
         tenant_id=tenant_id,
         provider=model_config.model_provider,
         model=model_config.model,
     )
-    return credentials.api_key, credentials.api_url
 
 
 def resolve_runtime_env(*, app_id: str, tenant_id: str) -> dict[str, str] | None:
@@ -120,11 +122,16 @@ def resolve_runtime_env(*, app_id: str, tenant_id: str) -> dict[str, str] | None
         logger.info("resolve_runtime_env: app %s has no runnable config, bare ensure", app_id)
         return None
     try:
-        api_key, api_url = _resolve_credentials(tenant_id, config.model)
+        credentials = _resolve_credentials(tenant_id, config.model)
     except CredentialNotFoundError:
         logger.info("resolve_runtime_env: no Anthropic credential for app %s, bare ensure", app_id)
         return None
-    return build_runtime_env(config=config, api_key=api_key, api_url=api_url)
+    return build_runtime_env(
+        config=config,
+        api_key=credentials.api_key,
+        api_url=credentials.api_url,
+        auth_token=credentials.auth_token,
+    )
 
 
 def _make_node_ensure(*, client_factory):

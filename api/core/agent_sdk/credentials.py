@@ -12,13 +12,26 @@ from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.model_entities import ModelType
 
 ANTHROPIC_PROVIDER_KEY: Final[str] = "langgenius/anthropic/anthropic"
-ANTHROPIC_PROVIDER_ALIASES: Final[frozenset[str]] = frozenset({ANTHROPIC_PROVIDER_KEY, "anthropic"})
 
 
 @dataclass(frozen=True)
 class AnthropicRuntimeCredentials:
-    api_key: str
+    """Resolved credentials for an Anthropic-compatible endpoint.
+
+    Exactly one auth field carries the secret, and it decides which auth header
+    the in-container Claude Code CLI uses:
+
+    - ``api_key``  → ``ANTHROPIC_API_KEY``  → ``x-api-key`` header (official Anthropic)
+    - ``auth_token`` → ``ANTHROPIC_AUTH_TOKEN`` → ``Authorization: Bearer`` (compat gateways)
+
+    Compatible gateways (a plugin model with a custom endpoint) are reached over
+    a bearer token, so their secret is surfaced as ``auth_token``; the official
+    Anthropic provider uses ``api_key``. Callers inject whichever is set.
+    """
+
+    api_key: str | None = None
     api_url: str | None = None
+    auth_token: str | None = None
 
 
 def get_anthropic_api_key(tenant_id: str) -> str:
@@ -33,23 +46,45 @@ def get_anthropic_api_key(tenant_id: str) -> str:
     raise CredentialNotFoundError(f"No Anthropic API key configured for tenant {tenant_id}")
 
 
+# Credential-blob key aliases, tried in order. Plugin providers name these keys
+# freely, so an Anthropic-compatible gateway may surface its endpoint as
+# ``endpoint_url``/``base_url`` and its secret as ``api_key``/``auth_token``.
+_ENDPOINT_KEYS: Final[tuple[str, ...]] = ("anthropic_api_url", "endpoint_url", "base_url", "api_base")
+# Non-official secret keys (compatible gateways). The official Anthropic provider
+# uses ``anthropic_api_key`` and is handled separately as an x-api-key.
+_GATEWAY_SECRET_KEYS: Final[tuple[str, ...]] = ("api_key", "auth_token")
+
+
 def get_anthropic_runtime_credentials(
     *,
     tenant_id: str,
     provider: str,
     model: str,
 ) -> AnthropicRuntimeCredentials:
-    if not _is_anthropic_provider(provider):
-        raise CredentialNotFoundError(f"Agent SDK only supports Anthropic provider, got {provider}")
+    """Resolve runtime credentials for any Anthropic-compatible model.
 
+    Not restricted to the official Anthropic provider: any plugin provider whose
+    endpoint speaks the Anthropic protocol (a compatible gateway) is accepted.
+    The credential blob's keys vary by plugin, so endpoint and secret are pulled
+    from a small alias list.
+
+    Auth-header selection is by the secret's *key name*, not by presence of an
+    endpoint (the official provider legitimately allows an ``anthropic_api_url``
+    proxy override): the official ``anthropic_api_key`` → ``api_key`` (x-api-key);
+    a gateway secret (``api_key``/``auth_token``) → ``auth_token`` (bearer). Falls
+    back to node-level env when the tenant has no resolvable credential.
+    """
     credentials = _get_provider_credentials(tenant_id=tenant_id, provider=provider, model=model)
     if credentials:
-        api_key = _non_empty_string(credentials.get("anthropic_api_key"))
-        if api_key:
-            return AnthropicRuntimeCredentials(
-                api_key=api_key,
-                api_url=_non_empty_string(credentials.get("anthropic_api_url")),
-            )
+        endpoint = _first_non_empty(credentials, _ENDPOINT_KEYS)
+        official_key = _non_empty_string(credentials.get("anthropic_api_key"))
+        # Official Anthropic provider → x-api-key (an optional proxy endpoint is fine).
+        if official_key:
+            return AnthropicRuntimeCredentials(api_key=official_key, api_url=endpoint)
+        # A compatible gateway secret under any other key name → bearer token.
+        gateway_secret = _first_non_empty(credentials, _GATEWAY_SECRET_KEYS)
+        if gateway_secret:
+            return AnthropicRuntimeCredentials(auth_token=gateway_secret, api_url=endpoint)
 
     env_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if env_key:
@@ -95,10 +130,6 @@ def _build_provider_manager(tenant_id: str) -> Any:
     return manager_cls(model_runtime=model_assembly.model_runtime)
 
 
-def _is_anthropic_provider(provider: str) -> bool:
-    return provider in ANTHROPIC_PROVIDER_ALIASES
-
-
 def _get_current_model_credentials(provider_config: Any, model: str) -> Mapping[str, Any] | None:
     if not model:
         return None
@@ -125,6 +156,15 @@ def _get_current_model_credentials(provider_config: Any, model: str) -> Mapping[
 def _non_empty_string(value: Any) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
+    return None
+
+
+def _first_non_empty(credentials: Mapping[str, Any], keys: tuple[str, ...]) -> str | None:
+    """Return the first non-empty string value among ``keys`` (alias fallback)."""
+    for key in keys:
+        value = _non_empty_string(credentials.get(key))
+        if value:
+            return value
     return None
 
 
