@@ -57,8 +57,91 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
 WORKSPACE_CWD = "/app-data/workspace"
 CLAUDE_CONFIG_DIR = "/app-data/claude"
 
-# First-phase tool policy (Global Constraints): open the full Claude Code tool set.
-ALL_TOOLS = ("Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch")
+# Tool policy authoritative set. MUST stay aligned (entry-by-entry) with the
+# frontend BUILTIN_TOOLS at web/features/agent-v2/agent-composer/builtin-tools.ts
+# — there is no generated contract, so the two are kept in sync by hand.
+#
+# Three tiers layer on top of this full set:
+#   - DEFAULT_TOOLS: what an unconfigured agent gets (visible 9 + always-on todo
+#     Task*). The four "disabled" tools below are in ALL_TOOLS for parity but are
+#     never in the default set (their reverse channel / MCP wiring isn't built).
+#   - _BACKGROUND_TASK_TOOLS: pulled in only as a dependency of a shell/subagent
+#     tool (see _TOOL_DEPENDENCIES), never on their own.
+#   - disabled: AskUserQuestion / ListMcpResourcesTool / ReadMcpResourceTool /
+#     ExitPlanMode — carried in ALL_TOOLS, excluded from DEFAULT_TOOLS, and
+#     filtered out of any launch by _expand_tools.
+ALL_TOOLS = (
+    # Visible in the whitelist UI (frontend VISIBLE_TOOLS).
+    "Read",
+    "Write",
+    "Edit",
+    "Grep",
+    "Glob",
+    "Bash",
+    "WebSearch",
+    "WebFetch",
+    "Agent",
+    # Hidden, always-on: the agent's own todo tracking (replaces the deprecated
+    # TodoWrite; SDK v2.1.142+ uses these instead).
+    "TaskCreate",
+    "TaskUpdate",
+    "TaskGet",
+    "TaskList",
+    # Hidden, dependency-only: background task management for shell/subagent runs.
+    "Monitor",
+    "TaskOutput",
+    "TaskStop",
+    # Disabled: parity-only, never launched (no HITL reverse channel / MCP wiring).
+    "AskUserQuestion",
+    "ListMcpResourcesTool",
+    "ReadMcpResourceTool",
+    "ExitPlanMode",
+)
+
+# Tools that never launch: kept in ALL_TOOLS only for frontend parity.
+_DISABLED_TOOLS = frozenset(
+    {"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"}
+)
+
+# Background task management, pulled in only when a tool that can spawn background
+# work is present (see _TOOL_DEPENDENCIES).
+_BACKGROUND_TASK_TOOLS = ("Monitor", "TaskOutput", "TaskStop")
+
+# A visible tool → the hidden tools it drags in when enabled.
+_TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "Bash": _BACKGROUND_TASK_TOOLS,
+    "Agent": _BACKGROUND_TASK_TOOLS,
+}
+
+# What an unconfigured agent launches: everything in ALL_TOOLS except the
+# disabled parity entries and the dependency-only background tools.
+DEFAULT_TOOLS = tuple(
+    tool for tool in ALL_TOOLS if tool not in _DISABLED_TOOLS and tool not in _BACKGROUND_TASK_TOOLS
+)
+
+
+def _expand_tools(tools: list[str]) -> list[str]:
+    """Resolve a requested tool list into the final set handed to the SDK.
+
+    Drops disabled tools (never launchable), then pulls in the background-task
+    dependencies of any shell/subagent tool present. Order is preserved and
+    duplicates removed so the whitelist stays deterministic.
+    """
+    resolved: list[str] = []
+    seen: set[str] = set()
+
+    def _add(name: str) -> None:
+        if name in _DISABLED_TOOLS or name in seen:
+            return
+        seen.add(name)
+        resolved.append(name)
+
+    for tool in tools:
+        _add(tool)
+    for tool in tools:
+        for dependency in _TOOL_DEPENDENCIES.get(tool, ()):
+            _add(dependency)
+    return resolved
 
 # Terminal reasons the CLI reports for an interrupted turn (§6.3 / SDK docs).
 _ABORTED_TERMINAL_REASONS = frozenset({"aborted_streaming", "aborted_tools"})
@@ -75,7 +158,7 @@ class RuntimeLaunchRequest:
 
     ``system_prompt_append`` / ``allowed_tools`` / ``max_turns`` / ``effort`` are
     the per-agent config knobs (第二期配置注入): when unset the container keeps its
-    first-phase defaults (full tool set, no persona append, SDK-default caps), so
+    first-phase defaults (DEFAULT_TOOLS, no persona append, SDK-default caps), so
     an unconfigured launch is unchanged.
     """
 
@@ -94,7 +177,8 @@ class RuntimeLaunchRequest:
 def build_options(request: RuntimeLaunchRequest) -> ClaudeAgentOptions:
     """Build the ``ClaudeAgentOptions`` for one App container Session."""
     env = {"CLAUDE_CONFIG_DIR": request.claude_config_dir, **request.extra_env}
-    tools = list(request.allowed_tools) if request.allowed_tools else list(ALL_TOOLS)
+    requested = list(request.allowed_tools) if request.allowed_tools else list(DEFAULT_TOOLS)
+    tools = _expand_tools(requested)
     system_prompt = _append_system_prompt(request.system_prompt_append)
     return ClaudeAgentOptions(
         tools=tools,

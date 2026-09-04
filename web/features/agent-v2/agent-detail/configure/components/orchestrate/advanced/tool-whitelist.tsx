@@ -4,7 +4,7 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { BUILTIN_TOOLS } from '@/features/agent-v2/agent-composer/builtin-tools'
+import { VISIBLE_TOOLS } from '@/features/agent-v2/agent-composer/builtin-tools'
 import {
   agentComposerEnabledToolsAtom,
   toggleAgentComposerToolAtom,
@@ -22,7 +22,7 @@ export function AgentToolWhitelist() {
   // Warn when a shell/network-capable tool is enabled: with an unrestricted
   // permission mode these can reach credentials, other users' data, or the
   // network. Non-blocking hint only (platform sets no hard cap — decision 6).
-  const hasDangerousEnabled = BUILTIN_TOOLS.some(
+  const hasDangerousEnabled = VISIBLE_TOOLS.some(
     (tool) => tool.dangerous && enabledTools.has(tool.name),
   )
 
@@ -37,7 +37,7 @@ export function AgentToolWhitelist() {
       headerClassName="mb-0 gap-1 px-3"
       panelContentClassName="flex flex-col gap-1 px-3 pt-1"
     >
-      {BUILTIN_TOOLS.map((tool) => {
+      {VISIBLE_TOOLS.map((tool) => {
         const checked = enabledTools.has(tool.name)
         return (
           <label

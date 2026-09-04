@@ -26,7 +26,11 @@ def _options_for(session_id: str, **kwargs):
 def test_registry_without_launch_config_keeps_defaults() -> None:
     options = _options_for("s1")
     assert options.model == "claude-opus-4-5"
-    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch"} <= set(options.allowed_tools)
+    # Visible tools plus the always-on todo Task* set land in the default launch.
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(
+        options.allowed_tools
+    )
+    assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(options.allowed_tools)
     assert options.system_prompt is None
     assert options.max_turns is None
 

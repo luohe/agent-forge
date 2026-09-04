@@ -2,24 +2,73 @@ import type { I18nKeysWithPrefix } from '@/types/i18n'
 
 // Claude Code built-in tools exposed to editors as the sdk.allowed_tools whitelist.
 //
-// ⚠️ MUST stay aligned with the backend authoritative list at
-// api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py:61 (ALL_TOOLS).
-// There is no generated contract for this set (the OpenAPI export is stale and
-// regenerating currently prunes live agent routes), so the two lists are kept in
-// sync by hand. If you add/remove a tool here, mirror it in ALL_TOOLS.
-type BuiltinToolName = 'Read' | 'Write' | 'Edit' | 'Grep' | 'Glob' | 'Bash' | 'WebSearch'
+// ⚠️ MUST stay aligned (entry-by-entry) with the backend authoritative list at
+// api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py ALL_TOOLS. There is no
+// generated contract for this set (the OpenAPI export is stale and regenerating
+// currently prunes live agent routes), so the two lists are kept in sync by hand.
+// If you add/remove a tool here, mirror it in ALL_TOOLS.
+//
+// Three tiers control how a tool surfaces and ships:
+//   - visible (neither flag): rendered as a checkbox; the user picks these, and
+//     the stored whitelist is expressed purely in terms of them.
+//   - hidden: never rendered. Either always-on (todo Task*) or dragged in as a
+//     `dependencies` entry of a visible tool. The backend expands these at launch.
+//   - disabled: never rendered and never launched (reverse channel / MCP wiring
+//     not built yet). Carried here only so the frontend and backend lists match.
+type BuiltinToolName =
+  | 'Read'
+  | 'Write'
+  | 'Edit'
+  | 'Grep'
+  | 'Glob'
+  | 'Bash'
+  | 'WebSearch'
+  | 'WebFetch'
+  | 'Agent'
+  | 'TaskCreate'
+  | 'TaskUpdate'
+  | 'TaskGet'
+  | 'TaskList'
+  | 'Monitor'
+  | 'TaskOutput'
+  | 'TaskStop'
+  | 'AskUserQuestion'
+  | 'ListMcpResourcesTool'
+  | 'ReadMcpResourceTool'
+  | 'ExitPlanMode'
 
-export type BuiltinTool = {
+type ToolLabelKey = I18nKeysWithPrefix<
+  'agentV2',
+  'agentDetail.configure.advancedSettings.toolWhitelist.tools.'
+>
+
+type VisibleBuiltinTool = {
   name: BuiltinToolName
+  // Rendered in the whitelist, so a label and icon are required.
+  labelKey: ToolLabelKey
   icon: string
-  labelKey: I18nKeysWithPrefix<
-    'agentV2',
-    'agentDetail.configure.advancedSettings.toolWhitelist.tools.'
-  >
   // Tools that can reach the shell / network — flagged so the UI can warn when
   // combined with an unrestricted permission mode.
   dangerous?: boolean
+  // Hidden tools a visible tool drags in when enabled (mirrors the backend
+  // dependency table).
+  dependencies?: readonly BuiltinToolName[]
+  hidden?: false
+  disabled?: false
 }
+
+type NonVisibleBuiltinTool = {
+  name: BuiltinToolName
+  // Never rendered: `hidden` ships at launch (always-on or as a dependency),
+  // `disabled` never ships. Neither carries a label or icon.
+  hidden?: boolean
+  disabled?: boolean
+}
+
+export type BuiltinTool = VisibleBuiltinTool | NonVisibleBuiltinTool
+
+// Background task management pulled in by any tool that can spawn background work.
+const BACKGROUND_TASK_TOOLS = ['Monitor', 'TaskOutput', 'TaskStop'] as const
 
 export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
   {
@@ -52,6 +101,7 @@ export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
     icon: 'i-ri-terminal-box-line',
     labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.Bash',
     dangerous: true,
+    dependencies: BACKGROUND_TASK_TOOLS,
   },
   {
     name: 'WebSearch',
@@ -59,6 +109,41 @@ export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
     labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.WebSearch',
     dangerous: true,
   },
+  {
+    name: 'WebFetch',
+    icon: 'i-ri-links-line',
+    labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.WebFetch',
+    dangerous: true,
+  },
+  {
+    name: 'Agent',
+    icon: 'i-ri-robot-line',
+    labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.Agent',
+    dependencies: BACKGROUND_TASK_TOOLS,
+  },
+  // Hidden, always-on: the agent's own todo tracking (replaces the deprecated
+  // TodoWrite; SDK v2.1.142+ uses these Task* tools instead).
+  { name: 'TaskCreate', hidden: true },
+  { name: 'TaskUpdate', hidden: true },
+  { name: 'TaskGet', hidden: true },
+  { name: 'TaskList', hidden: true },
+  // Hidden, dependency-only: background task management for shell/subagent runs.
+  { name: 'Monitor', hidden: true },
+  { name: 'TaskOutput', hidden: true },
+  { name: 'TaskStop', hidden: true },
+  // Disabled: parity-only, never launched (no HITL reverse channel / MCP wiring).
+  { name: 'AskUserQuestion', disabled: true },
+  { name: 'ListMcpResourcesTool', disabled: true },
+  { name: 'ReadMcpResourceTool', disabled: true },
+  { name: 'ExitPlanMode', disabled: true },
 ] as const
 
 export const BUILTIN_TOOL_NAMES: BuiltinToolName[] = BUILTIN_TOOLS.map((tool) => tool.name)
+
+// Tools the whitelist UI renders and the user toggles. The stored whitelist is
+// expressed purely in terms of these; hidden/disabled tools never enter it.
+export const VISIBLE_TOOLS: readonly VisibleBuiltinTool[] = BUILTIN_TOOLS.filter(
+  (tool): tool is VisibleBuiltinTool => !tool.hidden && !tool.disabled,
+)
+
+export const VISIBLE_TOOL_NAMES: BuiltinToolName[] = VISIBLE_TOOLS.map((tool) => tool.name)

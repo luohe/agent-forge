@@ -109,9 +109,13 @@ def _aborted_result(*, session_id: str = "sdk-1", terminal_reason: str = "aborte
 # --- build_options -----------------------------------------------------------
 
 
-def test_build_options_opens_all_tools_and_settings() -> None:
+def test_build_options_opens_default_tools_and_settings() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1"))
-    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch"} <= set(o.allowed_tools)
+    # Visible whitelist tools plus the always-on todo Task* set.
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(
+        o.allowed_tools
+    )
+    assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(o.allowed_tools)
     assert o.setting_sources == ["project", "local", "user"]
     assert o.include_partial_messages is True
     assert str(o.cwd).endswith("/app-data/workspace")
@@ -132,11 +136,18 @@ def test_build_options_injects_claude_config_dir_and_model() -> None:
     assert o.model == "claude-opus-4-5"
 
 
-def test_build_options_defaults_keep_full_tool_set_and_bypass() -> None:
-    # With no per-agent config the container keeps its first-phase behavior: full
-    # tool set, bypass permission (HITL reverse channel not built yet).
+def test_build_options_defaults_keep_default_tool_set_and_bypass() -> None:
+    # With no per-agent config the container keeps its first-phase behavior:
+    # the default tool set (visible + always-on todo), bypass permission (HITL
+    # reverse channel not built yet).
     o = build_options(RuntimeLaunchRequest(session_id="s1"))
-    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch"} <= set(o.allowed_tools)
+    # DEFAULT_TOOLS carries Bash + Agent, so expansion pulls the background-task
+    # tools into the launched set.
+    assert set(o.allowed_tools) == set(car.DEFAULT_TOOLS) | {"Monitor", "TaskOutput", "TaskStop"}
+    # Disabled parity tools never launch, even in the default set.
+    assert not ({"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"} & set(
+        o.allowed_tools
+    ))
     assert o.permission_mode == "bypassPermissions"
     assert o.system_prompt is None
     assert o.max_turns is None
@@ -152,6 +163,35 @@ def test_build_options_applies_agent_tool_whitelist() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "Grep"]))
     assert set(o.allowed_tools) == {"Read", "Grep"}
     assert set(o.tools) == {"Read", "Grep"}
+
+
+def test_build_options_expands_bash_background_dependencies() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Bash", "Read"]))
+    # Bash drags in the background-task management tools.
+    assert set(o.allowed_tools) == {"Bash", "Read", "Monitor", "TaskOutput", "TaskStop"}
+
+
+def test_build_options_expands_agent_background_dependencies() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Agent"]))
+    assert set(o.allowed_tools) == {"Agent", "Monitor", "TaskOutput", "TaskStop"}
+
+
+def test_build_options_does_not_expand_without_shell_or_subagent() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "WebFetch"]))
+    assert set(o.allowed_tools) == {"Read", "WebFetch"}
+
+
+def test_build_options_filters_disabled_tools_from_explicit_whitelist() -> None:
+    # Even if a disabled tool is somehow submitted, it never reaches the SDK.
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "ExitPlanMode"]))
+    assert set(o.allowed_tools) == {"Read"}
+
+
+def test_build_options_expansion_is_deduplicated_and_order_preserving() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Bash", "Agent", "Monitor"]))
+    # Monitor is both a dependency and explicitly listed: appears once, and the
+    # explicit order (Bash, Agent, Monitor) precedes the pulled-in deps.
+    assert o.allowed_tools == ["Bash", "Agent", "Monitor", "TaskOutput", "TaskStop"]
 
 
 def test_build_options_applies_turn_and_effort_caps() -> None:

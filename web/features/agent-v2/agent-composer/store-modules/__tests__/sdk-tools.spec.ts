@@ -1,6 +1,6 @@
 import { createStore } from 'jotai'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_TOOL_NAMES } from '../../builtin-tools'
+import { VISIBLE_TOOL_NAMES } from '../../builtin-tools'
 import { defaultAgentSoulConfigFormState } from '../../form-state'
 import { agentComposerDraftAtom } from '../../store'
 import { agentComposerEnabledToolsAtom, toggleAgentComposerToolAtom } from '../sdk-tools'
@@ -12,9 +12,9 @@ const freshStore = () => {
 }
 
 describe('agent composer sdk-tools store', () => {
-  it('treats undefined whitelist as every tool enabled', () => {
+  it('treats undefined whitelist as every visible tool enabled', () => {
     const store = freshStore()
-    expect(store.get(agentComposerEnabledToolsAtom)).toEqual(new Set(BUILTIN_TOOL_NAMES))
+    expect(store.get(agentComposerEnabledToolsAtom)).toEqual(new Set(VISIBLE_TOOL_NAMES))
   })
 
   it('unchecking one tool narrows to an explicit list of the rest', () => {
@@ -22,7 +22,7 @@ describe('agent composer sdk-tools store', () => {
     store.set(toggleAgentComposerToolAtom, 'Bash')
 
     const draft = store.get(agentComposerDraftAtom)
-    expect(draft.sdkAllowedTools).toEqual(BUILTIN_TOOL_NAMES.filter((n) => n !== 'Bash'))
+    expect(draft.sdkAllowedTools).toEqual(VISIBLE_TOOL_NAMES.filter((n) => n !== 'Bash'))
     expect(store.get(agentComposerEnabledToolsAtom).has('Bash')).toBe(false)
   })
 
@@ -38,7 +38,7 @@ describe('agent composer sdk-tools store', () => {
     const store = freshStore()
     store.set(agentComposerDraftAtom, { ...defaultAgentSoulConfigFormState, sdkAllowedTools: [] })
 
-    for (const name of BUILTIN_TOOL_NAMES) store.set(toggleAgentComposerToolAtom, name)
+    for (const name of VISIBLE_TOOL_NAMES) store.set(toggleAgentComposerToolAtom, name)
 
     expect(store.get(agentComposerDraftAtom).sdkAllowedTools).toBeUndefined()
   })
