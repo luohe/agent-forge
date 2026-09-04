@@ -143,6 +143,7 @@ def _expand_tools(tools: list[str]) -> list[str]:
             _add(dependency)
     return resolved
 
+
 # Terminal reasons the CLI reports for an interrupted turn (§6.3 / SDK docs).
 _ABORTED_TERMINAL_REASONS = frozenset({"aborted_streaming", "aborted_tools"})
 
