@@ -51,6 +51,8 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 ## 需求看板（活跃需求，按分区）
 
 > 每条状态与 `01-需求池/` 对应文件同步。
+>
+> **配置接入类需求的跨分区编排**：下方「通用分区·permission-hitl」「能力分区·工具接入全家」「后续工程·secret/cli/rag」三处的"把 AgentSoulConfig 字段接入运行时"类需求，由独立子 roadmap [agent-config-runtime-roadmap](./agent-config-runtime-roadmap.md) 统一编排阶段与依赖（总伞入口 [agent-config-runtime](../01-需求池/agent-config-runtime.md)）。本看板保留各条目的活跃状态，阶段顺序以该子 roadmap 为准。
 
 ### 运行分区 · 迁移收尾（当前主线）
 
