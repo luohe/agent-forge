@@ -1,0 +1,39 @@
+> 状态: 新建 | 严重度: 高 | 日期: 2026-09-05
+
+# Agent Runner 容器把大模型端点凭证注入环境变量，容器内 agent 可用 bash `env` 直接读出
+
+## 关联
+
+- 发现于需求: [agent-config-injection](../01-需求池/agent-config-injection.md)（per-agent 模型/key 通过 runtime_env 注入容器）
+- 相关背景: commit `edf91340`（Agent 接入任意 Anthropic 兼容插件模型）——每 agent 的 base_url/key 就是从这里进入 runtime_env
+- 代码位置:
+  - 凭证注入点: `api/core/agent_sdk/adapters/docker_app_runtime.py:164-196`（`_environment`：`env.update(self._provider_env)` + `env.update(runtime_env)`）
+  - 传入容器: `api/core/agent_sdk/adapters/docker_app_runtime.py:150`（`"environment": self._environment(runtime_env)`）
+
+## 现象
+
+Agent Runner 容器内运行的 agent 拥有 bash 工具，执行 `env`（或读 `/proc/self/environ`、`printenv ANTHROPIC_API_KEY`）即可直接看到注入的大模型端点凭证：
+
+- `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`（x-api-key 或 bearer）
+- `ANTHROPIC_BASE_URL`（端点地址）
+
+即模型侧的密钥/端点对容器内的 agent 会话完全可见，agent（或被诱导的提示词）能把它读出并外带。
+
+## 根因（已确认）
+
+模型端点凭证从数据库查询取出后，经 `_environment`（`docker_app_runtime.py:164`）合并进 `runtime_env`/`provider_env`，整份作为容器 `environment` 交给 docker 创建容器（`:150`）。凭证以明文环境变量存在于容器进程，而 agent 的 bash 工具与该进程共享环境，`env` 天然可读。
+
+这是「DB 里的凭证经 env 注入到 agent 有完全读权限的执行环境里」的设计层暴露，不是偶发。
+
+## 影响面
+
+- **安全洞 / 凭证泄露**：从 DB 查出、经 env 注入的大模型端点 key 与 base_url，对容器内 agent 完全可读。
+- 触发门槛低：任何能让 agent 执行一条 shell 的路径（正常 bash 工具、或提示词注入）即可读出并外带。
+
+## 处置
+
+先记录，暂不改代码。可选方向（修复时再评估）：
+
+- 不把模型凭证以环境变量交给容器，改由容器内 Runner 通过受控通道（platform token 换取、代理转发到模型端点）取用，凭证不落到 agent 可读的进程环境。
+- 或在 Runner 启动读取凭证后从环境中擦除（unset），使 agent 会话开始时 `env` 已无凭证——需确认 SDK/CLI 不再二次读取。
+- 明确 `provider_env` 是否含共享凭证；若含，优先收敛为 per-agent 独立凭证，避免一次泄露波及整节点。
