@@ -70,13 +70,23 @@ export function toolEventsToInvocations(
   })
 }
 
+export type AssistantMessageDraft = {
+  id: string
+  runId: string | null
+  content: string
+  toolInvocations: ToolInvocation[]
+  status: 'streaming' | 'done' | 'error'
+}
+
 export type SessionState = {
   sessionId: string | null
   sdkSessionId: string | null
   currentRunId: string | null
+  queuedRunIds: string[]
   isRunning: boolean
   answer: string
   toolInvocations: ToolInvocation[]
+  assistantMessages: AssistantMessageDraft[]
   error: string | null
   // Per-run de-dup water marks. Keyed by run_id: each run has its OWN sequence
   // space (the backend's sequence counter resets to 0 when a container is
@@ -91,9 +101,11 @@ export function createInitialSessionState(): SessionState {
     sessionId: null,
     sdkSessionId: null,
     currentRunId: null,
+    queuedRunIds: [],
     isRunning: false,
     answer: '',
     toolInvocations: [],
+    assistantMessages: [],
     error: null,
     runSequences: {},
   }
@@ -122,10 +134,24 @@ function reduceToolEvent(
     return matched ? next : reduceToolEvent(invocations, tool)
   }
   if (tool.kind === 'tool_use') {
-    return [
-      ...invocations,
-      { toolUseId: tool.toolUseId, name: tool.name, args: tool.input, status: 'running' },
-    ]
+    const existingIndex = invocations.findIndex(invocation => invocation.toolUseId === tool.toolUseId)
+    const invocation: ToolInvocation = {
+      toolUseId: tool.toolUseId,
+      name: tool.name,
+      args: tool.input,
+      status: 'running',
+    }
+    if (existingIndex < 0) return [...invocations, invocation]
+    return invocations.map((existing, index) =>
+      index === existingIndex
+        ? {
+            ...existing,
+            name: tool.name,
+            args: tool.input,
+            status: existing.status === 'running' ? 'running' : existing.status,
+          }
+        : existing,
+    )
   }
   // tool_result: pair onto the matching tool_use (backend leaves name empty here).
   let matched = false
@@ -154,6 +180,73 @@ function appendChildText(
   )
 }
 
+function assistantMessageId(event: SessionStreamEvent): string | null {
+  if (event.messageId) return event.messageId
+  return event.runId ? `run-${event.runId}` : null
+}
+
+function updateAssistantMessage(
+  messages: AssistantMessageDraft[],
+  event: SessionStreamEvent,
+): AssistantMessageDraft[] {
+  const eventMessageId = assistantMessageId(event)
+  const matchedToolMessage =
+    event.event === 'agent_thought' && event.tool
+      ? messages.find(message =>
+          message.toolInvocations.some(invocation => invocation.toolUseId === event.tool?.toolUseId),
+        )
+      : undefined
+  const id = matchedToolMessage?.id ?? event.messageId ?? eventMessageId
+  if (!id) return messages
+  const index = messages.findIndex(message => message.id === id)
+  const current: AssistantMessageDraft =
+    index >= 0
+      ? messages[index]!
+      : { id, runId: event.runId, content: '', toolInvocations: [], status: 'streaming' }
+
+  let next = current
+  if (event.event === 'message') {
+    if (event.parentToolUseId) {
+      next = {
+        ...current,
+        toolInvocations: appendChildText(
+          current.toolInvocations,
+          event.parentToolUseId,
+          event.answer ?? '',
+        ),
+      }
+    } else {
+      next = { ...current, content: current.content + (event.answer ?? '') }
+    }
+  } else if (event.event === 'agent_thought' && event.tool) {
+    next = {
+      ...current,
+      toolInvocations: reduceToolEvent(
+        current.toolInvocations,
+        event.tool,
+        event.parentToolUseId,
+      ),
+    }
+  }
+
+  if (index < 0) return [...messages, next]
+  return messages.map((message, messageIndex) => (messageIndex === index ? next : message))
+}
+
+function finishAssistantMessages(
+  messages: AssistantMessageDraft[],
+  event: SessionStreamEvent,
+  status: 'done' | 'error',
+): AssistantMessageDraft[] {
+  const messageId = event.messageId
+  return messages.map(message =>
+    message.status === 'streaming' &&
+      (messageId ? message.id === messageId : message.runId === event.runId)
+      ? { ...message, status }
+      : message,
+  )
+}
+
 export function reduceSessionState(state: SessionState, event: SessionStreamEvent): SessionState {
   // Per-run monotonic de-dup: an event is stale only relative to its OWN run's
   // last-seen sequence. A run with no water mark yet (first frame, incl. a run
@@ -175,56 +268,99 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
   }
 
   switch (event.event) {
-    case 'message_accepted':
-      return {
-        ...base,
-        currentRunId: event.runId,
-        isRunning: true,
-        answer: '',
-        toolInvocations: [],
-        error: null,
+    case 'message_accepted': {
+      if (event.runId === null) return base
+      if (base.currentRunId === null) {
+        return {
+          ...base,
+          currentRunId: event.runId,
+          isRunning: true,
+          answer: '',
+          toolInvocations: [],
+          error: null,
+        }
       }
+      if (event.runId === base.currentRunId || base.queuedRunIds.includes(event.runId)) return base
+      return { ...base, queuedRunIds: [...base.queuedRunIds, event.runId], isRunning: true }
+    }
 
     case 'message': {
-      // Ignore late output from a run other than the active one.
-      if (event.runId !== base.currentRunId) return base
-      // Subagent text nests under its parent Task/Agent tool call; main-agent
-      // text (no parent) accumulates the top-level answer.
+      // A task notification can trigger a new Assistant message after the platform
+      // run has ended. It has message_id but no run_id and must remain independent
+      // from the prior run's text and tools.
+      if (event.runId !== null && event.runId !== base.currentRunId) return base
+      const assistantMessages = updateAssistantMessage(base.assistantMessages, event)
+      if (event.runId === null) return { ...base, assistantMessages }
       if (event.parentToolUseId)
         return {
           ...base,
+          assistantMessages,
           toolInvocations: appendChildText(
             base.toolInvocations,
             event.parentToolUseId,
             event.answer ?? '',
           ),
         }
-      return { ...base, answer: base.answer + (event.answer ?? '') }
+      return {
+        ...base,
+        assistantMessages,
+        answer: base.answer + (event.answer ?? ''),
+      }
     }
 
-    case 'agent_thought':
-      // Tool events do not change the answer text; they fold into the tool
-      // invocation list, which the UI renders alongside the streaming answer.
-      // A subagent's tool events nest under their parent (event.parentToolUseId).
+    case 'agent_thought': {
       if (!event.tool) return base
+      if (event.runId !== null && event.runId !== base.currentRunId) return base
+      // A runless result is a background-task terminal. It must not mutate a
+      // completed Bash card from an earlier platform run.
+      if (event.runId === null && event.tool.kind === 'tool_result') return base
+      const assistantMessages = updateAssistantMessage(base.assistantMessages, event)
+      if (event.runId === null) return { ...base, assistantMessages }
       return {
         ...base,
+        assistantMessages,
         toolInvocations: reduceToolEvent(base.toolInvocations, event.tool, event.parentToolUseId),
       }
+    }
 
-    case 'message_end':
-      // End the current run; the session content is retained.
+    case 'message_end': {
+      const assistantMessages = finishAssistantMessages(base.assistantMessages, event, 'done')
+      if (event.runId !== base.currentRunId)
+        return assistantMessages === base.assistantMessages ? base : { ...base, assistantMessages }
+      const [nextRunId, ...remainingRunIds] = base.queuedRunIds
+      if (nextRunId) {
+        return {
+          ...base,
+          assistantMessages,
+          currentRunId: nextRunId,
+          queuedRunIds: remainingRunIds,
+          isRunning: true,
+          answer: '',
+          toolInvocations: [],
+          error: null,
+        }
+      }
+      return { ...base, assistantMessages, isRunning: false, currentRunId: null }
+    }
+
+    case 'error': {
       if (event.runId !== base.currentRunId) return base
-      return { ...base, isRunning: false, currentRunId: null }
-
-    case 'error':
-      // Neutral terminal (agent_stopped) is a clean stop; a real error surfaces.
+      const [nextRunId, ...remainingRunIds] = base.queuedRunIds
       return {
         ...base,
-        isRunning: false,
-        currentRunId: null,
+        assistantMessages: finishAssistantMessages(
+          base.assistantMessages,
+          event,
+          event.neutral ? 'done' : 'error',
+        ),
+        currentRunId: nextRunId ?? null,
+        queuedRunIds: remainingRunIds,
+        isRunning: nextRunId !== undefined,
+        answer: nextRunId ? '' : base.answer,
+        toolInvocations: nextRunId ? [] : base.toolInvocations,
         error: event.neutral ? null : (event.code ?? 'error'),
       }
+    }
 
     default:
       return base

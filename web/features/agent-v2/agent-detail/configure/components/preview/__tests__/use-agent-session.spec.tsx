@@ -17,13 +17,17 @@ function evt(
     event: overrides.event,
     sessionId: overrides.sessionId ?? 's',
     sdkSessionId: overrides.sdkSessionId ?? null,
-    runId: overrides.runId ?? 'r1',
+    runId: 'runId' in overrides ? (overrides.runId ?? null) : 'r1',
     sequence: overrides.sequence ?? 0,
     sdkUuid: overrides.sdkUuid ?? null,
     code: overrides.code,
     answer: overrides.answer,
     clientMessageId: overrides.clientMessageId,
     tool: overrides.tool,
+    messageId: overrides.messageId ?? null,
+    parentToolUseId: overrides.parentToolUseId ?? null,
+    systemType: overrides.systemType,
+    systemData: overrides.systemData,
     neutral: overrides.neutral ?? false,
     raw: overrides.raw ?? {},
   }
@@ -210,6 +214,154 @@ describe('useAgentSession', () => {
       { role: 'user', content: 'second' },
       { role: 'assistant', content: 'B' },
     ])
+  })
+
+  it('inserts the first Assistant fragment before a user message queued after run acceptance', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', files: [] })
+    })
+    const firstClientMessageId = result.current.messages[0]!.clientMessageId
+    act(() => {
+      captured.onEvent(evt({
+        event: 'message_accepted',
+        sequence: 0,
+        runId: 'r1',
+        clientMessageId: firstClientMessageId,
+      }))
+    })
+    await act(async () => {
+      await result.current.sendMessage({ text: 'second', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({
+        event: 'message',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        answer: 'still running',
+      }))
+    })
+
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'still running', status: 'streaming' },
+      { role: 'user', content: 'second' },
+    ])
+  })
+
+  it('preserves message_id order for multiple Assistant messages in one run', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'start task', files: [] })
+    })
+    const clientMessageId = result.current.messages[0]!.clientMessageId
+    act(() => {
+      captured.onEvent(evt({
+        event: 'message_accepted',
+        sequence: 0,
+        runId: 'r1',
+        clientMessageId,
+      }))
+      captured.onEvent(evt({
+        event: 'message',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        answer: 'Preparing command',
+      }))
+      captured.onEvent(evt({
+        event: 'agent_thought',
+        sequence: 2,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
+      }))
+      captured.onEvent(evt({
+        event: 'message',
+        sequence: 3,
+        runId: 'r1',
+        messageId: 'm2',
+        answer: 'Task started',
+      }))
+    })
+
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'start task' },
+      { id: 'm1', role: 'assistant', content: 'Preparing command' },
+      { id: 'm2', role: 'assistant', content: 'Task started' },
+    ])
+  })
+
+  it('keeps the first run streaming when a second run is accepted and commits terminals FIFO', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', files: [] })
+      await result.current.sendMessage({ text: 'second', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'first' }))
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+      captured.onEvent(evt({ event: 'message', sequence: 2, runId: 'r1', answer: ' answer' }))
+    })
+
+    expect(result.current.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      content: 'first answer',
+      status: 'streaming',
+    })
+
+    act(() => {
+      captured.onEvent(evt({ event: 'message_end', sequence: 3, runId: 'r1', code: 'completed' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r2', answer: 'second answer' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r2', code: 'completed' }))
+    })
+
+    expect(result.current.messages.filter((message) => message.role === 'assistant')).toMatchObject(
+      [
+        { content: 'first answer', status: 'done' },
+        { content: 'second answer', status: 'done' },
+      ],
+    )
+    expect(result.current.isRunning).toBe(false)
+  })
+
+  it('commits a stopped run and continues with the next accepted run', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'partial' }))
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+      captured.onEvent(
+        evt({ event: 'error', sequence: 2, runId: 'r1', code: 'agent_stopped', neutral: true }),
+      )
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r2', answer: 'next' }))
+    })
+
+    expect(result.current.messages.filter((message) => message.role === 'assistant')).toMatchObject(
+      [
+        { content: 'partial', status: 'done' },
+        { content: 'next', status: 'streaming' },
+      ],
+    )
+    expect(result.current.isRunning).toBe(true)
   })
 
   it('surfaces tool invocations on the streaming turn even before any answer text', async () => {
@@ -452,6 +604,75 @@ describe('useAgentSession', () => {
       captured.onEvent(evt({ event: 'message', sequence: 0, runId: 'r1', answer: 'STALE' }))
     })
     expect(result.current.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'X' })
+  })
+
+  it.each([
+    'task_started',
+    'task_progress',
+    'task_updated',
+    'task_notification',
+    'background_tasks_changed',
+  ])('does not surface %s as a user-visible system notice', async (systemType) => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
+
+    act(() => {
+      captured.onEvent(evt({ event: 'system', runId: null, systemType, systemData: { task_id: 't1' } }))
+    })
+
+    expect(result.current.systemNotices).toEqual([])
+  })
+
+  it('still surfaces non-background system notices', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
+
+    act(() => {
+      captured.onEvent(evt({ event: 'system', runId: null, systemType: 'rate_limit', systemData: { retry_after: 1 } }))
+    })
+
+    expect(result.current.systemNotices).toMatchObject([
+      { type: 'rate_limit', data: { retry_after: 1 } },
+    ])
+  })
+
+  it('keeps a runless background continuation separate from the prior Bash message', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({
+        event: 'agent_thought',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
+      }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }))
+      captured.onEvent(evt({
+        event: 'message',
+        sequence: 0,
+        runId: null,
+        messageId: 'm2',
+        answer: 'background finished',
+      }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 0, runId: null, messageId: 'm2' }))
+    })
+
+    expect(result.current.messages.filter(message => message.role === 'assistant')).toMatchObject([
+      { id: 'm1', toolInvocations: [{ toolUseId: 'bash-1' }], status: 'done' },
+      { id: 'm2', content: 'background finished', status: 'done' },
+    ])
+    expect(result.current.messages.at(-1)?.toolInvocations).toBeUndefined()
   })
 
   it('restarts by creating a fresh session and clearing history', async () => {

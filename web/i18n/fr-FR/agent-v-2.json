@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "La réponse a été interrompue. Réessayez d’envoyer.",
   "agentDetail.configure.preview.initializing.description": "L’environnement d’aperçu est en cours de création. Cela ne prend qu’un instant.",
   "agentDetail.configure.preview.initializing.title": "Préparation de l’aperçu",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "Envoyer un message à {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Cet agent est en maintenance. Seule la gestion des fichiers est disponible pour le moment.",
   "agentDetail.configure.preview.notReady.missingModel": "Sélectionnez un modèle pour commencer le débogage.",

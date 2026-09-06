@@ -38,6 +38,13 @@ describe('parseSessionEvent', () => {
     expect(e).toMatchObject({ event: 'message_accepted', clientMessageId: 'cmid', sequence: 0 })
   })
 
+  it('normalizes blank protocol identifiers to null', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"message_end","session_id":"s","run_id":"   ","message_id":"","parent_tool_use_id":" ","sequence":5}',
+    )
+    expect(e).toMatchObject({ runId: null, messageId: null, parentToolUseId: null })
+  })
+
   it('parses message_end and marks it non-neutral completed', () => {
     const e = parseSessionEvent(
       'data: {"event":"message_end","session_id":"s","run_id":"r","sequence":5,"code":"completed"}',

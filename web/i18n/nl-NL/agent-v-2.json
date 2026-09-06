@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "Het antwoord is onderbroken. Probeer opnieuw te verzenden.",
   "agentDetail.configure.preview.initializing.description": "De voorbeeldomgeving wordt aangemaakt. Dit duurt maar even.",
   "agentDetail.configure.preview.initializing.title": "Voorbeeld wordt voorbereid",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "Bericht sturen naar {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Deze agent is in onderhoud. Op dit moment is alleen bestandsbeheer beschikbaar.",
   "agentDetail.configure.preview.notReady.missingModel": "Selecteer een model om te beginnen met debuggen.",

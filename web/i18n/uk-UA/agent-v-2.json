@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "Відповідь перервано. Спробуйте надіслати ще раз.",
   "agentDetail.configure.preview.initializing.description": "Створюється середовище перегляду. Це займе лише мить.",
   "agentDetail.configure.preview.initializing.title": "Підготовка перегляду",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "Надіслати повідомлення {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Цей агент на обслуговуванні. Наразі доступне лише керування файлами.",
   "agentDetail.configure.preview.notReady.missingModel": "Виберіть модель, щоб почати налагодження.",

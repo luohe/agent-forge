@@ -13,7 +13,7 @@ function evt(
     event: overrides.event,
     sessionId: overrides.sessionId ?? 's',
     sdkSessionId: overrides.sdkSessionId ?? null,
-    runId: overrides.runId ?? 'r1',
+    runId: 'runId' in overrides ? (overrides.runId ?? null) : 'r1',
     sequence: overrides.sequence ?? 0,
     sdkUuid: overrides.sdkUuid ?? null,
     code: overrides.code,
@@ -53,6 +53,10 @@ describe('reduceSessionState', () => {
     let s = createInitialSessionState()
     s = reduceSessionState(s, evt({ event: 'message_accepted', runId: 'r1', sequence: 0 }))
     s = reduceSessionState(s, evt({ event: 'message', runId: 'r1', sequence: 40, answer: 'old' }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message_end', runId: 'r1', sequence: 41, code: 'completed' }),
+    )
     // new run r2 starts at sequence 0 — must be accepted, not dropped.
     s = reduceSessionState(s, evt({ event: 'message_accepted', runId: 'r2', sequence: 0 }))
     expect(s.currentRunId).toBe('r2')
@@ -75,6 +79,52 @@ describe('reduceSessionState', () => {
     expect(s.isRunning).toBe(true)
     expect(s.currentRunId).toBe('r1')
     expect(s.answer).toBe('')
+  })
+
+  it('queues a second accepted run without replacing the active run output', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+    s = reduceSessionState(s, evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'first' }))
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 2, runId: 'r1', answer: ' answer' }),
+    )
+
+    expect(s.currentRunId).toBe('r1')
+    expect(s.queuedRunIds).toEqual(['r2'])
+    expect(s.answer).toBe('first answer')
+  })
+
+  it('advances accepted runs in FIFO order when the active run terminates', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r3' }))
+
+    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 1, runId: 'r1' }))
+    expect(s.currentRunId).toBe('r2')
+    expect(s.queuedRunIds).toEqual(['r3'])
+    expect(s.isRunning).toBe(true)
+
+    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 1, runId: 'r2' }))
+    expect(s.currentRunId).toBe('r3')
+    expect(s.queuedRunIds).toEqual([])
+  })
+
+  it('advances to the next accepted run after a neutral error terminal', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'error', sequence: 1, runId: 'r1', code: 'agent_stopped', neutral: true }),
+    )
+
+    expect(s.currentRunId).toBe('r2')
+    expect(s.queuedRunIds).toEqual([])
+    expect(s.isRunning).toBe(true)
+    expect(s.error).toBeNull()
   })
 
   it('message_end ends the current run without clearing the session', () => {
@@ -184,6 +234,86 @@ describe('reduceSessionState', () => {
     ])
   })
 
+  it('pairs a tool_result without message_id onto the matching message tool_use', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Read', input: {} },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 2,
+        runId: 'r1',
+        messageId: null,
+        tool: { kind: 'tool_result', toolUseId: 'tu-1', resultContent: 'ok', isError: false },
+      }),
+    )
+
+    expect(s.assistantMessages).toHaveLength(1)
+    expect(s.assistantMessages[0]).toMatchObject({ id: 'm1' })
+    expect(s.assistantMessages[0]!.toolInvocations).toEqual([
+      {
+        toolUseId: 'tu-1',
+        name: 'Read',
+        args: {},
+        result: 'ok',
+        isError: false,
+        status: 'done',
+      },
+    ])
+  })
+
+  it('does not backfill a runless background tool result onto a prior Bash card', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
+      }),
+    )
+    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 2, runId: 'r1' }))
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 0,
+        runId: null,
+        messageId: null,
+        tool: {
+          kind: 'tool_result',
+          toolUseId: 'bash-1',
+          resultContent: 'background complete',
+          isError: false,
+        },
+      }),
+    )
+
+    expect(s.assistantMessages).toHaveLength(1)
+    expect(s.assistantMessages[0]!.toolInvocations[0]).toMatchObject({
+      toolUseId: 'bash-1',
+      status: 'running',
+    })
+    expect(s.assistantMessages[0]!.toolInvocations[0]).not.toHaveProperty('result')
+  })
+
   it('marks a tool invocation errored when the result is an error', () => {
     let s = reduceSessionState(
       createInitialSessionState(),
@@ -222,8 +352,185 @@ describe('reduceSessionState', () => {
       }),
     )
     expect(s.toolInvocations).toHaveLength(1)
-    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 2, runId: 'r2' }))
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+    expect(s.toolInvocations).toHaveLength(1)
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message_end', sequence: 2, runId: 'r1', code: 'completed' }),
+    )
     expect(s.toolInvocations).toEqual([])
+  })
+
+  it('upserts repeated tool_use events by tool_use_id without duplicating the card', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: { command: 'old' } },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 2,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: { command: 'new' } },
+      }),
+    )
+
+    expect(s.assistantMessages[0]!.toolInvocations).toEqual([
+      { toolUseId: 'bash-1', name: 'Bash', args: { command: 'new' }, status: 'running' },
+    ])
+  })
+
+  it('does not reopen a completed tool when a duplicate tool_use is replayed', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: { command: 'run' } },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 2,
+        runId: 'r1',
+        messageId: null,
+        tool: { kind: 'tool_result', toolUseId: 'bash-1', resultContent: 'ok', isError: false },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 3,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: { command: 'run' } },
+      }),
+    )
+
+    expect(s.assistantMessages[0]!.toolInvocations).toEqual([
+      {
+        toolUseId: 'bash-1',
+        name: 'Bash',
+        args: { command: 'run' },
+        result: 'ok',
+        isError: false,
+        status: 'done',
+      },
+    ])
+  })
+
+  it('keeps a runless continuation message independent from the previous Bash card', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        runId: 'r1',
+        messageId: 'm1',
+        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
+      }),
+    )
+    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 0, runId: null, messageId: 'm2', answer: 'background done' }),
+    )
+
+    expect(s.assistantMessages).toHaveLength(2)
+    expect(s.assistantMessages[0]).toMatchObject({ id: 'm1', status: 'done' })
+    expect(s.assistantMessages[0]!.toolInvocations).toHaveLength(1)
+    expect(s.assistantMessages[1]).toEqual({
+      id: 'm2',
+      runId: null,
+      content: 'background done',
+      toolInvocations: [],
+      status: 'streaming',
+    })
+  })
+
+  it('finishes every Assistant message in a run when message_end has no message_id', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'm1', answer: 'first' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 2, runId: 'r1', messageId: 'm2', answer: 'second' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message_end', sequence: 3, runId: 'r1', messageId: null }),
+    )
+
+    expect(s.assistantMessages).toMatchObject([
+      { id: 'm1', status: 'done' },
+      { id: 'm2', status: 'done' },
+    ])
+    expect(s.isRunning).toBe(false)
+  })
+
+  it('finishes only the message identified by message_id on a runless message_end', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message', sequence: 0, runId: null, messageId: 'm1', answer: 'first' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 0, runId: null, messageId: 'm2', answer: 'second' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message_end', sequence: 0, runId: null, messageId: 'm1' }),
+    )
+
+    expect(s.assistantMessages).toMatchObject([
+      { id: 'm1', status: 'done' },
+      { id: 'm2', status: 'streaming' },
+    ])
+  })
+
+  it('commits the addressed assistant message even when message_end belongs to an old run', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'm1', answer: 'old' }),
+    )
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }))
+
+    expect(s.assistantMessages[0]).toMatchObject({ id: 'm1', content: 'old', status: 'done' })
   })
 
   it('nests a subagent tool call under its parent Task tool via parent_tool_use_id', () => {

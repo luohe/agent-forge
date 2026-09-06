@@ -66,6 +66,9 @@ class SdkResult:
     """
 
     status: Literal["success", "aborted"]
+    # Origin of the SDK turn. ``human``/None closes a pending user Run; autonomous
+    # origins such as ``task-notification`` are emitted without consuming that FIFO.
+    origin_kind: str | None = None
     result_text: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
     uuid: str | None = None

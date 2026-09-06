@@ -53,7 +53,11 @@ describe('Agent right-panel chat mode routing', () => {
     render(<AgentConfigureRightPanelChat {...commonProps} mode="preview" />)
 
     expect(sessionChatMock).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: 'agent-1', sessionId: 'preview-session' }),
+      expect.objectContaining({
+        agentId: 'agent-1',
+        sessionId: 'preview-session',
+        agentSoulConfig: commonProps.agentSoulConfig,
+      }),
     )
     expect(buildChatMock).not.toHaveBeenCalled()
   })

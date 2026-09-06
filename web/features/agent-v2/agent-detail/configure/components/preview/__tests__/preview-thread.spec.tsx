@@ -1,6 +1,9 @@
+import type { AppendMessage } from '@assistant-ui/react'
 import type { PreviewChatMessage } from '../hooks/use-agent-session'
+import type { PreviewThreadProps } from '../preview-thread'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { toThreadMessageLike } from '../preview-message-converter'
 import { PreviewThread } from '../preview-thread'
 
@@ -25,16 +28,29 @@ vi.mock('@langgenius/dify-ui/toast', () => ({ toast: { success: vi.fn(), error: 
 // Mount PreviewThread against a read-only ExternalStoreRuntime seeded with a
 // fixed message list, so we assert what the tool-call parts render — the same
 // runtime wiring the preview panel uses, minus the live SSE hook.
-function ThreadHarness({ messages }: { messages: PreviewChatMessage[] }) {
+function ThreadHarness({
+  messages,
+  isRunning = false,
+  onNew = async () => {},
+  onCancel = async () => {},
+  threadProps,
+}: {
+  messages: PreviewChatMessage[]
+  isRunning?: boolean
+  onNew?: Parameters<typeof useExternalStoreRuntime>[0]['onNew']
+  onCancel?: Parameters<typeof useExternalStoreRuntime>[0]['onCancel']
+  threadProps?: PreviewThreadProps
+}) {
   const runtime = useExternalStoreRuntime({
     messages,
-    isRunning: false,
-    onNew: async () => {},
+    isRunning,
+    onNew,
+    onCancel,
     convertMessage: toThreadMessageLike,
   })
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <PreviewThread />
+      <PreviewThread {...threadProps} />
     </AssistantRuntimeProvider>
   )
 }
@@ -115,7 +131,7 @@ describe('PreviewThread tool-call rendering', () => {
 describe('PreviewThread tool-call IN/OUT panes', () => {
   beforeEach(() => copyMock.mockClear())
 
-  it('shows only an IN pane while running (no OUT until a result arrives)', () => {
+  it('renders Read as a compact one-line node without IN/OUT panes', () => {
     render(
       <ThreadHarness
         messages={[
@@ -130,11 +146,38 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
         ]}
       />,
     )
-    expect(screen.getByText('IN')).toBeInTheDocument()
+    expect(screen.getByText('/x')).toBeInTheDocument()
+    expect(screen.queryByText('IN')).not.toBeInTheDocument()
     expect(screen.queryByText('OUT')).not.toBeInTheDocument()
   })
 
-  it('renders IN and OUT panes once the tool call completes', () => {
+  it('shows the error output when a Read call fails', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-read-error',
+                name: 'Read',
+                args: { file_path: '/missing' },
+                result: 'ENOENT: file not found',
+                isError: true,
+                status: 'error',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('OUT')).toBeInTheDocument()
+    expect(screen.getByText('ENOENT: file not found')).toBeInTheDocument()
+  })
+
+  it('renders IN and OUT panes for a detailed tool once it completes', () => {
     render(
       <ThreadHarness
         messages={[
@@ -145,8 +188,8 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
             toolInvocations: [
               {
                 toolUseId: 'tu-1',
-                name: 'Read',
-                args: { file_path: '/x' },
+                name: 'Bash',
+                args: { command: 'cat /x' },
                 result: 'file body',
                 isError: false,
                 status: 'done',
@@ -159,6 +202,59 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
     expect(screen.getByText('IN')).toBeInTheDocument()
     expect(screen.getByText('OUT')).toBeInTheDocument()
     expect(screen.getByText('file body')).toBeInTheDocument()
+  })
+
+  it('formats structured IN values as indented JSON', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-json',
+                name: 'Bash',
+                args: { command: 'printf ok', options: ['quiet', 'safe'] },
+                status: 'running',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/"options": \[/)).toBeInTheDocument()
+    expect(screen.getByText(/"quiet"/)).toBeInTheDocument()
+  })
+
+  it('uses timeline dots without adding status labels or icons to the tool title', () => {
+    const { container } = render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-running',
+                name: 'Bash',
+                args: { command: 'sleep 1' },
+                status: 'running',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelector('[data-timeline-dot="running"]')).not.toBeNull()
+    expect(
+      screen.getByText('Bash: workflow.common.running', { selector: '.sr-only' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/running|运行中|completed|已完成/i, { selector: ':not(.sr-only)' }),
+    ).not.toBeInTheDocument()
   })
 
   it('surfaces the description arg next to the tool name', () => {
@@ -185,7 +281,8 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
     expect(screen.getByText('List files')).toBeInTheDocument()
   })
 
-  it('copies the OUT pane text when its copy tool is clicked', () => {
+  it('copies the OUT pane text when its copy tool is clicked', async () => {
+    const user = userEvent.setup()
     render(
       <ThreadHarness
         messages={[
@@ -196,8 +293,8 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
             toolInvocations: [
               {
                 toolUseId: 'tu-1',
-                name: 'Read',
-                args: { file_path: '/x' },
+                name: 'Bash',
+                args: { command: 'cat /x' },
                 result: 'file body',
                 status: 'done',
               },
@@ -210,11 +307,12 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
     const copyButton = screen.getByRole('button', {
       name: 'agentV2.agentDetail.configure.preview.actions.copy OUT',
     })
-    fireEvent.click(copyButton)
+    await user.click(copyButton)
     expect(copyMock).toHaveBeenCalledWith('file body')
   })
 
-  it('opens a dialog with the full pane content when expand is clicked', () => {
+  it('opens a dialog with the full pane content when expand is clicked', async () => {
+    const user = userEvent.setup()
     render(
       <ThreadHarness
         messages={[
@@ -225,8 +323,8 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
             toolInvocations: [
               {
                 toolUseId: 'tu-1',
-                name: 'Read',
-                args: { file_path: '/x' },
+                name: 'Bash',
+                args: { command: 'cat /x' },
                 result: 'the full result body',
                 status: 'done',
               },
@@ -240,13 +338,267 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
       name: 'agentV2.agentDetail.configure.preview.actions.expand OUT',
     })
     // Expand OUT; the same text now appears both inline and in the dialog.
-    fireEvent.click(expandButton)
+    await user.click(expandButton)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getAllByText('the full result body').length).toBeGreaterThan(1)
   })
 })
 
-describe('PreviewThread markdown + actions', () => {
+describe('PreviewThread timeline', () => {
+  it('shows a waiting animation until the assistant produces its first part', () => {
+    render(<ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: '' }]} isRunning />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'agentV2.agentDetail.configure.preview.germinating',
+    )
+  })
+
+  it('does not show the waiting animation after an empty assistant message completes', () => {
+    render(<ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: '' }]} />)
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('places each assistant part on a timeline node with a state-colored dot', () => {
+    const { container } = render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: 'done narrating',
+            toolInvocations: [
+              {
+                toolUseId: 't1',
+                name: 'Read',
+                args: { file_path: '/x' },
+                result: 'ok',
+                isError: false,
+                status: 'done',
+              },
+              {
+                toolUseId: 't2',
+                name: 'Bash',
+                args: {},
+                result: 'boom',
+                isError: true,
+                status: 'error',
+              },
+              { toolUseId: 't3', name: 'Grep', args: { q: 'x' }, status: 'running' },
+            ],
+          },
+        ]}
+      />,
+    )
+    // Three tool nodes (done / error / running) + one text node for the answer.
+    expect(container.querySelector('[data-timeline-dot="done"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-dot="error"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-dot="running"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-dot="text"]')).not.toBeNull()
+  })
+
+  it('uses explicit terminal tool status even when a result payload is absent', () => {
+    const { container } = render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              { toolUseId: 't1', name: 'Read', args: { file_path: '/x' }, status: 'done' },
+              { toolUseId: 't2', name: 'Bash', args: {}, isError: true, status: 'error' },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelector('[data-timeline-dot="done"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-dot="error"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-dot="running"]')).toBeNull()
+  })
+
+  it('does not add timeline nodes to user messages', () => {
+    const { container } = render(
+      <ThreadHarness messages={[{ id: 'u1', role: 'user', content: 'hello' }]} />,
+    )
+    expect(container.querySelector('[data-preview-role="user"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-row]')).toBeNull()
+  })
+
+  it('shows a tool node but no text node when the answer is empty', () => {
+    const { container } = render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              { toolUseId: 't1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelector('[data-timeline-dot="running"]')).not.toBeNull()
+    expect(container.querySelector('[data-timeline-dot="text"]')).toBeNull()
+  })
+
+  it('exposes tool execution states to assistive technology', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              { toolUseId: 't1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+              { toolUseId: 't2', name: 'Bash', args: {}, status: 'done' },
+              { toolUseId: 't3', name: 'Grep', args: {}, isError: true, status: 'error' },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(
+      screen.getByText('Read: workflow.common.running', { selector: '.sr-only' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Bash: dataset.newKnowledge.processingTaskState.succeeded', {
+        selector: '.sr-only',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Grep: dataset.newKnowledge.processingTaskState.failed', {
+        selector: '.sr-only',
+      }),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('PreviewThread composer', () => {
+  it('submits with Enter and inserts a newline with Shift+Enter', async () => {
+    const user = userEvent.setup()
+    const onNew = vi.fn(async (_message: AppendMessage) => {})
+    render(<ThreadHarness messages={[]} onNew={onNew} />)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'first line{shift>}{enter}{/shift}second line')
+    expect(input).toHaveValue('first line\nsecond line')
+
+    await user.keyboard('{Enter}')
+    expect(onNew).toHaveBeenCalledTimes(1)
+    expect(onNew.mock.calls[0]![0]).toMatchObject({
+      content: [{ type: 'text', text: 'first line\nsecond line' }],
+    })
+  })
+
+  it('uses a stable English placeholder that can be overridden', () => {
+    const { rerender } = render(<ThreadHarness messages={[]} />)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+      'placeholder',
+      'How can I help you today?',
+    )
+
+    rerender(<ThreadHarness messages={[]} threadProps={{ inputPlaceholder: 'Ask this agent…' }} />)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+      'placeholder',
+      'Ask this agent…',
+    )
+  })
+
+  it('exposes a disabled accessible attachment entry and read-only runtime metadata', () => {
+    render(
+      <ThreadHarness
+        messages={[]}
+        threadProps={{
+          modelLabel: 'Claude Sonnet 4.5',
+          effortLabel: 'High',
+          permissionLabel: 'Accept edits',
+        }}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Attach files (coming soon)' })).toBeDisabled()
+    expect(screen.getByText('Claude Sonnet 4.5')).toBeInTheDocument()
+    expect(screen.getByText('High')).toBeInTheDocument()
+    expect(screen.getByText('Accept edits')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Claude Sonnet 4\.5|Accept edits/ })).toBeNull()
+  })
+
+  it('exposes run-pending semantics before the runtime starts', () => {
+    render(<ThreadHarness messages={[]} threadProps={{ runPending: true }} />)
+
+    const pending = screen.getByRole('button', { name: 'Starting response' })
+    expect(pending).toBeDisabled()
+    expect(pending).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('keeps send and stop available while a response is running', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn(async () => {})
+    const onStop = vi.fn(async () => {})
+    render(<ThreadHarness messages={[]} isRunning threadProps={{ onSubmit, onStop }} />)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'next turn{Enter}')
+
+    expect(onSubmit).toHaveBeenCalledWith('next turn')
+    expect(input).toHaveValue('')
+
+    const stop = screen.getByRole('button', { name: 'Stop response' })
+    expect(stop).toHaveAttribute('aria-busy', 'false')
+    await user.click(stop)
+    expect(onStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the draft when a direct submission fails', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn(async () => {
+      throw new Error('send failed')
+    })
+    render(<ThreadHarness messages={[]} threadProps={{ onSubmit }} />)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'retry me')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('retry me'))
+    expect(input).toHaveValue('retry me')
+  })
+
+  it('disables only the stop action while stopping is pending', () => {
+    render(
+      <ThreadHarness
+        messages={[]}
+        isRunning
+        threadProps={{ onSubmit: async () => {}, onStop: async () => {}, stopPending: true }}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Stopping response' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Stopping response' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+  })
+
+  it('disables editing and submitting when the composer is unavailable', async () => {
+    const user = userEvent.setup()
+    render(<ThreadHarness messages={[]} threadProps={{ inputDisabled: true }} />)
+
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Attach files (coming soon)' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    await user.tab()
+    expect(screen.getByRole('textbox', { name: 'Message' })).not.toHaveFocus()
+  })
+})
+
+describe('PreviewThread markdown', () => {
   it('renders assistant text through the Dify Markdown stack', () => {
     render(
       <ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: '# Title\n\n- item' }]} />,
@@ -255,32 +607,12 @@ describe('PreviewThread markdown + actions', () => {
     expect(md).toHaveAttribute('data-content', '# Title\n\n- item')
   })
 
-  it('offers a copy action on an assistant message', () => {
-    render(<ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: 'copy me' }]} />)
+  it('does not add a copy action for the whole assistant response', () => {
+    render(<ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: 'answer' }]} />)
     expect(
-      screen.getByRole('button', {
+      screen.queryByRole('button', {
         name: 'agentV2.agentDetail.configure.preview.actions.copy',
       }),
-    ).toBeInTheDocument()
-  })
-
-  it('keeps the copy action mounted on a non-last assistant message (no hover-jitter)', () => {
-    // Regression: with autohide="not-last" the action bar unmounts (height 0)
-    // for every non-last message and remounts on hover, growing the message and
-    // shifting content below it. Keeping it always mounted (opacity-only toggle)
-    // reserves the height, so both assistant messages expose a copy button.
-    render(
-      <ThreadHarness
-        messages={[
-          { id: 'a1', role: 'assistant', content: 'first' },
-          { id: 'a2', role: 'assistant', content: 'second' },
-        ]}
-      />,
-    )
-    expect(
-      screen.getAllByRole('button', {
-        name: 'agentV2.agentDetail.configure.preview.actions.copy',
-      }),
-    ).toHaveLength(2)
+    ).not.toBeInTheDocument()
   })
 })

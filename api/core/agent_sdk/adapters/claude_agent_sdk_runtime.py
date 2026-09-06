@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -378,6 +379,7 @@ class SdkMessageTranslator:
         return [
             SdkResult(
                 status=status,
+                origin_kind=(message.origin or {}).get("kind"),
                 result_text=message.result or "",
                 metadata=_result_metadata(message),
                 uuid=message.uuid,
@@ -572,15 +574,58 @@ class _AssistantTurn:
         }
 
 
+_TASK_NOTIFICATION_STATUSES = frozenset({"completed", "failed", "stopped", "killed"})
+
+
+def _task_notification_tool_use_id(content: str, known_tool_use_ids: set[str]) -> str | None:
+    """Best-effort recognition of an SDK task notification in provenance-free history."""
+    try:
+        root = ET.fromstring(content.strip())
+    except ET.ParseError:
+        return None
+    if root.tag != "task-notification":
+        return None
+
+    task_id = root.findtext("task-id", default="").strip()
+    tool_use_id = root.findtext("tool-use-id", default="").strip()
+    status = root.findtext("status", default="").strip()
+    if not task_id or not tool_use_id or status not in _TASK_NOTIFICATION_STATUSES:
+        return None
+    if tool_use_id not in known_tool_use_ids:
+        return None
+    return tool_use_id
+
+
+def _known_tool_use_ids(messages: list[Any]) -> set[str]:
+    """Collect tool call ids before classifying provenance-free user strings."""
+    ids: set[str] = set()
+    for message in messages:
+        if message.type != "assistant":
+            continue
+        raw = message.message
+        content = raw.get("content") if isinstance(raw, dict) else raw
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                tool_use_id = block.get("id")
+                if isinstance(tool_use_id, str) and tool_use_id:
+                    ids.add(tool_use_id)
+    return ids
+
+
 def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
     """Aggregate SDK ``SessionMessage`` objects into projection rows by turn.
 
-    The SDK already filters transcript noise (``_is_visible_message`` keeps only
-    user/assistant, drops meta/sidechain), so this only shapes the survivors:
+    The SDK filters most transcript noise (``_is_visible_message`` keeps only
+    user/assistant, drops meta/sidechain), so this shapes the survivors:
 
-    - A user message whose ``content`` is a string is a real question → one user
-      row. A user message whose ``content`` is a list holds ``tool_result``
-      blocks → not a row of its own; each result is stashed for pairing.
+    - A string user message becomes one user row, except a complete
+      ``task-notification`` envelope with required fields, a terminal status, and a
+      ``tool-use-id`` found in this history. The public ``SessionMessage`` omits
+      origin, so this is intentionally a strict best-effort classification.
+    - A user message whose ``content`` is a list holds ``tool_result`` blocks →
+      not a row of its own; each result is stashed for pairing.
     - Adjacent-or-not assistant fragments that share one Anthropic ``message.id``
       collapse into one assistant row (``content`` = joined text, ``tool_events``
       = its ``tool_use`` blocks). ``thinking`` blocks are dropped (MVP).
@@ -591,6 +636,7 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
     transcript's top-level timestamp.
     """
     tool_results: dict[str, tuple[Any, bool]] = {}
+    known_tool_use_ids = _known_tool_use_ids(messages)
     turns: dict[str, _AssistantTurn] = {}
     # Rows in emission order; assistant entries are the mutable _AssistantTurn,
     # user entries the finished dict. Converted to plain rows at the end.
@@ -601,7 +647,8 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
         content = raw.get("content") if isinstance(raw, dict) else raw
         if message.type == "user":
             if isinstance(content, str):
-                ordered.append({"id": message.uuid, "role": "user", "content": content, "created_at": 0})
+                if _task_notification_tool_use_id(content, known_tool_use_ids) is None:
+                    ordered.append({"id": message.uuid, "role": "user", "content": content, "created_at": 0})
             elif isinstance(content, list):
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_result":

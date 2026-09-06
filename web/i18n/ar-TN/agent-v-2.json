@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "تمت مقاطعة الرد. حاول الإرسال مرة أخرى.",
   "agentDetail.configure.preview.initializing.description": "يتم إنشاء بيئة المعاينة. لن يستغرق ذلك سوى لحظة.",
   "agentDetail.configure.preview.initializing.title": "جارٍ تجهيز المعاينة",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "إرسال رسالة إلى {{name}}",
   "agentDetail.configure.preview.maintenance.description": "هذا الوكيل قيد الصيانة. تتوفر حاليًا إدارة الملفات فقط.",
   "agentDetail.configure.preview.notReady.missingModel": "اختر نموذجًا لبدء التصحيح.",

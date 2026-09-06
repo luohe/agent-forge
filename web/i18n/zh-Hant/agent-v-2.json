@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "回應被中斷，請重新傳送。",
   "agentDetail.configure.preview.initializing.description": "預覽環境正在建立中，稍候片刻即可完成。",
   "agentDetail.configure.preview.initializing.title": "正在準備預覽",
+  "agentDetail.configure.preview.germinating": "醞釀中...",
   "agentDetail.configure.preview.inputPlaceholder": "傳訊息給 {{name}}",
   "agentDetail.configure.preview.maintenance.description": "該 Agent 正在維護中，目前僅支援檔案管理。",
   "agentDetail.configure.preview.notReady.missingModel": "還需要選擇模型。",

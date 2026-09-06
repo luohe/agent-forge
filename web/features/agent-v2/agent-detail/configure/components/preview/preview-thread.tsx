@@ -1,26 +1,19 @@
 'use client'
 
-// Claude-style assistant-ui Thread for the preview session (需求一 / TRD
-// agent-preview-chatgpt-ui-frontend).
-//
-// Built from assistant-ui primitives (not the shadcn generator) so the markup
-// carries Dify tokens. The Claude look — cream canvas, ochre accent, serif body,
-// centered column, right-aligned user bubble, full-width assistant prose — is
-// applied through preview-scoped CSS variables (--color-preview-*, defined in
-// themes/manual-{light,dark}.css) so it never leaks into global Dify tokens.
-//
-// Assistant text renders through Dify's own Markdown stack (code highlight +
-// LaTeX), NOT @assistant-ui/react-markdown. Copy is a pure-client ActionBar
-// button. The three-state ToolCallPart is our own increment (the demo has no
-// tool rendering) and is preserved. The ExternalStoreRuntime is provided by the
-// parent (agent-preview-session-chat); this only renders thread + composer.
+// Claude-style assistant-ui Thread for the preview session. It keeps the
+// production Dify Markdown renderer and Preview-specific tool timeline while
+// using Dify tokens for all colors and interaction states. The parent
+// (agent-preview-session-chat) owns the ExternalStoreRuntime; this component
+// only renders the thread and composer.
 
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import {
-  ActionBarPrimitive,
   ComposerPrimitive,
+  MessagePartPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAui,
+  useAuiState,
   useMessagePartText,
 } from '@assistant-ui/react'
 import { Dialog, DialogCloseButton, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -34,15 +27,36 @@ import { Markdown } from '@/app/components/base/markdown'
 // text part (empty during a tool-only fragment); we pipe its text into the
 // shared Markdown renderer so code blocks, lists and tables render like the
 // rest of the product.
+function WaitingForResponse() {
+  const { t } = useTranslation('agentV2')
+  return (
+    <MessagePartPrimitive.InProgress>
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-5 items-center gap-2 text-[14px] leading-5 font-medium text-text-secondary"
+      >
+        <span
+          aria-hidden
+          className="i-ri-sparkling-fill size-3.5 shrink-0 animate-pulse text-text-warning"
+        />
+        <span>{t(($) => $['agentDetail.configure.preview.germinating'])}</span>
+      </div>
+    </MessagePartPrimitive.InProgress>
+  )
+}
+
 function TextPart() {
   const part = useMessagePartText()
+  if (part.text === '') return <WaitingForResponse />
   return <Markdown content={part.text} />
 }
 
 // Render a tool value (args object or result) as pretty text: strings pass
 // through verbatim; everything else is JSON-formatted.
 function prettyValue(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+  if (typeof value === 'string') return value
+  return JSON.stringify(value, null, 2) ?? ''
 }
 
 // One labelled section (IN / OUT) of a tool card. The content area is height-
@@ -53,10 +67,12 @@ function ToolPane({
   label,
   text,
   maxHeightClass,
+  isError,
 }: {
   label: string
   text: string
   maxHeightClass: string
+  isError?: boolean
 }) {
   const { t } = useTranslation('agentV2')
   const [expanded, setExpanded] = useState(false)
@@ -65,33 +81,35 @@ function ToolPane({
     toast.success(t(($) => $['agentDetail.configure.preview.actions.copied']))
   }
   const toolBtn =
-    'flex size-6 items-center justify-center rounded-md text-text-tertiary opacity-0 transition-opacity hover:bg-state-base-hover hover:text-text-secondary focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden group-hover/tool:opacity-100'
+    'flex size-5 items-center justify-center rounded text-text-tertiary opacity-0 transition-opacity hover:bg-state-base-hover hover:text-text-secondary focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden group-hover/tool-pane:opacity-100'
   return (
-    <div className="mt-1.5">
-      <div className="flex items-center justify-between">
-        <span className="body-xs-medium text-text-quaternary">{label}</span>
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            aria-label={`${t(($) => $['agentDetail.configure.preview.actions.copy'])} ${label}`}
-            onClick={onCopy}
-            className={toolBtn}
-          >
-            <span aria-hidden className="i-ri-file-copy-line size-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label={`${t(($) => $['agentDetail.configure.preview.actions.expand'])} ${label}`}
-            onClick={() => setExpanded(true)}
-            className={toolBtn}
-          >
-            <span aria-hidden className="i-ri-fullscreen-line size-3.5" />
-          </button>
-        </div>
-      </div>
-      <pre className={`mt-0.5 overflow-auto break-words whitespace-pre-wrap ${maxHeightClass}`}>
+    <div className="group/tool-pane relative mt-1.5 flex min-w-0 items-start border-t border-divider-regular pt-1.5 first:mt-0 first:border-t-0 first:pt-0">
+      <span className="w-8 shrink-0 font-mono text-[11px] leading-4 text-text-quaternary">
+        {label}
+      </span>
+      <pre
+        className={`min-w-0 flex-1 overflow-auto pr-12 font-mono text-[11px] leading-4 break-all whitespace-pre-wrap ${maxHeightClass} ${isError ? 'text-text-destructive' : 'text-text-secondary'}`}
+      >
         {text}
       </pre>
+      <div className="absolute top-0 right-0 flex items-center gap-0.5">
+        <button
+          type="button"
+          aria-label={`${t(($) => $['agentDetail.configure.preview.actions.copy'])} ${label}`}
+          onClick={onCopy}
+          className={toolBtn}
+        >
+          <span aria-hidden className="i-ri-file-copy-line size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label={`${t(($) => $['agentDetail.configure.preview.actions.expand'])} ${label}`}
+          onClick={() => setExpanded(true)}
+          className={toolBtn}
+        >
+          <span aria-hidden className="i-ri-fullscreen-line size-3.5" />
+        </button>
+      </div>
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="flex max-h-[80vh] w-[90vw] max-w-4xl flex-col rounded-xl p-6">
           <div className="flex items-center justify-between pr-8 pb-2">
@@ -106,7 +124,7 @@ function ToolPane({
             </button>
           </div>
           <DialogCloseButton className="top-4 right-4" />
-          <pre className="min-h-0 flex-1 overflow-auto body-xs-regular break-words whitespace-pre-wrap text-text-secondary">
+          <pre className="min-h-0 flex-1 overflow-auto font-mono text-[12px] leading-5 break-all whitespace-pre-wrap text-text-secondary">
             {text}
           </pre>
         </DialogContent>
@@ -115,79 +133,174 @@ function ToolPane({
   )
 }
 
-// Fallback renderer for every tool call (no per-tool UI registered yet): a
-// compact card showing the tool name, its arguments (IN) and — once the result
-// arrives — the returned content (OUT). `result === undefined` reads as
-// "running"; `isError` flags a failed call so it is visibly distinct. Each
-// pane caps its height and offers copy + expand; a description arg (if any) is
-// surfaced next to the tool name for a readable one-line summary.
-function ToolCallPart({ toolName, args, result, isError }: ToolCallMessagePartProps) {
-  const running = result === undefined
+type PreviewToolArtifact = {
+  previewStatus?: TimelineDot
+}
+
+type ToolPresentation = {
+  compact: boolean
+  summaryKey?: string
+}
+
+const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
+  Read: { compact: true, summaryKey: 'file_path' },
+}
+
+const DEFAULT_TOOL_PRESENTATION: ToolPresentation = {
+  compact: false,
+  summaryKey: 'description',
+}
+
+function getToolPresentation(toolName: string) {
+  return TOOL_PRESENTATIONS[toolName] ?? DEFAULT_TOOL_PRESENTATION
+}
+
+function getToolSummary(presentation: ToolPresentation, args: ToolCallMessagePartProps['args']) {
+  if (!args || !presentation.summaryKey) return null
+  const summary = (args as Record<string, unknown>)[presentation.summaryKey]
+  return typeof summary === 'string' ? summary : null
+}
+
+function getToolStatus({ artifact, isError, result }: ToolCallMessagePartProps): TimelineDot {
+  const status = (artifact as PreviewToolArtifact | undefined)?.previewStatus
+  if (status === 'running' || status === 'done' || status === 'error') return status
+  if (isError) return 'error'
+  return result === undefined ? 'running' : 'done'
+}
+
+export function ToolCallPart(props: ToolCallMessagePartProps) {
+  const { toolName, args, result, isError } = props
+  const status = getToolStatus(props)
+  const presentation = getToolPresentation(toolName)
   const hasArgs = !!args && Object.keys(args).length > 0
-  const description =
-    args && typeof (args as Record<string, unknown>).description === 'string'
-      ? ((args as Record<string, unknown>).description as string)
-      : null
+  const summary = getToolSummary(presentation, args)
+  const showDetails =
+    (!presentation.compact || status === 'error') && (hasArgs || status !== 'running')
+
   return (
     <div
       data-testid="preview-tool-call"
       data-error={isError ? 'true' : 'false'}
-      className={`group/tool rounded-lg border px-3 py-2 body-xs-regular ${
-        isError
-          ? 'border-text-destructive/40 bg-state-destructive-hover text-text-destructive'
-          : 'border-divider-subtle bg-background-section text-text-tertiary'
-      }`}
+      className="group/tool min-w-0 body-xs-regular text-text-tertiary"
     >
-      <div className="flex items-center gap-1.5 body-xs-medium text-text-primary">
-        <span
-          aria-hidden
-          className={`size-3.5 shrink-0 ${running ? 'i-ri-loader-4-line animate-spin' : isError ? 'i-ri-error-warning-line' : 'i-ri-checkbox-circle-line'}`}
-        />
+      <div className="flex min-w-0 items-baseline gap-1.5 body-sm-medium text-text-primary">
         <span className="shrink-0">{toolName}</span>
-        {description ? <span className="truncate text-text-tertiary">{description}</span> : null}
+        {summary ? (
+          <span className="truncate body-sm-regular text-text-tertiary">{summary}</span>
+        ) : null}
       </div>
-      {hasArgs ? <ToolPane label="IN" text={prettyValue(args)} maxHeightClass="max-h-32" /> : null}
-      {!running ? (
-        <ToolPane label="OUT" text={prettyValue(result)} maxHeightClass="max-h-64" />
+      {showDetails ? (
+        <div className="mt-1 min-w-0 rounded-md border border-divider-subtle bg-background-section px-2 py-1.5">
+          {hasArgs ? (
+            <ToolPane label="IN" text={prettyValue(args)} maxHeightClass="max-h-32" />
+          ) : null}
+          {status !== 'running' && result !== undefined ? (
+            <ToolPane
+              label="OUT"
+              text={prettyValue(result)}
+              maxHeightClass="max-h-64"
+              isError={status === 'error'}
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   )
 }
 
-function MessageActionBar() {
-  const { t } = useTranslation('agentV2')
+// One node on the assistant timeline. The fixed gutter owns the outgoing rail;
+// the message container decides whether its final rail stops or continues into
+// an immediately following assistant fragment. All dots keep the same footprint
+// so streaming status changes never shift the content column.
+type TimelineDot = 'text' | 'running' | 'done' | 'error'
+
+function TimelineRow({ dot, children }: { dot: TimelineDot; children: React.ReactNode }) {
+  const dotClass =
+    dot === 'text'
+      ? 'border-[1.5px] border-text-primary bg-background-default'
+      : dot === 'running'
+        ? 'border border-text-quaternary bg-text-quaternary'
+        : dot === 'error'
+          ? 'border border-text-destructive bg-text-destructive'
+          : 'border border-text-success bg-text-success'
+
   return (
-    <ActionBarPrimitive.Root className="mt-1 flex gap-1 opacity-0 transition-opacity group-hover/message:opacity-100 data-[floating=true]:opacity-100">
-      <ActionBarPrimitive.Copy
-        aria-label={t(($) => $['agentDetail.configure.preview.actions.copy'])}
-        className="flex size-7 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+    <div className="flex gap-2.5 pb-4 last:pb-0" data-timeline-row data-timeline-dot={dot}>
+      <div
+        data-timeline-gutter
+        className="relative flex w-3 shrink-0 justify-center pt-0.5 before:absolute before:top-[11px] before:bottom-[-17px] before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-divider-regular before:content-['']"
       >
-        <span aria-hidden className="i-ri-file-copy-line size-4 in-data-[copied=true]:hidden" />
-        <span aria-hidden className="i-ri-check-line hidden size-4 in-data-[copied=true]:block" />
-      </ActionBarPrimitive.Copy>
-    </ActionBarPrimitive.Root>
+        <span
+          aria-hidden
+          className={`relative z-1 mt-[7px] block size-2 shrink-0 rounded-full shadow-[0_0_0_3px_var(--color-background-default)] ${dotClass}`}
+        />
+      </div>
+      <div className="min-w-0 flex-1 pt-0.5">{children}</div>
+    </div>
+  )
+}
+
+function getTimelineDot(props: ToolCallMessagePartProps): TimelineDot {
+  return getToolStatus(props)
+}
+
+function TimelineTextPart() {
+  return (
+    <TimelineRow dot="text">
+      <TextPart />
+    </TimelineRow>
+  )
+}
+
+function TimelineToolCallPart(props: ToolCallMessagePartProps) {
+  const { t } = useTranslation(['agentV2', 'workflow', 'dataset'] as const)
+  const status = getTimelineDot(props)
+  const statusLabel =
+    status === 'running'
+      ? t(($) => $['common.running'], { ns: 'workflow' })
+      : status === 'error'
+        ? t(($) => $['newKnowledge.processingTaskState.failed'], { ns: 'dataset' })
+        : t(($) => $['newKnowledge.processingTaskState.succeeded'], { ns: 'dataset' })
+
+  return (
+    <TimelineRow dot={status}>
+      <span className="sr-only">{`${props.toolName}: ${statusLabel}`}</span>
+      <ToolCallPart {...props} />
+    </TimelineRow>
   )
 }
 
 function UserMessage() {
   return (
-    <MessagePrimitive.Root className="group/message mx-auto flex w-full max-w-3xl justify-end px-4 py-2">
-      <div className="max-w-[80%] rounded-2xl bg-background-section px-4 py-2.5 text-[15px] leading-relaxed text-text-primary">
+    <MessagePrimitive.Root
+      data-preview-role="user"
+      className="group/message flex w-full min-w-0 justify-end px-6 py-2"
+    >
+      <div className="w-full rounded-lg border border-divider-subtle bg-background-section px-3 py-1.5 text-[14px] leading-5 text-text-primary">
         <MessagePrimitive.Parts />
       </div>
     </MessagePrimitive.Root>
   )
 }
 
+// Assistant turn rendered as a vertical timeline. Every part is a node. A row's
+// rail naturally spans its content and the message padding; only the last row in
+// an assistant run is stopped. An immediately following assistant fragment keeps
+// that last rail alive, while a user message ends it. Pure CSS, no measurement.
 function AssistantMessage() {
   return (
-    <MessagePrimitive.Root className="group/message mx-auto flex w-full max-w-3xl flex-col px-4 py-2">
-      <div className="space-y-2 text-[15px] leading-[1.65rem] text-text-primary">
+    <MessagePrimitive.Root
+      data-preview-role="assistant"
+      className="group/message relative flex w-full min-w-0 flex-col px-6 py-2 [&:not(:has(+[data-preview-role=assistant]))_[data-timeline-row]:last-child_[data-timeline-gutter]::before]:hidden"
+    >
+      <div className="min-w-0 text-[14px] leading-5 text-text-primary">
         <MessagePrimitive.Parts
-          components={{ Text: TextPart, tools: { Fallback: ToolCallPart } }}
+          components={{
+            Text: TimelineTextPart,
+            tools: { Fallback: TimelineToolCallPart },
+          }}
         />
       </div>
-      <MessageActionBar />
     </MessagePrimitive.Root>
   )
 }
@@ -207,44 +320,199 @@ function ScrollToBottom() {
 export type PreviewThreadProps = {
   inputPlaceholder?: string
   inputDisabled?: boolean
+  modelLabel?: string
+  effortLabel?: string
+  permissionLabel?: string
+  runPending?: boolean
+  stopPending?: boolean
+  onSubmit?: (message: string) => Promise<void>
+  onStop?: () => Promise<void>
   emptyState?: React.ReactNode
 }
 
-export function PreviewThread({ inputPlaceholder, inputDisabled, emptyState }: PreviewThreadProps) {
-  const { t } = useTranslation('agentV2')
+const DEFAULT_INPUT_PLACEHOLDER = 'How can I help you today?'
+const composerToolClass =
+  'flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] leading-4 font-medium text-text-secondary'
+const primaryActionClass =
+  'flex size-5 shrink-0 items-center justify-center rounded bg-text-warning text-white focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:ring-offset-1 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:bg-components-button-destructive-primary-bg-disabled disabled:text-components-button-destructive-primary-text-disabled'
+
+function RuntimeSubmitButton({
+  inputDisabled,
+  onSubmit,
+}: Pick<PreviewThreadProps, 'inputDisabled' | 'onSubmit'>) {
+  const aui = useAui()
+  // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
+  const isComposerEmpty = useAuiState((state) => state.composer.isEmpty)
+  const handleSubmit = async () => {
+    const composer = aui.composer
+    const text = composer.getState().text.trim()
+    if (!text || inputDisabled || !onSubmit) return
+    try {
+      await onSubmit(text)
+      composer.setText('')
+    } catch {
+      // Keep the draft available for retry; the session hook owns transport errors.
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label="Send message"
+      disabled={inputDisabled || isComposerEmpty}
+      onClick={() => void handleSubmit()}
+      className={primaryActionClass}
+    >
+      <span aria-hidden className="i-ri-arrow-up-line size-3" />
+    </button>
+  )
+}
+
+function ReadOnlyComposerMeta({
+  modelLabel,
+  effortLabel,
+  permissionLabel,
+}: Pick<PreviewThreadProps, 'modelLabel' | 'effortLabel' | 'permissionLabel'>) {
+  return (
+    <>
+      {modelLabel || effortLabel ? (
+        <span className={`${composerToolClass} border border-divider-subtle bg-background-section`}>
+          <span aria-hidden className="i-ri-sparkling-line size-3" />
+          {modelLabel ? <span>{modelLabel}</span> : null}
+          {modelLabel && effortLabel ? (
+            <span aria-hidden className="text-text-quaternary">
+              ·
+            </span>
+          ) : null}
+          {effortLabel ? <span>{effortLabel}</span> : null}
+        </span>
+      ) : null}
+      {permissionLabel ? (
+        <span className={`${composerToolClass} border border-divider-subtle bg-background-section`}>
+          <span aria-hidden className="i-ri-shield-check-line size-3" />
+          <span>{permissionLabel}</span>
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+export function PreviewThread({
+  inputPlaceholder = DEFAULT_INPUT_PLACEHOLDER,
+  inputDisabled,
+  modelLabel,
+  effortLabel,
+  permissionLabel,
+  runPending = false,
+  stopPending = false,
+  onSubmit,
+  onStop,
+  emptyState,
+}: PreviewThreadProps) {
+  const aui = useAui()
   return (
     <ThreadPrimitive.Root className="flex h-full min-h-0 flex-col bg-background-default">
-      <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col overflow-y-auto py-4">
+      <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
         {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
         <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
       </ThreadPrimitive.Viewport>
-      <div className="relative mx-auto w-full max-w-3xl px-4 pb-4">
-        <ScrollToBottom />
-        <ComposerPrimitive.Root className="flex items-end gap-2 rounded-2xl border border-divider-regular bg-background-default p-2">
-          <ComposerPrimitive.Input
-            disabled={inputDisabled}
-            placeholder={inputPlaceholder}
-            className="min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-text-primary outline-hidden placeholder:text-text-tertiary"
-          />
-          {/* Send is always available (mid-turn: a message sent while a run is
-              streaming is injected as a new turn, not queued) — so it stays
-              shown even when running. Cancel appears alongside it only while a
-              run is in flight, to interrupt the current turn. */}
-          <ThreadPrimitive.If running>
-            <ComposerPrimitive.Cancel
-              aria-label={t(($) => $['agentDetail.configure.preview.actions.stop'])}
-              className="flex size-9 items-center justify-center rounded-lg border border-divider-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-            >
-              <span aria-hidden className="i-ri-stop-fill size-4" />
-            </ComposerPrimitive.Cancel>
-          </ThreadPrimitive.If>
-          <ComposerPrimitive.Send
-            disabled={inputDisabled}
-            className="flex size-9 items-center justify-center rounded-lg bg-[var(--color-preview-accent)] text-[var(--color-preview-accent-fg)] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:opacity-40"
-          >
-            <span aria-hidden className="i-ri-arrow-up-line size-4" />
-          </ComposerPrimitive.Send>
-        </ComposerPrimitive.Root>
+      <div className="relative z-10 shrink-0 before:pointer-events-none before:absolute before:right-0 before:bottom-full before:left-0 before:h-12 before:bg-gradient-to-t before:from-background-default before:to-transparent before:content-['']">
+        <div className="relative mx-auto w-full max-w-3xl p-3 pt-0">
+          <ScrollToBottom />
+          <ComposerPrimitive.Root className="overflow-hidden rounded-2xl border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
+            <div className="max-h-40 overflow-y-auto px-3 pt-2.5 pb-1">
+              <ComposerPrimitive.Input
+                aria-label="Message"
+                disabled={inputDisabled}
+                placeholder={inputPlaceholder}
+                submitMode={onSubmit ? 'none' : 'enter'}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
+                    return
+                  if (!onSubmit) return
+                  event.preventDefault()
+                  const text = event.currentTarget.value.trim()
+                  if (!text || inputDisabled) return
+                  void onSubmit(text)
+                    .then(() => aui.composer.setText(''))
+                    .catch(() => {
+                      // Keep the draft available for retry; the session hook owns transport errors.
+                    })
+                }}
+                maxRows={8}
+                className="block min-h-5 w-full resize-none bg-transparent text-[15px] leading-5 text-text-primary outline-hidden placeholder:text-text-tertiary"
+              />
+            </div>
+            <div className="h-px bg-divider-subtle" />
+            <div className="flex min-w-0 items-center gap-1 p-1 pl-1.5">
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap">
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Attach files (coming soon)"
+                  className={`${composerToolClass} disabled:cursor-not-allowed disabled:text-text-quaternary`}
+                >
+                  <span aria-hidden className="i-ri-attachment-2 size-3" />
+                </button>
+                <ReadOnlyComposerMeta
+                  modelLabel={modelLabel}
+                  effortLabel={effortLabel}
+                  permissionLabel={permissionLabel}
+                />
+              </div>
+              {runPending ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Starting response"
+                  aria-busy="true"
+                  className={primaryActionClass}
+                >
+                  <span aria-hidden className="i-ri-loader-4-line size-3 animate-spin" />
+                </button>
+              ) : onSubmit ? (
+                <RuntimeSubmitButton inputDisabled={inputDisabled} onSubmit={onSubmit} />
+              ) : (
+                <ComposerPrimitive.Send
+                  aria-label="Send message"
+                  disabled={inputDisabled}
+                  className={primaryActionClass}
+                >
+                  <span aria-hidden className="i-ri-arrow-up-line size-3" />
+                </ComposerPrimitive.Send>
+              )}
+              <ThreadPrimitive.If running>
+                {onStop ? (
+                  <button
+                    type="button"
+                    aria-label={stopPending ? 'Stopping response' : 'Stop response'}
+                    aria-busy={stopPending}
+                    disabled={inputDisabled || stopPending}
+                    onClick={() => void onStop()}
+                    className={primaryActionClass}
+                  >
+                    <span
+                      aria-hidden
+                      className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
+                    />
+                  </button>
+                ) : (
+                  <ComposerPrimitive.Cancel
+                    aria-label={stopPending ? 'Stopping response' : 'Stop response'}
+                    aria-busy={stopPending}
+                    disabled={inputDisabled || stopPending}
+                    className={primaryActionClass}
+                  >
+                    <span
+                      aria-hidden
+                      className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
+                    />
+                  </ComposerPrimitive.Cancel>
+                )}
+              </ThreadPrimitive.If>
+            </div>
+          </ComposerPrimitive.Root>
+        </div>
       </div>
     </ThreadPrimitive.Root>
   )

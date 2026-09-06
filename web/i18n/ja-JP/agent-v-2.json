@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "応答が中断されました。もう一度送信してください。",
   "agentDetail.configure.preview.initializing.description": "プレビュー環境を作成しています。しばらくお待ちください。",
   "agentDetail.configure.preview.initializing.title": "プレビューを準備中",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "{{name}} にメッセージを送信",
   "agentDetail.configure.preview.maintenance.description": "このエージェントはメンテナンス中です。現在はファイル管理のみ利用できます。",
   "agentDetail.configure.preview.notReady.missingModel": "デバッグを開始するにはモデルを選択してください。",

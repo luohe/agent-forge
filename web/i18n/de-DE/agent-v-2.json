@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "Die Antwort wurde unterbrochen. Bitte erneut senden.",
   "agentDetail.configure.preview.initializing.description": "Die Vorschauumgebung wird erstellt. Das dauert nur einen Moment.",
   "agentDetail.configure.preview.initializing.title": "Vorschau wird vorbereitet",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "Nachricht an {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Dieser Agent wird gewartet. Derzeit ist nur die Dateiverwaltung verfügbar.",
   "agentDetail.configure.preview.notReady.missingModel": "Wähle ein Modell aus, um mit dem Debuggen zu beginnen.",

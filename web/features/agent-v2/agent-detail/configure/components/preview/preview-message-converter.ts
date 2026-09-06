@@ -18,6 +18,10 @@ import type { ToolInvocation } from './session-command-state'
 type MessagePart = Extract<ThreadMessageLike['content'], readonly unknown[]>[number]
 type ToolCallArgs = Extract<MessagePart, { type: 'tool-call' }>['args']
 
+type PreviewToolArtifact = {
+  previewStatus: ToolInvocation['status']
+}
+
 // A tool invocation becomes assistant-ui's native `tool-call` part. toolCallId
 // pairs the call with its result cell; result/isError are omitted while the
 // tool is still running (result undefined) so the part reads as in-flight.
@@ -54,6 +58,7 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
     // args originate from JSON tool input, so they are JSON-safe at runtime; the
     // cast bridges our Record<string, unknown> to the part's JSON-object type.
     args: (inv.args ?? {}) as ToolCallArgs,
+    artifact: { previewStatus: inv.status } satisfies PreviewToolArtifact,
     ...(result !== undefined ? { result } : {}),
     ...(inv.isError !== undefined ? { isError: inv.isError } : {}),
   }

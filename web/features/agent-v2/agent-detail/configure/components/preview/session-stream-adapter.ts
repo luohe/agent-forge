@@ -62,6 +62,10 @@ export type SessionStreamEvent = {
 
 const AGENT_STOPPED_CODE = 'agent_stopped'
 
+function normalizeId(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null
+}
+
 function stripDataPrefix(line: string): string | null {
   const trimmed = line.trim()
   if (!trimmed) return null
@@ -122,8 +126,8 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
   return {
     event,
     sessionId: typeof payload.session_id === 'string' ? payload.session_id : '',
-    sdkSessionId: typeof payload.sdk_session_id === 'string' ? payload.sdk_session_id : null,
-    runId: typeof payload.run_id === 'string' ? payload.run_id : null,
+    sdkSessionId: normalizeId(payload.sdk_session_id),
+    runId: normalizeId(payload.run_id),
     sequence: typeof payload.sequence === 'number' ? payload.sequence : 0,
     sdkUuid: typeof payload.sdk_uuid === 'string' ? payload.sdk_uuid : null,
     code,
@@ -131,9 +135,8 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     clientMessageId:
       typeof payload.client_message_id === 'string' ? payload.client_message_id : undefined,
     tool: event === 'agent_thought' ? extractTool(payload) : undefined,
-    messageId: typeof payload.message_id === 'string' ? payload.message_id : null,
-    parentToolUseId:
-      typeof payload.parent_tool_use_id === 'string' ? payload.parent_tool_use_id : null,
+    messageId: normalizeId(payload.message_id),
+    parentToolUseId: normalizeId(payload.parent_tool_use_id),
     systemType:
       event === 'system' && typeof payload.system_type === 'string'
         ? payload.system_type

@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "پاسخ قطع شد. دوباره ارسال کنید.",
   "agentDetail.configure.preview.initializing.description": "محیط پیش‌نمایش در حال ساخته شدن است. فقط چند لحظه طول می‌کشد.",
   "agentDetail.configure.preview.initializing.title": "در حال آماده‌سازی پیش‌نمایش",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "ارسال پیام به {{name}}",
   "agentDetail.configure.preview.maintenance.description": "این عامل در حال نگهداری است. در حال حاضر فقط مدیریت فایل در دسترس است.",
   "agentDetail.configure.preview.notReady.missingModel": "برای شروع اشکال‌زدایی یک مدل انتخاب کنید.",

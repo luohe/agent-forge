@@ -1,11 +1,12 @@
 'use client'
 
 import type { AppendMessage } from '@assistant-ui/react'
-import type { AgentIconType } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentPreviewChatController } from './chat-conversation'
 import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-agent-session'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { AppIconType } from '@/types/app'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +19,29 @@ import { AgentPreviewSessionList } from './session-list'
 // The App runtime session is unusable for sending in these states; the panel
 // shows a notice + retry instead of a live composer.
 const DEGRADED_STATUSES = new Set(['unavailable', 'maintenance'])
+const IDLE_INPUT_PLACEHOLDER = 'Message…'
+const RUNNING_INPUT_PLACEHOLDER = 'Queue another message…'
+
+const PERMISSION_LABELS: Record<string, string> = {
+  default: 'Default',
+  plan: 'Plan',
+  acceptEdits: 'Accept edits',
+}
+
+function capitalizeLabel(value?: string): string | undefined {
+  if (!value) return undefined
+  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`
+}
+
+function getSessionPermissionLabel(systemNotices: PreviewSystemNotice[]): string | undefined {
+  for (let index = systemNotices.length - 1; index >= 0; index -= 1) {
+    const notice = systemNotices[index]
+    if (!notice || notice.type !== 'init') continue
+    const permissionMode = notice.data.permissionMode ?? notice.data.permission_mode
+    return typeof permissionMode === 'string' ? PERMISSION_LABELS[permissionMode] : undefined
+  }
+  return undefined
+}
 
 // A short human label for a system notice banner. System notices are secondary
 // info (rate limits, conversation resets); we surface the type in a readable
@@ -41,7 +65,8 @@ export type AgentPreviewSessionChatProps = {
   agentName?: string
   agentIcon?: string | null
   agentIconBackground?: string | null
-  agentIconType?: AgentIconType | null
+  agentIconType?: AppIconType | null
+  agentSoulConfig?: AgentSoulConfig
   sessionId: string | null
   disabled?: boolean
   controllerRef?: Ref<AgentPreviewChatController>
@@ -142,6 +167,7 @@ export function AgentPreviewSessionChat({
   agentIcon,
   agentIconBackground,
   agentIconType,
+  agentSoulConfig,
   sessionId,
   disabled,
   controllerRef,
@@ -149,6 +175,8 @@ export function AgentPreviewSessionChat({
 }: AgentPreviewSessionChatProps) {
   const { t } = useTranslation('agentV2')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [isStopping, setIsStopping] = useState(false)
+  const isStoppingRef = useRef(false)
   const session: UseAgentSessionResult = useAgentSession({
     agentId,
     sessionId,
@@ -178,16 +206,35 @@ export function AgentPreviewSessionChat({
     prevIsRunningRef.current = isRunning
   }, [isRunning])
 
-  const handleSend = useCallback(
-    (message: string, files?: FileEntity[]) => {
+  const submitMessage = useCallback(
+    async (message: string, files?: FileEntity[]) => {
       if (disabled || !canSend) return
-      void sendMessage({
+      await sendMessage({
         text: message,
         files: (files ?? []).map((f) => ({ path: f.id ?? '', name: f.name ?? '' })),
       })
     },
     [disabled, canSend, sendMessage],
   )
+
+  const handleSend = useCallback(
+    (message: string, files?: FileEntity[]) => {
+      void submitMessage(message, files)
+    },
+    [submitMessage],
+  )
+
+  const handleStop = useCallback(async () => {
+    if (isStoppingRef.current) return
+    isStoppingRef.current = true
+    setIsStopping(true)
+    try {
+      await stop()
+    } finally {
+      isStoppingRef.current = false
+      setIsStopping(false)
+    }
+  }, [stop])
 
   // ExternalStore bridge: our self-owned messages/isRunning drive the runtime;
   // onNew forwards the composer's text to our SSE send (attachments arrive in
@@ -207,7 +254,7 @@ export function AgentPreviewSessionChat({
     messages,
     isRunning,
     onNew,
-    onCancel: async () => stop(),
+    onCancel: handleStop,
     convertMessage: toThreadMessageLike,
   })
 
@@ -215,10 +262,10 @@ export function AgentPreviewSessionChat({
     controllerRef,
     () => ({
       send: (message: string, files?: FileEntity[]) => handleSend(message, files),
-      stop,
+      stop: () => void handleStop(),
       restart: () => void refresh(),
     }),
-    [handleSend, stop, refresh],
+    [handleSend, handleStop, refresh],
   )
 
   if (DEGRADED_STATUSES.has(instanceStatus)) {
@@ -241,6 +288,9 @@ export function AgentPreviewSessionChat({
   }
 
   const isEmpty = messages.length === 0
+  const modelLabel = agentSoulConfig?.model?.model || undefined
+  const effortLabel = capitalizeLabel(agentSoulConfig?.sdk?.effort)
+  const permissionLabel = getSessionPermissionLabel(systemNotices ?? [])
   const agentDisplayName =
     agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])
   // init is launch metadata and hook.* is internal plumbing — neither is a
@@ -316,9 +366,13 @@ export function AgentPreviewSessionChat({
           <AssistantRuntimeProvider runtime={runtime}>
             <PreviewThread
               inputDisabled={disabled || !canSend}
-              inputPlaceholder={t(($) => $['agentDetail.configure.preview.inputPlaceholder'], {
-                name: agentDisplayName,
-              })}
+              inputPlaceholder={isRunning ? RUNNING_INPUT_PLACEHOLDER : IDLE_INPUT_PLACEHOLDER}
+              modelLabel={modelLabel}
+              effortLabel={effortLabel}
+              permissionLabel={permissionLabel}
+              stopPending={isStopping}
+              onSubmit={submitMessage}
+              onStop={handleStop}
               emptyState={
                 isEmpty ? (
                   <div className="flex min-h-0 flex-1 items-center justify-center">

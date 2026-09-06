@@ -97,7 +97,7 @@ def _user_tool_result(
     )
 
 
-def _success_result(text: str = "done", *, session_id: str = "sdk-1") -> ResultMessage:
+def _success_result(text: str = "done", *, session_id: str = "sdk-1", origin_kind: str | None = None) -> ResultMessage:
     return ResultMessage(
         subtype="success",
         duration_ms=1,
@@ -110,6 +110,7 @@ def _success_result(text: str = "done", *, session_id: str = "sdk-1") -> ResultM
         stop_reason="end_turn",
         terminal_reason="completed",
         uuid="rm-1",
+        origin={"kind": origin_kind} if origin_kind is not None else None,
     )
 
 
@@ -347,6 +348,18 @@ def test_success_result_maps_to_success_sdk_result() -> None:
     assert results[0].status == "success"
     assert results[0].result_text == "done"
     assert results[0].metadata.get("model_usage") is not None or "usage" in results[0].metadata
+
+
+def test_result_carries_origin_kind_and_still_resets_partial_tracking() -> None:
+    t = SdkMessageTranslator()
+    t.translate(_partial_text("autonomous"))
+
+    result = t.translate(_success_result("done", origin_kind="task-notification"))[0]
+    assert isinstance(result, SdkResult)
+    assert result.origin_kind == "task-notification"
+
+    next_turn = t.translate(_assistant_text("human reply"))
+    assert [message.text for message in next_turn if isinstance(message, SdkTextDelta)] == ["human reply"]
 
 
 def test_aborted_result_maps_to_aborted_sdk_result() -> None:
@@ -764,6 +777,52 @@ def test_session_reader_keeps_unfinished_tool_without_result(monkeypatch) -> Non
     ev = rows[0]["tool_events"][0]
     assert "result" not in ev
     assert ev["is_error"] is False
+
+
+def _task_notification(task_id: str, tool_use_id: str, status: str, *, suffix: str = "") -> str:
+    return (
+        "<task-notification>\n"
+        f"<task-id>{task_id}</task-id>\n"
+        f"<tool-use-id>{tool_use_id}</tool-use-id>\n"
+        f"<status>{status}</status>\n"
+        "</task-notification>"
+        f"{suffix}"
+    )
+
+
+def test_session_reader_hides_strict_matching_task_notification_and_keeps_reply(monkeypatch) -> None:
+    """SessionMessage lacks origin; strict shape plus known tool id is the best-effort boundary."""
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-bg", "Bash", {"command": "sleep 1"})]),
+            _hist_user_text("u-1", _task_notification("task-1", "tu-bg", "completed")),
+            _hist_assistant("a-2", "msg-B", [_text_block("后续回复")]),
+        ],
+    )
+
+    assert [row["role"] for row in rows] == ["assistant", "assistant"]
+    assert rows[-1]["content"] == "后续回复"
+    assert "result" not in rows[0]["tool_events"][0]
+
+
+def test_session_reader_preserves_task_notification_like_text(monkeypatch) -> None:
+    contents = [
+        _task_notification("task-1", "tu-unknown", "completed"),
+        _task_notification("", "tu-bg", "completed"),
+        _task_notification("task-1", "tu-bg", "running"),
+        _task_notification("task-1", "tu-bg", "completed", suffix=" user text"),
+        "请解释 <task-notification><task-id>task-1</task-id>"
+        "<tool-use-id>tu-bg</tool-use-id><status>completed</status></task-notification>",
+    ]
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-bg", "Bash", {"command": "sleep 1"})]),
+            *[_hist_user_text(f"u-{index}", content) for index, content in enumerate(contents)],
+        ],
+    )
+    assert [row["content"] for row in rows if row["role"] == "user"] == contents
 
 
 def test_session_reader_drops_thinking_blocks(monkeypatch) -> None:

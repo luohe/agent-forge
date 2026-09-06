@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "Odziv je bil prekinjen. Poskusite znova poslati.",
   "agentDetail.configure.preview.initializing.description": "Okolje predogleda se ustvarja. To traja le trenutek.",
   "agentDetail.configure.preview.initializing.title": "Pripravljanje predogleda",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "Pošlji sporočilo za {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Ta agent je v vzdrževanju. Trenutno je na voljo samo upravljanje datotek.",
   "agentDetail.configure.preview.notReady.missingModel": "Izberite model za začetek razhroščevanja.",

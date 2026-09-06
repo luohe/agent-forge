@@ -281,11 +281,15 @@ class SessionActor:
         # run this output belongs to. None only if output arrives with no pending
         # run (defensive — should not happen for a well-formed stream).
         run_id = self._pending_run_ids[0] if self._pending_run_ids else None
-        aborting = run_id in self._aborting_run_ids
 
         if isinstance(message, SdkResult):
-            await self._finish_run(message, run_id, aborting)
+            consumes_pending_run = message.origin_kind in (None, "human")
+            result_run_id = run_id if consumes_pending_run else None
+            aborting = result_run_id in self._aborting_run_ids
+            await self._finish_run(message, result_run_id, aborting, consumes_pending_run)
             return
+
+        aborting = run_id in self._aborting_run_ids
 
         # Text/thought belonging to an aborting Run is dropped (not pushed).
         if aborting:
@@ -323,15 +327,17 @@ class SessionActor:
                 )
             )
 
-    async def _finish_run(self, result: SdkResult, run_id: str | None, aborting: bool) -> None:
-        """Emit the single terminal for the current Run and clear active state."""
+    async def _finish_run(
+        self, result: SdkResult, run_id: str | None, aborting: bool, consumes_pending_run: bool
+    ) -> None:
+        """Emit a terminal and clear FIFO state only when it belongs to a user Run."""
         if aborting or result.status == "aborted":
             if run_id is not None:
                 self._aborting_run_ids.discard(run_id)
             await self._emit(
                 sse_events.agent_stopped(
                     session_id=self._session_id,
-                    run_id=run_id or "",
+                    run_id=run_id,
                     sequence=self._next_seq(),
                     sdk_session_id=self._sdk_session_id,
                 )
@@ -340,7 +346,7 @@ class SessionActor:
             await self._emit(
                 sse_events.message_end(
                     session_id=self._session_id,
-                    run_id=run_id or "",
+                    run_id=run_id,
                     sequence=self._next_seq(),
                     metadata=result.metadata,
                     sdk_session_id=self._sdk_session_id,
@@ -349,10 +355,11 @@ class SessionActor:
             )
         # This run reached its terminal: pop it off the FIFO so the next
         # pending run (if any) becomes the head the reader attributes to.
-        if run_id is not None and self._pending_run_ids and self._pending_run_ids[0] == run_id:
+        if consumes_pending_run and run_id is not None and self._pending_run_ids and self._pending_run_ids[0] == run_id:
             self._pending_run_ids.popleft()
-        # No run left in flight: wake any drain waiting for the active run's terminal.
-        if not self._pending_run_ids:
+        # Autonomous turns never make a pending user Run idle. Only signal after a
+        # user-bound result consumed the final FIFO entry (or no Run ever existed).
+        if consumes_pending_run and not self._pending_run_ids:
             self._idle_event.set()
 
     # -- helpers --------------------------------------------------------------

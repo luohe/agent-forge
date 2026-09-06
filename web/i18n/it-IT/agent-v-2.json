@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "La risposta è stata interrotta. Prova a inviare di nuovo.",
   "agentDetail.configure.preview.initializing.description": "L’ambiente di anteprima è in fase di creazione. Bastano pochi istanti.",
   "agentDetail.configure.preview.initializing.title": "Preparazione dell’anteprima",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "Invia un messaggio a {{name}}",
   "agentDetail.configure.preview.maintenance.description": "Questo agente è in manutenzione. Al momento è disponibile solo la gestione dei file.",
   "agentDetail.configure.preview.notReady.missingModel": "Seleziona un modello per iniziare il debug.",

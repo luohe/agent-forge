@@ -107,7 +107,7 @@ def agent_thought(
 def message_end(
     *,
     session_id: str,
-    run_id: str,
+    run_id: str | None,
     sequence: int,
     metadata: dict[str, Any] | None = None,
     sdk_session_id: str | None = None,
@@ -158,7 +158,7 @@ def error(
 def agent_stopped(
     *,
     session_id: str,
-    run_id: str,
+    run_id: str | None,
     sequence: int,
     sdk_session_id: str | None = None,
 ) -> SseEvent:

@@ -62,7 +62,13 @@ describe('toThreadMessageLike', () => {
     // A tool that has produced no answer text yet renders as just the tool-call
     // part — no empty trailing text part to leave a blank line.
     expect(out.content).toEqual([
-      { type: 'tool-call', toolCallId: 'tu-1', toolName: 'Read', args: { file_path: '/x' } },
+      {
+        type: 'tool-call',
+        toolCallId: 'tu-1',
+        toolName: 'Read',
+        args: { file_path: '/x' },
+        artifact: { previewStatus: 'running' },
+      },
     ])
   })
 
@@ -90,6 +96,7 @@ describe('toThreadMessageLike', () => {
         toolCallId: 'tu-1',
         toolName: 'Read',
         args: { file_path: '/x' },
+        artifact: { previewStatus: 'done' },
         result: 'contents',
         isError: false,
       },
@@ -120,7 +127,38 @@ describe('toThreadMessageLike', () => {
         toolCallId: 'tu-9',
         toolName: 'Bash',
         args: {},
+        artifact: { previewStatus: 'error' },
         result: 'boom',
+        isError: true,
+      },
+    ])
+  })
+
+  it('preserves an explicit terminal status when the result payload is absent', () => {
+    const out = toThreadMessageLike(
+      msg({
+        id: 'a1',
+        content: '',
+        toolInvocations: [
+          { toolUseId: 'tu-done', name: 'Read', args: {}, status: 'done' },
+          { toolUseId: 'tu-error', name: 'Bash', args: {}, isError: true, status: 'error' },
+        ],
+      }),
+    )
+    expect(out.content).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'tu-done',
+        toolName: 'Read',
+        args: {},
+        artifact: { previewStatus: 'done' },
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'tu-error',
+        toolName: 'Bash',
+        args: {},
+        artifact: { previewStatus: 'error' },
         isError: true,
       },
     ])

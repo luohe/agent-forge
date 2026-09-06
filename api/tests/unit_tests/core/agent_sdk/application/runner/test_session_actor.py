@@ -100,9 +100,15 @@ class FakeRuntimeSession:
             )
         )
 
-    async def emit_success_result(self, text: str = "") -> None:
+    async def emit_success_result(self, text: str = "", *, origin_kind: str | None = None) -> None:
         await self._queue.put(
-            SdkResult(status="success", result_text=text, metadata={"model": "opus"}, sdk_session_id="sdk-123")
+            SdkResult(
+                status="success",
+                origin_kind=origin_kind,
+                result_text=text,
+                metadata={"model": "opus"},
+                sdk_session_id="sdk-123",
+            )
         )
 
     async def emit_aborted_result(self) -> None:
@@ -499,6 +505,59 @@ def test_two_concurrent_subscribers_each_receive_all_events() -> None:
     asyncio.run(run())
 
 
+def test_autonomous_result_does_not_finish_pending_human_run() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("human", client_message_id="c1"))
+        await h.drain()
+        accepted = next(event for event in h._events if event.event == "message_accepted")
+
+        await h.runtime.emit_success_result("task done", origin_kind="task-notification")
+        await h.drain()
+
+        autonomous_end = next(event for event in h._events if event.event == "message_end")
+        assert autonomous_end.run_id is None
+        assert h.actor.has_active_run is True
+
+        await h.runtime.emit_text("human answer")
+        await h.runtime.emit_success_result("human answer", origin_kind="human")
+        events = await h.collect()
+
+        ends = [event for event in events if event.event == "message_end"]
+        assert [event.run_id for event in ends] == [None, accepted.run_id]
+        human_delta = next(event for event in events if event.event == "message")
+        assert human_delta.run_id == accepted.run_id
+        assert h.actor.has_active_run is False
+
+    asyncio.run(run())
+
+
+def test_autonomous_result_does_not_advance_two_pending_human_runs() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first", client_message_id="c1"))
+        await h.enqueue(user_msg("second", client_message_id="c2"))
+        await h.drain()
+        accepted = [event for event in h._events if event.event == "message_accepted"]
+
+        await h.runtime.emit_success_result("task done", origin_kind="task-notification")
+        await h.runtime.emit_success_result("first done", origin_kind="human")
+        await h.runtime.emit_text("second answer")
+        await h.runtime.emit_success_result("second done", origin_kind="human")
+        events = await h.collect()
+
+        ends = [event for event in events if event.event == "message_end"]
+        assert [event.run_id for event in ends] == [None, accepted[0].run_id, accepted[1].run_id]
+        second_delta = next(event for event in events if event.event == "message")
+        assert second_delta.run_id == accepted[1].run_id
+
+    asyncio.run(run())
+
+
 def test_midturn_message_injected_without_waiting_for_previous_run() -> None:
     """mid-turn: a second message enqueued while run 1 is still streaming must be
     injected immediately (writer not blocked on the previous run's terminal).
@@ -599,6 +658,21 @@ def test_events_ping_does_not_terminate_the_stream() -> None:
                 break
         assert seen_message
         await actor.close()
+
+    asyncio.run(run())
+
+
+def test_result_without_pending_run_emits_message_end_with_null_run_id() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.runtime.emit_success_result("orphan")
+
+        events = await h.collect()
+        terminal = next(event for event in events if event.event == "message_end")
+        assert terminal.run_id is None
+        assert terminal.to_wire()["run_id"] is None
 
     asyncio.run(run())
 

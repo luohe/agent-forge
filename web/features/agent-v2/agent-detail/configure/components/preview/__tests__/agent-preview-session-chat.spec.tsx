@@ -1,5 +1,5 @@
 import type { UseAgentSessionResult } from '../hooks/use-agent-session'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from '@/test/console/render'
 import { AgentPreviewSessionChat } from '../agent-preview-session-chat'
 
@@ -20,6 +20,19 @@ vi.mock('@/context/account-state', async () => {
 const sessionState = vi.hoisted(() => ({
   current: null as UseAgentSessionResult | null,
 }))
+
+const previewThreadMock = vi.hoisted(() => vi.fn())
+
+vi.mock('../preview-thread', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../preview-thread')>()
+  return {
+    ...actual,
+    PreviewThread: (props: React.ComponentProps<typeof actual.PreviewThread>) => {
+      previewThreadMock(props)
+      return <actual.PreviewThread {...props} />
+    },
+  }
+})
 
 vi.mock('../hooks/use-agent-session', () => ({
   useAgentSession: () => sessionState.current,
@@ -45,6 +58,7 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
     isRunning: false,
     canSend: true,
     error: null,
+    systemNotices: [],
     sendMessage: vi.fn(async () => {}),
     stop: vi.fn(),
     refresh: vi.fn(async () => {}),
@@ -54,6 +68,10 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
 }
 
 describe('AgentPreviewSessionChat', () => {
+  beforeEach(() => {
+    previewThreadMock.mockClear()
+  })
+
   it('mounts the session list and forwards selection to onSessionIdChange', () => {
     sessionState.current = makeSession()
     const onSessionIdChange = vi.fn()
@@ -151,5 +169,110 @@ describe('AgentPreviewSessionChat', () => {
       screen.getByText('agentV2.agentDetail.configure.preview.empty.prompt'),
     ).toBeInTheDocument()
     expect(document.querySelector('.i-ri-sparkling-fill')).toBeInTheDocument()
+  })
+
+  it('uses fixed English placeholders for idle and running states', () => {
+    sessionState.current = makeSession({ isRunning: false })
+    const { rerender } = render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(previewThreadMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ inputPlaceholder: 'Message…' }),
+    )
+
+    sessionState.current = makeSession({ isRunning: true })
+    rerender(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    expect(previewThreadMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ inputPlaceholder: 'Queue another message…' }),
+    )
+  })
+
+  it('shows configured model, effort, and session permission as read-only metadata', () => {
+    sessionState.current = makeSession({
+      systemNotices: [{ id: 'init-1', type: 'init', data: { permissionMode: 'plan' } }],
+    })
+    render(
+      <AgentPreviewSessionChat
+        agentId="a"
+        sessionId="s"
+        agentSoulConfig={{
+          model: {
+            model: 'claude-sonnet-4-5',
+            model_provider: 'anthropic',
+            plugin_id: 'anthropic',
+          },
+          sdk: { effort: 'high', permission_mode: 'acceptEdits' },
+        }}
+      />,
+    )
+
+    expect(previewThreadMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        modelLabel: 'claude-sonnet-4-5',
+        effortLabel: 'High',
+        permissionLabel: 'Plan',
+      }),
+    )
+  })
+
+  it('hides runtime metadata when no reliable value exists', () => {
+    sessionState.current = makeSession()
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(previewThreadMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        modelLabel: undefined,
+        effortLabel: undefined,
+        permissionLabel: undefined,
+      }),
+    )
+  })
+
+  it('submits a running-turn message directly through the session transport', async () => {
+    const sendMessage = vi.fn(async () => {})
+    sessionState.current = makeSession({ isRunning: true, sendMessage })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    const props = previewThreadMock.mock.lastCall?.[0] as {
+      onSubmit?: (message: string) => Promise<void>
+    }
+    await props.onSubmit?.('next turn')
+
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'next turn', files: [] })
+  })
+
+  it('prevents duplicate stops and clears the pending state after stop settles', async () => {
+    let resolveStop: (() => void) | undefined
+    const stop = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = resolve
+        }),
+    )
+    sessionState.current = makeSession({ isRunning: true, stop })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    const firstProps = previewThreadMock.mock.lastCall?.[0] as {
+      onStop?: () => Promise<void>
+    }
+    const firstStop = firstProps.onStop?.()
+    await waitFor(() => {
+      expect(previewThreadMock.mock.lastCall?.[0]).toEqual(
+        expect.objectContaining({ stopPending: true }),
+      )
+    })
+
+    const pendingProps = previewThreadMock.mock.lastCall?.[0] as {
+      onStop?: () => Promise<void>
+    }
+    await pendingProps.onStop?.()
+    expect(stop).toHaveBeenCalledTimes(1)
+
+    resolveStop?.()
+    await firstStop
+    await waitFor(() => {
+      expect(previewThreadMock.mock.lastCall?.[0]).toEqual(
+        expect.objectContaining({ stopPending: false }),
+      )
+    })
   })
 })

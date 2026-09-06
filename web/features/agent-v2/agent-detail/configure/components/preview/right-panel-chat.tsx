@@ -65,6 +65,7 @@ export function AgentConfigureRightPanelChat({
       agentIcon={props.agentIcon}
       agentIconBackground={props.agentIconBackground}
       agentIconType={props.agentIconType}
+      agentSoulConfig={previewAgentSoulConfig}
       sessionId={conversationId}
       disabled={props.disabled}
       controllerRef={props.controllerRef}

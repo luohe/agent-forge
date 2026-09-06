@@ -180,6 +180,7 @@
   "agentDetail.configure.preview.error.streamInterrupted": "응답이 중단되었습니다. 다시 보내 보세요.",
   "agentDetail.configure.preview.initializing.description": "미리보기 환경을 만들고 있습니다. 잠시만 기다려 주세요.",
   "agentDetail.configure.preview.initializing.title": "미리보기 준비 중",
+  "agentDetail.configure.preview.germinating": "Germinating...",
   "agentDetail.configure.preview.inputPlaceholder": "{{name}}에게 메시지 보내기",
   "agentDetail.configure.preview.maintenance.description": "이 에이전트는 점검 중입니다. 현재는 파일 관리만 사용할 수 있습니다.",
   "agentDetail.configure.preview.notReady.missingModel": "디버깅을 시작하려면 모델을 선택하세요.",

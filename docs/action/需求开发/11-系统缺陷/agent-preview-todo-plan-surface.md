@@ -1,4 +1,4 @@
-> 状态: 新建 | 严重度: 中 | 日期: 2026-09-05
+> 状态: 待修复 | 严重度: 中 | 日期: 2026-09-06
 
 # Preview 会话未呈现 agent 的任务规划清单：TaskCreate/TaskUpdate 调用被兜底渲染成生 JSON，用户看不到「要做哪些任务、还剩哪些」
 
@@ -11,6 +11,7 @@ agent 的多轮自主规划能力**已具备并一直在运行**（Task 工具�
 
 ## 关联
 
+- 当前 UI 完成门禁: [agent-preview-claude-native-ui](../02-PRD/agent-preview-claude-native-ui.md)（其余通用聊天 UI 已收敛，本缺陷是最后一项 Task List 专用卡片）
 - 发现于需求: [agent-preview-chatgpt-ui](../01-需求池/agent-preview-chatgpt-ui.md)（会话对话前端）、[agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md)（assistant-ui 集成）
 - 相邻缺陷（概念 ①，独立）: [agent-preview-task-lifecycle-surface](./agent-preview-task-lifecycle-surface.md)
 - 工具白名单来源: [agent-builtin-tool-governance](../01-需求池/agent-builtin-tool-governance.md)
@@ -42,7 +43,7 @@ agent 的多轮自主规划能力**已具备并一直在运行**（Task 工具�
 
 ## 处置
 
-先记录，暂不改代码。**后端零改动**（tool_use 本就透传 + 持久化）。前端两种做法，成本差异明显：
+已纳入 Claude 原生 Preview UI 的剩余完成门禁，代码尚未实现。**后端预计零改动**（tool_use 本就透传 + 持久化）。前端方案以“路子甲：聚合成实时清单”为目标；逐卡片美化只能作为降级方案，不能满足本轮 Task List 卡片验收：
 
 ### 路子甲：聚合成实时清单（图片效果，中等改动）
 
