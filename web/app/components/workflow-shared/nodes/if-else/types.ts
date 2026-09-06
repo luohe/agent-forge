@@ -1,5 +1,10 @@
 import type { VarType as NumberVarType } from '../tool/types'
-import type { CommonNodeType, ValueSelector, Var, VarType } from '@/app/components/workflow-shared/types'
+import type {
+  CommonNodeType,
+  ValueSelector,
+  Var,
+  VarType,
+} from '@/app/components/workflow-shared/types'
 
 export enum LogicalOperator {
   and = 'and',

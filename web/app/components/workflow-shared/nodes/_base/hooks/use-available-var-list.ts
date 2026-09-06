@@ -1,4 +1,9 @@
-import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow-shared/types'
+import type {
+  Node,
+  NodeOutPutVar,
+  ValueSelector,
+  Var,
+} from '@/app/components/workflow-shared/types'
 import { useTranslation } from 'react-i18next'
 import { useSnippetDraftStore } from '@/app/components/snippets/draft-store'
 import { useHooksStore } from '@/app/components/workflow-shared/hooks-store/store'

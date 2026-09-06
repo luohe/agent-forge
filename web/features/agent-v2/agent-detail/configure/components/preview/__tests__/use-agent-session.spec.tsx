@@ -1,12 +1,14 @@
 import type { SessionStreamEvent } from '../session-stream-adapter'
 import type {
   ProjectedMessage,
+  SendMessageArgs,
   SessionSummary,
   SessionTransport,
-  StreamMessageArgs,
+  SubscribeEventsArgs,
 } from '../session-transport'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useAgentSession } from '../hooks/use-agent-session'
+import { SendMessageError } from '../session-transport'
 
 function evt(
   overrides: Partial<SessionStreamEvent> & { event: SessionStreamEvent['event'] },
@@ -28,10 +30,13 @@ function evt(
 }
 
 type Captured = {
+  // Callbacks the hook registered via subscribeEvents — the single events
+  // channel. Tests drive the session by invoking captured.onEvent.
   onEvent: (e: SessionStreamEvent) => void
   onError: (code: string, httpStatus?: number) => void
   onDone: () => void
-  args: StreamMessageArgs | null
+  // The last injected message body (sendMessage), for send assertions.
+  sent: SendMessageArgs | null
 }
 
 function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
@@ -43,12 +48,14 @@ function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
     onEvent: () => {},
     onError: () => {},
     onDone: () => {},
-    args: null,
+    sent: null,
   }
   const abort = vi.fn()
   const transport: SessionTransport = {
-    streamMessage: vi.fn((args: StreamMessageArgs) => {
-      captured.args = args
+    sendMessage: vi.fn(async (args: SendMessageArgs) => {
+      captured.sent = args
+    }),
+    subscribeEvents: vi.fn((args: SubscribeEventsArgs) => {
       captured.onEvent = args.onEvent
       captured.onError = args.onError
       captured.onDone = args.onDone
@@ -85,6 +92,28 @@ describe('useAgentSession', () => {
     expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', content: 'hi' })
     expect(result.current.isRunning).toBe(true)
     expect(result.current.canSend).toBe(true)
+  })
+
+  it('reconnects the events channel after an onError (cold-start 409 must not kill it)', () => {
+    vi.useFakeTimers()
+    try {
+      const { transport, captured } = createFakeTransport()
+      renderHook(() => useAgentSession({ agentId: 'a', sessionId: 's', transport }))
+      // Initial subscription.
+      expect((transport.subscribeEvents as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+      // Events channel errors (e.g. 409 while the container is still starting).
+      act(() => captured.onError('app_instance_unavailable', 409))
+      // After the backoff it must resubscribe — otherwise a message injected once
+      // the container is ready would produce no visible reply.
+      act(() => {
+        vi.advanceTimersByTime(2000)
+      })
+      expect(
+        (transport.subscribeEvents as ReturnType<typeof vi.fn>).mock.calls.length,
+      ).toBeGreaterThanOrEqual(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows initializing immediately and drives readiness without polling', () => {
@@ -371,6 +400,42 @@ describe('useAgentSession', () => {
     expect(result.current.instanceStatus).not.toBe('unavailable')
   })
 
+  it('does not duplicate the last finished turn when the stream errors with no run in flight', async () => {
+    // Regression: saving config rebuilds the container, which drops the events
+    // SSE. If the previous run already reached message_end, its text still lives
+    // in runState.answer (message_end only clears isRunning/currentRunId). A
+    // stream error must NOT re-commit that already-frozen answer as a new turn —
+    // that made every config save re-render the last reply once more.
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'done reply' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r1', code: 'completed' }))
+    })
+    // One user + one assistant turn, both finished.
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'done reply' },
+    ])
+
+    // Container rebuild on config save drops the stream (no run in flight).
+    act(() => captured.onError('stream_read_error'))
+
+    // The finished assistant turn must appear exactly once — not re-committed.
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'done reply' },
+    ])
+    expect(result.current.messages.filter((m) => m.role === 'assistant')).toHaveLength(1)
+  })
+
   it('ignores duplicate or stale sequence events', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() =>
@@ -537,5 +602,53 @@ describe('useAgentSession', () => {
 
     await waitFor(() => expect(createSession).toHaveBeenCalledWith('a'))
     expect(onSessionIdChange).toHaveBeenCalledWith('brand-new')
+  })
+
+  it('recovers mid-session when the container is lost then rebuilt', async () => {
+    // A ready session whose container is lost mid-session: the send fails with a
+    // 409 app_instance_initializing (backend flipped UNAVAILABLE + triggered a
+    // credentialed rebuild). The hook must NOT degrade to `unavailable` — it goes
+    // `initializing` and re-arms the detail probe, which polls back to `ready`
+    // once the rebuild lands. No manual Retry.
+    let sessionCall = 0
+    const getSession = vi.fn(async () => {
+      sessionCall += 1
+      // Ready on entry; after the container-loss send, the probe re-arms and the
+      // first re-probe still sees initializing, then ready.
+      return {
+        instanceStatus: sessionCall >= 3 ? 'ready' : sessionCall === 1 ? 'ready' : 'initializing',
+        messages: [] as ProjectedMessage[],
+      }
+    })
+    const sendMessage = vi.fn(async () => {
+      throw new SendMessageError('app_instance_initializing', 409)
+    })
+    const { transport } = createFakeTransport({ getSession, sendMessage })
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', files: [] })
+    })
+    // Container-loss send → initializing, NOT unavailable.
+    expect(result.current.instanceStatus).toBe('initializing')
+
+    // The re-armed probe polls back to ready once the rebuild finishes.
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'), { timeout: 5000 })
+  })
+
+  it('does not degrade to unavailable on a 409 initializing from the events channel', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() =>
+      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
+    )
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
+
+    act(() => {
+      captured.onError('app_instance_initializing', 409)
+    })
+    expect(result.current.instanceStatus).toBe('initializing')
   })
 })

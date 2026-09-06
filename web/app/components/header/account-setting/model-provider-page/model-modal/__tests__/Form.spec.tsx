@@ -82,27 +82,30 @@ vi.mock('@/app/components/plugins/plugin-detail-panel/tool-selector', () => ({
   },
 }))
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
-  default: ({
-    filterVar,
-    onChange,
-  }: {
-    filterVar?: (payload: MockVarPayload) => boolean
-    onChange: (items: Array<{ name: string }>) => void
-  }) => {
-    const allowed = filterVar ? filterVar({ type: 'text' }) : true
-    const blocked = filterVar ? filterVar({ type: 'image' }) : false
-    return (
-      <div>
-        <div>{allowed ? 'allowed' : 'blocked'}</div>
-        <div>{blocked ? 'allowed' : 'blocked'}</div>
-        <button type="button" onClick={() => onChange([{ name: 'var-1' }])}>
-          Pick Variable
-        </button>
-      </div>
-    )
-  },
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker',
+  () => ({
+    default: ({
+      filterVar,
+      onChange,
+    }: {
+      filterVar?: (payload: MockVarPayload) => boolean
+      onChange: (items: Array<{ name: string }>) => void
+    }) => {
+      const allowed = filterVar ? filterVar({ type: 'text' }) : true
+      const blocked = filterVar ? filterVar({ type: 'image' }) : false
+      return (
+        <div>
+          <div>{allowed ? 'allowed' : 'blocked'}</div>
+          <div>{blocked ? 'allowed' : 'blocked'}</div>
+          <button type="button" onClick={() => onChange([{ name: 'var-1' }])}>
+            Pick Variable
+          </button>
+        </div>
+      )
+    },
+  }),
+)
 
 vi.mock('../../../key-validator/ValidateStatus', () => ({
   ValidatingTip: () => <div>Validating...</div>,

@@ -1,7 +1,10 @@
 'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import type { ToolPickerScope } from '@/app/components/workflow-shared/block-selector/tool-picker'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type {
+  ToolDefaultValue,
+  ToolValue,
+} from '@/app/components/workflow-shared/block-selector/types'
 import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'

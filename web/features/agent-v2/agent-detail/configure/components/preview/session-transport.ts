@@ -50,7 +50,7 @@ export type ProjectedMessage = {
   [key: string]: unknown
 }
 
-export type StreamMessageArgs = {
+export type SendMessageArgs = {
   agentId: string
   sessionId: string
   body: {
@@ -58,6 +58,11 @@ export type StreamMessageArgs = {
     text: string
     files: PreviewFileRef[]
   }
+}
+
+export type SubscribeEventsArgs = {
+  agentId: string
+  sessionId: string
   onEvent: (event: SessionStreamEvent) => void
   onError: (code: string, httpStatus?: number) => void
   onDone: () => void
@@ -68,7 +73,12 @@ export type StreamHandle = {
 }
 
 export type SessionTransport = {
-  streamMessage: (args: StreamMessageArgs) => StreamHandle
+  // Inject a message into the session (POST → 200 ack). Events do NOT come back
+  // on this call — they arrive on the session-level events channel below.
+  sendMessage: (args: SendMessageArgs) => Promise<void>
+  // Subscribe to the session's long-lived SSE events channel (all runs +
+  // system notices). Returns a handle to abort (leave the session).
+  subscribeEvents: (args: SubscribeEventsArgs) => StreamHandle
   createSession: (agentId: string) => Promise<{ sessionId: string }>
   listSessions: (agentId: string) => Promise<SessionSummary[]>
   getSession: (
@@ -81,8 +91,15 @@ export type SessionTransport = {
 
 const UNAVAILABLE = 'unavailable'
 const STREAM_READ_ERROR = 'stream_read_error'
-// Domain fault codes the backend surfaces on a 409 (contract §3.3).
-const INSTANCE_FAULT_CODES = new Set(['app_instance_unavailable', 'app_instance_maintenance'])
+// Domain fault codes the backend surfaces on a 409 (contract §3.3). Includes
+// `app_instance_initializing`: a serviceable session whose container was lost
+// mid-session heals into a rebuild and answers 409 initializing — the hook must
+// see that code (to re-arm the probe), not have it collapsed to `unavailable`.
+const INSTANCE_FAULT_CODES = new Set([
+  'app_instance_unavailable',
+  'app_instance_maintenance',
+  'app_instance_initializing',
+])
 
 function basePath(agentId: string): string {
   return `agent/${agentId}/preview/sessions`
@@ -92,37 +109,75 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError'
 }
 
+// A send that failed with a domain fault carries the code so the hook can map
+// it to an instance status (unavailable / maintenance / initializing).
+export class SendMessageError extends Error {
+  constructor(
+    readonly code: string,
+    readonly httpStatus?: number,
+  ) {
+    super(code)
+    this.name = 'SendMessageError'
+  }
+}
+
 /**
- * Send a message and stream the Runner SSE back, one flattened event at a time.
- * Mirrors `sseGeneratorPost`'s cookie-auth + CSRF + abort + line-buffer reader,
- * but decodes with the App-runtime event vocabulary via `parseSessionEvent`.
+ * Inject a message into the session (POST → 200 ack). Events are NOT returned
+ * here — they arrive on the session-level events channel (subscribeEvents). A
+ * domain fault (409 instance status) rejects with a SendMessageError so the
+ * caller can surface the instance state.
  */
-function streamMessage({
+async function sendMessage({ agentId, sessionId, body }: SendMessageArgs): Promise<void> {
+  const url = `${API_PREFIX}/${basePath(agentId)}/${sessionId}/messages`
+  const res = await globalThis.fetch(url, {
+    method: 'POST',
+    mode: 'cors',
+    credentials: 'include',
+    redirect: 'follow',
+    headers: new Headers({
+      [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
+      'Content-Type': 'application/json',
+    }),
+    body: JSON.stringify(body),
+  })
+  if (/^[23]\d{2}$/.test(String(res.status))) return
+  const data = (await res.json().catch(() => ({}))) as { code?: string }
+  const code = typeof data?.code === 'string' ? data.code : undefined
+  if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code))
+    throw new SendMessageError(code, 409)
+  throw new SendMessageError(UNAVAILABLE, res.status)
+}
+
+/**
+ * Subscribe to the session's long-lived SSE events channel (GET), yielding one
+ * flattened event at a time. Mirrors `sseGeneratorPost`'s cookie-auth + abort +
+ * line-buffer reader, decoding with `parseSessionEvent`. The stream carries all
+ * runs' events plus system notices until the client aborts (leaves the session)
+ * or the connection ends (onDone — the caller may resubscribe).
+ */
+function subscribeEvents({
   agentId,
   sessionId,
-  body,
   onEvent,
   onError,
   onDone,
-}: StreamMessageArgs): StreamHandle {
+}: SubscribeEventsArgs): StreamHandle {
   const abortController = new AbortController()
 
-  const url = `${API_PREFIX}/${basePath(agentId)}/${sessionId}/messages`
+  const url = `${API_PREFIX}/${basePath(agentId)}/${sessionId}/events`
   const options: RequestInit = {
-    method: 'POST',
+    method: 'GET',
     mode: 'cors',
     credentials: 'include',
     redirect: 'follow',
     signal: abortController.signal,
     headers: new Headers({
       [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-      'Content-Type': 'application/json',
     }),
-    body: JSON.stringify(body),
   }
 
   const fail = (error: unknown) => {
-    // Aborts are intentional (stop / leaving the page) — never surface them.
+    // Aborts are intentional (leaving the session) — never surface them.
     if (isAbortError(error)) return
     onError(STREAM_READ_ERROR)
   }
@@ -220,7 +275,8 @@ async function uploadFile(agentId: string, file: File): Promise<PreviewFileRef> 
 }
 
 export const previewSessionTransport: SessionTransport = {
-  streamMessage,
+  sendMessage,
+  subscribeEvents,
   createSession,
   listSessions,
   getSession,

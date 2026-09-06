@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "Opgeslagen. Het volgende bericht gebruikt de nieuwe configuratie en start een nieuwe sessie.",
   "agentDetail.configure.pendingNewSession.startNewSession": "Nieuwe sessie starten",
   "agentDetail.configure.preview.actions.copy": "Copy",
+  "agentDetail.configure.preview.actions.copied": "Copied",
+  "agentDetail.configure.preview.actions.expand": "Expand",
   "agentDetail.configure.preview.actions.scrollToBottom": "Scroll to bottom",
   "agentDetail.configure.preview.chatFeatures": "Chatfuncties",
   "agentDetail.configure.preview.empty.defaultAgentName": "Agent",

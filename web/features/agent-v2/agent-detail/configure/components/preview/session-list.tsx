@@ -1,7 +1,7 @@
 'use client'
 
 import type { SessionSummary, SessionTransport } from './session-transport'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { previewSessionTransport } from './session-transport'
 
@@ -10,10 +10,12 @@ export type SessionListProps = {
   activeSessionId: string | null
   transport?: SessionTransport
   onSelect: (sessionId: string) => void
-  // Bump to force a re-fetch of the list. The parent increments this after a
-  // conversation turn completes (message_end), by which point the backend has
-  // the newly-created session listed — fetching earlier (e.g. on activeSessionId
-  // change) races the backend's eventual consistency and misses the new session.
+  // Bumped by the parent after every turn completes (message_end) to signal
+  // "a new session may now be listed". It is only a hint: this component
+  // re-fetches on a bump ONLY when the active session is not yet in the list
+  // (i.e. it was just created and its first reply arrived). Continuing an
+  // already-listed session changes nothing, so a bump there is ignored instead
+  // of re-pulling the whole list on every message.
   refreshSignal?: number
 }
 
@@ -62,7 +64,32 @@ export function AgentPreviewSessionList({
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loading, setLoading] = useState(true)
 
+  // Read latest sessions/activeSessionId inside the refresh effect without
+  // listing them as deps — depending on activeSessionId would re-fetch on every
+  // session switch, re-introducing the backend-consistency race the refreshSignal
+  // gate exists to avoid.
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+  const activeSessionIdRef = useRef(activeSessionId)
+  activeSessionIdRef.current = activeSessionId
+  // Distinguishes a refreshSignal bump (turn completed) from a mount / agent
+  // switch: only a real bump applies the "already listed?" gate; mount and agent
+  // switch must always load the list from scratch.
+  const prevRefreshSignalRef = useRef(refreshSignal)
+
   useEffect(() => {
+    const bumped = refreshSignal !== prevRefreshSignalRef.current
+    prevRefreshSignalRef.current = refreshSignal
+    // On a bump, skip the fetch when the active session is already listed:
+    // continuing an existing session never changes the list. Only a
+    // not-yet-listed active session (just created, its first reply just arrived)
+    // is worth pulling for.
+    if (bumped) {
+      const active = activeSessionIdRef.current
+      const alreadyListed =
+        active !== null && sessionsRef.current.some((s) => s.session_id === active)
+      if (alreadyListed) return
+    }
     let cancelled = false
     transport
       .listSessions(agentId)
@@ -79,9 +106,9 @@ export function AgentPreviewSessionList({
     return () => {
       cancelled = true
     }
-    // Re-fetch on mount, agent switch, and whenever refreshSignal bumps (the
-    // parent bumps it after a turn completes, when the backend has the new
-    // session listed).
+    // Re-fetch on mount, agent switch, and on a refreshSignal bump — but a bump
+    // only fetches when the just-active session is not yet listed (guard above),
+    // so continuing an existing session no longer re-pulls the list.
   }, [agentId, transport, refreshSignal])
 
   const groups = useMemo(() => groupSessions(sessions), [sessions])

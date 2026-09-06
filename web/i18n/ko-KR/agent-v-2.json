@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "저장되었습니다. 다음 메시지는 새 구성을 사용하며 새 세션을 시작합니다.",
   "agentDetail.configure.pendingNewSession.startNewSession": "새 세션 시작",
   "agentDetail.configure.preview.actions.copy": "복사",
+  "agentDetail.configure.preview.actions.copied": "복사됨",
+  "agentDetail.configure.preview.actions.expand": "확대",
   "agentDetail.configure.preview.actions.scrollToBottom": "맨 아래로 스크롤",
   "agentDetail.configure.preview.chatFeatures": "채팅 기능",
   "agentDetail.configure.preview.empty.defaultAgentName": "에이전트",

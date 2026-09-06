@@ -4,7 +4,11 @@ import type { InputVar, MoreInfo } from '@/app/components/workflow-shared/types'
 import { produce } from 'immer'
 import { getStringSelectorTranslate } from '@/app/components/app/configuration/utils'
 import { DEFAULT_FILE_UPLOAD_SETTING } from '@/app/components/workflow-shared/constants'
-import { ChangeType, InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
+import {
+  ChangeType,
+  InputVarType,
+  SupportUploadFileTypes,
+} from '@/app/components/workflow-shared/types'
 
 export const TEXT_MAX_LENGTH = 256
 export const CHECKBOX_DEFAULT_TRUE_VALUE = 'true'

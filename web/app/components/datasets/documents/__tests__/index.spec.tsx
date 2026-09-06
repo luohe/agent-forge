@@ -520,9 +520,7 @@ describe('Documents', () => {
 
       screen.getByTestId('add-document-btn').click()
 
-      expect(mockPush).toHaveBeenCalledWith(
-        '/datasets/test-dataset-id/documents/create',
-      )
+      expect(mockPush).toHaveBeenCalledWith('/datasets/test-dataset-id/documents/create')
     })
 
     it('should navigate from empty element add button', () => {

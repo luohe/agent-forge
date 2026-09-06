@@ -112,13 +112,16 @@ vi.mock('@langgenius/dify-ui/select', async () => {
   }
 })
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
-  default: ({ name, onChange }: { name: string; onChange: (value: boolean) => void }) => (
-    <button type="button" data-testid={`bool-input-${name}`} onClick={() => onChange(true)}>
-      bool-input
-    </button>
-  ),
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input',
+  () => ({
+    default: ({ name, onChange }: { name: string; onChange: (value: boolean) => void }) => (
+      <button type="button" data-testid={`bool-input-${name}`} onClick={() => onChange(true)}>
+        bool-input
+      </button>
+    ),
+  }),
+)
 
 vi.mock('@/app/components/base/image-uploader/text-generation-image-uploader', () => ({
   default: ({

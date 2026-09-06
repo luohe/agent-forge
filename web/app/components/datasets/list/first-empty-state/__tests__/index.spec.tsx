@@ -19,9 +19,10 @@ describe('DatasetFirstEmptyState', () => {
   it('links to dataset creation when creation is available', () => {
     render(<DatasetFirstEmptyState canConnectExternalDataset canCreateDataset />)
 
-    expect(
-      screen.getByRole('link', { name: /dataset\.firstEmpty\.createTitle/ }),
-    ).toHaveAttribute('href', '/datasets/create')
+    expect(screen.getByRole('link', { name: /dataset\.firstEmpty\.createTitle/ })).toHaveAttribute(
+      'href',
+      '/datasets/create',
+    )
   })
 
   it('exposes step-by-step tour targets for the empty knowledge actions', () => {

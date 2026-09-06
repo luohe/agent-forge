@@ -5,7 +5,10 @@ import type {
   MCPServerDetail,
   Tool,
 } from '@/app/components/tools/types'
-import type { RAGRecommendedPlugins, ToolWithProvider } from '@/app/components/workflow-shared/types'
+import type {
+  RAGRecommendedPlugins,
+  ToolWithProvider,
+} from '@/app/components/workflow-shared/types'
 import type { AppIconType } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CollectionType } from '@/app/components/tools/types'

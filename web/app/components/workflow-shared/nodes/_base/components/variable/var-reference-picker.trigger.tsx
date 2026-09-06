@@ -8,7 +8,12 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow-shared/block-selector/types'
-import type { Node, ToolWithProvider, ValueSelector, Var } from '@/app/components/workflow-shared/types'
+import type {
+  Node,
+  ToolWithProvider,
+  ValueSelector,
+  Var,
+} from '@/app/components/workflow-shared/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {

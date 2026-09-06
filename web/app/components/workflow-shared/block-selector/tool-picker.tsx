@@ -75,7 +75,8 @@ export function ToolPickerContent({
   const shouldFetchCustomTools = scope !== 'plugins' && scope !== 'workflow'
   const { data: customTools } = useAllCustomTools(shouldFetchCustomTools)
   const invalidateCustomTools = useInvalidateAllCustomTools()
-  const shouldFetchWorkflowTools = !excludeWorkflowTools && scope !== 'plugins' && scope !== 'custom'
+  const shouldFetchWorkflowTools =
+    !excludeWorkflowTools && scope !== 'plugins' && scope !== 'custom'
   const { data: workflowTools } = useAllWorkflowTools(shouldFetchWorkflowTools)
   const { data: mcpTools } = useAllMCPTools()
   const invalidateBuiltInTools = useInvalidateAllBuiltInTools()

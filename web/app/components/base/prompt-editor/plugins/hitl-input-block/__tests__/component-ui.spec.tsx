@@ -8,7 +8,11 @@ import type { ValueSelector } from '@/app/components/workflow-shared/types'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
-import { BlockEnum, InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
+import {
+  BlockEnum,
+  InputVarType,
+  SupportUploadFileTypes,
+} from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import HITLInputComponentUI from '../component-ui'
 import { HITLInputNode } from '../node'

@@ -103,32 +103,35 @@ vi.mock('@langgenius/dify-ui/select', async () => {
   }
 })
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
-  default: ({
-    name,
-    value,
-    required,
-    onChange,
-    readonly,
-  }: {
-    name: string
-    value: boolean
-    required?: boolean
-    onChange: (value: boolean) => void
-    readonly?: boolean
-  }) => (
-    <div data-testid={`bool-input-${name}`}>
-      <input
-        type="checkbox"
-        checked={value}
-        onChange={(e) => onChange(e.target.checked)}
-        disabled={readonly}
-        data-required={required}
-      />
-      <span>{name}</span>
-    </div>
-  ),
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input',
+  () => ({
+    default: ({
+      name,
+      value,
+      required,
+      onChange,
+      readonly,
+    }: {
+      name: string
+      value: boolean
+      required?: boolean
+      onChange: (value: boolean) => void
+      readonly?: boolean
+    }) => (
+      <div data-testid={`bool-input-${name}`}>
+        <input
+          type="checkbox"
+          checked={value}
+          onChange={(e) => onChange(e.target.checked)}
+          disabled={readonly}
+          data-required={required}
+        />
+        <span>{name}</span>
+      </div>
+    ),
+  }),
+)
 
 // Extended type to match runtime behavior (includes 'paragraph', 'checkbox', 'default')
 type ExtendedPromptVariable = {

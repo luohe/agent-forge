@@ -1,6 +1,10 @@
 import type { InputVar } from '@/app/components/workflow-shared/types'
 import { DEFAULT_FILE_UPLOAD_SETTING } from '@/app/components/workflow-shared/constants'
-import { ChangeType, InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
+import {
+  ChangeType,
+  InputVarType,
+  SupportUploadFileTypes,
+} from '@/app/components/workflow-shared/types'
 import { withSelectorKey } from '@/test/i18n-mock'
 import {
   buildSelectOptions,

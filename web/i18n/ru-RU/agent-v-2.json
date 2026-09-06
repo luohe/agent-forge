@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "Сохранено. Следующее сообщение будет использовать новую конфигурацию и начнёт новую сессию.",
   "agentDetail.configure.pendingNewSession.startNewSession": "Начать новую сессию",
   "agentDetail.configure.preview.actions.copy": "Копировать",
+  "agentDetail.configure.preview.actions.copied": "Скопировано",
+  "agentDetail.configure.preview.actions.expand": "Развернуть",
   "agentDetail.configure.preview.actions.scrollToBottom": "Прокрутить вниз",
   "agentDetail.configure.preview.chatFeatures": "Функции чата",
   "agentDetail.configure.preview.empty.defaultAgentName": "Агент",

@@ -65,11 +65,8 @@ describe('createActions', () => {
   })
 
   it('uses the workflow-owned node action on workflow pages', () => {
-    expect((createActions(true) as Record<string, ActionItem>).node!.title).toBe(
-      'Workflow Nodes',
-    )
+    expect((createActions(true) as Record<string, ActionItem>).node!.title).toBe('Workflow Nodes')
   })
-
 })
 
 describe('getActionSearchTerm', () => {

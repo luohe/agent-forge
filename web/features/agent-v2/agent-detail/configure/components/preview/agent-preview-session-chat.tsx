@@ -4,7 +4,7 @@ import type { AppendMessage } from '@assistant-ui/react'
 import type { AgentIconType } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentPreviewChatController } from './chat-conversation'
-import type { UseAgentSessionResult } from './hooks/use-agent-session'
+import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-agent-session'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
@@ -18,6 +18,23 @@ import { AgentPreviewSessionList } from './session-list'
 // The App runtime session is unusable for sending in these states; the panel
 // shows a notice + retry instead of a live composer.
 const DEGRADED_STATUSES = new Set(['unavailable', 'maintenance'])
+
+// A short human label for a system notice banner. System notices are secondary
+// info (rate limits, conversation resets); we surface the type in a readable
+// form rather than minting a full i18n key per SDK subtype.
+function describeSystemNotice(notice: PreviewSystemNotice): string {
+  const label = notice.type
+    .replace(/[._]/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim()
+  const summary =
+    typeof notice.data.summary === 'string'
+      ? notice.data.summary
+      : typeof notice.data.message === 'string'
+        ? notice.data.message
+        : ''
+  return summary ? `${label}: ${summary}` : label
+}
 
 export type AgentPreviewSessionChatProps = {
   agentId: string
@@ -137,11 +154,23 @@ export function AgentPreviewSessionChat({
     sessionId,
     onSessionIdChange,
   })
-  const { messages, instanceStatus, isRunning, canSend, sendMessage, stop, refresh } = session
+  const {
+    messages,
+    instanceStatus,
+    isRunning,
+    canSend,
+    sendMessage,
+    stop,
+    refresh,
+    systemNotices,
+  } = session
 
-  // Refresh the session list when a turn finishes (isRunning true→false). By then
-  // the backend has the just-created session listed; refreshing earlier (on
-  // activeSessionId change) races its eventual consistency and misses it.
+  // Signal the session list after each turn finishes (isRunning true→false)
+  // that a new session may now be listed. This is only a hint: the list itself
+  // decides whether to re-fetch (it does so only when the active session isn't
+  // yet listed — i.e. it was just created). Signalling on every turn is fine
+  // because continuing an already-listed session is ignored downstream, so the
+  // list is not re-pulled on every message.
   const [sessionListRefresh, setSessionListRefresh] = useState(0)
   const prevIsRunningRef = useRef(isRunning)
   useEffect(() => {
@@ -214,6 +243,19 @@ export function AgentPreviewSessionChat({
   const isEmpty = messages.length === 0
   const agentDisplayName =
     agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])
+  // init is launch metadata and hook.* is internal plumbing — neither is a
+  // user-facing notice, so filter them out of the banner (they still reach the
+  // client; this is a rendering choice, not a drop). Then keep only the latest
+  // notice per type (a reconnect/refresh can re-emit the same kind repeatedly)
+  // and cap the banner so it never floods the header.
+  const visibleSystemNotices = (() => {
+    const meaningful = (systemNotices ?? []).filter(
+      (n) => n.type !== 'init' && !n.type.startsWith('hook.'),
+    )
+    const latestByType = new Map<string, PreviewSystemNotice>()
+    for (const n of meaningful) latestByType.set(n.type, n)
+    return [...latestByType.values()].slice(-3)
+  })()
 
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden">
@@ -257,6 +299,19 @@ export function AgentPreviewSessionChat({
         <div className="flex h-10 shrink-0 items-center border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">
           <span className="truncate">{agentDisplayName}</span>
         </div>
+        {visibleSystemNotices.length > 0 && (
+          <div className="shrink-0 border-b border-divider-subtle bg-background-section px-3 py-1.5">
+            {visibleSystemNotices.map((notice) => (
+              <div
+                key={notice.id}
+                className="flex items-center gap-1.5 body-xs-regular text-text-tertiary"
+              >
+                <span aria-hidden className="i-ri-information-line size-3.5 shrink-0" />
+                <span className="truncate">{describeSystemNotice(notice)}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="min-h-0 flex-1">
           <AssistantRuntimeProvider runtime={runtime}>
             <PreviewThread

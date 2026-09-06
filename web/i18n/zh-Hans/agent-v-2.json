@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "已保存。下一条消息将使用新配置并开始新会话。",
   "agentDetail.configure.pendingNewSession.startNewSession": "开始新会话",
   "agentDetail.configure.preview.actions.copy": "复制",
+  "agentDetail.configure.preview.actions.copied": "已复制",
+  "agentDetail.configure.preview.actions.expand": "放大",
   "agentDetail.configure.preview.actions.scrollToBottom": "滚动到底部",
   "agentDetail.configure.preview.chatFeatures": "Chat 功能",
   "agentDetail.configure.preview.empty.defaultAgentName": "Agent",

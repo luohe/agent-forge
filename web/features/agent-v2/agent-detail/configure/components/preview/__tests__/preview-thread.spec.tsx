@@ -1,6 +1,6 @@
 import type { PreviewChatMessage } from '../hooks/use-agent-session'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { toThreadMessageLike } from '../preview-message-converter'
 import { PreviewThread } from '../preview-thread'
 
@@ -14,6 +14,13 @@ vi.mock('@/app/components/base/markdown', () => ({
     </div>
   ),
 }))
+
+// Tool pane copy uses copy-to-clipboard + toast; stub both so the copy action
+// is observable without touching the real clipboard or toast portal. vi.mock is
+// hoisted above imports, so the shared mock must be created via vi.hoisted.
+const { copyMock } = vi.hoisted(() => ({ copyMock: vi.fn() }))
+vi.mock('copy-to-clipboard', () => ({ default: (text: string) => copyMock(text) }))
+vi.mock('@langgenius/dify-ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 // Mount PreviewThread against a read-only ExternalStoreRuntime seeded with a
 // fixed message list, so we assert what the tool-call parts render — the same
@@ -102,6 +109,140 @@ describe('PreviewThread tool-call rendering', () => {
     const tool = screen.getByTestId('preview-tool-call')
     expect(tool).toHaveAttribute('data-error', 'true')
     expect(tool).toHaveTextContent('Bash')
+  })
+})
+
+describe('PreviewThread tool-call IN/OUT panes', () => {
+  beforeEach(() => copyMock.mockClear())
+
+  it('shows only an IN pane while running (no OUT until a result arrives)', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              { toolUseId: 'tu-1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('IN')).toBeInTheDocument()
+    expect(screen.queryByText('OUT')).not.toBeInTheDocument()
+  })
+
+  it('renders IN and OUT panes once the tool call completes', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-1',
+                name: 'Read',
+                args: { file_path: '/x' },
+                result: 'file body',
+                isError: false,
+                status: 'done',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('IN')).toBeInTheDocument()
+    expect(screen.getByText('OUT')).toBeInTheDocument()
+    expect(screen.getByText('file body')).toBeInTheDocument()
+  })
+
+  it('surfaces the description arg next to the tool name', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-1',
+                name: 'Bash',
+                args: { command: 'ls', description: 'List files' },
+                result: 'ok',
+                status: 'done',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('List files')).toBeInTheDocument()
+  })
+
+  it('copies the OUT pane text when its copy tool is clicked', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-1',
+                name: 'Read',
+                args: { file_path: '/x' },
+                result: 'file body',
+                status: 'done',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    // Only the OUT pane's copy button carries this label while the dialog is closed.
+    const copyButton = screen.getByRole('button', {
+      name: 'agentV2.agentDetail.configure.preview.actions.copy OUT',
+    })
+    fireEvent.click(copyButton)
+    expect(copyMock).toHaveBeenCalledWith('file body')
+  })
+
+  it('opens a dialog with the full pane content when expand is clicked', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'tu-1',
+                name: 'Read',
+                args: { file_path: '/x' },
+                result: 'the full result body',
+                status: 'done',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+    // Only the OUT pane's expand button carries this label before the dialog opens.
+    const expandButton = screen.getByRole('button', {
+      name: 'agentV2.agentDetail.configure.preview.actions.expand OUT',
+    })
+    // Expand OUT; the same text now appears both inline and in the dialog.
+    fireEvent.click(expandButton)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getAllByText('the full result body').length).toBeGreaterThan(1)
   })
 })
 

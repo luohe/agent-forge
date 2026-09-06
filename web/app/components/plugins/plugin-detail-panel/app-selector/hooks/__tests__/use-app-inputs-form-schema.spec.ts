@@ -1,6 +1,10 @@
 import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { BlockEnum, InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
+import {
+  BlockEnum,
+  InputVarType,
+  SupportUploadFileTypes,
+} from '@/app/components/workflow-shared/types'
 import { AppModeEnum, Resolution } from '@/types/app'
 import { useAppInputsFormSchema } from '../use-app-inputs-form-schema'
 

@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "تم الحفظ. ستستخدم الرسالة التالية الإعداد الجديد وستبدأ جلسة جديدة.",
   "agentDetail.configure.pendingNewSession.startNewSession": "بدء جلسة جديدة",
   "agentDetail.configure.preview.actions.copy": "Copy",
+  "agentDetail.configure.preview.actions.copied": "Copied",
+  "agentDetail.configure.preview.actions.expand": "Expand",
   "agentDetail.configure.preview.actions.scrollToBottom": "Scroll to bottom",
   "agentDetail.configure.preview.chatFeatures": "ميزات الدردشة",
   "agentDetail.configure.preview.empty.defaultAgentName": "وكيل",

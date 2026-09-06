@@ -21,7 +21,32 @@ type ToolCallArgs = Extract<MessagePart, { type: 'tool-call' }>['args']
 // A tool invocation becomes assistant-ui's native `tool-call` part. toolCallId
 // pairs the call with its result cell; result/isError are omitted while the
 // tool is still running (result undefined) so the part reads as in-flight.
+// A Task/Agent tool that spawned a subagent folds the subagent's own answer
+// text (`childText`) and nested tool calls (`children`) into the result so its
+// activity is visible under the parent tool card (assistant-ui parts are flat,
+// so the subagent is surfaced through the result rather than a nested part).
 function toToolCallPart(inv: ToolInvocation): MessagePart {
+  const hasSubagent =
+    (inv.childText !== undefined && inv.childText !== '') ||
+    (inv.children !== undefined && inv.children.length > 0)
+  const result = hasSubagent
+    ? {
+        ...(inv.result !== undefined ? { result: inv.result } : {}),
+        subagent: {
+          ...(inv.childText ? { text: inv.childText } : {}),
+          ...(inv.children && inv.children.length > 0
+            ? {
+                tools: inv.children.map((c) => ({
+                  name: c.name,
+                  args: c.args,
+                  result: c.result,
+                  status: c.status,
+                })),
+              }
+            : {}),
+        },
+      }
+    : inv.result
   return {
     type: 'tool-call',
     toolCallId: inv.toolUseId,
@@ -29,7 +54,7 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
     // args originate from JSON tool input, so they are JSON-safe at runtime; the
     // cast bridges our Record<string, unknown> to the part's JSON-object type.
     args: (inv.args ?? {}) as ToolCallArgs,
-    ...(inv.result !== undefined ? { result: inv.result } : {}),
+    ...(result !== undefined ? { result } : {}),
     ...(inv.isError !== undefined ? { isError: inv.isError } : {}),
   }
 }

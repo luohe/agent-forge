@@ -1,4 +1,8 @@
-import type { CommonNodeType, ValueSelector, Variable } from '@/app/components/workflow-shared/types'
+import type {
+  CommonNodeType,
+  ValueSelector,
+  Variable,
+} from '@/app/components/workflow-shared/types'
 
 export enum Method {
   get = 'get',

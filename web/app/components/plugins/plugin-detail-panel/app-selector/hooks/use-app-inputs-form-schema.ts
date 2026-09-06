@@ -5,7 +5,11 @@ import type { App } from '@/types/app'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { useMemo } from 'react'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
-import { BlockEnum, InputVarType, SupportUploadFileTypes } from '@/app/components/workflow-shared/types'
+import {
+  BlockEnum,
+  InputVarType,
+  SupportUploadFileTypes,
+} from '@/app/components/workflow-shared/types'
 import { useAppDetail } from '@/service/use-apps'
 import { useFileUploadConfig } from '@/service/use-common'
 import { useAppWorkflow } from '@/service/use-workflow'

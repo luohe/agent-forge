@@ -1,7 +1,10 @@
 'use client'
 import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type {
+  ToolDefaultValue,
+  ToolValue,
+} from '@/app/components/workflow-shared/block-selector/types'
 import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AgentTool } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'

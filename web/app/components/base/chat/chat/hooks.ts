@@ -1042,9 +1042,15 @@ export const useChat = (
               const historyAnswerFiles = getHistoryAnswerFiles(newResponseItem)
               const hasPersistedAnswer = !!historyAnswer.trim()
               updateChatTreeNode(responseItem.id, {
-                content: hasPersistedAnswer ? (isUseAgentThought ? '' : historyAnswer) : responseItem.content,
+                content: hasPersistedAnswer
+                  ? isUseAgentThought
+                    ? ''
+                    : historyAnswer
+                  : responseItem.content,
                 agent_thoughts: historyAgentThoughts,
-                agent_response_parts: hasPersistedAnswer ? undefined : responseItem.agent_response_parts,
+                agent_response_parts: hasPersistedAnswer
+                  ? undefined
+                  : responseItem.agent_response_parts,
                 citation: newResponseItem.retriever_resources,
                 reasoningContent: newResponseItem.metadata?.reasoning,
                 reasoningFinished: true,

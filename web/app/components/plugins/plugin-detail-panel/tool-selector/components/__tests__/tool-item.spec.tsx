@@ -21,9 +21,12 @@ vi.mock('@/app/components/workflow-shared/nodes/_base/components/mcp-tool-availa
   }),
 }))
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/mcp-tool-not-support-tooltip', () => ({
-  default: () => <div data-testid="mcp-tooltip">mcp unavailable</div>,
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/mcp-tool-not-support-tooltip',
+  () => ({
+    default: () => <div data-testid="mcp-tooltip">mcp unavailable</div>,
+  }),
+)
 
 vi.mock('@/app/components/workflow-shared/nodes/_base/components/install-plugin-button', () => ({
   InstallPluginButton: ({ onSuccess }: { onSuccess: () => void }) => (

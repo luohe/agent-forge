@@ -29,11 +29,7 @@ import { CollectionType } from '@/app/components/tools/types'
 import { toolParametersToFormSchemas } from '@/app/components/tools/utils/to-form-schema'
 import { useLocale } from '@/context/i18n'
 import { getLanguage } from '@/i18n-config/language'
-import {
-  fetchBuiltInToolList,
-  fetchCustomToolList,
-  fetchModelToolList,
-} from '@/service/tools'
+import { fetchBuiltInToolList, fetchCustomToolList, fetchModelToolList } from '@/service/tools'
 
 type Props = Readonly<{
   showBackButton?: boolean
@@ -91,8 +87,7 @@ const SettingBuiltInTool: FC<Props> = ({
           ;(async function () {
             if (isModel) resolve(await fetchModelToolList(collection.name))
             else if (isBuiltIn) resolve(await fetchBuiltInToolList(collection.name))
-            else if (collection.type === CollectionType.workflow)
-              resolve([])
+            else if (collection.type === CollectionType.workflow) resolve([])
             else resolve(await fetchCustomToolList(collection.name))
           })()
         })

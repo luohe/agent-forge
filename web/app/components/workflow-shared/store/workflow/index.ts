@@ -15,6 +15,8 @@ import type { VersionSliceShape } from './version-slice'
 import type { WorkflowDraftSliceShape } from './workflow-draft-slice'
 import type { WorkflowSliceShape } from './workflow-slice'
 import type { WorkflowSliceShape as WorkflowAppSliceShape } from '@/app/components/workflow-app/store/workflow/workflow-slice'
+import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
+import type { RAGPipelineVariables } from '@/models/pipeline'
 import { use } from 'react'
 import { temporal } from 'zundo'
 import { useStore as useZustandStore } from 'zustand'
@@ -38,9 +40,6 @@ import { createToolSlice } from './tool-slice'
 import { createVersionSlice } from './version-slice'
 import { createWorkflowDraftSlice } from './workflow-draft-slice'
 import { createWorkflowSlice } from './workflow-slice'
-
-import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
-import type { RAGPipelineVariables } from '@/models/pipeline'
 
 export type RagPipelineSliceShape = {
   pipelineId: string

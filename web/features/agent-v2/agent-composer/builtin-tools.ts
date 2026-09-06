@@ -122,7 +122,9 @@ export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
     dependencies: BACKGROUND_TASK_TOOLS,
   },
   // Hidden, always-on: the agent's own todo tracking (replaces the deprecated
-  // TodoWrite; SDK v2.1.142+ uses these Task* tools instead).
+  // TodoWrite; SDK v2.1.142+ uses these Task* tools instead). Never stored in a
+  // whitelist — the backend injects them into every launch (ALL_TOOLS
+  // _ALWAYS_ON_TOOLS), so narrowing the whitelist never removes them.
   { name: 'TaskCreate', hidden: true },
   { name: 'TaskUpdate', hidden: true },
   { name: 'TaskGet', hidden: true },

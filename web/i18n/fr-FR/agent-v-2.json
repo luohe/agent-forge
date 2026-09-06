@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "Enregistré. Le prochain message utilisera la nouvelle configuration et démarrera une nouvelle session.",
   "agentDetail.configure.pendingNewSession.startNewSession": "Démarrer une nouvelle session",
   "agentDetail.configure.preview.actions.copy": "Copier",
+  "agentDetail.configure.preview.actions.copied": "Copié",
+  "agentDetail.configure.preview.actions.expand": "Agrandir",
   "agentDetail.configure.preview.actions.scrollToBottom": "Défiler vers le bas",
   "agentDetail.configure.preview.chatFeatures": "Fonctionnalités de chat",
   "agentDetail.configure.preview.empty.defaultAgentName": "Agent",

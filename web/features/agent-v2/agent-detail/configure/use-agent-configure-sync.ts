@@ -49,8 +49,6 @@ export function useAgentConfigureSync({
   const isDirty = useAtomValue(isAgentComposerDirtyAtom)
   const [isSaving, setIsSaving] = useState(false)
   const [saveErrored, setSaveErrored] = useState(false)
-  const [savedRevision, setSavedRevision] = useState(0)
-  const bumpSavedRevision = useCallback(() => setSavedRevision((revision) => revision + 1), [])
   const baseConfigRef = useRef(baseConfig)
   const currentModelRef = useRef(currentModel)
   const enabledRef = useRef(enabled)
@@ -156,7 +154,6 @@ export function useAgentConfigureSync({
       }
 
       setSaveErrored(false)
-      bumpSavedRevision()
       applySavedDraft({
         draftBaseline,
         draftKey: savedDraftKey,
@@ -424,6 +421,5 @@ export function useAgentConfigureSync({
     publishDraft,
     saveDraft,
     saveState,
-    savedRevision,
   }
 }

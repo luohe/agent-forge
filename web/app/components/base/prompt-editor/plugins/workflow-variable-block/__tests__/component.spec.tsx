@@ -70,11 +70,14 @@ vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/variab
     )
   },
 }))
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-full-path-panel', () => ({
-  default: (props: { nodeName: string; path: string[]; varType: Type; nodeType?: BlockEnum }) => (
-    <div data-testid="var-full-path-panel">{props.nodeName}</div>
-  ),
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/variable/var-full-path-panel',
+  () => ({
+    default: (props: { nodeName: string; path: string[]; varType: Type; nodeType?: BlockEnum }) => (
+      <div data-testid="var-full-path-panel">{props.nodeName}</div>
+    ),
+  }),
+)
 
 const mockRegisterCommand = vi.fn()
 const mockHasNodes = vi.fn()

@@ -2,7 +2,10 @@
 
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { ToolSettingTarget } from './types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type {
+  ToolDefaultValue,
+  ToolValue,
+} from '@/app/components/workflow-shared/block-selector/types'
 import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type {
   AgentCliTool,

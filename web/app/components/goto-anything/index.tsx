@@ -207,10 +207,7 @@ function GotoAnythingDialog() {
   const [searchQuery, setSearchQuery] = useState('')
   const [activePlugin, setActivePlugin] = useState<Plugin>()
   const inputRef = useRef<HTMLInputElement>(null)
-  const actions = useMemo(
-    () => createActions(isWorkflowPage),
-    [isWorkflowPage],
-  )
+  const actions = useMemo(() => createActions(isWorkflowPage), [isWorkflowPage])
   const trimmedSearchQuery = searchQuery.trim()
   const isCommandsMode = isCommandSelectionQuery(searchQuery, actions)
   const searchMode = getSearchMode(searchQuery, isCommandsMode, actions)

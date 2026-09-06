@@ -4,7 +4,11 @@ import type {
 } from '@/app/components/workflow-shared/nodes/human-input/types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { InputVarType, SupportUploadFileTypes, VarType } from '@/app/components/workflow-shared/types'
+import {
+  InputVarType,
+  SupportUploadFileTypes,
+  VarType,
+} from '@/app/components/workflow-shared/types'
 import { TransferMethod } from '@/types/app'
 import InputField from '../input-field'
 
@@ -16,16 +20,19 @@ type VarReferencePickerProps = {
 let lastVarReferencePickerProps: VarReferencePickerProps | undefined
 let fileUploadSettingMaxLength: number | undefined = 4
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
-  default: (props: VarReferencePickerProps) => {
-    lastVarReferencePickerProps = props
-    return (
-      <button type="button" onClick={() => props.onChange(['node-a', 'var-a'])}>
-        pick-variable
-      </button>
-    )
-  },
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker',
+  () => ({
+    default: (props: VarReferencePickerProps) => {
+      lastVarReferencePickerProps = props
+      return (
+        <button type="button" onClick={() => props.onChange(['node-a', 'var-a'])}>
+          pick-variable
+        </button>
+      )
+    },
+  }),
+)
 
 vi.mock('@/app/components/app/configuration/config-var/config-modal/type-select', () => ({
   __esModule: true,

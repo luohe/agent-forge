@@ -1,7 +1,10 @@
 import type { RefObject } from 'react'
 import type { Viewport } from 'reactflow'
 import type { ErrorHandleTypeEnum } from '@/app/components/workflow-shared/nodes/_base/components/error-handle/types'
-import type { FormInputItem, UserAction } from '@/app/components/workflow-shared/nodes/human-input/types'
+import type {
+  FormInputItem,
+  UserAction,
+} from '@/app/components/workflow-shared/nodes/human-input/types'
 import type {
   BlockEnum,
   CommonNodeType,

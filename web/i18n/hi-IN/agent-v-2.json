@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "सहेजा गया. अगला संदेश नई कॉन्फ़िगरेशन का उपयोग करेगा और नया सत्र शुरू करेगा.",
   "agentDetail.configure.pendingNewSession.startNewSession": "नया सत्र शुरू करें",
   "agentDetail.configure.preview.actions.copy": "Copy",
+  "agentDetail.configure.preview.actions.copied": "Copied",
+  "agentDetail.configure.preview.actions.expand": "Expand",
   "agentDetail.configure.preview.actions.scrollToBottom": "Scroll to bottom",
   "agentDetail.configure.preview.chatFeatures": "चैट सुविधाएँ",
   "agentDetail.configure.preview.empty.defaultAgentName": "एजेंट",

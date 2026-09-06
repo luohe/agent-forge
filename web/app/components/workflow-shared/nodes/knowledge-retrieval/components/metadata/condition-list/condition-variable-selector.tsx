@@ -1,4 +1,9 @@
-import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow-shared/types'
+import type {
+  Node,
+  NodeOutPutVar,
+  ValueSelector,
+  Var,
+} from '@/app/components/workflow-shared/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'

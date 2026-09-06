@@ -1,7 +1,10 @@
 'use client'
 import type { ReasoningConfigValue } from '../components/reasoning-config-form'
 import type { ToolParameter } from '@/app/components/tools/types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow-shared/block-selector/types'
+import type {
+  ToolDefaultValue,
+  ToolValue,
+} from '@/app/components/workflow-shared/block-selector/types'
 import type { ResourceVarInputs } from '@/app/components/workflow-shared/nodes/_base/types'
 import { useCallback, useMemo, useState } from 'react'
 import { CollectionType } from '@/app/components/tools/types'

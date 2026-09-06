@@ -167,6 +167,8 @@
   "agentDetail.configure.pendingNewSession.message": "Kaydedildi. Sonraki mesaj yeni yapılandırmayı kullanacak ve yeni bir oturum başlatacak.",
   "agentDetail.configure.pendingNewSession.startNewSession": "Yeni oturum başlat",
   "agentDetail.configure.preview.actions.copy": "Copy",
+  "agentDetail.configure.preview.actions.copied": "Copied",
+  "agentDetail.configure.preview.actions.expand": "Expand",
   "agentDetail.configure.preview.actions.scrollToBottom": "Scroll to bottom",
   "agentDetail.configure.preview.chatFeatures": "Sohbet Özellikleri",
   "agentDetail.configure.preview.empty.defaultAgentName": "Ajan",

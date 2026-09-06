@@ -105,7 +105,7 @@ export const getIntegrationRedirectPathByLegacyToolsSearchParams = (
     sectionParam && isIntegrationSection(sectionParam)
       ? sectionParam
       : categoryParam && isToolCategory(categoryParam)
-        ? sectionByToolCategory[categoryParam] ?? 'builtin'
+        ? (sectionByToolCategory[categoryParam] ?? 'builtin')
         : 'builtin'
 
   const preservedSearchParams = new URLSearchParams()

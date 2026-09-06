@@ -22,7 +22,7 @@ import {
   reduceSessionState,
   toolEventsToInvocations,
 } from '../session-command-state'
-import { previewSessionTransport } from '../session-transport'
+import { previewSessionTransport, SendMessageError } from '../session-transport'
 
 export type PreviewInstanceStatus = 'initializing' | 'ready' | 'unavailable' | 'maintenance'
 
@@ -42,6 +42,14 @@ export type SendMessageInput = {
   files: PreviewFileRef[]
 }
 
+// A non-conversational SDK notice surfaced to the UI (init / task_* / rate_limit
+// / conversation_reset / hook.* / mirror_error). `type` routes rendering.
+export type PreviewSystemNotice = {
+  id: string
+  type: string
+  data: Record<string, unknown>
+}
+
 export type UseAgentSessionArgs = {
   agentId: string
   sessionId: string | null
@@ -55,6 +63,7 @@ export type UseAgentSessionResult = {
   isRunning: boolean
   canSend: boolean
   error: string | null
+  systemNotices: PreviewSystemNotice[]
   sendMessage: (input: SendMessageInput) => Promise<void>
   stop: () => void
   refresh: () => Promise<void>
@@ -128,7 +137,18 @@ export function useAgentSession({
   const [runState, setRunState] = useState<SessionState>(createInitialSessionState)
   const [history, setHistory] = useState<PreviewChatMessage[]>([])
   const [instanceStatus, setInstanceStatus] = useState<PreviewInstanceStatus>('initializing')
+  // Bumped to re-arm the detail probe after a mid-session container loss: the
+  // probe stops once it sees `ready`, so an in-session heal (send/events 409
+  // `app_instance_initializing`) has to explicitly restart polling. Kept separate
+  // from `instanceStatus` in the effect deps so ONLY an explicit re-probe request
+  // re-runs it — not every status write (which would clobber optimistic state and
+  // risk a ready→re-run→ready loop).
+  const [reprobeNonce, setReprobeNonce] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  // System notices (rate-limit / conversation-reset / mirror-error / init, etc.)
+  // are not part of the conversation turns; they are surfaced separately so the
+  // UI can show them as transient banners. Full passthrough: never dropped.
+  const [systemNotices, setSystemNotices] = useState<PreviewSystemNotice[]>([])
 
   // Refs let onEvent read the latest run state without re-subscribing the
   // transport callback on every token.
@@ -139,6 +159,10 @@ export function useAgentSession({
   // True once the user has driven local activity (sent a message) for the
   // current session, so a late history fetch never clobbers optimistic state.
   const hasLocalActivityRef = useRef(false)
+  // The sessionId the probe effect last ran a fresh-session reset for, so a bare
+  // re-probe (reprobeNonce bump, same session) is distinguished from a real
+  // session switch and does not wipe optimistic state.
+  const lastProbedSessionIdRef = useRef<string | null>(null)
   // Parent passes a fresh inline callback each render; hold it in a ref so the
   // probe effect can call it without listing it as a dependency (which would
   // otherwise re-run the effect on every parent render).
@@ -167,6 +191,15 @@ export function useAgentSession({
 
   const onEvent = useCallback(
     (event: SessionStreamEvent) => {
+      // System notices are not part of the run state machine — collect them
+      // separately (full passthrough) and do not run them through the reducer.
+      if (event.event === 'system') {
+        setSystemNotices((items) => [
+          ...items,
+          { id: newId(), type: event.systemType ?? 'system', data: event.systemData ?? {} },
+        ])
+        return
+      }
       const prev = runStateRef.current
       const next = reduceSessionState(prev, event)
       // Same reference ⇒ stale/duplicate sequence; skip.
@@ -203,7 +236,18 @@ export function useAgentSession({
 
   const handleStreamError = useCallback(
     (code: string, httpStatus?: number) => {
-      if (
+      // A mid-session container loss heals into a credentialed rebuild and answers
+      // 409 `app_instance_initializing`. Treat it as "starting", NOT "unavailable":
+      // this re-arms the detail probe (its effect depends on instanceStatus) so the
+      // session polls back to ready once the rebuild lands — no manual Retry. Must
+      // be tested BEFORE the broad `409 && !maintenance` arm below, which would
+      // otherwise collapse it to `unavailable` and strand the panel.
+      if (code === 'app_instance_initializing') {
+        setInstanceStatus('initializing')
+        // Re-arm the detail probe: it stopped polling once the session was ready,
+        // so a mid-session loss needs an explicit restart to poll back to ready.
+        setReprobeNonce((n) => n + 1)
+      } else if (
         code === 'app_instance_unavailable' ||
         (httpStatus === 409 && code !== 'app_instance_maintenance')
       )
@@ -212,12 +256,16 @@ export function useAgentSession({
       else if (code === 'unavailable') setInstanceStatus('unavailable')
       else {
         // A stream read error is not a global failure: freeze the partial turn
-        // as errored and keep the session usable.
-        commitAssistantTurn(
-          runStateRef.current.answer,
-          'error',
-          runStateRef.current.toolInvocations,
-        )
+        // as errored and keep the session usable. But commit ONLY when a run is
+        // actually in flight — after message_end the finished answer still lives
+        // in runState.answer (message_end clears isRunning/currentRunId, not the
+        // text), so committing unconditionally would re-emit the last, already
+        // frozen turn once more. That is exactly what made every config save
+        // (which rebuilds the container and drops this stream) duplicate the
+        // previous reply. With no run in flight, just reset the baseline.
+        const current = runStateRef.current
+        if (current.isRunning || current.currentRunId !== null)
+          commitAssistantTurn(current.answer, 'error', current.toolInvocations)
         const fresh = createInitialSessionState()
         runStateRef.current = fresh
         setRunState(fresh)
@@ -250,16 +298,24 @@ export function useAgentSession({
         setInstanceStatus('unavailable')
         return
       }
-      transport.streamMessage({
-        agentId,
-        sessionId: activeSessionId,
-        body: { client_message_id: clientMessageId, text, files },
-        onEvent,
-        onError: handleStreamError,
-        onDone: () => {},
-      })
+      // Inject the message (POST → ack). This works mid-turn: the backend
+      // interleaves it as a new turn without interrupting a running one. The
+      // run's events arrive on the session-level events channel (subscribed in
+      // the effect below), not on this call.
+      try {
+        await transport.sendMessage({
+          agentId,
+          sessionId: activeSessionId,
+          body: { client_message_id: clientMessageId, text, files },
+        })
+      } catch (error) {
+        const code = error instanceof SendMessageError ? error.code : undefined
+        const httpStatus = error instanceof SendMessageError ? error.httpStatus : undefined
+        if (code) handleStreamError(code, httpStatus)
+        else setInstanceStatus('unavailable')
+      }
     },
-    [agentId, transport, ensureSession, onEvent, handleStreamError],
+    [agentId, transport, ensureSession, handleStreamError],
   )
 
   const stop = useCallback(() => {
@@ -282,6 +338,7 @@ export function useAgentSession({
     }
     setHistory([])
     setError(null)
+    setSystemNotices([])
     hasLocalActivityRef.current = false
     const fresh = createInitialSessionState()
     runStateRef.current = fresh
@@ -296,8 +353,13 @@ export function useAgentSession({
     let cancelled = false
     let pollTimer: ReturnType<typeof setInterval> | null = null
     const startedAt = Date.now()
-    // A new session selection starts clean; allow history hydration for it.
-    hasLocalActivityRef.current = false
+    // A NEW session selection starts clean; allow history hydration for it. A bare
+    // re-probe (same session, container-loss heal) must NOT reset this flag, or it
+    // would clobber an in-flight optimistic turn — only a real session switch does.
+    if (lastProbedSessionIdRef.current !== sessionId) {
+      lastProbedSessionIdRef.current = sessionId
+      hasLocalActivityRef.current = false
+    }
 
     // No session selected yet (first entry into Preview): pick one before probing.
     // The instance-status probe rides on a sessionId, so without this the panel
@@ -370,6 +432,71 @@ export function useAgentSession({
       cancelled = true
       stopPolling()
     }
+  }, [agentId, sessionId, transport, reprobeNonce])
+
+  // Subscribe to the session-level events channel once a session is selected.
+  // One long-lived SSE carries ALL runs' events + system notices (broadcast on
+  // the backend), replacing the old one-stream-per-message model — so mid-turn
+  // sends and onlookers all render from this single stream. onEvent/onError are
+  // read through refs so the subscription is not town down on every render;
+  // it re-subscribes only on session switch. A dropped connection auto-reconnects
+  // (unless the effect was cancelled), after which a history refetch is not
+  // needed because the backend re-broadcasts live events to the new subscriber.
+  const onEventRef = useRef(onEvent)
+  onEventRef.current = onEvent
+  const handleStreamErrorRef = useRef(handleStreamError)
+  handleStreamErrorRef.current = handleStreamError
+  useEffect(() => {
+    if (!sessionId) return
+    let cancelled = false
+    let handle: { abort: () => void } | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    // Exponential backoff so a persistently-down container (or a deleted one)
+    // does not spin the events endpoint every 2s. Resets to fast once events
+    // actually flow again.
+    let attempts = 0
+
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer !== null) return
+      const delay = Math.min(1000 * 2 ** attempts, 30000)
+      attempts += 1
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null
+        subscribe()
+      }, delay)
+    }
+
+    const subscribe = () => {
+      if (cancelled) return
+      handle = transport.subscribeEvents({
+        agentId,
+        sessionId,
+        onEvent: (event) => {
+          attempts = 0 // events are flowing; next reconnect starts fast again
+          onEventRef.current(event)
+        },
+        onError: (code, httpStatus) => {
+          // Surface the instance status (initializing / unavailable / …), then
+          // reconnect with backoff. A 409 during cold start means the container
+          // is still coming up; without reconnect the events channel would die
+          // on that first 409 and never recover once the container is ready.
+          handleStreamErrorRef.current(code, httpStatus)
+          scheduleReconnect()
+        },
+        onDone: () => {
+          // Connection ended (not aborted): reconnect (backoff) to keep the
+          // session receiving live events.
+          scheduleReconnect()
+        },
+      })
+    }
+    subscribe()
+
+    return () => {
+      cancelled = true
+      if (reconnectTimer !== null) clearTimeout(reconnectTimer)
+      handle?.abort()
+    }
   }, [agentId, sessionId, transport])
 
   const messages = useMemo<PreviewChatMessage[]>(() => {
@@ -409,6 +536,7 @@ export function useAgentSession({
     isRunning: runState.isRunning,
     canSend,
     error,
+    systemNotices,
     sendMessage,
     stop,
     refresh,

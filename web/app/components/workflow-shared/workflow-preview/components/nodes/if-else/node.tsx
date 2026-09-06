@@ -1,6 +1,9 @@
 import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
-import type { Condition, IfElseNodeType } from '@/app/components/workflow-shared/nodes/if-else/types'
+import type {
+  Condition,
+  IfElseNodeType,
+} from '@/app/components/workflow-shared/nodes/if-else/types'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'

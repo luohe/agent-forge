@@ -8,13 +8,16 @@ import { useChatWithHistoryContext } from '../../context'
 import InputsFormNode from '../index'
 
 // Mocks for components used by InputsFormContent (the real sibling)
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
-  default: ({ value, name }: { value: boolean; name: string }) => (
-    <div data-testid="mock-bool-input" role="checkbox" aria-checked={value}>
-      {name}
-    </div>
-  ),
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input',
+  () => ({
+    default: ({ value, name }: { value: boolean; name: string }) => (
+      <div data-testid="mock-bool-input" role="checkbox" aria-checked={value}>
+        {name}
+      </div>
+    ),
+  }),
+)
 
 vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({ value, placeholder }: { value: string; placeholder?: React.ReactNode }) => (

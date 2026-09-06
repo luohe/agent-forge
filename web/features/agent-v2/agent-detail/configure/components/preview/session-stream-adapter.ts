@@ -14,6 +14,7 @@ export type SessionStreamEventName =
   | 'agent_thought'
   | 'message_end'
   | 'error'
+  | 'system'
 
 // Tool activity carried by `agent_thought` (backend contract: kind discriminates
 // call vs result; tool_use_id pairs them; tool_result has no name).
@@ -43,6 +44,16 @@ export type SessionStreamEvent = {
   clientMessageId?: string
   // Structured tool activity, promoted from an `agent_thought` payload.
   tool?: SessionToolEvent
+  // Anthropic message.id: groups a turn's fragments so the front-end can merge
+  // partial deltas with the complete block (present on message / agent_thought).
+  messageId?: string | null
+  // The parent Task/Agent tool_use id when this output came from a subagent
+  // (null = main agent). Drives subagent nesting in the UI.
+  parentToolUseId?: string | null
+  // Promoted from a `system` event: the SDK subtype (init / task_* / rate_limit
+  // / conversation_reset / hook.* / mirror_error) and its payload verbatim.
+  systemType?: string
+  systemData?: Record<string, unknown>
   // A neutral terminal (agent_stopped) is a clean stop, not a failure.
   neutral: boolean
   // The full flattened payload, for fields not promoted above (e.g. tool events).
@@ -120,6 +131,17 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     clientMessageId:
       typeof payload.client_message_id === 'string' ? payload.client_message_id : undefined,
     tool: event === 'agent_thought' ? extractTool(payload) : undefined,
+    messageId: typeof payload.message_id === 'string' ? payload.message_id : null,
+    parentToolUseId:
+      typeof payload.parent_tool_use_id === 'string' ? payload.parent_tool_use_id : null,
+    systemType:
+      event === 'system' && typeof payload.system_type === 'string'
+        ? payload.system_type
+        : undefined,
+    systemData:
+      event === 'system' && typeof payload.data === 'object' && payload.data !== null
+        ? (payload.data as Record<string, unknown>)
+        : undefined,
     neutral: code === AGENT_STOPPED_CODE,
     raw: payload,
   }

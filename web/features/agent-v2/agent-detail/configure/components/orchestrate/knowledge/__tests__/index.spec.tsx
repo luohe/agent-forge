@@ -20,51 +20,54 @@ vi.mock('@/context/workspace-state', async () => {
   }))
 })
 
-vi.mock('@/app/components/workflow-shared/nodes/knowledge-retrieval/components/add-dataset', () => ({
-  default: function MockAddKnowledge({
-    onChange,
-  }: {
-    onChange: (
-      datasets: Array<{
-        id: string
-        name: string
-        indexing_technique: string
-        provider: string
-        embedding_model_provider: string
-        embedding_model: string
-        retrieval_model_dict: {
-          search_method: string
-        }
-        is_multimodal: boolean
-      }>,
-    ) => void
-  }) {
-    return (
-      <button
-        type="button"
-        aria-label="common.operation.add workflow.nodes.knowledgeRetrieval.knowledge"
-        onClick={() =>
-          onChange([
-            {
-              id: 'dataset-2',
-              name: 'Release Docs',
-              indexing_technique: 'high_quality',
-              provider: 'internal',
-              embedding_model_provider: 'openai',
-              embedding_model: 'text-embedding-3',
-              retrieval_model_dict: {
-                search_method: 'semantic',
+vi.mock(
+  '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/add-dataset',
+  () => ({
+    default: function MockAddKnowledge({
+      onChange,
+    }: {
+      onChange: (
+        datasets: Array<{
+          id: string
+          name: string
+          indexing_technique: string
+          provider: string
+          embedding_model_provider: string
+          embedding_model: string
+          retrieval_model_dict: {
+            search_method: string
+          }
+          is_multimodal: boolean
+        }>,
+      ) => void
+    }) {
+      return (
+        <button
+          type="button"
+          aria-label="common.operation.add workflow.nodes.knowledgeRetrieval.knowledge"
+          onClick={() =>
+            onChange([
+              {
+                id: 'dataset-2',
+                name: 'Release Docs',
+                indexing_technique: 'high_quality',
+                provider: 'internal',
+                embedding_model_provider: 'openai',
+                embedding_model: 'text-embedding-3',
+                retrieval_model_dict: {
+                  search_method: 'semantic',
+                },
+                is_multimodal: false,
               },
-              is_multimodal: false,
-            },
-          ])
-        }
-      >
-        Add mock knowledge
-      </button>
-    )
-  },
-}))
+            ])
+          }
+        >
+          Add mock knowledge
+        </button>
+      )
+    },
+  }),
+)
 
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
   useModelListAndDefaultModelAndCurrentProviderAndModel: vi.fn(() => ({

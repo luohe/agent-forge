@@ -19,16 +19,19 @@ type VarReferencePickerProps = {
   filterVar: (v: Var) => boolean
 }
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
-  default: (props: VarReferencePickerProps) => {
-    mockVarReferencePicker(props)
-    return (
-      <button type="button" onClick={() => props.onChange(['node-1', 'var-1'])}>
-        pick-variable
-      </button>
-    )
-  },
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker',
+  () => ({
+    default: (props: VarReferencePickerProps) => {
+      mockVarReferencePicker(props)
+      return (
+        <button type="button" onClick={() => props.onChange(['node-1', 'var-1'])}>
+          pick-variable
+        </button>
+      )
+    },
+  }),
+)
 
 let i18n: I18nType
 

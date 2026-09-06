@@ -7,26 +7,29 @@ import { InputVarType } from '@/app/components/workflow-shared/types'
 import InputsFormContent from '../content'
 
 // Keep lightweight mocks for non-base project components
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input', () => ({
-  default: ({
-    value,
-    onChange,
-    name,
-  }: {
-    value: boolean
-    onChange: (v: boolean) => void
-    name: string
-  }) => (
-    <div
-      data-testid="mock-bool-input"
-      role="checkbox"
-      aria-checked={value}
-      onClick={() => onChange(!value)}
-    >
-      {name}
-    </div>
-  ),
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/before-run-form/bool-input',
+  () => ({
+    default: ({
+      value,
+      onChange,
+      name,
+    }: {
+      value: boolean
+      onChange: (v: boolean) => void
+      name: string
+    }) => (
+      <div
+        data-testid="mock-bool-input"
+        role="checkbox"
+        aria-checked={value}
+        onClick={() => onChange(!value)}
+      >
+        {name}
+      </div>
+    ),
+  }),
+)
 
 vi.mock('@/app/components/workflow-shared/nodes/_base/components/editor/code-editor', () => ({
   default: ({

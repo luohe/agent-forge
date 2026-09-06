@@ -125,23 +125,26 @@ vi.mock('@/app/components/workflow-shared/nodes/_base/components/form-input-type
   ),
 }))
 
-vi.mock('@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker', () => ({
-  default: ({
-    onChange,
-    value,
-  }: {
-    onChange: (value: string) => void
-    value: string | string[]
-  }) => (
-    <button
-      data-testid="var-picker"
-      data-value={JSON.stringify(value)}
-      onClick={() => onChange(['node', 'field'] as unknown as string)}
-    >
-      Pick Variable
-    </button>
-  ),
-}))
+vi.mock(
+  '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker',
+  () => ({
+    default: ({
+      onChange,
+      value,
+    }: {
+      onChange: (value: string) => void
+      value: string | string[]
+    }) => (
+      <button
+        data-testid="var-picker"
+        data-value={JSON.stringify(value)}
+        onClick={() => onChange(['node', 'field'] as unknown as string)}
+      >
+        Pick Variable
+      </button>
+    ),
+  }),
+)
 
 vi.mock('@/app/components/workflow-shared/nodes/tool/components/mixed-variable-text-input', () => ({
   default: ({ onChange }: { onChange: (value: string) => void }) => (

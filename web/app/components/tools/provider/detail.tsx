@@ -1,9 +1,5 @@
 'use client'
-import type {
-  Collection,
-  CustomCollectionBackend,
-  Tool,
-} from '../types'
+import type { Collection, CustomCollectionBackend, Tool } from '../types'
 import {
   AlertDialog,
   AlertDialogActions,
@@ -103,9 +99,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     }
   }
   // custom provider
-  const [customCollection, setCustomCollection] = useState<
-    CustomCollectionBackend | null
-  >(null)
+  const [customCollection, setCustomCollection] = useState<CustomCollectionBackend | null>(null)
   const [isShowEditCollectionToolModal, setIsShowEditCustomCollectionModal] = useState(false)
   const [showConfirmDelete, setShowConfirmDelete] = useState(false)
   const [deleteAction, setDeleteAction] = useState('')
@@ -181,13 +175,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   useEffect(() => {
     if (collection.type === CollectionType.custom && canManageTools) getCustomProvider()
     getProviderToolList()
-  }, [
-    canManageTools,
-    collection.name,
-    collection.type,
-    getCustomProvider,
-    getProviderToolList,
-  ])
+  }, [canManageTools, collection.name, collection.type, getCustomProvider, getProviderToolList])
 
   return (
     <Drawer
@@ -263,12 +251,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                       </div>
                     </Button>
                   )}
-                  {collection.type === CollectionType.workflow &&
-                    !isDetailLoading && (
-                      <div className="my-3 system-xs-regular text-text-tertiary">
-                        {t(($) => $['createTool.editAction'], { ns: 'tools' })}
-                      </div>
-                    )}
+                  {collection.type === CollectionType.workflow && !isDetailLoading && (
+                    <div className="my-3 system-xs-regular text-text-tertiary">
+                      {t(($) => $['createTool.editAction'], { ns: 'tools' })}
+                    </div>
+                  )}
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col pt-3">
                   {isDetailLoading && (

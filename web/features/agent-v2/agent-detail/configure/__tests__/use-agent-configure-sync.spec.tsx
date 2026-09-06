@@ -825,7 +825,6 @@ describe('useAgentConfigureSync', () => {
     })
 
     expect(result.current.saveState).toBe('clean')
-    expect(result.current.savedRevision).toBeGreaterThan(0)
   })
 
   it('should expose a save error state that a manual retry can clear', async () => {

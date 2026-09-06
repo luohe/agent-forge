@@ -12,7 +12,8 @@ function startOfTodayMs(): number {
 
 function createFakeTransport(overrides: Partial<SessionTransport> = {}): SessionTransport {
   return {
-    streamMessage: vi.fn(() => ({ abort: vi.fn() })),
+    sendMessage: vi.fn(async () => {}),
+    subscribeEvents: vi.fn(() => ({ abort: vi.fn() })),
     createSession: vi.fn(async () => ({ sessionId: 'server-session-1' })),
     listSessions: vi.fn(async () => [] as SessionSummary[]),
     getSession: vi.fn(async () => ({ instanceStatus: 'ready', messages: [] })),
@@ -96,13 +97,22 @@ describe('AgentPreviewSessionList', () => {
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith('new-1'))
   })
 
-  it('re-fetches the list when refreshSignal bumps (turn completed)', async () => {
-    const listSessions = vi.fn(async () => [] as SessionSummary[])
+  it('re-fetches on a refreshSignal bump when the active session is not yet listed (new session)', async () => {
+    const now = startOfTodayMs() + 1000
+    // First load returns only the old session; after the new session's first
+    // reply, the backend now lists it too.
+    const listSessions = vi
+      .fn<() => Promise<SessionSummary[]>>()
+      .mockResolvedValueOnce([{ session_id: 'old', title: 'old', updated_at: now }])
+      .mockResolvedValue([
+        { session_id: 'old', title: 'old', updated_at: now },
+        { session_id: 'new-1', title: 'new', updated_at: now },
+      ])
     const transport = createFakeTransport({ listSessions })
     const { rerender } = render(
       <AgentPreviewSessionList
         agentId="a"
-        activeSessionId={null}
+        activeSessionId="new-1"
         transport={transport}
         onSelect={vi.fn()}
         refreshSignal={0}
@@ -110,18 +120,53 @@ describe('AgentPreviewSessionList', () => {
     )
     await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(1))
 
-    // A completed turn bumps refreshSignal — by then the backend lists the new
-    // session, so the list must re-fetch.
+    // Turn completed: active session 'new-1' is not in the loaded list yet, so
+    // the bump must re-fetch to pull it in.
     rerender(
       <AgentPreviewSessionList
         agentId="a"
-        activeSessionId={null}
+        activeSessionId="new-1"
         transport={transport}
         onSelect={vi.fn()}
         refreshSignal={1}
       />,
     )
     await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('new')).toBeInTheDocument()
+  })
+
+  it('does NOT re-fetch on a refreshSignal bump when the active session is already listed (continuing a session)', async () => {
+    const now = startOfTodayMs() + 1000
+    const listSessions = vi.fn(
+      async () => [{ session_id: 's1', title: 'first', updated_at: now }] as SessionSummary[],
+    )
+    const transport = createFakeTransport({ listSessions })
+    const { rerender } = render(
+      <AgentPreviewSessionList
+        agentId="a"
+        activeSessionId="s1"
+        transport={transport}
+        onSelect={vi.fn()}
+        refreshSignal={0}
+      />,
+    )
+    await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(1))
+    // Ensure the loaded list is in state before the bump.
+    expect(await screen.findByText('first')).toBeInTheDocument()
+
+    // Turn completed on the already-listed active session: the list cannot have
+    // changed, so the bump must be ignored (this is the every-message re-fetch bug).
+    rerender(
+      <AgentPreviewSessionList
+        agentId="a"
+        activeSessionId="s1"
+        transport={transport}
+        onSelect={vi.fn()}
+        refreshSignal={1}
+      />,
+    )
+    await new Promise((r) => setTimeout(r, 0))
+    expect(listSessions).toHaveBeenCalledTimes(1)
   })
 
   it('does NOT re-fetch on activeSessionId change alone (avoids racing backend consistency)', async () => {

@@ -43,10 +43,7 @@ type AccessSectionProps = {
 
 type ActionsSectionProps = Pick<
   AppPublisherProps,
-  | 'hasHumanInputNode'
-  | 'hasTriggerNode'
-  | 'missingStartNode'
-  | 'publishedAt'
+  'hasHumanInputNode' | 'hasTriggerNode' | 'missingStartNode' | 'publishedAt'
 > & {
   appDetail:
     | {
