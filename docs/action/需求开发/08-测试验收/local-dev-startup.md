@@ -38,6 +38,38 @@
 | [`dev/start-web`](dev/start-web) | 起前端：`pnpm install` 后 `pnpm --dir web dev:vinext` | 默认 `http://localhost:3000`，以启动日志实际输出为准 |
 | [`dev/start-worker`](dev/start-worker) | 起 Celery worker，处理异步任务 | 默认队列含 `agent_app`（Agent SDK App 容器运行时相关）；支持 `-q/--queues`、`-c/--concurrency`、`-e/--env-file` |
 | [`dev/start-beat`](dev/start-beat) | 起 Celery Beat 定时调度器 | 按计划把周期任务投递到 worker 队列 |
+| [`dev/start-agent-node`](dev/start-agent-node) | 起 App Node Agent（`entrypoints.agent_node`）：用 host docker socket 管理每个 Agent app 的容器、代理 Runner 的 SSE、向 Redis/PG 上报心跳 | **Agent preview / App 容器运行时的前置依赖**；监听 `127.0.0.1:8100`（loopback，G-12）；见下方专节 |
+
+### Agent Node Agent（`start-agent-node`）专节
+
+Agent preview 会话（`/agents/<id>/configure` 的预览面板）走「浏览器 ↔ Console API ↔ **Node Agent** ↔ 容器内 Runner」三跳。前四个长服务只起到 Console API 这一层；**要真正跑通 preview 对话（发消息、mid-turn、子 agent、旁观），必须另起 Node Agent**，否则 api 找不到可用节点，preview 一直停在 initializing 或报实例不可用。
+
+**前置：先构建 App 运行时镜像**（Node Agent 为每个 app 拉起的容器用它，默认 tag `agentforge-app:latest`）：
+
+```bash
+docker build -f api/Dockerfile --target agent-runner -t agentforge-app:latest .
+```
+
+**dev 默认（脚本内置，可用 shell 环境变量覆盖）：**
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `AGENT_NODE_ID` | `node-local` | 节点标识；启动时注册进 PG `nodes` 表 |
+| `AGENT_NODE_INTERNAL_URL` | `http://127.0.0.1:8100` | api/worker 找到本节点的地址；单机 dev 即 localhost |
+| `AGENT_NODE_BIND_HOST` / `AGENT_NODE_BIND_PORT` | `127.0.0.1` / `8100` | 绑定 loopback（G-12：不暴露公网） |
+| `AGENT_APP_IMAGE` | `agentforge-app:latest` | 每个 app 容器的镜像 |
+| `AGENT_NODE_APPS_ROOT` | `$HOME/.agentforge/agent-apps` | 每个 app 的 `{workspace,claude}` 宿主目录（须在 Docker Desktop 共享路径内） |
+| `AGENT_RUNNER_TOKEN` | `dev-runner-token` | 容器内 Runner(:8080) 的 per-container Bearer；生产必须覆盖 |
+
+**凭证（关键）：** 容器内 Claude 通过 `api/.env` 的 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` 访问 Anthropic。脚本会 `--no-override` 加载 `api/.env`，并**刻意 unset shell 里已注入的 `ANTHROPIC_*`**——因为本地 Claude 代理（如 DongCC）常把 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` 导入当前 shell，而容器内的 `127.0.0.1` 是容器自身 loopback、不是宿主代理，SDK 调用会挂起不流。所以 preview 要能出字，`api/.env` 里必须配好一对可用的 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`（成对，混用会认证到错误网关）。
+
+**Docker socket（macOS）：** 脚本在 `DOCKER_HOST` 未设时自动解析当前 docker context 的 endpoint（Docker Desktop 的 socket 不在 `/var/run/docker.sock`）。需要 Docker Desktop 正在运行。
+
+**启动：**
+
+```bash
+dev/start-agent-node
+```
 
 ## 典型验证流程
 
@@ -49,8 +81,11 @@
 1. `dev/start-docker-compose` — 起中间件（后台 `-d`）。
 2. `dev/start-api` — 起后端（自动迁移 + 监听 5001）。
 3. `dev/start-worker` — 起异步 worker（如验证涉及数据集、插件、agent_app 等异步链路）。
-4. `dev/start-web` — 起前端（3000），在浏览器验证功能。
-5. 如涉及定时任务，另起 `dev/start-beat`。
+4. `dev/start-agent-node` — 起 Node Agent（**验证 Agent preview / App 容器运行时时必起**；需先构建 `agentforge-app:latest` 镜像，见上方专节）。
+5. `dev/start-web` — 起前端（3000），在浏览器验证功能。
+6. 如涉及定时任务，另起 `dev/start-beat`。
+
+> **Agent preview 端到端最小集**：中间件 + api + worker + **agent-node** + web 五个服务缺一不可。少了 worker，实例 provision/refresh 的 Celery 任务不执行；少了 agent-node，Console API 找不到节点，preview 起不来。
 
 **只做代码正确性校验（无需起服务）：**
 - `dev/reformat` — 格式化 + lint。

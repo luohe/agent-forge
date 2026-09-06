@@ -1,0 +1,58 @@
+> 状态: 新建 | 严重度: 中 | 日期: 2026-09-05
+
+# Preview 会话未呈现 agent 的任务规划清单：TaskCreate/TaskUpdate 调用被兜底渲染成生 JSON，用户看不到「要做哪些任务、还剩哪些」
+
+agent 的多轮自主规划能力**已具备并一直在运行**（Task 工具组 hidden always-on），但其规划过程在 preview 里没有可读呈现：每次 `TaskCreate`/`TaskUpdate` 只被通用兜底组件渲染成一坨 JSON，无法聚合成图片里那种带勾选/删除线、能看出全局进度的清单。这是**呈现缺失**，不是能力缺失。
+
+> **背景澄清（避免与相邻概念混淆）**：SDK 里三个都叫 "task" 的概念，本缺陷只涉及第 ② 个：
+> - ① 后台任务生命周期 `task_started/progress/notification`（system 通道）——见 [agent-preview-task-lifecycle-surface](./agent-preview-task-lifecycle-surface.md)。
+> - ② **待办清单/规划** `TaskCreate`/`TaskUpdate`/`TaskGet`/`TaskList`（工具调用）——本缺陷。替代已废弃的 `TodoWrite`（SDK v2.1.142+）。
+> - ③ 普通子 agent `Agent` 工具——无缺陷。
+
+## 关联
+
+- 发现于需求: [agent-preview-chatgpt-ui](../01-需求池/agent-preview-chatgpt-ui.md)（会话对话前端）、[agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md)（assistant-ui 集成）
+- 相邻缺陷（概念 ①，独立）: [agent-preview-task-lifecycle-surface](./agent-preview-task-lifecycle-surface.md)
+- 工具白名单来源: [agent-builtin-tool-governance](../01-需求池/agent-builtin-tool-governance.md)
+- 代码位置:
+  - 工具白名单（Task 工具组 hidden always-on）: `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py:90-95`（`TaskCreate`/`TaskUpdate`/`TaskGet`/`TaskList`）
+  - 前端唯一渲染入口（只用 Fallback，无 by-name）: `web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx:105`（`tools: { Fallback: ToolCallPart }`）
+  - 兜底渲染器（JSON.stringify args/result）: `web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx:42-73`（`ToolCallPart`）
+  - 历史投影 hydrate（tool_use 刷新后可复原）: `web/features/agent-v2/agent-detail/configure/components/preview/hooks/use-agent-session.ts:118-128`（`projectHistory`）
+  - 后端 tool_use 透传（不因 hidden 丢弃）: `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py:307-320`（`_translate_assistant`）
+
+## 现象
+
+- agent 在多轮任务中调用 `TaskCreate`/`TaskUpdate` 做规划，preview 对话流里显示的是标题为 `TaskCreate`/`TaskUpdate` 的小框 + 其 `args`/`result` 的原始 `JSON.stringify`（`ToolCallPart`，`preview-thread.tsx:42-73`）。
+- 没有图片里那种统一的待办清单 UI：看不到「共 N 项、已完成 X、进行中 Y、待办 Z」，也看不到删除线/勾选、依赖关系。
+- 对最终用户而言，规划过程是「一串内部工具调用的 JSON」，可读性与价值都低——尽管 agent 事实上在按计划推进。
+
+## 根因（已确认）
+
+前端对所有工具统一用兜底渲染：`AssistantMessage` 的 `MessagePrimitive.Parts` 只配置了 `tools: { Fallback: ToolCallPart }`（`preview-thread.tsx:105`），**未按 `toolName` 分派**（assistant-ui 支持 `tools: { by_name: { TaskCreate: ..., TaskUpdate: ... } }`，当前未使用）。因此 Task 规划工具走与 Read/Bash 相同的通用卡片，只能打印 JSON。
+
+数据侧无阻碍（关键，使本缺陷易修）：
+- `TaskCreate`/`TaskUpdate` 是普通 `tool_use`，`_translate_assistant`（`claude_agent_sdk_runtime.py:307-320`）对所有 `ToolUseBlock` 一视同仁透传，**不因工具 hidden 而丢弃**（hidden 只影响白名单开关 UI，不影响运行时事件流）。
+- 结构清晰可用于渲染清单：`TaskCreate` 入参 `subject`/`description`/`activeForm`，`TaskUpdate` 入参 `taskId`/`status(pending|in_progress|completed|deleted)`/`addBlocks`/`addBlockedBy`（SDK 文档 `python.md:2936-3016`）。`status` + `blockedBy` 足以表达「进度」与「后面还有哪些/依赖」。
+
+## 影响面
+
+- 爆炸半径：单 agent 预览会话 UI 呈现层；不涉及安全、多租户、数据正确性。
+- 体验缺陷：用户无法直观看到 agent 的任务规划与进度，削弱「多轮自主规划」的可感知价值。
+
+## 处置
+
+先记录，暂不改代码。**后端零改动**（tool_use 本就透传 + 持久化）。前端两种做法，成本差异明显：
+
+### 路子甲：聚合成实时清单（图片效果，中等改动）
+
+- 前端新增 task 聚合状态：在 reducer（`session-command-state.ts`）里按 `args.taskId` 把一串离散的 `TaskCreate`/`TaskUpdate` 折叠成单一清单（类似现有 `toolInvocations` 折叠）；在对话流某处渲染成随时更新的清单面板。
+- **刷新一致性可达，但有软风险**：与概念 ① 的 B 段不同——此处 `tool_use` 会被历史投影 `_project_transcript` 保留（`:612-619`），`projectHistory` 也已把 `tool_events` 复原为 `toolInvocations`（`use-agent-session.ts:118-128`，注释「tool cards survive a refresh」），故**数据刷新后不丢**。风险在于：实时 reducer 折叠算法 与 刷新后从历史 tool_events 重建清单的算法，**必须产出同一份清单**，否则刷新后清单跳变。这与 `use-agent-session.ts` 已处理的「runState/history 双路一致」是同类负担，有先例可循，非新坑。
+
+### 路子乙：逐卡片美化（简易）
+
+- 不聚合，只为 `TaskCreate`/`TaskUpdate` 注册 by-name 组件，把每次调用渲染成好看的小卡（「✓ 完成 X」「新建任务 Y」），取代生 JSON。成本低，纯前端换皮；但用户看到的是卡片流，看不到全局清单。
+
+### 备选：隐藏
+
+- 若判定规划过程对配置预览是噪音，可像 `hook.*` 那样在转换阶段过滤掉这些工具卡片，让预览更干净。

@@ -39,8 +39,8 @@ from typing import Any, Protocol, runtime_checkable
 from aiohttp import web
 
 from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
-from core.agent_sdk.application.runner.session_actor import _PING
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
+from core.agent_sdk.application.runner.session_actor import _PING
 
 _TOKEN_KEY = web.AppKey("runner_token", str)
 _REGISTRY_KEY = web.AppKey("session_registry", object)

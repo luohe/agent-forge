@@ -180,6 +180,7 @@ DELETE /nodes/apps/{app_id}/files        # 删除（含维护模式）
 GET  /health
 POST /sessions/{session_id}/messages     # 入队并返回 SSE，首事件 message_accepted
 POST /sessions/{session_id}/stop         # interrupt 当前 Run → { "accepted": true }
+POST /drain                               # app 级：优雅 drain 全 session 在途 Run（重建前）→ { "drained": n }
 GET  /sessions                            # list_sessions 投影
 GET  /sessions/{session_id}/messages      # get_session_messages 投影 → SessionMessageView[]
 POST /sessions/{session_id}/close         # disconnect Client，不删文件 → { "closed": true }
@@ -187,6 +188,7 @@ POST /sessions/{session_id}/close         # disconnect Client，不删文件 →
 
 - 文件管理不经 Runner，由 Node Agent 直读写宿主机目录。
 - 消息 SSE 与第 3.4 节事件同构，Node Agent 原样转发。
+- `POST /drain`（app 级）：保存配置触发容器重建前，Node Agent `/recreate` 在 `destroy` 前 best-effort 调用它，优雅 interrupt 全部在途 Run 并 drain 到 `agent_stopped` 终态（5s 封顶），使前端在既有 events 长连收到中性停止而非流被硬切。best-effort——超时/不可达照常 destroy；用 `self_check` 解析端点，绝不冷启动正被销毁的容器。
 
 ## 6. SessionMessageView
 
