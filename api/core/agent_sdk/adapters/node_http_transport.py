@@ -14,12 +14,16 @@ between deltas while the model thinks.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
 
+from core.agent_sdk.exceptions import RunnerContainerGone
 from core.helper.http_client_pooling import get_pooled_http_client
+
+logger = logging.getLogger(__name__)
 
 # A message turn can idle between SSE deltas while the model thinks, so the read
 # timeout is generous; connect/write stay short to fail fast on a dead node.
@@ -54,18 +58,48 @@ class NodeHttpTransport:
         The stream is opened inside the generator and closed in ``finally`` so the
         pooled connection is released even if the consumer stops early. Bytes are
         forwarded verbatim — decoding or line-splitting is the Console layer's job.
+
+        An upstream close mid-body (``RemoteProtocolError`` — the container was
+        destroyed on a config-save rebuild, or the Runner went away) is a normal
+        end-of-stream for an SSE proxy, not a fault: yield what arrived and stop,
+        so the Console does not turn it into a 500.
         """
         with self._client.stream("POST", url, json=json) as response:
             response.raise_for_status()
-            yield from response.iter_bytes()
+            try:
+                yield from response.iter_bytes()
+            except httpx.RemoteProtocolError:
+                logger.debug("Upstream closed the stream mid-body (POST %s); ending cleanly", url)
+
+    def stream_get(self, url: str) -> Iterator[bytes]:
+        """GET and yield the SSE body chunk-by-chunk (session-level events channel).
+
+        Same verbatim, connection-released-on-close contract as ``stream_post``;
+        used for the long-lived ``.../events`` stream which takes no request body.
+
+        A ``RemoteProtocolError`` here is expected and benign: the events channel
+        is long-lived, so a container teardown (config-save rebuild) or node restart
+        cuts the body before it "completes". For an SSE proxy that is a normal
+        end-of-stream — deliver the frames received so far and stop, letting the
+        browser's events channel see onDone and reconnect, rather than surfacing a
+        500 Internal Server Error.
+        """
+        with self._client.stream("GET", url) as response:
+            response.raise_for_status()
+            try:
+                yield from response.iter_bytes()
+            except httpx.RemoteProtocolError:
+                logger.debug("Upstream closed the events stream mid-body (GET %s); ending cleanly", url)
 
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]:
         response = self._client.post(url, json=json)
+        _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()
 
     def get(self, url: str) -> Any:
         response = self._client.get(url)
+        _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()
 
@@ -73,3 +107,23 @@ class NodeHttpTransport:
         response = self._client.post(url, files={"file": (filename, content)})
         response.raise_for_status()
         return response.json()
+
+
+def _raise_container_gone_if_signalled(response: httpx.Response) -> None:
+    """Translate the node's 409 ``runner_container_gone`` into a domain exception.
+
+    The node answers this when a serviceable app's container is physically gone
+    (removed out-of-band while the node kept running). Raising the domain
+    ``RunnerContainerGone`` here — at the transport boundary that already speaks
+    httpx — lets the Console gateway and controller catch a clean signal and stay
+    httpx-agnostic. Any other status (including a different 409 code) falls through
+    to ``raise_for_status`` unchanged.
+    """
+    if response.status_code != 409:
+        return
+    try:
+        code = response.json().get("code")
+    except Exception:
+        return
+    if code == RunnerContainerGone.code:
+        raise RunnerContainerGone(response.request.url.path if response.request else "")

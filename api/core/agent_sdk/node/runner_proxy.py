@@ -25,13 +25,20 @@ from core.agent_sdk.application.contracts import RuntimeStatus
 
 class _RunnerClient(Protocol):
     def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
-    async def request_json(self, method: str, base_url: str, path: str, body: dict[str, Any] | None = None) -> Any: ...
+    def stream_sse_get(self, base_url: str, path: str) -> AsyncIterator[bytes]: ...
+    async def request_json(
+        self,
+        method: str,
+        base_url: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        timeout: Any = None,
+    ) -> Any: ...
 
 
 class _ContainerLocator(Protocol):
-    """Resolves an App's container so its Runner endpoint can be reached."""
+    """Resolves an App's container endpoint (read-only; never creates one)."""
 
-    async def ensure(self, app_id: str, node_id: str, data_path: str) -> Any: ...
     async def self_check(self, app_id: str) -> RuntimeStatus | None: ...
 
 
@@ -58,12 +65,15 @@ class RunnerProxy:
     async def _base_url(self, app_id: str) -> str:
         """Resolve ``app_id`` to its Runner base URL (``http://127.0.0.1:{port}``).
 
-        The container is ensured first (cold-start rebuild, idempotent and
-        concurrency-safe in ``ContainerManager``), then inspected for its loopback
-        endpoint. A still-missing endpoint is a not-reachable fault, surfaced for
-        the control plane to translate.
+        Resolves the endpoint via ``self_check`` ONLY — the proxy never creates a
+        container. Container creation happens exclusively on the credentialed
+        control-plane path (``POST /ensure`` with the resolved per-agent
+        ``runtime_env``); a lazy credential-less create here would race a
+        config-save rebuild and cold-start a container with NO Anthropic
+        credentials (the "Not logged in" bug). A missing endpoint is a
+        not-reachable fault the control plane translates (it drives the
+        credentialed (re)build and the initializing wait).
         """
-        await self._locator.ensure(app_id, self._node_id, f"{self._apps_root}/{app_id}")
         status = await self._locator.self_check(app_id)
         if status is None or not status.endpoint:
             raise RunnerNotReachableError(app_id)
@@ -76,21 +86,65 @@ class RunnerProxy:
         async for chunk in self._client.stream_sse(base_url, path, body):
             yield chunk
 
+    async def stream_events(self, app_id: str, session_id: str) -> AsyncIterator[bytes]:
+        """Forward the Runner's session-level events SSE (GET) chunk-by-chunk."""
+        base_url = await self._base_url(app_id)
+        path = f"/sessions/{session_id}/events"
+        async for chunk in self._client.stream_sse_get(base_url, path):
+            yield chunk
+
+    async def inject_message(self, app_id: str, session_id: str, body: dict[str, Any]) -> Any:
+        """POST a message to the Runner for injection; returns the JSON ack."""
+        base_url = await self._base_url(app_id)
+        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/messages", body)
+
     async def stop(self, app_id: str, session_id: str) -> dict[str, Any]:
         """Ask the Runner to stop the session's active run (contract §5)."""
         base_url = await self._base_url(app_id)
         return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop")
 
+    async def drain(self, app_id: str, timeout: float) -> dict[str, Any]:
+        """Gracefully drain the app's in-flight runs just before container teardown.
+
+        Called from the recreate (config-save rebuild) path, immediately before
+        the container is destroyed, so each active run is interrupted and awaited
+        to its ``agent_stopped`` terminal — the front-end sees a neutral stop over
+        its live events stream instead of a hard-cut.
+
+        Unlike every other proxy call, this resolves the endpoint via
+        ``self_check`` and NEVER ``ensure``: cold-starting a container that is
+        about to be destroyed is nonsense. A not-running / unreachable container
+        (no endpoint, or a connection dropped as it goes away) is a no-op, not a
+        fault — there is nothing to gracefully stop. Best-effort: the caller
+        destroys the container regardless.
+        """
+        import aiohttp
+
+        status = await self._locator.self_check(app_id)
+        if status is None or not status.endpoint:
+            return {"drained": 0, "reason": "not_running"}
+        base_url = f"http://{status.endpoint}"
+        # Give the client a slightly larger budget than the server-side drain so
+        # the server's bounded result wins the race rather than the client timing
+        # out first (Release It!: client timeout > server work budget).
+        client_timeout = aiohttp.ClientTimeout(total=timeout + 1.0)
+        try:
+            return await self._client.request_json(
+                "POST", base_url, "/drain", {"timeout": timeout}, timeout=client_timeout
+            )
+        except aiohttp.ClientConnectionError:
+            return {"drained": 0, "reason": "not_running"}
+
     async def list_sessions(self, app_id: str) -> Any:
-        # Listing is a read-only enumeration issued as soon as Preview opens,
-        # which is exactly when ``_base_url`` may have just cold-started the
-        # container: the endpoint can be resolved a beat before the Runner
-        # accepts connections, so the first call races and the socket is refused
-        # or dropped mid-handshake. That race means "no sessions yet", not a
-        # fault — fold the transport-level connection error into the proxy's own
-        # not-reachable signal so the caller answers an empty list (the detail
-        # probe drives the initializing wait). A real HTTP status from a live
-        # Runner (ClientResponseError) is NOT caught here and still surfaces.
+        # Listing is a read-only enumeration issued as soon as Preview opens, when
+        # the control plane may have just (re)built the container via a credentialed
+        # ensure: the endpoint resolves a beat before the Runner accepts
+        # connections, so the first call races and the socket is refused or dropped
+        # mid-handshake. That race means "no sessions yet", not a fault — fold the
+        # transport-level connection error into the proxy's own not-reachable signal
+        # so the caller answers an empty list (the detail probe drives the
+        # initializing wait). A real HTTP status from a live Runner
+        # (ClientResponseError) is NOT caught here and still surfaces.
         import aiohttp
 
         base_url = await self._base_url(app_id)
@@ -100,14 +154,15 @@ class RunnerProxy:
             raise RunnerNotReachableError(app_id) from exc
 
     async def get_messages(self, app_id: str, session_id: str) -> Any:
-        # Same cold-start race as list_sessions: a session is selected the instant
-        # Preview opens, so the endpoint can resolve a beat before the Runner
-        # accepts connections and this history read is refused / dropped
+        # Same first-connect race as list_sessions on the history-hydrate path: a
+        # session is selected the instant Preview opens, so the endpoint can resolve
+        # a beat before the Runner (just brought up by the control-plane ensure)
+        # accepts connections, and this history read is refused / dropped
         # mid-handshake. That means "no readable history yet", not a fault — fold
-        # the transport-level connection error into the not-reachable signal so
-        # the caller answers an empty history (the detail probe re-hydrates once
-        # the container is ready). A real HTTP status (ClientResponseError) from a
-        # live Runner is NOT caught here and still surfaces.
+        # the transport-level connection error into the not-reachable signal so the
+        # caller answers an empty history (the detail probe re-hydrates once the
+        # container is ready). A real HTTP status (ClientResponseError) from a live
+        # Runner is NOT caught here and still surfaces.
         import aiohttp
 
         base_url = await self._base_url(app_id)

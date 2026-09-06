@@ -36,6 +36,11 @@ _PROXY_KEY = web.AppKey("runner_proxy", object)
 _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 
+# Graceful-drain budget (seconds) applied before a config-save rebuild tears the
+# container down. Bounds the wait so a stuck run never blocks the rebuild — the
+# drain is best-effort and teardown proceeds on timeout regardless.
+_RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
+
 
 class _ContainerManagerLike(Protocol):
     async def ensure(
@@ -47,7 +52,10 @@ class _ContainerManagerLike(Protocol):
 
 class _RunnerProxyLike(Protocol):
     def stream_sse(self, app_id: str, session_id: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
+    def stream_events(self, app_id: str, session_id: str) -> AsyncIterator[bytes]: ...
+    async def inject_message(self, app_id: str, session_id: str, body: dict[str, Any]) -> Any: ...
     async def stop(self, app_id: str, session_id: str) -> dict[str, Any]: ...
+    async def drain(self, app_id: str, timeout: float) -> dict[str, Any]: ...
     async def list_sessions(self, app_id: str) -> Any: ...
     async def get_messages(self, app_id: str, session_id: str) -> Any: ...
 
@@ -56,6 +64,17 @@ class _ContainerCleaner(Protocol):
     """Removes leftover labelled containers on startup (keeps host dirs)."""
 
     async def remove_labelled(self) -> list[str]: ...
+
+
+# Wire code the Console recognizes as "the container is physically gone" — a
+# serviceable app whose container was removed out-of-band. Distinct from a bare
+# 500 so the Console can catch it, flip the DB row UNAVAILABLE, and drive a
+# credentialed rebuild. 409 (same family as the AppInstance* faults).
+_CONTAINER_GONE_CODE = "runner_container_gone"
+
+
+def _container_gone_response() -> web.Response:
+    return web.json_response({"code": _CONTAINER_GONE_CODE}, status=409)
 
 
 def _app_data_path(request: web.Request, app_id: str) -> str:
@@ -128,14 +147,47 @@ async def _recreate(request: web.Request) -> web.Response:
     """
     app_id = request.match_info["app_id"]
     manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    # Graceful stop before teardown: interrupt any in-flight run and wait for its
+    # agent_stopped terminal to fan out over the live events stream, so the
+    # front-end sees a neutral stop instead of a hard-cut mid-reply. Best-effort —
+    # a drain timeout/failure (or a container already gone) must NEVER block the
+    # rebuild, or a config change would never take effect. Teardown always proceeds.
+    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    try:
+        await proxy.drain(app_id, _RECREATE_DRAIN_TIMEOUT_SECONDS)
+    except Exception:
+        logger.warning("Drain before recreate failed for app %s; destroying anyway", app_id, exc_info=True)
     await manager.destroy(app_id)
     return web.json_response({"destroyed": True})
 
 
-async def _messages(request: web.Request) -> web.StreamResponse:
+async def _messages(request: web.Request) -> web.Response:
+    """Inject a message into the session; returns the Runner's JSON ack.
+
+    Events are not streamed here — the client subscribes to the session-level
+    events channel (GET .../events). This hop just forwards the injection.
+
+    A ``RunnerNotReachableError`` means the container is physically gone (the
+    control plane had it serviceable, but it was removed out-of-band and Part 1's
+    self_check dropped the stale ref). Surface it as a distinct 409
+    ``runner_container_gone`` — never a bare 500 — so the Console can flip the DB
+    row UNAVAILABLE and drive a credentialed rebuild.
+    """
     app_id = request.match_info["app_id"]
     session_id = request.match_info["session_id"]
     body = await request.json()
+    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    try:
+        result = await proxy.inject_message(app_id, session_id, body)
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    return web.json_response(result)
+
+
+async def _events(request: web.Request) -> web.StreamResponse:
+    """Forward the Runner's session-level events SSE (GET) verbatim."""
+    app_id = request.match_info["app_id"]
+    session_id = request.match_info["session_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
 
     response = web.StreamResponse(
@@ -143,7 +195,7 @@ async def _messages(request: web.Request) -> web.StreamResponse:
         headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
     await response.prepare(request)
-    async for chunk in proxy.stream_sse(app_id, session_id, body):
+    async for chunk in proxy.stream_events(app_id, session_id):
         await response.write(chunk)
     await response.write_eof()
     return response
@@ -153,7 +205,10 @@ async def _stop(request: web.Request) -> web.Response:
     app_id = request.match_info["app_id"]
     session_id = request.match_info["session_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    result = await proxy.stop(app_id, session_id)
+    try:
+        result = await proxy.stop(app_id, session_id)
+    except RunnerNotReachableError:
+        return _container_gone_response()
     return web.json_response(result)
 
 
@@ -175,15 +230,19 @@ async def _session_messages(request: web.Request) -> web.Response:
     app_id = request.match_info["app_id"]
     session_id = request.match_info["session_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    # Reading a session's history is read-only: before the container's Runner is
-    # reachable (cold start still rebuilding, or just swept on restart) there is
-    # no history to hydrate, so answer an empty list rather than a 500 that would
-    # surface as an Internal Server Error. The control plane's detail probe drives
-    # the initializing wait and re-hydrates once the container is ready.
+    # This is the front-end detail probe's history-hydrate call, and it doubles as
+    # the liveness probe for a serviceable session. A RunnerNotReachableError here
+    # means the container is physically gone (Part 1's self_check dropped the stale
+    # ref) — surface a distinct 409 ``runner_container_gone`` so the Console detail
+    # endpoint can flip the row UNAVAILABLE, drive a credentialed rebuild, and
+    # report initializing (the probe then polls to recovery). Unlike list (a pure
+    # enumeration that answers [] while a container cold-starts), a session's
+    # history read must not silently claim "no history" for a vanished container —
+    # that would strand a ready session with no path back.
     try:
         return web.json_response(await proxy.get_messages(app_id, session_id))
     except RunnerNotReachableError:
-        return web.json_response([])
+        return _container_gone_response()
 
 
 def _file_store(request: web.Request, app_id: str):
@@ -251,6 +310,7 @@ def create_node_app(
     app.router.add_post("/nodes/apps/{app_id}/destroy", _destroy)
     app.router.add_post("/nodes/apps/{app_id}/recreate", _recreate)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/messages", _messages)
+    app.router.add_get("/nodes/apps/{app_id}/sessions/{session_id}/events", _events)
     app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/stop", _stop)
     app.router.add_get("/nodes/apps/{app_id}/sessions", _sessions_list)
     app.router.add_get("/nodes/apps/{app_id}/sessions/{session_id}/messages", _session_messages)

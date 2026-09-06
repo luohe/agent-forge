@@ -32,7 +32,6 @@ Protocol, whose concrete implementation lives behind the adapter boundary.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
@@ -40,15 +39,18 @@ from typing import Any, Protocol, runtime_checkable
 from aiohttp import web
 
 from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
+from core.agent_sdk.application.runner.session_actor import _PING
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
-
-# Terminal event names that end a Run's SSE stream (§3.4).
-_TERMINAL_EVENTS = frozenset({"message_end", "error"})
 
 _TOKEN_KEY = web.AppKey("runner_token", str)
 _REGISTRY_KEY = web.AppKey("session_registry", object)
 _READER_KEY = web.AppKey("session_reader", object)
 _PING_KEY = web.AppKey("ping_interval", float)
+
+# Default graceful-drain budget (seconds) applied when the Node Agent does not
+# specify one on ``POST /drain``. Bounds the pre-teardown wait so a stuck run
+# never blocks a config-save rebuild — matches the caller's 5s in the node hop.
+_DRAIN_TIMEOUT_SECONDS = 5.0
 
 
 @runtime_checkable
@@ -72,7 +74,7 @@ class SessionReader(Protocol):
 
 class _ActorLike(Protocol):
     async def enqueue(self, command: SendMessageCommand | StopCommand) -> None: ...
-    def events(self) -> AsyncIterator[SseEvent]: ...
+    def events(self, ping_interval: float | None = None) -> AsyncIterator[object]: ...
     async def stop(self) -> None: ...
     async def close(self) -> None: ...
 
@@ -81,6 +83,7 @@ class _RegistryLike(Protocol):
     async def get_or_create(self, session_id: str) -> _ActorLike: ...
     def get(self, session_id: str) -> _ActorLike | None: ...
     async def close(self, session_id: str) -> None: ...
+    async def drain_all(self, timeout: float) -> int: ...
 
 
 _Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -102,11 +105,34 @@ async def _health(request: web.Request) -> web.Response:
 
 
 async def _post_messages(request: web.Request) -> web.StreamResponse:
-    """Enqueue the message and stream only its Run's SSE events until terminal."""
+    """Inject the message into the session and return 200 immediately.
+
+    The message is enqueued to the actor (which injects it to the SDK — mid-turn
+    if a run is in flight) and this returns at once. The run's events are NOT
+    streamed on this response: they flow on the session-level ``GET
+    /sessions/{id}/events`` long-lived channel, so one session has one event
+    stream shared by all subscribers rather than one stream per message.
+    """
     session_id = request.match_info["session_id"]
     body = await request.json()
     command = SendMessageCommand.model_validate(body)
 
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    actor = await registry.get_or_create(session_id)
+    await actor.enqueue(command)
+    return web.json_response({"accepted": True})
+
+
+async def _get_events(request: web.Request) -> web.StreamResponse:
+    """Session-level SSE: stream ALL of the session's events until close.
+
+    One long-lived channel per subscriber (broadcast in the actor), carrying
+    every run's events plus system notices. Multiple subscribers (the client's
+    own connection, or onlookers) each get the full stream. The subscription is
+    unregistered when this generator is closed (connection dropped) so a
+    disconnected client never leaks its queue.
+    """
+    session_id = request.match_info["session_id"]
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     ping_interval: float = request.app[_PING_KEY]
     actor = await registry.get_or_create(session_id)
@@ -121,36 +147,24 @@ async def _post_messages(request: web.Request) -> web.StreamResponse:
     )
     await response.prepare(request)
 
-    # Subscribe to the event stream BEFORE enqueuing so no event is missed.
-    events = actor.events()
-    await actor.enqueue(command)
-    await _pump_run_events(response, events, ping_interval)
+    events = actor.events(ping_interval=ping_interval)
+    await _pump_all_events(response, events)
     await response.write_eof()
     return response
 
 
-async def _pump_run_events(response: web.StreamResponse, events: AsyncIterator[SseEvent], ping_interval: float) -> None:
-    """Forward one Run's events (by run_id from message_accepted) until terminal."""
-    run_id: str | None = None
-    event_iter = events.__aiter__()
-    while True:
-        try:
-            event = await asyncio.wait_for(event_iter.__anext__(), timeout=ping_interval)
-        except TimeoutError:
+async def _pump_all_events(response: web.StreamResponse, events: AsyncIterator[object]) -> None:
+    """Forward every event of the session (no run filtering) until the stream ends.
+
+    The generator yields ``_PING`` on idle so the heartbeat does not require the
+    caller to cancel iteration (which would terminate the generator).
+    """
+    async for item in events:
+        if item is _PING:
             await response.write(b": ping\n\n")
             continue
-        except StopAsyncIteration:
-            return
-
-        # Bind to the Run this request started; ignore events from other Runs.
-        if run_id is None and event.event == "message_accepted":
-            run_id = event.run_id
-        if run_id is not None and event.run_id is not None and event.run_id != run_id:
-            continue
-
-        await _write_event(response, event)
-        if event.event in _TERMINAL_EVENTS and event.run_id == run_id:
-            return
+        assert isinstance(item, SseEvent)
+        await _write_event(response, item)
 
 
 async def _write_event(response: web.StreamResponse, event: SseEvent) -> None:
@@ -165,6 +179,30 @@ async def _post_stop(request: web.Request) -> web.Response:
     if actor is not None:
         await actor.stop()
     return web.json_response({"accepted": True})
+
+
+async def _post_drain(request: web.Request) -> web.Response:
+    """Gracefully drain every session's in-flight run before container teardown.
+
+    App-scoped (the Runner serves one App): the Node Agent calls this just before
+    destroying the container on a config-save rebuild, so each active run is
+    interrupted and awaited to its ``agent_stopped`` terminal — the front-end
+    sees a neutral stop over its live events stream instead of a hard-cut. The
+    optional ``timeout`` bounds the wait (default :data:`_DRAIN_TIMEOUT_SECONDS`);
+    a run that does not finish in time is simply not counted (best-effort — the
+    caller destroys the container regardless).
+    """
+    timeout = _DRAIN_TIMEOUT_SECONDS
+    if request.can_read_body:
+        try:
+            body = await request.json()
+        except (ValueError, json.JSONDecodeError):
+            body = None
+        if isinstance(body, dict) and isinstance(body.get("timeout"), (int, float)):
+            timeout = float(body["timeout"])
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    drained = await registry.drain_all(timeout)
+    return web.json_response({"drained": drained})
 
 
 async def _post_close(request: web.Request) -> web.Response:
@@ -204,7 +242,9 @@ def create_runner_app(
 
     app.router.add_get("/health", _health)
     app.router.add_post("/sessions/{session_id}/messages", _post_messages)
+    app.router.add_get("/sessions/{session_id}/events", _get_events)
     app.router.add_post("/sessions/{session_id}/stop", _post_stop)
+    app.router.add_post("/drain", _post_drain)
     app.router.add_post("/sessions/{session_id}/close", _post_close)
     app.router.add_get("/sessions", _get_sessions)
     app.router.add_get("/sessions/{session_id}/messages", _get_session_messages)

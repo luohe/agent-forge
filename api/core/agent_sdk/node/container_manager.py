@@ -99,12 +99,34 @@ class ContainerManager:
     async def destroy(self, app_id: str) -> None:
         async with self._lock_for(app_id):
             ref = self._refs.pop(app_id, None)
-            if ref is not None:
-                await self._runtime.destroy(ref.runtime_id)
+            if ref is None:
+                return
+            # Validate against the label index before tearing down: the container
+            # may have been removed out-of-band (docker rm / prune / a crash reap)
+            # since we cached the ref. Destroying a runtime id that no longer
+            # exists raises NotFound in the docker adapter, which turns a config-save
+            # recreate into a 500 and aborts the credentialed rebuild that follows.
+            # A ref the index no longer knows is already gone — dropping it (done
+            # above) is the whole job.
+            if await self._index.find_by_app(app_id) != ref.runtime_id:
+                return
+            await self._runtime.destroy(ref.runtime_id)
 
     async def self_check(self, app_id: str) -> RuntimeStatus | None:
-        """Return the App container's runtime status, or ``None`` if unknown."""
+        """Return the App container's runtime status, or ``None`` if unknown/gone.
+
+        Validates the cached ref against the label index before inspecting: a ref
+        whose container was removed out-of-band (docker rm mid-session, the node
+        process still running so the ref lingers) would otherwise be inspected and
+        raise NotFound, bubbling up as a bare 500 on the proxy path. Treat a
+        vanished container as "unknown" (drop the stale ref, return None) so the
+        proxy resolves a clean ``RunnerNotReachableError`` and the control plane
+        drives a credentialed rebuild.
+        """
         ref = self._refs.get(app_id)
         if ref is None:
+            return None
+        if await self._index.find_by_app(app_id) != ref.runtime_id:
+            self._refs.pop(app_id, None)
             return None
         return await self._runtime.inspect(ref.runtime_id)

@@ -21,6 +21,7 @@ from typing import Any, Protocol
 
 class _Transport(Protocol):
     def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]: ...
+    def stream_get(self, url: str) -> Iterator[bytes]: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
     def get(self, url: str) -> Any: ...
     def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]: ...
@@ -36,24 +37,27 @@ class NodeAgentClient:
     def _url(self, app_id: str, suffix: str = "") -> str:
         return f"{self._base}/nodes/apps/{app_id}{suffix}"
 
-    def stream_messages(
+    def inject_message(self, app_id: str, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Inject a message into the session (returns the ack); events flow on stream_events."""
+        return self._transport.post(self._url(app_id, f"/sessions/{session_id}/messages"), body)
+
+    def stream_events(
         self,
         app_id: str,
         session_id: str,
-        body: dict[str, Any],
         *,
         on_sdk_session_id: Callable[[str], None] | None = None,
     ) -> Iterator[bytes]:
-        """Forward the Node Agent's message SSE verbatim, sniffing sdk_session_id once.
+        """Forward the Node Agent's session-level events SSE verbatim (GET).
 
-        Chunks are yielded unchanged. The sniff parses only enough to read
-        ``sdk_session_id`` off the first envelope that carries one; a comment
-        (``: ping``) or malformed line is skipped, never fatal, and never alters
-        what is forwarded.
+        Sniffs ``sdk_session_id`` off the first envelope that carries one (G-7),
+        exactly like the old message stream did — the events channel is now the
+        single stream where envelopes flow. A comment/malformed line is skipped,
+        never fatal, never alters what is forwarded.
         """
-        url = self._url(app_id, f"/sessions/{session_id}/messages")
+        url = self._url(app_id, f"/sessions/{session_id}/events")
         sniffed = False
-        for chunk in self._transport.stream_post(url, body):
+        for chunk in self._transport.stream_get(url):
             if not sniffed and on_sdk_session_id is not None:
                 sniffed = self._maybe_sniff(chunk, on_sdk_session_id)
             yield chunk

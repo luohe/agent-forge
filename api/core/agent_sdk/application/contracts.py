@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# The five SSE event names (§3.4). ``event`` is a field *inside* the JSON payload,
+# The SSE event names (§3.4). ``event`` is a field *inside* the JSON payload,
 # not an SSE protocol ``event:`` line — transport stays Dify's single ``data: {json}``.
 SseEventName = Literal[
     "message_accepted",  # first event, message enqueued
@@ -26,6 +26,7 @@ SseEventName = Literal[
     "agent_thought",  # tool call / result, correlated by tool_use_id
     "message_end",  # current Run finished (usage/model/stop_reason metadata); Session stays open
     "error",  # failure or neutral Stop (agent_stopped, status=499)
+    "system",  # non-conversational SDK notice (init / task_* / rate_limit / conversation_reset / hook / mirror_error)
 ]
 
 MessageRole = Literal["user", "assistant"]

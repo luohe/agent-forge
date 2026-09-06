@@ -94,3 +94,19 @@ class AccessRevoked(AppInstanceError):  # noqa: N818
     """Tenant/owner/Agent authorization is revoked or mismatched (HTTP 404)."""
 
     code = "access_revoked"
+
+
+class RunnerContainerGone(AgentSDKError):  # noqa: N818
+    """The node reports a serviceable App's container is physically gone.
+
+    Raised by ``NodeAgentClient`` when a node hop answers 409
+    ``runner_container_gone`` — the container a serviceable (READY) row points at
+    was removed out-of-band (docker rm mid-session, host prune) while the node
+    process kept running, so its stale ref was dropped. Deliberately NOT an
+    ``AppInstanceError``: those are driven by the DB status column, whereas this is
+    a physical fact the node observed. The Console catches it to flip the row
+    UNAVAILABLE, trigger a credentialed rebuild, and report initializing — the
+    event that the DB state machine was otherwise missing (缺口 A).
+    """
+
+    code = "runner_container_gone"

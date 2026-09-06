@@ -159,8 +159,10 @@ def test_ensure_defaults_runtime_env_to_none_when_unset() -> None:
 def test_stop_and_destroy_delegate() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
-        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
         ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", ref.runtime_id)  # label reflects the live container
         await manager.stop("app-1")
         assert runtime.stopped == [ref.runtime_id]
         await manager.destroy("app-1")
@@ -172,11 +174,86 @@ def test_stop_and_destroy_delegate() -> None:
 def test_self_check_reports_runtime_status() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
-        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
-        await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", ref.runtime_id)  # label reflects the live container
         status = await manager.self_check("app-1")
         assert status is not None
         assert status.running is True
+
+    asyncio.run(run())
+
+
+def test_self_check_drops_stale_ref_when_container_gone() -> None:
+    """Regression (mid-session docker rm, node not restarted): a cached ref whose
+    container was removed out-of-band must NOT be inspected — that raises docker
+    NotFound and bubbles up as a bare 500 on the proxy path. self_check validates
+    against the label index first (like ensure), drops the stale ref, and returns
+    None so the proxy resolves a clean RunnerNotReachableError instead."""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", ref.runtime_id)
+
+        # Container vanishes out-of-band: label index no longer finds it. Make a
+        # bare inspect blow up the way docker-py does for a removed container, to
+        # prove self_check never calls it.
+        index.existing.pop("app-1", None)
+
+        async def _boom(_runtime_id: str):
+            raise AssertionError("self_check must not inspect a stale (removed) container")
+
+        runtime.inspect = _boom  # type: ignore[assignment]
+
+        status = await manager.self_check("app-1")
+        assert status is None
+        # The stale ref is dropped so a later credentialed ensure rebuilds cleanly.
+        assert manager._refs.get("app-1") is None
+
+    asyncio.run(run())
+
+
+def test_destroy_is_noop_when_container_already_gone() -> None:
+    """Regression (缺口 B): recreate → destroy on a container removed out-of-band
+    must be idempotent. destroy validates against the label index and only drops
+    the cached ref (no runtime.destroy), so the recreate path does not 500 and the
+    credentialed ensure that follows can rebuild."""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", ref.runtime_id)
+
+        # Container is gone: label index no longer finds it.
+        index.existing.pop("app-1", None)
+
+        await manager.destroy("app-1")  # must not raise
+        assert runtime.destroyed == []  # nothing to destroy — container already gone
+        assert manager._refs.get("app-1") is None
+
+    asyncio.run(run())
+
+
+def test_destroy_delegates_when_container_present() -> None:
+    """The normal path is unchanged: a live container (label index confirms) is
+    torn down through the runtime."""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        index.register("app-1", ref.runtime_id)
+
+        await manager.destroy("app-1")
+        assert runtime.destroyed == [ref.runtime_id]
+        assert manager._refs.get("app-1") is None
 
     asyncio.run(run())
 

@@ -52,13 +52,20 @@ def message_accepted(
 def message_delta(
     *,
     session_id: str,
-    run_id: str,
+    run_id: str | None,
     sequence: int,
     text: str,
     sdk_session_id: str | None = None,
     sdk_uuid: str | None = None,
+    message_id: str | None = None,
+    parent_tool_use_id: str | None = None,
 ) -> SseEvent:
-    """Incremental assistant answer text (from a single ``text_delta``)."""
+    """Incremental assistant answer text (from a single ``text_delta``).
+
+    ``message_id`` groups a turn's fragments (front-end merges partial+complete);
+    ``parent_tool_use_id`` attributes the text to a subagent (None = main agent).
+    Both ride in the payload so the wire carries them without envelope changes.
+    """
     return SseEvent(
         event="message",
         session_id=session_id,
@@ -66,20 +73,26 @@ def message_delta(
         run_id=run_id,
         sequence=sequence,
         sdk_uuid=sdk_uuid,
-        payload={"answer": text},
+        payload={"answer": text, "message_id": message_id, "parent_tool_use_id": parent_tool_use_id},
     )
 
 
 def agent_thought(
     *,
     session_id: str,
-    run_id: str,
+    run_id: str | None,
     sequence: int,
     tool_event: dict[str, Any],
     sdk_session_id: str | None = None,
     sdk_uuid: str | None = None,
+    message_id: str | None = None,
+    parent_tool_use_id: str | None = None,
 ) -> SseEvent:
-    """A tool call or tool result, correlated by ``tool_use_id`` inside ``tool_event``."""
+    """A tool call or tool result, correlated by ``tool_use_id`` inside ``tool_event``.
+
+    ``message_id`` / ``parent_tool_use_id`` carry the same grouping + subagent
+    attribution as :func:`message_delta`.
+    """
     return SseEvent(
         event="agent_thought",
         session_id=session_id,
@@ -87,7 +100,7 @@ def agent_thought(
         run_id=run_id,
         sequence=sequence,
         sdk_uuid=sdk_uuid,
-        payload=dict(tool_event),
+        payload={**dict(tool_event), "message_id": message_id, "parent_tool_use_id": parent_tool_use_id},
     )
 
 
@@ -157,4 +170,31 @@ def agent_stopped(
         code=AGENT_STOPPED_CODE,
         status=AGENT_STOPPED_STATUS,
         sdk_session_id=sdk_session_id,
+    )
+
+
+def system_notice(
+    *,
+    session_id: str,
+    sequence: int,
+    system_type: str,
+    data: dict[str, Any],
+    sdk_session_id: str | None = None,
+    sdk_uuid: str | None = None,
+    parent_tool_use_id: str | None = None,
+) -> SseEvent:
+    """A non-conversational SDK notice (init / task_* / rate_limit / etc.).
+
+    ``system_type`` routes front-end rendering; ``data`` is the notice payload
+    verbatim. Not tied to a run — ``run_id`` is None. Full passthrough: the
+    front-end decides whether/how to render each system_type.
+    """
+    return SseEvent(
+        event="system",
+        session_id=session_id,
+        sdk_session_id=sdk_session_id,
+        run_id=None,
+        sequence=sequence,
+        sdk_uuid=sdk_uuid,
+        payload={"system_type": system_type, "data": data, "parent_tool_use_id": parent_tool_use_id},
     )

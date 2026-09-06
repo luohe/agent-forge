@@ -72,7 +72,7 @@ class FakeActor:
     async def enqueue(self, command: object) -> None:
         self.enqueued.append(command)
 
-    def events(self) -> AsyncIterator[SseEvent]:
+    def events(self, ping_interval: float | None = None) -> AsyncIterator[SseEvent]:
         async def _gen() -> AsyncIterator[SseEvent]:
             for event in self._events:
                 yield event
@@ -91,6 +91,8 @@ class FakeRegistry:
 
     def __init__(self) -> None:
         self.actors: dict[str, FakeActor] = {}
+        self.drain_calls: list[float] = []
+        self.drained_count = 0
 
     async def get_or_create(self, session_id: str) -> FakeActor:
         actor = self.actors.get(session_id)
@@ -106,6 +108,10 @@ class FakeRegistry:
         actor = self.actors.get(session_id)
         if actor is not None:
             await actor.close()
+
+    async def drain_all(self, timeout: float) -> int:
+        self.drain_calls.append(timeout)
+        return self.drained_count
 
 
 class FakeSessionReader:
@@ -166,7 +172,7 @@ def test_health_needs_no_auth_and_returns_ok() -> None:
 # --- bearer auth + SSE first event (plan Step 1, verbatim semantics) ---------
 
 
-def test_messages_requires_token_and_streams_accepted() -> None:
+def test_messages_requires_token_and_injects() -> None:
     async def run() -> None:
         loop = asyncio.get_running_loop()
         client, registry = _make_client(loop)
@@ -180,13 +186,15 @@ def test_messages_requires_token_and_streams_accepted() -> None:
             r = await client.post("/sessions/s1/messages", json=_msg(), headers={"Authorization": "Bearer nope"})
             assert r.status == 401
 
-            # valid token -> SSE, first event message_accepted
-            actor = await registry.get_or_create("s1")
-            actor.script_run(texts=["hello"])
+            # valid token -> 200 JSON accepted (injection only; events flow on the
+            # session-level events channel, not on this response).
             r = await client.post("/sessions/s1/messages", json=_msg(), headers=_auth())
-            assert r.headers["content-type"].startswith("text/event-stream")
-            events = await _read_sse_events(r, limit=1)
-            assert events[0]["event"] == "message_accepted"
+            assert r.status == 200
+            assert (await r.json())["accepted"] is True
+            # the command reached the actor
+            actor = registry.get("s1")
+            assert actor is not None
+            assert len(actor.enqueued) == 1
         finally:
             await client.close()
 
@@ -197,22 +205,65 @@ def _msg() -> dict:
     return {"client_message_id": "cmid", "text": "hi", "files": []}
 
 
-def test_messages_streams_full_run_until_terminal() -> None:
+def test_drain_requires_token_and_returns_count() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        registry.drained_count = 2
+        await client.start_server()
+        try:
+            # missing token -> 401
+            r = await client.post("/drain", json={"timeout": 3.0}, headers={})
+            assert r.status == 401
+
+            # valid token -> drains every session, echoes the clean-drain count
+            r = await client.post("/drain", json={"timeout": 3.0}, headers=_auth())
+            assert r.status == 200
+            assert (await r.json())["drained"] == 2
+            assert registry.drain_calls == [3.0]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_drain_defaults_timeout_when_body_absent() -> None:
     async def run() -> None:
         loop = asyncio.get_running_loop()
         client, registry = _make_client(loop)
         await client.start_server()
         try:
+            r = await client.post("/drain", headers=_auth())
+            assert r.status == 200
+            # The default drain budget (5s) is applied when no timeout is given.
+            assert registry.drain_calls == [5.0]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_events_channel_streams_full_session_until_close() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            # missing token -> 401
+            r = await client.get("/sessions/s1/events", headers={})
+            assert r.status == 401
+
+            # The actor replays a canned run on its broadcast stream; the events
+            # channel forwards every event (no per-run filtering) as SSE.
             actor = await registry.get_or_create("s1")
             actor.script_run(texts=["Hel", "lo"])
-            r = await client.post("/sessions/s1/messages", json=_msg(), headers=_auth())
+            r = await client.get("/sessions/s1/events", headers=_auth())
+            assert r.headers["content-type"].startswith("text/event-stream")
             events = await _read_sse_events(r, limit=4)
             names = [e["event"] for e in events]
             assert names == ["message_accepted", "message", "message", "message_end"]
             answers = "".join(e.get("answer", "") for e in events if e["event"] == "message")
             assert answers == "Hello"
-            # the message command reached the actor
-            assert len(actor.enqueued) == 1
         finally:
             await client.close()
 
@@ -343,4 +394,5 @@ def test_entrypoint_build_app_wires_surface(monkeypatch) -> None:
     paths = {(r.method, r.resource.canonical) for r in app.router.routes()}
     assert ("GET", "/health") in paths
     assert ("POST", "/sessions/{session_id}/messages") in paths
+    assert ("GET", "/sessions/{session_id}/events") in paths
     assert ("GET", "/sessions") in paths

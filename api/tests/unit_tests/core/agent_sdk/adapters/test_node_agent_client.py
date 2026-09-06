@@ -18,10 +18,15 @@ class FakeTransport:
         self._sse_lines = sse_lines or []
         self.posted: list[tuple[str, dict]] = []
         self.get_calls: list[str] = []
+        self.get_stream_calls: list[str] = []
         self.uploaded: list[tuple[str, str, bytes]] = []
 
     def stream_post(self, url: str, json: dict):
         self.posted.append((url, json))
+        yield from self._sse_lines
+
+    def stream_get(self, url: str):
+        self.get_stream_calls.append(url)
         yield from self._sse_lines
 
     def post(self, url: str, json: dict) -> dict:
@@ -43,7 +48,7 @@ def _client(transport) -> NodeAgentClient:
     return NodeAgentClient(transport=transport, node_url="http://10.0.0.1:8100")
 
 
-def test_stream_messages_forwards_sse_verbatim() -> None:
+def test_stream_events_forwards_sse_verbatim() -> None:
     lines = [
         b'data: {"event":"message_accepted","sdk_session_id":"sdk-xyz","run_id":"r1","sequence":0}\n\n',
         b'data: {"event":"message","answer":"hi","sequence":1}\n\n',
@@ -51,12 +56,12 @@ def test_stream_messages_forwards_sse_verbatim() -> None:
     ]
     transport = FakeTransport(sse_lines=lines)
     client = _client(transport)
-    out = list(client.stream_messages("app-1", "s1", {"text": "hi"}))
+    out = list(client.stream_events("app-1", "s1"))
     assert out == lines  # bytes forwarded unchanged
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/messages")
+    assert transport.get_stream_calls[0].endswith("/nodes/apps/app-1/sessions/s1/events")
 
 
-def test_stream_messages_sniffs_sdk_session_id() -> None:
+def test_stream_events_sniffs_sdk_session_id() -> None:
     lines = [
         b'data: {"event":"message_accepted","sdk_session_id":"sdk-xyz","sequence":0}\n\n',
         b'data: {"event":"message_end","sequence":1}\n\n',
@@ -64,12 +69,12 @@ def test_stream_messages_sniffs_sdk_session_id() -> None:
     transport = FakeTransport(sse_lines=lines)
     client = _client(transport)
     sniffed: list[str] = []
-    for _ in client.stream_messages("app-1", "s1", {"text": "hi"}, on_sdk_session_id=sniffed.append):
+    for _ in client.stream_events("app-1", "s1", on_sdk_session_id=sniffed.append):
         pass
     assert sniffed == ["sdk-xyz"]  # sniffed once, off the first envelope that carries it
 
 
-def test_stream_messages_sniff_survives_malformed_line() -> None:
+def test_stream_events_sniff_survives_malformed_line() -> None:
     lines = [
         b": ping\n\n",
         b"data: not-json\n\n",
@@ -78,9 +83,18 @@ def test_stream_messages_sniff_survives_malformed_line() -> None:
     transport = FakeTransport(sse_lines=lines)
     client = _client(transport)
     sniffed: list[str] = []
-    out = list(client.stream_messages("app-1", "s1", {}, on_sdk_session_id=sniffed.append))
+    out = list(client.stream_events("app-1", "s1", on_sdk_session_id=sniffed.append))
     assert out == lines  # still forwarded verbatim, malformed line included
     assert sniffed == ["sdk-1"]  # malformed/comment lines are skipped, not fatal
+
+
+def test_inject_message_posts_and_returns_ack() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.inject_message("app-1", "s1", {"text": "hi"})
+    assert result == {"accepted": True}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/messages")
+    assert transport.posted[0][1] == {"text": "hi"}
 
 
 def test_stop_posts_control_call() -> None:

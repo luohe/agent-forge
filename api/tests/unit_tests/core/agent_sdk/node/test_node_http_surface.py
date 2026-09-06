@@ -17,10 +17,11 @@ from core.agent_sdk.node.http_surface import create_node_app
 
 
 class FakeContainerManager:
-    def __init__(self) -> None:
+    def __init__(self, order_log: list[str] | None = None) -> None:
         self.ensured: list[tuple[str, str, str]] = []
         self.ensured_env: list[dict | None] = []
         self.destroyed: list[str] = []
+        self._order_log = order_log
 
     async def ensure(self, app_id: str, node_id: str, data_path: str, runtime_env: dict | None = None):
         self.ensured.append((app_id, node_id, data_path))
@@ -33,21 +34,45 @@ class FakeContainerManager:
 
     async def destroy(self, app_id: str) -> None:
         self.destroyed.append(app_id)
+        if self._order_log is not None:
+            self._order_log.append(f"destroy:{app_id}")
 
 
 class FakeRunnerProxy:
-    def __init__(self) -> None:
+    def __init__(self, order_log: list[str] | None = None) -> None:
         self.stop_calls: list[tuple[str, str]] = []
         self.list_calls: list[str] = []
         self.messages_calls: list[tuple[str, str]] = []
+        self.inject_calls: list[tuple[str, str, dict]] = []
+        self.events_calls: list[tuple[str, str]] = []
+        self.drain_calls: list[tuple[str, float]] = []
+        self._order_log = order_log
+        self.drain_raises: BaseException | None = None
 
     async def stream_sse(self, app_id, session_id, body):
         yield b'data: {"event":"message_accepted"}\n\n'
         yield b'data: {"event":"message_end"}\n\n'
 
+    async def stream_events(self, app_id, session_id):
+        self.events_calls.append((app_id, session_id))
+        yield b'data: {"event":"message_accepted"}\n\n'
+        yield b'data: {"event":"message_end"}\n\n'
+
+    async def inject_message(self, app_id, session_id, body):
+        self.inject_calls.append((app_id, session_id, body))
+        return {"accepted": True}
+
     async def stop(self, app_id, session_id):
         self.stop_calls.append((app_id, session_id))
         return {"accepted": True}
+
+    async def drain(self, app_id, timeout):
+        self.drain_calls.append((app_id, timeout))
+        if self._order_log is not None:
+            self._order_log.append(f"drain:{app_id}")
+        if self.drain_raises is not None:
+            raise self.drain_raises
+        return {"drained": 1}
 
     async def list_sessions(self, app_id):
         self.list_calls.append(app_id)
@@ -70,11 +95,11 @@ class FakeContainerCleaner:
         return self.removed
 
 
-def _make_app(tmp_root, *, cleaner=None):
+def _make_app(tmp_root, *, cleaner=None, order_log=None):
     from core.agent_sdk.node.local_file_store import LocalFileStore
 
-    manager = FakeContainerManager()
-    proxy = FakeRunnerProxy()
+    manager = FakeContainerManager(order_log=order_log)
+    proxy = FakeRunnerProxy(order_log=order_log)
 
     def file_store_factory(app_id: str) -> LocalFileStore:
         return LocalFileStore(app_id=app_id, data_path=str(tmp_root / app_id))
@@ -227,8 +252,48 @@ def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_recreate_drains_active_runs_before_destroying(tmp_path) -> None:
+    # Graceful stop before teardown: on a config-save rebuild the in-flight runs
+    # must be drained (interrupt → agent_stopped over the live events stream)
+    # BEFORE the container is destroyed, or the front-end sees a hard-cut mid-reply.
+    async def run() -> None:
+        order: list[str] = []
+        app, manager, proxy = _make_app(tmp_path, order_log=order)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/recreate")
+            assert r.status == 200
+            assert proxy.drain_calls == [("app-1", 5.0)]  # drained with the 5s budget
+            assert manager.destroyed == ["app-1"]
+            # Order matters: drain must complete before the container is destroyed.
+            assert order == ["drain:app-1", "destroy:app-1"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_recreate_destroys_even_if_drain_raises(tmp_path) -> None:
+    # Drain is best-effort: a failure (timeout, container already gone, network
+    # hiccup) must NEVER block the rebuild. The container is destroyed regardless
+    # so the config change still takes effect.
+    async def run() -> None:
+        app, manager, proxy = _make_app(tmp_path)
+        proxy.drain_raises = RuntimeError("drain blew up")
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/recreate")
+            assert r.status == 200
+            assert manager.destroyed == ["app-1"]  # teardown proceeded anyway
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
-    # Destroying an app whose local dir was never created (or already gone) must
     # still succeed — the container teardown is what matters, dir removal is best-effort.
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
@@ -247,17 +312,34 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
 # --- sessions SSE pass-through -----------------------------------------------
 
 
-def test_messages_streams_sse_passthrough(tmp_path) -> None:
+def test_messages_injects_and_returns_ack(tmp_path) -> None:
     async def run() -> None:
-        app, _, _ = _make_app(tmp_path)
+        app, _, proxy = _make_app(tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
             r = await client.post("/nodes/apps/app-1/sessions/s1/messages", json={"text": "hi"})
+            assert r.status == 200
+            assert (await r.json())["accepted"] is True
+            assert proxy.inject_calls == [("app-1", "s1", {"text": "hi"})]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_events_streams_sse_passthrough(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/sessions/s1/events")
             assert r.headers["content-type"].startswith("text/event-stream")
             body = await r.text()
             assert "message_accepted" in body
             assert "message_end" in body
+            assert proxy.events_calls == [("app-1", "s1")]
         finally:
             await client.close()
 
@@ -396,13 +478,17 @@ def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None
     asyncio.run(run())
 
 
-def test_get_session_messages_returns_empty_when_runner_not_reachable(tmp_path) -> None:
-    # Regression: selecting a session the instant Preview opens hits the same
-    # cold-start race as listing — the endpoint resolves a beat before the Runner
-    # accepts connections, so get_messages raises RunnerNotReachableError.
-    # Reading history is read-only: answer "no history yet" with 200 [], not a
-    # 500 that surfaces as an Internal Server Error in the UI. The detail probe
-    # re-hydrates history once the container is ready.
+def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) -> None:
+    # A session's history read doubles as the serviceable-session liveness probe.
+    # A RunnerNotReachableError here means the container is physically gone (Part 1
+    # self_check dropped the stale ref), NOT a benign cold-start — the Console only
+    # reaches this endpoint when its row is serviceable (READY), which is only
+    # attainable via a credentialed ensure, so the container existed and vanished.
+    # Answer a distinct 409 ``runner_container_gone`` (not a silent []): the Console
+    # detail endpoint catches it to flip UNAVAILABLE + rebuild + report initializing
+    # so the front-end probe polls to recovery. (A cold-start container that has not
+    # yet accepted connections lives behind a non-serviceable row, so the Console
+    # answers initializing without ever calling this endpoint.)
     from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
 
     async def run() -> None:
@@ -426,8 +512,93 @@ def test_get_session_messages_returns_empty_when_runner_not_reachable(tmp_path) 
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
-            assert r.status == 200
-            assert await r.json() == []
+            _assert_container_gone_409(r.status, await r.json())
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- container-gone (缺口 A/C): not-reachable on the write path is a 409 -------
+# When a serviceable app's container is physically gone (docker rm mid-session,
+# node not restarted), Part 1's self_check drops the stale ref so the proxy raises
+# a clean RunnerNotReachableError. On the WRITE/probe path (inject/stop/history)
+# that must surface as a distinct 409 `runner_container_gone` — a signal the
+# Console can catch to flip the DB row UNAVAILABLE and drive a credentialed
+# rebuild — never a bare 500. (list stays 200 [] — see the two tests above.)
+
+
+def _not_reachable_app(tmp_path, method_name: str):
+    from core.agent_sdk.node.local_file_store import LocalFileStore
+    from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
+
+    class NotReachableProxy(FakeRunnerProxy):
+        pass
+
+    async def _raise(self, *args, **kwargs):
+        raise RunnerNotReachableError(args[0] if args else "app")
+
+    setattr(NotReachableProxy, method_name, _raise)
+
+    def file_store_factory(app_id: str) -> LocalFileStore:
+        return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
+
+    return create_node_app(
+        node_id="node-a",
+        container_manager=FakeContainerManager(),
+        runner_proxy=NotReachableProxy(),
+        file_store_factory=file_store_factory,
+        apps_root=str(tmp_path),
+    )
+
+
+def _assert_container_gone_409(response_status: int, body: dict) -> None:
+    assert response_status == 409
+    assert body.get("code") == "runner_container_gone"
+
+
+def test_messages_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
+    async def run() -> None:
+        app = _not_reachable_app(tmp_path, "inject_message")
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/sessions/s1/messages", json={"text": "hi"})
+            _assert_container_gone_409(r.status, await r.json())
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_stop_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
+    async def run() -> None:
+        app = _not_reachable_app(tmp_path, "stop")
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/sessions/s1/stop")
+            _assert_container_gone_409(r.status, await r.json())
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_session_messages_returns_409_container_gone_when_serviceable_probe(tmp_path) -> None:
+    # The detail probe (get_messages) is the front-end's main self-heal channel:
+    # when a serviceable app's container is gone it must get a distinct signal, not
+    # a silent []. The Console detail endpoint catches the 409 to flip UNAVAILABLE
+    # + rebuild + report initializing so the probe polls to recovery. (The
+    # cold-start [] case is preserved by the read-only test above; the two differ
+    # by whether the Console row is serviceable — decided Console-side.)
+    async def run() -> None:
+        app = _not_reachable_app(tmp_path, "get_messages")
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
+            _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()
 

@@ -30,6 +30,14 @@ class SdkTextDelta:
     text: str
     uuid: str | None = None
     sdk_session_id: str | None = None
+    # Anthropic message.id: shared by all fragments of one assistant message, so
+    # the front-end can merge partial deltas with the complete block and group a
+    # turn's text. None when the SDK message carried no id.
+    message_id: str | None = None
+    # The parent Task/Agent tool_use id when this text originates inside a
+    # subagent; None for main-agent output. The front-end uses it to nest
+    # subagent activity under its spawning tool call.
+    parent_tool_use_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,9 @@ class SdkToolEvent:
     payload: dict[str, Any] = field(default_factory=dict)
     uuid: str | None = None
     sdk_session_id: str | None = None
+    # See SdkTextDelta: message grouping key and subagent attribution.
+    message_id: str | None = None
+    parent_tool_use_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,8 +72,26 @@ class SdkResult:
     sdk_session_id: str | None = None
 
 
+@dataclass(frozen=True)
+class SdkSystemNotice:
+    """A non-conversational SDK message passed through to the front-end.
+
+    Covers SystemMessage (init and its task_* subtypes), rate-limit, conversation
+    reset, hook events, mirror errors — anything that is not assistant text, a
+    tool event, or a run terminal. ``system_type`` is the SDK subtype/kind used
+    to route rendering; ``data`` is the message's payload verbatim. Whether and
+    how to render each type is a front-end UX choice, not a backend filter.
+    """
+
+    system_type: str
+    data: dict[str, Any] = field(default_factory=dict)
+    uuid: str | None = None
+    sdk_session_id: str | None = None
+    parent_tool_use_id: str | None = None
+
+
 # The neutral SDK message union the SessionActor reads.
-SdkMessage = SdkTextDelta | SdkToolEvent | SdkResult
+SdkMessage = SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice
 
 
 @runtime_checkable

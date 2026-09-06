@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections import deque
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -35,12 +36,22 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     RuntimeSession,
     SdkResult,
     SdkRuntimePort,
+    SdkSystemNotice,
     SdkTextDelta,
     SdkToolEvent,
 )
 
 # Sentinel pushed on the output queue to end ``events()`` cleanly on close.
 _EVENTS_DONE = object()
+
+# Sentinel yielded by ``events()`` when the stream is idle for ``ping_interval``
+# seconds, so the transport can emit an SSE ``: ping`` heartbeat. The ping is
+# generated INSIDE the generator: doing the timeout here (rather than the caller
+# wrapping ``__anext__()`` in ``asyncio.wait_for``) means a timeout never cancels
+# the generator's ``queue.get()`` — cancelling it would throw into the generator
+# and terminate the stream after the first ping (the bug that made the events
+# channel drop every ping_interval).
+_PING = object()
 
 
 class SessionActor:
@@ -52,7 +63,14 @@ class SessionActor:
         self._options = options
 
         self._commands: asyncio.Queue[SendMessageCommand | StopCommand] = asyncio.Queue()
-        self._out: asyncio.Queue[SseEvent | object] = asyncio.Queue()
+        # Per-subscriber broadcast: each events() subscription gets its own queue,
+        # and _emit fans out to all of them. A single shared queue would let
+        # concurrent subscribers (multiple SSE connections on one session — the
+        # events long-poll, plus any onlookers) steal each other's events
+        # (asyncio.Queue.get wakes only one waiter). The set is the subscriber
+        # registry; close() and _emit iterate a snapshot so mutation during
+        # iteration is safe.
+        self._subscribers: set[asyncio.Queue[SseEvent | object]] = set()
 
         self._session: RuntimeSession | None = None
         self._writer_task: asyncio.Task[None] | None = None
@@ -62,18 +80,26 @@ class SessionActor:
         self._sdk_session_id: str | None = None
         self._last_active = time.monotonic()
 
-        # Run bookkeeping. ``_active_run_id`` is the Run currently receiving SDK
-        # output; ``_aborting_run_ids`` are Runs Stopped but not yet drained to
-        # their aborted result (their output is dropped). ``_run_done`` is set by
-        # the reader when the active Run reaches its terminal, so the writer only
-        # starts the next message's Run once the previous one has fully ended
-        # (one Run at a time — no ``_active_run_id`` race between the two
-        # coroutines).
-        self._active_run_id: str | None = None
+        # Run bookkeeping. The SDK/CLI processes turns strictly sequentially
+        # (turn1 all messages -> turn1 ResultMessage -> turn2 ...), so the reader
+        # attributes output to the OLDEST run that has not yet reached its
+        # terminal — the head of this FIFO. The writer appends a run_id per
+        # message WITHOUT waiting for the previous run to finish (mid-turn: the
+        # message is injected to the SDK immediately, not queued behind the
+        # current run), which is what lets a user send while a tool is running.
+        # ``_aborting_run_ids`` are Runs Stopped but not yet drained to their
+        # aborted result (their output is dropped).
+        self._pending_run_ids: deque[str] = deque()
         self._aborting_run_ids: set[str] = set()
-        self._run_done: asyncio.Event = asyncio.Event()
-        self._run_done.set()
         self._closed = False
+
+        # Set whenever no run is in flight (``_pending_run_ids`` empty). A graceful
+        # drain (before a config-save container rebuild) awaits this to know the
+        # active run has reached its terminal — cleared when a run starts, set
+        # again in ``_finish_run`` when the last pending run pops. Starts set: a
+        # fresh actor has no active run.
+        self._idle_event = asyncio.Event()
+        self._idle_event.set()
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -90,22 +116,74 @@ class SessionActor:
         self._touch()
         await self._commands.put(command)
 
-    def events(self) -> AsyncIterator[SseEvent]:
-        """The Session's SSE event stream; ends after :meth:`close`."""
+    def events(self, ping_interval: float | None = None) -> AsyncIterator[SseEvent | object]:
+        """One subscriber's SSE event stream; ends after :meth:`close`.
 
-        async def _gen() -> AsyncIterator[SseEvent]:
-            while True:
-                item = await self._out.get()
-                if item is _EVENTS_DONE:
-                    return
-                assert isinstance(item, SseEvent)
-                yield item
+        Each call registers its own queue and fans out from :meth:`_emit`, so
+        concurrent subscribers (multiple SSE connections on the same session)
+        each receive the full stream. The subscription is unregistered when the
+        generator is closed (connection dropped / GC) via try/finally, so a
+        disconnected client never leaks its queue.
+
+        When ``ping_interval`` is set, an idle stream yields the :data:`_PING`
+        sentinel every ``ping_interval`` seconds so the transport can emit a
+        heartbeat. The timeout is handled here (not by the caller cancelling
+        ``__anext__``) so it never terminates the generator.
+        """
+        queue: asyncio.Queue[SseEvent | object] = asyncio.Queue()
+        self._subscribers.add(queue)
+
+        async def _gen() -> AsyncIterator[SseEvent | object]:
+            try:
+                while True:
+                    if ping_interval is None:
+                        item = await queue.get()
+                    else:
+                        try:
+                            item = await asyncio.wait_for(queue.get(), timeout=ping_interval)
+                        except TimeoutError:
+                            yield _PING
+                            continue
+                    if item is _EVENTS_DONE:
+                        return
+                    assert isinstance(item, SseEvent)
+                    yield item
+            finally:
+                self._subscribers.discard(queue)
 
         return _gen()
 
     async def stop(self) -> None:
         """Convenience: enqueue a Stop for the active Run."""
         await self.enqueue(StopCommand(client_message_id="internal-stop"))
+
+    async def drain(self, timeout: float) -> bool:
+        """Gracefully interrupt the in-flight Run and wait for its terminal.
+
+        Used before a config-save container rebuild tears this actor's container
+        down: interrupting here lets the reader emit a neutral ``agent_stopped``
+        over the live events stream (partial answer kept) instead of the stream
+        being hard-cut mid-reply. Returns ``True`` if the session reached idle
+        (no run in flight) within ``timeout``, ``False`` if it timed out.
+
+        No-op fast path when nothing is running. Bounded by ``timeout`` so a
+        stuck run never blocks teardown — the caller proceeds to destroy either
+        way (best-effort). Never closes the actor or its subscribers: the
+        ``agent_stopped`` frame still has to fan out before the container dies.
+        """
+        if not self.has_active_run:
+            return True
+        await self.stop()
+        try:
+            await asyncio.wait_for(self._idle_event.wait(), timeout)
+        except TimeoutError:
+            return False
+        return True
+
+    @property
+    def has_active_run(self) -> bool:
+        """True while at least one Run has not yet reached its terminal."""
+        return bool(self._pending_run_ids)
 
     async def close(self) -> None:
         """Tear down coroutines and the SDK session; end the event stream."""
@@ -118,12 +196,18 @@ class SessionActor:
             self._reader_task.cancel()
         if self._session is not None:
             await self._session.disconnect()
-        await self._out.put(_EVENTS_DONE)
+        for queue in list(self._subscribers):
+            await queue.put(_EVENTS_DONE)
 
     @property
     def idle_seconds(self) -> float:
         """Seconds since the last enqueue/activity (drives 5-min disconnect)."""
         return time.monotonic() - self._last_active
+
+    @property
+    def subscriber_count(self) -> int:
+        """Number of live event subscribers (SSE connections) on this session."""
+        return len(self._subscribers)
 
     # -- writer ---------------------------------------------------------------
 
@@ -138,13 +222,14 @@ class SessionActor:
                 await self._handle_message(session, command)
 
     async def _handle_message(self, session: RuntimeSession, command: SendMessageCommand) -> None:
-        # Wait for the previous Run to reach its terminal before starting a new
-        # one, so only one Run is active at a time and the reader never sees a
-        # ``_active_run_id`` that was swapped out from under it.
-        await self._run_done.wait()
+        # Mid-turn: do NOT wait for the previous run's terminal. Append this run
+        # to the pending FIFO and inject the message to the SDK right away — the
+        # CLI interleaves it as a new turn and processes turns in order, so the
+        # reader (which reads the FIFO head) still attributes each event to the
+        # right run. This is what lets a user send while a tool is still running.
         run_id = uuid.uuid4().hex
-        self._active_run_id = run_id
-        self._run_done.clear()
+        self._pending_run_ids.append(run_id)
+        self._idle_event.clear()  # a run is now in flight; drain must wait for it
         await self._emit(
             sse_events.message_accepted(
                 session_id=self._session_id,
@@ -157,7 +242,8 @@ class SessionActor:
         await session.send(command.text)
 
     async def _handle_stop(self, session: RuntimeSession) -> None:
-        run_id = self._active_run_id
+        # Stop targets the run currently producing output (the FIFO head).
+        run_id = self._pending_run_ids[0] if self._pending_run_ids else None
         if run_id is None:
             return  # nothing in flight; a Stop with no active Run is a no-op
         self._aborting_run_ids.add(run_id)
@@ -173,8 +259,28 @@ class SessionActor:
                 self._sdk_session_id = message.sdk_session_id
             await self._project(message)
 
-    async def _project(self, message: SdkTextDelta | SdkToolEvent | SdkResult) -> None:
-        run_id = self._active_run_id
+    async def _project(self, message: SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice) -> None:
+        # System notices are not tied to a run (init / task_* / rate_limit / ...):
+        # emit straight through, unaffected by run bookkeeping or aborting state.
+        if isinstance(message, SdkSystemNotice):
+            await self._emit(
+                sse_events.system_notice(
+                    session_id=self._session_id,
+                    sequence=self._next_seq(),
+                    system_type=message.system_type,
+                    data=message.data,
+                    sdk_session_id=self._sdk_session_id or message.sdk_session_id,
+                    sdk_uuid=message.uuid,
+                    parent_tool_use_id=message.parent_tool_use_id,
+                )
+            )
+            return
+
+        # The current run is the oldest not-yet-finished one (FIFO head): the SDK
+        # emits a turn's output in full before the next turn's, so the head is the
+        # run this output belongs to. None only if output arrives with no pending
+        # run (defensive — should not happen for a well-formed stream).
+        run_id = self._pending_run_ids[0] if self._pending_run_ids else None
         aborting = run_id in self._aborting_run_ids
 
         if isinstance(message, SdkResult):
@@ -194,6 +300,8 @@ class SessionActor:
                     text=message.text,
                     sdk_session_id=self._sdk_session_id,
                     sdk_uuid=message.uuid,
+                    message_id=message.message_id,
+                    parent_tool_use_id=message.parent_tool_use_id,
                 )
             )
         elif isinstance(message, SdkToolEvent):
@@ -210,6 +318,8 @@ class SessionActor:
                     },
                     sdk_session_id=self._sdk_session_id,
                     sdk_uuid=message.uuid,
+                    message_id=message.message_id,
+                    parent_tool_use_id=message.parent_tool_use_id,
                 )
             )
 
@@ -237,13 +347,21 @@ class SessionActor:
                     sdk_uuid=result.uuid,
                 )
             )
-        self._active_run_id = None
-        self._run_done.set()  # release the writer to start the next Run
+        # This run reached its terminal: pop it off the FIFO so the next
+        # pending run (if any) becomes the head the reader attributes to.
+        if run_id is not None and self._pending_run_ids and self._pending_run_ids[0] == run_id:
+            self._pending_run_ids.popleft()
+        # No run left in flight: wake any drain waiting for the active run's terminal.
+        if not self._pending_run_ids:
+            self._idle_event.set()
 
     # -- helpers --------------------------------------------------------------
 
     async def _emit(self, event: SseEvent) -> None:
-        await self._out.put(event)
+        # Fan out to every current subscriber (broadcast). Iterate a snapshot so
+        # a subscriber unregistering mid-emit does not disturb the loop.
+        for queue in list(self._subscribers):
+            await queue.put(event)
 
     def _next_seq(self) -> int:
         seq = self._sequence

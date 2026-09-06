@@ -65,6 +65,26 @@ class SessionRegistry:
         for actor in actors:
             await actor.close()
 
+    async def drain_all(self, timeout: float) -> int:
+        """Gracefully drain every live actor's in-flight run; keep the actors.
+
+        Called before a config-save container rebuild tears this app's container
+        down: each active run is interrupted and awaited to its ``agent_stopped``
+        terminal so the front-end sees a neutral stop over its live events stream
+        instead of a hard-cut. Runs concurrently, so the whole sweep is bounded by
+        ``timeout`` regardless of session count. Best-effort — a timed-out actor
+        is simply not counted; teardown proceeds either way. Actors are NOT
+        closed: the ``agent_stopped`` frames still have to fan out to subscribers.
+        Returns the number of actors that reached idle within ``timeout``.
+        """
+        actors = list(self._actors.values())
+        if not actors:
+            return 0
+        results = await asyncio.gather(
+            *(actor.drain(timeout) for actor in actors), return_exceptions=True
+        )
+        return sum(1 for result in results if result is True)
+
     def idle_sessions(self, threshold_seconds: float) -> list[str]:
         """Session ids idle at least ``threshold_seconds`` (5-min disconnect sweep)."""
         return [sid for sid, actor in self._actors.items() if actor.idle_seconds >= threshold_seconds]

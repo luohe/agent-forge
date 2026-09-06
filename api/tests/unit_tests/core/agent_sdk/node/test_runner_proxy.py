@@ -34,14 +34,21 @@ class FakeLocator:
 class FakeClient:
     def __init__(self) -> None:
         self.stream_args: tuple[str, str, dict[str, Any]] | None = None
+        self.get_stream_args: tuple[str, str] | None = None
         self.json_calls: list[tuple[str, str, str, dict[str, Any] | None]] = []
+        self.json_timeouts: list[float | None] = []
 
     async def stream_sse(self, base_url: str, path: str, body: dict[str, Any]):
         self.stream_args = (base_url, path, body)
         yield b"data: {}\n\n"
 
-    async def request_json(self, method, base_url, path, body=None):
+    async def stream_sse_get(self, base_url: str, path: str):
+        self.get_stream_args = (base_url, path)
+        yield b"data: {}\n\n"
+
+    async def request_json(self, method, base_url, path, body=None, timeout=None):
         self.json_calls.append((method, base_url, path, body))
+        self.json_timeouts.append(timeout)
         return {"ok": True}
 
 
@@ -52,14 +59,16 @@ def _proxy(endpoint: str | None):
     return proxy, locator, client
 
 
-def test_stream_ensures_then_targets_resolved_endpoint() -> None:
+def test_stream_resolves_via_self_check_without_ensuring() -> None:
     async def run() -> None:
         proxy, locator, client = _proxy("127.0.0.1:49201")
         chunks = [c async for c in proxy.stream_sse("app-1", "s1", {"text": "hi"})]
 
-        # The container is ensured before it is reached (cold-start rebuild), with
-        # the app's own data path derived from apps_root.
-        assert locator.ensured == [("app-1", "node-a", "/data/agent-apps/app-1")]
+        # The proxy NEVER creates a container: it only resolves the endpoint via
+        # self_check. The container is created solely by the credentialed control
+        # plane ensure (Entry A) — a lazy credential-less create here would race a
+        # config-save rebuild and cold-start a container with no Anthropic creds.
+        assert locator.ensured == []
         assert client.stream_args == (
             "http://127.0.0.1:49201",
             "/sessions/s1/messages",
@@ -70,12 +79,100 @@ def test_stream_ensures_then_targets_resolved_endpoint() -> None:
     asyncio.run(run())
 
 
+def test_stream_events_targets_events_endpoint_via_get() -> None:
+    async def run() -> None:
+        proxy, locator, client = _proxy("127.0.0.1:49205")
+        chunks = [c async for c in proxy.stream_events("app-1", "s1")]
+        # Endpoint resolved via self_check only — no container creation on the proxy.
+        assert locator.ensured == []
+        assert client.get_stream_args == ("http://127.0.0.1:49205", "/sessions/s1/events")
+        assert chunks == [b"data: {}\n\n"]
+
+    asyncio.run(run())
+
+
+def test_base_url_never_ensures_only_self_checks() -> None:
+    # Core of the fix: _base_url resolves the endpoint via self_check and NEVER
+    # ensures. A resolvable endpoint is returned; a missing one raises
+    # RunnerNotReachable — but in neither case does the proxy create a container.
+    async def run() -> None:
+        proxy, locator, _ = _proxy("127.0.0.1:49250")
+        base = await proxy._base_url("app-1")
+        assert base == "http://127.0.0.1:49250"
+        assert locator.ensured == []
+
+        proxy2, locator2, _ = _proxy(endpoint=None)
+        try:
+            await proxy2._base_url("app-1")
+        except RunnerNotReachableError:
+            pass
+        else:
+            raise AssertionError("expected RunnerNotReachableError when no endpoint")
+        assert locator2.ensured == []
+
+    asyncio.run(run())
+
+
+def test_inject_message_posts_to_messages_endpoint() -> None:
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49206")
+        result = await proxy.inject_message("app-1", "s1", {"text": "hi"})
+        assert result == {"ok": True}
+        assert client.json_calls == [("POST", "http://127.0.0.1:49206", "/sessions/s1/messages", {"text": "hi"})]
+
+    asyncio.run(run())
+
+
 def test_stop_calls_runner_stop_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49202")
         result = await proxy.stop("app-1", "s1")
         assert result == {"ok": True}
         assert client.json_calls == [("POST", "http://127.0.0.1:49202", "/sessions/s1/stop", None)]
+
+    asyncio.run(run())
+
+
+def test_drain_uses_self_check_and_never_cold_starts() -> None:
+    # drain runs just before the container is destroyed on a config-save rebuild:
+    # it must NOT ensure/cold-start the container (that would fight the teardown).
+    # It resolves the endpoint via self_check only, and POSTs the app-scoped /drain.
+    async def run() -> None:
+        proxy, locator, client = _proxy("127.0.0.1:49208")
+        result = await proxy.drain("app-1", timeout=5.0)
+        assert result == {"ok": True}
+        assert locator.ensured == []  # never ensured — no cold-start
+        assert client.json_calls == [("POST", "http://127.0.0.1:49208", "/drain", {"timeout": 5.0})]
+
+    asyncio.run(run())
+
+
+def test_drain_is_noop_when_container_not_running() -> None:
+    # No endpoint (container already gone / never started): drain is a no-op, not
+    # a fault — there is nothing to gracefully stop before teardown.
+    async def run() -> None:
+        proxy, _, client = _proxy(endpoint=None)
+        result = await proxy.drain("app-1", timeout=5.0)
+        assert result == {"drained": 0, "reason": "not_running"}
+        assert client.json_calls == []
+
+    asyncio.run(run())
+
+
+def test_drain_folds_connection_error_into_noop() -> None:
+    # The container is being torn down; a connection refused/dropped mid-drain is
+    # expected, not a fault. Fold it into a no-op so teardown proceeds.
+    import aiohttp
+
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49209")
+
+        async def _boom(method, base_url, path, body=None, timeout=None):
+            raise aiohttp.ServerDisconnectedError("container going away")
+
+        client.request_json = _boom  # type: ignore[assignment]
+        result = await proxy.drain("app-1", timeout=5.0)
+        assert result == {"drained": 0, "reason": "not_running"}
 
     asyncio.run(run())
 

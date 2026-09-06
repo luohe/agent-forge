@@ -16,10 +16,11 @@ from core.agent_sdk.application.runner.message_projection import project_message
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkMessage,
     SdkResult,
+    SdkSystemNotice,
     SdkTextDelta,
     SdkToolEvent,
 )
-from core.agent_sdk.application.runner.session_actor import SessionActor
+from core.agent_sdk.application.runner.session_actor import _PING, SessionActor
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
 
 
@@ -50,7 +51,7 @@ class FakeRuntimeSession:
                 item = await self._queue.get()
                 if item is self._closed:
                     return
-                assert isinstance(item, (SdkTextDelta, SdkToolEvent, SdkResult))
+                assert isinstance(item, (SdkTextDelta, SdkToolEvent, SdkResult, SdkSystemNotice))
                 yield item
 
         return _gen()
@@ -62,12 +63,41 @@ class FakeRuntimeSession:
         self.disconnect_calls += 1
 
     # -- test-side emit hooks -------------------------------------------------
-    async def emit_text(self, text: str, *, uuid: str | None = None) -> None:
-        await self._queue.put(SdkTextDelta(text=text, uuid=uuid, sdk_session_id="sdk-123"))
-
-    async def emit_tool(self, tool_use_id: str, name: str = "Read") -> None:
+    async def emit_text(
+        self,
+        text: str,
+        *,
+        uuid: str | None = None,
+        message_id: str | None = None,
+        parent_tool_use_id: str | None = None,
+    ) -> None:
         await self._queue.put(
-            SdkToolEvent(kind="tool_use", tool_use_id=tool_use_id, name=name, sdk_session_id="sdk-123")
+            SdkTextDelta(
+                text=text,
+                uuid=uuid,
+                sdk_session_id="sdk-123",
+                message_id=message_id,
+                parent_tool_use_id=parent_tool_use_id,
+            )
+        )
+
+    async def emit_tool(
+        self,
+        tool_use_id: str,
+        name: str = "Read",
+        *,
+        message_id: str | None = None,
+        parent_tool_use_id: str | None = None,
+    ) -> None:
+        await self._queue.put(
+            SdkToolEvent(
+                kind="tool_use",
+                tool_use_id=tool_use_id,
+                name=name,
+                sdk_session_id="sdk-123",
+                message_id=message_id,
+                parent_tool_use_id=parent_tool_use_id,
+            )
         )
 
     async def emit_success_result(self, text: str = "") -> None:
@@ -77,6 +107,9 @@ class FakeRuntimeSession:
 
     async def emit_aborted_result(self) -> None:
         await self._queue.put(SdkResult(status="aborted", sdk_session_id="sdk-123"))
+
+    async def emit_system(self, system_type: str, data: dict | None = None) -> None:
+        await self._queue.put(SdkSystemNotice(system_type=system_type, data=data or {}, sdk_session_id="sdk-123"))
 
     async def close_stream(self) -> None:
         await self._queue.put(self._closed)
@@ -120,6 +153,14 @@ class ActorHarness:
                 self._events.append(event)
 
         self._consumer = asyncio.create_task(_consume())
+        # Broadcast model: the subscriber must be registered (events() entered)
+        # before any event is emitted, or the first frames fan out to an empty
+        # subscriber set. Yield until the consumer task has subscribed. Mirrors
+        # the real surface's "subscribe BEFORE enqueue" ordering.
+        for _ in range(5):
+            await asyncio.sleep(0)
+            if self.actor.subscriber_count > 0:
+                break
 
     async def enqueue(self, command: SendMessageCommand | StopCommand) -> None:
         await self.actor.enqueue(command)
@@ -190,6 +231,136 @@ def test_stop_drains_then_session_continues() -> None:
     asyncio.run(run())
 
 
+# --- graceful drain before container teardown (config-save rebuild) ----------
+
+
+def test_drain_stops_active_run_and_emits_agent_stopped() -> None:
+    """drain() interrupts the in-flight run and waits for its agent_stopped terminal.
+
+    This is the graceful path taken before a config-save rebuild destroys the
+    container: the front-end must receive a clean agent_stopped over its live
+    events stream (neutral stop, partial answer kept) rather than a hard-cut.
+    """
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first"))
+        await h.runtime.emit_text("partial")
+        await h.drain()
+        assert h.actor.has_active_run is True
+
+        # drain runs concurrently; the aborted result arrives on the stream and
+        # lets it complete. It must return True (drained cleanly, not timed out).
+        drain_task = asyncio.create_task(h.actor.drain(timeout=1.0))
+        await h.drain()
+        await h.runtime.emit_aborted_result()
+        drained = await drain_task
+
+        assert drained is True
+        assert h.runtime.interrupt_calls == 1
+        assert h.actor.has_active_run is False
+
+        events = await h.collect()
+        assert "partial" in text_of(events)
+        assert terminal_codes(events) == ["agent_stopped"]
+
+    asyncio.run(run())
+
+
+def test_drain_is_noop_when_no_run_in_flight() -> None:
+    """With no active run, drain() returns immediately without interrupting."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        assert h.actor.has_active_run is False
+        drained = await h.actor.drain(timeout=1.0)
+
+        assert drained is True
+        assert h.runtime.interrupt_calls == 0
+
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_drain_times_out_without_deadlock_when_terminal_never_arrives() -> None:
+    """If the aborted result never arrives, drain() returns False after timeout.
+
+    The rebuild must never hang on a stuck run: drain is best-effort and bounded.
+    """
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first"))
+        await h.runtime.emit_text("partial")
+        await h.drain()
+
+        # No aborted result is ever emitted -> the idle event never sets.
+        drained = await h.actor.drain(timeout=0.05)
+
+        assert drained is False
+        assert h.runtime.interrupt_calls == 1
+        assert h.actor.has_active_run is True  # still in flight; teardown proceeds anyway
+
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_registry_drain_all_drains_every_actor_and_counts_clean_drains() -> None:
+    """drain_all interrupts every live actor's active run and returns clean count.
+
+    The Runner serves ONE app but many sessions; a config-save rebuild drains
+    them all before the container dies. An idle actor drains as a no-op (still
+    counted clean); a stuck one times out (not counted) but never blocks.
+    """
+
+    async def run() -> None:
+        sessions: dict[str, FakeRuntimeSession] = {}
+
+        def runtime_factory(session_id: str) -> FakeRuntimePort:
+            port = FakeRuntimePort()
+            sessions[session_id] = port.session
+            return port
+
+        registry = SessionRegistry(runtime_factory=runtime_factory)  # type: ignore[arg-type]
+        # Two actors: one with an in-flight run (will drain cleanly), one idle.
+        active = await registry.get_or_create("busy")
+        await registry.get_or_create("idle")
+        await active.enqueue(user_msg("go"))
+        await asyncio.sleep(0)
+        await sessions["busy"].emit_text("partial")
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert active.has_active_run is True
+
+        async def feed_terminal() -> None:
+            # Let drain_all issue its Stop, then deliver the aborted result so the
+            # busy actor reaches its terminal within the timeout.
+            for _ in range(5):
+                await asyncio.sleep(0)
+            await sessions["busy"].emit_aborted_result()
+
+        feeder = asyncio.create_task(feed_terminal())
+        drained = await registry.drain_all(timeout=1.0)
+        await feeder
+
+        # Both actors reached idle: the busy one via agent_stopped, the idle one
+        # as an immediate no-op.
+        assert drained == 2
+        assert sessions["busy"].interrupt_calls == 1
+        assert sessions["idle"].interrupt_calls == 0
+        await registry.close_all()
+
+    asyncio.run(run())
+
+
 # --- supporting coverage -----------------------------------------------------
 
 
@@ -256,6 +427,178 @@ def test_tool_event_becomes_agent_thought() -> None:
         thoughts = [e for e in events if e.event == "agent_thought"]
         assert len(thoughts) == 1
         assert thoughts[0].payload["tool_use_id"] == "tu-1"
+
+    asyncio.run(run())
+
+
+def test_message_id_and_parent_tool_use_id_reach_the_wire() -> None:
+    """Attribution fields carried by the neutral union must appear in the SSE
+    payload so the front-end can merge by message_id and nest subagent activity
+    by parent_tool_use_id."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("go"))
+        # main-agent text: message_id set, parent None
+        await h.runtime.emit_text("hi", message_id="msg-A", parent_tool_use_id=None)
+        # subagent tool: both set
+        await h.runtime.emit_tool("tu-c", name="Read", message_id="msg-S", parent_tool_use_id="tu-parent")
+        await h.runtime.emit_success_result("ok")
+
+        events = await h.collect()
+        delta = next(e for e in events if e.event == "message")
+        assert delta.payload["message_id"] == "msg-A"
+        assert delta.payload["parent_tool_use_id"] is None
+        thought = next(e for e in events if e.event == "agent_thought")
+        assert thought.payload["message_id"] == "msg-S"
+        assert thought.payload["parent_tool_use_id"] == "tu-parent"
+
+    asyncio.run(run())
+
+
+def test_two_concurrent_subscribers_each_receive_all_events() -> None:
+    """B-2 root-fix: two SSE connections subscribing the same session must EACH
+    receive the full event stream (broadcast), not split it (queue partition)."""
+
+    async def run() -> None:
+        port = FakeRuntimePort()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None)
+        await actor.start()
+
+        a: list[SseEvent] = []
+        b: list[SseEvent] = []
+
+        async def consume(sink: list[SseEvent], stream) -> None:
+            async for event in stream:
+                sink.append(event)
+
+        # Two independent subscribers, both live before any event is emitted.
+        task_a = asyncio.create_task(consume(a, actor.events()))
+        task_b = asyncio.create_task(consume(b, actor.events()))
+        await asyncio.sleep(0)
+
+        await actor.enqueue(user_msg("go"))
+        await asyncio.sleep(0)
+        await port.session.emit_text("Hel")
+        await port.session.emit_text("lo")
+        await port.session.emit_success_result("ok")
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        await actor.close()
+        await asyncio.wait_for(task_a, timeout=2)
+        await asyncio.wait_for(task_b, timeout=2)
+
+        # Neither subscriber is starved: both see the same full sequence.
+        assert text_of(a) == "Hello"
+        assert text_of(b) == "Hello"
+        assert [e.event for e in a] == [e.event for e in b]
+
+    asyncio.run(run())
+
+
+def test_midturn_message_injected_without_waiting_for_previous_run() -> None:
+    """mid-turn: a second message enqueued while run 1 is still streaming must be
+    injected immediately (writer not blocked on the previous run's terminal).
+    Both messages get their own message_accepted with distinct run_ids; the SDK
+    processes turns sequentially so run 1's events precede run 2's."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first", client_message_id="c1"))
+        await h.runtime.emit_text("run1-a")
+        # run 1 has NOT ended (no result yet); enqueue a second message mid-turn.
+        await h.enqueue(user_msg("second", client_message_id="c2"))
+        await h.drain()
+
+        # Both messages reached the SDK without waiting for run 1's terminal.
+        assert h.runtime.send_calls == ["first", "second"]
+
+        events = h._events  # snapshot mid-flight (before close)
+        accepted = [e for e in events if e.event == "message_accepted"]
+        assert len(accepted) == 2
+        run_ids = [e.run_id for e in accepted]
+        assert run_ids[0] != run_ids[1]  # distinct runs
+        assert [e.payload["client_message_id"] for e in accepted] == ["c1", "c2"]
+
+        # Now let run 1 finish, then run 2 — sequentially.
+        await h.runtime.emit_success_result("done1")
+        await h.drain()
+        await h.runtime.emit_text("run2-a")
+        await h.runtime.emit_success_result("done2")
+        events = await h.collect()
+
+        ends = [e for e in events if e.event == "message_end"]
+        assert len(ends) == 2
+        # run 1's text is attributed to run 1, run 2's to run 2.
+        run1_text = "".join(e.payload["answer"] for e in events if e.event == "message" and e.run_id == run_ids[0])
+        run2_text = "".join(e.payload["answer"] for e in events if e.event == "message" and e.run_id == run_ids[1])
+        assert run1_text == "run1-a"
+        assert run2_text == "run2-a"
+
+    asyncio.run(run())
+
+
+def test_system_notice_passes_through_as_system_event() -> None:
+    """A SdkSystemNotice (init / task_* / rate_limit / ...) is emitted as a
+    ``system`` SSE event carrying system_type + data — full passthrough, not
+    tied to a run."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("go"))
+        await h.runtime.emit_system("task_started", {"task_id": "t-1", "description": "search"})
+        await h.runtime.emit_success_result("ok")
+
+        events = await h.collect()
+        systems = [e for e in events if e.event == "system"]
+        assert len(systems) == 1
+        assert systems[0].payload["system_type"] == "task_started"
+        assert systems[0].payload["data"]["task_id"] == "t-1"
+
+    asyncio.run(run())
+
+
+def test_events_ping_does_not_terminate_the_stream() -> None:
+    """Regression: an idle events stream yields _PING on timeout and KEEPS GOING.
+
+    Earlier the transport wrapped __anext__ in asyncio.wait_for; a ping timeout
+    cancelled the generator's queue.get(), terminating the stream after the first
+    ping — so the events channel dropped every ping_interval. The ping is now
+    generated inside the generator, so idling never ends it."""
+
+    async def run() -> None:
+        port = FakeRuntimePort()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None)
+        await actor.start()
+
+        gen = actor.events(ping_interval=0.02)
+        # Idle: the first item must be a ping (not a stream end).
+        first = await gen.__anext__()
+        assert first is _PING
+        # Another idle interval → another ping (generator survived the first).
+        second = await gen.__anext__()
+        assert second is _PING
+        # A real event still comes through afterwards (stream is alive).
+        await actor.enqueue(user_msg("go"))
+        await port.session.emit_text("hi", message_id="m1")
+        await port.session.emit_success_result("hi")
+        seen_message = False
+        for _ in range(50):
+            item = await asyncio.wait_for(gen.__anext__(), timeout=1)
+            if item is _PING:
+                continue
+            if item.event == "message":
+                seen_message = True
+                break
+        assert seen_message
+        await actor.close()
 
     asyncio.run(run())
 

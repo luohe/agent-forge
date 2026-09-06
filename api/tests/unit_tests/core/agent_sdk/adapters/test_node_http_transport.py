@@ -57,6 +57,47 @@ def test_post_returns_json() -> None:
     assert transport.post("http://node/nodes/apps/a/sessions/s/stop", {}) == {"accepted": True}
 
 
+def test_post_raises_container_gone_on_409_runner_container_gone() -> None:
+    # The node answers 409 {"code":"runner_container_gone"} when a serviceable
+    # app's container is physically gone (removed out-of-band). Translate that wire
+    # code into the RunnerContainerGone domain exception AT THE TRANSPORT BOUNDARY,
+    # so the Console gateway/controller catch a clean domain signal (and stay
+    # httpx-agnostic) rather than sniffing a raw HTTPStatusError body.
+    from core.agent_sdk.exceptions import RunnerContainerGone
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"code": "runner_container_gone"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    with pytest.raises(RunnerContainerGone):
+        transport.post("http://node/nodes/apps/a/sessions/s/messages", {"text": "hi"})
+
+
+def test_get_raises_container_gone_on_409_runner_container_gone() -> None:
+    # The detail probe's history read (GET) is also a liveness probe: the same 409
+    # must translate to RunnerContainerGone so the Console detail endpoint can heal.
+    from core.agent_sdk.exceptions import RunnerContainerGone
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"code": "runner_container_gone"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    with pytest.raises(RunnerContainerGone):
+        transport.get("http://node/nodes/apps/a/sessions/s/messages")
+
+
+def test_post_other_409_still_raises_httpx_status_error() -> None:
+    # A different 409 code (or none) is NOT container-gone — it must keep its raw
+    # HTTPStatusError so existing handling (and the generic error path) is intact.
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"code": "app_instance_unavailable"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    with pytest.raises(httpx.HTTPStatusError) as excinfo:
+        transport.post("http://node/x", {})
+    assert excinfo.value.response.status_code == 409
+
+
 def test_get_returns_json() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET"
@@ -81,6 +122,37 @@ def test_upload_sends_multipart_file_field() -> None:
 
     assert seen == {"multipart": True, "has_filename": True, "has_content": True}
     assert result["name"] == "doc.txt"
+
+
+def test_stream_get_ends_cleanly_when_upstream_closes_mid_stream() -> None:
+    # A config-save rebuild destroys the container mid-stream, so the Node→Runner
+    # events SSE is cut off before its (endless) body completes: httpx raises
+    # RemoteProtocolError ("incomplete chunked read"). For an SSE proxy that is a
+    # normal end-of-stream (like a client disconnect), NOT a 500 — the frames
+    # emitted so far must be delivered and the generator must end cleanly so the
+    # browser's events channel sees onDone and reconnects, rather than the error
+    # bubbling up as an Internal Server Error.
+    frames = [
+        b'data: {"event":"message","answer":"partial","sequence":0}\n\n',
+        b'data: {"event":"error","code":"agent_stopped","sequence":1}\n\n',
+    ]
+
+    class _CutStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield from frames
+            raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+        def close(self) -> None:
+            pass
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_CutStream())
+
+    transport = NodeHttpTransport(client=_client(handler))
+    # The generator must yield the frames received before the cut and then STOP,
+    # without propagating RemoteProtocolError.
+    chunks = list(transport.stream_get("http://node/nodes/apps/a/sessions/s/events"))
+    assert b"".join(chunks) == b"".join(frames)
 
 
 def test_stream_post_closes_response_after_consumption() -> None:
