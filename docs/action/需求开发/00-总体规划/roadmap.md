@@ -69,7 +69,7 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 | [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) | 草稿 | **P0** | 权限模式 + HITL `can_use_tool` 双向通道（架构级，含 assistant-ui Phase3 前端审批 UI）；当前运行时仍硬编码 bypassPermissions |
 | [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md) | 草稿 | **P0** | 发布数据层 E-3 + provider 配置期校验（PRD 第一刀必做，实现被剔除需补齐）|
 | [agent-edit-publish-frontend](../01-需求池/agent-edit-publish-frontend.md) | 草稿 | 中 | edit/publish 前端界面（母需求，assistant-ui 是其实现选型）|
-| [agent-preview-claude-native-ui](../01-需求池/agent-preview-claude-native-ui.md) | 进行中 | **P0** | 通用 Preview UI 与 TaskCreate/TaskUpdate/TaskGet/TaskList 聚合卡片均已完成代码和自动化验证；剩余门禁为 Task List 真实 Preview 视觉验收 |
+| [agent-preview-claude-native-ui](../01-需求池/agent-preview-claude-native-ui.md) | 进行中 | **P0** | 通用 Preview UI 与 TaskCreate/TaskUpdate/TaskGet/TaskList 聚合卡片均已完成代码、自动化测试和真实 Preview 验收；整体需求仍按 PRD 的其他完成条件保持进行中 |
 | [agent-workspace-files](../01-需求池/agent-workspace-files.md) | 草稿 | 中 | 文件管理 CRUD；地基（local_file_store/路径校验）已落地，中间层 read/write + 前端面板待建 |
 | [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md) | 草稿 | P1 | 契约生成体系修复（重新生成即删活接口，前端 session-transport 待迁 consoleClient）|
 

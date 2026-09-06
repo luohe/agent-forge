@@ -50,9 +50,10 @@ agent 的多轮自主规划能力**已具备并一直在运行**（Task 工具�
 - `session-stream-adapter.ts` 与 `session-command-state.ts` 将实时 `structured_result` 配对到对应 `tool_use_id` 的 `ToolInvocation`。
 - `task-list-state.ts` 作为单一纯投影器，按消息顺序处理 `TaskCreate`、`TaskUpdate`、`TaskGet`、`TaskList`；实时与刷新历史共用该算法。
 - 成功投影的 Task 调用从通用 IN/OUT 卡片中隐藏；运行中、失败或无法解析的调用保留原始卡片用于诊断。
-- `TaskList` 历史文本 `#ID [status] subject` 可恢复当前任务集合；结构化 `TaskGet`/`TaskList` 可修正状态并保留已知详情。
+- `TaskList` 历史文本 `#ID [status] subject` 和 `TaskGet` 的 `Task #ID / Status / Description` 文本均可恢复；结构化 `TaskGet`/`TaskList` 可修正状态并保留已知详情。
 - Task List 以会话当前状态面板呈现，展示完成/进行中/待处理汇总、任务状态、负责人和依赖；规划 Task 与后台任务生命周期继续保持独立。
-- 自动化验证：后端 adapter 单测 44 项通过；Preview 目录 17 个测试文件、215 项通过；相关 10 个前端文件通过 `vp check`。
+- 自动化验证：后端 adapter 单测 44 项通过；Preview 目录 17 个测试文件、216 项通过；相关前端文件通过 `vp check`。
+- 真实验收：新会话中创建两项任务并更新首项为进行中，实时仅显示一张聚合清单；首次刷新后状态与原始卡片隐藏保持一致；继续执行 `TaskGet → TaskUpdate(completed) → TaskList` 后汇总正确为完成 1/2、进行中 0、待处理 1；针对刷新后历史 `TaskGet` 文本曾重新出现 IN/OUT 卡的问题补充解析后，再次刷新验证通过。
 
 ### 路子乙：逐卡片美化（简易）
 
