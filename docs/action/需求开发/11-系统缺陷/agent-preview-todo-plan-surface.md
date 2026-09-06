@@ -1,4 +1,4 @@
-> 状态: 待修复 | 严重度: 中 | 日期: 2026-09-06
+> 状态: 已完成 | 严重度: 中 | 日期: 2026-09-06
 
 # Preview 会话未呈现 agent 的任务规划清单：TaskCreate/TaskUpdate 调用被兜底渲染成生 JSON，用户看不到「要做哪些任务、还剩哪些」
 
@@ -43,12 +43,16 @@ agent 的多轮自主规划能力**已具备并一直在运行**（Task 工具�
 
 ## 处置
 
-已纳入 Claude 原生 Preview UI 的剩余完成门禁，代码尚未实现。**后端预计零改动**（tool_use 本就透传 + 持久化）。前端方案以“路子甲：聚合成实时清单”为目标；逐卡片美化只能作为降级方案，不能满足本轮 Task List 卡片验收：
+已纳入 Claude 原生 Preview UI 的剩余完成门禁，并于 2026-09-06 完成代码、自动化测试和真实 Preview 验收。后端新增 `UserMessage.tool_use_result` 的保守透传：仅消息中存在单个 `ToolResultBlock` 时，将结构化结果写入对应 `tool_result.payload.structured_result`，避免多结果块错误关联；刷新恢复继续使用既有历史 `args + result`，不新增数据库或第二套任务持久化。前端采用统一纯投影器，让实时结构化结果和历史文本结果生成同一份任务清单。
 
-### 路子甲：聚合成实时清单（图片效果，中等改动）
+### 路子甲：聚合成实时清单（已完成）
 
-- 前端新增 task 聚合状态：在 reducer（`session-command-state.ts`）里按 `args.taskId` 把一串离散的 `TaskCreate`/`TaskUpdate` 折叠成单一清单（类似现有 `toolInvocations` 折叠）；在对话流某处渲染成随时更新的清单面板。
-- **刷新一致性可达，但有软风险**：与概念 ① 的 B 段不同——此处 `tool_use` 会被历史投影 `_project_transcript` 保留（`:612-619`），`projectHistory` 也已把 `tool_events` 复原为 `toolInvocations`（`use-agent-session.ts:118-128`，注释「tool cards survive a refresh」），故**数据刷新后不丢**。风险在于：实时 reducer 折叠算法 与 刷新后从历史 tool_events 重建清单的算法，**必须产出同一份清单**，否则刷新后清单跳变。这与 `use-agent-session.ts` 已处理的「runState/history 双路一致」是同类负担，有先例可循，非新坑。
+- `session-stream-adapter.ts` 与 `session-command-state.ts` 将实时 `structured_result` 配对到对应 `tool_use_id` 的 `ToolInvocation`。
+- `task-list-state.ts` 作为单一纯投影器，按消息顺序处理 `TaskCreate`、`TaskUpdate`、`TaskGet`、`TaskList`；实时与刷新历史共用该算法。
+- 成功投影的 Task 调用从通用 IN/OUT 卡片中隐藏；运行中、失败或无法解析的调用保留原始卡片用于诊断。
+- `TaskList` 历史文本 `#ID [status] subject` 可恢复当前任务集合；结构化 `TaskGet`/`TaskList` 可修正状态并保留已知详情。
+- Task List 以会话当前状态面板呈现，展示完成/进行中/待处理汇总、任务状态、负责人和依赖；规划 Task 与后台任务生命周期继续保持独立。
+- 自动化验证：后端 adapter 单测 44 项通过；Preview 目录 17 个测试文件、215 项通过；相关 10 个前端文件通过 `vp check`。
 
 ### 路子乙：逐卡片美化（简易）
 

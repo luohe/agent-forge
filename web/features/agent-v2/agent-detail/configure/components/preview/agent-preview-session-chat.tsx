@@ -8,13 +8,14 @@ import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-age
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { AppIconType } from '@/types/app'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
-import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { useAgentSession } from './hooks/use-agent-session'
 import { toThreadMessageLike } from './preview-message-converter'
 import { PreviewThread } from './preview-thread'
 import { AgentPreviewSessionList } from './session-list'
+import { projectTaskList } from './task-list-state'
 
 // The App runtime session is unusable for sending in these states; the panel
 // shows a notice + retry instead of a live composer.
@@ -250,8 +251,29 @@ export function AgentPreviewSessionChat({
     [handleSend],
   )
 
+  const taskList = useMemo(
+    () =>
+      projectTaskList(
+        messages.flatMap((message) =>
+          message.role === 'assistant' ? (message.toolInvocations ?? []) : [],
+        ),
+      ),
+    [messages],
+  )
+  const displayedMessages = useMemo(() => {
+    const handled = new Set(taskList.handledToolUseIds)
+    return messages.flatMap((message) => {
+      if (message.role !== 'assistant' || !message.toolInvocations) return [message]
+      const toolInvocations = message.toolInvocations.filter((tool) => !handled.has(tool.toolUseId))
+      if (toolInvocations.length === 0 && message.content === '') return []
+      return [
+        { ...message, toolInvocations: toolInvocations.length > 0 ? toolInvocations : undefined },
+      ]
+    })
+  }, [messages, taskList.handledToolUseIds])
+
   const runtime = useExternalStoreRuntime({
-    messages,
+    messages: displayedMessages,
     isRunning,
     onNew,
     onCancel: handleStop,
@@ -371,6 +393,7 @@ export function AgentPreviewSessionChat({
               effortLabel={effortLabel}
               permissionLabel={permissionLabel}
               stopPending={isStopping}
+              tasks={taskList.tasks}
               onSubmit={submitMessage}
               onStop={handleStop}
               emptyState={

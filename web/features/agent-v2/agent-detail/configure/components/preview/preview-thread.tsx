@@ -7,6 +7,7 @@
 // only renders the thread and composer.
 
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
+import type { PreviewTask } from './task-list-state'
 import {
   ComposerPrimitive,
   MessagePartPrimitive,
@@ -270,6 +271,97 @@ function TimelineToolCallPart(props: ToolCallMessagePartProps) {
   )
 }
 
+function TaskListCard({ tasks }: { tasks: PreviewTask[] }) {
+  const { t } = useTranslation('agentV2')
+  if (tasks.length === 0) return null
+  const title = t(($) => $['agentDetail.configure.preview.taskList.title'])
+  const completed = tasks.filter((task) => task.status === 'completed').length
+  const inProgress = tasks.filter((task) => task.status === 'in_progress').length
+  const pending = tasks.length - completed - inProgress
+  const status = inProgress > 0 ? 'running' : completed === tasks.length ? 'done' : 'text'
+
+  return (
+    <div className="px-6 pb-2 [&_[data-timeline-gutter]::before]:hidden">
+      <TimelineRow dot={status}>
+        <section
+          aria-label={title}
+          className="rounded-lg border border-divider-subtle bg-background-section px-3 py-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 body-sm-medium text-text-primary">
+              <span
+                aria-hidden
+                className={`i-ri-list-check-3 size-4 ${status === 'done' ? 'text-text-success' : 'text-text-tertiary'}`}
+              />
+              <span>{title}</span>
+            </div>
+            <div className="body-xs-regular text-text-tertiary">
+              {t(($) => $['agentDetail.configure.preview.taskList.summary'], {
+                completed,
+                total: tasks.length,
+                active: inProgress,
+                pending,
+              })}
+            </div>
+          </div>
+          <ol className="mt-2 space-y-1.5">
+            {tasks.map((task) => {
+              const isCompleted = task.status === 'completed'
+              const isRunning = task.status === 'in_progress'
+              const label = isRunning && task.activeForm ? task.activeForm : task.subject
+              const statusLabel = t(
+                ($) =>
+                  $[
+                    isCompleted
+                      ? 'agentDetail.configure.preview.taskList.status.completed'
+                      : isRunning
+                        ? 'agentDetail.configure.preview.taskList.status.inProgress'
+                        : 'agentDetail.configure.preview.taskList.status.pending'
+                  ],
+              )
+              return (
+                <li key={task.id} className="flex min-w-0 items-start gap-2 text-[13px] leading-5">
+                  <span className="sr-only">{`${task.subject}: ${statusLabel}`}</span>
+                  <span
+                    aria-hidden
+                    className={`${
+                      isCompleted
+                        ? 'i-ri-checkbox-circle-fill text-text-success'
+                        : isRunning
+                          ? 'i-ri-loader-4-line animate-spin text-text-tertiary'
+                          : 'i-ri-checkbox-blank-circle-line text-text-quaternary'
+                    } mt-0.5 size-4 shrink-0`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={
+                        isCompleted ? 'text-text-tertiary line-through' : 'text-text-primary'
+                      }
+                    >
+                      {label}
+                    </div>
+                    {task.owner || task.blockedBy.length > 0 ? (
+                      <div className="body-xs-regular text-text-quaternary">
+                        {task.owner ? `@${task.owner}` : null}
+                        {task.owner && task.blockedBy.length > 0 ? ' · ' : null}
+                        {task.blockedBy.length > 0
+                          ? t(($) => $['agentDetail.configure.preview.taskList.blockedBy'], {
+                              ids: task.blockedBy.join(', '),
+                            })
+                          : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      </TimelineRow>
+    </div>
+  )
+}
+
 function UserMessage() {
   return (
     <MessagePrimitive.Root
@@ -325,6 +417,7 @@ export type PreviewThreadProps = {
   permissionLabel?: string
   runPending?: boolean
   stopPending?: boolean
+  tasks?: PreviewTask[]
   onSubmit?: (message: string) => Promise<void>
   onStop?: () => Promise<void>
   emptyState?: React.ReactNode
@@ -405,6 +498,7 @@ export function PreviewThread({
   permissionLabel,
   runPending = false,
   stopPending = false,
+  tasks,
   onSubmit,
   onStop,
   emptyState,
@@ -415,6 +509,7 @@ export function PreviewThread({
       <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
         {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
         <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
+        {tasks ? <TaskListCard tasks={tasks} /> : null}
       </ThreadPrimitive.Viewport>
       <div className="relative z-10 shrink-0 before:pointer-events-none before:absolute before:right-0 before:bottom-full before:left-0 before:h-12 before:bg-gradient-to-t before:from-background-default before:to-transparent before:content-['']">
         <div className="relative mx-auto w-full max-w-3xl p-3 pt-0">

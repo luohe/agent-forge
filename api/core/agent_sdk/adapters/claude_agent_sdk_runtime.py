@@ -398,10 +398,15 @@ def _extract_text_delta(event: dict[str, Any]) -> str | None:
     return text if isinstance(text, str) and text else None
 
 
-def _tool_result_payload(block: ToolResultBlock) -> dict[str, Any]:
+def _tool_result_payload(
+    block: ToolResultBlock,
+    structured_result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     payload: dict[str, Any] = {"content": block.content}
     if block.is_error is not None:
         payload["is_error"] = block.is_error
+    if structured_result is not None:
+        payload["structured_result"] = structured_result
     return payload
 
 

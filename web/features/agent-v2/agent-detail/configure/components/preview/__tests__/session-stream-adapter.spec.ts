@@ -70,12 +70,13 @@ describe('parseSessionEvent', () => {
 
   it('parses agent_thought tool_result with content and error flag', () => {
     const e = parseSessionEvent(
-      'data: {"event":"agent_thought","session_id":"s","run_id":"r","sequence":3,"kind":"tool_result","tool_use_id":"tu-1","payload":{"content":"file contents","is_error":false}}',
+      'data: {"event":"agent_thought","session_id":"s","run_id":"r","sequence":3,"kind":"tool_result","tool_use_id":"tu-1","payload":{"content":"file contents","structured_result":{"task":{"id":"1"}},"is_error":false}}',
     )
     expect(e?.tool).toEqual({
       kind: 'tool_result',
       toolUseId: 'tu-1',
       resultContent: 'file contents',
+      structuredResult: { task: { id: '1' } },
       isError: false,
     })
   })

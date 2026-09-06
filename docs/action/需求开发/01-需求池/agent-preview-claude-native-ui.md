@@ -28,7 +28,7 @@
 5. Phase 5 / P4：交互反馈、主题与响应式；
 6. Phase 6 / P5：Thinking、附件、引用等扩展形态。
 
-**Phase 1 是硬门禁：时间线未验收前，不进入后续阶段。** 当前时间线、工具 IN/OUT、消息排版、Composer、主题与响应式 UI 已完成本轮收敛，并补齐运行中立即提交、多 run FIFO 与停止 pending 链路。**Task List 专用卡片仍未实现，是本需求最后一项 UI 门禁**，详见 [agent-preview-todo-plan-surface](../11-系统缺陷/agent-preview-todo-plan-surface.md)；完成前需求保持“进行中”。
+**Phase 1 是硬门禁：时间线未验收前，不进入后续阶段。** 当前时间线、工具 IN/OUT、消息排版、Composer、主题与响应式 UI 已完成本轮收敛，并补齐运行中立即提交、多 run FIFO 与停止 pending 链路。Task List 专用卡片已完成代码与自动化验证，实时和刷新历史共用统一投影，失败或无法解析的 Task 调用保留通用诊断卡；当前仅剩真实 Preview 视觉验收，详见 [agent-preview-todo-plan-surface](../11-系统缺陷/agent-preview-todo-plan-surface.md)，验收前需求保持“进行中”。
 
 ## 当前基线
 

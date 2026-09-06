@@ -219,7 +219,13 @@ describe('reduceSessionState', () => {
       evt({
         event: 'agent_thought',
         sequence: 2,
-        tool: { kind: 'tool_result', toolUseId: 'tu-1', resultContent: 'ok', isError: false },
+        tool: {
+          kind: 'tool_result',
+          toolUseId: 'tu-1',
+          resultContent: 'ok',
+          structuredResult: { task: { id: '1' } },
+          isError: false,
+        },
       }),
     )
     expect(s.toolInvocations).toEqual([
@@ -228,6 +234,7 @@ describe('reduceSessionState', () => {
         name: 'Read',
         args: {},
         result: 'ok',
+        structuredResult: { task: { id: '1' } },
         isError: false,
         status: 'done',
       },
@@ -455,10 +462,19 @@ describe('reduceSessionState', () => {
         tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
       }),
     )
-    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }))
     s = reduceSessionState(
       s,
-      evt({ event: 'message', sequence: 0, runId: null, messageId: 'm2', answer: 'background done' }),
+      evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'message',
+        sequence: 0,
+        runId: null,
+        messageId: 'm2',
+        answer: 'background done',
+      }),
     )
 
     expect(s.assistantMessages).toHaveLength(2)
@@ -528,7 +544,10 @@ describe('reduceSessionState', () => {
       evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'm1', answer: 'old' }),
     )
     s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
-    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }),
+    )
 
     expect(s.assistantMessages[0]).toMatchObject({ id: 'm1', content: 'old', status: 'done' })
   })

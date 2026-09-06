@@ -26,6 +26,7 @@ export type ToolInvocation = {
   name: string
   args?: Record<string, unknown>
   result?: unknown
+  structuredResult?: unknown
   isError?: boolean
   status: 'running' | 'done' | 'error'
   // Set when this tool call itself ran inside a subagent (its parent Task/Agent
@@ -134,7 +135,9 @@ function reduceToolEvent(
     return matched ? next : reduceToolEvent(invocations, tool)
   }
   if (tool.kind === 'tool_use') {
-    const existingIndex = invocations.findIndex(invocation => invocation.toolUseId === tool.toolUseId)
+    const existingIndex = invocations.findIndex(
+      (invocation) => invocation.toolUseId === tool.toolUseId,
+    )
     const invocation: ToolInvocation = {
       toolUseId: tool.toolUseId,
       name: tool.name,
@@ -161,6 +164,7 @@ function reduceToolEvent(
     return {
       ...inv,
       result: tool.resultContent,
+      structuredResult: tool.structuredResult,
       isError: tool.isError,
       status: tool.isError ? 'error' : 'done',
     } satisfies ToolInvocation
@@ -192,13 +196,15 @@ function updateAssistantMessage(
   const eventMessageId = assistantMessageId(event)
   const matchedToolMessage =
     event.event === 'agent_thought' && event.tool
-      ? messages.find(message =>
-          message.toolInvocations.some(invocation => invocation.toolUseId === event.tool?.toolUseId),
+      ? messages.find((message) =>
+          message.toolInvocations.some(
+            (invocation) => invocation.toolUseId === event.tool?.toolUseId,
+          ),
         )
       : undefined
   const id = matchedToolMessage?.id ?? event.messageId ?? eventMessageId
   if (!id) return messages
-  const index = messages.findIndex(message => message.id === id)
+  const index = messages.findIndex((message) => message.id === id)
   const current: AssistantMessageDraft =
     index >= 0
       ? messages[index]!
@@ -221,11 +227,7 @@ function updateAssistantMessage(
   } else if (event.event === 'agent_thought' && event.tool) {
     next = {
       ...current,
-      toolInvocations: reduceToolEvent(
-        current.toolInvocations,
-        event.tool,
-        event.parentToolUseId,
-      ),
+      toolInvocations: reduceToolEvent(current.toolInvocations, event.tool, event.parentToolUseId),
     }
   }
 
@@ -239,9 +241,9 @@ function finishAssistantMessages(
   status: 'done' | 'error',
 ): AssistantMessageDraft[] {
   const messageId = event.messageId
-  return messages.map(message =>
+  return messages.map((message) =>
     message.status === 'streaming' &&
-      (messageId ? message.id === messageId : message.runId === event.runId)
+    (messageId ? message.id === messageId : message.runId === event.runId)
       ? { ...message, status }
       : message,
   )

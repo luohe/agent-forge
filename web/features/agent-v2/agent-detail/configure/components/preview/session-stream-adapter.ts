@@ -29,6 +29,7 @@ export type SessionToolEvent =
       kind: 'tool_result'
       toolUseId: string
       resultContent?: unknown
+      structuredResult?: unknown
       isError?: boolean
     }
 
@@ -102,6 +103,7 @@ function extractTool(payload: Record<string, unknown>): SessionToolEvent | undef
       kind: 'tool_result',
       toolUseId,
       resultContent: inner.content,
+      structuredResult: inner.structured_result,
       isError: typeof inner.is_error === 'boolean' ? inner.is_error : undefined,
     }
   }

@@ -132,6 +132,71 @@ describe('AgentPreviewSessionChat', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
+  it('aggregates task tools and removes their raw tool cards from the thread', async () => {
+    sessionState.current = makeSession({
+      messages: [
+        { id: 'u1', role: 'user', content: 'make a plan' },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          toolInvocations: [
+            {
+              toolUseId: 'create-1',
+              name: 'TaskCreate',
+              args: { subject: 'Implement task card', activeForm: 'Implementing task card' },
+              result: 'Task #1 created',
+              structuredResult: { task: { id: '1', subject: 'Implement task card' } },
+              status: 'done',
+            },
+          ],
+        },
+      ],
+    })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(
+      screen.getByRole('region', { name: 'agentV2.agentDetail.configure.preview.taskList.title' }),
+    ).toHaveTextContent('Implement task card')
+    expect(screen.queryByText('TaskCreate')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(previewThreadMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          tasks: [expect.objectContaining({ id: '1', subject: 'Implement task card' })],
+        }),
+      ),
+    )
+  })
+
+  it('keeps malformed task tool calls as diagnostic fallbacks', () => {
+    sessionState.current = makeSession({
+      messages: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          toolInvocations: [
+            {
+              toolUseId: 'list-1',
+              name: 'TaskList',
+              args: {},
+              result: 'unrecognized',
+              status: 'done',
+            },
+          ],
+        },
+      ],
+    })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(screen.getByText('TaskList')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', {
+        name: 'agentV2.agentDetail.configure.preview.taskList.title',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
   it('renders session messages through the assistant-ui thread', () => {
     sessionState.current = makeSession({
       messages: [

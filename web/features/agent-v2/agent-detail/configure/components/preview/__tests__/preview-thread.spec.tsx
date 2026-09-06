@@ -55,6 +55,48 @@ function ThreadHarness({
   )
 }
 
+describe('PreviewThread task list rendering', () => {
+  it('renders one aggregate task list with progress and status semantics', () => {
+    render(
+      <ThreadHarness
+        messages={[]}
+        threadProps={{
+          tasks: [
+            {
+              id: '1',
+              subject: 'Completed task',
+              status: 'completed',
+              blocks: [],
+              blockedBy: [],
+            },
+            {
+              id: '2',
+              subject: 'Pending task',
+              activeForm: 'Working on task',
+              status: 'in_progress',
+              owner: 'frontend',
+              blocks: [],
+              blockedBy: ['1'],
+            },
+          ],
+        }}
+      />,
+    )
+
+    const list = screen.getByRole('region', {
+      name: 'agentV2.agentDetail.configure.preview.taskList.title',
+    })
+    expect(list).toHaveTextContent(
+      'agentV2.agentDetail.configure.preview.taskList.summary:{"completed":1,"total":2,"active":1,"pending":0}',
+    )
+    expect(list).toHaveTextContent('Completed task')
+    expect(list).toHaveTextContent('Working on task')
+    expect(list).toHaveTextContent(
+      '@frontend · agentV2.agentDetail.configure.preview.taskList.blockedBy:{"ids":"1"}',
+    )
+  })
+})
+
 describe('PreviewThread tool-call rendering', () => {
   it('renders a running tool call with its name and no result', () => {
     render(
