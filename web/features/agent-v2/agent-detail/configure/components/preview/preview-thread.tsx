@@ -49,7 +49,7 @@ function WaitingForResponse() {
 function TextPart() {
   const part = useMessagePartText()
   if (part.text === '') return <WaitingForResponse />
-  return <Markdown content={part.text} />
+  return <Markdown content={part.text} className="text-sm! leading-5!" />
 }
 
 // Render a tool value (args object or result) as pretty text: strings pass

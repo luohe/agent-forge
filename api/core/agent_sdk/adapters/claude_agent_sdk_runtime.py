@@ -357,20 +357,19 @@ class SdkMessageTranslator:
     def _translate_user(self, message: UserMessage) -> list[SdkMessage]:
         if not isinstance(message.content, list):
             return []
-        out: list[SdkMessage] = []
-        for block in message.content:
-            if isinstance(block, ToolResultBlock):
-                out.append(
-                    SdkToolEvent(
-                        kind="tool_result",
-                        tool_use_id=block.tool_use_id,
-                        payload=_tool_result_payload(block),
-                        uuid=message.uuid,
-                        sdk_session_id=None,
-                        parent_tool_use_id=message.parent_tool_use_id,
-                    )
-                )
-        return out
+        tool_results = [block for block in message.content if isinstance(block, ToolResultBlock)]
+        structured_result = message.tool_use_result if len(tool_results) == 1 else None
+        return [
+            SdkToolEvent(
+                kind="tool_result",
+                tool_use_id=block.tool_use_id,
+                payload=_tool_result_payload(block, structured_result),
+                uuid=message.uuid,
+                sdk_session_id=None,
+                parent_tool_use_id=message.parent_tool_use_id,
+            )
+            for block in tool_results
+        ]
 
     def _translate_result(self, message: ResultMessage) -> list[SdkMessage]:
         self._saw_partial_text = False  # close the run; reset for the next one

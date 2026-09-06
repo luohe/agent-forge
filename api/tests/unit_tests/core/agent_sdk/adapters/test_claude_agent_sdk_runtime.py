@@ -88,12 +88,17 @@ def _assistant_tool_use(
 
 
 def _user_tool_result(
-    tool_use_id: str, *, session_id: str = "sdk-1", parent_tool_use_id: str | None = None
+    tool_use_id: str,
+    *,
+    session_id: str = "sdk-1",
+    parent_tool_use_id: str | None = None,
+    tool_use_result: dict[str, object] | None = None,
 ) -> UserMessage:
     return UserMessage(
         content=[ToolResultBlock(tool_use_id=tool_use_id, content="ok")],
         uuid="um-1",
         parent_tool_use_id=parent_tool_use_id,
+        tool_use_result=tool_use_result,
     )
 
 
@@ -301,6 +306,37 @@ def test_tool_result_block_maps_to_tool_event() -> None:
     assert len(events) == 1
     assert events[0].kind == "tool_result"
     assert events[0].tool_use_id == "tu-1"
+
+
+def test_single_tool_result_carries_user_message_structured_result() -> None:
+    t = SdkMessageTranslator()
+    out = t.translate(
+        _user_tool_result(
+            "tu-1",
+            tool_use_result={"task": {"id": "1", "subject": "Add task list"}},
+        )
+    )
+
+    event = next(m for m in out if isinstance(m, SdkToolEvent))
+    assert event.payload == {
+        "content": "ok",
+        "structured_result": {"task": {"id": "1", "subject": "Add task list"}},
+    }
+
+
+def test_structured_result_is_not_duplicated_across_multiple_tool_results() -> None:
+    t = SdkMessageTranslator()
+    message = UserMessage(
+        content=[
+            ToolResultBlock(tool_use_id="tu-1", content="first"),
+            ToolResultBlock(tool_use_id="tu-2", content="second"),
+        ],
+        tool_use_result={"task": {"id": "1", "subject": "Ambiguous"}},
+    )
+
+    events = [m for m in t.translate(message) if isinstance(m, SdkToolEvent)]
+    assert len(events) == 2
+    assert all("structured_result" not in event.payload for event in events)
 
 
 def test_assistant_carries_message_id_for_delta_and_tool() -> None:
