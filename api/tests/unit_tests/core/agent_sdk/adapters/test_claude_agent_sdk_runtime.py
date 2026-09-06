@@ -56,23 +56,44 @@ def _partial_text(text: str, *, uuid: str = "se-1", session_id: str = "sdk-1") -
     )
 
 
-def _assistant_text(text: str, *, session_id: str = "sdk-1") -> AssistantMessage:
-    return AssistantMessage(content=[TextBlock(text=text)], model="opus", session_id=session_id, uuid="am-1")
+def _assistant_text(
+    text: str, *, session_id: str = "sdk-1", message_id: str = "msg-A", parent_tool_use_id: str | None = None
+) -> AssistantMessage:
+    return AssistantMessage(
+        content=[TextBlock(text=text)],
+        model="opus",
+        session_id=session_id,
+        uuid="am-1",
+        message_id=message_id,
+        parent_tool_use_id=parent_tool_use_id,
+    )
 
 
-def _assistant_tool_use(tool_use_id: str, name: str = "Read", *, session_id: str = "sdk-1") -> AssistantMessage:
+def _assistant_tool_use(
+    tool_use_id: str,
+    name: str = "Read",
+    *,
+    session_id: str = "sdk-1",
+    message_id: str = "msg-A",
+    parent_tool_use_id: str | None = None,
+) -> AssistantMessage:
     return AssistantMessage(
         content=[ToolUseBlock(id=tool_use_id, name=name, input={"file_path": "/x"})],
         model="opus",
         session_id=session_id,
         uuid="am-2",
+        message_id=message_id,
+        parent_tool_use_id=parent_tool_use_id,
     )
 
 
-def _user_tool_result(tool_use_id: str, *, session_id: str = "sdk-1") -> UserMessage:
+def _user_tool_result(
+    tool_use_id: str, *, session_id: str = "sdk-1", parent_tool_use_id: str | None = None
+) -> UserMessage:
     return UserMessage(
         content=[ToolResultBlock(tool_use_id=tool_use_id, content="ok")],
         uuid="um-1",
+        parent_tool_use_id=parent_tool_use_id,
     )
 
 
@@ -112,9 +133,7 @@ def _aborted_result(*, session_id: str = "sdk-1", terminal_reason: str = "aborte
 def test_build_options_opens_default_tools_and_settings() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1"))
     # Visible whitelist tools plus the always-on todo Task* set.
-    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(
-        o.allowed_tools
-    )
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(o.allowed_tools)
     assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(o.allowed_tools)
     assert o.setting_sources == ["project", "local", "user"]
     assert o.include_partial_messages is True
@@ -142,12 +161,16 @@ def test_build_options_defaults_keep_default_tool_set_and_bypass() -> None:
     # reverse channel not built yet).
     o = build_options(RuntimeLaunchRequest(session_id="s1"))
     # DEFAULT_TOOLS carries Bash + Agent, so expansion pulls the background-task
-    # tools into the launched set.
-    assert set(o.allowed_tools) == set(car.DEFAULT_TOOLS) | {"Monitor", "TaskOutput", "TaskStop"}
+    # tools in; the always-on todo Task* set is appended on every launch.
+    assert set(o.allowed_tools) == set(car.DEFAULT_TOOLS) | set(car._ALWAYS_ON_TOOLS) | {
+        "Monitor",
+        "TaskOutput",
+        "TaskStop",
+    }
     # Disabled parity tools never launch, even in the default set.
-    assert not ({"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"} & set(
-        o.allowed_tools
-    ))
+    assert not (
+        {"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"} & set(o.allowed_tools)
+    )
     assert o.permission_mode == "bypassPermissions"
     assert o.system_prompt is None
     assert o.max_turns is None
@@ -161,37 +184,58 @@ def test_build_options_appends_agent_system_prompt_as_preset() -> None:
 
 def test_build_options_applies_agent_tool_whitelist() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "Grep"]))
-    assert set(o.allowed_tools) == {"Read", "Grep"}
-    assert set(o.tools) == {"Read", "Grep"}
+    # The whitelist narrows the visible set, but the always-on todo Task* tools
+    # are still injected so the agent keeps its todo tracking.
+    assert set(o.allowed_tools) == {"Read", "Grep"} | set(car._ALWAYS_ON_TOOLS)
+    assert set(o.tools) == {"Read", "Grep"} | set(car._ALWAYS_ON_TOOLS)
+
+
+def test_build_options_injects_always_on_tools_for_any_whitelist() -> None:
+    # Even a single-tool whitelist that names none of the todo tools launches
+    # with the full always-on set appended.
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read"]))
+    assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(o.allowed_tools)
 
 
 def test_build_options_expands_bash_background_dependencies() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Bash", "Read"]))
-    # Bash drags in the background-task management tools.
-    assert set(o.allowed_tools) == {"Bash", "Read", "Monitor", "TaskOutput", "TaskStop"}
+    # Bash drags in the background-task management tools; Task* is always on.
+    assert set(o.allowed_tools) == {"Bash", "Read", "Monitor", "TaskOutput", "TaskStop"} | set(car._ALWAYS_ON_TOOLS)
 
 
 def test_build_options_expands_agent_background_dependencies() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Agent"]))
-    assert set(o.allowed_tools) == {"Agent", "Monitor", "TaskOutput", "TaskStop"}
+    assert set(o.allowed_tools) == {"Agent", "Monitor", "TaskOutput", "TaskStop"} | set(car._ALWAYS_ON_TOOLS)
 
 
 def test_build_options_does_not_expand_without_shell_or_subagent() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "WebFetch"]))
-    assert set(o.allowed_tools) == {"Read", "WebFetch"}
+    # No background deps pulled in, but the always-on todo tools still land.
+    assert set(o.allowed_tools) == {"Read", "WebFetch"} | set(car._ALWAYS_ON_TOOLS)
 
 
 def test_build_options_filters_disabled_tools_from_explicit_whitelist() -> None:
     # Even if a disabled tool is somehow submitted, it never reaches the SDK.
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "ExitPlanMode"]))
-    assert set(o.allowed_tools) == {"Read"}
+    assert set(o.allowed_tools) == {"Read"} | set(car._ALWAYS_ON_TOOLS)
 
 
 def test_build_options_expansion_is_deduplicated_and_order_preserving() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Bash", "Agent", "Monitor"]))
     # Monitor is both a dependency and explicitly listed: appears once, and the
-    # explicit order (Bash, Agent, Monitor) precedes the pulled-in deps.
-    assert o.allowed_tools == ["Bash", "Agent", "Monitor", "TaskOutput", "TaskStop"]
+    # explicit order (Bash, Agent, Monitor) precedes the pulled-in deps, which
+    # precede the always-on todo tools appended last.
+    assert o.allowed_tools == [
+        "Bash",
+        "Agent",
+        "Monitor",
+        "TaskOutput",
+        "TaskStop",
+        "TaskCreate",
+        "TaskUpdate",
+        "TaskGet",
+        "TaskList",
+    ]
 
 
 def test_build_options_applies_turn_and_effort_caps() -> None:
@@ -258,6 +302,43 @@ def test_tool_result_block_maps_to_tool_event() -> None:
     assert events[0].tool_use_id == "tu-1"
 
 
+def test_assistant_carries_message_id_for_delta_and_tool() -> None:
+    """message_id (Anthropic message.id) rides on both text deltas and tool events
+    so the front-end can merge partial+complete by message_id and group a turn."""
+    t = SdkMessageTranslator()
+    # A complete assistant text with no prior partial degrades to one delta.
+    text_out = t.translate(_assistant_text("hi", message_id="msg-Z"))
+    delta = next(m for m in text_out if isinstance(m, SdkTextDelta))
+    assert delta.message_id == "msg-Z"
+
+    tool_out = SdkMessageTranslator().translate(_assistant_tool_use("tu-1", message_id="msg-Y"))
+    tool = next(m for m in tool_out if isinstance(m, SdkToolEvent))
+    assert tool.message_id == "msg-Y"
+
+
+def test_parent_tool_use_id_carried_for_subagent_attribution() -> None:
+    """A subagent's messages carry parent_tool_use_id (pointing at the parent
+    Task/Agent tool_use id); main-agent messages carry None."""
+    t = SdkMessageTranslator()
+    # main agent: parent None
+    main = t.translate(_assistant_text("main", message_id="msg-M", parent_tool_use_id=None))
+    assert next(m for m in main if isinstance(m, SdkTextDelta)).parent_tool_use_id is None
+
+    # subagent text (complete block, no partial) -> delta with parent set
+    sub = SdkMessageTranslator().translate(_assistant_text("sub", message_id="msg-S", parent_tool_use_id="tu-parent"))
+    assert next(m for m in sub if isinstance(m, SdkTextDelta)).parent_tool_use_id == "tu-parent"
+
+    # subagent tool_use
+    sub_tool = SdkMessageTranslator().translate(
+        _assistant_tool_use("tu-c", message_id="msg-S2", parent_tool_use_id="tu-parent")
+    )
+    assert next(m for m in sub_tool if isinstance(m, SdkToolEvent)).parent_tool_use_id == "tu-parent"
+
+    # subagent tool_result (on UserMessage)
+    sub_res = SdkMessageTranslator().translate(_user_tool_result("tu-c", parent_tool_use_id="tu-parent"))
+    assert next(m for m in sub_res if isinstance(m, SdkToolEvent)).parent_tool_use_id == "tu-parent"
+
+
 def test_success_result_maps_to_success_sdk_result() -> None:
     t = SdkMessageTranslator()
     out = t.translate(_success_result("done"))
@@ -297,6 +378,22 @@ def test_unknown_message_type_is_ignored_without_crashing() -> None:
         pass
 
     assert t.translate(Weird()) == []
+
+
+def test_system_message_is_passed_through_as_notice() -> None:
+    """Full passthrough: a SystemMessage (init/task_*/etc.) is no longer dropped —
+    it becomes a neutral SdkSystemNotice carrying its subtype and data so the
+    front-end can render/route it (rendering choice is UX, not filtering)."""
+    from claude_agent_sdk import SystemMessage
+
+    from core.agent_sdk.application.runner.sdk_runtime_port import SdkSystemNotice
+
+    t = SdkMessageTranslator()
+    out = t.translate(SystemMessage(subtype="init", data={"model": "opus", "cwd": "/app-data/workspace"}))
+    notices = [m for m in out if isinstance(m, SdkSystemNotice)]
+    assert len(notices) == 1
+    assert notices[0].system_type == "init"
+    assert notices[0].data["model"] == "opus"
 
 
 # --- runtime session behaviour (fake ClaudeSDKClient) ------------------------

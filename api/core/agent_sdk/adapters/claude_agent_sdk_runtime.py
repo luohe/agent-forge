@@ -32,8 +32,13 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    ConversationResetMessage,
+    HookEventMessage,
+    MirrorErrorMessage,
+    RateLimitEvent,
     ResultMessage,
     StreamEvent,
+    SystemMessage,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -48,6 +53,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkMessage,
     SdkResult,
     SdkRuntimePort,
+    SdkSystemNotice,
     SdkTextDelta,
     SdkToolEvent,
 )
@@ -61,15 +67,17 @@ CLAUDE_CONFIG_DIR = "/app-data/claude"
 # frontend BUILTIN_TOOLS at web/features/agent-v2/agent-composer/builtin-tools.ts
 # — there is no generated contract, so the two are kept in sync by hand.
 #
-# Three tiers layer on top of this full set:
-#   - DEFAULT_TOOLS: what an unconfigured agent gets (visible 9 + always-on todo
-#     Task*). The four "disabled" tools below are in ALL_TOOLS for parity but are
-#     never in the default set (their reverse channel / MCP wiring isn't built).
+# Four tiers layer on top of this full set:
+#   - visible: the tools the whitelist UI renders; a stored whitelist names only
+#     these, and DEFAULT_TOOLS is exactly this set.
+#   - _ALWAYS_ON_TOOLS: the agent's own todo tracking (Task*). Injected into every
+#     launch by _expand_tools regardless of the whitelist, so narrowing the
+#     whitelist can never strand the agent without its todo tools.
 #   - _BACKGROUND_TASK_TOOLS: pulled in only as a dependency of a shell/subagent
 #     tool (see _TOOL_DEPENDENCIES), never on their own.
 #   - disabled: AskUserQuestion / ListMcpResourcesTool / ReadMcpResourceTool /
-#     ExitPlanMode — carried in ALL_TOOLS, excluded from DEFAULT_TOOLS, and
-#     filtered out of any launch by _expand_tools.
+#     ExitPlanMode — carried in ALL_TOOLS for parity, and filtered out of any
+#     launch by _expand_tools.
 ALL_TOOLS = (
     # Visible in the whitelist UI (frontend VISIBLE_TOOLS).
     "Read",
@@ -82,7 +90,8 @@ ALL_TOOLS = (
     "WebFetch",
     "Agent",
     # Hidden, always-on: the agent's own todo tracking (replaces the deprecated
-    # TodoWrite; SDK v2.1.142+ uses these instead).
+    # TodoWrite; SDK v2.1.142+ uses these instead). Injected on every launch by
+    # _expand_tools — see _ALWAYS_ON_TOOLS.
     "TaskCreate",
     "TaskUpdate",
     "TaskGet",
@@ -99,9 +108,12 @@ ALL_TOOLS = (
 )
 
 # Tools that never launch: kept in ALL_TOOLS only for frontend parity.
-_DISABLED_TOOLS = frozenset(
-    {"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"}
-)
+_DISABLED_TOOLS = frozenset({"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"})
+
+# The agent's own todo tracking. Injected into every launch by _expand_tools,
+# whatever the whitelist, so narrowing the whitelist never strands the agent
+# without its todo tools.
+_ALWAYS_ON_TOOLS = ("TaskCreate", "TaskUpdate", "TaskGet", "TaskList")
 
 # Background task management, pulled in only when a tool that can spawn background
 # work is present (see _TOOL_DEPENDENCIES).
@@ -113,10 +125,14 @@ _TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "Agent": _BACKGROUND_TASK_TOOLS,
 }
 
-# What an unconfigured agent launches: everything in ALL_TOOLS except the
-# disabled parity entries and the dependency-only background tools.
+# The whitelist an unconfigured agent is treated as having: exactly the visible
+# tools. _expand_tools then layers on the always-on todo tools and any
+# background-task dependencies, so the named tiers are excluded here to keep this
+# the pure visible set.
 DEFAULT_TOOLS = tuple(
-    tool for tool in ALL_TOOLS if tool not in _DISABLED_TOOLS and tool not in _BACKGROUND_TASK_TOOLS
+    tool
+    for tool in ALL_TOOLS
+    if tool not in _DISABLED_TOOLS and tool not in _ALWAYS_ON_TOOLS and tool not in _BACKGROUND_TASK_TOOLS
 )
 
 
@@ -124,8 +140,10 @@ def _expand_tools(tools: list[str]) -> list[str]:
     """Resolve a requested tool list into the final set handed to the SDK.
 
     Drops disabled tools (never launchable), then pulls in the background-task
-    dependencies of any shell/subagent tool present. Order is preserved and
-    duplicates removed so the whitelist stays deterministic.
+    dependencies of any shell/subagent tool present, and always appends the
+    always-on todo tools so narrowing the whitelist never strands the agent
+    without them. Order is preserved and duplicates removed so the whitelist
+    stays deterministic.
     """
     resolved: list[str] = []
     seen: set[str] = set()
@@ -141,6 +159,8 @@ def _expand_tools(tools: list[str]) -> list[str]:
     for tool in tools:
         for dependency in _TOOL_DEPENDENCIES.get(tool, ()):
             _add(dependency)
+    for tool in _ALWAYS_ON_TOOLS:
+        _add(tool)
     return resolved
 
 
@@ -222,6 +242,11 @@ class SdkMessageTranslator:
 
     def __init__(self) -> None:
         self._saw_partial_text = False
+        # The current Anthropic message.id, learned from a StreamEvent
+        # ``message_start`` and reused for that message's ``content_block_delta``
+        # events (which do not repeat the id). Lets the front-end merge partial
+        # deltas with the complete AssistantMessage by message_id.
+        self._stream_message_id: str | None = None
 
     def translate(self, message: Any) -> list[SdkMessage]:
         if isinstance(message, StreamEvent):
@@ -232,16 +257,70 @@ class SdkMessageTranslator:
             return self._translate_user(message)
         if isinstance(message, ResultMessage):
             return self._translate_result(message)
-        # Unknown / unmodeled message kind (SystemMessage, RateLimitEvent, ...):
-        # ignore it rather than crash the reader (plan: "记类型名不崩").
+        # Full passthrough: system / task_* / rate-limit / conversation-reset /
+        # hook / mirror-error are no longer dropped — they become a neutral
+        # SdkSystemNotice so the front-end can render or route them (rendering is
+        # a UX choice, not a backend filter).
+        notice = self._translate_system(message)
+        if notice is not None:
+            return [notice]
+        # Truly unknown / unmodeled kind: ignore rather than crash the reader.
         return []
 
+    def _translate_system(self, message: Any) -> SdkSystemNotice | None:
+        # SystemMessage covers init and its task_* subclasses (all carry
+        # subtype+data). The standalone event types map to a stable system_type.
+        if isinstance(message, SystemMessage):
+            return SdkSystemNotice(
+                system_type=message.subtype,
+                data=dict(message.data) if isinstance(message.data, dict) else {},
+                sdk_session_id=getattr(message, "session_id", None),
+                uuid=getattr(message, "uuid", None),
+                parent_tool_use_id=getattr(message, "parent_tool_use_id", None),
+            )
+        if isinstance(message, RateLimitEvent):
+            return SdkSystemNotice(
+                system_type="rate_limit",
+                data={"rate_limit_info": getattr(message, "rate_limit_info", None)},
+                sdk_session_id=getattr(message, "session_id", None),
+                uuid=getattr(message, "uuid", None),
+            )
+        if isinstance(message, ConversationResetMessage):
+            return SdkSystemNotice(
+                system_type="conversation_reset",
+                data={"new_conversation_id": getattr(message, "new_conversation_id", None)},
+                sdk_session_id=getattr(message, "session_id", None),
+                uuid=getattr(message, "uuid", None),
+            )
+        if isinstance(message, HookEventMessage):
+            return SdkSystemNotice(
+                system_type=f"hook.{getattr(message, 'hook_event_name', '')}",
+                data=dict(message.data) if isinstance(getattr(message, "data", None), dict) else {},
+                sdk_session_id=getattr(message, "session_id", None),
+            )
+        if isinstance(message, MirrorErrorMessage):
+            return SdkSystemNotice(system_type="mirror_error", data={})
+        return None
+
     def _translate_stream_event(self, message: StreamEvent) -> list[SdkMessage]:
+        # message_start carries the message.id for the deltas that follow.
+        event = message.event if isinstance(message.event, dict) else {}
+        if event.get("type") == "message_start":
+            inner = event.get("message")
+            self._stream_message_id = inner.get("id") if isinstance(inner, dict) else None
         text = _extract_text_delta(message.event)
         if text is None:
             return []
         self._saw_partial_text = True
-        return [SdkTextDelta(text=text, uuid=message.uuid, sdk_session_id=message.session_id)]
+        return [
+            SdkTextDelta(
+                text=text,
+                uuid=message.uuid,
+                sdk_session_id=message.session_id,
+                message_id=self._stream_message_id,
+                parent_tool_use_id=message.parent_tool_use_id,
+            )
+        ]
 
     def _translate_assistant(self, message: AssistantMessage) -> list[SdkMessage]:
         out: list[SdkMessage] = []
@@ -255,12 +334,22 @@ class SdkMessageTranslator:
                         payload=dict(block.input),
                         uuid=message.uuid,
                         sdk_session_id=message.session_id,
+                        message_id=message.message_id,
+                        parent_tool_use_id=message.parent_tool_use_id,
                     )
                 )
             elif isinstance(block, TextBlock) and not self._saw_partial_text:
                 # No partial delta streamed this run: degrade the complete text
                 # to a single delta so the answer still reaches the front-end once.
-                out.append(SdkTextDelta(text=block.text, uuid=message.uuid, sdk_session_id=message.session_id))
+                out.append(
+                    SdkTextDelta(
+                        text=block.text,
+                        uuid=message.uuid,
+                        sdk_session_id=message.session_id,
+                        message_id=message.message_id,
+                        parent_tool_use_id=message.parent_tool_use_id,
+                    )
+                )
                 self._saw_partial_text = True
         return out
 
@@ -277,6 +366,7 @@ class SdkMessageTranslator:
                         payload=_tool_result_payload(block),
                         uuid=message.uuid,
                         sdk_session_id=None,
+                        parent_tool_use_id=message.parent_tool_use_id,
                     )
                 )
         return out

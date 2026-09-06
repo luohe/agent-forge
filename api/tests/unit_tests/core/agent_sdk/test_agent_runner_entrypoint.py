@@ -48,7 +48,9 @@ def test_registry_applies_launch_config_to_options() -> None:
         "preset": "claude_code",
         "append": "You are a payroll expert.",
     }
-    assert set(options.allowed_tools) == {"Read", "Grep"}
+    # The whitelist narrows the visible set; the always-on todo Task* tools are
+    # still injected so a narrowed whitelist never strands the agent's todo tools.
+    assert set(options.allowed_tools) == {"Read", "Grep", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"}
     assert options.max_turns == 50
     assert options.effort == "medium"
 
