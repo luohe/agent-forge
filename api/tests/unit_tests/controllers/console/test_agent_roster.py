@@ -279,9 +279,7 @@ def test_put_composer_success_passes_soul_and_account(app: Flask, monkeypatch: p
     monkeypatch.setattr(
         "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-1"))
     )
-    monkeypatch.setattr(
-        "controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", Mock()
-    )
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", Mock())
     api = RosterAgentComposerApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
     soul = {"prompt": {"system_prompt": "hi"}}

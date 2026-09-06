@@ -41,7 +41,12 @@ from controllers.console.wraps import (
     setup_required,
     with_current_user,
 )
-from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import (
+    AppInstanceInitializing,
+    AppInstanceMaintenance,
+    AppInstanceUnavailable,
+    RunnerContainerGone,
+)
 from libs.login import login_required
 from models import Account
 from models.agent_app_instance import AppInstanceStatus
@@ -221,6 +226,22 @@ def _provision_and_report_initializing(app_id: str, tenant_id: str, resolved: An
         _trigger_rebuild(app_id)
 
 
+def _heal_container_gone(service: Any, resolved: Any) -> None:
+    """React to a node's ``RunnerContainerGone`` for a serviceable instance.
+
+    The DB row said serviceable (READY/RUNNING/STOPPED) but the node reports its
+    container is physically gone (removed out-of-band while the node kept running).
+    Nothing else moves the row off a serviceable status in this situation — the
+    stale-instance sweep only runs on node restart (缺口 A). So supply the missing
+    event here: flip the row UNAVAILABLE (generation-fenced) and enqueue the
+    credentialed rebuild. The caller then reports ``initializing`` so the front-end
+    polls until the rebuilt container is READY. Idempotent: transition and rebuild
+    both tolerate being driven more than once (concurrent probes).
+    """
+    service.transition(resolved.app_id, AppInstanceStatus.UNAVAILABLE, generation=resolved.generation)
+    _trigger_rebuild(resolved.app_id)
+
+
 def _sse_response(stream: Callable[[], Any]) -> Response:
     response = Response(stream_with_context(stream()), mimetype="text/event-stream")
     response.headers["Cache-Control"] = "no-cache"
@@ -250,12 +271,20 @@ class PreviewSessionListApi(Resource):
     @account_initialization_required
     @with_current_user
     def get(self, current_user: Account, agent_id: UUID):
-        """List sessions for the bound App (projection from the node)."""
+        """List sessions for the bound App (projection from the node).
+
+        Gates on serviceable status: a non-serviceable row (no instance yet, or
+        initializing / unavailable / maintenance) must NOT reach the node. The
+        lazy proxy path would otherwise bare-ensure a credential-less container
+        (the config-save rebuild race → "Not logged in"). List is a read-only
+        enumeration, so "not ready yet" is answered with an empty list; the detail
+        probe drives the credentialed (re)build and the initializing wait.
+        """
         tenant_id = current_user.current_tenant_id
         app_id = _require_app_id(tenant_id=tenant_id, agent_id=str(agent_id))
         service = build_instance_service()
         resolved = service.resolve_for_request(agent_id=str(agent_id), tenant_id=tenant_id)
-        if resolved is None:
+        if resolved is None or resolved.status not in _SERVICEABLE_STATUSES:
             return [], 200
         client, _ = build_node_client(resolved.node_id)
         return client.list_sessions(app_id), 200
@@ -268,7 +297,12 @@ class PreviewSessionMessagesApi(Resource):
     @account_initialization_required
     @with_current_user
     def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
-        """Send a message; stream the Runner SSE back verbatim (first: message_accepted)."""
+        """Inject a message into the session; returns a JSON ack.
+
+        Events are NOT streamed on this response — the client subscribes to the
+        session-level events channel (GET .../events). Injection supports mid-turn:
+        a message sent while a run is in flight is interleaved, not queued behind it.
+        """
         tenant_id = current_user.current_tenant_id
         app_id = _require_app_id(tenant_id=tenant_id, agent_id=str(agent_id))
         payload = PreviewMessagePayload.model_validate(request.get_json() or {})
@@ -281,8 +315,7 @@ class PreviewSessionMessagesApi(Resource):
             # cannot serve (unavailable after a node-restart sweep, or still
             # initializing). Route through the provisioning正道 so the (re)built
             # container comes up on the resolved per-agent runtime env, and tell the
-            # client to wait — never a bare stream that would cold-start on the
-            # node-level fallback env. Maintenance is operator-driven and must not
+            # client to wait. Maintenance is operator-driven and must not
             # auto-rebuild, so it still surfaces as a distinct 409.
             if resolved is not None and resolved.status == AppInstanceStatus.MAINTENANCE:
                 raise AppInstanceMaintenanceHTTPError()
@@ -290,10 +323,44 @@ class PreviewSessionMessagesApi(Resource):
             raise AppInstanceInitializingHTTPError()
         client, _ = build_node_client(resolved.node_id)
 
-        body = payload.model_dump()
+        try:
+            result = client.inject_message(resolved.app_id, str(session_id), payload.model_dump())
+        except RunnerContainerGone:
+            # Serviceable row, but the node says the container is physically gone.
+            # Heal (flip UNAVAILABLE + credentialed rebuild) and tell the client to
+            # wait — the front-end polls the detail probe to recovery.
+            _heal_container_gone(service, resolved)
+            raise AppInstanceInitializingHTTPError() from None
+        return result, 200
+
+
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/events")
+class PreviewSessionEventsApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, agent_id: UUID, session_id: UUID):
+        """Session-level SSE: stream ALL of the session's events until the client leaves.
+
+        One long-lived channel carrying every run's events plus system notices;
+        the control plane sniffs sdk_session_id off the envelope (G-7) without
+        touching the byte stream. Multiple subscribers each get the full stream.
+        """
+        tenant_id = current_user.current_tenant_id
+        app_id = _require_app_id(tenant_id=tenant_id, agent_id=str(agent_id))
+
+        service = build_instance_service()
+        resolved = service.resolve_for_request(agent_id=str(agent_id), tenant_id=tenant_id)
+        if resolved is None or resolved.status not in _SERVICEABLE_STATUSES:
+            if resolved is not None and resolved.status == AppInstanceStatus.MAINTENANCE:
+                raise AppInstanceMaintenanceHTTPError()
+            _provision_and_report_initializing(app_id, tenant_id, resolved)
+            raise AppInstanceInitializingHTTPError()
+        client, _ = build_node_client(resolved.node_id)
 
         def _stream():
-            for chunk in client.stream_messages(resolved.app_id, str(session_id), body):
+            for chunk in client.stream_events(resolved.app_id, str(session_id)):
                 yield chunk.decode("utf-8") if isinstance(chunk, bytes) else chunk
 
         return _sse_response(_stream)
@@ -312,7 +379,11 @@ class PreviewSessionStopApi(Resource):
         service = build_instance_service()
         resolved = _resolve_serviceable(service, agent_id=str(agent_id), tenant_id=tenant_id)
         client, _ = build_node_client(resolved.node_id)
-        client.stop(resolved.app_id, str(session_id))
+        try:
+            client.stop(resolved.app_id, str(session_id))
+        except RunnerContainerGone:
+            _heal_container_gone(service, resolved)
+            raise AppInstanceInitializingHTTPError() from None
         return {"accepted": True}, 200
 
 
@@ -348,7 +419,20 @@ class PreviewSessionDetailApi(Resource):
                 "messages": [],
             }, 200
         client, _ = build_node_client(resolved.node_id)
-        messages = client.get_messages(app_id, str(session_id))
+        try:
+            messages = client.get_messages(app_id, str(session_id))
+        except RunnerContainerGone:
+            # The detail probe doubles as the liveness check: a serviceable row
+            # whose container is gone heals here (flip UNAVAILABLE + credentialed
+            # rebuild) and answers initializing so the polling probe converges to
+            # ready once the rebuild lands — this is the front-end's main self-heal
+            # path (it re-arms polling on the initializing status).
+            _heal_container_gone(service, resolved)
+            return {
+                "session_id": str(session_id),
+                "instance_status": AppInstanceStatus.INITIALIZING.value,
+                "messages": [],
+            }, 200
         return {
             "session_id": str(session_id),
             "instance_status": str(resolved.status),
