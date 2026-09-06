@@ -23,6 +23,7 @@ import copy from 'copy-to-clipboard'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
+import { PREVIEW_TASK_LIST_TOOL_NAME } from './preview-message-converter'
 
 // Assistant text part → Dify Markdown. `useMessagePartText` yields the current
 // text part (empty during a tool-only fragment); we pipe its text into the
@@ -271,6 +272,25 @@ function TimelineToolCallPart(props: ToolCallMessagePartProps) {
   )
 }
 
+function isPreviewTask(value: unknown): value is PreviewTask {
+  if (typeof value !== 'object' || value === null) return false
+  const task = value as Partial<PreviewTask>
+  return (
+    typeof task.id === 'string' &&
+    typeof task.subject === 'string' &&
+    (task.status === 'pending' || task.status === 'in_progress' || task.status === 'completed') &&
+    Array.isArray(task.blocks) &&
+    Array.isArray(task.blockedBy)
+  )
+}
+
+function taskListFromArtifact(artifact: unknown): PreviewTask[] | null {
+  if (typeof artifact !== 'object' || artifact === null) return null
+  const value = artifact as { kind?: unknown; tasks?: unknown }
+  if (value.kind !== 'preview-task-list' || !Array.isArray(value.tasks)) return null
+  return value.tasks.every(isPreviewTask) ? value.tasks : null
+}
+
 function TaskListCard({ tasks }: { tasks: PreviewTask[] }) {
   const { t } = useTranslation('agentV2')
   if (tasks.length === 0) return null
@@ -281,84 +301,91 @@ function TaskListCard({ tasks }: { tasks: PreviewTask[] }) {
   const status = inProgress > 0 ? 'running' : completed === tasks.length ? 'done' : 'text'
 
   return (
-    <div className="px-6 pb-2 [&_[data-timeline-gutter]::before]:hidden">
-      <TimelineRow dot={status}>
-        <section
-          aria-label={title}
-          className="rounded-lg border border-divider-subtle bg-background-section px-3 py-2.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 body-sm-medium text-text-primary">
+    <section
+      aria-label={title}
+      className="rounded-lg border border-divider-subtle bg-background-section px-3 py-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 body-sm-medium text-text-primary">
+          <span
+            aria-hidden
+            className={`i-ri-list-check-3 size-4 ${status === 'done' ? 'text-text-success' : 'text-text-tertiary'}`}
+          />
+          <span>{title}</span>
+        </div>
+        <div className="body-xs-regular text-text-tertiary">
+          {t(($) => $['agentDetail.configure.preview.taskList.summary'], {
+            completed,
+            total: tasks.length,
+            active: inProgress,
+            pending,
+          })}
+        </div>
+      </div>
+      <ol className="mt-2 space-y-1.5">
+        {tasks.map((task) => {
+          const isCompleted = task.status === 'completed'
+          const isRunning = task.status === 'in_progress'
+          const label = isRunning && task.activeForm ? task.activeForm : task.subject
+          const statusLabel = t(
+            ($) =>
+              $[
+                isCompleted
+                  ? 'agentDetail.configure.preview.taskList.status.completed'
+                  : isRunning
+                    ? 'agentDetail.configure.preview.taskList.status.inProgress'
+                    : 'agentDetail.configure.preview.taskList.status.pending'
+              ],
+          )
+          return (
+            <li key={task.id} className="flex min-w-0 items-start gap-2 text-[13px] leading-5">
+              <span className="sr-only">{`${task.subject}: ${statusLabel}`}</span>
               <span
                 aria-hidden
-                className={`i-ri-list-check-3 size-4 ${status === 'done' ? 'text-text-success' : 'text-text-tertiary'}`}
+                className={`${
+                  isCompleted
+                    ? 'i-ri-checkbox-circle-fill text-text-success'
+                    : isRunning
+                      ? 'i-ri-loader-4-line animate-spin text-text-tertiary'
+                      : 'i-ri-checkbox-blank-circle-line text-text-quaternary'
+                } mt-0.5 size-4 shrink-0`}
               />
-              <span>{title}</span>
-            </div>
-            <div className="body-xs-regular text-text-tertiary">
-              {t(($) => $['agentDetail.configure.preview.taskList.summary'], {
-                completed,
-                total: tasks.length,
-                active: inProgress,
-                pending,
-              })}
-            </div>
-          </div>
-          <ol className="mt-2 space-y-1.5">
-            {tasks.map((task) => {
-              const isCompleted = task.status === 'completed'
-              const isRunning = task.status === 'in_progress'
-              const label = isRunning && task.activeForm ? task.activeForm : task.subject
-              const statusLabel = t(
-                ($) =>
-                  $[
-                    isCompleted
-                      ? 'agentDetail.configure.preview.taskList.status.completed'
-                      : isRunning
-                        ? 'agentDetail.configure.preview.taskList.status.inProgress'
-                        : 'agentDetail.configure.preview.taskList.status.pending'
-                  ],
-              )
-              return (
-                <li key={task.id} className="flex min-w-0 items-start gap-2 text-[13px] leading-5">
-                  <span className="sr-only">{`${task.subject}: ${statusLabel}`}</span>
-                  <span
-                    aria-hidden
-                    className={`${
-                      isCompleted
-                        ? 'i-ri-checkbox-circle-fill text-text-success'
-                        : isRunning
-                          ? 'i-ri-loader-4-line animate-spin text-text-tertiary'
-                          : 'i-ri-checkbox-blank-circle-line text-text-quaternary'
-                    } mt-0.5 size-4 shrink-0`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={
-                        isCompleted ? 'text-text-tertiary line-through' : 'text-text-primary'
-                      }
-                    >
-                      {label}
-                    </div>
-                    {task.owner || task.blockedBy.length > 0 ? (
-                      <div className="body-xs-regular text-text-quaternary">
-                        {task.owner ? `@${task.owner}` : null}
-                        {task.owner && task.blockedBy.length > 0 ? ' · ' : null}
-                        {task.blockedBy.length > 0
-                          ? t(($) => $['agentDetail.configure.preview.taskList.blockedBy'], {
-                              ids: task.blockedBy.join(', '),
-                            })
-                          : null}
-                      </div>
-                    ) : null}
+              <div className="min-w-0 flex-1">
+                <div
+                  className={isCompleted ? 'text-text-tertiary line-through' : 'text-text-primary'}
+                >
+                  {label}
+                </div>
+                {task.owner || task.blockedBy.length > 0 ? (
+                  <div className="body-xs-regular text-text-quaternary">
+                    {task.owner ? `@${task.owner}` : null}
+                    {task.owner && task.blockedBy.length > 0 ? ' · ' : null}
+                    {task.blockedBy.length > 0
+                      ? t(($) => $['agentDetail.configure.preview.taskList.blockedBy'], {
+                          ids: task.blockedBy.join(', '),
+                        })
+                      : null}
                   </div>
-                </li>
-              )
-            })}
-          </ol>
-        </section>
-      </TimelineRow>
-    </div>
+                ) : null}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+function TimelineTaskListPart({ artifact }: ToolCallMessagePartProps) {
+  const tasks = taskListFromArtifact(artifact)
+  if (!tasks || tasks.length === 0) return null
+  const completed = tasks.filter((task) => task.status === 'completed').length
+  const inProgress = tasks.some((task) => task.status === 'in_progress')
+  const status = inProgress ? 'running' : completed === tasks.length ? 'done' : 'text'
+  return (
+    <TimelineRow dot={status}>
+      <TaskListCard tasks={tasks} />
+    </TimelineRow>
   )
 }
 
@@ -389,7 +416,10 @@ function AssistantMessage() {
         <MessagePrimitive.Parts
           components={{
             Text: TimelineTextPart,
-            tools: { Fallback: TimelineToolCallPart },
+            tools: {
+              by_name: { [PREVIEW_TASK_LIST_TOOL_NAME]: TimelineTaskListPart },
+              Fallback: TimelineToolCallPart,
+            },
           }}
         />
       </div>
@@ -417,7 +447,6 @@ export type PreviewThreadProps = {
   permissionLabel?: string
   runPending?: boolean
   stopPending?: boolean
-  tasks?: PreviewTask[]
   onSubmit?: (message: string) => Promise<void>
   onStop?: () => Promise<void>
   emptyState?: React.ReactNode
@@ -498,7 +527,6 @@ export function PreviewThread({
   permissionLabel,
   runPending = false,
   stopPending = false,
-  tasks,
   onSubmit,
   onStop,
   emptyState,
@@ -509,7 +537,6 @@ export function PreviewThread({
       <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
         {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
         <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
-        {tasks ? <TaskListCard tasks={tasks} /> : null}
       </ThreadPrimitive.Viewport>
       <div className="relative z-10 shrink-0 before:pointer-events-none before:absolute before:right-0 before:bottom-full before:left-0 before:h-12 before:bg-gradient-to-t before:from-background-default before:to-transparent before:content-['']">
         <div className="relative mx-auto w-full max-w-3xl p-3 pt-0">

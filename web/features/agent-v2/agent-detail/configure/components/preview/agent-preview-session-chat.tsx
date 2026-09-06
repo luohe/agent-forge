@@ -265,12 +265,20 @@ export function AgentPreviewSessionChat({
     return messages.flatMap((message) => {
       if (message.role !== 'assistant' || !message.toolInvocations) return [message]
       const toolInvocations = message.toolInvocations.filter((tool) => !handled.has(tool.toolUseId))
-      if (toolInvocations.length === 0 && message.content === '') return []
+      const isTaskListAnchor = message.toolInvocations.some(
+        (tool) => tool.toolUseId === taskList.anchorToolUseId,
+      )
+      const tasks = isTaskListAnchor && taskList.tasks.length > 0 ? taskList.tasks : undefined
+      if (toolInvocations.length === 0 && message.content === '' && !tasks) return []
       return [
-        { ...message, toolInvocations: toolInvocations.length > 0 ? toolInvocations : undefined },
+        {
+          ...message,
+          toolInvocations: toolInvocations.length > 0 ? toolInvocations : undefined,
+          taskList: tasks,
+        },
       ]
     })
-  }, [messages, taskList.handledToolUseIds])
+  }, [messages, taskList])
 
   const runtime = useExternalStoreRuntime({
     messages: displayedMessages,
@@ -393,7 +401,6 @@ export function AgentPreviewSessionChat({
               effortLabel={effortLabel}
               permissionLabel={permissionLabel}
               stopPending={isStopping}
-              tasks={taskList.tasks}
               onSubmit={submitMessage}
               onStop={handleStop}
               emptyState={

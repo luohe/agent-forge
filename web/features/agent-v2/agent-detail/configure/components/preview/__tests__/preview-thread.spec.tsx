@@ -59,27 +59,31 @@ describe('PreviewThread task list rendering', () => {
   it('renders one aggregate task list with progress and status semantics', () => {
     render(
       <ThreadHarness
-        messages={[]}
-        threadProps={{
-          tasks: [
-            {
-              id: '1',
-              subject: 'Completed task',
-              status: 'completed',
-              blocks: [],
-              blockedBy: [],
-            },
-            {
-              id: '2',
-              subject: 'Pending task',
-              activeForm: 'Working on task',
-              status: 'in_progress',
-              owner: 'frontend',
-              blocks: [],
-              blockedBy: ['1'],
-            },
-          ],
-        }}
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            taskList: [
+              {
+                id: '1',
+                subject: 'Completed task',
+                status: 'completed',
+                blocks: [],
+                blockedBy: [],
+              },
+              {
+                id: '2',
+                subject: 'Pending task',
+                activeForm: 'Working on task',
+                status: 'in_progress',
+                owner: 'frontend',
+                blocks: [],
+                blockedBy: ['1'],
+              },
+            ],
+          },
+        ]}
       />,
     )
 
@@ -94,6 +98,33 @@ describe('PreviewThread task list rendering', () => {
     expect(list).toHaveTextContent(
       '@frontend · agentV2.agentDetail.configure.preview.taskList.blockedBy:{"ids":"1"}',
     )
+  })
+
+  it('keeps the task list before messages that arrive after its anchor', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            taskList: [
+              { id: '1', subject: 'Anchored task', status: 'pending', blocks: [], blockedBy: [] },
+            ],
+          },
+          { id: 'u2', role: 'user', content: 'later user message' },
+          { id: 'a2', role: 'assistant', content: 'later assistant message' },
+        ]}
+      />,
+    )
+
+    const taskList = screen.getByRole('region', {
+      name: 'agentV2.agentDetail.configure.preview.taskList.title',
+    })
+    const laterUserMessage = screen.getByText('later user message')
+    expect(
+      taskList.compareDocumentPosition(laterUserMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 })
 

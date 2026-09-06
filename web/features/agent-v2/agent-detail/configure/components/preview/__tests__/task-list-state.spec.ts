@@ -50,6 +50,7 @@ describe('projectTaskList', () => {
       }),
     ])
     expect(projection.handledToolUseIds).toHaveLength(2)
+    expect(projection.anchorToolUseId).toBe(projection.handledToolUseIds[1])
   })
 
   it('recovers a refreshed task list from the current text output', () => {
@@ -173,6 +174,7 @@ describe('projectTaskList', () => {
 
     expect(projection.tasks).toEqual([])
     expect(projection.handledToolUseIds).not.toContain(failed.toolUseId)
+    expect(projection.anchorToolUseId).toBeUndefined()
   })
 
   it('removes deleted tasks and leaves malformed task calls visible as fallbacks', () => {

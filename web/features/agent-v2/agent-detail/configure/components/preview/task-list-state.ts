@@ -16,6 +16,7 @@ export type PreviewTask = {
 export type TaskListProjection = {
   tasks: PreviewTask[]
   handledToolUseIds: string[]
+  anchorToolUseId?: string
 }
 
 const TASK_TOOL_NAMES = new Set(['TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList'])
@@ -252,6 +253,7 @@ export function isTaskTool(name: string): boolean {
 export function projectTaskList(invocations: ToolInvocation[]): TaskListProjection {
   const tasks = new Map<string, PreviewTask>()
   const handledToolUseIds: string[] = []
+  let anchorToolUseId: string | undefined
 
   for (const invocation of invocations) {
     if (!isTaskTool(invocation.name) || invocation.status === 'running' || invocation.isError)
@@ -264,8 +266,11 @@ export function projectTaskList(invocations: ToolInvocation[]): TaskListProjecti
           : invocation.name === 'TaskGet'
             ? applyTaskGet(tasks, invocation)
             : applyTaskList(tasks, invocation)
-    if (applied) handledToolUseIds.push(invocation.toolUseId)
+    if (applied) {
+      handledToolUseIds.push(invocation.toolUseId)
+      anchorToolUseId = invocation.toolUseId
+    }
   }
 
-  return { tasks: [...tasks.values()], handledToolUseIds }
+  return { tasks: [...tasks.values()], handledToolUseIds, anchorToolUseId }
 }

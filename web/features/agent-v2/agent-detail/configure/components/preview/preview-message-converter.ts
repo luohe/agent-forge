@@ -18,6 +18,8 @@ import type { ToolInvocation } from './session-command-state'
 type MessagePart = Extract<ThreadMessageLike['content'], readonly unknown[]>[number]
 type ToolCallArgs = Extract<MessagePart, { type: 'tool-call' }>['args']
 
+export const PREVIEW_TASK_LIST_TOOL_NAME = '__preview_task_list__'
+
 type PreviewToolArtifact = {
   previewStatus: ToolInvocation['status']
 }
@@ -66,7 +68,7 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
 
 export function toThreadMessageLike(message: PreviewChatMessage): ThreadMessageLike {
   const tools = message.toolInvocations ?? []
-  if (tools.length === 0) {
+  if (tools.length === 0 && !message.taskList?.length) {
     return {
       id: message.id,
       role: message.role,
@@ -77,6 +79,17 @@ export function toThreadMessageLike(message: PreviewChatMessage): ThreadMessageL
   // An empty answer (tool still running, no text yet) contributes no text part
   // so the message does not render a blank trailing line.
   const parts: MessagePart[] = tools.map(toToolCallPart)
+  if (message.taskList && message.taskList.length > 0) {
+    parts.push({
+      type: 'tool-call',
+      toolCallId: `task-list:${message.id}`,
+      toolName: PREVIEW_TASK_LIST_TOOL_NAME,
+      args: {},
+      result: null,
+      isError: false,
+      artifact: { kind: 'preview-task-list', tasks: message.taskList },
+    })
+  }
   if (message.content !== '') parts.push({ type: 'text', text: message.content })
   return { id: message.id, role: message.role, content: parts }
 }

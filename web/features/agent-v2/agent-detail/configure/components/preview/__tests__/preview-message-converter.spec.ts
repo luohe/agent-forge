@@ -9,6 +9,7 @@ function msg(overrides: Partial<PreviewChatMessage> & { id: string }): PreviewCh
     clientMessageId: overrides.clientMessageId,
     status: overrides.status,
     toolInvocations: overrides.toolInvocations,
+    taskList: overrides.taskList,
   }
 }
 
@@ -101,6 +102,32 @@ describe('toThreadMessageLike', () => {
         isError: false,
       },
       { type: 'text', text: 'here is the file' },
+    ])
+  })
+
+  it('places an aggregate task list inside its anchor message before answer text', () => {
+    const tasks = [
+      {
+        id: '1',
+        subject: 'Anchored task',
+        status: 'pending' as const,
+        blocks: [],
+        blockedBy: [],
+      },
+    ]
+    const out = toThreadMessageLike(msg({ id: 'a1', content: 'after tasks', taskList: tasks }))
+
+    expect(out.content).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'task-list:a1',
+        toolName: '__preview_task_list__',
+        args: {},
+        result: null,
+        isError: false,
+        artifact: { kind: 'preview-task-list', tasks },
+      },
+      { type: 'text', text: 'after tasks' },
     ])
   })
 

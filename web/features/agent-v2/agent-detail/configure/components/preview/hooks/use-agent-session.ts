@@ -16,6 +16,7 @@
 import type { SessionState, ToolInvocation } from '../session-command-state'
 import type { SessionStreamEvent } from '../session-stream-adapter'
 import type { PreviewFileRef, ProjectedMessage, SessionTransport } from '../session-transport'
+import type { PreviewTask } from '../task-list-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createInitialSessionState,
@@ -35,6 +36,7 @@ export type PreviewChatMessage = {
   clientMessageId?: string
   status?: PreviewMessageStatus
   toolInvocations?: ToolInvocation[]
+  taskList?: PreviewTask[]
 }
 
 export type SendMessageInput = {
@@ -172,157 +174,153 @@ export function useAgentSession({
   // and Assistant fragments that may arrive only after another user turn is queued.
   const runClientMessageIdsRef = useRef(new Map<string, string>())
 
-  const onEvent = useCallback(
-    (event: SessionStreamEvent) => {
-      // System notices are not part of the run state machine — collect them
-      // separately (full passthrough) and do not run them through the reducer.
-      if (event.event === 'system') {
-        const type = event.systemType ?? 'system'
-        if (
-          type === 'task_started' ||
-          type === 'task_progress' ||
-          type === 'task_updated' ||
-          type === 'task_notification' ||
-          type === 'background_tasks_changed'
-        )
-          return
-        setSystemNotices((items) => [
-          ...items,
-          { id: newId(), type, data: event.systemData ?? {} },
-        ])
+  const onEvent = useCallback((event: SessionStreamEvent) => {
+    // System notices are not part of the run state machine — collect them
+    // separately (full passthrough) and do not run them through the reducer.
+    if (event.event === 'system') {
+      const type = event.systemType ?? 'system'
+      if (
+        type === 'task_started' ||
+        type === 'task_progress' ||
+        type === 'task_updated' ||
+        type === 'task_notification' ||
+        type === 'background_tasks_changed'
+      )
         return
+      setSystemNotices((items) => [...items, { id: newId(), type, data: event.systemData ?? {} }])
+      return
+    }
+    const prev = runStateRef.current
+    const next = reduceSessionState(prev, event)
+    // Same reference ⇒ stale/duplicate sequence; skip.
+    if (next === prev) return
+    runStateRef.current = next
+    setRunState(next)
+    // Keep one ordered transcript. The first visible fragment inserts its
+    // Assistant message at that point; later fragments update it in place, so
+    // a user message queued mid-run remains after the Assistant output already
+    // visible when it was sent.
+    setHistory((items) => {
+      let changed = false
+      const merged = [...items]
+      for (const [messageIndex, message] of next.assistantMessages.entries()) {
+        if (message.content === '' && message.toolInvocations.length === 0) continue
+        const projected: PreviewChatMessage = {
+          id: message.id,
+          role: 'assistant',
+          content: message.content,
+          status: message.status,
+          ...(message.toolInvocations.length > 0
+            ? { toolInvocations: message.toolInvocations }
+            : {}),
+        }
+        const index = merged.findIndex(
+          (item) => item.role === 'assistant' && item.id === message.id,
+        )
+        if (index < 0) {
+          const previousRenderedMessage = [...next.assistantMessages.slice(0, messageIndex)]
+            .reverse()
+            .find(
+              (candidate) =>
+                candidate.runId === message.runId &&
+                merged.some((item) => item.role === 'assistant' && item.id === candidate.id),
+            )
+          const previousMessageIndex = previousRenderedMessage
+            ? merged.findIndex(
+                (item) => item.role === 'assistant' && item.id === previousRenderedMessage.id,
+              )
+            : -1
+          const clientMessageId = message.runId
+            ? runClientMessageIdsRef.current.get(message.runId)
+            : undefined
+          const userIndex = clientMessageId
+            ? merged.findIndex((item) => item.clientMessageId === clientMessageId)
+            : -1
+          const insertionIndex =
+            previousMessageIndex >= 0
+              ? previousMessageIndex + 1
+              : userIndex >= 0
+                ? userIndex + 1
+                : merged.length
+          merged.splice(insertionIndex, 0, projected)
+        } else {
+          merged[index] = projected
+        }
+        changed = true
       }
-      const prev = runStateRef.current
-      const next = reduceSessionState(prev, event)
-      // Same reference ⇒ stale/duplicate sequence; skip.
-      if (next === prev) return
+      return changed ? merged : items
+    })
+
+    switch (event.event) {
+      case 'message_accepted':
+        if (event.runId && event.clientMessageId)
+          runClientMessageIdsRef.current.set(event.runId, event.clientMessageId)
+        setError(null)
+        setInstanceStatus((s) => (s === 'initializing' ? 'ready' : s))
+        break
+      case 'message_end':
+        break
+      case 'error':
+        if (next.error !== null) {
+          setError(next.error)
+          const mapped = INSTANCE_FAULT_STATUS[event.code ?? '']
+          if (mapped) setInstanceStatus(mapped)
+        }
+        break
+      default:
+        break
+    }
+  }, [])
+
+  const handleStreamError = useCallback((code: string, httpStatus?: number) => {
+    // A mid-session container loss heals into a credentialed rebuild and answers
+    // 409 `app_instance_initializing`. Treat it as "starting", NOT "unavailable":
+    // this re-arms the detail probe (its effect depends on instanceStatus) so the
+    // session polls back to ready once the rebuild lands — no manual Retry. Must
+    // be tested BEFORE the broad `409 && !maintenance` arm below, which would
+    // otherwise collapse it to `unavailable` and strand the panel.
+    if (code === 'app_instance_initializing') {
+      setInstanceStatus('initializing')
+      // Re-arm the detail probe: it stopped polling once the session was ready,
+      // so a mid-session loss needs an explicit restart to poll back to ready.
+      setReprobeNonce((n) => n + 1)
+    } else if (
+      code === 'app_instance_unavailable' ||
+      (httpStatus === 409 && code !== 'app_instance_maintenance')
+    )
+      setInstanceStatus('unavailable')
+    else if (code === 'app_instance_maintenance') setInstanceStatus('maintenance')
+    else if (code === 'unavailable') setInstanceStatus('unavailable')
+    else {
+      // A stream read error is not a global failure: freeze the partial turn
+      // as errored and keep the session usable. But commit ONLY when a run is
+      // actually in flight — after message_end the finished answer still lives
+      // in runState.answer (message_end clears isRunning/currentRunId, not the
+      // text), so committing unconditionally would re-emit the last, already
+      // frozen turn once more. That is exactly what made every config save
+      // (which rebuilds the container and drops this stream) duplicate the
+      // previous reply. With no run in flight, just reset the baseline.
+      const current = runStateRef.current
+      const next = {
+        ...current,
+        currentRunId: null,
+        queuedRunIds: [],
+        isRunning: false,
+        assistantMessages: current.assistantMessages.map((message) =>
+          message.status === 'streaming' ? { ...message, status: 'error' as const } : message,
+        ),
+      }
       runStateRef.current = next
       setRunState(next)
-      // Keep one ordered transcript. The first visible fragment inserts its
-      // Assistant message at that point; later fragments update it in place, so
-      // a user message queued mid-run remains after the Assistant output already
-      // visible when it was sent.
-      setHistory((items) => {
-        let changed = false
-        const merged = [...items]
-        for (const [messageIndex, message] of next.assistantMessages.entries()) {
-          if (message.content === '' && message.toolInvocations.length === 0) continue
-          const projected: PreviewChatMessage = {
-            id: message.id,
-            role: 'assistant',
-            content: message.content,
-            status: message.status,
-            ...(message.toolInvocations.length > 0
-              ? { toolInvocations: message.toolInvocations }
-              : {}),
-          }
-          const index = merged.findIndex(item => item.role === 'assistant' && item.id === message.id)
-          if (index < 0) {
-            const previousRenderedMessage = [...next.assistantMessages.slice(0, messageIndex)]
-              .reverse()
-              .find(candidate =>
-                candidate.runId === message.runId &&
-                merged.some(item => item.role === 'assistant' && item.id === candidate.id),
-              )
-            const previousMessageIndex = previousRenderedMessage
-              ? merged.findIndex(item =>
-                  item.role === 'assistant' && item.id === previousRenderedMessage.id,
-                )
-              : -1
-            const clientMessageId = message.runId
-              ? runClientMessageIdsRef.current.get(message.runId)
-              : undefined
-            const userIndex = clientMessageId
-              ? merged.findIndex(item => item.clientMessageId === clientMessageId)
-              : -1
-            const insertionIndex =
-              previousMessageIndex >= 0
-                ? previousMessageIndex + 1
-                : userIndex >= 0
-                  ? userIndex + 1
-                  : merged.length
-            merged.splice(insertionIndex, 0, projected)
-          } else {
-            merged[index] = projected
-          }
-          changed = true
-        }
-        return changed ? merged : items
-      })
-
-      switch (event.event) {
-        case 'message_accepted':
-          if (event.runId && event.clientMessageId)
-            runClientMessageIdsRef.current.set(event.runId, event.clientMessageId)
-          setError(null)
-          setInstanceStatus((s) => (s === 'initializing' ? 'ready' : s))
-          break
-        case 'message_end':
-          break
-        case 'error':
-          if (next.error !== null) {
-            setError(next.error)
-            const mapped = INSTANCE_FAULT_STATUS[event.code ?? '']
-            if (mapped) setInstanceStatus(mapped)
-          }
-          break
-        default:
-          break
-      }
-    },
-    [],
-  )
-
-  const handleStreamError = useCallback(
-    (code: string, httpStatus?: number) => {
-      // A mid-session container loss heals into a credentialed rebuild and answers
-      // 409 `app_instance_initializing`. Treat it as "starting", NOT "unavailable":
-      // this re-arms the detail probe (its effect depends on instanceStatus) so the
-      // session polls back to ready once the rebuild lands — no manual Retry. Must
-      // be tested BEFORE the broad `409 && !maintenance` arm below, which would
-      // otherwise collapse it to `unavailable` and strand the panel.
-      if (code === 'app_instance_initializing') {
-        setInstanceStatus('initializing')
-        // Re-arm the detail probe: it stopped polling once the session was ready,
-        // so a mid-session loss needs an explicit restart to poll back to ready.
-        setReprobeNonce((n) => n + 1)
-      } else if (
-        code === 'app_instance_unavailable' ||
-        (httpStatus === 409 && code !== 'app_instance_maintenance')
-      )
-        setInstanceStatus('unavailable')
-      else if (code === 'app_instance_maintenance') setInstanceStatus('maintenance')
-      else if (code === 'unavailable') setInstanceStatus('unavailable')
-      else {
-        // A stream read error is not a global failure: freeze the partial turn
-        // as errored and keep the session usable. But commit ONLY when a run is
-        // actually in flight — after message_end the finished answer still lives
-        // in runState.answer (message_end clears isRunning/currentRunId, not the
-        // text), so committing unconditionally would re-emit the last, already
-        // frozen turn once more. That is exactly what made every config save
-        // (which rebuilds the container and drops this stream) duplicate the
-        // previous reply. With no run in flight, just reset the baseline.
-        const current = runStateRef.current
-        const next = {
-          ...current,
-          currentRunId: null,
-          queuedRunIds: [],
-          isRunning: false,
-          assistantMessages: current.assistantMessages.map(message =>
-            message.status === 'streaming' ? { ...message, status: 'error' as const } : message,
-          ),
-        }
-        runStateRef.current = next
-        setRunState(next)
-        setHistory(items => items.map((item) => {
+      setHistory((items) =>
+        items.map((item) => {
           if (item.role !== 'assistant') return item
-          const message = next.assistantMessages.find(candidate => candidate.id === item.id)
+          const message = next.assistantMessages.find((candidate) => candidate.id === item.id)
           return message ? { ...item, status: message.status } : item
-        }))
-      }
-    },
-    [],
-  )
+        }),
+      )
+    }
+  }, [])
 
   const ensureSession = useCallback(async (): Promise<string> => {
     if (sessionIdRef.current) return sessionIdRef.current

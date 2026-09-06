@@ -151,6 +151,8 @@ describe('AgentPreviewSessionChat', () => {
             },
           ],
         },
+        { id: 'u2', role: 'user', content: 'later message' },
+        { id: 'a2', role: 'assistant', content: 'later answer' },
       ],
     })
     render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
@@ -159,11 +161,16 @@ describe('AgentPreviewSessionChat', () => {
       screen.getByRole('region', { name: 'agentV2.agentDetail.configure.preview.taskList.title' }),
     ).toHaveTextContent('Implement task card')
     expect(screen.queryByText('TaskCreate')).not.toBeInTheDocument()
+    const taskList = screen.getByRole('region', {
+      name: 'agentV2.agentDetail.configure.preview.taskList.title',
+    })
+    expect(
+      taskList.compareDocumentPosition(screen.getByText('later message')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     await waitFor(() =>
       expect(previewThreadMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          tasks: [expect.objectContaining({ id: '1', subject: 'Implement task card' })],
-        }),
+        expect.not.objectContaining({ taskList: expect.anything() }),
       ),
     )
   })
