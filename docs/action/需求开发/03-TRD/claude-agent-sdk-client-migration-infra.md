@@ -172,7 +172,7 @@ PATH=/app-data/runtime/home/.local/bin:/app-data/runtime/home/.npm-global/bin:<�
   - Node.js 22 + `npm` + `pnpm`；
   - Git、`curl`/`wget`、`ripgrep`、`jq`、`gcc`/`g++`/`make`。
 - **镜像统一构建、节点共享**：同一镜像 tag 在各 App 节点复用，镜像层共享，冷启动只在“镜像已缓存”前提下计时。
-- **版本固定**：`api/pyproject.toml` 锁 `claude-agent-sdk==0.2.139`（bundled Claude Code runtime 2.1.233），`uv sync --frozen` 构建；Probe 通过后再决定是否移除现镜像里未锁定的全局 `@anthropic-ai/claude-code` npm 安装，避免 bundled runtime 与全局 CLI 版本漂移。
+- **版本固定**：`api/pyproject.toml` 锁 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259），`uv sync --frozen` 构建；Probe 通过后再决定是否移除现镜像里未锁定的全局 `@anthropic-ai/claude-code` npm 安装，避免 bundled runtime 与全局 CLI 版本漂移。
 - 用户级安装（`pip install --user`、`npm i -g` 到用户前缀）落默认层，重建即丢；系统级由镜像预装保证可用。
 
 ### 5. 网络与安全（各跳）
@@ -253,7 +253,7 @@ PATH=/app-data/runtime/home/.local/bin:/app-data/runtime/home/.npm-global/bin:<�
 | 变量 | 说明 |
 |---|---|
 | `dify_uid` | 容器固定 UID（现为 1001），全节点一致 |
-| `claude-agent-sdk==0.2.139` | `pyproject.toml` 版本锁，`uv sync --frozen` |
+| `claude-agent-sdk==0.2.152` | `pyproject.toml` 版本锁，bundled Claude Code runtime 2.1.259，`uv sync --frozen` |
 
 ### 移除的旧配置（清理阶段）
 

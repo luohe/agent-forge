@@ -342,6 +342,19 @@ class SessionActor:
                     sdk_session_id=self._sdk_session_id,
                 )
             )
+        elif result.status == "failed":
+            await self._emit(
+                sse_events.error(
+                    session_id=self._session_id,
+                    run_id=run_id,
+                    sequence=self._next_seq(),
+                    code=sse_events.SDK_RESULT_ERROR_CODE,
+                    status=result.metadata.get("api_error_status") or sse_events.SDK_RESULT_ERROR_STATUS,
+                    message="Claude runtime request failed",
+                    sdk_session_id=self._sdk_session_id,
+                    sdk_uuid=result.uuid,
+                )
+            )
         else:
             await self._emit(
                 sse_events.message_end(

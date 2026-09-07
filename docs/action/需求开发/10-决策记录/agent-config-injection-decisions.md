@@ -18,7 +18,7 @@
 
 **核心事实**：第一期容器链只注入 `model` 字符串，其余配置未进容器；唯一做配置注入的是要删的旧全局 Worker 链。删旧链 = 新链须重建配置注入能力。
 
-**文档不等同代码事实**——实现前须回查当前代码与 SDK 0.2.139 落点。
+**文档不等同代码事实**——实现前须回查当前代码与 SDK 0.2.152 落点。
 
 > ## 实现进度（代码核实 2026-09-02）
 >
@@ -135,7 +135,7 @@ Claude 读两处目录（都是 bind-mount 持久化）：
 | 6 | sdk.allowed_tools | L2 | 编辑者配置工具集（替掉硬编码 ALL_TOOLS）；平台不设硬上限；Bash+bypass UI 风险提示 | ✅ c423f095（后端注入） |
 | 7 | sdk.disallowed_tools | L2 | 不暴露给编辑者；仅平台内部兜底 | ⬜ 未做 |
 | 8 | sdk.max_turns | L2 | 注入配置默认 200 作失控保护；不在 UI 暴露 | ✅ c423f095 |
-| 9 | sdk.effort | L2 | SDK 0.2.139 确认支持；注入默认 high；不在 UI 暴露 | ✅ c423f095 |
+| 9 | sdk.effort | L2 | SDK 0.2.152 确认支持；注入默认 high；不在 UI 暴露 | ✅ c423f095 |
 | 10 | sdk.max_budget_tokens | L2 | 保持 None；靠 max_turns + 3b 配额治理；不在 UI 暴露 | ✅（保持 None，无需注入） |
 | 11 | config_skills/files.skills | L3 | 路线二：编辑者直接编辑 `.claude/skills/`，SDK 自动发现 | ⬜ 未做（[[agent-workspace-files]] 承接） |
 | 12 | tools.dify_tools | L3 | 标准 MCP→路线二（.mcp.json）；**Dify 工具桥接→平台核心能力，独立后续工程** | ⬜ 未做 |
@@ -164,7 +164,7 @@ Claude 读两处目录（都是 bind-mount 持久化）：
 
 **理由**：整个平台围绕 Claude Code 工具能力建，追加式保留 Claude Code 的工具调用规范/文件操作纪律底座，agent = "会用工具的专家"；替换式会丢掉底座、退化成纯角色对话体，浪费容器里的 Bash/Edit/Skills。旧链用的是替换式（`--system-prompt`）。
 
-**实现注**：SDK `ClaudeAgentOptions` 追加式对应 preset+append 形态，实现时按 0.2.139 核准确字段名。
+**实现注**：SDK `ClaudeAgentOptions` 追加式对应 preset+append 形态，实现时按 0.2.152 核准确字段名。
 
 > **【已落地 c423f095】** `build_launch_options_config` 产出 `system_prompt_append`（`config_injection.py:104`），经 `AGENT_RUNNER_LAUNCH_CONFIG` env 传入容器，Runner 侧重建为启动参数。
 
@@ -258,7 +258,7 @@ provision（create_agent_app_instance_task → create_instance → node ensure�
 
 **决策**：注入配置默认 `high`；不在 UI 暴露。
 
-**SDK 已核实**：0.2.139 原生支持 `ClaudeAgentOptions.effort`（`types.py:2218`，Literal low/medium/high/xhigh/max），真下发 `--effort`（`subprocess_cli.py:767`）。配置模型只允许 low/medium/high（SDK 子集，透传 OK）。另有 `thinking` 通道（adaptive/enabled/disabled）可精细控制思考预算，配置模型无对应字段，第一刀不碰。
+**SDK 已核实**：0.2.152 原生支持 `ClaudeAgentOptions.effort`（`types.py:2218`，Literal low/medium/high/xhigh/max），真下发 `--effort`（`subprocess_cli.py:767`）。配置模型只允许 low/medium/high（SDK 子集，透传 OK）。另有 `thinking` 通道（adaptive/enabled/disabled）可精细控制思考预算，配置模型无对应字段，第一刀不碰。
 
 ### 10 — sdk.max_budget_tokens：保持 None
 
@@ -359,7 +359,7 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 
 **两类交互（按当前事实校准）**：
 1. **权限审批（HITL）**：`tools` 控制模型可见集合，`allowed_tools` 是自动批准子集，`disallowed_tools` 明确禁止；只有仍需交互的权限判定才调用 `can_use_tool`。当前 `build_options` 将同一集合传给 `tools`/`allowed_tools`，固定 bypass 且不传回调，因此没有真实审批点。
-2. **AskUserQuestion / ExitPlanMode**：当前被工具策略标为 disabled 并在启动前过滤，不会作为普通 `ToolUseBlock` 流到前端。独立需求必须先解除过滤，再按本地 0.2.139 wheel Probe 的真实回调行为设计交互。
+2. **AskUserQuestion / ExitPlanMode**：当前被工具策略标为 disabled 并在启动前过滤，不会作为普通 `ToolUseBlock` 流到前端。独立需求必须先解除过滤，再按本地 0.2.152 wheel Probe 的真实回调行为设计交互。
 
 **要打通的反向通道（runtime→前端全链路）**：
 1. runtime：`build_options` 去 bypass、传 `can_use_tool` 回调（接决策 5 permission 菜单）。
@@ -368,7 +368,7 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 4. SessionActor：writer 接第三种命令（回答），解开在途 `can_use_tool`，而非只起新 run。
 5. 前端：审批 UI / 问题选项 UI。
 
-**★ HITL ↔ permission 强绑定（保留的顺序依赖）**：开放需要交互的 permission 路径前，必须先打通并验证 HITL，否则在途 run 无法获得回答。具体哪些调用触发 `can_use_tool` 必须以锁定的本地 `claude-agent-sdk==0.2.139` wheel Probe 为准，不能简化为“所有非 bypass 工具都会回调”。
+**★ HITL ↔ permission 强绑定（保留的顺序依赖）**：SDK 0.2.140 起 string prompt 已可与 `can_use_tool` 共用控制通道，不再需要等待 SDK 补齐该前置；但 AgentForge 产品 HITL 尚未实现。开放需要交互的 permission 路径前，仍必须先打通并验证 HITL，否则在途 run 无法获得回答。具体哪些调用触发 `can_use_tool` 必须以锁定的本地 `claude-agent-sdk==0.2.152` wheel Probe 为准，不能简化为“所有非 bypass 工具都会回调”。
 
 **范围演进说明**：早期讨论曾把 HITL、限流与 L3 纳入“第一刀”；实现收敛后，第一刀完成范围明确为 L1/L2 结构化注入，HITL/permission、Publish 与 L3 均拆为独立需求。此处保留历史背景，不再作为 Config Injection 的完成标准。
 
@@ -422,7 +422,7 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 
 ## 待核实项（实现前回查）
 
-- SDK 0.2.139 追加式 system_prompt 的确切字段形态（决策 1）。
+- SDK 0.2.152 追加式 system_prompt 的确切字段形态（决策 1）。
 - `max_tokens` 在 SDK 的确切落点（决策 4）。
 - `SdkExecutionConfig`/容器链补 env 字段的改动面（决策 15）。
 - HITL 双向通道：中性 union 新消息类型 + SSE 事件 + Runner/Node 回答端点 + SessionActor 第三种命令的完整改动面（消息链路缺口）。

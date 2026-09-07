@@ -31,7 +31,7 @@ updated: 2026-08-16
 
 当前 Preview 已经能经 Web、Redis、独立 Worker 和 Claude CLI 返回文本，但业务代码仍直接创建 CLI subprocess、拼接 CLI 参数并解析 stream-json。会话正文和状态也不足以支持刷新、跨 Worker 恢复、执行中补充消息及长期 Session 交互。
 
-迁移后的目标是：AgentForge 业务代码只通过官方 `claude-agent-sdk==0.2.139` 使用 Claude。SDK 管理其受支持的 Claude Code Runtime；业务代码不再自管 CLI subprocess、CLI 参数、stream-json、退出码或 OS 信号。Agent Console Preview 以长期 Session 交互：用户可以在 Claude 执行中继续发送消息，Stop 只中断当前运行，随后仍可继续同一 Session。
+迁移后的目标是：AgentForge 业务代码只通过官方 `claude-agent-sdk==0.2.152` 使用 Claude。SDK 管理其受支持的 Claude Code Runtime；业务代码不再自管 CLI subprocess、CLI 参数、stream-json、退出码或 OS 信号。Agent Console Preview 以长期 Session 交互：用户可以在 Claude 执行中继续发送消息，Stop 只中断当前运行，随后仍可继续同一 Session。
 
 完整 Session Transcript、工具记录和 Resume 上下文由 Claude Code 保存在**容器内本地会话文件**（app-runtime；原文"SDK Shared Session Store 保存到 Dify Storage"为旧方向②，见头部换算）。PostgreSQL 每个 Session 仅保存 tenant/owner/Agent 权限索引、短标题、状态、节点绑定和有限诊断；不保存完整用户输入、Claude 输出、工具结果、文件内容、内容哈希或 per-turn 记录。
 
@@ -144,7 +144,7 @@ Claude 正在生成时，创建者点击 Stop。界面立即停止旧文本增�
 **可测试结果：**
 
 - 新消息不返回 `session_busy` 或 409；
-- v0.2.139 Streaming Input Probe 通过时，消息直接进入 SDK 当前运行；
+- v0.2.152 Streaming Input Probe 通过时，消息直接进入 SDK 当前运行；
 - Probe 不通过时，Runner 内部可在 Result 边界串行输入，前端和 API 契约不变；
 - 多条输入不要求各自有独立 ResultMessage 或数据库执行记录。
 
@@ -155,7 +155,7 @@ SDK 成功 Result 必须以 `message_end` 表达当前 Run 完成，Session 仍�
 **可测试结果：**
 
 - `message_end` 包含用量、模型、耗时、Result/terminal reason 等安全元数据；
-- 当前 Run 只产生一个成功终止或一个错误/中性 Stop；
+- 当前 Run 只产生一个成功终止或一个错误/中性 Stop；SDK 0.2.140 起可能先 yield 终态 `ResultMessage`、随后抛 `ResultError`，同一次失败不得生成两个 terminal；
 - `message_end` 不清空、删除或关闭 Session。
 
 ### 5.3 Stop、错误与安全
@@ -228,11 +228,11 @@ SDK 成功 Result 必须以 `message_end` 表达当前 Run 完成，Session 仍�
 - **并发**：一个活跃 Session 只有一个 owner generation；旧 generation 不得输出或写状态。
 - **资源目标态（未实现）**：Runner 5 分钟 idle disconnect；当前仅有 idle 判定，周期 sweep 未接线。历史“单 Worker/tenant 活跃 Session 上限”不适用于当前绑定节点 App Runtime，后续资源治理另行定义。
 - **兼容**：SSE 继续使用 `message`、`message_end`、`error`，以加法字段兼容现有 Preview parser。
-- **可测试性**：SDK v0.2.139 Contract Probe、真实 Preview 联调和双 Worker Resume 不得被 Fake Client 替代。
+- **可测试性**：SDK v0.2.152 Contract Probe、真实 Preview 联调和双 Worker Resume 不得被 Fake Client 替代。
 
 ## 8. 成功标准
 
-1. Configure Preview 可使用 v0.2.139 Session Runtime 创建/恢复 Session，实时显示文本。
+1. Configure Preview 可使用 v0.2.152 Session Runtime 创建/恢复 Session，实时显示文本。
 2. 用户可在生成中继续发送消息，SDK 或兼容 Runner 以稳定顺序处理。
 3. Stop 中断当前 Run 且不关闭 Session；之后能继续输入。
 4. 刷新和 Worker A→B 场景可从 Shared Session Store 恢复完整内容。
@@ -245,4 +245,4 @@ SDK 成功 Result 必须以 `message_end` 表达当前 Run 完成，Session 仍�
 
 1. 完整 Session 列表、删除、TTL、分享和审计待在 app-runtime 基础上重新立项定义（原 [Session 持久化路线](../../99-归档/agent-session-persistence-roadmap.md) 已废弃归档）。
 2. 严格消息幂等在工具/MCP/外部副作用进入范围前重新评估。
-3. SDK v0.2.139 的精确 SessionStore、动态配置和双向输入行为由实施前 Contract Probe 冻结；不通过时采用 Adapter 内部兼容降级。
+3. SDK v0.2.152 的精确 SessionStore、动态配置和双向输入行为由实施前 Contract Probe 冻结；不通过时采用 Adapter 内部兼容降级。

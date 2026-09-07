@@ -13,7 +13,7 @@ types:
 
 - ``SdkTextDelta``   incremental assistant text (StreamEvent text_delta)
 - ``SdkToolEvent``   a tool call or tool result, correlated by ``tool_use_id``
-- ``SdkResult``      a run's terminal message, ``status`` success | aborted
+- ``SdkResult``      a run's terminal message, ``status`` success | aborted | failed
 """
 
 from __future__ import annotations
@@ -60,12 +60,13 @@ class SdkResult:
     """A run's terminal message.
 
     ``status`` is ``success`` for a normal completion (maps to SSE
-    ``message_end``) or ``aborted`` for the result drained after ``interrupt()``
-    (maps to the neutral ``error`` / ``agent_stopped`` terminal). ``metadata``
-    carries usage/model/stop_reason for the success case.
+    ``message_end``), ``aborted`` for the result drained after ``interrupt()``
+    (maps to the neutral ``error`` / ``agent_stopped`` terminal), or ``failed``
+    for an SDK terminal error (maps to ``error`` / ``sdk_result_error``).
+    ``metadata`` carries usage/model/stop_reason and safe error diagnostics.
     """
 
-    status: Literal["success", "aborted"]
+    status: Literal["success", "aborted", "failed"]
     # Origin of the SDK turn. ``human``/None closes a pending user Run; autonomous
     # origins such as ``task-notification`` are emitted without consuming that FIFO.
     origin_kind: str | None = None

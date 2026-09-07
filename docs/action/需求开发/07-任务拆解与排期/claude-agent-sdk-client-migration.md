@@ -4,7 +4,7 @@
 
 > 状态：已完成（历史实施基线）| 日期：2026-09-06
 >
-> **历史快照说明：** 本计划记录 2026-08-18 的实施拆解，Task、接口草图与测试片段用于追溯当时方案，不等同于当前代码或当前契约，也不应按未勾选项重新执行。当前 Session 行为以 [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md) 和代码为准；关键收敛包括：消息 `POST` 只返回 JSON ack，浏览器通过独立 `GET .../events` 长连接收取 Session 事件；平台 `session_id` 直接作为 SDK 创建/恢复 ID；5 分钟 idle sweep 尚未接线；附件上传后端能力存在，但 Composer 附件入口当前仍禁用。
+> **历史快照说明：** 本计划记录 2026-08-18 的实施拆解，Task、接口草图、0.2.139/CLI 2.1.233 版本号与测试片段用于追溯当时方案，不等同于当前代码或当前契约，也不应按未勾选项重新执行。当前版本事实为 `claude-agent-sdk==0.2.152` / bundled Claude Code runtime 2.1.259；Python `mcp` 仍为 1.29.0，不代表采用 MCP2。当前 Session 行为以 [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md) 和代码为准；关键收敛包括：消息 `POST` 只返回 JSON ack，浏览器通过独立 `GET .../events` 长连接收取 Session 事件；平台 `session_id` 直接作为 SDK 创建/恢复 ID；5 分钟 idle sweep 尚未接线；附件上传后端能力存在，但 Composer 附件入口当前仍禁用。
 >
 > 本计划取代旧“对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 跨 Worker owner fencing”任务链。旧 Task 1–5 已提交代码按架构 §16.1 保留分支历史、不回滚，其退役由独立需求 [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) 处置。
 
@@ -12,7 +12,7 @@
 
 **Architecture:** 三段链路 —— 浏览器↔Console API（gevent SSE surface）、Console API↔Node Agent（内网 HTTP，宿主机 systemd）、Node Agent↔Agent Runner（容器内 :8080）。PostgreSQL 只存 App→Node 绑定与状态，Redis 存易变心跳/资源，会话正文与业务文件在节点本地磁盘。
 
-**Tech Stack:** Python 3.10+、Flask/gevent（Console API）、asyncio（Node Agent / Runner）、SQLAlchemy/Alembic、Redis、Docker、`claude-agent-sdk==0.2.139`（bundled runtime 2.1.233）、React/TypeScript、TanStack Query 生成客户端、Vitest/RTL、Cucumber/Playwright。
+**历史 Tech Stack（2026-08-18）:** Python 3.10+、Flask/gevent（Console API）、asyncio（Node Agent / Runner）、SQLAlchemy/Alembic、Redis、Docker、当时锁定的 `claude-agent-sdk==0.2.139`（bundled runtime 2.1.233）、React/TypeScript、TanStack Query 生成客户端、Vitest/RTL、Cucumber/Playwright。当前版本见页首历史快照说明。
 
 ## Global Constraints
 

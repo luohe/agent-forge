@@ -114,6 +114,16 @@ class FakeRuntimeSession:
     async def emit_aborted_result(self) -> None:
         await self._queue.put(SdkResult(status="aborted", sdk_session_id="sdk-123"))
 
+    async def emit_failed_result(self) -> None:
+        await self._queue.put(
+            SdkResult(
+                status="failed",
+                result_text="request failed",
+                metadata={"api_error_status": 503},
+                sdk_session_id="sdk-123",
+            )
+        )
+
     async def emit_system(self, system_type: str, data: dict | None = None) -> None:
         await self._queue.put(SdkSystemNotice(system_type=system_type, data=data or {}, sdk_session_id="sdk-123"))
 
@@ -691,6 +701,25 @@ def test_success_result_emits_message_end_and_session_continues() -> None:
         events = await h.collect()
         ends = [e for e in events if e.event == "message_end"]
         assert len(ends) == 2  # session stayed open for the second run
+        assert h.runtime.send_calls == ["first", "second"]
+
+    asyncio.run(run())
+
+
+def test_failed_result_emits_error_and_session_continues() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first"))
+        await h.runtime.emit_failed_result()
+        await h.drain()
+        await h.enqueue(user_msg("second"))
+        await h.runtime.emit_success_result("done")
+
+        events = await h.collect()
+        failed = next(event for event in events if event.event == "error")
+        assert failed.payload == {"code": "sdk_result_error", "status": 503, "message": "Claude runtime request failed"}
         assert h.runtime.send_calls == ["first", "second"]
 
     asyncio.run(run())

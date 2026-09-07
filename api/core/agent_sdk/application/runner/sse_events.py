@@ -28,6 +28,8 @@ AGENT_STOPPED_STATUS = 499
 # Normal completion terminal, carried on the message_end event's payload so the
 # front-end/tests read one uniform ``code`` field across both terminal kinds.
 COMPLETED_CODE = "completed"
+SDK_RESULT_ERROR_CODE = "sdk_result_error"
+SDK_RESULT_ERROR_STATUS = 502
 
 
 def message_accepted(

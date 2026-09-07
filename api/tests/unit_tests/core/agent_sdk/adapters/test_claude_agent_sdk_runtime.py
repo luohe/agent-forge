@@ -22,6 +22,7 @@ import asyncio
 
 from claude_agent_sdk import (
     AssistantMessage,
+    ResultError,
     ResultMessage,
     StreamEvent,
     TextBlock,
@@ -130,6 +131,22 @@ def _aborted_result(*, session_id: str = "sdk-1", terminal_reason: str = "aborte
         result=None,
         terminal_reason=terminal_reason,
         uuid="rm-2",
+    )
+
+
+def _failed_result(*, session_id: str = "sdk-1") -> ResultMessage:
+    return ResultMessage(
+        subtype="error_during_execution",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=True,
+        num_turns=1,
+        session_id=session_id,
+        result="request failed",
+        errors=["upstream unavailable"],
+        api_error_status=503,
+        terminal_reason="error",
+        uuid="rm-3",
     )
 
 
@@ -407,6 +424,20 @@ def test_aborted_result_maps_to_aborted_sdk_result() -> None:
         assert results[0].status == "aborted"
 
 
+def test_failed_result_maps_to_failed_sdk_result() -> None:
+    result = SdkMessageTranslator().translate(_failed_result())[0]
+
+    assert isinstance(result, SdkResult)
+    assert result.status == "failed"
+    assert result.result_text == "request failed"
+    assert result.metadata == {
+        "subtype": "error_during_execution",
+        "terminal_reason": "error",
+        "api_error_status": 503,
+        "errors": ["upstream unavailable"],
+    }
+
+
 def test_result_resets_partial_tracking_between_runs() -> None:
     t = SdkMessageTranslator()
     # run 1: partial arrives, so the complete text is dropped
@@ -470,6 +501,8 @@ class FakeClaudeSDKClient:
             item = await self._inbox.get()
             if item is self._end:
                 return
+            if isinstance(item, BaseException):
+                raise item
             yield item
 
     async def interrupt(self) -> None:
@@ -523,6 +556,21 @@ def test_session_messages_translate_sdk_stream_to_neutral() -> None:
         assert texts == ["Hel", "lo"]
         assert len(results) == 1
         assert results[0].status == "success"
+
+    asyncio.run(run())
+
+
+def test_session_messages_does_not_duplicate_terminal_when_result_error_follows_result() -> None:
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        await fake.feed(_failed_result())
+        await fake.feed(ResultError("request failed", data={"session_id": "sdk-1"}, exit_code=1))
+
+        collected = [message async for message in session.messages()]
+
+        assert len([message for message in collected if isinstance(message, SdkResult)]) == 1
 
     asyncio.run(run())
 

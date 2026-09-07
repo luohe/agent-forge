@@ -18,7 +18,7 @@
 
 ## 概述
 
-本文件定义官方 `claude-agent-sdk==0.2.139`（bundled Claude Code runtime 2.1.233）与 AgentForge 的集成边界。集成运行在 **App 容器内的 Agent Runner** 中：每个 Session 独占一个 `ClaudeSDKClient`，Client 以持久挂载的 `workspace/`（cwd）与 `claude/`（`CLAUDE_CONFIG_DIR`）为文件事实来源。Claude 会话正文由 Claude Code 自己写入本地会话文件；平台**不自建 SessionStore、不做 chunk/compaction、不解析私有会话文件**，只通过 SDK 官方 Session API 读取并投影为前端消息视图。
+本文件定义官方 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）与 AgentForge 的集成边界。集成运行在 **App 容器内的 Agent Runner** 中：每个 Session 独占一个 `ClaudeSDKClient`，Client 以持久挂载的 `workspace/`（cwd）与 `claude/`（`CLAUDE_CONFIG_DIR`）为文件事实来源。Claude 会话正文由 Claude Code 自己写入本地会话文件；平台**不自建 SessionStore、不做 chunk/compaction、不解析私有会话文件**，只通过 SDK 官方 Session API 读取并投影为前端消息视图。
 
 集成层的职责收敛为四件事：构造受控 `ClaudeAgentOptions`、驱动 Streaming Input/Output、执行 Stop/interrupt、调用 Session 只读 API。凭证、路由、租户边界、容器与文件生命周期都在集成层之外（Node Agent / Console API）。
 
@@ -53,7 +53,7 @@ Agent Runner（容器内 :8080）
 
 | 当前文件 | 现状 | 处置 |
 |---|---|---|
-| `api/pyproject.toml:11` | 已 `claude-agent-sdk==0.2.139` | 保留精确 pin；补 bundled runtime 说明 |
+| `api/pyproject.toml:11` | 已 `claude-agent-sdk==0.2.152` | 保留精确 pin；补 bundled runtime 说明 |
 | `api/core/agent_sdk/adapters/dify_session_store.py` | 旧对象存储 SessionStore | 废弃（不再传 `session_store`） |
 | `api/core/agent_sdk/adapters/redis_session_streams.py` | 旧 Redis Wakeup/Input/Event | 废弃（改容器内 Queue + SSE） |
 | `api/core/agent_sdk/adapters/sqlalchemy_agent_session_repository.py` | 旧 CAS/cursor/owner fencing | 废弃（改 App→Node 绑定） |
@@ -68,14 +68,14 @@ Agent Runner（容器内 :8080）
 ## 2. 依赖与版本
 
 ```text
-claude-agent-sdk==0.2.139
+claude-agent-sdk==0.2.152
 Python >= 3.12                 # 基础镜像预装（架构 §9）
-Bundled Claude Code runtime: 2.1.233
+Bundled Claude Code runtime: 2.1.259
 ```
 
-- 精确 pin，**禁止 `>=`、`~=`、latest 或运行时下载**。SDK wheel 与 bundled runtime（2.1.233）的实际安装/打包关系由容器 Probe 验证后冻结（见 §11）。
-- bundled runtime 版本号 2.1.233 应在容器自检时可观测（例如 `get_server_info()` 或 init/system 信息回传的 capabilities）；**其精确暴露方式需 Probe 验证**，验证通过前不得据此断言运行时可独立于 wheel。
-- 版本落地：`api/pyproject.toml` 保持精确 pin，提交 `api/uv.lock`；镜像层节点共享（架构 §9）。
+- 精确 pin，**禁止 `>=`、`~=`、latest 或运行时下载**。SDK wheel 与 bundled runtime（2.1.259）的实际安装/打包关系由容器 Probe 验证后冻结（见 §11）。
+- bundled runtime 版本号 2.1.259 应在容器自检时可观测（例如 `get_server_info()` 或 init/system 信息回传的 capabilities）；**其精确暴露方式需 Probe 验证**，验证通过前不得据此断言运行时可独立于 wheel。
+- 版本落地：`api/pyproject.toml` 保持精确 pin，提交 `api/uv.lock`；镜像层节点共享（架构 §9）。Python `mcp` 依赖仍锁定 1.29.0；本次 SDK 升级不等于采用 MCP2，文档与发布说明均不得作此宣称。
 
 ## 3. ClaudeAgentOptions 构造
 
@@ -98,12 +98,12 @@ ClaudeAgentOptions(
 关键点与精确性说明：
 
 - `cwd` 是 `ClaudeAgentOptions` 字段（源文档约 843 行）。`CLAUDE_CONFIG_DIR`、`HOME`、`TMPDIR`、`XDG_CACHE_HOME` 是 **CLI 读取的环境变量**，不是 Options 字段：由 Node Agent 注入容器环境（架构 §5），必要时可经 `options.env` 再叠加加固。`env` 是**叠加在继承的进程环境之上**（源文档约 847 行），不是干净白名单，因此受控容器环境（§10）是防泄露的第一道保障。
-- `setting_sources=["project","local","user"]`（`SettingSource = Literal["user","project","local"]`，源文档约 948 行）。这是对旧方案 `setting_sources=[]` 的**反转**——第一期要加载 workspace 内配置。**注意**：SDK 0.1.59 及更早把 `[]` 等同于省略；本项目 pin 0.2.139，显式列表按预期生效。`workspace/.claude`、`CLAUDE.md`、`.mcp.json` 的实际加载效果需 Probe 验证（§11 第 4 项）。
+- `setting_sources=["project","local","user"]`（`SettingSource = Literal["user","project","local"]`，源文档约 948 行）。这是对旧方案 `setting_sources=[]` 的**反转**——第一期要加载 workspace 内配置。**注意**：SDK 0.1.59 及更早把 `[]` 等同于省略；本项目 pin 0.2.152，显式列表按预期生效。`workspace/.claude`、`CLAUDE.md`、`.mcp.json` 的实际加载效果需 Probe 验证（§11 第 4 项）。
 - **全量工具**（Read/Write/Edit/Grep/Glob/Bash/WebSearch/MCP/Agents/Skills/Plugins）通过 `tools={"type":"preset","preset":"claude_code"}` + `skills` + 项目配置源共同开放。
   - MCP：经 `setting_sources` 加载 `workspace/.mcp.json`；`strict_mcp_config=False`（默认）才不忽略项目/插件 MCP（对旧方案 `True` 的反转）。
   - Agents（子代理）：经 project setting source 从 `workspace/.claude/agents/` 加载；也可用 `agents` 字段编程注入，第一期以文件为准。
   - Plugins：架构以 workspace 文件管理；SDK 侧经 `plugins`（本地路径）或 settings 加载，**精确加载途径需 Probe 验证**（§11 第 5 项）。
-- **非交互后端的权限自动批准（需 Probe 验证，重要）**：容器内无人应答权限 prompt，若工具调用落入 prompt 流会阻塞 Run。第一期“开放全部工具、接受被读取风险”要求所有工具调用**自动批准且不弹 prompt**。候选取值：`permission_mode="bypassPermissions"`，或 `allowed_tools` 全量 + `permission_mode="acceptEdits"`，或 `can_use_tool` 恒 `PermissionResultAllow`。注意 `allowed_tools` 只是“自动批准”不是“限制集合”（源文档约 826 行），且 `AskUserQuestion` / 组织 `ask` 连接器 / `requiresUserInteraction` 的 MCP 工具**即使在 allowed_tools 也会触达 prompt**（源文档约 852 行）。最终取值须由 Probe 验证“确不产生阻塞式 prompt”后冻结。
+- **非交互后端的权限自动批准（需 Probe 验证，重要）**：容器内无人应答权限 prompt，若工具调用落入 prompt 流会阻塞 Run。第一期“开放全部工具、接受被读取风险”要求所有工具调用**自动批准且不弹 prompt**。候选取值：`permission_mode="bypassPermissions"`，或 `allowed_tools` 全量 + `permission_mode="acceptEdits"`，或 `can_use_tool` 恒 `PermissionResultAllow`。注意 `allowed_tools` 只是“自动批准”不是“限制集合”（源文档约 826 行），且需要用户交互的调用仍可能触达 prompt。SDK 0.2.140 起 string prompt 已可与 `can_use_tool` 共用控制通道，但 AgentForge 产品 HITL 尚未实现；最终权限取值仍须由 Probe 验证“确不产生无人处理的阻塞式 prompt”后冻结。
 - 凭证：Provider API Key、内部 Token、App ID、端口由 Node Agent 在建容器/建 Client 时注入容器环境（架构 §8），**不写入 workspace 配置文件、不在 Adapter 内解析 tenant Provider、生产禁用全局 `ANTHROPIC_API_KEY` fallback**。
 - 不设置 `cli_path`、`extra_args`、业务侧 CLI fallback；不再传 `session_store` / `session_store_flush` / `load_timeout_ms`（旧 SessionStore 专属）。
 
@@ -123,7 +123,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 - **删除 / 重命名（第一期不做，但接口存在性说明）**：
   - `rename_session(session_id, title, directory=None)` 已在 SDK 文档确认存在（源文档约 369 行），可作为后续“重命名”能力基础。
   - `tag_session(session_id, tag, directory=None)`、`get_session_info(session_id, directory=None)` 亦已确认（源文档约 337 / 403 行）。
-  - **`delete_session` 在 v0.2.139 源文档中未检索到（需 Probe 验证）**：不得臆造其存在;“Session 删除”属第一期非目标，若后续需要，须先 Probe 确认 SDK 是否提供官方删除 API，否则只能由 Node Agent 在文件层处置 `claude/`（属另一决策，不在本文承诺）。
+  - **`delete_session` 在 v0.2.152 源文档中未检索到（需 Probe 验证）**：不得臆造其存在;“Session 删除”属第一期非目标，若后续需要，须先 Probe 确认 SDK 是否提供官方删除 API，否则只能由 Node Agent 在文件层处置 `claude/`（属另一决策，不在本文承诺）。
 - 权限：App 权限即 Session 权限，Runner 只服务本容器 app_id，不做 Session 级 owner 隔离（架构 §6.4）。
 
 ## 5. 会话文件持久化与 Probe #1（阻塞项）
@@ -153,6 +153,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
   ```
 
   满足 → `message_end`（携带 `usage`/`model`/`stop_reason` 等 metadata），Session 不结束；否则（`error_*` subtype、`is_error`、`AssistantMessage.error`、尾部异常、缺失/非法 Result）→ `error` 安全失败结果。每个 Run 只输出一次成功、失败或中性 Stop 结果。
+- **`ResultError`（0.2.140+）终态去重**：SDK 会先 yield 终态 `ResultMessage`，随后可能抛携带 `subtype`、`errors`、`result`、`api_error_status`、`terminal_reason`、`session_id` 的 `ResultError`。Adapter 从 `ResultMessage` 映射安全失败 terminal，并吞掉紧随其后的 `ResultError`，确保同一 Run 只发送一次 terminal。
 - **不在收到 Result 时立即 `break` 迭代**：SDK 迭代中 `break` 提前退出会引发 asyncio cleanup 问题（源文档约 516 行）；用 flag 让 `receive_response()` 自然 drain 完，以处理结果后异常与后台任务状态。
 - 其他消息类型处置（安全默认，未知类型只记录类型名、不 `assert_never`、不破坏 Runner）：
 
@@ -173,7 +174,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 - 每个 Session 在 Runner 内一个内存 `asyncio.Queue`，消息与 Stop 按到达顺序入队，**单 writer 串行**驱动 SDK：普通消息经 `query()` / 长期 `AsyncIterable` 输入生产者转为 SDK user frame；支持 mid-turn 输入注入当前 Run（多条 mid-turn 消息可共享同一 `run_id`）。Queue 不持久化，容器崩溃时未处理输入丢失（第一期接受）。
 - 输入生产者必须捕获全部异常，避免 SDK 仅记 debug 日志后 Session 卡死。
 - **Stop = `interrupt()` + drain**（源文档约 465 / 603-644 行）：`interrupt()` 发送停止信号但**不清空消息缓冲**——被中断 Run 已产出的消息（含其 `ResultMessage`）仍在流中，必须用 `receive_response()` drain 完再处理下一条 `query()`；否则新 query 后只调用一次 `receive_response()` 会读到被中断 Run 的消息而非新响应。被中断 Run 的 `ResultMessage.terminal_reason` 为 `aborted_streaming` 或 `aborted_tools`，映射为中性 Stop（接口契约中 `error`，`status=499`/`agent_stopped`）。Stop 后 Session 保留可继续。
-- 若容器内 Probe 显示 Streaming Input 与 0.2.139/runtime 组合无法稳定双向运行，Adapter 内部可降级为 Result 边界串行 `query()`；**不得改变对外 SSE/HTTP 语义与前端契约**。
+- 若容器内 Probe 显示 Streaming Input 与 0.2.152/runtime 组合无法稳定双向运行，Adapter 内部可降级为 Result 边界串行 `query()`；**不得改变对外 SSE/HTTP 语义与前端契约**。
 
 ## 8. 配置热更新与 Client 重建
 
@@ -192,12 +193,12 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 
 ## 10. Contract Probe 矩阵（实施前，容器内执行）
 
-所有 Probe 在 App 容器镜像内跑真实 0.2.139 wheel + bundled runtime，不得用 mock 替代。
+所有 Probe 在 App 容器镜像内跑真实 0.2.152 wheel + bundled runtime，不得用 mock 替代。
 
 | # | Probe | 通过标准 | 级别 |
 |---|---|---|---|
 | 1 | **claude/ 唯一写入点** | Claude 核心/Session 只写 `CLAUDE_CONFIG_DIR`(claude/) 与 workspace/，默认层无其他写入 | **阻塞** |
-| 2 | Wheel 与 runtime 版本 | 0.2.139 wheel 可运行；bundled runtime 2.1.233 可观测（`get_server_info()`/init 信息，暴露方式待验） | 阻塞 |
+| 2 | Wheel 与 runtime 版本 | 0.2.152 wheel 可运行；bundled runtime 2.1.259 可观测（`get_server_info()`/init 信息，暴露方式待验） | 阻塞 |
 | 3 | 全量工具可见 | init/system 信息证明 Read/Write/Edit/Grep/Glob/Bash/WebSearch/MCP/Agents/Skills/Plugins 均加载 | P0 |
 | 4 | 权限不阻塞 | 选定的自动批准策略下工具调用不产生阻塞式 prompt（§3） | P0 |
 | 5 | Session 只读 API | 新建 Session 后 `list_sessions(directory=workspace)`、`get_session_messages` 可返回；`directory` 与 `CLAUDE_CONFIG_DIR` 索引关系确认 | P0 |
@@ -205,13 +206,13 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 | 7 | setting_sources 生效 | `["project","local","user"]` 实际加载 `workspace/.claude`、`CLAUDE.md`、`.mcp.json` | P0 |
 | 8 | Plugins/MCP/Agents/Skills | 四者可加载且可用；确认 Plugins 精确加载途径（`plugins` vs settings） | P0 |
 | 9 | Bash 依赖可执行 | Bash 及装到默认层的 pip/npm 依赖可执行，PATH/cache 指向可控位置 | P0 |
-| 10 | Message shape fixture | `StreamEvent.event` text_delta 键路径、`ResultMessage` 判定字段、`get_session_messages().message` 结构、工具事件抽取有 fixture | P0 |
+| 10 | Message shape fixture | `StreamEvent.event` text_delta 键路径、`ResultMessage` 判定字段、`ResultError` 字段与单 terminal 去重、`get_session_messages().message` 结构、工具事件抽取有 fixture | P0 |
 | 11 | Stop drain | `interrupt()` 后 `receive_response()` drain 到 `ResultMessage`（terminal_reason=aborted_*），新消息可继续 | P0 |
 | 12 | 断开无残留 | `disconnect()` / 容器停止后无残留 Claude 子进程 | P0 |
 | 13 | 受控环境 | 无个人 HOME/全局 secret；`cwd`/`CLAUDE_CONFIG_DIR`/`HOME`/`TMPDIR`/`XDG_CACHE_HOME` 生效；注入的 Provider key 生效、无全局 fallback | P0 |
 | 14 | 非 root 运行 | 非 root、非只读 rootfs 下 Claude 正常运行 | P1 |
 | 15 | 限额可观测 | 默认层写满上限、OOM/PID 限制下的失败可观测 | P1 |
-| 16 | `delete_session` 存在性 | 确认 v0.2.139 是否提供官方删除 Session API（当前源文档未检索到）；仅为后续能力探明，不阻塞第一期 | P2 |
+| 16 | `delete_session` 存在性 | 确认 v0.2.152 是否提供官方删除 Session API（当前源文档未检索到）；仅为后续能力探明，不阻塞第一期 | P2 |
 
 **历史构建阻塞已解除**：旧 Dockerfile 曾引用仓库中缺失的 `dify-agent/`；当前 `api/Dockerfile` 已提供独立 `agent-runner` target，并从 `api/pyproject.toml` 的 runner dependency group 安装依赖。容器内 Probe 仍需实际执行，但不再把缺失目录列为当前前置。
 
@@ -219,7 +220,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 
 | 文件 | 变更 | 原因 |
 |---|---|---|
-| `api/pyproject.toml` | 保持 `claude-agent-sdk==0.2.139` 精确 pin，补注 bundled runtime 2.1.233 | 禁止范围版本 |
+| `api/pyproject.toml` | 保持 `claude-agent-sdk==0.2.152` 精确 pin，补注 bundled runtime 2.1.259 | 禁止范围版本 |
 | `api/uv.lock` | 锁定 transitive 与 runtime 产物并提交 | 复现构建 |
 | `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py`（新） | 唯一可 import `claude_agent_sdk` 的容器内 adapter：Options 构造、Streaming I/O、消息映射、Stop、Session 只读 API | 集中 SDK 依赖 |
 | `api/core/agent_sdk/worker.py` | 重构为容器内 Agent Runner（Queue/SSE/Client 生命周期），不访问 PG/Redis | 运行进程改为容器内 |
@@ -255,9 +256,9 @@ CLAUDE_CODE_MAX_RETRIES≈2
 
 ## 验证方式
 
-- 单元测试：以 fake query/message iterator 驱动 adapter，覆盖 text_delta 去重与 sequence、AssistantMessage 只校验、ResultMessage 成功/失败/中性 Stop 三分支、未知消息安全跳过。
+- 单元测试：以 fake query/message iterator 驱动 adapter，覆盖 text_delta 去重与 sequence、AssistantMessage 只校验、ResultMessage 成功/失败/中性 Stop 三分支、紧随失败 Result 的 `ResultError` 不重复发 terminal、未知消息安全跳过。
 - 消息 shape 测试：用 custom/fake Transport + fixture 固定 `StreamEvent.event`、`ResultMessage`、`get_session_messages().message` 结构。
-- 容器内 contract tests：真实 0.2.139 wheel + bundled runtime 跑 §10 全部 Probe；Probe #1 与当前 `agent-runner` 镜像构建链优先。
+- 容器内 contract tests：真实 0.2.152 wheel + bundled runtime 2.1.259 跑 §10 全部 Probe；Probe #1 与当前 `agent-runner` 镜像构建链优先。
 - 集成测试：注入 Provider key/无全局 fallback、`CLAUDE_CONFIG_DIR`/HOME 隔离、`resume`、Stop drain、`disconnect` 无残留子进程。
 - **不得把真实 SDK/容器 Probe 替换成 mock。** 文档中所有“需 Probe 验证”项在对应 Probe 通过前不得当作既定事实写进实现。
 
@@ -267,7 +268,7 @@ CLAUDE_CODE_MAX_RETRIES≈2
 |---|---|---|
 | Claude 写默认层其他路径（Probe #1 不过） | `claude/` 承诺失效，重建丢会话 | Probe #1 阻塞；若发现则把该路径纳入持久挂载 |
 | 历史 `dify-agent/` 构建依赖 | 旧 Dockerfile 方案无法构建 | 当前已由独立 `agent-runner` target 取代；保留为历史风险，不再阻塞 |
-| bundled runtime 2.1.233 暴露方式未知 | 版本不可观测 | Probe #2 确认暴露途径后冻结 |
+| bundled runtime 2.1.259 暴露方式未知 | 版本不可观测 | Probe #2 确认暴露途径后冻结 |
 | 非交互后端权限 prompt 阻塞 | Run 挂死 | Probe #4 冻结自动批准策略（bypass/allowed+acceptEdits/can_use_tool 恒 allow） |
 | `directory` 与 `CLAUDE_CONFIG_DIR` 索引关系不明 | list/get 拿不到会话 | Probe #5 验证并冻结调用参数 |
 | raw `StreamEvent`/`ResultMessage` shape 漂移 | 文本/结果解析错 | 固定版本 + fixture + adapter 隔离 |

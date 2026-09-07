@@ -52,8 +52,8 @@ def app_runtime_probe() -> AppRuntimeProbe:
 @pytest.mark.app_runtime_probe
 async def test_claude_writes_only_persisted_dirs(app_runtime_probe):
     result = await app_runtime_probe.run()
-    assert importlib.metadata.version("claude-agent-sdk") == "0.2.139"
-    assert result.runtime_version == "2.1.233"
+    assert importlib.metadata.version("claude-agent-sdk") == "0.2.152"
+    assert result.runtime_version == "2.1.259"
     # Probe #1：claude/ 与 workspace/ 之外无写入
     assert result.writes_outside_persisted_dirs is False
     assert result.visible_tools >= {"Read", "Write", "Edit", "Grep", "Glob", "Bash"}

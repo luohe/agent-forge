@@ -85,11 +85,11 @@
 
 | 编号 | 功能 | 决策 | 验收标准 |
 |---|---|---|---|
-| I-1 | 系统提示词追加式 | 1 | Agent 系统提示词 = Claude Code preset **追加** Agent 人设（非替换）；旧链的替换式行为不复现；按 SDK 0.2.139 追加式字段落地 |
+| I-1 | 系统提示词追加式 | 1 | Agent 系统提示词 = Claude Code preset **追加** Agent 人设（非替换）；旧链的替换式行为不复现；按 SDK 0.2.152 追加式字段落地 |
 | I-2 | 权限菜单机制 | 5 | `build_options` 不再硬编码 bypass；权限来自配置；编辑者可在 preview 定义 publish 下终端用户可选的 permission 集（含 bypass）；preview 下编辑者可直接用任意模式 |
 | I-3 | 工具选择接线（历史字段名 `allowed_tools`） | 6 | 第一刀按配置收窄最终工具集合；工具分类引用 `web/features/agent-v2/agent-composer/builtin-tools.ts`，不在文档复制固定清单。当前 runtime 仍将该集合同时传给 `tools`（模型可见集合）与 `allowed_tools`（自动批准子集）并固定 bypass；正确拆分及 `disallowed_tools`/`can_use_tool` 归独立 HITL/permission 需求 |
 | I-4 | max_turns 失控保护 | 8 | 注入配置值（默认 200），替掉"用 SDK 默认"；不在 UI 暴露 |
-| I-5 | effort | 9 | 注入配置值（默认 high），SDK 0.2.139 已确认支持 `--effort`；不在 UI 暴露 |
+| I-5 | effort | 9 | 注入配置值（默认 high），SDK 0.2.152 已确认支持 `--effort`；不在 UI 暴露 |
 | I-6 | disallowed_tools 兜底 | 7 | 不作为编辑者配置项；仅平台内部兜底（若 SDK 有隐式默认工具，核实关闭） |
 | I-7 | max_budget_tokens | 10 | 保持 None（不设单次硬顶）；成本靠 max_turns 兜底 |
 | I-8 | model_settings 采样参数 | 4 | 只注能生效的（最多 max_tokens，待核 SDK 落点）；温度/top_p 等采样参数不注入，UI 隐藏（前端项） |
@@ -112,7 +112,7 @@
 
 ### 3.2 HITL 双向通道（M-3，历史需求项；已拆出，不属于第一刀）
 
-**当前准确语义**：`tools` 是模型可见集合，`allowed_tools` 是自动批准子集，`disallowed_tools` 明确禁止；只有权限判定仍需交互时 SDK 才调用 `can_use_tool`。当前 runtime 把同一最终集合同时传给 `tools`/`allowed_tools`，固定 `bypassPermissions` 且未传回调，所以不存在真实审批点。AskUserQuestion / ExitPlanMode 当前还被工具策略过滤，不是“已经作为普通 tool_use 流到前端”。本节只保留历史需求索引，具体设计与验收以 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) 为准；实现前必须对锁定的本地 0.2.139 wheel 做 Probe。
+**当前准确语义**：`tools` 是模型可见集合，`allowed_tools` 是自动批准子集，`disallowed_tools` 明确禁止；只有权限判定仍需交互时 SDK 才调用 `can_use_tool`。SDK 0.2.140 起 string prompt 已可与 `can_use_tool` 共用控制通道，但这只是 SDK 前置能力，不代表 AgentForge 产品 HITL 已实现。当前 runtime 把同一最终集合同时传给 `tools`/`allowed_tools`，固定 `bypassPermissions` 且未传回调，所以不存在真实审批点。AskUserQuestion / ExitPlanMode 当前还被工具策略过滤，不是“已经作为普通 tool_use 流到前端”。本节只保留历史需求索引，具体设计与验收以 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) 为准；实现前必须对锁定的本地 0.2.152 wheel 做 Probe。
 
 | 编号 | 功能 | 验收标准 |
 |---|---|---|
@@ -147,7 +147,7 @@
 - 当前 Save 会创建 immutable `AgentConfigSnapshot` 并更新 `active_config_snapshot_id`，因此 Preview 当前读 active snapshot；目标态“Preview live draft / Published frozen snapshot”尚未实现，也尚无 role-aware resolver，归 [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
 - 依赖 `get_anthropic_runtime_credentials`（`credentials.py`）已能按 tenant+model 解析真凭证（现只服务旧链，本期接进新链）。
 - **前提铁律**：删旧全局 Worker 链**必须在本需求的 C/B/H 落地并验证之后**——顺序不能反，否则出现"配置无处注入"的空窗。
-- SDK 锁定 0.2.139。第一刀已落地的追加式 system prompt 以当前实现测试为准；独立 HITL 开工前必须对本地 wheel Probe `can_use_tool`、permission result、AskUserQuestion / ExitPlanMode 与会话热切行为，不能仅据文档推断。
+- SDK 锁定 0.2.152。第一刀已落地的追加式 system prompt 以当前实现测试为准；独立 HITL 开工前必须对本地 wheel Probe `can_use_tool`、permission result、AskUserQuestion / ExitPlanMode 与会话热切行为，不能仅据文档推断。
 
 ## 6. 验收方式
 

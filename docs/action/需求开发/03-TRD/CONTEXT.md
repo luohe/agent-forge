@@ -32,4 +32,4 @@
 
 **持久目录** — 宿主机 `/data/agent-apps/{app_id}/` 下 `workspace/`（业务文件、uploads、项目级 .claude/、CLAUDE.md）与 `claude/`（Claude Code 托管 Session 与内部状态），以 `-v` 挂入容器。`runtime/` 与 pip/npm 依赖在容器默认可写层，重建即丢。Not to be confused with: 旧 Shared Session Store（对象存储）。
 
-**Claude Agent SDK Runtime** — 基于 `claude-agent-sdk==0.2.139`（bundled Claude Code runtime 2.1.233）的容器内 Adapter，管理 Streaming Input、消息映射、Stop/interrupt、Session API 与 SDK 生命周期。生产代码只有它可 import `claude_agent_sdk`。
+**Claude Agent SDK Runtime** — 基于 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）的容器内 Adapter，管理 Streaming Input、消息映射、Stop/interrupt、Session API 与 SDK 生命周期。生产代码只有它可 import `claude_agent_sdk`。SDK 0.2.140 起 `ClaudeSDKClient` 的 string prompt 路径可与 `can_use_tool` 共用控制通道，但 AgentForge 产品 HITL 尚未实现；0.2.140 起新增的 `ResultError` 已纳入终态错误适配。Python `mcp` 依赖仍锁在 1.29.0，不宣称已采用 MCP2。

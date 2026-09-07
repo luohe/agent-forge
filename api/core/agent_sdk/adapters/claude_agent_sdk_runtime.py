@@ -37,6 +37,7 @@ from claude_agent_sdk import (
     HookEventMessage,
     MirrorErrorMessage,
     RateLimitEvent,
+    ResultError,
     ResultMessage,
     StreamEvent,
     SystemMessage,
@@ -374,7 +375,8 @@ class SdkMessageTranslator:
     def _translate_result(self, message: ResultMessage) -> list[SdkMessage]:
         self._saw_partial_text = False  # close the run; reset for the next one
         aborted = message.terminal_reason in _ABORTED_TERMINAL_REASONS
-        status = "aborted" if aborted else "success"
+        failed = message.is_error or message.subtype != "success"
+        status = "aborted" if aborted else "failed" if failed else "success"
         return [
             SdkResult(
                 status=status,
@@ -411,7 +413,7 @@ def _tool_result_payload(
 
 
 def _result_metadata(message: ResultMessage) -> dict[str, Any]:
-    """Carry usage/model/stop_reason for a successful run's message_end."""
+    """Carry usage and safe terminal diagnostics across the SDK boundary."""
     metadata: dict[str, Any] = {}
     if message.usage is not None:
         metadata["usage"] = message.usage
@@ -421,6 +423,14 @@ def _result_metadata(message: ResultMessage) -> dict[str, Any]:
         metadata["stop_reason"] = message.stop_reason
     if message.total_cost_usd is not None:
         metadata["total_cost_usd"] = message.total_cost_usd
+    if message.is_error or message.subtype != "success":
+        metadata["subtype"] = message.subtype
+        if message.terminal_reason is not None:
+            metadata["terminal_reason"] = message.terminal_reason
+        if message.api_error_status is not None:
+            metadata["api_error_status"] = message.api_error_status
+        if message.errors:
+            metadata["errors"] = list(message.errors)
     return metadata
 
 
@@ -447,9 +457,15 @@ class _ClaudeRuntimeSession:
         self._reader_started = True
 
         async def _gen() -> AsyncIterator[SdkMessage]:
-            async for sdk_message in self._client.receive_messages():
-                for neutral in self._translator.translate(sdk_message):
-                    yield neutral
+            try:
+                async for sdk_message in self._client.receive_messages():
+                    for neutral in self._translator.translate(sdk_message):
+                        yield neutral
+            except ResultError:
+                # SDK 0.2.140+ raises this after yielding the terminal error
+                # ResultMessage. The translator already emitted that result, so
+                # ending the reader here avoids a duplicate terminal event.
+                return
 
         return _gen()
 

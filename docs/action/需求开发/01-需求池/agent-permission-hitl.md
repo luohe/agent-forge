@@ -21,7 +21,7 @@
 
 ## 当前态（代码核实口径）
 
-- SDK 锁定为 `claude-agent-sdk==0.2.139`。HITL 实现前必须针对**本地已安装 wheel**做最小 Probe，确认 `can_use_tool`、permission result、AskUserQuestion / ExitPlanMode 和会话内切换的精确行为；文档或其他版本实现不能替代 Probe。
+- SDK 锁定为 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）。自 0.2.140 起，`ClaudeSDKClient` 的 string prompt 路径可与 `can_use_tool` 共用控制通道，因此“不支持 string prompt”已不再是 HITL 前置阻塞；但 AgentForge 尚未实现产品 HITL，仍须针对**本地已安装 wheel**做最小 Probe，确认 permission result、AskUserQuestion / ExitPlanMode、会话内切换及 callback shadowing 的精确行为。文档或其他版本实现不能替代 Probe。
 - 当前 runtime 将最终工具集合同时写给 `ClaudeAgentOptions.tools` 与 `allowed_tools`，并固定 `permission_mode="bypassPermissions"`，未传 `can_use_tool`。
 - SDK 语义必须分开：
   - `tools`：模型可见、可尝试调用的工具集合；
@@ -66,7 +66,7 @@
 
 ## 退出条件
 
-- 本地 0.2.139 wheel Probe 结果落入实现测试依据，关键 SDK 行为不靠猜测。
+- 0.2.140 起 string prompt + `can_use_tool` 的 SDK 前置已满足；本地 0.2.152 wheel Probe 结果仍须落入实现测试依据，关键权限行为不靠猜测。
 - runtime 不再固定 bypass；`tools`、`allowed_tools`、`disallowed_tools` 按各自语义生成，`can_use_tool` 仅处理需交互请求。
 - preview 能触发真实审批并在批准/拒绝后继续同一 run；AskUserQuestion / ExitPlanMode 解除当前过滤后能展示、作答并继续。
 - system / rate-limit notice 的已有后端部分实现被复用，前端提示和端到端测试闭环。
@@ -77,4 +77,4 @@
 - permission 可选集合与会话当前值的 schema、默认值、持久化位置和租户边界。
 - 平台强制 `disallowed_tools` 与编辑者工具选择的合并优先级。
 - 审批超时、断连、重连、重复回答、并发请求和 session 恢复语义。
-- `set_permission_mode` 在 0.2.139 本地 wheel 中是否可用于活会话热切，以及其与挂起审批的竞态行为。
+- `set_permission_mode` 在 0.2.152 本地 wheel 中是否可用于活会话热切，以及其与挂起审批的竞态行为。

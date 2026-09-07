@@ -19,7 +19,7 @@
 
 ## 1. 目标
 
-将 Agent Console Configure Preview 从业务侧自管 Claude CLI subprocess、参数拼接和 stream-json 解析，迁移为官方 `claude-agent-sdk==0.2.139` 的长期 Session Runtime。
+将 Agent Console Configure Preview 从业务侧自管 Claude CLI subprocess、参数拼接和 stream-json 解析，迁移为官方 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）的长期 Session Runtime。
 
 平台业务代码不再直接创建 `claude` subprocess、拼接 CLI 参数、解析 CLI stdout/stderr、依据 CLI exit code 决定业务状态或回退旧 CLI Adapter。SDK 管理其受支持的 Claude Code Runtime；这不等于操作系统中不存在 SDK 管理的底层 runtime 进程。
 
@@ -71,7 +71,7 @@ PG 只保存 App 实例的绑定/状态元数据，不保存 Session 行或完�
 
 - 目标环境 release gate 通过后，才可给出生产发布结论；当前仍未执行。
 - 旧链代码和旧 chat 端点已删除，但主聊天生产入口尚未接入 app-runtime。
-- permission/HITL 和 Publish 数据层分别由独立需求承接，不作为本路线图内“已实现”能力。当前 runtime 仍使用 `bypassPermissions`，且将模型可见工具集合同时传入 `tools` 与 `allowed_tools`（自动批准集合）；后续 HITL 不能只移除 bypass 并增加 callback，必须拆分可见、自动批准和禁止集合，并以危险工具真实触发 callback 作为门禁。
+- permission/HITL 和 Publish 数据层分别由独立需求承接，不作为本路线图内“已实现”能力。SDK 0.2.140 起 string prompt 已支持 `can_use_tool`，但当前产品 runtime 仍使用 `bypassPermissions`，且将模型可见工具集合同时传入 `tools` 与 `allowed_tools`（自动批准集合）；后续 HITL 不能只移除 bypass 并增加 callback，必须拆分可见、自动批准和禁止集合，并以危险工具真实触发 callback 作为门禁。
 
 ## 4. 里程碑
 
@@ -91,11 +91,11 @@ PG 只保存 App 实例的绑定/状态元数据，不保存 Session 行或完�
 
 实现前必须验证：
 
-1. `claude-agent-sdk==0.2.139` 与 bundled runtime 的镜像安装关系；
+1. `claude-agent-sdk==0.2.152` 与 bundled runtime 2.1.259 的镜像安装关系；
 2. 长期 AsyncIterable 输入与单一 `receive_messages()` 输出能稳定并行；
 3. mid-turn 输入、Stop/interrupt、旧 Result drain 与后续输入时序；
 4. SessionStore 精确接口、batched flush 和 Worker A/B materialization；
-5. v0.2.139 StreamEvent、Result、Reset、TaskUpdated 等消息字段；
+5. v0.2.152 StreamEvent、Result、Reset、TaskUpdated 等消息字段，以及 0.2.140 起新增 `ResultError` 的终态去重行为；
 6. 当前 Provider key/base URL、受控 HOME、受控环境和禁用工具/MCP/Skills 的实际行为；
 7. disconnect/Worker shutdown 后 SDK runtime 的资源回收；
 8. SDK 不支持的动态配置变更如何由 Runner 安全重建 Client。
@@ -106,7 +106,7 @@ Probe 不通过时，Adapter 可以内部降级输入方式，但不得回退自
 
 ### 功能实现
 
-- [x] `claude-agent-sdk==0.2.139` 已锁定至 `pyproject.toml` / `uv.lock`；
+- [x] `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）已锁定至 `pyproject.toml` / `uv.lock`；
 - [x] Preview 使用 App 容器 Runner + ClaudeSDKClient，Session 采用容器内文件持久化与 PG 权限/状态索引；
 - [x] Preview 消息契约采用 POST ACK + GET events，支持 Stop、刷新与同 Session resume；
 - [x] 旧全局 Worker、Redis `agent_tasks`、自管 CLI subprocess、旧 Adapter 和旧 chat 端点已删除；

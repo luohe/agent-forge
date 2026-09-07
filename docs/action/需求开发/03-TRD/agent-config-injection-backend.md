@@ -6,7 +6,7 @@
 > 未做 / 已拆出（不计入本 TRD 完成度）：设计三 HITL 双向通道（含 permission 语义拆分与 AskUserQuestion / ExitPlanMode 解禁）→ [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)；E-3 Publish + role-aware resolver + C-4 provider 校验 → [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)；L3 文件能力 → [agent-workspace-files](../01-需求池/agent-workspace-files.md)。System/rate-limit notice 后端已有部分实现，前端/E2E 闭环不计入第一刀。
 > 实现偏差（与本 TRD 初稿不同，已按实际落地）：SDK 启动参数用单一 JSON env `AGENT_RUNNER_LAUNCH_CONFIG`（非分键）；config→env 解析在 `create_agent_app_instance_task.py` 而非独立 resolver；配置变更用 destroy+rebuild（`/recreate` 端点，保留数据目录）而非 fingerprint 智能判断。
 
-> **代码基线**：本 TRD 的所有落点在 2026-08-31 对当前代码查实（含本会话已改的 `agent_runner.py` model 兜底、`container_manager.ensure` 缓存校验）。**文档不等同代码事实**——实现前仍需回查文件与 SDK 0.2.139。
+> **代码基线**：本 TRD 的所有落点在 2026-08-31 对当前代码查实（含本会话已改的 `agent_runner.py` model 兜底、`container_manager.ensure` 缓存校验）。**文档不等同代码事实**——实现前仍需回查文件与当前锁定的 SDK 0.2.152。
 
 ## 关联文档
 
@@ -136,19 +136,19 @@ def build_options(request: RuntimeLaunchRequest) -> ClaudeAgentOptions:
         permission_mode=request.permission_mode,          # 不再硬编码 bypass
         can_use_tool=request.can_use_tool,                 # 非 bypass 时接审批
         max_turns=request.max_turns,
-        # system_prompt 追加式：按 SDK 0.2.139 preset+append 形态（★待核实字段名）
+        # system_prompt 追加式：按 SDK 0.2.152 preset+append 形态
         system_prompt=_append_system_prompt(request.system_prompt),
         # effort：SDK 已确认支持（cheatsheet；client-migration 决策 9）
         ... (cwd/env/model/session_id/resume/session_store 不变)
     )
 ```
 
-**I-1 追加式 system_prompt（★最大待核实点）**：决策 1 要"claude_code preset + append 人设"，非替换（旧链是 `--system-prompt` 替换式）。SDK 0.2.139 的 `ClaudeAgentOptions.system_prompt` 追加式的确切字段形态需回查（可能是 `{"type":"preset","preset":"claude_code","append":"..."}` 之类的结构，或独立的 append 字段）。**实现前必须核准**，落在 `_append_system_prompt` helper 里隔离。
+**I-1 追加式 system_prompt**：决策 1 要“claude_code preset + append 人设”，非替换（旧链是 `--system-prompt` 替换式）。当前锁定 SDK 0.2.152 使用 preset + append 结构；实际实现与测试为当前事实，后续升级仍由 `_append_system_prompt` helper 隔离版本差异。
 
 **工具策略现状与后续边界（事实校准，重要）**：
 - SDK 语义：`tools` 是模型可见集合；`allowed_tools` 是其中自动批准的子集；`disallowed_tools` 明确禁止；只有仍需交互的权限判定才调用 `can_use_tool`。
 - 第一刀当前实现把展开后的同一集合同时传入 `tools` 与 `allowed_tools`，并固定 `bypassPermissions`。因此第一刀完成的是“配置值接线/工具集合收窄”，不是完整权限模型，也没有真实审批点。
-- 正确拆分、平台禁用集和 `can_use_tool` 归 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)。`AskUserQuestion` / `ExitPlanMode` 当前还在 runtime 工具展开阶段被过滤；不得依赖“即使 allow 也必回调”等未经本地 0.2.139 wheel Probe 验证的假设。
+- 正确拆分、平台禁用集和 `can_use_tool` 归 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)。`AskUserQuestion` / `ExitPlanMode` 当前还在 runtime 工具展开阶段被过滤；不得依赖“即使 allow 也必回调”等未经本地 0.2.152 wheel Probe 验证的假设。SDK 0.2.140 起 string prompt 可与 `can_use_tool` 共用控制通道，但产品 HITL 仍未实现。
 - 工具固定名单与 visible/hidden/disabled/dependency 分类不在本文复制；引用 `web/features/agent-v2/agent-composer/builtin-tools.ts` 并与后端工具策略一起核对。
 
 **注入来源接线**：`agent_runner.py` 的 `options_factory` 目前进程级只读 model。L1/L2 语义参数（system_prompt/permission/tools/turns/effort）是 per-App 的，需从容器内可读的来源取。两个选项：
@@ -158,7 +158,7 @@ def build_options(request: RuntimeLaunchRequest) -> ClaudeAgentOptions:
 
 ### 设计三：HITL 双向通道（历史方案，已拆出；以下不得作为当前 SDK 事实）
 
-> 本节是 2026-09-01 的方案草图，已迁移到独立需求。实施时以 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) 为准，并先 Probe 锁定的本地 `claude-agent-sdk==0.2.139` wheel；下面的签名、回调时机与工具特例均不能直接视为已验证契约。
+> 本节是 2026-09-01 的方案草图，已迁移到独立需求。实施时以 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) 为准，并先 Probe 锁定的本地 `claude-agent-sdk==0.2.152` wheel；下面的签名、回调时机与工具特例均不能直接视为已验证契约。
 
 **问题本质**：`can_use_tool` 是权限判定需要交互时才触发的 async 回调，不在普通 `receive_messages()` 消息流里。新链路需要把该回调转换成可寻址的控制请求，并让回答完成同一在途 future。
 
@@ -168,7 +168,7 @@ CanUseTool = Callable[[str, dict[str, Any], ToolPermissionContext], Awaitable[Pe
 PermissionResultAllow(behavior="allow", updated_input?, updated_permissions?)
 PermissionResultDeny(behavior="deny", message?, interrupt?)
 ```
-`AskUserQuestion` / `ExitPlanMode` 当前被 runtime 工具策略过滤。解除过滤后它们的消息形态、是否及何时进入 `can_use_tool`，必须由本地 0.2.139 wheel Probe 确认；本文不预设“必定回调”。
+`AskUserQuestion` / `ExitPlanMode` 当前被 runtime 工具策略过滤。解除过滤后它们的消息形态、是否及何时进入 `can_use_tool`，必须由本地 0.2.152 wheel Probe 确认；本文不预设“必定回调”。
 
 **五段改动（runtime → 前端全链路，后端负责 1-4）**：
 
@@ -201,7 +201,7 @@ PermissionResultDeny(behavior="deny", message?, interrupt?)
 
 **E-1 env.variables 注入（通道 C，决策 15）**：`AgentSoulEnvConfig.variables` 的明文变量 → provision_config 的 `env_variables` → 容器 env（设计一已含通道）。补齐"新容器链 env 注入"——现 `extra_env`（`RuntimeLaunchRequest`）是 build_options 级的 SDK env，容器级 env 走 DockerAppRuntime `_environment`。env.variables 属容器级（供容器内工具/脚本读），走 DockerAppRuntime 通道 C。**安全**：只注明文 variables，secret_refs 一期不做（决策 16）；变量名做校验（防覆盖 `ANTHROPIC_*`/`AGENT_RUNNER_*`/`PATH` 等系统键）。
 
-**M-2 限流系统消息透出（消息链路）**：`SdkMessageTranslator.translate`（:115-126）现在把 `SystemMessage`/`RateLimitEvent` 归入 `return []` 静默丢弃。改为翻译成中性 `SdkSystemNotice`（kind + message）→ SSE `system_notice` 事件 → 前端提示。**低成本**，但要核实 SDK 0.2.139 的 RateLimitEvent 结构。thinking 一期仍丢弃（决策：不做）。
+**M-2 限流系统消息透出（消息链路）**：`SdkMessageTranslator.translate`（:115-126）现在把 `SystemMessage`/`RateLimitEvent` 归入 `return []` 静默丢弃。改为翻译成中性 `SdkSystemNotice`（kind + message）→ SSE `system_notice` 事件 → 前端提示。**低成本**，但要核实 SDK 0.2.152 的 RateLimitEvent 结构。thinking 一期仍丢弃（决策：不做）。
 
 **E-3 Publish（历史方案，已拆出）**：当前 Save 已经创建 immutable snapshot 并更新 `active_config_snapshot_id`，Preview 当前读 active snapshot；不存在承重的 live draft，也没有 role-aware resolver。目标态是 Preview 读 live draft、Published 读冻结 snapshot，不能把当前 Save 行为直接改名为 Publish。Python controller、generated Agent ORPC 均无 publish，而 OpenAPI markdown 与前端 Publish Bar/mutation 又声称/假设存在，形成四方 split-brain。完整修复归 [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
 
@@ -283,7 +283,7 @@ Node Agent（容器外，节点进程）
 |------|------|------|
 | **删 node 级共享 key 后容器无 key** | 所有 agent 起不来 | 分阶段：先让 per-App 注入生效验证，再摘 node key；平台托管 fallback 兜底 |
 | **改配置不重建 → 新配置无感**（本会话缓存校验只管容器存在性） | 编辑者改了配置但 agent 还跑旧的 | `config_fingerprint` 纳入缓存校验，配置变→destroy+重建（设计一核心） |
-| **SDK 追加式 system_prompt 字段形态未定** | I-1 落不了地 | 隔离在 `_append_system_prompt`；实现前按 0.2.139 核准（★待核实） |
+| SDK 后续升级导致追加式 system_prompt 形态漂移 | I-1 行为回归 | 当前 0.2.152 形态由实现测试保护，并隔离在 `_append_system_prompt` |
 | **allowed_tools 自动放行绕过 can_use_tool** | HITL 形同虚设（危险工具进 allow 就跳过审批） | 分清 `tools`（暴露）vs `allowed_tools`（自动放行）；危险工具不进 allow，留给 can_use_tool（查实 python.md:852） |
 | **HITL 必须与去 bypass 同批**，否则非 bypass 会话卡死 | 会话挂起无人接 | 设计二"去 bypass"与设计三绑定上线；审批超时按 deny 兜底 |
 | **can_use_tool 挂起期间新消息/回答的队列语义** | 死锁或回答被 `_run_done` 挡住 | `AnswerPermissionCommand` 不走 `_run_done` 门；future 跨 reader/writer 单线程安全；加超时 |
@@ -294,10 +294,10 @@ Node Agent（容器外，节点进程）
 
 ## 待核实项（实现前回查）
 
-- **SDK 0.2.139 追加式 `system_prompt` 确切字段形态**（决策 1 / I-1）——最高优先，落 `_append_system_prompt`。
 - `ClaudeAgentOptions` 是否有 `max_turns`/`effort`/`can_use_tool` 的确切字段名与类型（cheatsheet 已确认存在，核实签名）。
 - `max_tokens`（model_settings，决策 4 / I-8）在 SDK 的确切落点——一期可缓做。
-- SDK `RateLimitEvent`/`SystemMessage` 0.2.139 结构（M-2 翻译目标）。
+- SDK `RateLimitEvent`/`SystemMessage` 0.2.152 结构（M-2 翻译目标）。
+- SDK 0.2.140 起新增 `ResultError`；终态映射必须与已 yield 的 `ResultMessage` 去重，避免同一失败发送两个 terminal。
 - `ToolPermissionContext` 携带的字段（审批 UI 需展示什么信息）。
 - env 传 system_prompt 的长度上限（决定方案 a vs b）。
 - `AgentConfigDraft` 与"编辑态活配置来源"的实际关系（E-3 publish 读哪份 DRAFT；核实确认 Draft 表零生产读写，编辑态当前实际存哪）。

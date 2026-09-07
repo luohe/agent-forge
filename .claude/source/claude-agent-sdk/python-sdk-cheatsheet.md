@@ -68,6 +68,7 @@ async def query(
 - `hooks`: SDK hook 配置。
 - `include_partial_messages`: 包含 partial streaming events。
 - `include_hook_events`: 包含 hook lifecycle events。
+- `forward_subagent_text`: 转发子代理文本和 thinking；消费端未支持嵌套 transcript 时保持关闭。
 - `agents`: programmatic subagents。
 - `skills`: 给 session 启用 skills；若同时传 `tools`，需包含 `Skill`。
 - `sandbox`: sandbox 配置。
@@ -110,7 +111,7 @@ PermissionMode = Literal[
 CanUseTool = Callable[[str, dict[str, Any], ToolPermissionContext], Awaitable[PermissionResult]]
 ```
 
-只有权限流落到 prompt 时调用。已被 `allowed_tools`、settings allow rule 或 permission mode 批准的工具不会调用它。若要 gate every tool call，使用 `PreToolUse` hook。
+只有权限流落到 prompt 时调用。已被 `allowed_tools`、settings allow rule 或 permission mode 批准的工具不会调用它。若要 gate every tool call，使用 `PreToolUse` hook。`claude-agent-sdk>=0.2.140` 已支持 string prompt 并在 callback 期间保持控制通道打开，不需要 dummy hook；交互式多轮仍优先使用长期 `ClaudeSDKClient`。callback 可并发，应用必须按 `context.tool_use_id` 关联并处理协程取消。
 
 ### PermissionResult
 
@@ -204,9 +205,10 @@ MCP server config union：
 - `CLINotFoundError`: Claude Code CLI 未安装或找不到。
 - `CLIConnectionError`: 连接 Claude Code 失败。
 - `ProcessError`: Claude Code process 失败，含 `exit_code`、`stderr`。
+- `ResultError`: 0.2.140+ 的终态错误；继承 `ProcessError`，携带 `subtype`、`errors`、`result`、`api_error_status`、`terminal_reason`、`session_id`。
 - `CLIJSONDecodeError`: JSON 解析失败。
 
-注意：single-shot `query()` 结束时如果得到 error result，SDK 可能在 yield final result message 后抛普通 `Exception`，不一定是 `ClaudeSDKError` 子类。
+注意：SDK 会先 yield 终态 `ResultMessage`，随后可能抛 `ResultError`；消费端必须避免为同一次失败发送两个 terminal。
 
 ## 7. Hooks
 

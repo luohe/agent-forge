@@ -23,12 +23,13 @@
 
 ## 当前功能与消息链路
 
-- Preview 使用 app-runtime 新链：Console API 根据可信绑定定位 Node Agent，Node Agent 转发到 App 容器内 Runner，Runner 使用官方 `claude-agent-sdk`。
+- Preview 使用 app-runtime 新链：Console API 根据可信绑定定位 Node Agent，Node Agent 转发到 App 容器内 Runner，Runner 使用官方 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）。Python `mcp` 依赖仍为 1.29.0，本次升级不表示已采用 MCP2。
 - 当前消息交互是分离模型：发送消息使用 **POST 并先返回 ACK**，事件消费使用独立的 **GET events 流**；不能继续描述成 POST 请求自身持续承载全部 SSE 输出。
 - Session transcript 与 workspace 位于 App 节点的持久目录；PG 保存运行时 session 的权限/状态索引，而不是完整 transcript。
 - 新链不再依赖早期方案中的 Dify Session Store、Redis per-session input/event streams、owner generation 或全局 asyncio Agent Worker。
 - 当前投影按 Anthropic `message.id` 聚合 assistant 片段，不承诺“一用户回合一条 assistant”；tool-only assistant row 可以存在，`created_at` 当前固定为 `0`。
 - 当前 `sequence` 只在单个 SessionActor live epoch 内递增，Actor 重建后可从 0 开始；它不是 replay cursor。
+- SDK 0.2.140 起新增 `ResultError`；验收必须覆盖其安全错误映射，并证明 SDK 先 yield `ResultMessage` 后再抛 `ResultError` 时同一失败只产生一个 terminal。
 
 ## 旧链当前状态
 
@@ -92,7 +93,7 @@ E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-
 
 ## 独立后续需求
 
-- 权限模式与 HITL 双向通道：[agent-permission-hitl](../01-需求池/agent-permission-hitl.md)，状态为草稿；不属于迁移主体已实现范围。其验收必须证明 `tools`（可见集合）、`allowed_tools`（自动批准子集）与 `disallowed_tools`（禁止集合）语义分离，且至少一个非自动批准的危险工具真实进入 `can_use_tool` callback。
+- 权限模式与 HITL 双向通道：[agent-permission-hitl](../01-需求池/agent-permission-hitl.md)，状态为草稿；不属于迁移主体已实现范围。SDK 0.2.140 起 string prompt 已支持 `can_use_tool`，但产品反向回答通道与审批 UI 尚未实现。其验收必须证明 `tools`（可见集合）、`allowed_tools`（自动批准子集）与 `disallowed_tools`（禁止集合）语义分离，且至少一个非自动批准的危险工具真实进入 `can_use_tool` callback。
 - Publish 数据层与 provider 配置期校验：[agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)，状态为草稿；Preview 可用不代表 Publish 已接通。
 - 前端契约生成与 `consoleClient` 迁移：[contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
 - 主聊天接入 app-runtime：旧端点已随旧链删除而下线，但生产主聊天的新入口尚未在旧链删除任务中完成，需另行推进和验收。

@@ -9,7 +9,14 @@ from typing import Any
 
 import claude_agent_sdk
 import pytest
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, SystemMessage
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ResultError,
+    ResultMessage,
+    SessionMessage,
+    SystemMessage,
+)
 from claude_agent_sdk._internal.sessions import project_key_for_directory
 
 from .fixtures.recording_session_store import RecordingSessionStore, SessionIdentity
@@ -21,6 +28,29 @@ _EXPECTED_PROJECT_KEY = "-private-tmp-dify-agent-sdk-contract-probe"
 _FORBIDDEN_ENVIRONMENT_KEY = "ANTHROPIC_API_KEY"
 _PROBE_WORKSPACE = Path("/tmp/dify-agent-sdk-contract-probe")
 _STREAM_END = object()
+
+
+def test_sdk_02152_public_contract() -> None:
+    assert hasattr(ClaudeAgentOptions, "__dataclass_fields__")
+    assert "forward_subagent_text" in ClaudeAgentOptions.__dataclass_fields__
+    assert "parent_agent_id" in SessionMessage.__dataclass_fields__
+
+    error = ResultError(
+        "request failed",
+        data={
+            "subtype": "error_during_execution",
+            "errors": ["upstream unavailable"],
+            "result": "request failed",
+            "api_error_status": 503,
+            "terminal_reason": "error",
+            "session_id": "sdk-session",
+        },
+        exit_code=1,
+    )
+    assert error.subtype == "error_during_execution"
+    assert error.errors == ["upstream unavailable"]
+    assert error.api_error_status == 503
+    assert error.session_id == "sdk-session"
 
 
 @dataclass(frozen=True)
@@ -212,8 +242,8 @@ async def test_sdk_runtime_contract(contract_probe, monkeypatch: pytest.MonkeyPa
 
     result = await contract_probe.run()
 
-    assert importlib.metadata.version("claude-agent-sdk") == "0.2.139"
-    assert result.runtime_version == "2.1.233"
+    assert importlib.metadata.version("claude-agent-sdk") == "0.2.152"
+    assert result.runtime_version == "2.1.259"
     assert result.sdk_session_id
     assert result.project_keys
     assert set(result.project_keys) == {_EXPECTED_PROJECT_KEY}
