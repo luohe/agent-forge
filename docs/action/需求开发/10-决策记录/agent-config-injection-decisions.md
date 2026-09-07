@@ -30,10 +30,10 @@
 > - 平台保留 env（key/url/model/launch）不可被租户 `env.variables` 覆盖（`_RESERVED_ENV_NAMES`）。
 > - 配置变更触发 rebuild 的 refresh task 也已实现（保留 data 目录、仅重建容器）。
 >
-> **非第一刀项：已拆为独立后续需求（不是 config-injection 的欠账）**。第一刀边界只含 L1/L2 结构化注入；决策记录里 permission/HITL/L3/发布数据层等属于 24 项全景，实现后核对已按边界拆出：
+> **非第一刀项：已拆为独立后续需求（不是 config-injection 的欠账）**。第一刀边界是已落地的 L1/L2 结构化接线（含当前工具选择字段，但不含完整 permission/HITL 语义）；permission/HITL、Publish/role-aware resolver、L3 文件能力等属于 24 项全景，已按边界拆出：
 > - **L3 路线二文件能力**（`.claude` 文件编辑器 + 文件管理，决策 11/14/17）→ [[agent-workspace-files]]。代码里尚不存在。
-> - **permission 菜单 + HITL 双向通道 + 限流透出**（决策 5 + 消息链路缺口 M-2/M-3）→ [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)。permission_mode 现仍硬编码 `bypassPermissions`（`config_injection.py` 顶部注释明说：去 bypass 依赖 HITL 反向通道，须与 permission 同批交付）。
-> - **发布数据层 + provider 校验**（E-3 + C-4）→ [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
+> - **permission 菜单 + HITL 双向通道**（决策 5 + M-3）→ [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)。当前 runtime 将最终集合同时传给 `tools`/`allowed_tools`、固定 `bypassPermissions`、未传 `can_use_tool`，且 AskUserQuestion / ExitPlanMode 被过滤；M-2 system/rate-limit notice 后端已有部分实现，仍需前端/E2E 闭环。
+> - **Publish 数据层 + role-aware resolver + provider 校验**（E-3 + C-4）→ [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。当前 Save 创建 immutable snapshot 并更新 active 指针；目标 Preview live draft / Published snapshot 尚未实现。
 >
 > 因此本文下方"第一刀边界"清单里被标 ⬜ 的项，不代表 config-injection 未完成，而是已迁往上述独立需求。
 
@@ -64,7 +64,7 @@ build / preview / publish **不是**多条平行的"浏览器→console→node�
 
 **决策：一期只做 Preview + Publish，且走「路径甲」——不做两实例，共用容器，只在"读哪份配置"上分叉。**
 - 只做 Preview + Publish 是**干净的非破坏性子集**：无 migration、不删列/行，Build 行只是从不创建（`DEBUG_BUILD` 枚举位保留，将来加多编辑者隔离再接，仍非破坏）。
-- **路径甲形态**：不动 `AgentAppInstance` 的 `UNIQUE(app_id)`，一 App 一容器共用；edit 读活 `DRAFT` 的 L1/L2，published 读冻结 `snapshot` 的 L1/L2，都进同一个 `build_options`；**L3 文件类一期不做**（容器 `.claude/` 现本就空）。发布动作一期只做数据层：`DRAFT`→建 snapshot→`active_config_snapshot_id` 指过去→`active_config_is_published=True`（**第一次真正接线该标志**）。
+- **路径甲目标形态**：不动 `AgentAppInstance` 的 `UNIQUE(app_id)`，一 App 一容器共用；Preview 读 live draft，Published 读冻结 snapshot，都进同一个 `build_options`；L3 文件类一期不做。**当前尚未达到该形态**：Save 已创建 immutable snapshot 并更新 `active_config_snapshot_id`，Preview 仍读 active snapshot；没有承重的 live draft，也没有 role-aware resolver 或 publish controller。
 - **只隔离 L1/L2、不隔离 L3 的依据**：两类冻结机制独立——L1/L2 靠 snapshot 数据层冻结（一个查询分支），L3 靠文件只读/快照（重）。L3 当前未注入，故一期不隔离 L3 = L3 整个先不做，天然对齐。
 
 **路径甲的已知代价（必须记账）**：
@@ -238,11 +238,11 @@ provision（create_agent_app_instance_task → create_instance → node ensure�
 
 **HITL**：工具审批 UI 进待办，后续实现。
 
-### 6 — sdk.allowed_tools：编辑者配置，平台不设上限
+### 6 — sdk.allowed_tools：历史字段名与正确 SDK 语义
 
-**决策**：工具集由编辑者配置（替掉硬编码 `ALL_TOOLS`），preview/publish 都按编辑者所选运行；平台**不设硬上限**（与决策 5"风险自担"一致）；UI 在 Bash+bypass 组合时给风险提示（不拦）。
+**决策校准**：产品意图是“编辑者配置模型可见工具集合”，但 SDK 中 `tools` 才是模型可见集合，`allowed_tools` 只是其中自动批准的子集，`disallowed_tools` 表示明确禁止；仅当权限仍需用户决定时才回调 `can_use_tool`。第一刀保留了历史字段 `sdk.allowed_tools` 作为工具选择输入，当前 runtime 将展开后的同一集合同时传入 `tools` 与 `allowed_tools` 并固定 bypass，因此只完成集合接线，不代表权限模型完成。
 
-**理由**：工具集是比 permission_mode 更硬的闸（工具没启用，bypass 也调不出来）；编辑者收窄工具集本身就是最好的安全收窄（如文档问答 agent 只开 Read/Grep）。
+完整拆分由 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) 决定。工具分类引用 `web/features/agent-v2/agent-composer/builtin-tools.ts` 的 visible/hidden/disabled/dependency 定义，不在 ADR 复制固定清单。
 
 ### 7 — sdk.disallowed_tools：不暴露，仅平台兜底
 
@@ -349,17 +349,17 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 | 缺口 | 现状 | 处置 | 成本 |
 |---|---|---|---|
 | **工具调用实时渲染** | `agent_thought` 已在线上、前端解析进 `raw`，但 reducer/hook **故意丢弃不实时渲染**（`session-command-state.ts:68` 只推进 sequence）→ agent 调 Bash/Read 时前端空白，像卡住 | ✅ **第一刀做**：纯前端接线（数据已在线上），reducer/hook 接上 | 低 |
-| **限流等系统消息** | SystemMessage/RateLimitEvent 在 Layer 1 静默丢弃 → 被限流时前端无感 | ✅ **第一刀做**：Layer 1 翻译 + 前端提示 | 低 |
-| **问答/审批 HITL 双向通道** | 见下，整条反向通道缺失 | ✅ **第一刀做**（最重一块） | 高 |
+| **限流等系统消息** | 历史基线曾在 Layer 1 静默丢弃；当前后端已存在 `SdkSystemNotice` + SSE `system_notice` 的部分实现，前端消费/E2E 仍需核对 | ◑ 后端部分实现；独立需求补闭环 | 低 |
+| **问答/审批 HITL 双向通道** | 反向回答通道仍缺失，且 AskUserQuestion / ExitPlanMode 当前被工具策略过滤 | ⬜ 独立需求，不属于第一刀 | 高 |
 | thinking 透出 | `_extract_text_delta` 只认 `text_delta`，thinking 块从源头丢弃；与 effort=high 矛盾（花了深度推理却看不见） | ❌ **一期暂不做**（用户明确） | — |
 
-### 问答/审批 HITL 双向通道（第一刀最重一块，架构级）
+### 问答/审批 HITL 双向通道（历史决策背景；现已拆为独立需求）
 
 **缺口本质**：SDK 有完整**双向控制协议**（`can_use_tool` 回调、interrupt、set_permission_mode），但我们的链路**整条单向**——Runner 只收 `SendMessageCommand`/`StopCommand`，没有"回答进行中的问题/审批"的通道；发新消息只会起**新 run**，解不开在途的 `can_use_tool` 请求。
 
-**两类交互消息**：
-1. **权限审批（HITL）**：`permission_mode != bypass` 时 SDK 发 `can_use_tool` 等用户批准/拒绝。当前 `build_options:93` 硬编码 bypass + 不传回调 → SDK 根本不发，无从答。
-2. **AskUserQuestion / ExitPlanMode**：**不是独立 SDK 消息类型**，就是普通 `ToolUseBlock`，当前当 `agent_thought` 流过、前端又不渲染 → agent 问用户，用户看不到也答不了。
+**两类交互（按当前事实校准）**：
+1. **权限审批（HITL）**：`tools` 控制模型可见集合，`allowed_tools` 是自动批准子集，`disallowed_tools` 明确禁止；只有仍需交互的权限判定才调用 `can_use_tool`。当前 `build_options` 将同一集合传给 `tools`/`allowed_tools`，固定 bypass 且不传回调，因此没有真实审批点。
+2. **AskUserQuestion / ExitPlanMode**：当前被工具策略标为 disabled 并在启动前过滤，不会作为普通 `ToolUseBlock` 流到前端。独立需求必须先解除过滤，再按本地 0.2.139 wheel Probe 的真实回调行为设计交互。
 
 **要打通的反向通道（runtime→前端全链路）**：
 1. runtime：`build_options` 去 bypass、传 `can_use_tool` 回调（接决策 5 permission 菜单）。
@@ -368,9 +368,9 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 4. SessionActor：writer 接第三种命令（回答），解开在途 `can_use_tool`，而非只起新 run。
 5. 前端：审批 UI / 问题选项 UI。
 
-**★ HITL ↔ permission 强绑定（关键顺序依赖）**：只要 permission 菜单（决策 5）给终端用户放了非 bypass 档（default/acceptEdits），SDK 就会发 `can_use_tool`，**必须有 HITL 通道接住否则会话卡死**；反之通道做好才敢用非 bypass。**用户确认：HITL 纳入第一刀 = preview 第一刀就支持非 bypass 运行（危险工具走审批）**，不再全程 bypass。这也是 AskUserQuestion 交互体验的前提。
+**★ HITL ↔ permission 强绑定（保留的顺序依赖）**：开放需要交互的 permission 路径前，必须先打通并验证 HITL，否则在途 run 无法获得回答。具体哪些调用触发 `can_use_tool` 必须以锁定的本地 `claude-agent-sdk==0.2.139` wheel Probe 为准，不能简化为“所有非 bypass 工具都会回调”。
 
-**第一刀边界因此扩大**：原"L1/L2 注入 + L3 文件 + 模型接线"之外，新增**架构级 HITL 双向通道**（单独子任务量级）+ 工具实时渲染 + 限流透出。
+**范围演进说明**：早期讨论曾把 HITL、限流与 L3 纳入“第一刀”；实现收敛后，第一刀完成范围明确为 L1/L2 结构化注入，HITL/permission、Publish 与 L3 均拆为独立需求。此处保留历史背景，不再作为 Config Injection 的完成标准。
 
 ---
 

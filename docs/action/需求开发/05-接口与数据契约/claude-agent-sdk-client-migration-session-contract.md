@@ -1,6 +1,8 @@
 # Claude Agent SDK Client 迁移 — Session 接口与数据契约
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-09-06
+
+> 口径说明：本文以“当前实现 / 目标约束 / 历史设计快照”分层记录。未明确标为当前实现的设计项，不得据此宣称已落地；当前事实以 `api/core/agent_sdk/`、Console API 与 agent-v2 Preview 前端代码为准。
 
 > 本契约对齐 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 与 [压测](../03-TRD/claude-agent-sdk-client-migration-app-runtime-pressure-test.md)。此前基于 Redis List `TaskPayload`、Redis Wakeup/Input/Event Streams、对象存储 SessionStore 的契约已被取代。
 
@@ -35,20 +37,20 @@ Node Agent ↔ Agent Runner # 第 5 节：容器内 HTTP（节点到容器）
 | 字段 | 所属 | 说明 |
 |---|---|---|
 | `app_id` | AgentForge | App 主键，路由到绑定 Node，定位本地目录。 |
-| `session_id` | AgentForge | 平台生成 UUID，路由与前端 Session 主键；创建时即定。 |
-| `sdk_session_id` | Claude SDK | SDK 回传的会话标识，用于 resume/诊断；首条回传后回填，未回传留空；不作路由主键。 |
+| `session_id` | AgentForge / 当前同时传给 SDK | 平台生成 UUID，路由与前端 Session 主键；**当前实现直接把同一个值作为 SDK 新会话 `session_id` 以及后续 `resume` 值**。 |
+| `sdk_session_id` | 事件诊断字段 | SDK 消息可回传该值供在线诊断；当前不持久化，也不进入 Session list/detail。平台 `session_id` 才是 create/resume 使用的唯一会话标识。 |
 | `client_message_id` | 浏览器 | 每条消息或 Stop 的 UUID；关联与诊断，不承诺去重。 |
 | `run_id` | AgentForge | 一次 Run 的输出阶段标识；多条 mid-turn 消息可共享。 |
-| `sequence` | AgentForge | 单 Session 内单调递增输出序号，用于前端去重与旧输出过滤。 |
-| `sdk_uuid` | Claude SDK | SDK Message/StreamEvent 的 UUID，用于诊断与去重。 |
+| `sequence` | AgentForge | **当前仅为 Runner 进程内 actor epoch 的局部递增值**；Client/actor 重建后可重置，不是持久游标、全 Session 顺序或 replay offset。 |
+| `sdk_uuid` | Claude SDK | SDK Message/StreamEvent 的 UUID，用于诊断；不能替代持久 replay 游标。 |
 | `node_id` | AgentForge | 绑定节点，部署固定。 |
-| `generation` | AgentForge | AppInstance 容器代次，丢弃旧容器迟到回写。 |
+| `generation` | 目标态 AppInstance 字段 | 原设计用于容器代次 fencing；**当前未实现 generation fencing**，不得据此假设迟到回写会被拦截。 |
 
 ## 3. Preview HTTP/SSE（浏览器 ↔ Console API）
 
 新建独立 Preview surface，不复用旧 `chat-messages`。以下为示意，最终 OpenAPI 由生成契约固定。
 
-### 3.1 发送消息（返回 SSE）
+### 3.1 发送消息（当前返回 JSON ACK）
 
 ```text
 POST /console/api/agent/{agent_id}/preview/sessions/{session_id}/messages
@@ -76,9 +78,10 @@ POST /console/api/agent/{agent_id}/preview/sessions   # 创建，返回 session_
 
 - Console 登录态、tenant、Agent、App 归属必须匹配；不匹配统一 404。
 - `text` UTF-8 字节 ≤ 65536，超限 413；空文本且无文件 422。
-- `files[].path` 必须位于 workspace 内，由 Node Agent/Runner 再校验。
+- 请求模型仍接收 `files`，但**当前 Console → Node → Runner → runtime 调用链没有把附件传入 SDK runtime**；上传成功不等于 Agent 本轮可读取附件。附件注入是目标态缺口。
 - AppInstance 不可用（节点离线/维护）返回 409 `app_instance_unavailable`。
-- 响应直接返回 `text/event-stream`（见 3.4），不经 Redis。
+- **当前响应为 JSON ACK**（消息已被接受/入队），不承载流式事件；实时事件由独立 `GET .../events` Session SSE 通道提供。POST 与 GET 分离，不经 Redis。
+- **当前权限态**：runtime 使用 `bypassPermissions`，并将同一工具集合同时传入 `tools` 与 `allowed_tools`；当前没有可用的 HITL 审批契约。目标态必须把 `tools` 定义为模型可见集合、`allowed_tools` 定义为无需审批子集、`disallowed_tools` 定义为禁止集合，其余工具才可进入权限规则和 `can_use_tool`。
 
 ### 3.2 Stop
 
@@ -99,7 +102,7 @@ GET  /console/api/agent/{agent_id}/preview/sessions/{session_id}     # 单 Sessi
 `GET /preview/sessions` 返回：
 
 ```json
-[ { "session_id": "...", "sdk_session_id": "...", "title": "...", "updated_at": 0 } ]
+[ { "session_id": "...", "title": "...", "updated_at": 0 } ]
 ```
 
 `GET /preview/sessions/{session_id}` 返回 App 实例状态 + `SessionMessageView[]`：
@@ -107,7 +110,6 @@ GET  /console/api/agent/{agent_id}/preview/sessions/{session_id}     # 单 Sessi
 ```json
 {
   "session_id": "...",
-  "sdk_session_id": "...",
   "instance_status": "ready|running|initializing|unavailable|maintenance",
   "messages": []
 }
@@ -122,11 +124,15 @@ GET  /console/api/agent/{agent_id}/preview/sessions/{session_id}     # 单 Sessi
 | `session_incompatible` | 409 | SDK/会话版本不兼容。 |
 | `access_revoked` | 404 | tenant/owner/Agent 访问失效或不匹配。 |
 
-### 3.4 SSE 契约
+### 3.4 Session SSE 契约（当前为独立 GET）
 
-沿用 Dify 单行 `data: {json}\n\n`，不使用 SSE `event:` 行。每 15 秒发送 `: ping` 注释心跳。
+```text
+GET /console/api/agent/{agent_id}/preview/sessions/{session_id}/events
+```
 
-公共字段：`session_id`、`sdk_session_id`、`run_id`、`sequence`、`sdk_uuid`。
+沿用 Dify 单行 `data: {json}\n\n`。该连接订阅 Session actor 后续事件，与 3.1 的 JSON ACK POST 分离。
+
+公共字段以当前事件模型为准；其中 `sequence` 只是 actor epoch 内局部序号。当前没有 `Last-Event-ID`、持久事件日志、服务端 replay 或自动 history hydration。
 
 事件：
 
@@ -136,11 +142,13 @@ message            # answer 文本增量（只来自 StreamEvent text_delta）
 agent_thought      # 工具调用/结果，关联键 tool_use_id
 message_end        # 当前 Run 成功结束（usage/model/stop_reason 等 metadata），Session 不结束
 error              # 失败或中性 Stop（agent_stopped，status=499）
+system             # init、rate-limit、conversation-reset、hook、mirror-error 等系统通知
 ```
 
 - `answer` 为增量，非累计；完整 AssistantMessage.TextBlock 与 ResultMessage.result 不重复追加。
-- 浏览器断开不 interrupt，Run 继续；重连后调 `GET /preview/sessions/{session_id}` 恢复历史，不做断点续传。
-- 每个 Run 的实时事件只绑定发起该消息的 SSE。
+- 当前无 SSE replay：断线期间事件不会补发，`sequence` 也不能作为跨 actor 的续传游标；客户端在 Actor 重建或后续实现 history hydration 时必须重置已见 sequence 水位。
+- 当前无自动 hydration：前端建立/重建 events 连接不会自动调用历史接口合并缺失消息；需要显式刷新/读取 history，且仍不等价于事件 replay。
+- Session SSE 是独立订阅通道，不再是“每个 Run 绑定发起 POST 响应”的流。
 
 ### 3.5 文件上传
 
@@ -148,11 +156,13 @@ error              # 失败或中性 Stop（agent_stopped，status=499）
 POST /console/api/agent/{agent_id}/preview/sessions/files    # 或 App 级上传端点
 ```
 
-- Console API 校验后流式代理到绑定 Node Agent；不经 Dify Storage/OSS。
-- 节点不可用返回 409 `app_instance_unavailable`。
-- 单文件 ≤ 10 MB，单次 ≤ 10 个，不限扩展名。
-- 写入 `workspace/uploads/{安全原文件名}`，重名追加 `-v1`、`-v2`，权限 0755。
-- 返回：`{ "path": "uploads/report.pdf", "name": "report.pdf", "size": 12345 }`。
+**当前实现：**
+
+- 一次请求只处理一个 `file`；Console API 与 Node Agent 两跳均读取整文件后再转发/写入，并非端到端流式传输；不经 Dify Storage/OSS。
+- 当前没有应用层文件大小上限，也没有多文件数量门禁；“单文件 ≤ 10 MB / 单次 ≤ 10 个”不是已生效保障。
+- 上传接口与消息请求中的 `files` 尚未接通 runtime，文件不会自动进入本轮 prompt/SDK 调用。
+
+**目标约束（尚未落地）：** 若继续采用 10 MB/10 文件策略，必须在 Console 与 Node 边界补齐可测试的限制、错误码和流式代理后，才可升级为当前契约。
 
 ## 4. Console API ↔ Node Agent（内网 HTTP）
 
@@ -163,7 +173,8 @@ POST /console/api/agent/{agent_id}/preview/sessions/files    # 或 App 级上传
 
 ```text
 POST /nodes/apps/{app_id}/ensure         # 确保容器就绪（冷启动重建）
-POST /nodes/apps/{app_id}/sessions/{session_id}/messages   # 代理到 Runner，透传 SSE
+POST /nodes/apps/{app_id}/sessions/{session_id}/messages   # 代理到 Runner，返回 JSON ACK
+GET  /nodes/apps/{app_id}/sessions/{session_id}/events     # Session SSE
 POST /nodes/apps/{app_id}/sessions/{session_id}/stop
 GET  /nodes/apps/{app_id}/sessions
 GET  /nodes/apps/{app_id}/sessions/{session_id}/messages
@@ -178,17 +189,19 @@ DELETE /nodes/apps/{app_id}/files        # 删除（含维护模式）
 
 ```text
 GET  /health
-POST /sessions/{session_id}/messages     # 入队并返回 SSE，首事件 message_accepted
+POST /sessions/{session_id}/messages     # 入队并返回 JSON ACK
+GET  /sessions/{session_id}/events       # Session SSE，订阅后续事件；无 replay
 POST /sessions/{session_id}/stop         # interrupt 当前 Run → { "accepted": true }
-POST /drain                               # app 级：优雅 drain 全 session 在途 Run（重建前）→ { "drained": n }
+POST /drain                              # app 级 best-effort drain
 GET  /sessions                            # list_sessions 投影
 GET  /sessions/{session_id}/messages      # get_session_messages 投影 → SessionMessageView[]
 POST /sessions/{session_id}/close         # disconnect Client，不删文件 → { "closed": true }
 ```
 
 - 文件管理不经 Runner，由 Node Agent 直读写宿主机目录。
-- 消息 SSE 与第 3.4 节事件同构，Node Agent 原样转发。
-- `POST /drain`（app 级）：保存配置触发容器重建前，Node Agent `/recreate` 在 `destroy` 前 best-effort 调用它，优雅 interrupt 全部在途 Run 并 drain 到 `agent_stopped` 终态（5s 封顶），使前端在既有 events 长连收到中性停止而非流被硬切。best-effort——超时/不可达照常 destroy；用 `self_check` 解析端点，绝不冷启动正被销毁的容器。
+- events SSE 与第 3.4 节同构，Node Agent 代理该独立 GET 通道。
+- `POST /drain` 是显式生命周期操作；**当前没有后台 idle sweep** 自动回收空闲 Client/App 容器。
+- AppInstance 虽有 `generation` 设计字段，**当前没有 generation fencing** 校验旧容器或旧进程迟到回写。
 
 ## 6. SessionMessageView
 
@@ -205,7 +218,7 @@ POST /sessions/{session_id}/close         # disconnect Client，不删文件 →
 }
 ```
 
-正文来源为 Claude SDK `get_session_messages` 投影；平台不解析私有会话文件格式。
+正文来源为 Claude SDK `get_session_messages` 投影；平台不解析私有会话文件格式。当前投影仅聚合同一 `message.id` 的记录；工具调用可形成 `content=""` 的 tool-only assistant row，`created_at` 当前固定为 `0`。
 
 ## 7. AppInstance 数据契约摘要
 

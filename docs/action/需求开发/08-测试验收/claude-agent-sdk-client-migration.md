@@ -1,84 +1,98 @@
 # Claude Agent SDK Client 迁移（App 容器运行时）— 测试验收
 
-> 状态: 已完成（核心链路真实验证）| 日期: 2026-08-30
-
-## 2026-08-30 收尾更新
-
-第一期功能主体已收尾并经真实浏览器 E2E 验证，本节为准，下方 08-29 记录保留备查（部分描述已过时，见「已过时项」）。
-
-- **真实 E2E 已跑通**：浏览器 ↔ Console API ↔ Node Agent ↔ Runner 三段链路在本机真实容器上验证通过 —— 冷启动、多轮、Stop（中性保留文本）、刷新恢复、会话 resume（Runner 重启后复用持久会话）、删除资源回收（容器 + 本地目录 + DB 行 + Redis 键全清）。
-- **Task 15 旧运行时清理（新链路部分）已完成**：`DifySessionStore` / `redis_session_streams` / `sqlalchemy_agent_session_repository` / `owner_generation` / `XREADGROUP` 在 `api/core/agent_sdk`、`api/controllers/console` 全 0 命中；`dify_session_store.py`、`redis_session_streams.py` 已删。
-
-### 已过时项（08-29 阻塞项现已不成立）
-
-- 阻塞项 1「`build_node_client()` 仍 `raise NotImplementedError`」**已不成立**：`api/controllers/console/agent/preview_sessions.py:111` 的 `build_node_client` 已接线为从可信 `nodes` 表读 `internal_url` + 构造真实 `NodeAgentClient(NodeHttpTransport())`。
-
-### 后续项（不阻塞第一期收尾）
-
-- **旧全局 Worker 链退役**（Task 15 剩余）：`entrypoints/agent_worker.py` → `core/agent_sdk/worker.py` → `adapter.py`（`ClaudeAdapter`）+ `event_translator.py` 仍存在，且 `agent_worker` 入口仍挂在 `api/docker/entrypoint.sh:66` 与 `docker/docker-compose.yaml` service。新 Preview 链路（Node Agent + 容器内 Runner）已不依赖这条链，但退役它牵连 entrypoint 分派与 compose service，需按引用图独立处置，不在本次收尾范围。判定：`investigate` → 旧全局 Worker 整条链待独立退役，非漏删。
-- **目标环境发布门禁**：storage-opt xfs pquota 核对、节点不可用场景 E2E hook 仍需生产级目标环境，见下方 08-29 记录第 3/4 项。
-
----
-
-## 2026-08-29 记录（保留备查）
-
-> 状态: 进行中 | 日期: 2026-08-29
+> 状态: 进行中（功能主体已实现；目标环境发布门禁未执行） | 日期: 2026-09-07
 
 ## 关联文档
 
 - 任务拆解: [claude-agent-sdk-client-migration](../07-任务拆解与排期/claude-agent-sdk-client-migration.md)
+- 迁移规划: [claude-agent-sdk-client-migration-roadmap](../00-总体规划/claude-agent-sdk-client-migration-roadmap.md)
+- 目标环境发布门禁: [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)
+- 旧链退役: [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)
 
-## 验收范围
+## 当前结论
 
-App 容器运行时发布门禁：浏览器 ↔ Console API ↔ Node Agent ↔ Runner 三段 SSE，每 App 一个容器 + 本地文件空间，每 Session 一个 ClaudeSDKClient。本文件记录 Task 14 的部署配置与真实 E2E 门禁的验证证据与遗留。
+必须分别理解以下三层状态：
 
-## 部署形态
+| 层次 | 当前状态 | 口径 |
+|---|---|---|
+| 功能实现 | 主体已实现 | Preview 已使用 Console API → Node Agent → App 容器 Runner → Claude Agent SDK；每 App 一个容器和本地文件空间，每 Session 一个 SDK Client。 |
+| 本地核心验证 | 有历史通过证据 | 2026-08-30 的历史记录称本机真实浏览器 + 容器链路曾覆盖冷启动、多轮、Stop、刷新恢复、session resume 和删除回收；它不代表 2026-09-07 当前工作树。 |
+| 目标环境发布门禁 | 未执行 / 未通过 | 三段链路、容器规格、storage-opt 配额、节点不可用场景尚未在目标环境完成门禁；迁移整体不得无条件标为“已完成”或“可发布”。 |
 
-- **控制面**（compose 默认栈）：api / worker / agent_worker / web / db / redis / plugin_daemon / nginx。**不含** App 节点。
-- **App 节点**（生产：独立主机 + systemd）：`docker/agent-node/agent-node.service` 运行 `MODE=agent_node`（dify-api 镜像，已内置 claude-code CLI），经本机 Docker daemon 起 App 容器，绑 `AGENT_NODE_BIND_PORT`（默认 8100，仅内网 G-12）。
-- **App 节点**（单机/开发）：compose `agent_node` service，`profiles: [agent-node]` 门控，默认不启动；`COMPOSE_PROFILES=agent-node` 开启（需挂 docker.sock，仅可信主机）。
-- **App 容器**（每 App 一个）：`MODE=agent_runner`，Runner 绑容器内 127.0.0.1:8080，仅 workspace/claude 为 bind 挂载，非 root uid=1001，cap_drop ALL、no-new-privileges、无 docker.sock、storage-opt 层配额。
+本轮仅核对代码、需求状态和历史记录并修订文档，**未运行任何测试、E2E 或 release gate**。
 
-新增 `entrypoint.sh` 分支：`agent_runner` / `agent_node`（镜像入口按 `$MODE` 分派，样式对齐既有 `agent_worker`）。
+## 当前功能与消息链路
 
-## 自动化验证（本地可跑）
+- Preview 使用 app-runtime 新链：Console API 根据可信绑定定位 Node Agent，Node Agent 转发到 App 容器内 Runner，Runner 使用官方 `claude-agent-sdk`。
+- 当前消息交互是分离模型：发送消息使用 **POST 并先返回 ACK**，事件消费使用独立的 **GET events 流**；不能继续描述成 POST 请求自身持续承载全部 SSE 输出。
+- Session transcript 与 workspace 位于 App 节点的持久目录；PG 保存运行时 session 的权限/状态索引，而不是完整 transcript。
+- 新链不再依赖早期方案中的 Dify Session Store、Redis per-session input/event streams、owner generation 或全局 asyncio Agent Worker。
+- 当前投影按 Anthropic `message.id` 聚合 assistant 片段，不承诺“一用户回合一条 assistant”；tool-only assistant row 可以存在，`created_at` 当前固定为 `0`。
+- 当前 `sequence` 只在单个 SessionActor live epoch 内递增，Actor 重建后可从 0 开始；它不是 replay cursor。
 
-| 验证项 | 命令 | 期望 | 本次结果 |
-|---|---|---|---|
-| compose 生成 | `cd docker && python3 generate_docker_compose` | 生成成功 | ✅ PASS（agent_node service 就位） |
-| compose 语法（默认栈） | `cd docker && docker compose -f docker-compose.yaml config` | 有效 | ✅ PASS |
-| compose 语法（agent-node profile） | `cd docker && COMPOSE_PROFILES=agent-node docker compose -f docker-compose.yaml config` | 有效 | ✅ PASS |
-| profile 门控（默认不启 agent_node） | `docker compose config --services`（默认） | 无 agent_node | ✅ PASS（仅 api/agent_worker 等） |
-| profile 门控（启用后出现） | `COMPOSE_PROFILES=agent-node docker compose config --services` | 含 agent_node | ✅ PASS |
-| E2E step 解析 | `cd e2e && npx tsx ./node_modules/@cucumber/cucumber/bin/cucumber.js --config ./cucumber.config.ts --tags "@preview-app-runtime" --dry-run` | 无 undefined step | ✅ PASS（3 scenarios / 42 steps 全部绑定） |
-| entrypoint 语法 | `bash -n api/docker/entrypoint.sh` | 无语法错误 | ✅ PASS |
+## 旧链当前状态
 
-## 发布门禁（需目标环境 = 遗留）
+旧全局 Worker / Redis `agent_tasks` / 自管 Claude CLI subprocess 运行时代码已在 2026-09-03 的 `8bca5a5f` 删除，原三个旧 chat 端点同步下线。因此：
 
-真实三段 SSE 与 App 节点门禁只能在具备 Docker 节点 + Claude 端点 + 控制面 Redis/PG 的目标环境执行。命令：
+- “`worker.py` / `adapter.py` 仍存在且是主聊天链路”是历史状态，不能再作为当前事实；
+- **代码删除已完成**不等于**主聊天已切到 app-runtime**：主聊天生产接入未在该删除任务中完成；
+- 目标环境 release gate 也未因旧链代码删除而自动通过。
+
+详细历史范围见 [旧链退役执行快照](../99-归档/remove-legacy-agent-runtime-execution.md)。
+
+## 历史验证证据
+
+> 以下数字和结论是带日期、commit 的历史证据，不是本轮测试结果，也不能证明当前含未提交改动的工作树仍然全绿。
+
+### 2026-08-29 自动化记录
+
+证据提交：`8ba79f04`（`test: gate preview app runtime release`）。当时文档记录：
+
+| 验证项 | 历史结果 |
+|---|---|
+| compose 生成与默认/profile 配置解析 | PASS |
+| profile 门控 | PASS |
+| Cucumber dry-run | **3 scenarios / 42 steps** 全部绑定 |
+| `api/docker/entrypoint.sh` shell 语法 | PASS |
+
+该记录还明确：当时目标环境门禁未执行，且部分当时阻塞项后来已经解决或拆分，不能直接当作当前发布结论。
+
+### 2026-08-30 本地核心链路记录
+
+证据提交：`78731a90`（`docs: close out phase-1 migration acceptance status`）。当时记录本机真实浏览器 + 容器 E2E 覆盖：冷启动、多轮、Stop（保留中性文本）、刷新恢复、Runner 重启后的 session resume、删除后的容器/目录/DB/Redis 资源回收。
+
+这是一条历史验收记录；本轮未重新执行，也不是生产级目标环境 release gate。
+
+### 2026-09-03 旧链删除记录
+
+实现提交：`8bca5a5f`（`refactor: 退役 agent-sdk-mvp 旧 Agent 运行时代码`）。其归档执行记录记载：旧链关键符号在活代码中 0 命中、相关单元测试 **205 passed**、新链入口可导入、compose config 与 `dev/ty-check` 通过。
+
+这些同样是 2026-09-03 提交附近的历史证据，不代表当前工作树验证结果；且该任务明确未完成主聊天 app-runtime 接入和 release gate。
+
+## 目标环境发布门禁
+
+执行入口：
 
 ```bash
 E2E_START_AGENT_BACKEND=1 pnpm -C e2e e2e -- --tags "@agent-v2 and @preview-app-runtime"
 ```
 
-期望：PASS，且覆盖 Task 0 Probe #1、冷启动、多轮、mid-turn、Stop（中性保留文本）、刷新恢复、节点不可用 409、双 App 隔离、容器规格断言（非 root 固定 UID / 仅 workspace+claude 为 -v 挂载 / 非只读 rootfs / drop ALL caps / 无 docker.sock / storage-opt 生效 / Runner 端口仅 127.0.0.1）。
+当前状态：**未执行 / 未通过**。门禁由 [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) 独立承接，至少包含：
 
-**本次结果: ⏳ 未执行 —— 本机无目标节点环境（Docker App 节点 + 真实 Claude 端点未就绪）。** 按任务约定，环境不可用则本任务的发布门禁不得判定为完成，此处如实留空待目标环境执行。
+1. 目标环境真实三段链路场景全部通过，无 undefined、skip 或 fail；
+2. 真实容器规格核对；
+3. overlay2 + xfs pquota 下通过写满触发 ENOSPC 证明 storage-opt 生效；
+4. 停止绑定 Node Agent 后，心跳超时、后端 409 和前端 unavailable 状态完整传导；
+5. generation 在 recreate/refresh 前原子递增，旧代状态回写被拒绝；在该实现落地前，现有同代条件 UPDATE 不得作为完整 fencing 的通过证据；
+6. 上传边界按当前事实验收：仅单文件、Console 与 Node 两跳整文件读入内存、无应用层大小上限；后续流式传输与大小/数量硬限制必须有独立测试后才能成为保障；
+7. idle 回收按当前事实验收：Registry 只能识别空闲 Session，尚无周期 sweep；不得把“5 分钟自动断开”计为通过；
+8. SSE 事件覆盖已实现的 `system`，并验证 `sequence` 在 Actor 重建后允许重置，不能充当持久续传游标。
 
-### 阻塞项（Task 14 目标环境待接线）
+四项全部达标并归档证据前，不得宣称迁移“发布完成”。现有需求记录还指出，当前 feature 对“刷新后恢复历史”的覆盖与“Restart preview 新开 session 清空历史”并非同一场景，release gate 执行时应按独立需求记录的现行判据处理，不能用后者代替前者。
 
-> **进度更正（代码核实 2026-09-02）**：下方第 1 条已过时——`build_node_client` 已接线（commit `9667a4ed`，8-29），本条记录的是更早基线，非当前事实。第 2 条已拆为独立需求。第 3、4 条仍是目标环境遗留。
+## 独立后续需求
 
-1. ~~**后端 `build_node_client()` 仍 `raise NotImplementedError`**~~ → **✅ 已接线**（`preview_sessions.py:111`）：从 `nodes` 表读 node `internal_url` → 构造 `NodeAgentClient(transport=NodeHttpTransport(), ...)`，已被 5 处 preview 端点调用；`agent_node.py:147` 亦已用真实 `RunnerHttpClient`。接线于 commit `9667a4ed`（"wire console-to-node http transport for preview sessions"，8-29），本文写于 8-30 但沿用了更早基线的描述。
-2. **前端 orpc 契约生成**：本地缺 libmagic 无法安全跑契约生成（Task 12 遗留）。契约生成后，前端 `session-transport.ts` 的 list/get/stop/create/upload 迁 `consoleClient`（doc-comment 已记退出条件）。**仍成立**（`session-transport.ts` 仍手写，退出条件未满足）→ 已拆为独立需求 [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
-3. **App 容器镜像 storage-opt 配额**：依赖 overlay2 + xfs pquota，目标环境需核对存储驱动支持（Task 7 遗留）。**仍是目标环境遗留**（非代码缺口）。
-4. **节点不可用场景 E2E**：`the bound App node is unavailable` step 需目标环境的节点下线钩子（停 node agent / Redis 标记 offline），当前显式抛错而非 skip。**仍是目标环境遗留**（非代码缺口）。
-
-## 结论
-
-部署配置（compose 模板 + .env + systemd unit + entrypoint 分支）与可执行 E2E 场景（feature + steps，dry-run 全绑定）已就位并本地验证；真实发布门禁（`E2E_START_AGENT_BACKEND=1` 三段 SSE + 容器规格 + 双 App/节点不可用）是**目标环境遗留**，未执行不判定完成。**Task 15（清理旧运行时）门禁 = 本门禁真实 E2E 全绿，未满足前不得执行。**
-
-> **遗留去向（2026-09-02）**：主体核心链路已本地 E2E 验证、代码就位；剩余遗留已拆为独立需求，不再阻塞主体收尾：
-> - 真实发布门禁 E2E + storage-opt 配额 + 节点不可用场景 → [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)（目标环境遗留）。
-> - 旧全局 Worker 链退役（Task 15） → [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)（以上门禁通过为前置）。
-> - 前端 consoleClient 迁移（契约生成） → [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
+- 权限模式与 HITL 双向通道：[agent-permission-hitl](../01-需求池/agent-permission-hitl.md)，状态为草稿；不属于迁移主体已实现范围。其验收必须证明 `tools`（可见集合）、`allowed_tools`（自动批准子集）与 `disallowed_tools`（禁止集合）语义分离，且至少一个非自动批准的危险工具真实进入 `can_use_tool` callback。
+- Publish 数据层与 provider 配置期校验：[agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)，状态为草稿；Preview 可用不代表 Publish 已接通。
+- 前端契约生成与 `consoleClient` 迁移：[contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
+- 主聊天接入 app-runtime：旧端点已随旧链删除而下线，但生产主聊天的新入口尚未在旧链删除任务中完成，需另行推进和验收。

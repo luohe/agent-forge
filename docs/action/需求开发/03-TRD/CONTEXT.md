@@ -1,8 +1,8 @@
 # Claude Agent SDK Client 迁移术语
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-09-06
 
-> 本术语表对齐 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 与其 [压测](./claude-agent-sdk-client-migration-app-runtime-pressure-test.md)。此前“对象存储 SessionStore + Redis Streams + 跨 Worker 恢复”方向的术语（Shared Session Store、Session Wakeup/Input/Event Stream、Owner Generation 的跨 Worker fencing 语义）已被取代。
+> 当前术语以 [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md) 和当前代码为准。本表明确区分当前实现与历史设计：此前“对象存储 SessionStore + Redis Streams + 跨 Worker 恢复”方向，以及 App Runtime 初稿中的“双 Session ID 回填”方案，均仅作历史术语，不代表当前实现。
 
 **App** — 产品聚合，稳定的 Agent 定义所对应的运行单元。一个 App = 一个 Docker 容器 + 一套本地文件空间。初始化时绑定一台 Node，其后所有 Session 路由到该 Node。Not to be confused with: Agent（App 的配置）、AppInstance（运行实例记录）。
 
@@ -16,11 +16,11 @@
 
 **Agent Runner** — App 容器内的 HTTP 服务（容器内 :8080，随机绑定宿主 127.0.0.1，Bearer Token）。由旧全局 Agent Worker 重构而来，管理 Session、`ClaudeSDKClient`、输入 Queue 与 SSE。不访问 PostgreSQL/Redis。Not to be confused with: Node Agent。
 
-**Session** — 一段 Claude 会话，对应一个 `ClaudeSDKClient` 与 Claude Code 本地会话文件。同一 App 容器内多个 Session 可并行，各自独立 session_id/resume/interrupt。平台不解析 Claude 私有会话文件，通过 SDK Session API（list_sessions/get_session_messages）读取并投影。Not to be confused with: Run、sdk_session_id。
+**Session** — 一段 Claude 会话，对应一个 `ClaudeSDKClient` 与 Claude Code 本地会话文件。同一 App 容器内多个 Session 可并行，各自独立 `session_id`/resume/interrupt。平台不解析 Claude 私有会话文件，通过 SDK Session API（list_sessions/get_session_messages）读取并投影。Not to be confused with: Run。
 
-**session_id** — 平台生成的 UUID，路由与前端主键，创建 Session 时即定。
+**session_id（当前实现）** — 平台生成的 UUID，同时直接传给 Claude Agent SDK：首次打开作为 SDK `session_id` 创建会话，本地记录已存在时以同一个值作为 `resume`。它也是路由与前端 Session 主键；当前不存在需要持久化映射的第二个 SDK Session ID。
 
-**sdk_session_id** — Claude SDK 回传的会话标识，用于 resume 与诊断。首条消息/ResultMessage 回传后回填 AppInstance/Session 元数据，未回传时留空。不作为路由主键。
+**sdk_session_id（历史术语）** — App Runtime 初稿曾设想由 SDK 首次回传后另行回填、仅供 resume/诊断的第二个标识。当前实现已收敛为平台 `session_id` 直接用作 SDK session/resume；wire/event 中为兼容与诊断保留的 `sdk_session_id` 字段不得解释为独立平台身份或路由主键。
 
 **Run** — Session 内从处理输入到相应 `ResultMessage` 的输出阶段。多条 mid-turn 用户消息可属同一 Run；Run 不创建 PostgreSQL 记录。
 

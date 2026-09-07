@@ -1,6 +1,8 @@
 # Claude Agent SDK Client 迁移 — App 容器运行时架构决策
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成 | 日期: 2026-09-06
+
+> 口径说明：ADR 记录当时的目标选择，不自动代表全部落地。每项下新增的“当前实现（2026-09-06）”是代码事实；原决策中尚未落地的部分仍是目标态或历史快照。
 
 ## 关联文档
 
@@ -46,7 +48,8 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 
 - 正面：避免本地↔对象存储频繁双向同步；文件、进程、Session 天然按 App 隔离；调度模型简单。
 - 负面：单点绑定，节点故障期间 App 不可用；跨节点迁移与多副本留待第二期（NAS 同步）。
-- `generation` 语义从「跨 Worker owner fencing」重定义为「容器代次」，仅用于丢弃旧容器/旧进程迟到回写（G-3）。
+- 目标语义把 `generation` 从「跨 Worker owner fencing」改为「容器代次」。
+- **当前实现（2026-09-06）：generation fencing 尚未实现**；不能假设旧容器/旧进程迟到回写已被代次校验拦截。
 
 ---
 
@@ -58,7 +61,9 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 
 ### 决策
 
-输入走容器内每 Session 一个内存 `asyncio.Queue`，单 writer 串行 `query()`/`interrupt()`，支持 mid-turn（G-5 相关）。实时输出走三段流式代理：Agent Runner SSE → Node Agent 原样转发 → Console API gevent 协程流式转发 → 浏览器；不经 Redis、不持久化、不做断点续传，浏览器断开不 interrupt。首事件 `message_accepted`，15s `: ping`。
+输入走容器内每 Session 一个内存队列/actor，单 writer 串行执行。**当前传输契约是消息 `POST` 返回 JSON ACK，独立 `GET /sessions/{session_id}/events` 提供 Session SSE**；不经 Redis、不持久化事件日志。
+
+**当前实现（2026-09-06）：** 没有 replay、`Last-Event-ID` 或自动 history hydration；`sequence` 仅为当前 actor epoch 的局部顺序，actor 重建后可重置，不能作为持久断点游标。
 
 ### 后果
 
@@ -68,7 +73,7 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 
 ---
 
-## ADR-4：Console API 直接返回 SSE 的 preview/sessions surface，不复用旧 chat-messages
+## ADR-4：Preview 使用独立消息 ACK + Session SSE surface，不复用旧 chat-messages
 
 ### 背景
 
@@ -76,12 +81,20 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 
 ### 决策
 
-新建独立 `preview/sessions` surface（G-6）：发送消息接口直接返回 SSE、Stop、list/get sessions、创建、文件上传。`session_id` 为平台 UUID（创建即定、路由与前端主键）；`sdk_session_id` 首条回传后回填、未回传留空、仅 resume/诊断（G-7）。前端新建 `useAgentSession`，不复用 `useChat` 管理 Session（G-14）。
+新建独立 `preview/sessions` surface（G-6）：消息 POST、Session events GET、Stop、list/get sessions、创建、文件上传。前端使用独立 Session 状态，不复用旧 `useChat` 管理 Session（G-14）。
+
+**当前实现（2026-09-06）：**
+
+- 消息 POST 返回 JSON ACK；events GET 返回 Session SSE。
+- 平台 `session_id` 直接作为 SDK 新会话 `session_id` 与后续 `resume` 值；没有已落地的独立 `sdk_session_id` 回填/双 ID 映射。
+- events 建连/重连不会自动 hydration 历史。
 
 ### 后果
 
 - 正面：新旧语义隔离，不静默切换 Build/Debug、app-id Chat、Service API；契约清晰。
 - 负面：前端需新建 hook 与 Session 列表 UI；旧过渡字段整体作废。
+- 附件：上传与消息模型已存在，但**当前附件尚未传给 runtime**；该能力仍是目标态缺口。
+- 上传：**当前一次请求单文件、Console 整文件读取后代理**，没有已实现的 10 MB/10 文件门禁；历史限制不能作为当前保障。
 
 ---
 
@@ -99,6 +112,7 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 
 - 正面：产品聚合与运行实例聚合分离；高频写不落关系表。
 - 负面：调度视图依赖 Redis，Redis 丢失时只调度已重新心跳的节点。
+- **当前实现（2026-09-06）：** 后台 idle sweep 尚未实现；软配额配置默认值为 **5 GB**。历史设计中的 10 GB/12 GB 分段阈值不是当前默认契约。
 
 ---
 
@@ -116,4 +130,4 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 
 - 正面：运维复杂度中等，无需 K8s；接口抽象保证后续可平滑升级隔离强度或换 OpenSandbox。
 - 负面：普通 Docker 与宿主机共享内核，开放任意执行下存在逃逸风险；API Key 注入容器可能被读取；均为第一期显式接受项，安全增强阶段再处理（gVisor/Kata）。
-- 前置：`api/Dockerfile` 引用的 `dify-agent/` 目录缺失导致镜像构建不出，为实施阻塞项，须先补链路。
+- 历史前置已解除：旧构建方案曾依赖缺失的 `dify-agent/`；当前 `api/Dockerfile` 已提供独立 `agent-runner` target，并使用 `api/pyproject.toml` 的 runner dependency group。镜像能否满足目标环境规格仍由 release gate 验证。

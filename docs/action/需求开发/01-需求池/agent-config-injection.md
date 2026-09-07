@@ -21,7 +21,7 @@
 
 ## 一句话
 
-让容器化的 Claude Agent 运行时**真正作为「这个 agent」运行**——把 `AgentSoulConfig`（人设、模型、权限、工具、技能、文件等）落到容器里，替代当前"裸 Claude Code 运行时"。
+让容器化的 Claude Agent 运行时**真正作为「这个 agent」运行**——第一刀已把 `AgentSoulConfig` 的 L1/L2 结构化配置（人设、模型、租户凭证、工具选择、运行参数与明文 env）接入容器，替代此前的“裸 Claude Code 运行时”。独立 HITL/permission、Publish 与 L3 文件能力不属于该完成口径。
 
 ## 优先级
 
@@ -42,13 +42,14 @@
 
 对 `AgentSoulConfig` 全部 24 项配置逐项确认了取舍。完整决策见 ADR。第一刀边界：
 
-- **做**：L1/L2 结构化注入（人设/模型/凭证/权限/工具/sdk 参数）+ L3 路线二文件能力（技能/MCP文件/CLAUDE.md/附件走文件编辑器）+ env.variables + 开场白/建议问题（纯前端）。
+- **第一刀已做**：L1/L2 结构化注入（人设、模型、租户凭证、当前工具选择、max_turns、effort）+ env.variables + 对应前端工具选择/采样参数收敛。这里的“工具选择”是当时配置字段的接线；当前 runtime 仍把最终集合同时写入 `tools` 与 `allowed_tools` 并固定 bypass，其语义拆分与 permission/HITL 归独立需求。
+- **第一刀明确排除**：permission/HITL（含 AskUserQuestion / ExitPlanMode 解禁）、Publish 数据层/role-aware resolver、L3 路线二文件能力。System/rate-limit notice 后端已有部分实现，但全链路闭环仍由独立需求核验。
 - **独立后续工程**：Dify 工具桥接（→ [agent-tool-bridge](./agent-tool-bridge.md)）、RAG 检索工具（→ [agent-rag-retrieval-tool](./agent-rag-retrieval-tool.md)）、cli_tools 自动安装（→ [agent-cli-tools-provisioning](./agent-cli-tools-provisioning.md)）、agent 密钥库（→ [agent-secret-store](./agent-secret-store.md)）。
 - **对外开放前必做**：目录快照、跨用户隔离、网络出口隔离、HITL 审批 UI、平台托管+额度扣减。
 - **明确不做**：sandbox 自定义容器（与固定规格冲突）、语音/内容审核、app_variables、人工介入、misc_legacy。
 
 ## 退出条件
 
-- 容器化 preview 运行时按 agent 配置运行（有人设、模型、权限、工具、可编辑文件类配置），不再是裸运行时。
-- 旧全局 Worker 链可安全退役（其唯一不可替代的能力——配置注入——已在新链复现）。
-- permission bypass 洞与 node 级共享 key 洞在 3a 落地时一并收敛。
+- 容器化 preview 运行时已按第一刀范围接收人设、模型、租户凭证、工具选择、运行参数与明文 env，不再是裸运行时。
+- 第一刀结构化配置注入已在新容器链复现；这不等价于 HITL、Publish、L3 文件能力已完成。
+- node 级共享 key 风险已通过 per-tenant/per-App 凭证管道收敛；permission 仍固定 `bypassPermissions`，并与 `tools == allowed_tools` 的语义拆分一起由 [agent-permission-hitl](./agent-permission-hitl.md) 承接。

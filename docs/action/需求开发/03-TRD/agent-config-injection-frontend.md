@@ -3,7 +3,7 @@
 > 状态: 已完成 | 日期: 2026-09-01
 >
 > 已交付（分支 `feat/agent-config-injection`，前端 413 测试通过）：F-1 工具白名单入口、F-2 采样参数隐藏；F-3 开场白归位评估后不做。
-> 附注：F-1 因契约生成体系问题（重新生成会误删活接口）暂用本地手写类型过渡，待修复后清理 → [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md)。
+> 附注（事实校准 2026-09-07）：generated Agent `AgentSoulConfig` 已包含 `sdk`，因此“generated 缺 sdk”已解决；契约生成体系的可重复性与 Publish 契约 split-brain 仍未解决，继续由 [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md) 承接。
 
 > **代码基线**：落点在 2026-08-31 对 `web/features/agent-v2` 查实。**文档不等同代码事实**——实现前回查 `conversions.ts` / `form-state.ts` / `orchestrate/**` 当前结构。
 
@@ -27,19 +27,19 @@
 ## 现状事实基线（代码查实 2026-08-31）
 
 **配置状态与转换层**（`web/features/agent-v2/agent-composer/`）：
-- `FormState`（[form-state.ts:116-128](../../../web/features/agent-v2/agent-composer/form-state.ts)）字段：`configNote / prompt / model / appFeatures / skills / files / tools / knowledgeRetrievals / envVariables / toolSettings`——**无 `sdk`**。
+- `FormState`（[form-state.ts:116-128](../../../../web/features/agent-v2/agent-composer/form-state.ts)）字段：`configNote / prompt / model / appFeatures / skills / files / tools / knowledgeRetrievals / envVariables / toolSettings`——**无 `sdk`**。
 - `defaultAgentSoulConfigFormState`（form-state.ts:130-139）——**无 sdk 默认值**。
-- `formStateToAgentSoulConfig`（[conversions.ts:560-597](../../../web/features/agent-v2/agent-composer/conversions.ts)）写 `prompt/model/tools/app_features/knowledge/env/config_skills/config_files/config_note`——**无 `sdk:` 分支**，`AgentSoulSdkConfig` 只从 `...baseConfig` 透传默认值。
+- `formStateToAgentSoulConfig`（[conversions.ts:560-597](../../../../web/features/agent-v2/agent-composer/conversions.ts)）写 `prompt/model/tools/app_features/knowledge/env/config_skills/config_files/config_note`——**无 `sdk:` 分支**，`AgentSoulSdkConfig` 只从 `...baseConfig` 透传默认值。
 - `agentSoulConfigToFormState`（conversions.ts:599-620）反向同理，不读 `config.sdk`。
 - store-modules（`store-modules/`）：`model / prompt / tools / env / skills / files / knowledge / app-features`——**无 sdk 模块**。
 
 **orchestrate 配置区**（`web/features/agent-v2/agent-detail/configure/components/orchestrate/`）：
 - 入口 `index.tsx` 固定顺序渲染：Model → Prompt → Skills → Files → Tools → Knowledge → **AdvancedSettings**，底部 PublishBar。全部默认可见、无 per-section flag。
-- `AgentAdvancedSettings`（[advanced/index.tsx](../../../web/features/agent-v2/agent-detail/configure/components/orchestrate/advanced/index.tsx)）：已是折叠区（`defaultOpen={false}`），当前只挂 `AgentEnvEditor` + flag-gated `AgentContentModerationSettings`。**sdk.* 配置区的自然落点**。
+- `AgentAdvancedSettings`（[advanced/index.tsx](../../../../web/features/agent-v2/agent-detail/configure/components/orchestrate/advanced/index.tsx)）：已是折叠区（`defaultOpen={false}`），当前只挂 `AgentEnvEditor` + flag-gated `AgentContentModerationSettings`。**sdk.* 配置区的自然落点**。
 - 采样参数：`model-config/field.tsx:56` 的 `ModelParameterModal`（均衡器按钮触发）暴露温度/top_p 等，有 `readonly` 参数。
 - 开场白/建议问题：`preview/chat-features-panel.tsx`（在 preview 聊天侧栏，非 orchestrate 配置列）。
 
-**feature flags**（[feature-flags.ts](../../../web/features/agent-v2/agent-detail/configure/feature-flags.ts)）：4 个全 `false`——`ENABLE_AGENT_CLI_TOOLS`、`ENABLE_AGENT_CONTENT_MODERATION`、`ENABLE_AGENT_WORKFLOW_TOOLS`（dead）、`ENABLE_AGENT_PUBLISH`（unused）。
+**feature flags**（[feature-flags.ts](../../../../web/features/agent-v2/agent-detail/configure/feature-flags.ts)）：4 个全 `false`——`ENABLE_AGENT_CLI_TOOLS`、`ENABLE_AGENT_CONTENT_MODERATION`、`ENABLE_AGENT_WORKFLOW_TOOLS`（dead）、`ENABLE_AGENT_PUBLISH`（unused）。
 
 **后端契约对照**（`AgentSoulSdkConfig`，`api/models/agent_config_entities.py`）：
 ```
@@ -50,7 +50,7 @@ permission_mode: Literal["default","plan","acceptEdits"] = "default"   # 闭集�
 allowed_tools: list[str] = []
 disallowed_tools: list[str] = []
 ```
-后端第一刀实际注入的（[config_injection.py](../../../api/core/agent_sdk/config_injection.py) `build_launch_options_config`）：`allowed_tools / max_turns / effort`（+ system_prompt append）。`permission_mode` 后端第一刀**未做**（仍硬编码 bypass）；`disallowed_tools`（决策 7 不暴露）、`max_budget_tokens`（决策 10 保持 None）不做 UI。
+后端第一刀实际注入的（[config_injection.py](../../../../api/core/agent_sdk/config_injection.py) `build_launch_options_config`）：`allowed_tools / max_turns / effort`（+ system_prompt append）。`permission_mode` 后端第一刀**未做**（仍硬编码 bypass）；`disallowed_tools`（决策 7 不暴露）、`max_budget_tokens`（决策 10 保持 None）不做 UI。
 
 ## 核心设计
 
@@ -60,7 +60,7 @@ disallowed_tools: list[str] = []
 
 | 字段 | 决策 | 前端 UI |
 |---|---|---|
-| `sdk.allowed_tools` | 6 | ✅ 做：Claude Code 内置工具（Read/Write/Edit/Grep/Glob/Bash/WebSearch）多选白名单 |
+| `sdk.allowed_tools` | 6 | ✅ 做：Claude Code 内置工具选择入口；具体清单与 visible/hidden/disabled/dependency 分类引用 `agent-composer/builtin-tools.ts`，本文不复制固定名单。注意该历史字段当前同时驱动 runtime 的 `tools` 与 `allowed_tools`；完整权限语义拆分归 HITL/permission 需求 |
 | `sdk.max_turns` | 8「不在 UI 暴露」 | ❌ 不做 UI（注入默认 200，后端已兜底） |
 | `sdk.effort` | 9「不在 UI 暴露」 | ❌ 不做 UI（注入默认 high） |
 | `sdk.permission_mode` | 5 菜单机制 | ❌ 不做（依赖后端去 bypass + HITL，本期未做） |
@@ -90,7 +90,7 @@ disallowed_tools: list[str] = []
    `agentSoulConfigToFormState` 反向读 `config?.sdk?.allowed_tools`。
    > **注意保留 baseConfig 其它 sdk 字段**（max_turns/effort/permission_mode）——只覆盖 allowed_tools，`...baseConfig?.sdk` 展开在前。这样后端注入的 max_turns/effort 默认值不被前端清空。
 
-**内置工具清单来源**：Claude Code 内置工具集在前端需要一份常量（对齐后端 `ALL_TOOLS`：Read/Write/Edit/Grep/Glob/Bash/WebSearch）。**待核实**：是否已有共享常量或需前端硬编码一份 + 注释指向后端 `claude_agent_sdk_runtime.py:ALL_TOOLS`。避免两端漂移——理想是 contracts 生成或单一来源。
+**内置工具清单来源（已落地）**：前端唯一分类入口为 [`web/features/agent-v2/agent-composer/builtin-tools.ts`](../../../../web/features/agent-v2/agent-composer/builtin-tools.ts)。它定义 visible / hidden / disabled / dependencies，文档只引用分类，不再复制容易过期的固定工具名单。后端对应策略仍需保持同步；生成体系修复前该同步关系由测试/审查保护。
 
 ### F-2 采样参数隐藏（决策 4）
 
@@ -173,8 +173,8 @@ disallowed_tools: list[str] = []
 
 ## 待核实项（实现前回查）
 
-- **Claude Code 内置工具清单的前端单一来源**：是否已有共享常量，还是硬编码 + 注释锁定后端 `claude_agent_sdk_runtime.py:ALL_TOOLS`。
-- `AgentSoulSdkConfig` 是否已在前端 contracts（`@dify/contracts/api/console/agent/types.gen`）生成 → conversions 用生成类型而非手写。
+- 工具分类已以 `agent-composer/builtin-tools.ts` 为前端入口；后续若生成契约能承载该集合，再评估去除前后端手工同步。
+- generated Agent `AgentSoulConfig` 已包含 `sdk`；后续只需核对并清理仍残留的本地影子类型。生成体系整体稳定性仍未解决。
 - 空 allowed_tools 兜底语义最终产品确认（PRD §7-2）。
 - F-3 开场白/建议问题是否要移入配置列（PRD §7 / 产品）。
 - 采样参数移除后，`max_tokens`（决策 4 唯一可能生效项）是否本期就加——取决于后端是否注入（现未注入，建议缓做）。

@@ -1,9 +1,12 @@
 # Claude Agent SDK Client 迁移 — App 容器运行时设计压测
 
-> 状态: 已确认 | 日期: 2026-08-18
+> 状态: 已完成（历史设计压测快照）| 日期: 2026-09-06
+>
+> **历史快照说明：** 本文完整保留 2026-08-18 的 G-1~G-16 压测问题、用户结论与当时的推荐答案，用于追溯设计决策，不大幅重写，也不等同于当前实现。当前 Session 行为以 [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md) 和代码为准。已知收敛：消息 `POST` 返回 JSON ack、事件改由独立 `GET .../events` SSE 订阅；平台 `session_id` 直接作为 SDK session/resume ID，G-7 的双 ID 回填方案已废止；5 分钟 idle sweep 尚未接线；附件上传能力不等于当前 Composer 已开放附件入口。
 
 ## 关联文档
 
+- 当前 Session 契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 - Spec: `../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md`
 - 前序压测（已归档）: `../99-归档/claude-agent-sdk-client-migration-session-runtime-pressure-test.md`
 
@@ -43,7 +46,7 @@
 |---|---|---|---|---|---|
 | G-5 | P0 | Console API→Node Agent 的 SSE 代理模型 | gevent 协程流式代理 | gevent 协程流式代理 | 已回答 |
 | G-6 | P0 [跨端→frontend] | 消息入口新建 surface 还是复用 chat-messages | 新建 preview/sessions surface | 新建 preview/sessions surface | 已回答 |
-| G-7 | P0 | session_id 与 sdk_session_id 映射时机 | 首条回传后回填，失败留空 | 首条回传后回填，失败留空 | 已回答 |
+| G-7 | P0 | session_id 与 sdk_session_id 映射时机 | 首条回传后回填，失败留空 | 首条回传后回填，失败留空 | 已回答（历史结论；当前已收敛为平台 `session_id` 直接用于 SDK create/resume） |
 | G-8 | P1 | Node Agent 与 Console API 进程关系 | 独立部署单元，共享代码库 | 独立服务，共享代码库；见补充 | 已回答 |
 | G-9 | P1 | 宿主机目录与容器内非 root 的 UID 对齐 | 固定 UID + Node Agent chown | 固定 UID + Node Agent chown | 已回答 |
 
@@ -77,7 +80,7 @@
 - 与 agent_worker 的差异：agent_worker 是容器内 compose 服务，Node Agent 是宿主机 systemd（因需 Docker socket + 宿主机目录），生命周期与节点绑定、独立扩缩容。
 - 否决“与 Console API 同机共存”：Node Agent 持有 Docker socket ≈ 宿主机 root，与对外的 Console API 同机将使控制面被攻破即等于宿主机沦陷，击穿多租户边界。
 
-附带 load-bearing 构建风险（非计分项，追踪）：Dockerfile 引用 `dify-agent/`（本地包 + claude-agent-sdk 依赖），但该目录当前不在仓库里，镜像现在可能构建不出来。若 Node Agent 共享同镜像，这条链路必须先补齐。
+附带的历史 load-bearing 构建风险（非计分项）：当时 Dockerfile 引用缺失的 `dify-agent/`，可能无法构建。当前已由独立 `agent-runner` target 取代，不再是现状阻塞；保留此条仅用于追溯压测背景。
 
 ### G-11（依赖落盘 / 挂载与 rootfs）
 
@@ -100,8 +103,8 @@
 
 - **G-11-a**：Claude 核心/Session 数据只写 `CLAUDE_CONFIG_DIR`（claude/），不写容器默认层其他位置（否则重建丢数据）。对应架构 Probe #1，为“claude/ 不丢”承诺的唯一验证点。
 - **G-11-b**：容器默认可写层已配置写满上限（storage-opt/quota 等），Bash/依赖写爆不影响宿主机与其他 App。
-- **G-8-a**：`dify-agent/` 目录缺失导致镜像可能构建不出，需在镜像/依赖链路补齐后才能用于 Node Agent 或 App 容器镜像。
-- **G-7-a**：SDK 首条消息或 ResultMessage 中确实回传 session_id 供回填；首个 Run 失败时留空、下次重试可补。
+- **G-8-a（历史结论，已解除）**：当时 `dify-agent/` 目录缺失导致镜像可能构建不出；当前独立 `agent-runner` target 已取代该构建依赖。
+- **G-7-a（历史假设，已关闭）**：当时假设 SDK 首条消息或 ResultMessage 回传另一个 session_id 供回填。当前实现由平台 `session_id` 首次创建 SDK Session，并在本地记录存在时用同值 resume，不再依赖第二 ID 回填。
 - **G-2-a**：Redis 保存节点心跳/资源、易变实例状态；控制面重启后可从 nodes 表 + Redis 恢复调度视图，Redis 丢失时以“节点待重新心跳”降级。
 - **G-9-a**：固定容器 UID 与 Node Agent chown 在目标文件系统（含 NAS 卷预留）上属主对齐有效。
 

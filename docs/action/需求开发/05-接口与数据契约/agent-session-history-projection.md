@@ -1,6 +1,8 @@
 # Agent 会话历史投影契约 — SessionMessageView 工具事件与回合聚合
 
-> 状态: 已完成 | 日期: 2026-08-31 | 范围: 仅 agent-v2 `preview/sessions` 历史投影路
+> 状态: 已完成 | 日期: 2026-09-06 | 范围: 仅 agent-v2 `preview/sessions` 历史投影路
+
+> 口径说明：本文同时保留目标契约和历史实测背景；凡与“当前实现”小节冲突者，以当前代码为准。当前实现只按相同 `message.id` 聚合，不推断跨 `message.id` 回合。
 
 ## 关联文档
 
@@ -34,9 +36,9 @@
 |---|---|---|---|
 | `id` | string | 消息 id（sdk_uuid 或平台 id） | 不变 |
 | `role` | `"user"｜"assistant"` | 角色 | 不变 |
-| `content` | string | **该回合最终文本答复**（聚合后，不再是空串碎片） | ✅ 语义收敛 |
-| `created_at` | int | 时间戳 | 不变（现恒 0，可选修） |
-| `run_id` | string \| null | **回合标识**；同一回合的用户消息与 assistant 消息共享 | ✅ 由 null 变为实际值（前提见 §6） |
+| `content` | string | 同一 `message.id` 分组内 text block 拼接；**tool-only assistant row 当前允许为空串** | 当前事实 |
+| `created_at` | int | **当前固定为 `0`**，尚未投影 transcript 时间戳 | 当前事实 |
+| `run_id` | string \| null | 当前不保证用户/assistant 共享真实回合 ID；不得据此跨 `message.id` 聚合 | 当前事实 |
 | `tool_events` | `ToolEventView[]` | **该回合调用的工具（配对后）** | ✅ 由恒 `[]` 变为实际工具项 |
 
 ## 4. ToolEventView 结构（本契约新规范）
@@ -65,7 +67,7 @@
 
 ## 5. 示例
 
-### 5.1 聚合后的一个回合（目标形态）
+### 5.1 跨多个 `message.id` 聚合后的一个回合（目标形态，当前未实现）
 
 用户「帮我写 hello.txt」→ Agent 调 Write → 答复：
 
@@ -99,15 +101,26 @@
 }
 ```
 
-### 5.3 当前（错误）形态 — 供对照
+### 5.3 当前合法形态：tool-only row 可为空文本
 
 ```json
-{"id":"...","role":"assistant","content":"","run_id":null,"tool_events":[]}   // 十几条这样的空碎片
+{
+  "id": "msg_tool_only",
+  "role": "assistant",
+  "content": "",
+  "created_at": 0,
+  "run_id": null,
+  "tool_events": [
+    { "tool_use_id": "toolu_01", "name": "Read", "args": { "file_path": "hello.txt" }, "result": "hello", "is_error": false }
+  ]
+}
 ```
 
-## 6. 回合聚合规则（✅ 真实 transcript 实测定稿 2026-08-30）
+空 `content` 本身不是错误；只要该 `message.id` 分组包含工具事件，就应保留为 tool-only assistant row。
 
-分组键 = **Anthropic `message.id`**（藏在 `SessionMessage.message` raw dict 的 `id` 字段），同 Claude Code 做法。实测依据见 [ADR-4](../10-决策记录/agent-session-history-decisions.md)。**run_id 不可用**（`SessionMessage` 无 run_id，`parent_tool_use_id` 恒 None）——`SessionMessageView.run_id` 可填 `message.id` 或留 null，语义降级为"回合标识"。
+## 6. 当前聚合规则（按代码事实修订 2026-09-06）
+
+当前唯一聚合键是 **Anthropic `message.id`**。实现只合并具有相同 `message.id` 的 SDK rows；不会依据相邻关系、`parentUuid`、tool result 链或“同一用户回合”跨不同 `message.id` 再聚合。`run_id` 不承担跨 message 分组语义。
 
 ### 6.1 transcript 真实结构（实测 session `90a36a35...`）
 
@@ -129,13 +142,14 @@ transcript JSONL 每行 = 一条 raw record，`type` 分四类：
      thinking  → 丢弃（MVP 不透出；TRD 可选折叠）
      tool_use  → {tool_use_id=block.id, name=block.name, args=block.input}
      tool_result(在 user 行) → 按 block.tool_use_id 配对回填 {result=block.content, is_error=block.is_error}
-3. 分组:相邻 assistant 行按 message.id 归并为一条 assistant SessionMessageView：
-     - content = 该组 text blocks 拼接（最终答复）
-     - tool_events = 该组所有 tool_use（已配对上 tool_result）
-     - run_id = message.id（或 null）
-     - created_at = 顶层 timestamp
-   user 提问（content=str）单独成一条 user SessionMessageView。
-4. tool_result 所在的 user 行不单独成消息——它只提供配对数据，回填到对应 tool_use。
+3. 分组：只按完全相同的 `message.id` 合并 SDK rows，不跨 ID：
+     - content = 该组 text blocks 拼接；没有 text 但有工具时允许 `""`
+     - tool_events = 该组可配对的 tool_use/tool_result
+     - run_id = 当前不承诺真实回合关联
+     - created_at = `0`（当前未读取 transcript timestamp）
+   user 提问单独成一条 user SessionMessageView。
+4. tool_result 用于回填对应 tool_use；是否产生独立用户可见消息以当前 row builder 为准。
+5. 同一用户回合里若最终文本使用新的 `message.id`，当前会保留为另一条 assistant row，不与前一 tool-only row 合并。
 ```
 
 ### 6.3 一个回合的实测形态（对照 §5.2）
@@ -143,9 +157,10 @@ transcript JSONL 每行 = 一条 raw record，`type` 分四类：
 transcript 行 #33→#40 一个回合：
 - #33 user(str 提问) → 1 条 user View
 - #35/#37 assistant tool_use（同 `message.id=msg_011CeYttju4`）+ #36/#38 user tool_result（配对） + #40 assistant text（新 `message.id`，最终答复）
-- → 归并为 **1 条 assistant View**：content=#40 文本，tool_events=[Read, Bash 两项已配对]
+- **历史目标**曾希望归并为 1 条 assistant View。
+- **当前实现**因 #35/#37 与 #40 的 `message.id` 不同，至少保留为 tool-only assistant row + 最终文本 assistant row；不会跨 ID 合并。
 
-> 前端 `projectHistory` 只依赖 §4 的 `tool_events` 结构，不依赖分组内部逻辑，故前端可独立落地。
+> 前端 `projectHistory` 只依赖 §4 的 `tool_events` 结构；它不负责把不同 history row 二次合并。
 
 ## 7. 边界与降级
 
@@ -155,5 +170,5 @@ transcript 行 #33→#40 一个回合：
 ## 8. 待核实项（实现前回查）
 
 - `SessionMessageView` 当前字段（`contracts.py:108-124`）—— 确认 `tool_events` 元素无 `extra="forbid"` 冲突（`SessionMessageView` 用了 `ConfigDict(extra="forbid")`，`tool_events` 是 `list[dict[str,Any]]` 无子模型约束，§4 字段可直接放入）。
-- ~~transcript 原始 message 的 run 归属字段~~ → **已实测定稿**（§6：用 `message.id` 分组，见 [ADR-4](../10-决策记录/agent-session-history-decisions.md)）。
+- `message.id` 仅是当前分组键，不等于完整用户回合 ID；跨 ID 聚合若未来需要，必须另立可验证规则。
 - transcript 回读时 `tool_use_id` 是否与实时一致（配对键有效性）。

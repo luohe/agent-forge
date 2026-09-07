@@ -1,6 +1,6 @@
 # AgentForge 开发路线图
 
-> 状态: 已确认 | 日期: 2026-09-02
+> 状态: 已确认 | 日期: 2026-09-07
 
 ## 关联文档
 
@@ -17,7 +17,7 @@
 
 Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离，仓库保留多租户 RBAC、知识库、插件、MCP、PostgreSQL、Redis、Celery、Docker 等基座。
 
-**Claude Agent SDK Client 迁移（App 容器运行时）核心链路已经真实浏览器 E2E 验证通过**（冷启动/多轮/Stop/刷新恢复/会话 resume/删除回收）；配置注入第一刀、preview 会话 UI（含 assistant-ui 渲染层）、会话历史投影均已交付。当前处于**第二期可用性**推进阶段：主链路旧运行时退役、权限/HITL、发布数据层、工具接入等需求陆续展开。
+Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30、commit `78731a90` 留有本机真实浏览器 + 容器 E2E 的历史通过记录（冷启动/多轮/Stop/刷新恢复/session resume/删除回收），但该证据不代表当前工作树，也不等于目标环境发布门禁通过。当前 Preview 消息模型为 **POST ACK + 独立 GET events 流**。旧全局 Worker / Redis 队列 / 自管 CLI subprocess 代码已于 2026-09-03、commit `8bca5a5f` 删除，原旧 chat 端点下线；主聊天接入 app-runtime 与目标环境 release gate 均未由该删除完成。配置注入第一刀、Preview 会话 UI（含 assistant-ui 渲染层）、会话历史投影已实现；权限/HITL 与 Publish 数据层仍是相互独立的草稿需求。
 
 ---
 
@@ -37,8 +37,8 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 | 需求 | 分区 | 状态 | 交付要点 |
 |---|---|---|---|
-| [claude-agent-sdk-client-migration](../02-PRD/claude-agent-sdk-client-migration/prd.md) | 通用/运行 | 进行中 | app-runtime 容器化运行时核心链路已 E2E 验证；剩余 release-gate + remove-legacy（见看板）|
-| [agent-config-injection](../01-需求池/agent-config-injection.md) | 通用 | 已完成 | 第一刀：L1/L2 结构化注入 + 模型/凭证/endpoint 接线 + env.variables（permission/HITL/publish 已拆出）|
+| [claude-agent-sdk-client-migration](../02-PRD/claude-agent-sdk-client-migration/prd.md) | 通用/运行 | 进行中 | Preview 功能主体已实现，历史本地 E2E 证据见验收文档；目标环境 release gate 未执行，旧链代码已删除但主聊天 app-runtime 接入未完成 |
+| [agent-config-injection](../01-需求池/agent-config-injection.md) | 通用 | 已完成 | L1/L2 结构化注入 + 模型/凭证/endpoint 接线 + env.variables 已实现；历史测试不代表当前工作树，目标环境 release gate 未执行；permission/HITL 与 Publish 为独立需求 |
 | [agent-session-history](../01-需求池/agent-session-history.md) | 运行 | 已完成 | preview/sessions 会话历史投影（SessionMessageView + 工具事件聚合）|
 | [agent-preview-chatgpt-ui](../01-需求池/agent-preview-chatgpt-ui.md) | 通用 | 已完成 | preview 会话前端 Phase1 骨架 |
 | [agent-preview-session-resume](../01-需求池/agent-preview-session-resume.md) | 运行 | 已完成 | SessionActor 区分创建/恢复，Runner 重启后 resume 续接 |
@@ -58,8 +58,8 @@ Dify legacy Agent / Workflow / Sandbox / Socket.IO 执行层已大规模剥离�
 
 | 需求 | 状态 | 优先级 | 依赖 / 说明 |
 |---|---|---|---|
-| [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | 迁移主体已完成，待目标环境真实 E2E 发布门禁（storage-opt 配额 / 节点不可用场景）|
-| [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 旧链代码已删除（全局 Worker + Redis 队列 + CLI subprocess + 三个 chat 端点）；**主聊天切 app-runtime 与 release-gate 依赖解耦后延**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
+| [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | Preview 功能主体已实现；目标环境真实 E2E、容器规格、storage-opt 配额、节点不可用场景均待执行，未通过前不得宣称发布完成 |
+| [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 2026-09-03、commit `8bca5a5f` 删除旧全局 Worker + Redis 队列 + CLI subprocess + 三个旧 chat 端点；**主聊天切 app-runtime 与 release gate 均未完成**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
 | [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
 
 ### 通用分区 · 第二期可用性（配置注入第一刀拆出）

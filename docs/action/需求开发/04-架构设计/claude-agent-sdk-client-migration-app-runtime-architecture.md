@@ -1,6 +1,6 @@
 # Claude Agent SDK Client 迁移 — App 容器运行时架构设计
 
-> 状态: 已完成 | 日期: 2026-08-18 | 完成口径: 2026-09-02（架构已落地实现、核心链路本地 E2E 验证；遗留已拆独立需求，见迁移测试验收文档结论）
+> 状态: 已完成 | 日期: 2026-09-06 | 完成口径: 核心 Preview 链路已落地；本文保留 2026-08-18 目标设计与历史快照，但未实现项必须明确标注，不得按目标态宣称当前能力。
 
 ## 关联文档
 
@@ -22,7 +22,7 @@
 - 每条 Session 可在任意 Worker 恢复；
 - 全局共享 Agent Worker 消费所有 App 的输入。
 
-本文所述 App 容器化运行时方向已经设计压测（见上方"设计压测"链接）并在第一期实现中经真实浏览器 E2E 验证（核心链路：冷启动 / 多轮 / Stop / 刷新恢复 / 会话 resume / 删除回收，见 [08-测试验收/claude-agent-sdk-client-migration.md](../08-测试验收/claude-agent-sdk-client-migration.md)）。实现细节以当前代码 `api/core/agent_sdk/`（`node/`、`runner/`、`adapters/claude_agent_sdk_runtime.py`）为准；旧 subprocess Worker 链（`worker.py` / `adapter.py`）尚未退役，仍是主聊天链路，Preview 链路才走本文所述新运行时。
+本文所述 App 容器化运行时方向已经设计压测；实现细节以当前代码 `api/core/agent_sdk/`（`node/`、`runner/`、`adapters/claude_agent_sdk_runtime.py`）与 agent-v2 Preview 路由为准。旧全局 Worker、Redis 队列、自管 CLI subprocess 与旧 chat 端点已于 2026-09-03 删除，但主聊天生产入口尚未接入 app-runtime。需特别区分：当前 Preview 已有 JSON ACK + Session SSE、多轮与显式 Stop/历史读取，但没有 SSE replay、自动 history hydration、idle sweep 或完整 generation fencing；这些不得由历史 E2E/目标设计外推为已实现。
 
 ## 1. 结论
 
@@ -103,7 +103,8 @@
 
 ```text
 GET  /health
-POST /sessions/{session_id}/messages     # 消息入队并返回 SSE，首事件 message_accepted
+POST /sessions/{session_id}/messages     # 消息入队并返回 JSON ACK
+GET  /sessions/{session_id}/events       # Session SSE；只推送订阅后的事件，无 replay
 POST /sessions/{session_id}/stop         # interrupt 当前 Run
 GET  /sessions                            # list_sessions 投影
 GET  /sessions/{session_id}/messages      # get_session_messages 投影
@@ -115,8 +116,11 @@ POST /sessions/{session_id}/close         # disconnect Client，不删文件
 ```text
 POST /sessions/{session_id}/messages
 Body: { "client_message_id": uuid, "text": str, "files": [{"path","name"}] }
-返回 SSE，事件 message_accepted / message / agent_thought / message_end / error
-事件公共字段: session_id, run_id, sequence, sdk_uuid
+返回 JSON ACK；当前 `files` 未继续传给 runtime
+
+GET /sessions/{session_id}/events
+返回 Session SSE：message_accepted / message / agent_thought / message_end / error / system
+`sequence` 仅在当前 actor live epoch 内递增；Actor 重建可归零，不是持久 replay cursor
 
 POST /sessions/{session_id}/stop
 Body: { "client_message_id": uuid } → { "accepted": true }
@@ -128,8 +132,8 @@ POST /sessions/{session_id}/close → { "closed": true }
 
 标识约定：
 
-- `session_id` 为平台生成的 UUID，是路由与前端主键。
-- `sdk_session_id` 由 Claude SDK 回传，两者都持久化在 AgentSession 元数据中；平台以 UUID 为主键，SDK ID 用于 resume 与诊断。
+- `session_id` 为平台生成的 UUID，是路由与前端主键；**当前同一个值直接传给 Claude Agent SDK 作为新会话 `session_id`，后续也直接作为 `resume`**。
+- `sdk_session_id` 独立回填/双 ID 持久化是原目标设计，当前未实现为独立映射；调用方不得假设存在另一个 SDK ID。
 
 文件管理不经 Runner：由 Node Agent 直接读写宿主机 `/data/agent-apps/{app_id}`，不依赖容器运行，维护模式下仍可用。
 
@@ -175,8 +179,8 @@ XDG_CACHE_HOME=/app-data/runtime/cache
 
 - 每个 Session 独占一个 `ClaudeSDKClient`（依据官方源码：一个 Client 一个 transport、一个子进程、一个 output reader、一份 resume 上下文）。
 - 同一 App 容器内多个 Session 可并行创建 Client，共享 workspace 与 claude 目录。
-- Session Client 空闲 5 分钟 disconnect；下次请求重建并 resume。
-- Client、Run 状态仅存在 Agent Runner 内存；容器重启后按请求重建，崩溃时未完成 Run 视为中断。
+- **目标态**曾设定 Session Client 空闲 5 分钟 disconnect；**当前没有后台 idle sweep**，不会仅因超时自动执行该回收。
+- Client、Run 状态仅存在 Agent Runner 内存；容器重启后按请求重建，崩溃时未完成 Run 视为中断。当前 resume 直接使用平台 `session_id`。
 
 ### 6.2 输入与 Stop
 
@@ -186,12 +190,11 @@ XDG_CACHE_HOME=/app-data/runtime/cache
 
 ### 6.3 实时消息与 SSE
 
-- 发送消息接口直接返回 SSE，首事件为 `message_accepted`。
-- 文本只从 `StreamEvent` 的 `text_delta` 推送；`ResultMessage` 映射为 `message_end`/`error`。
-- 链路：Agent Runner 输出 SSE → Node Agent 原样转发 → Console API 原样转发 → 浏览器；中间层不重复解析正文。
-- 每 15 秒发送 `: ping` 心跳。
-- 每个 Run 的实时事件只绑定发起该消息的 SSE，其他页面靠刷新历史查看。
-- 浏览器断开不 interrupt，Run 继续；重连后通过 `list_sessions()` / `get_session_messages()` 恢复历史，不做 SSE 断点续传。
+- 发送消息 `POST` 当前返回 JSON ACK；实时输出通过独立 `GET /sessions/{session_id}/events` Session SSE 推送。
+- 文本从 SDK 流事件投影；`ResultMessage` 映射为 `message_end`/`error`。
+- 链路：Agent Runner Session SSE → Node Agent 代理 → Console API 代理 → 浏览器。
+- 当前不保存事件日志，不支持 `Last-Event-ID`/replay；`sequence` 只标识当前 actor live epoch 内顺序，Actor 重建可从 0 开始。客户端不能跨 epoch 去重，后续接入 history hydration 时必须重置水位。
+- 当前前端不会在 events 建连/重连时自动 hydration 历史；历史读取是显式操作，不能补齐所有断线实时语义。
 
 ### 6.4 Session 管理
 
@@ -202,17 +205,21 @@ XDG_CACHE_HOME=/app-data/runtime/cache
 
 ## 7. 文件
 
-- 上传经 Console API 代理到绑定节点，由 Node Agent 校验 tenant/owner/App 后写入 `workspace/uploads/`。
-- 命名 `uploads/{安全原文件名}`，重名追加 `-v1`、`-v2`；单文件最大 10 MB，单次最多 10 个，不限扩展名，权限 0755。
-- 发送消息用结构化 `files` 字段；Runner 校验路径属于 workspace 后，把路径追加到用户文本末尾，Claude 用 Read 等工具自行读取。
-- 前端可浏览、上传、下载、编辑、重命名、删除 workspace 与 claude；runtime 不展示。
+**当前态：**
+
+- 上传端点一次接收一个文件；Console API 当前读取整文件后代理到绑定节点，不是端到端 streaming multipart。
+- 当前没有代码门禁保证“单文件最大 10 MB、单次最多 10 个”；该数字只属于历史目标，不得对外宣称。
+- 消息请求虽可携带结构化 `files`，但附件尚未传给 runtime/SDK，未追加到 prompt，Agent 本轮不会因上传自动获得文件引用。
+- 前端当前没有独立 workspace 文件管理面板。
+
+**目标态：** 文件限额、流式代理、workspace 安全路径校验和附件 prompt/runtime 注入需分别实现并测试后再成为契约。
 - 文件 API 与 Claude 并发修改均采用最后写入生效，不做锁与冲突检测。
 
 ## 8. 配置与凭证
 
 - CLAUDE.md、Skills、Agents、Commands、Plugins、MCP、Settings 以 workspace 内文件管理（持久），重建 Client 时通过 `setting_sources=["project","local","user"]` 加载。
 - Provider API Key、内部 Token、App ID、端口等由 Node Agent 在创建容器/创建 Client 时注入，不写入 workspace 配置文件。
-- 第一期开放全部工具（Read/Write/Edit/Grep/Glob/Bash/WebSearch/MCP/Agents/Skills/Plugins），API Key 直接注入容器环境，接受被读取风险。
+- **当前权限态**：runtime 使用 `bypassPermissions`，并把同一工具集合同时作为 `tools`（模型可见）与 `allowed_tools`（自动批准）传入；因此当前没有工具审批保障。后续 HITL 必须拆分 `tools`、`allowed_tools`、`disallowed_tools`，让非自动批准工具进入权限规则与 `can_use_tool`；API Key 直接注入容器环境的读取/外传风险仍需单独治理。
 - 配置更新不主动重启现有 Client；Client 空闲释放或前端主动关闭后，下次重建加载最新配置与凭证。
 
 ## 9. 容器与资源
@@ -230,7 +237,7 @@ XDG_CACHE_HOME=/app-data/runtime/cache
 ## 10. 生命周期
 
 - 创建：控制面选健康节点写 `AppInstance(status=initializing, node_id)` → Node Agent 创建持久目录 `workspace/`（含 `.claude`、`uploads`）与 `claude/` → **启动容器做一次自检**（Runner /health、`claude-agent-sdk` 可导入且版本正确、cwd/CLAUDE_CONFIG_DIR 可写、Claude Runtime 可初始化）→ 通过则停止并删除容器、`status=ready`；失败则回滚目录与记录，创建失败。
-- 空闲：Session Client 5 分钟 disconnect；App 容器整体空闲 30 分钟后停止并删除，目录保留。
+- 空闲（目标态）：Session Client 5 分钟 disconnect、App 容器 30 分钟停止并删除；**当前 idle sweep 未实现**，只有显式 close/drain/recreate/delete 等路径会触发生命周期动作。
 - 冷启动：请求到达时在原节点按最新镜像重建容器并挂载原目录，Client 按需 resume。
 - 崩溃/unhealthy：不自动重启，标记异常，下次请求重建。
 - Node Agent 重启：扫描 `label=agentforge-app` 容器全部删除并保留目录，清理端口与失效 Token，按需重建。
@@ -240,8 +247,8 @@ XDG_CACHE_HOME=/app-data/runtime/cache
 
 - 配额统计对象为 App 持久目录（`workspace/` + `claude/`）；容器默认层由 Docker 写满上限单独兜底（见第 9 节），不计入 App 配额。
 - 节点剩余空间低于总量 10% 或低于 20 GB：进入保护状态，不分配新 App、不接受上传。
-- 单 App 软上限 10 GB。10–12 GB：拒绝上传，容器继续运行，用户可删文件。
-- 超过 12 GB：停止并删除运行容器，启动受限维护容器，仅允许浏览、下载、删除（workspace 与 claude 均可删），禁止上传/编辑/新建；降到 10 GB 以下后恢复正常。
+- **当前配置默认软配额为 5 GB**。文档旧版“10 GB 软上限、12 GB 维护阈值”是历史设计快照，不是当前默认值。
+- 配额达到后的完整维护模式状态机仍应以实际代码为准；不得仅凭历史阈值宣称 10–12 GB 分段策略已落地。
 
 ## 12. 数据模型
 
@@ -269,7 +276,7 @@ agent_app_instances
 - tenant_id          # 租户边界
 - node_id            # FK -> nodes.node_id，绑定永久，直到 App 删除
 - status             # initializing/ready/running/stopped/unavailable/maintenance/deleting
-- generation         # 容器代次，每次重建递增，丢弃旧容器/旧 Node Agent 进程迟到的状态回写
+- generation         # 目标态容器代次；字段存在，但当前未实现 generation fencing/迟到回写校验
 - container_id       # nullable
 - local_data_path    # /data/agent-apps/{app_id}
 - created_at
@@ -317,8 +324,8 @@ AGENT_APPS_ROOT=/data/agent-apps
 
 ## 14.2 前端范围（第一期）
 
-- 只做对话：Session 列表（list_sessions）、历史消息（get_session_messages）、发送消息 SSE（首事件 message_accepted）、Stop、App 实例状态展示。
-- 保留消息输入框的文件上传按钮，上传后作为结构化 `files` 附加发送。
+- 只做对话：Session 列表、历史消息、消息 POST JSON ACK、独立 Session events SSE、Stop、App 实例状态展示。
+- 保留消息输入框的文件上传按钮；当前上传与结构化 `files` 尚未贯通 runtime，不能宣称附件已供 Agent 使用。
 - 不做独立 Workspace 文件树浏览/编辑/删除面板（延后）。
 
 ## 15. 运行时后端抽象
@@ -353,12 +360,12 @@ AppRuntime
 
 ### 16.1 Task 1–5 代码处置
 
-处置策略：保留在分支历史，不立即回滚；新计划重新实现，旧模块在专门的清理阶段随其他 legacy 一并清理。
+历史处置策略曾是保留分支历史并在专门阶段清理；截至 2026-09-03，旧全局 Worker、Redis 队列、自管 CLI subprocess 与旧 chat 端点已从活代码删除。下表同时保留原任务方向和当前处置结果。
 
 | 内容 | 与新方向 | 处置 |
 |---|---|---|
 | Task 1：SDK 版本锁定、Contract Probe | 一致 | 保留，Probe 扩充容器内验证 |
-| Task 2：AgentSession 元数据模型、契约 | 部分一致 | 改造：去掉 storage_prefix、owner_generation 等对象存储/跨 Worker 字段，改为 App 绑定 + session_id/sdk_session_id |
+| Task 2：AgentSession 元数据模型、契约 | 已被当前方向取代 | 当前不建独立 Session 映射表；平台 `session_id` 直接作为 SDK create/resume 标识，`sdk_session_id` 只保留为事件诊断字段 |
 | Task 3：Repository CAS、cursor、owner fencing | 不一致 | 废弃：改为 App→Node 绑定，不需要跨 Worker fencing |
 | Task 4：Redis Session Streams | 不一致 | 废弃：改内网 HTTP + 容器内 Queue + SSE |
 | Task 5：DifySessionStore chunk / Workspace / Credential | 大部分不一致 | 废弃 chunk/SessionStore；Workspace、Credential 思路部分参考 |
@@ -380,8 +387,8 @@ AppRuntime
 1. 上传直传节点、节点不可用：Console API 上传前查 AppInstance，节点不可用返回 409 `app_instance_unavailable`，前端提示重试，不缓存、不排队、不转存。
 2. `setting_sources=["project", "local", "user"]`，第一期全加载，Probe 校验。
 3. workspace 空目录由 Node Agent 在创建 App 时初始化持久目录：`workspace/`（含 `.claude`、`uploads`）与 `claude/`，不预置配置文件，owner/权限匹配容器内非 root 用户；`runtime/` 在容器默认层由启动时创建，不持久。
-4. Node Agent ↔ Runner HTTP 契约与标识约定见 4.2；session_id 平台 UUID 为主键，sdk_session_id 一并持久化。
-5. Task 1–5 代码处置见 16.1：保留历史、不回滚、清理阶段处理。
+4. Node Agent ↔ Runner HTTP 契约与标识约定见 4.2；当前 `session_id` 既是平台 UUID 主键，也是 SDK 新会话与 resume 使用的标识，不存在独立 `sdk_session_id` 持久映射。
+5. Task 1–5 代码处置见 16.1：保留 Git 历史；与当前方向冲突的旧运行链已于 2026-09-03 从活代码删除。
 6. 实施前 Probe 清单见 18.1。
 
 ### 18.1 实施前真实 Probe 清单（容器内执行）
@@ -400,7 +407,7 @@ AppRuntime
 9. `cwd`、`CLAUDE_CONFIG_DIR`、`HOME`、`TMPDIR`、`XDG_CACHE_HOME` 生效。
 10. 容器默认层写满上限与 OOM/PID 限制下的失败可观测。
 
-**构建前置（阻塞项）**：Dockerfile 引用的 `dify-agent/`（本地包 + claude-agent-sdk 依赖）目录当前不在仓库，镜像可能构建不出；App 容器镜像与（如共享镜像的）Node Agent 镜像构建链路须先补齐。
+**历史构建阻塞已解除**：旧 Dockerfile 曾依赖仓库中缺失的 `dify-agent/`；当前已由独立 `agent-runner` target 与 runner dependency group 取代。镜像规格与目标环境可运行性仍需 release gate 验证。
 
 ## 19. 下一步
 

@@ -2,7 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> 状态：已确认（计划编制）| 日期：2026-08-18
+> 状态：已完成（历史实施基线）| 日期：2026-09-06
+>
+> **历史快照说明：** 本计划记录 2026-08-18 的实施拆解，Task、接口草图与测试片段用于追溯当时方案，不等同于当前代码或当前契约，也不应按未勾选项重新执行。当前 Session 行为以 [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md) 和代码为准；关键收敛包括：消息 `POST` 只返回 JSON ack，浏览器通过独立 `GET .../events` 长连接收取 Session 事件；平台 `session_id` 直接作为 SDK 创建/恢复 ID；5 分钟 idle sweep 尚未接线；附件上传后端能力存在，但 Composer 附件入口当前仍禁用。
+>
 > 本计划取代旧“对象存储 SessionStore + immutable chunk + Redis Wakeup/Input/Event Streams + 跨 Worker owner fencing”任务链。旧 Task 1–5 已提交代码按架构 §16.1 保留分支历史、不回滚，其退役由独立需求 [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) 处置。
 
 **Goal:** 把 Agent Console Preview 迁移到「App 绑定节点的容器化运行时」：一个 App = 一台绑定 Node 上的一个 Docker 容器 + 一套本地文件空间，容器内每个 Session 独占一个 `ClaudeSDKClient`，会话由 Claude Code 本地文件承载。
@@ -17,11 +20,11 @@
 
 - G-1：`apps` 与 `agent_app_instances` 为 1:1，`app_id` 唯一。
 - G-2：节点身份建 `nodes` 注册表（node_id/internal_url/status）；心跳、资源水位写 Redis，不落主表。
-- G-3：`agent_app_instances.generation` 保留，语义为「容器代次」，每次重建递增，仅用于丢弃旧容器/旧进程迟到回写，非跨 Worker 抢占。
+- G-3（目标语义，当前未完整实现）：`agent_app_instances.generation` 表示容器代次；当前状态更新已有 generation 条件过滤，但 recreate/refresh 尚未递增，因此跨重建 fencing 仍待补齐。
 - G-4：`heartbeat_at`、`storage_bytes`、`last_active_at`、`runtime_url`、当前 model 等高频易变字段写 Redis，不入主表。
 - G-5：Console API→Node Agent 的 SSE 用 gevent 协程流式代理；不在 Console API 引入 asyncio 事件循环。
 - G-6：新建 `preview/sessions` surface，不复用旧 `chat-messages`。
-- G-7：`session_id` 为平台 UUID（创建即定、路由与前端主键）；`sdk_session_id` 首条消息/ResultMessage 回传后回填，未回传留空，仅 resume/诊断；旁路回填不解析正文、不改字节流。
+- G-7（历史设计，已收敛）：本计划原设 `session_id` 与回填的 `sdk_session_id` 两个标识。当前实现由平台生成 `session_id`，首次打开直接作为 SDK `session_id`，本地会话存在时以同值 `resume`；兼容 wire 字段 `sdk_session_id` 不构成第二个路由身份。
 - G-8：Node Agent 为独立部署单元（代码在 api 工程，独立 entrypoint `entrypoints/agent_node.py`，与现有 agent_worker 同构），部署为专用 App 节点的宿主机 systemd 服务，该节点不跑 Console API（持 Docker Socket≈宿主 root，同机会击穿多租户）。
 - G-9：容器内非 root 固定 UID；Node Agent 创建目录后 `chown` 到同 UID，保证挂载卷可写。
 - G-10：App 节点与控制面/DB/Redis 节点物理分离；控制面沿用 compose，App 节点用 systemd。
@@ -35,13 +38,13 @@
 - 工具：第一期开放全部工具（Read/Write/Edit/Grep/Glob/Bash/WebSearch/MCP/Agents/Skills/Plugins）；`setting_sources=["project","local","user"]`；API Key 由 Node Agent 注入容器环境，不写 workspace 配置、不落库。
 - 容器：rootful daemon 仅 Node Agent 访问；容器内非 root、drop ALL caps、no-new-privileges、不挂 docker.sock；2GB 内存/1CPU/256 PID；允许全部外网；json-file 日志 10MB×3；`GET /health` 30s×3 失败标记 unhealthy、不自动重启、下次请求重建。
 - 目录：`/data/agent-apps/{app_id}/{workspace,claude}` 持久，`runtime/` 与依赖在默认层；`cwd=/app-data/workspace`、`CLAUDE_CONFIG_DIR=/app-data/claude`、`HOME/TMPDIR/XDG_CACHE_HOME` 在 `/app-data/runtime/*`。
-- Session：每 Session 一个 `ClaudeSDKClient`（一 transport/一子进程/一 output reader/一 resume 上下文）；内存 `asyncio.Queue` 串行 `query()`/`interrupt()`，支持 mid-turn；Client 空闲 5 分钟 disconnect；容器整体空闲 30 分钟停删留目录。
+- Session：每 Session 一个 `ClaudeSDKClient`（一 transport/一子进程/一 output reader/一 resume 上下文）；内存 `asyncio.Queue` 串行 `query()`/`interrupt()`，支持 mid-turn。**历史目标**为 Client 空闲 5 分钟 disconnect、容器整体空闲 30 分钟停删留目录；当前仅有 idle 判定能力，5 分钟周期 sweep 未接线，不得宣称已自动回收。
 - Stop：`interrupt()` 后 drain 到 `ResultMessage`，映射中性 `error(status=499, code=agent_stopped)`，Session 保留可继续。
-- SSE：`message_accepted`/`message`(仅 StreamEvent text_delta 增量)/`agent_thought`(tool_use_id)/`message_end`(仅结束当前 Run)/`error`；公共字段 `session_id`/`sdk_session_id`/`run_id`/`sequence`/`sdk_uuid`；15s `: ping`；三段原样透传、不持久化、不做断点续传；浏览器断开不 interrupt。
-- 文件：上传经 Console API 代理到绑定节点，写 `workspace/uploads/{安全原文件名}`，重名 `-v1/-v2`，权限 0755，单文件≤10MB、单次≤10 个、不限扩展名；节点不可用返回 409 `app_instance_unavailable`；文件管理由 Node Agent 直读写宿主机目录，不经 Runner，维护模式可用；最后写入生效，不加锁。
+- SSE：当前浏览器先以 `POST .../messages` 注入消息并接收 JSON ack，再通过独立长连接 `GET .../events` 接收该 Session 所有 Run 与系统通知；事件仍为 `message_accepted`/`message`(仅 StreamEvent text_delta 增量)/`agent_thought`(tool_use_id)/`message_end`(仅结束当前 Run)/`error`，15s `: ping`，不持久化、不做断点续传，浏览器断开不 interrupt。下文“消息 POST 直接返回 SSE”均为历史接口草图。
+- 文件：上传后端与 transport 能力已存在，可写入 `workspace/uploads/{安全原文件名}`；但当前 assistant-ui Composer 的附件按钮明确禁用（coming soon），因此不能把“用户已可从当前输入框上传并发送附件”作为当前验收事实。原 10MB/10 个/扩展名规则属于历史设计基线，现行门禁以当前接口契约和实现校验为准。
 - 多租户：最终 RBAC 只在 Console API（按 app_id 校验 tenant/owner chain，不匹配统一 404）；Node Agent/Runner 只做路径与容器归属校验，不重做 RBAC。
 - 范围：只做 Preview / 单一使用者，一个 App 共享单一文件空间；不迁移 Build/Debug、app-id Chat、Service API；不做多用户独立实例、Session 删除/重命名、前端独立文件面板。
-- 阻塞前置：**Probe #1** = Claude 核心/会话数据只写 `claude/` 与 `workspace/`（决定持久挂载范围）；**镜像构建** = `api/Dockerfile:27-28` 引用的 `dify-agent/` 目录当前不在仓库，镜像构建不出，必须先补链路。
+- 当前前置：**Probe #1** = Claude 核心/会话数据只写 `claude/` 与 `workspace/`（决定持久挂载范围）。历史 `dify-agent/` 缺失问题已由独立 `agent-runner` target 解除；当前镜像仍需按 release gate 做真实构建与运行验证。
 - 后端命令从仓库根用 `uv run --project api`；integration/真实 SDK/容器测试为 CI 或目标测试环境执行，不把外部依赖伪装成单测。
 - 每个 Task 实施前读最近 scoped `AGENTS.md`；独立走 Red → Green → targeted checks → commit。
 
@@ -94,7 +97,7 @@ async def test_claude_writes_only_persisted_dirs(app_runtime_probe):
 - [ ] **Step 2: 运行并确认构建/依赖/Probe 缺失**
 
 Run: `docker build -f api/Dockerfile -t agentforge-app-probe api 2>&1 | tail -20`
-Expected: FAIL，报 `dify-agent/` 路径不存在（COPY 失败），确认阻塞点。
+历史 Expected：旧 Dockerfile 因 `dify-agent/` 路径不存在而 COPY 失败；该阻塞已由当前独立 `agent-runner` target 解除。本步骤仅保留为历史排障记录。
 
 - [ ] **Step 3: 补齐构建链路与 Probe fixture**
 
@@ -311,7 +314,7 @@ Expected: FAIL `ModuleNotFoundError`。
 
 - [ ] **Step 3: 实现**
 
-`SessionActor`：内存 `asyncio.Queue`，单 input writer 串行 `query()`/`interrupt()`；单 output reader 消费 SDK 事件转 `SseEvent`；首事件 `message_accepted`；`message` 仅取 text_delta 增量；Stop 记水位→interrupt→丢弃旧输出到 aborted Result→发 `agent_stopped`；success Result→`message_end`；`idle_seconds` 供 5 分钟 disconnect。`SessionRegistry` 维护 `session_id → SessionActor`。投影函数把 SDK 只读结果转 `SessionMessageView`。
+`SessionActor`：内存 `asyncio.Queue`，单 input writer 串行 `query()`/`interrupt()`；单 output reader 消费 SDK 事件转 `SseEvent`；首事件 `message_accepted`；`message` 仅取 text_delta 增量；Stop 记水位→interrupt→丢弃旧输出到 aborted Result→发 `agent_stopped`；success Result→`message_end`；`idle_seconds` 原计划供 5 分钟 disconnect（当前只有判定，未接周期 sweep）。`SessionRegistry` 维护 `session_id → SessionActor`。投影函数把 SDK 只读结果转 `SessionMessageView`。
 
 - [ ] **Step 4: 验证**
 
@@ -393,9 +396,9 @@ git commit -m "feat: add claude agent sdk runtime adapter"
 **Interfaces:**
 
 - Consumes: Task 4 SessionRegistry/SessionActor、Task 5 runtime、05 §5 端点。
-- Produces: asyncio HTTP app（`GET /health`、`POST /sessions/{id}/messages` 返回 SSE、`POST /sessions/{id}/stop`、`GET /sessions`、`GET /sessions/{id}/messages`、`POST /sessions/{id}/close`）；Bearer Token 校验中间件；`entrypoints/agent_runner.py` 组装 registry+runtime+workspace/claude 路径。
+- Produces（历史任务定义，已由当前契约替代）：asyncio HTTP app。当前实际 surface 为 `GET /health`、`POST /sessions/{id}/messages` 返回 JSON ACK、独立 `GET /sessions/{id}/events` 返回 Session 级 SSE，以及 Stop/list/get/close；Bearer Token 校验中间件；`entrypoints/agent_runner.py` 组装 registry+runtime+workspace/claude 路径。
 
-- [ ] **Step 1: 写 Bearer 校验、SSE 首事件、健康检查失败测试**
+- [ ] **Step 1（历史测试草图）: 写 Bearer 校验、消息 ACK / events SSE、健康检查失败测试**
 
 ```python
 async def test_messages_requires_token_and_streams_accepted(client):
@@ -629,7 +632,7 @@ Expected: FAIL。
 
 - [ ] **Step 3: 实现**
 
-`resolve_for_request`：owner chain 404 → 查实例 → 查 node online/水位 → unavailable/离线/deleting 抛 `AppInstanceUnavailable`、maintenance 抛 `AppInstanceMaintenance`。状态跃迁带 generation 条件 UPDATE，旧 generation rowcount=0。创建：选节点→initializing→调 Node ensure 自检→ready，失败回滚。删除：deleting→Node destroy→删记录+清 Redis。对 Node 的 I/O 不在打开事务内。`NodeAgentClient` gevent 逐块流式，不解析正文，仅嗅探 sdk_session_id 旁路回填。
+`resolve_for_request`：owner chain 404 → 查实例 → 查 node online/水位 → unavailable/离线/deleting 抛 `AppInstanceUnavailable`、maintenance 抛 `AppInstanceMaintenance`。状态跃迁带 generation 条件 UPDATE，旧 generation rowcount=0。创建：选节点→initializing→调 Node ensure 自检→ready，失败回滚。删除：deleting→Node destroy→删记录+清 Redis。对 Node 的 I/O 不在打开事务内。`NodeAgentClient` gevent 逐块流式；“嗅探 `sdk_session_id` 旁路回填”是历史双 ID 设计，当前不用于建立独立映射。
 
 - [ ] **Step 4: 验证**
 
@@ -645,7 +648,9 @@ git commit -m "feat: orchestrate app instances and node scheduling"
 
 ---
 
-### Task 11: Preview surface（Console API 路由 + SSE + 上传）
+### Task 11: Preview surface（Console API 路由 + SSE + 上传，历史接口草图）
+
+> 当前差异：`POST .../messages` 返回 JSON ack；Session 级 SSE 使用独立 `GET .../events` 订阅。以下测试片段与“POST 透传 SSE”步骤保留为历史实施基线，不代表当前接口。
 
 **Files:**
 
@@ -896,6 +901,6 @@ git commit -m "test: gate preview app runtime release"
 
 - Node Agent 与 Runner 的 HTTP 栈（aiohttp 等）与异步 Docker 客户端选型：Task 6/8/9 实施时定，接口契约不变。
 - `delete_session`/`rename_session` 在 0.2.139 的实际可用性：Task 0/5 Probe 确认；第一期不做删除/重命名，不阻塞。
-- session_id↔sdk_session_id 映射是否需独立 `agent_sessions` 表：若跨重建稳定引用需要则加最小表（data TRD 已预留），否则仅存 session_id 列表 + 投影。
+- `session_id↔sdk_session_id` 映射表是历史开放问题，当前已关闭：平台 `session_id` 直接用作 SDK create/resume ID，不新增双 ID 映射表。
 - 容器默认层 `--storage-opt size` 依赖存储驱动（overlay2 + xfs pquota）：Task 7/14 目标环境验证。
 - App 容器镜像瘦身（后续优化，非第一期）：当前复用 Dify 全后端镜像（约 4.94GB，.venv 2.75GB + Node/Claude Code/字体/编译链）。第一期用现有镜像验证跑通；后续做只含 Claude Code runtime + Agent Runner 必需依赖的精简镜像，剥离向量库/知识库/provider 等 Dify 专属大依赖，目标降到 1GB 级。Task 0 已验证现有镜像可构建（经 Docker Desktop 代理拉取 flask-restx GitHub fork 依赖）。

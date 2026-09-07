@@ -1,10 +1,10 @@
 # Claude Agent SDK Client 迁移规划
 
-> 状态: 进行中 | 优先级: P0 | 日期: 2026-08-30
+> 状态: 进行中 | 优先级: P0 | 日期: 2026-09-07
 >
-> 核心 Preview 链路已 E2E 验证通过；剩余 M5 旧 CLI/Worker 链退役（旧 subprocess 仍是主聊天链路）。详见第 4 节实际进度更新。
+> Preview 功能主体已实现；2026-08-30、commit `78731a90` 留有本机核心链路 E2E 的历史通过记录，但本轮未重跑，且目标环境 release gate 仍未执行。当前消息模型为 **POST ACK + 独立 GET events 流**。
 >
-> **进度收口（2026-09-02）**：设计与主体实现文档（PRD/TRD×6/架构/接口）已标「已完成」；roadmap 保持「进行中」因两项遗留未了，均已拆为独立需求：① 目标环境发布门禁 → [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md)；② 旧 Worker 链退役 → [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md)（以①通过为前置）。两者收尾后本 roadmap 方可转「已完成」。
+> **进度收口（2026-09-07）**：旧全局 Worker / Redis 队列 / 自管 CLI subprocess 代码已于 2026-09-03、commit `8bca5a5f` 删除，原旧 chat 端点下线；这不等于主聊天已接入 app-runtime，也不解除目标环境门禁。roadmap 保持「进行中」，直至 [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) 有目标环境通过证据，并另行完成主聊天生产入口接入。权限/HITL 与 Publish 数据层是独立需求，不纳入迁移主体完成判断。
 
 ## 关联文档
 
@@ -51,37 +51,41 @@
 - 严格 per-message exactly-once；文本阶段接受 Redis 重投导致的偶发重复；
 - 完整企业审计、消息正文/工具结果数据库镜像。
 
-## 3. 目标链路
+## 3. 当前链路与目标态
+
+### 当前态（2026-09-07 代码核实）
 
 ```text
-Preview API (Flask/gevent)
-  → tenant/owner/Agent 校验
-  → Redis 原子写 Input + Wakeup
-  → asyncio Agent Worker
-       → Session owner generation CAS
-       → SessionRunner / ClaudeSDKClient
-       → Shared Session Store (Dify Storage)
-       → Redis Event Stream
-  → Flask SSE
-  → Preview UI
-
-Celery/Beat
-  → stale owner、Wakeup pending、Stream/孤儿文件与后续 TTL 清理
+Preview UI
+  → Console API（tenant / owner / Agent 校验）
+  → POST message：提交输入并返回 ACK
+  → GET events：独立消费事件流
+  → Node Agent
+  → App 容器 Runner / ClaudeSDKClient
+  → App 节点本地持久目录（transcript + workspace）
 ```
+
+PG 只保存 App 实例的绑定/状态元数据，不保存 Session 行或完整 transcript；平台 `session_id` 直接兼作 SDK 会话标识。当前链路不使用迁移早期方案中的 Redis Wakeup/Input/Event Streams、Dify Shared Session Store、owner generation CAS 或全局 asyncio Agent Worker。
+
+### 目标态与未完成项
+
+- 目标环境 release gate 通过后，才可给出生产发布结论；当前仍未执行。
+- 旧链代码和旧 chat 端点已删除，但主聊天生产入口尚未接入 app-runtime。
+- permission/HITL 和 Publish 数据层分别由独立需求承接，不作为本路线图内“已实现”能力。当前 runtime 仍使用 `bypassPermissions`，且将模型可见工具集合同时传入 `tools` 与 `allowed_tools`（自动批准集合）；后续 HITL 不能只移除 bypass 并增加 callback，必须拆分可见、自动批准和禁止集合，并以危险工具真实触发 callback 作为门禁。
 
 ## 4. 里程碑
 
-> **实际进度更新（结合代码与 08-测试验收，2026-08-30）：** 本节里程碑按迁移最初的「SessionStore + 跨 Worker Resume」方向编制，后被 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代为「App 绑定节点 + 容器内文件 Session」方向，故 M1/M2/M4 中 Dify SessionStore Adapter、Redis Session 路由、跨 Worker Resume 等具体交付已不适用，以 app-runtime 架构为准重新理解。**核心 Preview 链路已经真实浏览器 E2E 验证通过**（冷启动/多轮/Stop/刷新恢复/会话 resume/删除回收，见 [08-测试验收](../08-测试验收/claude-agent-sdk-client-migration.md)）。**剩余：M5 旧 CLI/Worker 链退役未完成——`api/core/agent_sdk/worker.py` + `adapter.py` 仍存在且是主聊天链路（`console/agent/chat.py`），仅 Preview 走新 SDK 容器路；旧全局 Worker 整条链待独立退役。** 因此本规划尚不整体归档，待 M5 完成后再移入 99-归档。
+> **实际进度更新（代码与历史证据核实，2026-09-07）：** 本节里程碑按迁移最初的「SessionStore + 跨 Worker Resume」方向编制，后被 [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代为「App 绑定节点 + 容器内文件 Session」方向。2026-08-30、commit `78731a90` 留有核心 Preview 本地 E2E 的历史记录，但不代表当前工作树或目标环境门禁。2026-09-03、commit `8bca5a5f` 已删除旧 CLI/Worker 链和旧 chat 端点；主聊天接入 app-runtime 未随删除完成。因此本规划仍不归档。
 
 | 阶段 | 状态 | 交付 |
 |---|---|---|
-| M0 SDK contract probe | ✅ 已完成 | v0.2.139 wheel/runtime、Streaming Input、Stop、环境、消息 shape 验证（SessionStore 项随方向变更由容器内文件 Session 取代） |
-| M1 Session 数据与 Storage | ⚠️ 方向变更 | 原 Dify SessionStore Adapter 已不适用；改为容器内文件 Session + PG 权限/状态索引（`AgentRuntimeSession`），已落地 |
-| M2 Redis Session 路由 | ⚠️ 方向变更 | 原 Redis Wakeup/Input/Event Streams 已不适用；改为 App 绑定节点 + Node Agent + 容器 Runner，已落地 |
-| M3 Preview 接入 | ✅ 已完成 | 新 API/生成契约、SSE 适配、刷新和 Stop UI，已真实 E2E 验证 |
+| M0 SDK contract probe | ✅ 已完成（历史证据） | v0.2.139 wheel/runtime、Streaming Input、Stop、环境、消息 shape 验证（SessionStore 项随方向变更由容器内文件 Session 取代） |
+| M1 Session 数据与 Storage | ⚠️ 方向变更，已实现 | 原 Dify SessionStore Adapter 已不适用；改为容器内文件 Session + PG 权限/状态索引（`AgentRuntimeSession`） |
+| M2 消息与事件路由 | ⚠️ 方向变更，已实现 | 原 Redis Wakeup/Input/Event Streams 已不适用；改为 App 绑定节点 + Node Agent + 容器 Runner，前端采用 POST ACK + GET events |
+| M3 Preview 接入 | ✅ 功能已实现 | 新 API、事件适配、刷新和 Stop UI 已落地；本地真实 E2E 仅有 2026-08-30 历史证据，本轮未重跑 |
 | M4 多 Worker 与维护 | ⚠️ 方向变更 | 原跨 Worker Resume 已不适用（App 绑定单节点）；idle/清理/容量治理部分随沙箱路线继续 |
-| M5 CLI 遗留清理 | ⬜ 进行中 | 删除旧 Adapter、CLI preflight、旧测试；**旧 subprocess Worker 链未退役，仍是主聊天链路** |
-| M6 验收与归档 | ⬜ 进行中 | 真实 E2E 已通过、文档状态已更新；本规划待 M5 完成后移入归档 |
+| M5 CLI 遗留清理 | ✅ 代码删除完成 | `8bca5a5f` 已删除旧 Worker/Adapter/Redis 队列/CLI subprocess 与旧 chat 端点；主聊天 app-runtime 新入口未完成 |
+| M6 验收与归档 | ⬜ 进行中 | 目标环境 release gate 未执行；通过并留证、且主聊天接入另行完成前不归档 |
 
 ## 5. SDK Contract Probe 门槛
 
@@ -100,12 +104,23 @@ Probe 不通过时，Adapter 可以内部降级输入方式，但不得回退自
 
 ## 6. 完成定义
 
-- [ ] `claude-agent-sdk==0.2.139` 已锁定至 `pyproject.toml` / `uv.lock`；
-- [ ] 业务生产路径不再有 CLI subprocess、CLI 参数、stream-json、CLI preflight 或旧 Adapter fallback；
-- [ ] Shared Session Store、AgentSession、Session Reader、刷新恢复和跨 Worker Resume 可用；
-- [ ] mid-turn 输入、Stop 后继续同 Session、idle disconnect 和 owner generation 通过验证；
-- [ ] 文本、成功、错误 SSE 契约冻结；
-- [ ] 当前 config/tenant Provider 动态生效且不串租户；
-- [ ] Preview-only 真实前后端、双 Worker、文件、64KiB、Stop 和双租户 E2E 通过；
-- [ ] 文档、架构、ADR、契约和测试结论一致；
-- [ ] 本规划完成后归档；完整 Session 管理待在 app-runtime 基础上重新立项（原 [持久化路线](../99-归档/agent-session-persistence-roadmap.md) 已废弃归档）。
+### 功能实现
+
+- [x] `claude-agent-sdk==0.2.139` 已锁定至 `pyproject.toml` / `uv.lock`；
+- [x] Preview 使用 App 容器 Runner + ClaudeSDKClient，Session 采用容器内文件持久化与 PG 权限/状态索引；
+- [x] Preview 消息契约采用 POST ACK + GET events，支持 Stop、刷新与同 Session resume；
+- [x] 旧全局 Worker、Redis `agent_tasks`、自管 CLI subprocess、旧 Adapter 和旧 chat 端点已删除；
+- [ ] 主聊天生产入口接入 app-runtime。
+
+### 本地核心验证
+
+- [x] 2026-08-30、commit `78731a90` 留有 Preview 本地真实浏览器 + 容器 E2E 历史证据；
+- [ ] 针对当前工作树重新执行相关自动化测试与本地核心 E2E。本轮文档修订未执行测试，历史证据不得替代本项。
+
+### 目标环境发布门禁
+
+- [ ] 在目标环境完成三段链路、容器规格、storage-opt 配额、节点不可用场景并归档证据；
+- [ ] 发布门禁通过前不得宣称迁移“发布完成”；
+- [ ] 文档、架构、ADR、契约和测试结论与当前代码一致后归档本规划。
+
+permission/HITL 与 Publish 数据层分别由独立需求承接，不纳入上述迁移主体实现清单；完整 Session 管理待在 app-runtime 基础上重新立项（原 [持久化路线](../99-归档/agent-session-persistence-roadmap.md) 已废弃归档）。

@@ -2,7 +2,7 @@
 
 > 状态: 已完成 | 日期: 2026-09-01
 >
-> 交付范围：C-1~C-3 / I-1 / I-3 / I-4 / I-5 / I-8 / E-1 / M-1 已实现并测试通过（分支 `feat/agent-config-injection`）。I-2 权限菜单 + M-3 HITL + M-2 限流、E-3 发布数据层、C-4 provider 校验已拆为独立后续需求（见 §3.1 范围调整）。
+> 交付范围：C-1~C-3 / I-1 / I-3 / I-4 / I-5 / I-8 / E-1 / M-1 已实现并测试通过（分支 `feat/agent-config-injection`）。独立 HITL/permission（含 AskUserQuestion / ExitPlanMode 解禁）与 Publish/role-aware resolver 明确不属于第一刀；M-2 的后端 system/rate-limit notice 已有部分实现，前端与 E2E 闭环仍归后续需求；C-4 provider 校验归 Publish 数据层需求。
 
 > **范围说明**：本 PRD 只覆盖决策记录定的**第一刀边界**（让 preview 从"裸 Claude Code 运行时"变成"真正按 `AgentSoulConfig` 运行的 agent"，作为删旧全局 Worker 链的前置）。24 项配置的完整取舍见[决策记录](../10-决策记录/agent-config-injection-decisions.md)；标注"独立后续工程 / 对外开放前必做 / 明确不做"的项不在本期。
 
@@ -36,7 +36,7 @@
 
 ### 目标（一句话）
 
-让编辑者在 preview 里配置的 Agent 身份（人设、模型、凭证、权限、工具集），**真正穿过 `ensure` 注入容器并生效**；并打通"agent 问用户 / 危险工具审批"的双向交互通道，使 preview 可以在**非 bypass**模式下安全运行。
+让编辑者在 preview 里配置的 Agent 身份与第一刀运行参数（人设、模型、租户凭证、工具选择、max_turns、effort、明文 env）**真正穿过 `ensure` 注入容器并生效**。非 bypass permission、危险工具审批、AskUserQuestion / ExitPlanMode 与 Publish 是独立需求，不属于本 PRD 的完成口径。
 
 ### 两个必须先说清的安全洞（本需求要堵的）
 
@@ -87,7 +87,7 @@
 |---|---|---|---|
 | I-1 | 系统提示词追加式 | 1 | Agent 系统提示词 = Claude Code preset **追加** Agent 人设（非替换）；旧链的替换式行为不复现；按 SDK 0.2.139 追加式字段落地 |
 | I-2 | 权限菜单机制 | 5 | `build_options` 不再硬编码 bypass；权限来自配置；编辑者可在 preview 定义 publish 下终端用户可选的 permission 集（含 bypass）；preview 下编辑者可直接用任意模式 |
-| I-3 | 工具白名单 | 6 | `build_options` 不再硬编码 `ALL_TOOLS`；工具集来自 `AgentSoulSdkConfig.allowed_tools`；平台不设硬上限；空配置的兜底行为在 TRD 明确 |
+| I-3 | 工具选择接线（历史字段名 `allowed_tools`） | 6 | 第一刀按配置收窄最终工具集合；工具分类引用 `web/features/agent-v2/agent-composer/builtin-tools.ts`，不在文档复制固定清单。当前 runtime 仍将该集合同时传给 `tools`（模型可见集合）与 `allowed_tools`（自动批准子集）并固定 bypass；正确拆分及 `disallowed_tools`/`can_use_tool` 归独立 HITL/permission 需求 |
 | I-4 | max_turns 失控保护 | 8 | 注入配置值（默认 200），替掉"用 SDK 默认"；不在 UI 暴露 |
 | I-5 | effort | 9 | 注入配置值（默认 high），SDK 0.2.139 已确认支持 `--effort`；不在 UI 暴露 |
 | I-6 | disallowed_tools 兜底 | 7 | 不作为编辑者配置项；仅平台内部兜底（若 SDK 有隐式默认工具，核实关闭） |
@@ -110,9 +110,9 @@
 | E-2 | 开场白 + 建议问题 | 20 | 保留，纯前端渲染，不涉运行时注入（前端项） |
 | E-3 | 发布数据层接线 | 判断三 | 点发布：`DRAFT` → 建 `AgentConfigSnapshot` → `active_config_snapshot_id` 指过去 → **首次真正把 `active_config_is_published` 置 True**；**不做双实例**（走路径甲，edit/published 共用容器，只在"读哪份配置"分叉） |
 
-### 3.2 HITL 双向通道（M-3，第一刀最重的一块，架构级）
+### 3.2 HITL 双向通道（M-3，历史需求项；已拆出，不属于第一刀）
 
-**为什么必须和权限菜单一起做**：只要权限菜单（I-2）给了非 bypass 档，SDK 就会发 `can_use_tool` 请求，**必须有通道接住否则会话卡死**。当前链路整条单向——Runner 只收"发消息 / 停止"，没有"回答问题 / 审批"的通道；发新消息只会起新 run，解不开在途请求。AskUserQuestion / ExitPlanMode 也不是独立消息类型，就是普通 tool_use，需靠此通道 + 前端渲染才能作答。
+**当前准确语义**：`tools` 是模型可见集合，`allowed_tools` 是自动批准子集，`disallowed_tools` 明确禁止；只有权限判定仍需交互时 SDK 才调用 `can_use_tool`。当前 runtime 把同一最终集合同时传给 `tools`/`allowed_tools`，固定 `bypassPermissions` 且未传回调，所以不存在真实审批点。AskUserQuestion / ExitPlanMode 当前还被工具策略过滤，不是“已经作为普通 tool_use 流到前端”。本节只保留历史需求索引，具体设计与验收以 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) 为准；实现前必须对锁定的本地 0.2.139 wheel 做 Probe。
 
 | 编号 | 功能 | 验收标准 |
 |---|---|---|
@@ -144,10 +144,10 @@
 ## 5. 依赖与前提
 
 - 依赖新容器运行时链已落地（Console API → Node Agent → 容器 Runner，见 client-migration 决策）。
-- 依赖 `AgentConfigSnapshot` + `active_config_snapshot_id` 数据层已在用（旧链已读写，**非空壳**）。
+- 当前 Save 会创建 immutable `AgentConfigSnapshot` 并更新 `active_config_snapshot_id`，因此 Preview 当前读 active snapshot；目标态“Preview live draft / Published frozen snapshot”尚未实现，也尚无 role-aware resolver，归 [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)。
 - 依赖 `get_anthropic_runtime_credentials`（`credentials.py`）已能按 tenant+model 解析真凭证（现只服务旧链，本期接进新链）。
 - **前提铁律**：删旧全局 Worker 链**必须在本需求的 C/B/H 落地并验证之后**——顺序不能反，否则出现"配置无处注入"的空窗。
-- SDK 0.2.139 待核实落点（见决策记录待核实项）：追加式 system_prompt 字段形态、max_tokens 落点、`can_use_tool` 回调完整签名。
+- SDK 锁定 0.2.139。第一刀已落地的追加式 system prompt 以当前实现测试为准；独立 HITL 开工前必须对本地 wheel Probe `can_use_tool`、permission result、AskUserQuestion / ExitPlanMode 与会话热切行为，不能仅据文档推断。
 
 ## 6. 验收方式
 

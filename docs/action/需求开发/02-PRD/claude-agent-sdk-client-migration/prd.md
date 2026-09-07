@@ -9,7 +9,7 @@ updated: 2026-08-16
 
 > 状态: 已完成 | 日期: 2026-08-16 | 完成口径: 2026-09-02（主体已交付、核心链路本地 E2E 验证；遗留=目标环境发布门禁 + 旧链退役 + 契约生成，已拆独立需求）
 >
-> **⚠️ 机制方向已变更（2026-09-02 标注）：本 PRD 正文按迁移早期方向②「Dify Storage Shared Session Store + Redis Wakeup/Input/Event Streams + 跨 Worker Resume + owner generation」编写，该实现方向已被 [App 容器运行时架构](../../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代为「每 App 绑定节点 + 容器内本地文件 Session + Node Agent 转发」。** 阅读时按下述换算：Shared Session Store（Dify Storage）→ 容器内本地会话文件（`claude/`）；跨 Worker / 任意 Worker 恢复 → 同一绑定节点上容器重建后 resume；Redis Input/Event/Wakeup Stream → 容器内 Queue + Runner→Node→Console 的 SSE 直传；owner generation CAS → 节点绑定 + 容器归属校验。**PRD 的用户可见行为与验收（流式、mid-turn、Stop 后续、刷新恢复、双租户隔离、PG 只存元数据）在 app-runtime 下仍成立**；仅底层机制名词按上表换算。术语以已更新的 [CONTEXT](../../03-TRD/CONTEXT.md) 为准。
+> **⚠️ 当前态 / 目标态 / 历史边界（2026-09-06）：本 PRD 正文按迁移早期方向②「Dify Storage Shared Session Store + Redis Wakeup/Input/Event Streams + 跨 Worker Resume + owner generation」编写，该机制仅为历史快照，已被 [App 容器运行时架构](../../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md) 取代。当前 Session 契约见 [Session 接口与数据契约](../../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)：消息 `POST` 返回 JSON ack，事件由独立 `GET .../events` SSE 长连接推送；平台 `session_id` 直接作为 SDK session/resume ID；Composer 附件入口仍禁用；5 分钟 idle disconnect 仅是目标态，周期 sweep 尚未接线。** 阅读正文时，Shared Session Store、任意 Worker 恢复、Redis Input/Event/Wakeup Stream、双 Session ID 与已落地 idle 回收等表述均不得视为当前事实。用户可见目标（流式、mid-turn、Stop 后续、刷新恢复、租户隔离、PG 不保存正文）仍有效。术语以 [CONTEXT](../../03-TRD/CONTEXT.md) 为准。
 
 ## 关联文档
 
@@ -108,7 +108,7 @@ Claude 正在生成时，创建者点击 Stop。界面立即停止旧文本增�
 
 - 首次消息创建 Agent Session、SDK Session 和 Shared Session Store；
 - 刷新后恢复完整 Transcript；
-- Runner 空闲 5 分钟断开后，下一条消息可由任意 Worker 恢复；
+- **目标态（未实现）**：Session Client 空闲 5 分钟后自动 disconnect，下一条消息在绑定节点的容器运行时中按同一 `session_id` resume；当前代码已有 idle 判定但没有周期 sweep 接线，不得作为已交付验收项；
 - Session 已删除、过期、Store 不可用或不兼容时给出明确错误，不静默创建替代 Session。
 
 #### FR-3：发送普通消息和文件引用
@@ -119,8 +119,8 @@ Claude 正在生成时，创建者点击 Stop。界面立即停止旧文本增�
 
 - 输入框在 Claude 运行中保持可发送；
 - 普通文本 UTF-8 最大 64KiB；超过返回 413；
-- 文件先成功保存到 Dify Storage，后端只向 Session Input Stream 写授权 file ID/ref；
-- 普通消息、文件消息和 Stop 按同一 Session Input Stream sequence 有序传递；
+- **历史机制**：文件先保存到 Dify Storage、再向 Session Input Stream 写 file ID/ref；当前 app-runtime 后端改为上传到绑定节点 workspace，且 assistant-ui Composer 附件入口仍禁用，因此“用户已可从当前输入框发送附件”不是当前事实；
+- **历史机制**：普通消息、文件消息和 Stop 走同一 Redis Session Input Stream；当前消息/Stop 由独立 HTTP 命令进入 Runner，事件通过独立 Session SSE 通道返回；
 - 文本 MVP 接受偶发重复输入，不承诺按 client_message_id 去重；
 - 不保存 per-turn PostgreSQL 记录。
 
@@ -226,7 +226,7 @@ SDK 成功 Result 必须以 `message_end` 表达当前 Run 完成，Session 仍�
 - **安全**：凭证只在受控 Worker/SDK Options 使用；Shared Store 不保存 Provider 明文凭证。
 - **租户隔离**：HTTP、Session Reader、Storage、Runner 和文件引用每次重建 owner chain。
 - **并发**：一个活跃 Session 只有一个 owner generation；旧 generation 不得输出或写状态。
-- **资源**：Runner 5 分钟 idle disconnect；单 Worker/tenant 活跃 Session 上限可配置。
+- **资源目标态（未实现）**：Runner 5 分钟 idle disconnect；当前仅有 idle 判定，周期 sweep 未接线。历史“单 Worker/tenant 活跃 Session 上限”不适用于当前绑定节点 App Runtime，后续资源治理另行定义。
 - **兼容**：SSE 继续使用 `message`、`message_end`、`error`，以加法字段兼容现有 Preview parser。
 - **可测试性**：SDK v0.2.139 Contract Probe、真实 Preview 联调和双 Worker Resume 不得被 Fake Client 替代。
 

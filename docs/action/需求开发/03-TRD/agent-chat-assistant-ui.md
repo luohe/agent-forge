@@ -2,7 +2,7 @@
 
 > 状态: 已完成 | 日期: 2026-09-02 | 范围: 仅 agent-v2 新 SSE preview 会话路渲染层
 >
-> **结项同步（2026-09-02）：** 随需求 [agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md) 一并结项。前端渲染层（Phase 0/1/2）已落地：`agent-preview-session-chat.tsx` 接入 assistant-ui（`AssistantRuntimeProvider`+`useExternalStoreRuntime`+`<PreviewThread>`），工具调用经 `session-stream-adapter.ts`→`session-command-state.ts`→`preview-message-converter.ts` 贯通。Phase 3 后端 HITL 双向通道 + 前端审批 UI 已转独立需求 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)（P0）跟进，不在本 TRD 范围。下方为原技术方案，保留备查。
+> **结项同步（2026-09-06）：** 随需求 [agent-chat-assistant-ui](../01-需求池/agent-chat-assistant-ui.md) 一并结项。前端渲染层已落地：`agent-preview-session-chat.tsx` 接入 assistant-ui（`AssistantRuntimeProvider`+`useExternalStoreRuntime`+`<PreviewThread>`），工具调用经 `session-stream-adapter.ts`→`session-command-state.ts`→`preview-message-converter.ts` 贯通。当前消息链路不是“发送 POST 返回 SSE”：`sendMessage` 以 `POST .../messages` 注入并接收 JSON ack，`subscribeEvents` 另以 `GET .../events` 建立 Session 级长连接，承载所有 Run 事件与系统通知。Composer 附件入口当前仍禁用。Phase 3 后端 HITL 双向通道 + 前端审批 UI 已转独立需求 [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)（P0）跟进，不在本 TRD 范围。下方 2026-08-30 的“现状/目标”描述是历史实施快照；与本段或 [Session 契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md) 冲突时，以当前代码与契约为准。
 
 ## 关联文档
 
@@ -53,7 +53,7 @@ session-transport.ts (SSE fetch+行缓冲)
 
 | 类型 | 位置 | 形态 |
 |---|---|---|
-| `SessionStreamEvent` | [session-stream-adapter.ts:18](../../../web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts) | 通用信封 + `raw: Record<string,unknown>`（tool 数据全在 raw，**未解析**） |
+| `SessionStreamEvent` | [session-stream-adapter.ts:18](../../../../web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts) | 通用信封 + `raw: Record<string,unknown>`（tool 数据全在 raw，**未解析**） |
 | `SessionState` | session-command-state.ts:18 | `{sessionId, sdkSessionId, currentRunId, isRunning, answer, error, lastSequence}`——**无 tool 字段** |
 | `PreviewChatMessage` | use-agent-session.ts:27 | `{id, role, content:string, clientMessageId?, status?}`——**扁平纯文本，无 tool** |
 
@@ -61,7 +61,7 @@ session-transport.ts (SSE fetch+行缓冲)
 
 1. **tool 数据当前完全不进 `messages`**：`agent_thought` 在 reducer 只推进 sequence（session-command-state.ts:68-71），`messages` memo 只读 `history`+`runState.answer`（use-agent-session.ts:347-361）。
 2. **流式引用稳定性已满足**：`messages` memo 每帧新数组、`...history` 引用稳定、仅 streaming 那条（`id=run-${currentRunId}`）每帧换新——命中 assistant-ui WeakMap（key=源对象引用）复用条件。
-3. **send/stop 已接后端**：`sendMessage`→`transport.streamMessage` POST `/messages`（use-agent-session.ts:225）；`stop`→`transport.stop` POST `/stop`，**故意不 abort SSE**，等 `agent_stopped` 终帧（:237-245）。
+3. **send/stop 与事件订阅已接后端（当前实现修正）**：`sendMessage`→`transport.sendMessage`，`POST /messages` 只返回 JSON ack；独立 `transport.subscribeEvents` 通过 `GET /events` 维护 Session 级 SSE 长连接，承载所有 Run 与系统通知。`stop`→`transport.stop` POST `/stop`，**故意不 abort 独立 events SSE**，等待 `agent_stopped` 终帧。
 
 ---
 
@@ -79,7 +79,7 @@ session-transport.ts (不变)
   → <Thread> (assistant-ui, 替掉 Dify <Chat>)
 ```
 
-**保留不变**：transport 全部、reducer 的 run 跟踪骨架、hook 的 two-tier（history + runState）结构、send/stop 语义（含不 abort SSE）。
+**保留不变**：transport 职责、reducer 的 run 跟踪骨架、hook 的 two-tier（history + runState）结构、send/stop 语义。当前 transport 已收敛为“命令与事件分离”：`sendMessage` POST ack + `subscribeEvents` GET SSE；Stop 不 abort 该独立事件订阅。
 
 ### 3.2 分层职责（改造后）
 
@@ -157,7 +157,7 @@ converter 签名与稳定性：**模块级常量或 `useCallback([])`**（否则
 | `toolInvocations[]` | 每条追加 `{type:'tool-call', toolCallId:toolUseId, toolName:name, args, result, isError}` | args 缺 argsText 时 assistant-ui 自动 `JSON.stringify(args)` |
 | `status='streaming'` | 靠 `isRunning` 驱动 auto-status | 打字机库内 `useSmooth`，不用我方驱动 |
 
-一条 assistant 消息的 content = `[...tool-call parts, ...文本 part]`：**tool-call 在前、答复文本在后**（工具调用先于答复生成）。答复为空（工具仍在跑、尚无文本）时不产出文本 part，避免空行。已落地 [preview-message-converter.ts](../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-message-converter.ts)。
+一条 assistant 消息的 content = `[...tool-call parts, ...文本 part]`：**tool-call 在前、答复文本在后**（工具调用先于答复生成）。答复为空（工具仍在跑、尚无文本）时不产出文本 part，避免空行。已落地 [preview-message-converter.ts](../../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-message-converter.ts)。
 
 ### 4.4 Runtime 挂载与渲染
 
@@ -177,14 +177,14 @@ converter 签名与稳定性：**模块级常量或 `useCallback([])`**（否则
 
 ### 4.5 工具调用渲染 UI
 
-MVP（**实现修正**）：不生成 shadcn 的 `tool-fallback.aui.tsx`，而是给 `<MessagePrimitive.Parts>` 传 `components={{ tools: { Fallback } }}`，`Fallback` 是自拼的 `ToolCallPart`（`ComponentType<ToolCallMessagePartProps>`），读 `toolName/args/result/isError` 渲染紧凑卡片：`result===undefined` 读作 running（转圈图标）、`isError` 走 destructive 态、否则 done（勾选图标）；string result 直显、非 string `JSON.stringify`。挂 Dify Tailwind token。已落地 [preview-thread.tsx](../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx)。后续可用 `makeAssistantToolUI` 为 Bash/Read/Edit 定制卡片——**非 MVP**。
+MVP（**实现修正**）：不生成 shadcn 的 `tool-fallback.aui.tsx`，而是给 `<MessagePrimitive.Parts>` 传 `components={{ tools: { Fallback } }}`，`Fallback` 是自拼的 `ToolCallPart`（`ComponentType<ToolCallMessagePartProps>`），读 `toolName/args/result/isError` 渲染紧凑卡片：`result===undefined` 读作 running（转圈图标）、`isError` 走 destructive 态、否则 done（勾选图标）；string result 直显、非 string `JSON.stringify`。挂 Dify Tailwind token。已落地 [preview-thread.tsx](../../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx)。后续可用 `makeAssistantToolUI` 为 Bash/Read/Edit 定制卡片——**非 MVP**。
 
 ---
 
 ## 5. 样式与依赖
 
 - **新增依赖**：`@assistant-ui/react`（带 `radix-ui`/`zustand`/`zod`/`react-textarea-autosize` 等）。zod/zustand/react 版本兼容（Phase 0 验），`radix-ui` 纯新增。**锁精确版本**。
-- **Thread/Composer/Tool UI 组件（实现修正）**：**不走 shadcn 生成器**，直接用导出的 primitive（`ThreadPrimitive`/`MessagePrimitive`/`MessagePartPrimitive`/`ComposerPrimitive`）自拼最小 `PreviewThread`，markup 直接挂 Dify Tailwind token（`bg-components-*`/`text-text-*` 等）——避免引入 shadcn 自带样式。已落地 [preview-thread.tsx](../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx)。
+- **Thread/Composer/Tool UI 组件（实现修正）**：**不走 shadcn 生成器**，直接用导出的 primitive（`ThreadPrimitive`/`MessagePrimitive`/`MessagePartPrimitive`/`ComposerPrimitive`）自拼最小 `PreviewThread`，markup 直接挂 Dify Tailwind token（`bg-components-*`/`text-text-*` 等）——避免引入 shadcn 自带样式。已落地 [preview-thread.tsx](../../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx)。
 - 保留可见 focus indicator（web CLAUDE.md 约束）。
 
 ---
@@ -212,21 +212,21 @@ MVP（**实现修正**）：不生成 shadcn 的 `tool-fallback.aui.tsx`，而�
 **本 TRD = Phase 1 + Phase 2 的前端部分**：
 
 - **Phase 1（核心）**：4.1–4.5 全部 + 第5项 send/stop。验收：发消息、流式、**工具调用实时可见**、视觉对齐 Dify。
-- **Phase 2（并行）**：附件 `AttachmentAdapter` 接 `/files`（transport.uploadFile 已通）；session 切换/新建接 ThreadList runtime 或旁路（实机验 `useRemoteThreadListRuntime`）。
+- **Phase 2（部分完成）**：session 切换/新建已走现有旁路；`transport.uploadFile` 后端调用能力存在，但 Composer 附件按钮当前为 disabled / “coming soon”，未接 `AttachmentAdapter`，因此附件门禁仍关闭，不属于当前已交付 UI 能力。
 - **Phase 3（另立 TRD）**：HITL——前端 converter 扩 `approval` part + `respondToToolApproval` 回调走我方 SSE；**依赖后端双向通道先通**。
 
 ### 实现进度（分支 `feat/agent-preview-assistant-ui-spike`，2026-08-30）
 
 **Phase 1 文本 + 工具链路已端到端落地（单测级，131 测试全绿 + typecheck 零错误）**：
-- ✅ converter [preview-message-converter.ts](../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-message-converter.ts)：`PreviewChatMessage`→`ThreadMessageLike`（text 映射 + **tool-call part 映射**：tool 在前、文本在后；空答复不出文本 part）。
-- ✅ 最小 Thread [preview-thread.tsx](../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx)：primitive 自拼 + Dify Tailwind；**含 tool-call fallback 组件**（running/done/error 三态图标 + args/result 展示）。
-- ✅ [agent-preview-session-chat.tsx](../../../web/features/agent-v2/agent-detail/configure/components/preview/agent-preview-session-chat.tsx)：`useExternalStoreRuntime`+`AssistantRuntimeProvider`+`PreviewThread` 替掉 `toChatList`+Dify `<Chat>`；onNew 取 text（`content[0].type==='text'`）接 sendMessage；onCancel 接 stop。
+- ✅ converter [preview-message-converter.ts](../../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-message-converter.ts)：`PreviewChatMessage`→`ThreadMessageLike`（text 映射 + **tool-call part 映射**：tool 在前、文本在后；空答复不出文本 part）。
+- ✅ 最小 Thread [preview-thread.tsx](../../../../web/features/agent-v2/agent-detail/configure/components/preview/preview-thread.tsx)：primitive 自拼 + Dify Tailwind；**含 tool-call fallback 组件**（running/done/error 三态图标 + args/result 展示）。
+- ✅ [agent-preview-session-chat.tsx](../../../../web/features/agent-v2/agent-detail/configure/components/preview/agent-preview-session-chat.tsx)：`useExternalStoreRuntime`+`AssistantRuntimeProvider`+`PreviewThread` 替掉 `toChatList`+Dify `<Chat>`；onNew 取 text（`content[0].type==='text'`）接 sendMessage；onCancel 接 stop。
 - ✅ 死代码已删：`toChatList`/`PREVIEW_CHAT_CONFIG`/Dify `<Chat>` dynamic import。
 
 **第2项工具渲染已完成（本次切片，2026-08-30）**——三段 TDD 全绿：
-- ✅ **4.1 SSE adapter**（[session-stream-adapter.ts](../../../web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts)）：`SessionToolEvent` 联合类型 + `SessionStreamEvent.tool?`；`extractTool` 从 `agent_thought` payload 顶层 `kind`/`tool_use_id`/`name` + 内层 `payload`（tool_use=入参、tool_result=`{content,is_error}`）提取。非 agent_thought 事件 tool 为 undefined。11 测试绿。
-- ✅ **4.2 Reducer**（[session-command-state.ts](../../../web/features/agent-v2/agent-detail/configure/components/preview/session-command-state.ts)）：`ToolInvocation` 类型 + `SessionState.toolInvocations`；`reduceToolEvent` tool_use 追加 running 条、tool_result 按 `toolUseId` 配对回填 result/isError/status（**只造变化的那条新对象**，其余保持同引用）；`message_accepted` 重置。12 测试绿。
-- ✅ **4.3 Hook**（[use-agent-session.ts](../../../web/features/agent-v2/agent-detail/configure/components/preview/hooks/use-agent-session.ts)）：`PreviewChatMessage.toolInvocations?`；`commitAssistantTurn` 终态冻结 tool 快照进 history；`messages` memo 在有 tool（即使 answer 为空）时也吐 streaming 那条并挂 `runState.toolInvocations`。21 测试绿（+2 新：工具先于文本可见、结束后冻结持久）。
+- ✅ **4.1 SSE adapter**（[session-stream-adapter.ts](../../../../web/features/agent-v2/agent-detail/configure/components/preview/session-stream-adapter.ts)）：`SessionToolEvent` 联合类型 + `SessionStreamEvent.tool?`；`extractTool` 从 `agent_thought` payload 顶层 `kind`/`tool_use_id`/`name` + 内层 `payload`（tool_use=入参、tool_result=`{content,is_error}`）提取。非 agent_thought 事件 tool 为 undefined。11 测试绿。
+- ✅ **4.2 Reducer**（[session-command-state.ts](../../../../web/features/agent-v2/agent-detail/configure/components/preview/session-command-state.ts)）：`ToolInvocation` 类型 + `SessionState.toolInvocations`；`reduceToolEvent` tool_use 追加 running 条、tool_result 按 `toolUseId` 配对回填 result/isError/status（**只造变化的那条新对象**，其余保持同引用）；`message_accepted` 重置。12 测试绿。
+- ✅ **4.3 Hook**（[use-agent-session.ts](../../../../web/features/agent-v2/agent-detail/configure/components/preview/hooks/use-agent-session.ts)）：`PreviewChatMessage.toolInvocations?`；`commitAssistantTurn` 终态冻结 tool 快照进 history；`messages` memo 在有 tool（即使 answer 为空）时也吐 streaming 那条并挂 `runState.toolInvocations`。21 测试绿（+2 新：工具先于文本可见、结束后冻结持久）。
 - ✅ **4.3 Converter + 4.5 UI**：converter 5→9 测试（+running/顺序/error/纯文本）；PreviewThread 新增 3 组件级测试（running 名可见、done 与文本并存、error 态 `data-error=true`）。
 - ✅ 全量 preview **131 测试全绿**（16 文件）；`tsc --noEmit` 零错误。
 

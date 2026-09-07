@@ -91,7 +91,7 @@ ClaudeAgentOptions(
     skills="all",                                    # 启用全部已发现 Skills（SDK 自动补 Skill 到 allowed_tools）
     strict_mcp_config=False,                          # 允许项目 .mcp.json / 插件 MCP 生效
     # 不传 session_store（默认 None）：会话正文由 Claude Code 本地文件托管
-    # resume=<sdk_session_id>（重建已有 Session 时）
+    # resume=<session_id>（重建已有 Session 时；当前平台 ID 与 SDK 创建/恢复 ID 为同一值）
 )
 ```
 
@@ -166,7 +166,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
   | `TaskStarted/Progress/Updated/Notification` | 第一期开放子代理，工具事件映射见上；细粒度 task 事件后续 agent_log |
   | 未知类型 | 安全记录类型名，跳过 |
 
-- SSE 事件形态与接口契约 §3.4 同构（`message_accepted`/`message`/`agent_thought`/`message_end`/`error`，公共字段 `session_id`/`sdk_session_id`/`run_id`/`sequence`/`sdk_uuid`）；Agent Runner 产出后 Node Agent、Console API 原样转发，中间层不重复解析正文。浏览器断开不 interrupt，重连靠 §4 只读 API 恢复历史，不做断点续传。
+- 当前传输按接口契约 §3 分成两个请求：`POST .../messages` 只返回 JSON ACK，独立 `GET .../events` 承载 Session 级 SSE（`message_accepted`/`message`/`agent_thought`/`message_end`/`error`/`system`）。Agent Runner 产出后由 Node Agent、Console API 转发；浏览器断开不 interrupt，服务端不 replay 已错过事件。前端当前重连只重新订阅，并不会自动调用 §4 只读 API 补取历史，因此“重连靠历史恢复”仍是目标态。
 
 ## 7. Streaming Input 与 Stop
 
@@ -178,8 +178,8 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 ## 8. 配置热更新与 Client 重建
 
 - **不主动重启现有 Client**。配置更新即改 workspace 内文件（CLAUDE.md、`.claude/*`、`.mcp.json`、Skills、Agents、Commands、Plugins）+ 平台注入凭证。
-- Client 空闲 5 分钟 `disconnect()`（架构 §6.1），或前端主动 `close`；**下次请求重建 Client**，重新以 `setting_sources=["project","local","user"]` 加载最新 workspace 配置并重新注入凭证，`resume` 原 `sdk_session_id` 续接会话。
-- 重建时机对齐生命周期：容器整体空闲 30 分钟停止删除、目录保留；冷启动在原节点按最新镜像重建容器并挂载原目录，Client 按需 `resume`。因此“改配置 → 下次生效”天然由 Client 重建承载，无需额外 reload 通道。
+- 当前 `SessionRegistry` 已能计算 Actor 空闲时长并关闭指定 Session，但尚未接入“空闲 5 分钟自动 `disconnect()`”的周期 sweep；前端也没有已接线的主动 `close` surface。因此现阶段不能依赖这两种动作触发配置热更新。
+- App 容器空闲 30 分钟停删由配置与运行时设计承载，实际目标环境行为仍受发布门禁约束。发生 Client/容器重建时，运行时重新加载 workspace 配置、注入凭证，并用同一个平台 `session_id` 执行 SDK `resume`。配置保存后的即时生效由当前容器 refresh/recreate 链负责；自动空闲回收仍是后续目标。
 
 ## 9. 受控运行环境
 
@@ -213,7 +213,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 | 15 | 限额可观测 | 默认层写满上限、OOM/PID 限制下的失败可观测 | P1 |
 | 16 | `delete_session` 存在性 | 确认 v0.2.139 是否提供官方删除 Session API（当前源文档未检索到）；仅为后续能力探明，不阻塞第一期 | P2 |
 
-**构建前置（阻塞项）**：`api/Dockerfile:27-28` 引用 `dify-agent/`（本地包 + `claude-agent-sdk` 依赖），但该目录**当前不在仓库**（已核实缺失），镜像现在构建不出。App 容器镜像与（如共享镜像的）Node Agent 镜像的构建链路**必须先补齐 `dify-agent/`**，否则上述容器内 Probe 无法开跑。
+**历史构建阻塞已解除**：旧 Dockerfile 曾引用仓库中缺失的 `dify-agent/`；当前 `api/Dockerfile` 已提供独立 `agent-runner` target，并从 `api/pyproject.toml` 的 runner dependency group 安装依赖。容器内 Probe 仍需实际执行，但不再把缺失目录列为当前前置。
 
 ## 修改清单
 
@@ -228,7 +228,7 @@ get_session_messages(session_id, directory=None, limit=None, offset=0) -> list[S
 | `api/core/agent_sdk/adapters/sqlalchemy_agent_session_repository.py` | 废弃 | 改 App→Node 绑定，无跨 Worker fencing |
 | `api/core/agent_sdk/adapters/dify_credential_resolver.py` | 废弃 | 凭证改 Node Agent 注入容器环境 |
 | `api/tests/integration_tests/agent_sdk/test_sdk_contract_probe.py` | 扩充为容器内 Probe 矩阵（§10） | 真实容器验证 |
-| `api/Dockerfile` | 补齐 `dify-agent/` 构建链路（当前引用缺失目录），按 Probe 冻结 wheel/runtime 安装 | 镜像可构建 |
+| `api/Dockerfile` | 独立 `agent-runner` target 与 runner dependency group 已落地；继续按 Probe 冻结 wheel/runtime 行为 | 镜像构建链已不依赖旧 `dify-agent/` |
 
 > 废弃模块按架构 §16.1 保留分支历史、清理阶段统一处理，不在本文回滚。
 
@@ -257,7 +257,7 @@ CLAUDE_CODE_MAX_RETRIES≈2
 
 - 单元测试：以 fake query/message iterator 驱动 adapter，覆盖 text_delta 去重与 sequence、AssistantMessage 只校验、ResultMessage 成功/失败/中性 Stop 三分支、未知消息安全跳过。
 - 消息 shape 测试：用 custom/fake Transport + fixture 固定 `StreamEvent.event`、`ResultMessage`、`get_session_messages().message` 结构。
-- 容器内 contract tests：真实 0.2.139 wheel + bundled runtime 跑 §10 全部 Probe；Probe #1 与镜像构建链路（`dify-agent/`）优先。
+- 容器内 contract tests：真实 0.2.139 wheel + bundled runtime 跑 §10 全部 Probe；Probe #1 与当前 `agent-runner` 镜像构建链优先。
 - 集成测试：注入 Provider key/无全局 fallback、`CLAUDE_CONFIG_DIR`/HOME 隔离、`resume`、Stop drain、`disconnect` 无残留子进程。
 - **不得把真实 SDK/容器 Probe 替换成 mock。** 文档中所有“需 Probe 验证”项在对应 Probe 通过前不得当作既定事实写进实现。
 
@@ -266,7 +266,7 @@ CLAUDE_CODE_MAX_RETRIES≈2
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | Claude 写默认层其他路径（Probe #1 不过） | `claude/` 承诺失效，重建丢会话 | Probe #1 阻塞；若发现则把该路径纳入持久挂载 |
-| `dify-agent/` 缺失 | 镜像构建不出，Probe/实现均无法开跑 | 构建前置阻塞，先补齐再动工 |
+| 历史 `dify-agent/` 构建依赖 | 旧 Dockerfile 方案无法构建 | 当前已由独立 `agent-runner` target 取代；保留为历史风险，不再阻塞 |
 | bundled runtime 2.1.233 暴露方式未知 | 版本不可观测 | Probe #2 确认暴露途径后冻结 |
 | 非交互后端权限 prompt 阻塞 | Run 挂死 | Probe #4 冻结自动批准策略（bypass/allowed+acceptEdits/can_use_tool 恒 allow） |
 | `directory` 与 `CLAUDE_CONFIG_DIR` 索引关系不明 | list/get 拿不到会话 | Probe #5 验证并冻结调用参数 |

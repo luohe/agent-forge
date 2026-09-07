@@ -4,7 +4,7 @@
 
 ## 一句话
 
-在具备 Docker App 节点 + 真实 Claude 端点的目标环境上，执行 claude-agent-sdk-client-migration 的真实发布门禁（浏览器 ↔ Console API ↔ Node Agent ↔ Runner 三段 SSE 全绿 + 容器规格 + 双 App / 节点不可用场景），补齐主体迁移在本地无法完成的最后一道验收。
+在具备 Docker App 节点 + 真实 Claude 端点的目标环境上，执行 claude-agent-sdk-client-migration 的真实发布门禁（浏览器以 `POST .../messages` 注入消息并接收 JSON ACK，以独立 `GET .../events` SSE 经 Console API ↔ Node Agent ↔ Runner 接收事件 + 容器规格 + 双 App / 节点不可用场景），补齐主体迁移在本地无法完成的最后一道验收。
 
 ## 背景（拆分来源）
 
@@ -23,7 +23,7 @@
 
 | 项 | 内容 | 来源 |
 |---|---|---|
-| 发布门禁 E2E | `E2E_START_AGENT_BACKEND=1` 三段 SSE + 容器规格断言 + 双 App / 节点不可用场景，全绿 | Task 14 |
+| 发布门禁 E2E | `E2E_START_AGENT_BACKEND=1` 验证消息 POST ACK、独立 GET events SSE 的 Console→Node→Runner 链路 + 容器规格断言 + 双 App / 节点不可用场景，全绿 | Task 14 |
 | storage-opt 配额 | App 容器镜像依赖 overlay2 + xfs pquota，目标环境需核对存储驱动支持 | Task 7 遗留 |
 | 节点不可用 E2E | `the bound App node is unavailable` step 需目标环境节点下线钩子（停 node agent / Redis 标记 offline），当前显式抛错而非 skip | Task 14 |
 
@@ -32,14 +32,14 @@
 ## 边界与依赖
 
 - **纯环境/验收遗留，非代码缺口**：主体代码已就位并本地验证；本需求只负责在目标环境执行真实门禁，不含新功能开发。
-- **卡住下游**：主体测试验收明确「Task 15（清理旧运行时）门禁 = 本门禁真实 E2E 全绿，未满足前不得执行」——即 [remove-legacy-agent-runtime](./remove-legacy-agent-runtime.md) 的执行以本门禁通过为前置。
+- **历史依赖已被后续决策越过**：初版计划曾把本门禁设为旧运行时清理的前置条件；旧 Agent 专用 Worker、自管 CLI subprocess 与旧 Agent chat 端点后来已在提交 `8bca5a5f` 中删除。该删除事实不等于本门禁通过，本需求仍需在目标环境独立执行并留存证据。
 - 目标环境需求：独立 App 节点主机（systemd 跑 `MODE=agent_node`）+ 真实 Claude 端点 + 控制面与 App 节点物理分离（G-10）。
 
 ## 验收标准（草稿）
 
 - 真实发布门禁 E2E（三段 SSE、容器规格、双 App、节点不可用）在目标环境全绿并留存证据。
 - storage-opt 配额在目标环境存储驱动上核实生效。
-- 通过后解除 [remove-legacy-agent-runtime](./remove-legacy-agent-runtime.md) 的执行前置门禁。
+- 通过后将结果回填主体测试验收；旧运行时已经删除，不再把本门禁描述为其执行前置条件。
 
 ## 门禁四项判据（2026-09-03 与代码核对后确认）
 
@@ -47,7 +47,7 @@
 
 | 项 | 算过的判据 | 关键约束 |
 |---|---|---|
-| A1 三段 SSE | `@agent-v2 and @preview-app-runtime` 3 个 scenario 全 PASS，无 undefined/skip/fail；三跳 SSE 真实产生。环境缺失时首个 Given 带补救提示失败、绝不静默 skip | feature 现覆盖：冷启动/多轮/Stop（中性保留文本）/restart 后清空/双 App 隔离。**不含刷新恢复历史**（见下方出入点 1） |
+| A1 消息与事件链 | `@agent-v2 and @preview-app-runtime` 3 个 scenario 全 PASS，无 undefined/skip/fail；消息 POST 返回 ACK，独立 GET events SSE 经 Console、Node、Runner 真实产生并传递。环境缺失时首个 Given 带补救提示失败、绝不静默 skip | feature 现覆盖：冷启动/多轮/Stop（中性保留文本）/restart 后清空/双 App 隔离。**不含刷新恢复历史**（见下方出入点 1） |
 | A2 容器规格 | 路线甲：单元测试已覆盖 spec 构造正确；目标环境人工/脚本 `docker inspect` 对真实容器核对 7 项 + 留证。不要求自动化 E2E step | 7 项：非 root UID 1001 / 仅 workspace+claude 为 bind 挂载 / 非只读 rootfs / drop ALL caps / 无 docker.sock / storage-opt 生效 / Runner 绑 127.0.0.1。规格源：`api/core/agent_sdk/adapters/docker_app_runtime.py` |
 | A3 storage-opt | **写满触发 ENOSPC**：进真容器写 >2G 必须被拦成 No space left；配额内正常；`docker info` 驱动 + mount pquota 选项 + ENOSPC 回显归档 | 阈值用生产默认 2G（`_DEFAULT_LAYER_SIZE`）。⚠️ 只看 inspect 参数被接受 ≠ 过——overlay2+xfs 未开 pquota 会静默不限流 |
 | A4 节点不可用 | **停 node agent 进程** → 等心跳超时（~30s，ADR-5 三次未命中）→ 节点 offline → 后端回 409 → 前端显示 `Preview unavailable` + Retry + 输入禁用。前端提示态正确即认定 409 已传导 | `AGENT_NODE_OFFLINE_HOOK` 需目标环境接「停绑定节点 node agent 进程」入口（URL）；E2E 等待窗口须 ≥30s |

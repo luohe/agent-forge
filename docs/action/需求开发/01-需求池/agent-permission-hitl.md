@@ -1,69 +1,80 @@
 # Agent 权限模式与 HITL 双向通道
 
-> 状态: 草稿 | 日期: 2026-09-01
+> 状态: 草稿 | 日期: 2026-09-01 | 事实校准: 2026-09-07
 
 ## 关联文档
 
-- 拆分来源: [agent-config-injection](./agent-config-injection.md)（本需求从其第一刀边界拆出）
+- 拆分来源: [agent-config-injection](./agent-config-injection.md)（独立需求，不计入配置注入第一刀）
 - 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（决策 5、消息链路缺口、安全三条）
 - 相关需求: [agent-edit-publish-frontend](./agent-edit-publish-frontend.md)、[agent-preview-session-resume](./agent-preview-session-resume.md)
-- 前端审批 UI 承接: [agent-chat-assistant-ui](./agent-chat-assistant-ui.md)（其 Phase 3 前端审批卡片部分并入本需求交付；assistant-ui 提供 `respondToApproval`/`ToolApprovalOption` 能力）
+- 前端审批 UI 承接: [agent-chat-assistant-ui](./agent-chat-assistant-ui.md)（assistant-ui 提供 `respondToApproval` / `ToolApprovalOption` 能力）
 
 ---
 
 ## 一句话
 
-打通 agent 运行时的**权限控制与人机交互反向通道**：编辑者在配置端定义"发布后终端用户可切换的 permission 模式集合"，用户在会话中按被允许的范围切换；配套 HITL 双向通道，让非 bypass 模式下的工具审批、AskUserQuestion、限流提示能真正流转到前端并收回用户答复。
+打通 Agent 运行时的权限控制与人机交互反向通道：编辑者定义发布态可用的 permission 模式集合，终端用户在允许范围内选择；当 SDK 真正需要交互时，将工具审批、AskUserQuestion / ExitPlanMode 等控制请求送到前端并把答复交还同一在途 run。
 
 ## 优先级
 
-**P0（config-injection 第一刀的最重一块，架构级）**——决策记录已将其定为第一刀必做，因体量与强绑定关系，2026-09-01 决定从 config-injection 拆出独立推进。
+**P0（独立架构级需求）**——与 permission 强绑定，但明确不属于已完成的 Config Injection 第一刀，也不得反向改写其完成口径。
 
-## 拆分背景
+## 当前态（代码核实口径）
 
-`agent-config-injection` 第一刀原将 permission 菜单（决策 5 / PRD I-2）与 HITL 双向通道（PRD M-3）纳入必做范围。实际实现时，config-injection 收敛为「L1/L2 结构化注入」的稳妥切片（`api/core/agent_sdk/config_injection.py:20-23` 注释明证："L1/L2 only，permission_mode/HITL 是独立大任务"），运行时仍硬编码 `bypassPermissions`。本需求承接这块被切出的架构级工作。
+- SDK 锁定为 `claude-agent-sdk==0.2.139`。HITL 实现前必须针对**本地已安装 wheel**做最小 Probe，确认 `can_use_tool`、permission result、AskUserQuestion / ExitPlanMode 和会话内切换的精确行为；文档或其他版本实现不能替代 Probe。
+- 当前 runtime 将最终工具集合同时写给 `ClaudeAgentOptions.tools` 与 `allowed_tools`，并固定 `permission_mode="bypassPermissions"`，未传 `can_use_tool`。
+- SDK 语义必须分开：
+  - `tools`：模型可见、可尝试调用的工具集合；
+  - `allowed_tools`：其中无需交互、自动批准的子集；
+  - `disallowed_tools`：明确禁止的工具；
+  - `can_use_tool`：仅当权限判定仍需要交互时回调，不是每次工具调用的观察器。
+- 因当前 `tools == allowed_tools` 且 bypass，现有链路没有真实审批点。实现 HITL 时不能继续把同一集合同时塞进两者。
+- `AskUserQuestion` 与 `ExitPlanMode` 当前在工具策略中被标为 disabled，并由 runtime 展开阶段过滤，实际上不会进入 SDK 启动工具集合；不能把它们描述为“已作为普通 tool_use 流到前端”。
+- System / rate-limit notice 的后端中性消息、SSE 映射已有**部分实现**；仍需核对前端消费、提示体验和端到端覆盖，不能继续写成“Layer 1 全部静默丢弃”，也不能宣称全链路已完成。
+- 旧 Workflow 的 `pending_form_id` / `pending_tool_call_id` 属已删除链路的遗留建模，只能参考“暂停/恢复”概念，不能作为可复用的当前生产骨架或实现依赖。
 
-## 为什么 permission 与 HITL 必须同批（强绑定，实证）
+## 为什么 permission 与 HITL 必须同批
 
-- 运行时 `build_options` 一旦去掉 `bypassPermissions`、放开非 bypass 档（default/plan/acceptEdits），SDK 就会通过 `can_use_tool` 回调发起工具审批请求；**若没有 HITL 反向通道接住，会话会卡死在在途请求上**（发新消息只会起新 run，解不开挂起的 `can_use_tool`）。
-- 反之，HITL 通道做好才敢放开非 bypass。
-- 决策记录称此为 "HITL ↔ permission 强绑定（关键顺序依赖）"。故两者必须同一需求内交付。
+- 一旦从 bypass 切到会要求用户决定的模式，且目标工具既未自动批准也未禁止，SDK 才会调用 `can_use_tool` 并等待结果。
+- 若没有反向通道接住该回调，同一 run 会挂起；发送新聊天消息只会形成新命令，不能回答原控制请求。
+- 因此必须先完成并验证 HITL，再开放需要交互的 permission 配置；自动批准集合与模型可见集合也必须在同一批次拆开建模。
 
-## 范围
+## 目标态
 
-### 做
+### 权限与工具策略
 
-- **权限模式两层机制（决策 5 / I-2）**
-  - 配置层：编辑者定义 publish 下终端用户可选的 permission 模式集合（含 bypass；preview 下编辑者可直接用任意模式）。
-  - 用户层：终端用户在会话中于被允许集合内切换当前模式。
-  - 需评估数据落点：配置层落 `AgentSoulConfig.sdk`（当前仅单值 `permission_mode`，需扩为"允许集合"概念）；用户当前选择落 `AgentRuntimeSession`（当前无此列，需评估是否持久化 + migration）。
-- **HITL 双向通道（M-3，反向全链路）**
-  - runtime：`build_options` 去 bypass、传 `can_use_tool` 回调。
-  - 中性 union + SSE：新增消息类型（如 `permission_request` / `question`）+ 对应 SSE 事件。
-  - Runner/Node 新端点：把用户答复路由回挂起的控制请求（如 `POST /sessions/{id}/permissions/{request_id}`）。
-  - SessionActor：writer 接第三种命令（回答），解开在途 `can_use_tool`，而非只起新 run。
-  - 前端：审批 UI + AskUserQuestion 问题选项 UI。
-- **M-2 限流等系统消息透出**（同属消息链路，顺带做）：SystemMessage/RateLimitEvent 不再在 Layer 1 静默丢弃，被限流时前端有提示。
-- **运行时会话内热切**：评估接 SDK `set_permission_mode`，支持会话内切换而非仅容器启动参数定死。
+- 配置层：编辑者定义 published 终端用户可选的 permission 模式集合；preview 编辑者可在受控范围内选择当前测试模式。
+- 会话层：终端用户当前选择的模式是否持久化、持久化到哪里，需在本需求设计中明确。
+- 工具策略层：分别生成 `tools`、`allowed_tools`、`disallowed_tools`，并明确平台强制项、编辑者可配置项和默认值。
+- 工具分类与 UI 名单不在本文复制固定列表；以 [`web/features/agent-v2/agent-composer/builtin-tools.ts`](../../../../web/features/agent-v2/agent-composer/builtin-tools.ts) 的 visible / hidden / disabled / dependency 分类及后端对应策略为核对入口。
 
-### 复用（非从零造）
+### HITL 反向全链路
 
-- `AgentRuntimeSession` 已有 HITL 骨架：`pending_form_id` / `pending_tool_call_id`（ENG-637，`dify.ask_human`，workflow owner 已在用）。本需求评估复用此暂停/恢复机制承接权限审批，而非另造一套。
+- runtime：注入 `can_use_tool`，将需要交互的 SDK 回调转换为中性控制请求，并等待对应答复。
+- 中性 union + SSE：新增稳定的控制请求事件，携带 `request_id`、工具名、输入及必要上下文。
+- Runner / Node / Console：提供回答端点，把答复路由到原 session、原 request、原在途 run。
+- SessionActor：持有 pending request/future；回答命令不受普通 send-message 的 run 门控阻塞；断连、停止、超时均能清理。
+- 前端：审批卡片、AskUserQuestion / ExitPlanMode 专用交互、重复提交与过期请求反馈。
+- notice：在已有后端部分实现上补齐前端消费与 E2E，不重复建设另一套系统消息协议。
 
-### 不做（本需求边界）
+## 不做
 
-- thinking 透出（决策记录一期明确不做）。
-- L1/L2 结构化配置注入（已在 config-injection 交付）。
+- L1/L2 结构化配置注入（已由 Config Injection 第一刀完成）。
+- Publish 数据层与 role-aware 配置解析（归 [agent-publish-data-layer](./agent-publish-data-layer.md)）。
+- thinking 透出。
+- 复活旧 Workflow pending 字段或旧 Worker 链。
 
 ## 退出条件
 
-- preview 支持非 bypass 运行：触发危险工具走审批流、AskUserQuestion 可作答、被限流有提示。
-- 编辑者能在配置端定义 publish 可选 permission 集合，终端用户能在允许范围内切换且持久化行为明确。
-- 运行时 `build_options` 不再硬编码 bypass；权限来自配置。
+- 本地 0.2.139 wheel Probe 结果落入实现测试依据，关键 SDK 行为不靠猜测。
+- runtime 不再固定 bypass；`tools`、`allowed_tools`、`disallowed_tools` 按各自语义生成，`can_use_tool` 仅处理需交互请求。
+- preview 能触发真实审批并在批准/拒绝后继续同一 run；AskUserQuestion / ExitPlanMode 解除当前过滤后能展示、作答并继续。
+- system / rate-limit notice 的已有后端部分实现被复用，前端提示和端到端测试闭环。
+- 旧 Workflow 字段未成为新实现依赖。
 
-## 待核实项（启动时回查）
+## 待决策
 
-- SDK `set_permission_mode` 的确切用法与会话内热切可行性。
-- 中性 union 新消息类型 + SSE 事件 + Runner/Node 回答端点 + SessionActor 第三种命令的完整改动面。
-- `AgentSoulConfig.sdk` 由单值 `permission_mode` 扩为"允许集合"的 schema 形态（JSON 列，无表迁移）。
-- 用户当前选择是否需持久化到 `AgentRuntimeSession`（需 migration）还是仅活会话内存。
+- permission 可选集合与会话当前值的 schema、默认值、持久化位置和租户边界。
+- 平台强制 `disallowed_tools` 与编辑者工具选择的合并优先级。
+- 审批超时、断连、重连、重复回答、并发请求和 session 恢复语义。
+- `set_permission_mode` 在 0.2.139 本地 wheel 中是否可用于活会话热切，以及其与挂起审批的竞态行为。
