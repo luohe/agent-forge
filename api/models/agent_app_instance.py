@@ -23,6 +23,7 @@ import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from libs.datetime_utils import naive_utc_now
 
 from .base import Base, DefaultFieldsMixin
@@ -100,29 +101,35 @@ class Node(Base):
 
 
 class AgentAppInstance(DefaultFieldsMixin, Base):
-    """Durable binding + lifecycle metadata for one App's container runtime.
+    """Durable binding + lifecycle metadata for one App runtime role.
 
-    1:1 with an App (``app_id`` is unique). Bound to a single node for its
-    lifetime; the container is disposable and rebuilt on demand, so ``generation``
-    tracks the container generation (bumped on each rebuild) and is used by a
-    conditional UPDATE to discard late write-backs from a superseded container.
-    It is NOT a cross-worker fencing token — a single node runs a single
-    container per App.
+    An App may have one independently provisioned instance per ``runtime_role``.
+    The container is disposable and rebuilt on demand, while ``local_data_path``
+    remains the persisted source of truth for the role's files and transcripts.
+    ``generation`` identifies the container generation used by conditional
+    write-backs; the service layer owns incrementing and fencing semantics.
     """
 
     __tablename__ = "agent_app_instances"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="agent_app_instance_pkey"),
-        # app_id carries a column-level unique constraint (1:1 App <-> instance);
-        # the shipped migration emits the named UNIQUE(app_id) constraint explicitly.
+        sa.UniqueConstraint("app_id", "runtime_role", name="agent_app_instance_app_role_unique"),
         # Per-node / per-tenant scheduling and lookup.
         Index("agent_app_instance_tenant_node_idx", "tenant_id", "node_id"),
+        # Role-scoped request resolution within a tenant.
+        Index("agent_app_instance_tenant_app_role_status_idx", "tenant_id", "app_id", "runtime_role", "status"),
         # Maintenance scans over unavailable / deleting instances.
         Index("agent_app_instance_status_idx", "status"),
     )
 
-    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False, unique=True)
+    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    runtime_role: Mapped[RuntimeRole] = mapped_column(
+        EnumText(RuntimeRole, length=32),
+        nullable=False,
+        default=RuntimeRole.PREVIEW,
+        server_default=sa.text("'preview'"),
+    )
     node_id: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[AppInstanceStatus] = mapped_column(
         EnumText(AppInstanceStatus, length=32),
@@ -139,3 +146,6 @@ class AgentAppInstance(DefaultFieldsMixin, Base):
     )
     container_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     local_data_path: Mapped[str] = mapped_column(String(255), nullable=False)
+    applied_config_source_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    applied_config_source_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
+    applied_config_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)

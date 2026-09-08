@@ -9,6 +9,7 @@ runtime url) never become columns; they live in Redis or the node local disk.
 
 from sqlalchemy import inspect
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from models.agent_app_instance import (
     AgentAppInstance,
     AppInstanceStatus,
@@ -17,7 +18,7 @@ from models.agent_app_instance import (
 )
 
 
-def test_instance_metadata_only_and_unique_app():
+def test_instance_metadata_only_and_unique_app_role():
     cols = {c.key for c in inspect(AgentAppInstance).columns}
     # Volatile / body fields must NOT be columns (they belong to Redis or node disk).
     # Mirrors the volatile set named in the data TRD: heartbeat_at, storage_bytes,
@@ -34,10 +35,29 @@ def test_instance_metadata_only_and_unique_app():
         "current_model",
     }.isdisjoint(cols)
     # Required metadata columns are present.
-    assert {"id", "app_id", "tenant_id", "node_id", "status", "generation", "container_id", "local_data_path"} <= cols
-    # app_id enforces the 1:1 App <-> instance binding.
-    assert any(c.name == "app_id" and c.unique for c in inspect(AgentAppInstance).columns)
+    assert {
+        "id",
+        "app_id",
+        "tenant_id",
+        "runtime_role",
+        "node_id",
+        "status",
+        "generation",
+        "container_id",
+        "local_data_path",
+        "applied_config_source_kind",
+        "applied_config_source_id",
+        "applied_config_fingerprint",
+    } <= cols
+    unique_constraints = {
+        tuple(column.name for column in constraint.columns)
+        for constraint in AgentAppInstance.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("app_id", "runtime_role") in unique_constraints
+    assert not any(column.name == "app_id" and column.unique for column in inspect(AgentAppInstance).columns)
     assert AppInstanceStatus.INITIALIZING.value == "initializing"
+    assert {role.value for role in RuntimeRole} == {"preview", "published"}
     node_cols = {c.key for c in inspect(Node).columns}
     assert {"node_id", "internal_url", "status"} <= node_cols
 
@@ -71,6 +91,7 @@ def test_expected_indexes_exist():
     assert ("tenant_id", "node_id") in index_col_sets
     # (status) index for maintenance scans of unavailable/deleting instances.
     assert ("status",) in index_col_sets
+    assert ("tenant_id", "app_id", "runtime_role", "status") in index_col_sets
 
 
 def test_node_primary_key_is_node_id():
@@ -79,8 +100,13 @@ def test_node_primary_key_is_node_id():
 
 
 def test_container_id_is_nullable():
-    # container_id is empty between rebuilds; every other instance column is NOT NULL.
     columns = inspect(AgentAppInstance).columns
-    assert columns["container_id"].nullable is True
-    for name in ("app_id", "tenant_id", "node_id", "status", "generation", "local_data_path"):
+    for name in (
+        "container_id",
+        "applied_config_source_kind",
+        "applied_config_source_id",
+        "applied_config_fingerprint",
+    ):
+        assert columns[name].nullable is True
+    for name in ("app_id", "tenant_id", "runtime_role", "node_id", "status", "generation", "local_data_path"):
         assert columns[name].nullable is False, f"{name} must be NOT NULL"
