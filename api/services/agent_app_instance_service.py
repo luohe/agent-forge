@@ -8,6 +8,7 @@ newer attempt.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -21,6 +22,8 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeInstance
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from libs.datetime_utils import naive_utc_now
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
+
+logger = logging.getLogger(__name__)
 
 _UNAVAILABLE_STATUSES = frozenset({AppInstanceStatus.UNAVAILABLE, AppInstanceStatus.DELETING})
 _PROVISIONED_STATUSES = frozenset({AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED})
@@ -74,8 +77,7 @@ class ResolvedInstance:
 
 
 class _RedisStateLike(Protocol):
-    def set_app_runtime(self, key: RuntimeInstanceKey, runtime: object) -> None: ...
-    def clear_app_runtime(self, key: RuntimeInstanceKey) -> None: ...
+    def clear_app_runtime_sync(self, key: RuntimeInstanceKey) -> None: ...
 
 
 class _RuntimeLike(Protocol): ...
@@ -102,6 +104,7 @@ class AgentAppInstanceService:
         scheduler: _SchedulerLike | None = None,
         node_ensure: Callable[[RuntimeLifecycleOperation], None] | None = None,
         node_recreate: Callable[[RuntimeLifecycleOperation], None] | None = None,
+        node_cleanup: Callable[[RuntimeLifecycleOperation], None] | None = None,
         apps_root: str = "/data/agent-apps",
         clock: Callable[[], datetime] = naive_utc_now,
         initializing_lease: timedelta = _DEFAULT_INITIALIZING_LEASE,
@@ -113,6 +116,7 @@ class AgentAppInstanceService:
         self._scheduler = scheduler
         self._node_ensure = node_ensure
         self._node_recreate = node_recreate
+        self._node_cleanup = node_cleanup
         self._apps_root = apps_root.rstrip("/")
         self._clock = clock
         self._initializing_lease = initializing_lease
@@ -230,6 +234,17 @@ class AgentAppInstanceService:
                 query = query.filter_by(tenant_id=tenant_id)
             instance = query.one_or_none()
             return _to_resolved(instance) if instance is not None else None
+
+    def list_instances_for_app(self, *, app_id: str, tenant_id: str) -> list[ResolvedInstance]:
+        """Return the durable role bindings that an app deletion must clean."""
+        with self._session_factory() as session:
+            instances = (
+                session.query(AgentAppInstance)
+                .filter_by(app_id=app_id, tenant_id=tenant_id)
+                .order_by(AgentAppInstance.runtime_role)
+                .all()
+            )
+            return [_to_resolved(instance) for instance in instances]
 
     def create_instance(
         self,
@@ -425,20 +440,55 @@ class AgentAppInstanceService:
         *,
         app_id: str,
         runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
-    ) -> None:
+    ) -> bool:
+        """Await role-scoped cleanup and delete only the exact durable binding."""
         instance = self.get_instance(app_id, runtime_role=runtime_role)
         if instance is None:
-            return
+            return False
+        return self.cleanup_instance(instance)
+
+    def cleanup_instance(self, instance: ResolvedInstance) -> bool:
+        """Clean one exact instance generation; stale operations are no-ops."""
+        operation = self._operation(
+            instance_id=instance.instance_id,
+            key=instance.key,
+            tenant_id=instance.tenant_id,
+            node_id=instance.node_id,
+            generation=instance.generation,
+            local_data_path=instance.local_data_path,
+        )
+        if not operation.is_current():
+            return False
+        if self._node_cleanup is not None:
+            self._node_cleanup(operation)
+        if not operation.is_current():
+            return False
+
         with self._session_factory() as session:
-            result = session.query(AgentAppInstance).filter_by(
-                id=instance.instance_id,
-                app_id=app_id,
-                runtime_role=runtime_role,
-                generation=instance.generation,
-            ).delete()
+            result = (
+                session.query(AgentAppInstance)
+                .filter_by(
+                    id=instance.instance_id,
+                    app_id=instance.app_id,
+                    tenant_id=instance.tenant_id,
+                    runtime_role=instance.runtime_role,
+                    generation=instance.generation,
+                )
+                .delete()
+            )
             session.commit()
-        if result == 1:
-            self._redis_state.clear_app_runtime(instance.key)
+        if result != 1:
+            return False
+        try:
+            self._redis_state.clear_app_runtime_sync(instance.key)
+        except Exception:
+            logger.warning(
+                "Failed to clear app runtime state for app %s role %s after durable cleanup",
+                instance.app_id,
+                instance.runtime_role.value,
+                exc_info=True,
+            )
+        return True
 
     def ensure_running(
         self,

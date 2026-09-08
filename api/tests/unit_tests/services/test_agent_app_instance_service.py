@@ -246,10 +246,10 @@ class _FakeRedis:
     def get_online_nodes(self) -> list[NodeResource]:
         return self._online
 
-    def set_app_runtime(self, app_id, runtime) -> None:
+    async def set_app_runtime(self, app_id, runtime) -> None:
         self.set_calls.append(app_id)
 
-    def clear_app_runtime(self, app_id) -> None:
+    def clear_app_runtime_sync(self, app_id) -> None:
         self.cleared.append(app_id)
 
 
@@ -469,6 +469,85 @@ def test_delete_instance_removes_row_and_clears_redis(session_factory) -> None:
     service.delete_instance(app_id=app_id)
     assert service.get_instance(app_id) is None
     assert redis.cleared == [RuntimeInstanceKey(app_id=app_id, role=RuntimeRole.PREVIEW)]
+
+
+def test_delete_instance_waits_for_cleanup_before_removing_fenced_row(session_factory) -> None:
+    app_id = "71717171-7171-7171-7171-717171717171"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=4)
+    redis = _FakeRedis()
+    events: list[str] = []
+    service = None
+
+    def cleanup(operation) -> None:
+        assert service is not None
+        assert operation.is_current()
+        assert service.get_instance(app_id) is not None
+        events.append(f"cleanup:{operation.key.role.value}:{operation.instance_id}:{operation.generation}")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=redis,
+        runtime=_FakeRuntime(),
+        node_cleanup=cleanup,
+    )
+    instance = service.get_instance(app_id)
+    assert instance is not None
+
+    service.delete_instance(app_id=app_id)
+
+    assert events == [f"cleanup:preview:{instance.instance_id}:4"]
+    assert service.get_instance(app_id) is None
+    assert redis.cleared == [RuntimeInstanceKey(app_id=app_id, role=RuntimeRole.PREVIEW)]
+
+
+def test_stale_delete_operation_is_noop_and_does_not_clear_current_role(session_factory) -> None:
+    app_id = "72727272-7272-7272-7272-727272727272"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=2)
+    redis = _FakeRedis()
+    service = AgentAppInstanceService(session_factory=session_factory, redis_state=redis, runtime=_FakeRuntime())
+    stale = service.get_instance(app_id)
+    assert stale is not None
+
+    with session_factory() as session:
+        session.query(AgentAppInstance).filter_by(app_id=app_id).update({"generation": 3})
+        session.commit()
+
+    service.cleanup_instance(stale)
+
+    current = service.get_instance(app_id)
+    assert current is not None
+    assert current.generation == 3
+    assert redis.cleared == []
+
+
+def test_cleanup_superseded_during_node_destroy_does_not_delete_or_clear_current_generation(session_factory) -> None:
+    app_id = "73737373-7373-7373-7373-737373737373"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=2)
+    redis = _FakeRedis()
+
+    def superseding_cleanup(operation) -> None:
+        with session_factory() as session:
+            session.query(AgentAppInstance).filter_by(
+                id=operation.instance_id,
+                app_id=operation.key.app_id,
+                runtime_role=operation.key.role,
+                generation=operation.generation,
+            ).update({"generation": 3})
+            session.commit()
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=redis,
+        runtime=_FakeRuntime(),
+        node_cleanup=superseding_cleanup,
+    )
+
+    assert service.delete_instance(app_id=app_id) is False
+
+    current = service.get_instance(app_id)
+    assert current is not None
+    assert current.generation == 3
+    assert redis.cleared == []
 
 
 # --- create_instance idempotency (Celery retry / duplicate signal safe) ------

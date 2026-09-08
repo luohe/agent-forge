@@ -9,8 +9,10 @@ heartbeating simply ages out ("待重新心跳" degradation) instead of leaving 
 authoritative rows behind.
 
 Boundary rules (brief hard constraints):
-- Redis client is dependency-injected (``__init__(self, redis)``), an async
-  client. This module never imports the global ``redis_client``.
+- Redis client is dependency-injected (``__init__(self, redis)``). Runtime-node
+  methods use an async client; cleanup also accepts the control plane's sync
+  client through an explicit awaitable boundary. This module never imports the
+  global ``redis_client``.
 - Physical key names always go through ``extensions.redis_names.serialize_redis_name``
   so the configured ``REDIS_KEY_PREFIX`` is applied consistently — no hand-rolled
   prefixing.
@@ -20,8 +22,10 @@ Boundary rules (brief hard constraints):
 
 from __future__ import annotations
 
+import inspect
 import logging
 import time
+from collections.abc import Awaitable
 
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
@@ -30,6 +34,14 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeInstance
 from extensions.redis_names import serialize_redis_name
 
 logger = logging.getLogger(__name__)
+
+
+async def _await_if_needed[T](value: T | Awaitable[T]) -> T:
+    """Bridge injected sync and async Redis clients without dropping coroutines."""
+    if inspect.isawaitable(value):
+        return await value
+    return value
+
 
 # TTL for a node heartbeat. Nodes beat on a ~10s period; a 30s TTL means three
 # consecutive missed beats (~30s) age the key out and the node drops offline,
@@ -187,5 +199,17 @@ class RedisRuntimeState:
         app_id: str | RuntimeInstanceKey,
         runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
     ) -> None:
-        """Delete one role-scoped App runtime state entry."""
-        await self._redis.delete(self.app_runtime_key(app_id, runtime_role))
+        """Delete one role-scoped App runtime state entry with an async client."""
+        await _await_if_needed(self._redis.delete(self.app_runtime_key(app_id, runtime_role)))
+
+    def clear_app_runtime_sync(
+        self,
+        app_id: str | RuntimeInstanceKey,
+        runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
+    ) -> None:
+        """Delete one role-scoped entry through the control plane's sync client."""
+        result = self._redis.delete(self.app_runtime_key(app_id, runtime_role))
+        if inspect.isawaitable(result):
+            if inspect.iscoroutine(result):
+                result.close()
+            raise TypeError("clear_app_runtime_sync requires a synchronous Redis client")

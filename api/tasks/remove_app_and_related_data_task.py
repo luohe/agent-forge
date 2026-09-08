@@ -55,6 +55,7 @@ from repositories.factory import DifyAPIRepositoryFactory
 from services.api_token_service import ApiTokenCache
 
 logger = logging.getLogger(__name__)
+_MAX_RUNTIME_CLEANUP_PASSES = 10
 
 
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
@@ -181,9 +182,8 @@ def _notify_node_destroy(
 
     Resolves the node's ``internal_url`` from the trusted ``nodes`` row (falling
     back to the configured default) and drives the sync ``NodeAgentClient`` — the
-    same worker→node pattern as provisioning's ``node_ensure``. Best-effort: the
-    caller swallows failures so app deletion never blocks on an offline node (the
-    node's own startup sweep reaps orphaned containers).
+    same worker→node pattern as provisioning's ``node_ensure``. Failures propagate
+    so the durable binding and trusted path remain available to the Celery retry.
     """
     from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
     from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
@@ -205,62 +205,55 @@ def _notify_node_destroy(
     )
 
 
-def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
-    """Tear down the App container instance: notify node, then drop binding + Redis.
-
-    Ordering matters (api-tenant-boundary + node teardown): the bound ``node_id``
-    lives on the ``agent_app_instances`` row, so we must read it and notify the
-    node to destroy the container + local dir *before* deleting the row — once the
-    row is gone we can no longer locate the node. The Redis runtime water-mark
-    role-scoped runtime water-marks are cleared with the *synchronous* client
-    (the async ``clear_app_runtime`` cannot be awaited from this sync Celery
-    worker). Both the node call and the Redis delete are best-effort: an offline
-    node or a Redis hiccup must never fail app deletion (a stale container is
-    reaped by the node's startup sweep; a stale water-mark by the node TTL).
-    """
-    from core.agent_sdk.adapters.redis_runtime_state import app_runtime_key
-    from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
-    from extensions.ext_redis import redis_client
-    from models.agent_app_instance import AgentAppInstance
-
-    with session_factory.create_session() as session:
-        instances = session.scalars(
-            select(AgentAppInstance).where(
-                AgentAppInstance.app_id == app_id,
-                AgentAppInstance.tenant_id == tenant_id,
-            )
-        ).all()
-
-    for instance in instances:
-        try:
-            _notify_node_destroy(
-                instance.node_id,
-                app_id,
-                instance.runtime_role,
-                instance.id,
-                instance.generation,
-                instance.local_data_path,
-            )
-        except Exception:
-            # Node offline / unreachable: the row + Redis are still cleaned below,
-            # and the orphaned container is reaped by the node's startup sweep.
-            logger.warning("Failed to notify node %s to destroy app %s", instance.node_id, app_id, exc_info=True)
-
-    with session_factory.create_session() as session:
-        session.execute(
-            delete(AgentAppInstance)
-            .where(AgentAppInstance.app_id == app_id, AgentAppInstance.tenant_id == tenant_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.commit()
-
-    try:
+def _cleanup_agent_app_instances(service, *, tenant_id: str, app_id: str) -> None:
+    """Synchronously converge cleanup over all current role bindings."""
+    for _ in range(_MAX_RUNTIME_CLEANUP_PASSES):
+        instances = service.list_instances_for_app(app_id=app_id, tenant_id=tenant_id)
+        if not instances:
+            return
         for instance in instances:
-            redis_client.delete(app_runtime_key(RuntimeInstanceKey(app_id=app_id, role=instance.runtime_role)))
-    except Exception:
-        # A stale water-mark is reaped by the node membership TTL; never fail
-        # app deletion on a Redis hiccup.
-        logger.warning("Failed to clear agent app runtime key for app %s", app_id, exc_info=True)
+            try:
+                service.cleanup_instance(instance)
+            except Exception:
+                logger.warning(
+                    "Failed to clean agent app runtime for app %s role %s",
+                    app_id,
+                    instance.runtime_role.value,
+                    exc_info=True,
+                )
+
+    remaining = service.list_instances_for_app(app_id=app_id, tenant_id=tenant_id)
+    if remaining:
+        raise RuntimeError(
+            f"agent app runtime cleanup did not converge for app {app_id}; {len(remaining)} role binding(s) remain"
+        )
+
+
+def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
+    """Run the shared fenced cleanup primitive for every persisted runtime role."""
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    from extensions.ext_redis import redis_client
+    from services.agent_app_instance_service import AgentAppInstanceService
+
+    def cleanup_node(operation) -> None:
+        if not operation.is_current():
+            return
+        _notify_node_destroy(
+            operation.node_id,
+            operation.key.app_id,
+            operation.key.role,
+            operation.instance_id,
+            operation.generation,
+            operation.local_data_path,
+        )
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory.create_session,
+        redis_state=RedisRuntimeState(redis_client),
+        runtime=None,
+        node_cleanup=cleanup_node,
+    )
+    _cleanup_agent_app_instances(service, tenant_id=tenant_id, app_id=app_id)
 
 
 def _delete_app_model_configs(tenant_id: str, app_id: str):
