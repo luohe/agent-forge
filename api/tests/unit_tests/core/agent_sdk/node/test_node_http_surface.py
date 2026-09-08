@@ -14,6 +14,7 @@ from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
 from core.agent_sdk.node.http_surface import create_node_app
+from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
 
 
 class FakeContainerManager:
@@ -38,6 +39,19 @@ class FakeContainerManager:
             self._order_log.append(f"destroy:{app_id}")
 
 
+class _FakeEventStream:
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+        self.closed = False
+
+    async def __aiter__(self):
+        for chunk in self._chunks:
+            yield chunk
+
+    async def close(self) -> None:
+        self.closed = True
+
+
 class FakeRunnerProxy:
     def __init__(self, order_log: list[str] | None = None) -> None:
         self.stop_calls: list[tuple[str, str]] = []
@@ -45,6 +59,7 @@ class FakeRunnerProxy:
         self.messages_calls: list[tuple[str, str]] = []
         self.inject_calls: list[tuple[str, str, dict]] = []
         self.events_calls: list[tuple[str, str]] = []
+        self.event_stream: _FakeEventStream | None = None
         self.drain_calls: list[tuple[str, float]] = []
         self._order_log = order_log
         self.drain_raises: BaseException | None = None
@@ -53,10 +68,20 @@ class FakeRunnerProxy:
         yield b'data: {"event":"message_accepted"}\n\n'
         yield b'data: {"event":"message_end"}\n\n'
 
-    async def stream_events(self, app_id, session_id):
+    async def open_events(self, app_id, session_id):
         self.events_calls.append((app_id, session_id))
-        yield b'data: {"event":"message_accepted"}\n\n'
-        yield b'data: {"event":"message_end"}\n\n'
+        self.event_stream = _FakeEventStream(
+            [
+                b'data: {"event":"message_accepted"}\n\n',
+                b'data: {"event":"message_end"}\n\n',
+            ]
+        )
+        return self.event_stream
+
+    async def stream_events(self, app_id, session_id):
+        stream = await self.open_events(app_id, session_id)
+        async for chunk in stream:
+            yield chunk
 
     async def inject_message(self, app_id, session_id, body):
         self.inject_calls.append((app_id, session_id, body))
@@ -95,11 +120,11 @@ class FakeContainerCleaner:
         return self.removed
 
 
-def _make_app(tmp_root, *, cleaner=None, order_log=None):
+def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
     from core.agent_sdk.node.local_file_store import LocalFileStore
 
     manager = FakeContainerManager(order_log=order_log)
-    proxy = FakeRunnerProxy(order_log=order_log)
+    proxy = proxy or FakeRunnerProxy(order_log=order_log)
 
     def file_store_factory(app_id: str) -> LocalFileStore:
         return LocalFileStore(app_id=app_id, data_path=str(tmp_root / app_id))
@@ -328,6 +353,25 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_events_returns_container_gone_before_committing_sse_response(tmp_path) -> None:
+    class _UnavailableRunnerProxy(FakeRunnerProxy):
+        async def open_events(self, app_id, session_id):
+            raise RunnerNotReachableError(app_id)
+
+    async def run() -> None:
+        app, _, _ = _make_app(tmp_path, proxy=_UnavailableRunnerProxy())
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.get("/nodes/apps/app-1/sessions/s1/events")
+            assert response.status == 409
+            assert await response.json() == {"code": "runner_container_gone"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_events_streams_sse_passthrough(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
@@ -340,6 +384,8 @@ def test_events_streams_sse_passthrough(tmp_path) -> None:
             assert "message_accepted" in body
             assert "message_end" in body
             assert proxy.events_calls == [("app-1", "s1")]
+            assert proxy.event_stream is not None
+            assert proxy.event_stream.closed is True
         finally:
             await client.close()
 

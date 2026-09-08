@@ -19,9 +19,15 @@ from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 
+class _EventStream(Protocol):
+    def __iter__(self) -> Iterator[bytes]: ...
+    def close(self) -> None: ...
+
+
 class _Transport(Protocol):
     def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]: ...
     def stream_get(self, url: str) -> Iterator[bytes]: ...
+    def open_get_stream(self, url: str) -> _EventStream: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
     def get(self, url: str) -> Any: ...
     def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]: ...
@@ -61,6 +67,17 @@ class NodeAgentClient:
             if not sniffed and on_sdk_session_id is not None:
                 sniffed = self._maybe_sniff(chunk, on_sdk_session_id)
             yield chunk
+
+    def open_event_stream(self, app_id: str, session_id: str) -> _EventStream:
+        """Open the session events SSE, checking Node status before body iteration.
+
+        Delegates to the transport's ``open_get_stream``, which performs the Node
+        round-trip synchronously so a ``409 runner_container_gone`` (or any other
+        non-2xx) surfaces here — before a streaming HTTP response is built for the
+        browser — while the returned handle iterates the already-open body verbatim
+        (first frame intact) and releases the connection on close.
+        """
+        return self._transport.open_get_stream(self._url(app_id, f"/sessions/{session_id}/events"))
 
     @staticmethod
     def _maybe_sniff(chunk: bytes, on_sdk_session_id: Callable[[str], None]) -> bool:

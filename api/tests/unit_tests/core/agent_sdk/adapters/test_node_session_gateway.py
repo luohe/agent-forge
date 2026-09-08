@@ -1,0 +1,251 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from unittest.mock import Mock
+
+import httpx
+import pytest
+
+from core.agent_sdk.adapters.node_session_gateway import NodeSessionGateway
+from core.agent_sdk.application.session_runtime.contracts import AttachmentRef, RuntimeInput, StopTarget
+from core.agent_sdk.application.session_runtime.errors import (
+    InstanceUnavailable,
+    RuntimeContainerGone,
+    UnsupportedRuntimeCommand,
+)
+from core.agent_sdk.exceptions import RunnerContainerGone
+
+
+class _FakeEventStream:
+    def __init__(self, sse_chunks: list[bytes], *, on_iter_error: Exception | None = None) -> None:
+        self._sse_chunks = sse_chunks
+        self._on_iter_error = on_iter_error
+        self.closed = False
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self._sse_chunks
+        if self._on_iter_error is not None:
+            raise self._on_iter_error
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeNodeClient:
+    def __init__(
+        self,
+        sse_chunks: list[bytes] | None = None,
+        *,
+        open_error: Exception | None = None,
+        iter_error: Exception | None = None,
+    ) -> None:
+        self._open_error = open_error
+        self.event_stream = _FakeEventStream(sse_chunks or [], on_iter_error=iter_error)
+        self.inject_message = Mock(return_value={"accepted": True, "run_id": "run-a"})
+        self.stop = Mock(return_value={"accepted": True})
+        self.list_sessions = Mock(return_value=[{"session_id": "session-a"}])
+        self.get_messages = Mock(return_value=[{"role": "user", "content": "hello"}])
+
+    def open_event_stream(self, app_id: str, session_id: str) -> _FakeEventStream:
+        if self._open_error is not None:
+            raise self._open_error
+        return self.event_stream
+
+
+def test_send_maps_workspace_attachments_to_node_files() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text="review this",
+        attachments=[
+            AttachmentRef(kind="workspace_file", reference="reports/q3.pdf", name="Quarter 3.pdf"),
+            AttachmentRef(kind="workspace_file", reference="notes.txt"),
+        ],
+        metadata={"ignored": "at this boundary"},
+    )
+
+    result = gateway.send("app-a", "session-a", runtime_input)
+
+    assert result == {"accepted": True, "run_id": "run-a"}
+    client.inject_message.assert_called_once_with(
+        "app-a",
+        "session-a",
+        {
+            "client_message_id": "message-a",
+            "text": "review this",
+            "files": [
+                {"path": "reports/q3.pdf", "name": "Quarter 3.pdf"},
+                {"path": "notes.txt", "name": "notes.txt"},
+            ],
+        },
+    )
+
+
+@pytest.mark.parametrize("kind", ["upload_file", "remote_url"])
+def test_send_rejects_non_workspace_attachments(kind: str) -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        attachments=[AttachmentRef(kind=kind, reference="unsupported")],  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(UnsupportedRuntimeCommand):
+        gateway.send("app-a", "session-a", runtime_input)
+
+    client.inject_message.assert_not_called()
+
+
+def test_subscribe_parses_node_sse_and_ignores_comments_and_empty_lines() -> None:
+    client = FakeNodeClient(
+        [
+            b": ping\n\n",
+            b'data: {"event":"message","session_id":"session-a","sdk_session_id":"sdk-a","run_id":"run-a",',
+            b'"sequence":1,"sdk_uuid":"event-a","answer":"hello"}\n\n',
+            b'\ndata: {"event":"message_end","session_id":"session-a","run_id":"run-a",'
+            b'"sequence":2,"code":"completed"}\n\n',
+            b'data: {"event":"error","session_id":"session-a","run_id":"run-b",'
+            b'"sequence":3,"code":"agent_stopped","status":499}\n\n',
+        ]
+    )
+
+    events = list(NodeSessionGateway(client).subscribe("app-a", "session-a"))
+
+    assert [item.kind for item in events] == ["heartbeat", "event", "event", "event"]
+    assert events[0].data == ": ping\n\n"
+    assert events[1].event is not None
+    assert events[1].event.event_id == "event-a"
+    assert events[1].event.sdk_session_id == "sdk-a"
+    assert events[1].event.payload == {"answer": "hello"}
+    assert events[2].event is not None
+    assert events[2].event.payload == {"code": "completed"}
+    assert events[3].event is not None
+    assert events[3].event.payload == {"code": "agent_stopped", "status": 499}
+
+
+def test_subscribe_decodes_utf8_split_across_transport_chunks() -> None:
+    wire = (
+        'data: {"event":"message","session_id":"session-a","sequence":1,"answer":"界"}\n\n'.encode()
+    )
+    split = wire.index("界".encode()) + 1
+    client = FakeNodeClient([wire[:split], wire[split:]])
+
+    items = list(NodeSessionGateway(client).subscribe("app-a", "session-a"))
+
+    assert items[0].event is not None
+    assert items[0].event.payload == {"answer": "界"}
+
+
+def test_subscribe_ignores_malformed_data_but_preserves_heartbeat() -> None:
+    client = FakeNodeClient([b"data: not-json\n\n", b": keep-alive\n\n"])
+
+    items = list(NodeSessionGateway(client).subscribe("app-a", "session-a"))
+
+    assert len(items) == 1
+    assert items[0].kind == "heartbeat"
+    assert items[0].data == ": keep-alive\n\n"
+
+
+def test_stop_uses_target_session_id_and_other_reads_delegate() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+
+    assert gateway.stop("app-a", StopTarget(session_id="session-target", run_id="run-a")) == {"accepted": True}
+    assert gateway.list_sessions("app-a") == [{"session_id": "session-a"}]
+    assert gateway.history("app-a", "session-a") == [{"role": "user", "content": "hello"}]
+    client.stop.assert_called_once_with("app-a", "session-target")
+    client.list_sessions.assert_called_once_with("app-a")
+    client.get_messages.assert_called_once_with("app-a", "session-a")
+
+
+def test_subscribe_open_failure_maps_to_runtime_fault_before_iteration() -> None:
+    client = FakeNodeClient(open_error=RunnerContainerGone("app-a"))
+    with pytest.raises(RuntimeContainerGone):
+        NodeSessionGateway(client).subscribe("app-a", "session-a")
+
+
+@pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.ConnectTimeout])
+@pytest.mark.parametrize("operation", ["send", "subscribe", "stop", "list_sessions", "history", "upload"])
+def test_node_connection_failure_maps_to_instance_unavailable(operation: str, error_type) -> None:
+    error = error_type("node unreachable", request=httpx.Request("GET", "http://node/events"))
+    client = FakeNodeClient(open_error=error if operation == "subscribe" else None)
+    gateway = NodeSessionGateway(client)
+
+    if operation == "send":
+        client.inject_message.side_effect = error
+    elif operation == "stop":
+        client.stop.side_effect = error
+    elif operation == "list_sessions":
+        client.list_sessions.side_effect = error
+    elif operation == "history":
+        client.get_messages.side_effect = error
+    elif operation == "upload":
+        client.upload = Mock(side_effect=error)
+
+    def invoke() -> object:
+        if operation == "send":
+            return gateway.send("app-a", "session-a", RuntimeInput(client_message_id="message-a", text="hello"))
+        if operation == "subscribe":
+            return gateway.subscribe("app-a", "session-a")
+        if operation == "stop":
+            return gateway.stop("app-a", StopTarget(session_id="session-a"))
+        if operation == "list_sessions":
+            return gateway.list_sessions("app-a")
+        if operation == "history":
+            return gateway.history("app-a", "session-a")
+        return gateway.upload("app-a", "file.txt", b"content")
+
+    with pytest.raises(InstanceUnavailable):
+        invoke()
+
+
+def test_subscribe_mid_body_failure_maps_and_closes_stream() -> None:
+    client = FakeNodeClient(
+        [b'data: {"event":"message","answer":"partial"}\n\n'],
+        iter_error=RunnerContainerGone("app-a"),
+    )
+    subscription = NodeSessionGateway(client).subscribe("app-a", "session-a")
+    with pytest.raises(RuntimeContainerGone):
+        list(subscription)
+    assert client.event_stream.closed is True
+
+
+def test_subscribe_close_propagates_to_upstream_stream() -> None:
+    client = FakeNodeClient([b": ping\n\n"])
+    subscription = NodeSessionGateway(client).subscribe("app-a", "session-a")
+    subscription.close()
+    assert client.event_stream.closed is True
+
+
+@pytest.mark.parametrize("operation", ["send", "subscribe_open", "stop", "list_sessions", "history"])
+def test_runner_container_gone_is_mapped_to_runtime_fault(operation: str) -> None:
+    runtime_input = RuntimeInput(client_message_id="message-a", text="hello")
+    if operation == "subscribe_open":
+        client = FakeNodeClient(open_error=RunnerContainerGone("app-a"))
+    else:
+        client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+
+    if operation == "send":
+        client.inject_message.side_effect = RunnerContainerGone("app-a")
+    elif operation == "stop":
+        client.stop.side_effect = RunnerContainerGone("app-a")
+    elif operation == "list_sessions":
+        client.list_sessions.side_effect = RunnerContainerGone("app-a")
+    elif operation == "history":
+        client.get_messages.side_effect = RunnerContainerGone("app-a")
+
+    def invoke() -> object:
+        if operation == "subscribe_open":
+            return gateway.subscribe("app-a", "session-a")
+        if operation == "send":
+            return gateway.send("app-a", "session-a", runtime_input)
+        if operation == "stop":
+            return gateway.stop("app-a", StopTarget(session_id="session-a"))
+        if operation == "list_sessions":
+            return gateway.list_sessions("app-a")
+        return gateway.history("app-a", "session-a")
+
+    with pytest.raises(RuntimeContainerGone):
+        invoke()

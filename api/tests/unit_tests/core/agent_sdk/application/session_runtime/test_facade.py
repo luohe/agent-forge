@@ -1,0 +1,354 @@
+from __future__ import annotations
+
+from unittest.mock import Mock
+
+import pytest
+
+from core.agent_sdk.application.session_runtime.contracts import (
+    AttachmentRef,
+    ConfigIdentity,
+    InstanceBinding,
+    OwnedSession,
+    ResolvedRuntimeIdentity,
+    RuntimeInput,
+    RuntimePrincipal,
+    RuntimeRequest,
+    RuntimeRole,
+    StopTarget,
+)
+from core.agent_sdk.application.session_runtime.errors import (
+    InstanceInitializing,
+    InstanceMaintenance,
+    PublishedRuntimeUnsupported,
+    RuntimeContainerGone,
+    RuntimeTargetNotFound,
+    UnsupportedAttachment,
+)
+from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade
+
+
+class _FakeSubscription:
+    def __init__(self, items: list, *, iter_error: Exception | None = None) -> None:
+        self._items = items
+        self._iter_error = iter_error
+        self.closed = False
+
+    def __iter__(self):
+        yield from self._items
+        if self._iter_error is not None:
+            raise self._iter_error
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _request(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeRequest:
+    return RuntimeRequest(
+        principal=RuntimePrincipal(tenant_id="tenant-a", actor_type="account", actor_id="account-a"),
+        role=role,
+        requested_agent_id="agent-a" if role is RuntimeRole.PREVIEW else None,
+    )
+
+
+def _identity(role: RuntimeRole = RuntimeRole.PREVIEW) -> ResolvedRuntimeIdentity:
+    return ResolvedRuntimeIdentity(
+        tenant_id="tenant-a",
+        app_id="app-a",
+        agent_id="agent-a",
+        config_identity=ConfigIdentity(
+            role=role,
+            source_kind="active_snapshot" if role is RuntimeRole.PREVIEW else "frozen_snapshot",
+            source_id="snapshot-a",
+            version="7",
+            fingerprint="fingerprint-a",
+            transitional=role is RuntimeRole.PREVIEW,
+        ),
+    )
+
+
+def _instance(status: str = "ready", generation: int = 3) -> InstanceBinding:
+    return InstanceBinding(
+        app_id="app-a",
+        tenant_id="tenant-a",
+        node_id="node-a",
+        status=status,
+        generation=generation,
+    )
+
+
+def _facade(*, identity: ResolvedRuntimeIdentity | None = None, instance: InstanceBinding | None = None):
+    resolver = Mock()
+    resolver.resolve.return_value = identity or _identity()
+    ownership = Mock()
+    ownership.create.return_value = OwnedSession(session_id="session-a")
+    ownership.require.side_effect = lambda resolved, principal, session_id: OwnedSession(session_id=session_id)
+    instances = Mock()
+    instances.resolve.return_value = instance
+    gateway = Mock()
+    gateways = Mock()
+    gateways.for_node.return_value = gateway
+    facade = AgentSessionRuntimeFacade(
+        resolver=resolver,
+        ownership=ownership,
+        instances=instances,
+        gateways=gateways,
+    )
+    return facade, resolver, ownership, instances, gateways, gateway
+
+
+def test_create_resolves_canonical_identity_before_allocating_session() -> None:
+    facade, resolver, ownership, _, gateways, _ = _facade()
+
+    result = facade.create_session(_request())
+
+    assert result.session_id == "session-a"
+    assert result.config_identity.transitional is True
+    resolver.resolve.assert_called_once_with(_request())
+    ownership.create.assert_called_once_with(_identity(), _request().principal)
+    gateways.for_node.assert_not_called()
+
+
+def test_owner_chain_miss_never_reaches_instance_or_gateway() -> None:
+    facade, resolver, ownership, instances, gateways, _ = _facade()
+    resolver.resolve.side_effect = RuntimeTargetNotFound("agent not found")
+
+    with pytest.raises(RuntimeTargetNotFound):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    ownership.require.assert_not_called()
+    instances.resolve.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_list_non_serviceable_returns_empty_without_node_call() -> None:
+    facade, _, _, _, gateways, _ = _facade(instance=_instance("initializing"))
+
+    assert facade.list_sessions(_request()) == []
+    gateways.for_node.assert_not_called()
+
+
+def test_list_container_gone_heals_and_returns_empty() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.list_sessions.side_effect = RuntimeContainerGone("app-a")
+    instances.mark_unavailable.return_value = True
+
+    assert facade.list_sessions(_request()) == []
+
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_send_rejects_attachments_before_runtime_access() -> None:
+    facade, _, ownership, instances, gateways, _ = _facade(instance=_instance())
+
+    with pytest.raises(UnsupportedAttachment):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(
+                client_message_id="message-a",
+                attachments=[AttachmentRef(kind="workspace_file", reference="uploads/a.txt")],
+            ),
+        )
+
+    ownership.require.assert_not_called()
+    instances.resolve.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_send_missing_instance_requests_provision_and_reports_initializing() -> None:
+    facade, _, ownership, instances, gateways, _ = _facade(instance=None)
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    ownership.require.assert_called_once()
+    instances.request_provision.assert_called_once_with(_identity())
+    gateways.for_node.assert_not_called()
+
+
+def test_send_unavailable_requests_rebuild_and_reports_initializing() -> None:
+    facade, _, _, instances, gateways, _ = _facade(instance=_instance("unavailable"))
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.request_rebuild.assert_called_once_with(_identity())
+    gateways.for_node.assert_not_called()
+
+
+def test_send_initializing_does_not_enqueue_duplicate_lifecycle_task() -> None:
+    facade, _, _, instances, gateways, _ = _facade(instance=_instance("initializing"))
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.request_provision.assert_not_called()
+    instances.request_rebuild.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_send_maintenance_does_not_rebuild() -> None:
+    facade, _, _, instances, gateways, _ = _facade(instance=_instance("maintenance"))
+
+    with pytest.raises(InstanceMaintenance):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.mark_unavailable.assert_not_called()
+    instances.request_rebuild.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_detail_missing_instance_provisions_and_returns_initializing_projection() -> None:
+    facade, _, _, instances, gateways, _ = _facade(instance=None)
+
+    detail = facade.get_session(_request(), "session-a")
+
+    assert detail.instance_status == "initializing"
+    assert detail.messages == []
+    instances.request_provision.assert_called_once_with(_identity())
+    gateways.for_node.assert_not_called()
+
+
+def test_detail_maintenance_returns_maintenance_without_rebuild() -> None:
+    facade, _, _, instances, gateways, _ = _facade(instance=_instance("maintenance"))
+
+    detail = facade.get_session(_request(), "session-a")
+
+    assert detail.instance_status == "maintenance"
+    instances.request_rebuild.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_container_gone_rebuilds_only_after_generation_fenced_transition() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.send.side_effect = RuntimeContainerGone("app-a")
+    instances.mark_unavailable.return_value = True
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_stale_container_gone_transition_does_not_enqueue_duplicate_rebuild() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.send.side_effect = RuntimeContainerGone("app-a")
+    instances.mark_unavailable.return_value = False
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.request_rebuild.assert_not_called()
+
+
+def test_published_resolution_fails_closed_before_runtime_access() -> None:
+    facade, resolver, ownership, instances, gateways, _ = _facade()
+    resolver.resolve.side_effect = PublishedRuntimeUnsupported("publish data layer unavailable")
+
+    with pytest.raises(PublishedRuntimeUnsupported):
+        facade.create_session(_request(RuntimeRole.PUBLISHED))
+
+    ownership.create.assert_not_called()
+    instances.resolve.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_events_are_exposed_as_runtime_stream_items_not_http_sse_chunks() -> None:
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent, RuntimeStreamItem
+
+    gateway.subscribe.return_value = _FakeSubscription(
+        [
+            RuntimeStreamItem.runtime_event(
+                RuntimeEvent(
+                    type="text",
+                    session_id="session-a",
+                    run_id="run-a",
+                    sequence=1,
+                    payload={"answer": "hi"},
+                )
+            )
+        ]
+    )
+
+    subscription = facade.subscribe_events(_request(), "session-a")
+    items = list(subscription)
+
+    assert items[0].event is not None
+    assert items[0].event.type == "text"
+    assert items[0].event.payload == {"answer": "hi"}
+
+
+def test_events_open_container_gone_heals_before_stream_starts() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.subscribe.side_effect = RuntimeContainerGone("app-a")
+    instances.mark_unavailable.return_value = True
+
+    with pytest.raises(InstanceInitializing):
+        facade.subscribe_events(_request(), "session-a")
+
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_events_mid_body_container_gone_heals_and_stops() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.subscribe.return_value = _FakeSubscription([], iter_error=RuntimeContainerGone("app-a"))
+    instances.mark_unavailable.return_value = True
+
+    items = list(facade.subscribe_events(_request(), "session-a"))
+
+    assert items == []
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_events_close_propagates_to_gateway_subscription() -> None:
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    source = _FakeSubscription([])
+    gateway.subscribe.return_value = source
+
+    subscription = facade.subscribe_events(_request(), "session-a")
+    subscription.close()
+
+    assert source.closed is True
+
+
+def test_stop_targets_current_session_run() -> None:
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    gateway.stop.return_value = {"accepted": True}
+
+    result = facade.stop(_request(), StopTarget(session_id="session-a"), client_message_id="message-a")
+
+    assert result.accepted is True
+    gateway.stop.assert_called_once_with("app-a", StopTarget(session_id="session-a"))

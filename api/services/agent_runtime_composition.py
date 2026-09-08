@@ -1,0 +1,93 @@
+"""Production composition root for the shared Agent Session Runtime facade."""
+
+from __future__ import annotations
+
+import logging
+
+from configs import dify_config
+from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+from core.agent_sdk.application.session_runtime.errors import InstanceUnavailable
+from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade
+from core.db.session_factory import session_factory
+from extensions.ext_redis import redis_client
+from models.agent_app_instance import Node
+from services.agent_app_instance_service import AgentAppInstanceService
+from services.agent_runtime_instance_adapter import AgentRuntimeInstanceAdapter
+from services.agent_runtime_resolver import (
+    RoleAwareRuntimeResolver,
+    resolve_preview_agent_app,
+    resolve_published_agent,
+)
+from services.agent_session_ownership import PreviewAppScopedSessionOwnership
+
+logger = logging.getLogger(__name__)
+
+
+class NodeSessionGatewayFactory:
+    def for_node(self, trusted_node_id: str):
+        from core.agent_sdk.adapters.node_session_gateway import NodeSessionGateway
+
+        with session_factory.create_session() as session:
+            node = session.get(Node, trusted_node_id)
+            internal_url = node.internal_url if node is not None else None
+        if not internal_url:
+            internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
+        if not internal_url:
+            raise InstanceUnavailable("runtime node URL is unavailable")
+        return NodeSessionGateway(NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url))
+
+
+def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+
+    resolver = RoleAwareRuntimeResolver(
+        session_factory=session_factory.create_session,
+        resolve_preview=resolve_preview_agent_app,
+        resolve_published=resolve_published_agent,
+    )
+    service = AgentAppInstanceService(
+        session_factory=session_factory.create_session,
+        redis_state=RedisRuntimeState(redis_client),
+        runtime=None,
+        app_resolver=lambda tenant_id, agent_id: _resolve_app_id(tenant_id, agent_id),
+    )
+    instances = AgentRuntimeInstanceAdapter(
+        service=service,
+        provision=_queue_provision,
+        rebuild=_queue_rebuild,
+    )
+    return AgentSessionRuntimeFacade(
+        resolver=resolver,
+        ownership=PreviewAppScopedSessionOwnership(),
+        instances=instances,
+        gateways=NodeSessionGatewayFactory(),
+    )
+
+
+def _resolve_app_id(tenant_id: str, agent_id: str) -> str | None:
+    result = None
+    with session_factory.create_session() as session:
+        resolved = resolve_preview_agent_app(session=session, tenant_id=tenant_id, agent_id=agent_id)
+        if resolved is not None:
+            _, app = resolved
+            result = str(app.id)
+    return result
+
+
+def _queue_provision(app_id: str) -> None:
+    from tasks.create_agent_app_instance_task import create_agent_app_instance_task
+
+    try:
+        create_agent_app_instance_task.delay(app_id)
+    except Exception:
+        logger.exception("Failed to queue lazy provisioning for app %s", app_id)
+
+
+def _queue_rebuild(app_id: str) -> None:
+    from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+
+    try:
+        refresh_agent_app_instance_config_task.delay(app_id)
+    except Exception:
+        logger.exception("Failed to queue rebuild for app %s", app_id)

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 
+import aiohttp
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
@@ -38,6 +40,25 @@ async def _cut_after_frames(request: web.Request) -> web.StreamResponse:
 def _server_url(server: TestServer, path: str) -> tuple[str, str]:
     base = f"http://127.0.0.1:{server.port}"
     return base, path
+
+
+def test_open_sse_get_preserves_connection_error_and_closes_session(monkeypatch) -> None:
+    closed: list[bool] = []
+    original_close = aiohttp.ClientSession.close
+
+    async def tracked_close(session) -> None:
+        closed.append(True)
+        await original_close(session)
+
+    monkeypatch.setattr(aiohttp.ClientSession, "close", tracked_close)
+
+    async def run() -> None:
+        client = RunnerHttpClient(runner_token=TOKEN)
+        with pytest.raises(aiohttp.ClientConnectorError):
+            await client.open_sse_get("http://127.0.0.1:1", "/sessions/s1/events")
+
+    asyncio.run(run())
+    assert closed == [True]
 
 
 def test_stream_sse_get_ends_cleanly_on_connection_drop() -> None:

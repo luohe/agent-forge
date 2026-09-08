@@ -31,10 +31,22 @@ class FakeLocator:
         return RuntimeStatus(runtime_id=f"cid-{app_id}", running=True, endpoint=self._endpoint)
 
 
+class _FakeEventStream:
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def __aiter__(self):
+        yield b"data: {}\n\n"
+
+    async def close(self) -> None:
+        self.closed = True
+
+
 class FakeClient:
     def __init__(self) -> None:
         self.stream_args: tuple[str, str, dict[str, Any]] | None = None
         self.get_stream_args: tuple[str, str] | None = None
+        self.event_stream: _FakeEventStream | None = None
         self.json_calls: list[tuple[str, str, str, dict[str, Any] | None]] = []
         self.json_timeouts: list[float | None] = []
 
@@ -42,9 +54,15 @@ class FakeClient:
         self.stream_args = (base_url, path, body)
         yield b"data: {}\n\n"
 
-    async def stream_sse_get(self, base_url: str, path: str):
+    async def open_sse_get(self, base_url: str, path: str):
         self.get_stream_args = (base_url, path)
-        yield b"data: {}\n\n"
+        self.event_stream = _FakeEventStream()
+        return self.event_stream
+
+    async def stream_sse_get(self, base_url: str, path: str):
+        stream = await self.open_sse_get(base_url, path)
+        async for chunk in stream:
+            yield chunk
 
     async def request_json(self, method, base_url, path, body=None, timeout=None):
         self.json_calls.append((method, base_url, path, body))
@@ -87,6 +105,8 @@ def test_stream_events_targets_events_endpoint_via_get() -> None:
         assert locator.ensured == []
         assert client.get_stream_args == ("http://127.0.0.1:49205", "/sessions/s1/events")
         assert chunks == [b"data: {}\n\n"]
+        assert client.event_stream is not None
+        assert client.event_stream.closed is True
 
     asyncio.run(run())
 

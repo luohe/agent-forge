@@ -14,6 +14,7 @@ between deltas while the model thinks.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterator
 from typing import Any
@@ -31,6 +32,7 @@ _STREAM_READ_TIMEOUT_SECONDS = 300.0
 _CONNECT_TIMEOUT_SECONDS = 10.0
 _WRITE_TIMEOUT_SECONDS = 30.0
 _POOL_TIMEOUT_SECONDS = 10.0
+_MAX_PREFLIGHT_ERROR_BODY_BYTES = 64 * 1024
 
 
 def _build_client() -> httpx.Client:
@@ -44,6 +46,29 @@ def _build_client() -> httpx.Client:
         ),
         limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
     )
+
+
+class NodeHttpStream:
+    """Already-open response whose status was checked before body iteration."""
+
+    def __init__(self, context: Any, response: httpx.Response) -> None:
+        self._context = context
+        self._response = response
+        self._closed = False
+
+    def __iter__(self) -> Iterator[bytes]:
+        try:
+            yield from self._response.iter_bytes()
+        except httpx.RemoteProtocolError:
+            logger.debug("Upstream closed the events stream mid-body; ending cleanly")
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._context.__exit__(None, None, None)
 
 
 class NodeHttpTransport:
@@ -91,6 +116,28 @@ class NodeHttpTransport:
             except httpx.RemoteProtocolError:
                 logger.debug("Upstream closed the events stream mid-body (GET %s); ending cleanly", url)
 
+    def open_get_stream(self, url: str) -> NodeHttpStream:
+        """Open the SSE GET connection and check its status BEFORE any body read.
+
+        Unlike ``stream_get`` (a lazy generator whose HTTP request only fires on
+        first iteration), this performs the Node round-trip synchronously: the
+        response context is entered, a ``409 runner_container_gone`` is translated
+        to the domain fault, and any other non-2xx raises here — so the caller can
+        map the fault to an HTTP status BEFORE a streaming ``Response`` is built.
+        The returned handle then iterates the already-open body verbatim (first
+        frame intact) and releases the connection on close/exhaustion. The context
+        is closed here if the pre-flight check fails, so a rejected open leaks nothing.
+        """
+        context = self._client.stream("GET", url)
+        response = context.__enter__()
+        try:
+            _raise_streaming_container_gone_if_signalled(response)
+            response.raise_for_status()
+        except BaseException:
+            context.__exit__(None, None, None)
+            raise
+        return NodeHttpStream(context, response)
+
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]:
         response = self._client.post(url, json=json)
         _raise_container_gone_if_signalled(response)
@@ -107,6 +154,28 @@ class NodeHttpTransport:
         response = self._client.post(url, files={"file": (filename, content)})
         response.raise_for_status()
         return response.json()
+
+
+def _raise_streaming_container_gone_if_signalled(response: httpx.Response) -> None:
+    """Read only a streaming 409 error body before checking its node error code."""
+    if response.status_code != 409:
+        return
+
+    body = bytearray()
+    try:
+        for chunk in response.iter_bytes():
+            remaining = _MAX_PREFLIGHT_ERROR_BODY_BYTES - len(body)
+            if remaining <= 0:
+                break
+            body.extend(chunk[:remaining])
+            if len(chunk) > remaining:
+                break
+        payload = json.loads(body)
+    except (httpx.HTTPError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        return
+
+    if isinstance(payload, dict) and payload.get("code") == RunnerContainerGone.code:
+        raise RunnerContainerGone(response.request.url.path if response.request else "")
 
 
 def _raise_container_gone_if_signalled(response: httpx.Response) -> None:

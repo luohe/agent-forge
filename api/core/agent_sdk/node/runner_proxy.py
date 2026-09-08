@@ -23,8 +23,14 @@ from typing import Any, Protocol
 from core.agent_sdk.application.contracts import RuntimeStatus
 
 
+class _RunnerEventStream(Protocol):
+    def __aiter__(self) -> AsyncIterator[bytes]: ...
+    async def close(self) -> None: ...
+
+
 class _RunnerClient(Protocol):
     def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
+    async def open_sse_get(self, base_url: str, path: str) -> _RunnerEventStream: ...
     def stream_sse_get(self, base_url: str, path: str) -> AsyncIterator[bytes]: ...
     async def request_json(
         self,
@@ -86,12 +92,26 @@ class RunnerProxy:
         async for chunk in self._client.stream_sse(base_url, path, body):
             yield chunk
 
+    async def open_events(self, app_id: str, session_id: str) -> _RunnerEventStream:
+        """Resolve and open the Runner events stream before the Node commits HTTP 200."""
+        base_url = await self._base_url(app_id)
+        try:
+            return await self._client.open_sse_get(base_url, f"/sessions/{session_id}/events")
+        except Exception as exc:
+            import aiohttp
+
+            if isinstance(exc, aiohttp.ClientConnectionError):
+                raise RunnerNotReachableError(app_id) from exc
+            raise
+
     async def stream_events(self, app_id: str, session_id: str) -> AsyncIterator[bytes]:
         """Forward the Runner's session-level events SSE (GET) chunk-by-chunk."""
-        base_url = await self._base_url(app_id)
-        path = f"/sessions/{session_id}/events"
-        async for chunk in self._client.stream_sse_get(base_url, path):
-            yield chunk
+        stream = await self.open_events(app_id, session_id)
+        try:
+            async for chunk in stream:
+                yield chunk
+        finally:
+            await stream.close()
 
     async def inject_message(self, app_id: str, session_id: str, body: dict[str, Any]) -> Any:
         """POST a message to the Runner for injection; returns the JSON ack."""

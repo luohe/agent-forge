@@ -124,6 +124,60 @@ def test_upload_sends_multipart_file_field() -> None:
     assert result["name"] == "doc.txt"
 
 
+def test_open_get_stream_reads_streaming_409_body_and_closes_context() -> None:
+    from core.agent_sdk.exceptions import RunnerContainerGone
+
+    iterated: list[bool] = []
+    closed: list[bool] = []
+
+    class _UnreadErrorStream(httpx.SyncByteStream):
+        def __iter__(self):
+            iterated.append(True)
+            yield b'{"code":"runner_container_gone"}'
+
+        def close(self) -> None:
+            closed.append(True)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, stream=_UnreadErrorStream())
+
+    transport = NodeHttpTransport(client=_client(handler))
+
+    with pytest.raises(RunnerContainerGone):
+        transport.open_get_stream("http://node/nodes/apps/a/sessions/s/events")
+
+    assert iterated == [True]
+    assert closed == [True]
+
+
+def test_open_get_stream_preserves_first_frame_and_close_propagates() -> None:
+    iterated: list[bool] = []
+    closed: list[bool] = []
+
+    class _TrackedStream(httpx.SyncByteStream):
+        def __iter__(self):
+            iterated.append(True)
+            yield b": ping\n\n"
+            yield b'data: {"event":"message","answer":"first"}\n\n'
+
+        def close(self) -> None:
+            closed.append(True)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_TrackedStream())
+
+    subscription = NodeHttpTransport(client=_client(handler)).open_get_stream(
+        "http://node/nodes/apps/a/sessions/s/events"
+    )
+    assert iterated == []
+    iterator = iter(subscription)
+
+    assert next(iterator) == b": ping\n\n"
+    assert iterated == [True]
+    subscription.close()
+    assert closed == [True]
+
+
 def test_stream_get_ends_cleanly_when_upstream_closes_mid_stream() -> None:
     # A config-save rebuild destroys the container mid-stream, so the Node→Runner
     # events SSE is cut off before its (endless) body completes: httpx raises

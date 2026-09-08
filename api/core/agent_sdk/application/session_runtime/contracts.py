@@ -1,0 +1,149 @@
+"""Backend-neutral contracts for the shared Agent Session Runtime boundary."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class RuntimeRole(StrEnum):
+    PREVIEW = "preview"
+    PUBLISHED = "published"
+
+
+class RuntimePrincipal(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    tenant_id: str
+    actor_type: Literal["account", "end_user", "service_end_user"]
+    actor_id: str
+    authenticated_app_id: str | None = None
+
+
+class RuntimeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    principal: RuntimePrincipal
+    role: RuntimeRole
+    requested_agent_id: str | None = None
+
+
+class ConfigIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    role: RuntimeRole
+    source_kind: Literal["active_snapshot", "frozen_snapshot"]
+    source_id: str
+    version: str
+    fingerprint: str
+    transitional: bool = False
+
+
+class ResolvedRuntimeIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    tenant_id: str
+    app_id: str
+    agent_id: str
+    config_identity: ConfigIdentity
+
+
+class AttachmentRef(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["workspace_file", "upload_file", "remote_url"]
+    reference: str
+    name: str | None = None
+    media_type: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RuntimeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    client_message_id: str
+    text: str = ""
+    attachments: list[AttachmentRef] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RuntimeEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["accepted", "text", "tool", "system", "terminal", "interaction_required"]
+    session_id: str
+    sdk_session_id: str | None = None
+    run_id: str | None = None
+    sequence: int = 0
+    event_id: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class RuntimeStreamItem(BaseModel):
+    """One logical event or transport heartbeat from a runtime subscription."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["event", "heartbeat"]
+    event: RuntimeEvent | None = None
+    data: str | None = None
+
+    @classmethod
+    def runtime_event(cls, event: RuntimeEvent) -> RuntimeStreamItem:
+        return cls(kind="event", event=event)
+
+    @classmethod
+    def heartbeat(cls, data: str) -> RuntimeStreamItem:
+        return cls(kind="heartbeat", data=data)
+
+
+class StopTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    session_id: str
+    run_id: str | None = None
+
+
+class OwnedSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    session_id: str
+
+
+class SessionSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    session_id: str
+    config_identity: ConfigIdentity
+    title: str | None = None
+    status: str = "active"
+
+
+class SessionDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    session_id: str
+    instance_status: str
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    config_identity: ConfigIdentity
+
+
+class CommandAck(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    accepted: bool
+    session_id: str
+    client_message_id: str
+    run_id: str | None = None
+
+
+class InstanceBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    app_id: str
+    tenant_id: str
+    node_id: str
+    status: str
+    generation: int

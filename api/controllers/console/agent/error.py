@@ -41,3 +41,9 @@ class EmptyMessageHTTPError(BaseHTTPException):
     error_code = "empty_message"
     description = "The message must carry text or at least one file."
     code = 422
+
+
+class UnsupportedAttachmentHTTPError(BaseHTTPException):
+    error_code = "unsupported_attachment"
+    description = "Message attachments are not supported by the runtime yet."
+    code = 422

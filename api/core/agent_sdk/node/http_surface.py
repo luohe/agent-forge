@@ -50,8 +50,14 @@ class _ContainerManagerLike(Protocol):
     async def destroy(self, app_id: str) -> None: ...
 
 
+class _RunnerEventStream(Protocol):
+    def __aiter__(self) -> AsyncIterator[bytes]: ...
+    async def close(self) -> None: ...
+
+
 class _RunnerProxyLike(Protocol):
     def stream_sse(self, app_id: str, session_id: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
+    async def open_events(self, app_id: str, session_id: str) -> _RunnerEventStream: ...
     def stream_events(self, app_id: str, session_id: str) -> AsyncIterator[bytes]: ...
     async def inject_message(self, app_id: str, session_id: str, body: dict[str, Any]) -> Any: ...
     async def stop(self, app_id: str, session_id: str) -> dict[str, Any]: ...
@@ -190,14 +196,22 @@ async def _events(request: web.Request) -> web.StreamResponse:
     session_id = request.match_info["session_id"]
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
 
+    try:
+        stream = await proxy.open_events(app_id, session_id)
+    except RunnerNotReachableError:
+        return _container_gone_response()
+
     response = web.StreamResponse(
         status=200,
         headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-    await response.prepare(request)
-    async for chunk in proxy.stream_events(app_id, session_id):
-        await response.write(chunk)
-    await response.write_eof()
+    try:
+        await response.prepare(request)
+        async for chunk in stream:
+            await response.write(chunk)
+        await response.write_eof()
+    finally:
+        await stream.close()
     return response
 
 

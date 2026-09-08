@@ -48,6 +48,29 @@ def _client(transport) -> NodeAgentClient:
     return NodeAgentClient(transport=transport, node_url="http://10.0.0.1:8100")
 
 
+def test_open_event_stream_opens_transport_before_iteration_and_propagates_close() -> None:
+    calls: list[str] = []
+
+    class _Subscription:
+        def __iter__(self):
+            yield b": ping\n\n"
+
+        def close(self) -> None:
+            calls.append("close")
+
+    transport = FakeTransport()
+    subscription = _Subscription()
+    transport.open_get_stream = lambda url: calls.append(url) or subscription  # type: ignore[attr-defined]
+    client = _client(transport)
+
+    opened = client.open_event_stream("app-1", "s1")
+
+    assert calls == ["http://10.0.0.1:8100/nodes/apps/app-1/sessions/s1/events"]
+    assert next(iter(opened)) == b": ping\n\n"
+    opened.close()
+    assert calls[-1] == "close"
+
+
 def test_stream_events_forwards_sse_verbatim() -> None:
     lines = [
         b'data: {"event":"message_accepted","sdk_session_id":"sdk-xyz","run_id":"r1","sequence":0}\n\n',

@@ -34,6 +34,35 @@ _JSON_TIMEOUT = aiohttp.ClientTimeout(total=30.0)
 _DRAIN_TIMEOUT = aiohttp.ClientTimeout(total=6.0)
 
 
+class RunnerHttpStream:
+    """Already-open Runner response whose status was checked before iteration."""
+
+    def __init__(self, *, session: aiohttp.ClientSession, context: Any, response: aiohttp.ClientResponse) -> None:
+        self._session = session
+        self._context = context
+        self._response = response
+        self._closed = False
+
+    def __aiter__(self) -> AsyncIterator[bytes]:
+        return self._iterate()
+
+    async def _iterate(self) -> AsyncIterator[bytes]:
+        try:
+            async for chunk in self._response.content.iter_any():
+                yield chunk
+        except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError):
+            logger.debug("Runner closed the events stream mid-body; ending cleanly")
+        finally:
+            await self.close()
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        await self._context.__aexit__(None, None, None)
+        await self._session.close()
+
+
 class RunnerHttpClient:
     """Thin aiohttp client to a container Runner, authenticated by a Bearer token."""
 
@@ -56,6 +85,22 @@ class RunnerHttpClient:
                         yield chunk
                 except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError):
                     logger.debug("Runner closed the SSE stream mid-body (POST %s); ending cleanly", path)
+
+    async def open_sse_get(self, base_url: str, path: str) -> RunnerHttpStream:
+        """Open and validate the Runner events stream before returning its handle."""
+        session = aiohttp.ClientSession(headers=self._headers, timeout=_STREAM_TIMEOUT)
+        context = session.get(f"{base_url}{path}")
+        entered = False
+        try:
+            response = await context.__aenter__()
+            entered = True
+            response.raise_for_status()
+        except BaseException:
+            if entered:
+                await context.__aexit__(None, None, None)
+            await session.close()
+            raise
+        return RunnerHttpStream(session=session, context=context, response=response)
 
     async def stream_sse_get(self, base_url: str, path: str) -> AsyncIterator[bytes]:
         """GET the Runner's session-level events SSE and yield it chunk-by-chunk.
