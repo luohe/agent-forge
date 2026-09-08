@@ -139,11 +139,29 @@ class CommandAck(BaseModel):
     run_id: str | None = None
 
 
-class InstanceBinding(BaseModel):
+class RuntimeInstanceKey(BaseModel):
+    """Stable identity of one independently provisioned App runtime."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     app_id: str
+    role: RuntimeRole = RuntimeRole.PREVIEW
+
+
+class InstanceBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    instance_id: str
+    app_id: str
     tenant_id: str
+    role: RuntimeRole = RuntimeRole.PREVIEW
     node_id: str
     status: str
     generation: int
+    applied_config_source_kind: str | None = None
+    applied_config_source_id: str | None = None
+    applied_config_fingerprint: str | None = None
+
+    @property
+    def key(self) -> RuntimeInstanceKey:
+        return RuntimeInstanceKey(app_id=self.app_id, role=self.role)

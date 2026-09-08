@@ -31,11 +31,16 @@ def _identity() -> ResolvedRuntimeIdentity:
 def test_resolve_maps_trusted_instance_binding() -> None:
     service = Mock()
     service.get_instance.return_value = SimpleNamespace(
+        instance_id="instance-a",
         app_id="app-a",
         tenant_id="tenant-a",
+        runtime_role=RuntimeRole.PREVIEW,
         node_id="node-a",
         status="ready",
         generation=2,
+        applied_config_source_kind="active_snapshot",
+        applied_config_source_id="snapshot-a",
+        applied_config_fingerprint="fingerprint-a",
     )
     adapter = AgentRuntimeInstanceAdapter(
         service=service,
@@ -44,13 +49,57 @@ def test_resolve_maps_trusted_instance_binding() -> None:
     )
 
     assert adapter.resolve(_identity()) == InstanceBinding(
+        instance_id="instance-a",
         app_id="app-a",
         tenant_id="tenant-a",
+        role=RuntimeRole.PREVIEW,
         node_id="node-a",
         status="ready",
         generation=2,
+        applied_config_source_kind="active_snapshot",
+        applied_config_source_id="snapshot-a",
+        applied_config_fingerprint="fingerprint-a",
     )
-    service.get_instance.assert_called_once_with("app-a")
+    service.get_instance.assert_called_once_with(
+        "app-a",
+        runtime_role=RuntimeRole.PREVIEW,
+        tenant_id="tenant-a",
+    )
+
+
+def test_resolve_selects_published_role() -> None:
+    identity = _identity().model_copy(
+        update={
+            "config_identity": _identity().config_identity.model_copy(
+                update={"role": RuntimeRole.PUBLISHED, "source_kind": "frozen_snapshot"}
+            )
+        }
+    )
+    service = Mock()
+    service.get_instance.return_value = SimpleNamespace(
+        instance_id="instance-a",
+        app_id="app-a",
+        tenant_id="tenant-a",
+        runtime_role=RuntimeRole.PUBLISHED,
+        node_id="node-published",
+        status="ready",
+        generation=4,
+        applied_config_source_kind="frozen_snapshot",
+        applied_config_source_id="snapshot-published",
+        applied_config_fingerprint="published-fingerprint",
+    )
+    adapter = AgentRuntimeInstanceAdapter(service=service, provision=Mock(), rebuild=Mock())
+
+    binding = adapter.resolve(identity)
+
+    assert binding is not None
+    assert binding.role is RuntimeRole.PUBLISHED
+    assert binding.applied_config_fingerprint == "published-fingerprint"
+    service.get_instance.assert_called_once_with(
+        "app-a",
+        runtime_role=RuntimeRole.PUBLISHED,
+        tenant_id="tenant-a",
+    )
 
 
 def test_mark_unavailable_is_generation_fenced() -> None:
@@ -58,6 +107,7 @@ def test_mark_unavailable_is_generation_fenced() -> None:
     service.transition.return_value = False
     adapter = AgentRuntimeInstanceAdapter(service=service, provision=Mock(), rebuild=Mock())
     binding = InstanceBinding(
+        instance_id="instance-a",
         app_id="app-a",
         tenant_id="tenant-a",
         node_id="node-a",
@@ -67,7 +117,11 @@ def test_mark_unavailable_is_generation_fenced() -> None:
 
     assert adapter.mark_unavailable(binding) is False
     service.transition.assert_called_once()
-    assert service.transition.call_args.kwargs == {"generation": 7}
+    assert service.transition.call_args.kwargs == {
+        "generation": 7,
+        "instance_id": "instance-a",
+        "runtime_role": RuntimeRole.PREVIEW,
+    }
 
 
 def test_lifecycle_dispatch_uses_canonical_app_id() -> None:

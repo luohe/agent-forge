@@ -68,6 +68,7 @@ def _identity(role: RuntimeRole = RuntimeRole.PREVIEW) -> ResolvedRuntimeIdentit
 
 def _instance(status: str = "ready", generation: int = 3) -> InstanceBinding:
     return InstanceBinding(
+        instance_id="instance-a",
         app_id="app-a",
         tenant_id="tenant-a",
         node_id="node-a",

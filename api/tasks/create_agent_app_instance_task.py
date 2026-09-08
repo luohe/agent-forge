@@ -144,11 +144,15 @@ def _make_node_ensure(*, client_factory):
     to a bare ensure so a half-provisioned app still comes up.
     """
 
-    def node_ensure(app_id: str, node_id: str, _data_path: str) -> None:
-        tenant_id = _resolve_tenant_id(app_id)
-        runtime_env = resolve_runtime_env(app_id=app_id, tenant_id=tenant_id) if tenant_id else None
-        client = client_factory(node_id)
-        client.ensure(app_id, runtime_env=runtime_env)
+    def node_ensure(operation) -> None:
+        if not operation.is_current():
+            return
+        tenant_id = _resolve_tenant_id(operation.key.app_id)
+        runtime_env = resolve_runtime_env(app_id=operation.key.app_id, tenant_id=tenant_id) if tenant_id else None
+        if not operation.is_current():
+            return
+        client = client_factory(operation.node_id)
+        client.ensure(operation.key.app_id, runtime_env=runtime_env)
 
     return node_ensure
 
@@ -167,18 +171,13 @@ def _make_node_recreate(*, client_factory):
     the persistent data dir, wiping session history on every config save.
     """
 
-    def node_recreate(app_id: str) -> None:
-        from sqlalchemy import select
-
-        from core.db.session_factory import session_factory
-        from models.agent_app_instance import AgentAppInstance
-
-        with session_factory.create_session() as session:
-            node_id = session.scalar(select(AgentAppInstance.node_id).where(AgentAppInstance.app_id == app_id))
-        if node_id is None:
+    def node_recreate(operation) -> None:
+        if not operation.is_current():
             return
-        client = client_factory(node_id)
-        client.recreate(app_id)
+        client = client_factory(operation.node_id)
+        if not operation.is_current():
+            return
+        client.recreate(operation.key.app_id)
 
     return node_recreate
 

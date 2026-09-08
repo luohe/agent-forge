@@ -25,15 +25,24 @@ class AgentRuntimeInstanceAdapter:
         self._rebuild = rebuild
 
     def resolve(self, identity: ResolvedRuntimeIdentity) -> InstanceBinding | None:
-        resolved = self._service.get_instance(identity.app_id)
-        if resolved is None or resolved.tenant_id != identity.tenant_id:
+        resolved = self._service.get_instance(
+            identity.app_id,
+            runtime_role=identity.config_identity.role,
+            tenant_id=identity.tenant_id,
+        )
+        if resolved is None:
             return None
         return InstanceBinding(
+            instance_id=resolved.instance_id,
             app_id=resolved.app_id,
             tenant_id=resolved.tenant_id,
+            role=resolved.runtime_role,
             node_id=resolved.node_id,
             status=str(resolved.status),
             generation=resolved.generation,
+            applied_config_source_kind=resolved.applied_config_source_kind,
+            applied_config_source_id=resolved.applied_config_source_id,
+            applied_config_fingerprint=resolved.applied_config_fingerprint,
         )
 
     def request_provision(self, identity: ResolvedRuntimeIdentity) -> None:
@@ -46,5 +55,7 @@ class AgentRuntimeInstanceAdapter:
         return self._service.transition(
             instance.app_id,
             AppInstanceStatus.UNAVAILABLE,
+            runtime_role=instance.role,
+            instance_id=instance.instance_id,
             generation=instance.generation,
         )

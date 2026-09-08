@@ -9,14 +9,17 @@ without the full App/Agent fixtures.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
-from services.agent_app_instance_service import AgentAppInstanceService
+from services.agent_app_instance_service import AgentAppInstanceService, AppliedConfigIdentity
 
 
 @pytest.fixture
@@ -35,19 +38,22 @@ def _seed_instance(
     node_id="node-a",
     status=AppInstanceStatus.READY,
     generation=0,
+    runtime_role=RuntimeRole.PREVIEW,
+    local_data_path=None,
 ):
     with session_factory() as session:
         inst = AgentAppInstance(
             app_id=app_id,
             tenant_id=tenant_id,
+            runtime_role=runtime_role,
             node_id=node_id,
             status=status,
             generation=generation,
-            local_data_path=f"/data/agent-apps/{app_id}",
+            local_data_path=local_data_path or f"/data/agent-apps/{app_id}",
         )
         session.add(inst)
-        node = Node(node_id=node_id, internal_url="http://10.0.0.1:8100", status=NodeStatus.ONLINE)
-        session.add(node)
+        if session.get(Node, node_id) is None:
+            session.add(Node(node_id=node_id, internal_url="http://10.0.0.1:8100", status=NodeStatus.ONLINE))
         session.commit()
 
 
@@ -59,15 +65,95 @@ def test_stale_generation_write_is_dropped(session_factory) -> None:
     _seed_instance(session_factory, app_id=app_id, generation=0)
     service = AgentAppInstanceService(session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime())
 
-    ok = service.transition(app_id, AppInstanceStatus.RUNNING, generation=0)
+    instance = service.get_instance(app_id)
+    assert instance is not None
+    ok = service.transition(app_id, AppInstanceStatus.RUNNING, instance_id=instance.instance_id, generation=0)
     assert ok is True
 
-    stale = service.transition(app_id, AppInstanceStatus.STOPPED, generation=-1)
+    stale = service.transition(app_id, AppInstanceStatus.STOPPED, instance_id=instance.instance_id, generation=-1)
     assert stale is False  # old generation affects 0 rows
 
     with session_factory() as session:
         inst = session.query(AgentAppInstance).filter_by(app_id=app_id).one()
         assert inst.status == AppInstanceStatus.RUNNING  # stale write did not land
+
+
+def test_role_scoped_queries_and_updates_do_not_cross_instances(session_factory) -> None:
+    app_id = "12121212-1212-1212-1212-121212121212"
+    _seed_instance(session_factory, app_id=app_id, generation=4)
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        runtime_role=RuntimeRole.PUBLISHED,
+        status=AppInstanceStatus.STOPPED,
+        generation=9,
+        local_data_path=f"/data/agent-apps/published/{app_id}",
+    )
+    service = AgentAppInstanceService(session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime())
+
+    preview = service.get_instance(app_id)
+    published = service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED)
+
+    assert preview is not None
+    assert preview.runtime_role is RuntimeRole.PREVIEW
+    assert published is not None
+    assert published.runtime_role is RuntimeRole.PUBLISHED
+    assert service.transition(
+        app_id,
+        AppInstanceStatus.RUNNING,
+        runtime_role=RuntimeRole.PUBLISHED,
+        instance_id=published.instance_id,
+        generation=9,
+    )
+    assert service.get_instance(app_id).status == AppInstanceStatus.READY
+    assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED).status == AppInstanceStatus.RUNNING
+
+
+def test_generation_claim_is_atomic_and_stale_writeback_is_dropped(session_factory) -> None:
+    app_id = "13131313-1313-1313-1313-131313131313"
+    _seed_instance(session_factory, app_id=app_id, generation=2)
+    service = AgentAppInstanceService(session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime())
+
+    instance = service.get_instance(app_id)
+    assert instance is not None
+    allowed_from = {AppInstanceStatus.READY}
+    assert service.claim_generation(
+        app_id,
+        instance_id=instance.instance_id,
+        expected_generation=2,
+        allowed_from=allowed_from,
+    ) == 3
+    assert service.claim_generation(
+        app_id,
+        instance_id=instance.instance_id,
+        expected_generation=2,
+        allowed_from=allowed_from,
+    ) is None
+    assert service.transition(
+        app_id,
+        AppInstanceStatus.UNAVAILABLE,
+        instance_id=instance.instance_id,
+        generation=2,
+    ) is False
+    assert service.transition(
+        app_id,
+        AppInstanceStatus.READY,
+        instance_id=instance.instance_id,
+        generation=3,
+        applied_config=AppliedConfigIdentity(
+            source_kind="active_snapshot",
+            source_id="14141414-1414-1414-1414-141414141414",
+            fingerprint="f" * 64,
+        ),
+    )
+
+    resolved = service.get_instance(app_id)
+    assert resolved is not None
+    assert resolved.generation == 3
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.applied_config_source_kind == "active_snapshot"
+    assert resolved.applied_config_source_id == "14141414-1414-1414-1414-141414141414"
+    assert resolved.applied_config_fingerprint == "f" * 64
 
 
 # --- resolve_for_request: owner chain + availability (plan Step 1) ----------
@@ -187,18 +273,44 @@ def test_create_instance_persists_ready_after_node_ensure(session_factory) -> No
         redis_state=_FakeRedis(),
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(node_id="node-a"),
-        node_ensure=lambda a, n, d: ensured.append((a, n, d)),
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
     )
     resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
     assert resolved.status == AppInstanceStatus.READY
     assert resolved.node_id == "node-a"
-    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/preview/{app_id}")]
+
+
+def test_create_instance_allocates_non_overlapping_paths_by_role(session_factory) -> None:
+    app_id = "56565656-5656-5656-5656-565656565656"
+    ensured: list[tuple] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
+    )
+
+    preview = service.create_instance(app_id=app_id, tenant_id="t-1")
+    published = service.create_instance(app_id=app_id, tenant_id="t-1", runtime_role=RuntimeRole.PUBLISHED)
+
+    assert preview.local_data_path == f"/data/agent-apps/preview/{app_id}"
+    assert published.local_data_path == f"/data/agent-apps/published/{app_id}"
+    assert not preview.local_data_path.startswith(f"{published.local_data_path}/")
+    assert not published.local_data_path.startswith(f"{preview.local_data_path}/")
+    assert service.get_instance(app_id).runtime_role is RuntimeRole.PREVIEW
+    assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED).runtime_role is RuntimeRole.PUBLISHED
 
 
 def test_create_instance_rolls_back_to_unavailable_on_node_failure(session_factory) -> None:
     app_id = "66666666-6666-6666-6666-666666666666"
 
-    def _boom(a, n, d):
+    def _boom(operation):
         raise RuntimeError("node ensure failed")
 
     service = AgentAppInstanceService(
@@ -212,6 +324,129 @@ def test_create_instance_rolls_back_to_unavailable_on_node_failure(session_facto
         service.create_instance(app_id=app_id, tenant_id="t-1")
     # the row survived but is marked unavailable, not left initializing
     assert service.get_instance(app_id).status == AppInstanceStatus.UNAVAILABLE
+
+
+def test_resolve_and_lifecycle_methods_default_to_preview_with_two_roles(session_factory) -> None:
+    app_id = "74747474-7474-7474-7474-747474747474"
+    _seed_instance(session_factory, app_id=app_id, generation=1)
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        runtime_role=RuntimeRole.PUBLISHED,
+        generation=5,
+        local_data_path=f"/data/agent-apps/published/{app_id}",
+    )
+    ensured: list[tuple] = []
+    destroyed: list[str] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        app_resolver=lambda tenant_id, agent_id: app_id,
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
+        node_recreate=lambda operation: destroyed.append(operation.key.app_id),
+    )
+
+    assert service.resolve_for_request(agent_id="agent-1", tenant_id="t-1").runtime_role is RuntimeRole.PREVIEW
+    assert service.ensure_running(app_id=app_id).runtime_role is RuntimeRole.PREVIEW
+    assert service.refresh_config(app_id=app_id).runtime_role is RuntimeRole.PREVIEW
+    assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED).generation == 5
+    assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED).status == AppInstanceStatus.READY
+
+
+def test_delete_instance_removes_only_requested_role(session_factory) -> None:
+    app_id = "76767676-7676-7676-7676-767676767676"
+    _seed_instance(session_factory, app_id=app_id)
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        runtime_role=RuntimeRole.PUBLISHED,
+        local_data_path=f"/data/agent-apps/published/{app_id}",
+    )
+    redis = _FakeRedis()
+    service = AgentAppInstanceService(session_factory=session_factory, redis_state=redis, runtime=_FakeRuntime())
+
+    service.delete_instance(app_id=app_id, runtime_role=RuntimeRole.PUBLISHED)
+
+    assert service.get_instance(app_id) is not None
+    assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED) is None
+    assert redis.cleared == [app_id]
+
+
+@pytest.mark.parametrize(
+    ("updated_at", "generation"),
+    [
+        (datetime(2026, 9, 8, 11, 59, 0), 4),
+        (datetime(2026, 9, 8, 11, 50, 0), 7),
+    ],
+)
+def test_delete_instance_removes_fresh_or_stale_initializing_row_and_fences_worker(
+    session_factory,
+    updated_at,
+    generation,
+) -> None:
+    app_id = f"78787878-7878-7878-7878-{generation:012d}"
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        status=AppInstanceStatus.INITIALIZING,
+        generation=generation,
+    )
+    with session_factory() as session:
+        session.query(AgentAppInstance).filter_by(app_id=app_id).update({"updated_at": updated_at})
+        session.commit()
+    redis = _FakeRedis()
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=redis,
+        runtime=_FakeRuntime(),
+        clock=lambda: datetime(2026, 9, 8, 12, 0, 0),
+    )
+
+    deleting = service.get_instance(app_id)
+    assert deleting is not None
+    service.delete_instance(app_id=app_id)
+
+    assert service.get_instance(app_id) is None
+    assert redis.cleared == [app_id]
+    assert service.transition(
+        app_id,
+        AppInstanceStatus.READY,
+        instance_id=deleting.instance_id,
+        generation=generation,
+    ) is False
+
+
+def test_deleted_instance_id_cannot_finalize_recreated_same_generation(session_factory) -> None:
+    app_id = "79797979-7979-7979-7979-797979797979"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING, generation=0)
+    redis = _FakeRedis()
+    service = AgentAppInstanceService(session_factory=session_factory, redis_state=redis, runtime=_FakeRuntime())
+    deleted = service.get_instance(app_id)
+    assert deleted is not None
+
+    service.delete_instance(app_id=app_id)
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING, generation=0)
+    recreated = service.get_instance(app_id)
+    assert recreated is not None
+    assert recreated.instance_id != deleted.instance_id
+
+    assert (
+        service.transition(
+            app_id,
+            AppInstanceStatus.READY,
+            instance_id=deleted.instance_id,
+            generation=0,
+        )
+        is False
+    )
+    current = service.get_instance(app_id)
+    assert current is not None
+    assert current.instance_id == recreated.instance_id
+    assert current.status == AppInstanceStatus.INITIALIZING
+    assert current.generation == 0
 
 
 def test_delete_instance_removes_row_and_clears_redis(session_factory) -> None:
@@ -233,7 +468,9 @@ def _provisioning_service(session_factory, ensured: list[tuple]):
         redis_state=_FakeRedis(),
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(node_id="node-a"),
-        node_ensure=lambda a, n, d: ensured.append((a, n, d)),
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
     )
 
 
@@ -249,7 +486,7 @@ def test_create_instance_is_idempotent_on_repeat(session_factory) -> None:
     assert first.status == AppInstanceStatus.READY
     assert second.status == AppInstanceStatus.READY
     # The second call is a no-op: no duplicate node ensure, single row.
-    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/preview/{app_id}")]
     with session_factory() as session:
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
 
@@ -278,8 +515,10 @@ def _refreshable_service(session_factory, ensured: list[tuple], destroyed: list[
         session_factory=session_factory,
         redis_state=_FakeRedis(),
         runtime=_FakeRuntime(),
-        node_ensure=lambda a, n, d: ensured.append((a, n, d)),
-        node_recreate=lambda a: destroyed.append(a),
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
+        node_recreate=lambda operation: destroyed.append(operation.key.app_id),
     )
 
 
@@ -295,7 +534,7 @@ def test_refresh_config_destroys_then_reensures_keeping_row(session_factory) -> 
     resolved = service.refresh_config(app_id=app_id)
 
     assert destroyed == [app_id]  # stale container torn down first
-    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]  # rebuilt with fresh env
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]  # persisted legacy path is preserved
     assert resolved is not None
     assert resolved.status == AppInstanceStatus.READY
     with session_factory() as session:
@@ -317,13 +556,182 @@ def test_refresh_config_is_noop_without_instance(session_factory) -> None:
     assert ensured == []
 
 
+def test_refresh_config_marks_unavailable_when_recreate_fails(session_factory) -> None:
+    app_id = "bcbcbcbc-bcbc-bcbc-bcbc-bcbcbcbcbcbc"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=6)
+
+    def _recreate_failure(operation):
+        raise RuntimeError("node recreate failed")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_recreate=_recreate_failure,
+    )
+
+    with pytest.raises(RuntimeError, match="node recreate failed"):
+        service.refresh_config(app_id=app_id)
+
+    resolved = service.get_instance(app_id)
+    assert resolved is not None
+    assert resolved.generation == 7
+    assert resolved.status == AppInstanceStatus.UNAVAILABLE
+
+
+def test_fresh_initializing_generation_cannot_be_claimed_again(session_factory) -> None:
+    app_id = "bdbdbdbd-bdbd-bdbd-bdbd-bdbdbdbdbdbd"
+    now = datetime(2026, 9, 8, 12, 0, 0)
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING, generation=8)
+    with session_factory() as session:
+        session.query(AgentAppInstance).filter_by(app_id=app_id).update({"updated_at": now})
+        session.commit()
+    ensured: list[tuple] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(),
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
+        clock=lambda: now + timedelta(minutes=4),
+        initializing_lease=timedelta(minutes=5),
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.generation == 8
+    assert resolved.status == AppInstanceStatus.INITIALIZING
+    assert ensured == []
+
+
+def test_stale_initializing_generation_is_reclaimed_and_ensured(session_factory) -> None:
+    app_id = "bfbfbfbf-bfbf-bfbf-bfbf-bfbfbfbfbfbf"
+    now = datetime(2026, 9, 8, 12, 0, 0)
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING, generation=8)
+    with session_factory() as session:
+        original_id = session.query(AgentAppInstance.id).filter_by(app_id=app_id).scalar()
+        session.query(AgentAppInstance).filter_by(app_id=app_id).update({"updated_at": now - timedelta(minutes=6)})
+        session.commit()
+    ensured: list[tuple] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(),
+        node_ensure=lambda operation: ensured.append(
+            (operation.key.app_id, operation.node_id, operation.local_data_path)
+        ),
+        clock=lambda: now,
+        initializing_lease=timedelta(minutes=5),
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.generation == 9
+    assert resolved.status == AppInstanceStatus.READY
+    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    assert service.transition(
+        app_id,
+        AppInstanceStatus.UNAVAILABLE,
+        instance_id=original_id,
+        generation=8,
+    ) is False
+
+
+def test_stale_initializing_recovery_failure_is_fenced_unavailable(session_factory) -> None:
+    app_id = "b0b0b0b0-b0b0-b0b0-b0b0-b0b0b0b0b0b0"
+    now = datetime(2026, 9, 8, 12, 0, 0)
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING, generation=2)
+    with session_factory() as session:
+        session.query(AgentAppInstance).filter_by(app_id=app_id).update({"updated_at": now - timedelta(minutes=6)})
+        session.commit()
+
+    def _ensure_failure(operation):
+        raise RuntimeError("recovery ensure failed")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(),
+        node_ensure=_ensure_failure,
+        clock=lambda: now,
+        initializing_lease=timedelta(minutes=5),
+    )
+
+    with pytest.raises(RuntimeError, match="recovery ensure failed"):
+        service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    resolved = service.get_instance(app_id)
+    assert resolved is not None
+    assert resolved.generation == 3
+    assert resolved.status == AppInstanceStatus.UNAVAILABLE
+
+
+def test_stale_operation_is_guarded_before_external_side_effect_after_recreate(session_factory) -> None:
+    app_id = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=0)
+    captured = []
+    service = None
+
+    def _delete_recreate_then_attempt_side_effect(operation):
+        assert service is not None
+        service.delete_instance(app_id=app_id)
+        _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.INITIALIZING, generation=0)
+        if operation.is_current():
+            captured.append(operation)
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=_delete_recreate_then_attempt_side_effect,
+    )
+
+    resolved = service.ensure_running(app_id=app_id)
+
+    assert captured == []
+    assert resolved is not None
+    assert resolved.generation == 0
+    assert resolved.status == AppInstanceStatus.INITIALIZING
+
+
+def test_stale_finalize_returns_current_inflight_state(session_factory) -> None:
+    app_id = "bebebebe-bebe-bebe-bebe-bebebebebebe"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=2)
+    service = None
+
+    def _supersede_after_ensure(operation):
+        assert service is not None
+        with session_factory() as session:
+            session.query(AgentAppInstance).filter_by(app_id=app_id).update(
+                {"generation": 4, "status": AppInstanceStatus.INITIALIZING}
+            )
+            session.commit()
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=_supersede_after_ensure,
+    )
+
+    resolved = service.ensure_running(app_id=app_id)
+
+    assert resolved is not None
+    assert resolved.generation == 4
+    assert resolved.status == AppInstanceStatus.INITIALIZING
+
+
 def test_refresh_config_marks_unavailable_on_rebuild_failure(session_factory) -> None:
     # A node failure during rebuild leaves the instance unavailable (same failure
     # semantics as create), never silently on the stale container.
     app_id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
     _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
 
-    def _boom(a, n, d):
+    def _boom(operation):
         raise RuntimeError("node ensure failed")
 
     service = AgentAppInstanceService(
@@ -331,7 +739,7 @@ def test_refresh_config_marks_unavailable_on_rebuild_failure(session_factory) ->
         redis_state=_FakeRedis(),
         runtime=_FakeRuntime(),
         node_ensure=_boom,
-        node_recreate=lambda a: None,
+        node_recreate=lambda operation: None,
     )
 
     with pytest.raises(RuntimeError):

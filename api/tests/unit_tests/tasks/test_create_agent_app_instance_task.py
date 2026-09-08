@@ -8,8 +8,12 @@ asserted is the task's own policy: it re-derives the tenant from app_id, swallow
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from services.agent_app_instance_service import RuntimeLifecycleOperation
 from services.agent_node_scheduler import NoAvailableNode
 
 
@@ -161,6 +165,18 @@ def test_resolve_runtime_env_returns_none_when_credentials_unresolved(monkeypatc
     assert task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9") is None
 
 
+def _operation(*, is_current=lambda: True) -> RuntimeLifecycleOperation:
+    return RuntimeLifecycleOperation(
+        instance_id="instance-1",
+        key=RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW),
+        tenant_id="tenant-9",
+        node_id="node-a",
+        generation=1,
+        local_data_path="/data/agent-apps/app-1",
+        is_current=is_current,
+    )
+
+
 def test_node_ensure_forwards_resolved_env(monkeypatch: pytest.MonkeyPatch) -> None:
     # The provisioning node_ensure closure must pass the resolved per-agent env to
     # NodeAgentClient.ensure, so config actually reaches container create time.
@@ -177,10 +193,32 @@ def test_node_ensure_forwards_resolved_env(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: {"AGENT_RUNNER_MODEL": "m"})
 
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
-    node_ensure("app-1", "node-a", "/data/agent-apps/app-1")
+    node_ensure(_operation())
 
     assert captured["app_id"] == "app-1"
     assert captured["runtime_env"] == {"AGENT_RUNNER_MODEL": "m"}
+
+
+def test_node_ensure_skips_stale_operation_before_client_side_effect(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+
+    client_factory = Mock()
+    node_ensure = task_module._make_node_ensure(client_factory=client_factory)
+
+    node_ensure(_operation(is_current=lambda: False))
+
+    client_factory.assert_not_called()
+
+
+def test_node_recreate_skips_stale_operation_before_client_side_effect() -> None:
+    import tasks.create_agent_app_instance_task as task_module
+
+    client_factory = Mock()
+    node_recreate = task_module._make_node_recreate(client_factory=client_factory)
+
+    node_recreate(_operation(is_current=lambda: False))
+
+    client_factory.assert_not_called()
 
 
 def test_node_ensure_bare_when_tenant_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -197,6 +235,6 @@ def test_node_ensure_bare_when_tenant_unresolved(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: None)
 
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
-    node_ensure("app-1", "node-a", "/data/agent-apps/app-1")
+    node_ensure(_operation())
 
     assert captured["runtime_env"] is None
