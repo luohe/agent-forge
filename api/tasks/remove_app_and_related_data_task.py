@@ -169,7 +169,14 @@ def _cleanup_active_agent_runtime_sessions_for_app(tenant_id: str, app_id: str, 
             return
 
 
-def _notify_node_destroy(node_id: str, app_id: str) -> None:
+def _notify_node_destroy(
+    node_id: str,
+    app_id: str,
+    runtime_role,
+    instance_id: str,
+    generation: int,
+    local_data_path: str,
+) -> None:
     """Tell the bound node to tear down the App's container + local dir.
 
     Resolves the node's ``internal_url`` from the trusted ``nodes`` row (falling
@@ -180,6 +187,7 @@ def _notify_node_destroy(node_id: str, app_id: str) -> None:
     """
     from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
     from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+    from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
     from models import Node
 
     with session_factory.create_session() as session:
@@ -189,7 +197,12 @@ def _notify_node_destroy(node_id: str, app_id: str) -> None:
         internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
     if not internal_url:
         raise RuntimeError(f"node {node_id} has no reachable internal_url")
-    NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url).destroy(app_id)
+    NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url).destroy(
+        RuntimeInstanceKey(app_id=app_id, role=runtime_role),
+        instance_id=instance_id,
+        generation=generation,
+        local_data_path=local_data_path,
+    )
 
 
 def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
@@ -199,30 +212,39 @@ def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
     lives on the ``agent_app_instances`` row, so we must read it and notify the
     node to destroy the container + local dir *before* deleting the row — once the
     row is gone we can no longer locate the node. The Redis runtime water-mark
-    (``agent:app:runtime:{app_id}``) is cleared with the *synchronous* client
+    role-scoped runtime water-marks are cleared with the *synchronous* client
     (the async ``clear_app_runtime`` cannot be awaited from this sync Celery
     worker). Both the node call and the Redis delete are best-effort: an offline
     node or a Redis hiccup must never fail app deletion (a stale container is
     reaped by the node's startup sweep; a stale water-mark by the node TTL).
     """
+    from core.agent_sdk.adapters.redis_runtime_state import app_runtime_key
+    from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
     from extensions.ext_redis import redis_client
-    from extensions.redis_names import serialize_redis_name
     from models.agent_app_instance import AgentAppInstance
 
     with session_factory.create_session() as session:
-        node_id = session.scalar(
-            select(AgentAppInstance.node_id).where(
-                AgentAppInstance.app_id == app_id, AgentAppInstance.tenant_id == tenant_id
+        instances = session.scalars(
+            select(AgentAppInstance).where(
+                AgentAppInstance.app_id == app_id,
+                AgentAppInstance.tenant_id == tenant_id,
             )
-        )
+        ).all()
 
-    if node_id:
+    for instance in instances:
         try:
-            _notify_node_destroy(node_id, app_id)
+            _notify_node_destroy(
+                instance.node_id,
+                app_id,
+                instance.runtime_role,
+                instance.id,
+                instance.generation,
+                instance.local_data_path,
+            )
         except Exception:
             # Node offline / unreachable: the row + Redis are still cleaned below,
             # and the orphaned container is reaped by the node's startup sweep.
-            logger.warning("Failed to notify node %s to destroy app %s", node_id, app_id, exc_info=True)
+            logger.warning("Failed to notify node %s to destroy app %s", instance.node_id, app_id, exc_info=True)
 
     with session_factory.create_session() as session:
         session.execute(
@@ -233,7 +255,8 @@ def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
         session.commit()
 
     try:
-        redis_client.delete(serialize_redis_name(f"agent:app:runtime:{app_id}"))
+        for instance in instances:
+            redis_client.delete(app_runtime_key(RuntimeInstanceKey(app_id=app_id, role=instance.runtime_role)))
     except Exception:
         # A stale water-mark is reaped by the node membership TTL; never fail
         # app deletion on a Redis hiccup.

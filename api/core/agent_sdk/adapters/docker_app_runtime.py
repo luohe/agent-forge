@@ -28,6 +28,8 @@ from __future__ import annotations
 from typing import Any
 
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
+from core.agent_sdk.node.container_manager import IndexedContainer
 
 # Container-internal fixed paths (Task 0 freeze / G-11 / G-9).
 _WORKSPACE_MOUNT = "/app-data/workspace"
@@ -35,7 +37,10 @@ _CLAUDE_MOUNT = "/app-data/claude"
 _RUNTIME_DIR = "/app-data/runtime"
 _CONTAINER_UID = 1001
 _RUNNER_PORT = "8080/tcp"
-_LABEL_KEY = "agentforge-app"
+_APP_LABEL = "agentforge-app"
+_ROLE_LABEL = "agentforge-runtime-role"
+_GENERATION_LABEL = "agentforge-runtime-generation"
+_INSTANCE_LABEL = "agentforge-instance-id"
 
 # The image installs Python deps into this venv (Dockerfile VIRTUAL_ENV) and puts
 # its bin first on PATH; ``agent_runner`` imports aiohttp from there. Our PATH
@@ -71,7 +76,13 @@ class DockerAppRuntime:
         self._default_layer_size = default_layer_size
 
     async def ensure_instance(
-        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, str] | None = None
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str,
+        node_id: str,
+        data_path: str,
+        generation: int,
+        runtime_env: dict[str, str] | None = None,
     ) -> RuntimeRef:
         """Create and start the App's hardened container, returning its ref.
 
@@ -86,7 +97,9 @@ class DockerAppRuntime:
         container control vars (see :meth:`_environment`).
         """
         self._ensure_mount_sources(data_path)
-        container = self.client.containers.create(**self._container_spec(app_id, data_path, runtime_env or {}))
+        container = self.client.containers.create(
+            **self._container_spec(key, instance_id, data_path, generation, runtime_env or {})
+        )
         container.start()
         return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
 
@@ -133,9 +146,17 @@ class DockerAppRuntime:
             except (PermissionError, OSError):
                 pass
 
-    def _container_spec(self, app_id: str, data_path: str, runtime_env: dict[str, str]) -> dict[str, Any]:
+    def _container_spec(
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str,
+        data_path: str,
+        generation: int,
+        runtime_env: dict[str, str],
+    ) -> dict[str, Any]:
         return {
             "image": self._image,
+            "name": f"agentforge-{key.app_id}-{key.role.value}",
             "detach": True,
             "user": f"{_CONTAINER_UID}:{_CONTAINER_UID}",
             "read_only": False,
@@ -148,7 +169,12 @@ class DockerAppRuntime:
             "mounts": self._mounts(data_path),
             "ports": {_RUNNER_PORT: ("127.0.0.1", None)},  # random loopback host port
             "environment": self._environment(runtime_env),
-            "labels": {_LABEL_KEY: app_id},
+            "labels": {
+                _APP_LABEL: key.app_id,
+                _ROLE_LABEL: key.role.value,
+                _GENERATION_LABEL: str(generation),
+                _INSTANCE_LABEL: instance_id,
+            },
             "log_config": {"type": "json-file", "config": {"max-size": "10m", "max-file": "3"}},
         }
 
@@ -235,14 +261,53 @@ class DockerContainerIndex:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    async def find_by_app(self, app_id: str) -> str | None:
+    async def find(
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str | None = None,
+        generation: int | None = None,
+    ) -> IndexedContainer | None:
         import asyncio
 
-        return await asyncio.to_thread(self._find_by_app_blocking, app_id)
+        return await asyncio.to_thread(self._find_blocking, key, instance_id, generation)
 
-    def _find_by_app_blocking(self, app_id: str) -> str | None:
-        containers = self._client.containers.list(all=True, filters={"label": f"{_LABEL_KEY}={app_id}"})
-        return containers[0].id if containers else None
+    def _find_blocking(
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str | None,
+        generation: int | None,
+    ) -> IndexedContainer | None:
+        labels = [f"{_APP_LABEL}={key.app_id}", f"{_ROLE_LABEL}={key.role.value}"]
+        if instance_id is not None:
+            labels.append(f"{_INSTANCE_LABEL}={instance_id}")
+        if generation is not None:
+            labels.append(f"{_GENERATION_LABEL}={generation}")
+        containers = self._client.containers.list(all=True, filters={"label": labels})
+        if len(containers) > 1:
+            raise RuntimeError(f"multiple containers found for {key.app_id}/{key.role.value}")
+        if not containers:
+            return None
+        container = containers[0]
+        container.reload()
+        return IndexedContainer(runtime_id=container.id, data_path=_container_data_path(container))
+
+
+def _container_data_path(container: Any) -> str:
+    mounts = (getattr(container, "attrs", {}) or {}).get("Mounts") or []
+    sources = {
+        mount.get("Destination"): mount.get("Source")
+        for mount in mounts
+        if isinstance(mount, dict)
+    }
+    workspace = sources.get(_WORKSPACE_MOUNT)
+    claude = sources.get(_CLAUDE_MOUNT)
+    if not isinstance(workspace, str) or not isinstance(claude, str):
+        raise RuntimeError(f"container {container.id} has no trusted Agent data mounts")
+    workspace_root = workspace.removesuffix("/workspace")
+    claude_root = claude.removesuffix("/claude")
+    if workspace_root == workspace or claude_root == claude or workspace_root != claude_root:
+        raise RuntimeError(f"container {container.id} has inconsistent Agent data mounts")
+    return workspace_root
 
 
 class DockerContainerCleaner:
@@ -262,8 +327,8 @@ class DockerContainerCleaner:
 
     def _remove_labelled_blocking(self) -> list[str]:
         removed: list[str] = []
-        for container in self._client.containers.list(all=True, filters={"label": _LABEL_KEY}):
-            app_id = (container.labels or {}).get(_LABEL_KEY, container.id)
+        for container in self._client.containers.list(all=True, filters={"label": _APP_LABEL}):
+            app_id = (container.labels or {}).get(_APP_LABEL, container.id)
             container.remove(force=True)
             removed.append(app_id)
         return removed

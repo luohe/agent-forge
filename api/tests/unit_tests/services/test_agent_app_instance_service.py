@@ -16,7 +16,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
-from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from services.agent_app_instance_service import AgentAppInstanceService, AppliedConfigIdentity
@@ -117,24 +117,33 @@ def test_generation_claim_is_atomic_and_stale_writeback_is_dropped(session_facto
     instance = service.get_instance(app_id)
     assert instance is not None
     allowed_from = {AppInstanceStatus.READY}
-    assert service.claim_generation(
-        app_id,
-        instance_id=instance.instance_id,
-        expected_generation=2,
-        allowed_from=allowed_from,
-    ) == 3
-    assert service.claim_generation(
-        app_id,
-        instance_id=instance.instance_id,
-        expected_generation=2,
-        allowed_from=allowed_from,
-    ) is None
-    assert service.transition(
-        app_id,
-        AppInstanceStatus.UNAVAILABLE,
-        instance_id=instance.instance_id,
-        generation=2,
-    ) is False
+    assert (
+        service.claim_generation(
+            app_id,
+            instance_id=instance.instance_id,
+            expected_generation=2,
+            allowed_from=allowed_from,
+        )
+        == 3
+    )
+    assert (
+        service.claim_generation(
+            app_id,
+            instance_id=instance.instance_id,
+            expected_generation=2,
+            allowed_from=allowed_from,
+        )
+        is None
+    )
+    assert (
+        service.transition(
+            app_id,
+            AppInstanceStatus.UNAVAILABLE,
+            instance_id=instance.instance_id,
+            generation=2,
+        )
+        is False
+    )
     assert service.transition(
         app_id,
         AppInstanceStatus.READY,
@@ -231,7 +240,7 @@ def test_resolve_ready_instance_returns_binding(session_factory) -> None:
 class _FakeRedis:
     def __init__(self, online: list[NodeResource] | None = None) -> None:
         self._online = online or []
-        self.cleared: list[str] = []
+        self.cleared: list[RuntimeInstanceKey] = []
         self.set_calls: list[str] = []
 
     def get_online_nodes(self) -> list[NodeResource]:
@@ -372,7 +381,7 @@ def test_delete_instance_removes_only_requested_role(session_factory) -> None:
 
     assert service.get_instance(app_id) is not None
     assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED) is None
-    assert redis.cleared == [app_id]
+    assert redis.cleared == [RuntimeInstanceKey(app_id=app_id, role=RuntimeRole.PUBLISHED)]
 
 
 @pytest.mark.parametrize(
@@ -410,13 +419,16 @@ def test_delete_instance_removes_fresh_or_stale_initializing_row_and_fences_work
     service.delete_instance(app_id=app_id)
 
     assert service.get_instance(app_id) is None
-    assert redis.cleared == [app_id]
-    assert service.transition(
-        app_id,
-        AppInstanceStatus.READY,
-        instance_id=deleting.instance_id,
-        generation=generation,
-    ) is False
+    assert redis.cleared == [RuntimeInstanceKey(app_id=app_id, role=RuntimeRole.PREVIEW)]
+    assert (
+        service.transition(
+            app_id,
+            AppInstanceStatus.READY,
+            instance_id=deleting.instance_id,
+            generation=generation,
+        )
+        is False
+    )
 
 
 def test_deleted_instance_id_cannot_finalize_recreated_same_generation(session_factory) -> None:
@@ -456,7 +468,7 @@ def test_delete_instance_removes_row_and_clears_redis(session_factory) -> None:
     service = AgentAppInstanceService(session_factory=session_factory, redis_state=redis, runtime=_FakeRuntime())
     service.delete_instance(app_id=app_id)
     assert service.get_instance(app_id) is None
-    assert redis.cleared == [app_id]
+    assert redis.cleared == [RuntimeInstanceKey(app_id=app_id, role=RuntimeRole.PREVIEW)]
 
 
 # --- create_instance idempotency (Celery retry / duplicate signal safe) ------
@@ -632,12 +644,15 @@ def test_stale_initializing_generation_is_reclaimed_and_ensured(session_factory)
     assert resolved.generation == 9
     assert resolved.status == AppInstanceStatus.READY
     assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
-    assert service.transition(
-        app_id,
-        AppInstanceStatus.UNAVAILABLE,
-        instance_id=original_id,
-        generation=8,
-    ) is False
+    assert (
+        service.transition(
+            app_id,
+            AppInstanceStatus.UNAVAILABLE,
+            instance_id=original_id,
+            generation=8,
+        )
+        is False
+    )
 
 
 def test_stale_initializing_recovery_failure_is_fenced_unavailable(session_factory) -> None:

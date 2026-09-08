@@ -152,7 +152,13 @@ def _make_node_ensure(*, client_factory):
         if not operation.is_current():
             return
         client = client_factory(operation.node_id)
-        client.ensure(operation.key.app_id, runtime_env=runtime_env)
+        client.ensure(
+            operation.key,
+            instance_id=operation.instance_id,
+            generation=operation.generation,
+            local_data_path=operation.local_data_path,
+            runtime_env=runtime_env,
+        )
 
     return node_ensure
 
@@ -177,7 +183,11 @@ def _make_node_recreate(*, client_factory):
         client = client_factory(operation.node_id)
         if not operation.is_current():
             return
-        client.recreate(operation.key.app_id)
+        client.recreate(
+            operation.key,
+            instance_id=operation.instance_id,
+            generation=operation.generation,
+        )
 
     return node_recreate
 

@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
-from core.agent_sdk.node.container_manager import ContainerManager
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from core.agent_sdk.node.container_manager import ContainerManager, IndexedContainer, RuntimeIdentityConflictError
 from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
 
 
@@ -25,19 +28,25 @@ class FakeRuntime:
         self.stopped: list[str] = []
         self.destroyed: list[str] = []
         self.ensure_env: list[dict[str, str] | None] = []
-        self._existing: str | None = None
+        self._existing: dict[RuntimeInstanceKey, str] = {}
 
     async def ensure_instance(
-        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, str] | None = None
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str,
+        node_id: str,
+        data_path: str,
+        generation: int,
+        runtime_env: dict[str, str] | None = None,
     ) -> RuntimeRef:
         self.ensure_calls += 1
         self.ensure_env.append(runtime_env)
-        if self._existing is None:
+        if key not in self._existing:
             # simulate a slow create so concurrent callers overlap in the critical section
             await asyncio.sleep(0)
             self.create_calls += 1
-            self._existing = f"cid-{app_id}"
-        return RuntimeRef(runtime_backend="docker", runtime_id=self._existing)
+            self._existing[key] = f"cid-{key.app_id}-{key.role.value}"
+        return RuntimeRef(runtime_backend="docker", runtime_id=self._existing[key])
 
     async def start(self, runtime_id: str) -> None:
         self.started.append(runtime_id)
@@ -47,7 +56,7 @@ class FakeRuntime:
 
     async def destroy(self, runtime_id: str) -> None:
         self.destroyed.append(runtime_id)
-        self._existing = None
+        self._existing.clear()
 
     async def inspect(self, runtime_id: str) -> RuntimeStatus:
         return RuntimeStatus(runtime_id=runtime_id, running=True, healthy=True, endpoint="127.0.0.1:49001")
@@ -57,13 +66,35 @@ class FakeContainerIndex:
     """Fake label-based lookup: reports whether a container already exists for an app."""
 
     def __init__(self) -> None:
-        self.existing: dict[str, str] = {}
+        self.existing: dict[RuntimeInstanceKey, tuple[str, str, int, str]] = {}
 
-    async def find_by_app(self, app_id: str) -> str | None:
-        return self.existing.get(app_id)
+    async def find(
+        self, key: RuntimeInstanceKey, instance_id: str | None = None, generation: int | None = None
+    ) -> IndexedContainer | None:
+        binding = self.existing.get(key)
+        if binding is None:
+            return None
+        runtime_id, bound_instance_id, bound_generation, data_path = binding
+        if instance_id is not None and instance_id != bound_instance_id:
+            return None
+        if generation is not None and generation != bound_generation:
+            return None
+        return IndexedContainer(runtime_id=runtime_id, data_path=data_path)
 
-    def register(self, app_id: str, runtime_id: str) -> None:
-        self.existing[app_id] = runtime_id
+    def register(
+        self,
+        key: RuntimeInstanceKey,
+        runtime_id: str,
+        *,
+        instance_id: str = "instance-1",
+        generation: int = 3,
+        data_path: str = "/data/agent-apps/app-1",
+    ) -> None:
+        self.existing[key] = (runtime_id, instance_id, generation, data_path)
+
+
+def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
+    return RuntimeInstanceKey(app_id="app-1", role=role)
 
 
 # --- ContainerManager: single container under concurrency (plan Step 1) ------
@@ -73,9 +104,11 @@ def test_ensure_is_single_container_under_concurrency() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
         manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
-        refs = await asyncio.gather(*[manager.ensure("app-1", "node-a", "/data/agent-apps/app-1") for _ in range(5)])
+        refs = await asyncio.gather(
+            *[manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3) for _ in range(5)]
+        )
         assert runtime.create_calls == 1
-        assert all(r.runtime_id == "cid-app-1" for r in refs)
+        assert all(r.runtime_id == "cid-app-1-preview" for r in refs)
 
     asyncio.run(run())
 
@@ -84,9 +117,9 @@ def test_ensure_reuses_existing_container_from_label() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
-        index.register("app-1", "cid-existing")
+        index.register(_key(), "cid-existing")
         manager = ContainerManager(runtime=runtime, index=index)
-        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
         assert ref.runtime_id == "cid-existing"
         assert runtime.create_calls == 0  # label re-check found it, no create
 
@@ -101,10 +134,10 @@ def test_ensure_reuses_cached_ref_when_container_still_present() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        first = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", first.runtime_id)  # label now reflects the live container
+        first = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), first.runtime_id)  # label now reflects the live container
 
-        second = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        second = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
         assert second.runtime_id == first.runtime_id
         assert runtime.create_calls == 1  # reused, not rebuilt
 
@@ -120,17 +153,17 @@ def test_ensure_rebuilds_when_cached_container_was_removed_out_of_band() -> None
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        first = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", first.runtime_id)
+        first = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), first.runtime_id)
 
         # Container vanishes out-of-band: label index no longer finds it, and the
         # runtime is free to hand out a fresh id on the next create.
-        index.existing.pop("app-1", None)
-        runtime._existing = None
+        index.existing.pop(_key(), None)
+        runtime._existing.clear()
 
-        rebuilt = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        rebuilt = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
         assert runtime.create_calls == 2  # stale ref rejected → rebuilt
-        assert rebuilt.runtime_id == "cid-app-1"
+        assert rebuilt.runtime_id == "cid-app-1-preview"
 
     asyncio.run(run())
 
@@ -140,7 +173,7 @@ def test_ensure_forwards_runtime_env_to_runtime() -> None:
         runtime = FakeRuntime()
         manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
         env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
-        await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1", runtime_env=env)
+        await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3, runtime_env=env)
         assert runtime.ensure_env == [env]
 
     asyncio.run(run())
@@ -150,7 +183,7 @@ def test_ensure_defaults_runtime_env_to_none_when_unset() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
         manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
-        await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
+        await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
         assert runtime.ensure_env == [None]
 
     asyncio.run(run())
@@ -161,11 +194,11 @@ def test_stop_and_destroy_delegate() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", ref.runtime_id)  # label reflects the live container
-        await manager.stop("app-1")
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), ref.runtime_id)  # label reflects the live container
+        await manager.stop(_key())
         assert runtime.stopped == [ref.runtime_id]
-        await manager.destroy("app-1")
+        await manager.destroy(_key(), generation=3)
         assert runtime.destroyed == [ref.runtime_id]
 
     asyncio.run(run())
@@ -176,9 +209,9 @@ def test_self_check_reports_runtime_status() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", ref.runtime_id)  # label reflects the live container
-        status = await manager.self_check("app-1")
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), ref.runtime_id)  # label reflects the live container
+        status = await manager.self_check(_key())
         assert status is not None
         assert status.running is True
 
@@ -196,23 +229,23 @@ def test_self_check_drops_stale_ref_when_container_gone() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", ref.runtime_id)
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), ref.runtime_id)
 
         # Container vanishes out-of-band: label index no longer finds it. Make a
         # bare inspect blow up the way docker-py does for a removed container, to
         # prove self_check never calls it.
-        index.existing.pop("app-1", None)
+        index.existing.pop(_key(), None)
 
         async def _boom(_runtime_id: str):
             raise AssertionError("self_check must not inspect a stale (removed) container")
 
         runtime.inspect = _boom  # type: ignore[assignment]
 
-        status = await manager.self_check("app-1")
+        status = await manager.self_check(_key())
         assert status is None
         # The stale ref is dropped so a later credentialed ensure rebuilds cleanly.
-        assert manager._refs.get("app-1") is None
+        assert manager._refs.get(_key()) is None
 
     asyncio.run(run())
 
@@ -227,15 +260,15 @@ def test_destroy_is_noop_when_container_already_gone() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", ref.runtime_id)
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), ref.runtime_id)
 
         # Container is gone: label index no longer finds it.
-        index.existing.pop("app-1", None)
+        index.existing.pop(_key(), None)
 
-        await manager.destroy("app-1")  # must not raise
+        await manager.destroy(_key(), generation=3)  # must not raise
         assert runtime.destroyed == []  # nothing to destroy — container already gone
-        assert manager._refs.get("app-1") is None
+        assert manager._refs.get(_key()) is None
 
     asyncio.run(run())
 
@@ -248,12 +281,167 @@ def test_destroy_delegates_when_container_present() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
         manager = ContainerManager(runtime=runtime, index=index)
-        ref = await manager.ensure("app-1", "node-a", "/data/agent-apps/app-1")
-        index.register("app-1", ref.runtime_id)
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/agent-apps/app-1", 3)
+        index.register(_key(), ref.runtime_id)
 
-        await manager.destroy("app-1")
+        await manager.destroy(_key(), generation=3)
         assert runtime.destroyed == [ref.runtime_id]
-        assert manager._refs.get("app-1") is None
+        assert manager._refs.get(_key()) is None
+
+    asyncio.run(run())
+
+
+def test_same_app_roles_have_independent_container_refs() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        manager = ContainerManager(runtime=runtime, index=FakeContainerIndex())
+        preview = await manager.ensure(_key(), "instance-preview", "node-a", "/data/preview/app-1", 1)
+        published_key = _key(RuntimeRole.PUBLISHED)
+        published = await manager.ensure(published_key, "instance-published", "node-a", "/data/published/app-1", 1)
+
+        assert preview.runtime_id == "cid-app-1-preview"
+        assert published.runtime_id == "cid-app-1-published"
+        assert runtime.create_calls == 2
+        assert set(manager._refs) == {_key(), published_key}
+
+    asyncio.run(run())
+
+
+def test_new_generation_ensure_destroys_old_container_before_create() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        old = await manager.ensure(_key(), "instance-1", "node-a", "/data/preview/app-1", 1)
+        index.register(_key(), old.runtime_id, generation=1)
+
+        new = await manager.ensure(_key(), "instance-1", "node-a", "/data/preview/app-1", 2)
+
+        assert runtime.destroyed == [old.runtime_id]
+        assert runtime.create_calls == 2
+        assert manager._refs[_key()].generation == 2
+        assert new.runtime_id == "cid-app-1-preview"
+
+    asyncio.run(run())
+
+
+def test_delayed_old_instance_ensure_cannot_replace_current_instance() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        current = await manager.ensure(_key(), "instance-b", "node-a", "/data/preview/app-1", 0)
+        index.register(_key(), current.runtime_id)
+
+        with pytest.raises(RuntimeIdentityConflictError):
+            await manager.ensure(_key(), "instance-a", "node-a", "/data/preview/app-1", 0)
+
+        assert runtime.destroyed == []
+        assert manager._refs[_key()].instance_id == "instance-b"
+        assert manager._refs[_key()].ref == current
+
+    asyncio.run(run())
+
+
+def test_cache_empty_but_other_identity_container_fails_closed() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        index.register(_key(), "cid-instance-b", instance_id="instance-b", generation=0)
+        manager = ContainerManager(runtime=runtime, index=index)
+
+        with pytest.raises(RuntimeIdentityConflictError):
+            await manager.ensure(_key(), "instance-a", "node-a", "/data/preview/app-1", 0)
+
+        assert runtime.create_calls == 0
+        assert runtime.destroyed == []
+
+    asyncio.run(run())
+
+
+def test_destroy_path_mismatch_does_not_remove_container() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/preview/app-1", 3)
+        index.register(
+            _key(),
+            ref.runtime_id,
+            instance_id="instance-1",
+            generation=3,
+            data_path="/data/preview/app-1",
+        )
+
+        with pytest.raises(RuntimeIdentityConflictError):
+            await manager.destroy(
+                _key(),
+                instance_id="instance-1",
+                generation=3,
+                expected_data_path="/data/victim",
+            )
+
+        assert runtime.destroyed == []
+        assert manager._refs[_key()].ref == ref
+
+    asyncio.run(run())
+
+
+def test_cache_empty_destroy_recovers_exact_indexed_binding() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        index.register(
+            _key(),
+            "cid-existing",
+            instance_id="instance-1",
+            generation=3,
+            data_path="/data/preview/app-1",
+        )
+        manager = ContainerManager(runtime=runtime, index=index)
+
+        path = await manager.destroy(_key(), instance_id="instance-1", generation=3)
+
+        assert path == "/data/preview/app-1"
+        assert runtime.destroyed == ["cid-existing"]
+        assert manager._refs.get(_key()) is None
+
+    asyncio.run(run())
+
+
+def test_cache_empty_files_binding_recovers_path_from_index() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        index.register(
+            _key(),
+            "cid-existing",
+            instance_id="instance-1",
+            generation=3,
+            data_path="/data/preview/app-1",
+        )
+        manager = ContainerManager(runtime=runtime, index=index)
+
+        path = await manager.data_path(_key(), instance_id="instance-1", generation=3)
+
+        assert path == "/data/preview/app-1"
+        assert manager._refs[_key()].data_path == path
+
+    asyncio.run(run())
+
+
+def test_stale_generation_destroy_does_not_remove_newer_container() -> None:
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        ref = await manager.ensure(_key(), "instance-1", "node-a", "/data/preview/app-1", 5)
+        index.register(_key(), ref.runtime_id)
+
+        await manager.destroy(_key(), generation=4)
+
+        assert runtime.destroyed == []
+        assert manager._refs[_key()].ref == ref
 
     asyncio.run(run())
 

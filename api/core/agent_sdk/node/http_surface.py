@@ -1,20 +1,4 @@
-"""Node Agent HTTP surface (§4) — the control-plane-facing node API.
-
-An aiohttp application the control plane (Console API) reaches over the internal
-network. It is a thin transport hop: ``ensure`` drives the Task 8
-``ContainerManager`` (cold-start rebuild), ``sessions/*`` are proxied to the
-container's Runner via ``RunnerProxy`` (SSE forwarded verbatim), and ``files`` go
-straight through ``LocalFileStore`` on the host — so file management works even
-when no container is running (contract §4).
-
-Security posture (G-12): no application-layer auth here; the port is reachable
-only from the control-plane network and is never public. On startup the node
-sweeps any leftover ``agentforge-app`` containers (keeping their host dirs), so a
-restart never leaves orphaned containers behind.
-
-Backend-neutral: no ``claude_agent_sdk`` / ``docker`` import — Docker stays behind
-the injected container manager / cleaner.
-"""
+"""Role-scoped control-plane HTTP surface for one Agent Node."""
 
 from __future__ import annotations
 
@@ -22,10 +6,13 @@ import json
 import logging
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any, Protocol
 
 from aiohttp import web
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
 
 logger = logging.getLogger(__name__)
@@ -35,19 +22,28 @@ _MANAGER_KEY = web.AppKey("container_manager", object)
 _PROXY_KEY = web.AppKey("runner_proxy", object)
 _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
-
-# Graceful-drain budget (seconds) applied before a config-save rebuild tears the
-# container down. Bounds the wait so a stuck run never blocks the rebuild — the
-# drain is best-effort and teardown proceeds on timeout regardless.
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 
 
 class _ContainerManagerLike(Protocol):
     async def ensure(
-        self, app_id: str, node_id: str, data_path: str, runtime_env: dict[str, Any] | None = None
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str,
+        node_id: str,
+        data_path: str,
+        generation: int,
+        runtime_env: dict[str, Any] | None = None,
     ) -> Any: ...
-    async def stop(self, app_id: str) -> None: ...
-    async def destroy(self, app_id: str) -> None: ...
+    async def destroy(
+        self,
+        key: RuntimeInstanceKey,
+        *,
+        instance_id: str | None = None,
+        generation: int | None = None,
+        expected_data_path: str | None = None,
+    ) -> str | None: ...
+    async def data_path(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> str | None: ...
 
 
 class _RunnerEventStream(Protocol):
@@ -56,151 +52,144 @@ class _RunnerEventStream(Protocol):
 
 
 class _RunnerProxyLike(Protocol):
-    def stream_sse(self, app_id: str, session_id: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
-    async def open_events(self, app_id: str, session_id: str) -> _RunnerEventStream: ...
-    def stream_events(self, app_id: str, session_id: str) -> AsyncIterator[bytes]: ...
-    async def inject_message(self, app_id: str, session_id: str, body: dict[str, Any]) -> Any: ...
-    async def stop(self, app_id: str, session_id: str) -> dict[str, Any]: ...
-    async def drain(self, app_id: str, timeout: float) -> dict[str, Any]: ...
-    async def list_sessions(self, app_id: str) -> Any: ...
-    async def get_messages(self, app_id: str, session_id: str) -> Any: ...
+    async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> _RunnerEventStream: ...
+    async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
+    async def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]: ...
+    async def drain(self, key: RuntimeInstanceKey, timeout: float) -> dict[str, Any]: ...
+    async def list_sessions(self, key: RuntimeInstanceKey) -> Any: ...
+    async def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any: ...
 
 
 class _ContainerCleaner(Protocol):
-    """Removes leftover labelled containers on startup (keeps host dirs)."""
-
     async def remove_labelled(self) -> list[str]: ...
 
 
-# Wire code the Console recognizes as "the container is physically gone" — a
-# serviceable app whose container was removed out-of-band. Distinct from a bare
-# 500 so the Console can catch it, flip the DB row UNAVAILABLE, and drive a
-# credentialed rebuild. 409 (same family as the AppInstance* faults).
-_CONTAINER_GONE_CODE = "runner_container_gone"
-
-
 def _container_gone_response() -> web.Response:
-    return web.json_response({"code": _CONTAINER_GONE_CODE}, status=409)
+    return web.json_response({"code": "runner_container_gone"}, status=409)
 
 
-def _app_data_path(request: web.Request, app_id: str) -> str:
-    return f"{request.app[_APPS_ROOT_KEY].rstrip('/')}/{app_id}"
+def _key(request: web.Request) -> RuntimeInstanceKey:
+    try:
+        role = RuntimeRole(request.match_info["runtime_role"])
+    except ValueError as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_runtime_role"}), content_type="application/json"
+        ) from error
+    return RuntimeInstanceKey(app_id=request.match_info["app_id"], role=role)
+
+
+async def _lifecycle_body(
+    request: web.Request, *, require_path: bool
+) -> tuple[str, int, str | None, dict[str, str] | None]:
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError) as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json"
+        ) from error
+    if (
+        not isinstance(body, dict)
+        or not isinstance(body.get("instance_id"), str)
+        or not isinstance(body.get("generation"), int)
+    ):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
+    path = body.get("local_data_path")
+    if require_path and (not isinstance(path, str) or not path):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
+    runtime_env = body.get("runtime_env")
+    if runtime_env is not None and not isinstance(runtime_env, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
+    normalized_env = {str(k): str(v) for k, v in runtime_env.items()} if runtime_env else None
+    return body["instance_id"], body["generation"], _trusted_data_path(request, path), normalized_env
+
+
+def _trusted_data_path(request: web.Request, value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
+    root = Path(request.app[_APPS_ROOT_KEY]).resolve()
+    path = Path(value).resolve()
+    if path == root or root not in path.parents:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_data_path"}), content_type="application/json")
+    return str(path)
 
 
 async def _ensure(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
+    key = _key(request)
+    instance_id, generation, data_path, runtime_env = await _lifecycle_body(request, require_path=True)
     manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
-    node_id = request.app[_NODE_ID_KEY]
-    runtime_env = await _read_runtime_env(request)
-    await manager.ensure(app_id, node_id, _app_data_path(request, app_id), runtime_env=runtime_env)
+    try:
+        await manager.ensure(
+            key,
+            instance_id,
+            request.app[_NODE_ID_KEY],
+            data_path,
+            generation,
+            runtime_env=runtime_env,
+        )
+    except RuntimeIdentityConflictError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "runtime_identity_conflict"}), content_type="application/json"
+        ) from error
     return web.json_response({"ensured": True})
 
 
-async def _read_runtime_env(request: web.Request) -> dict[str, str] | None:
-    """Read the optional per-agent env increment off the ensure body.
-
-    ``ensure`` is posted three ways: with a ``runtime_env`` (provisioning has the
-    resolved config), with an empty/absent body (lazy cold-start, restart sweep),
-    or with a body that carries no env. All must succeed — a missing or malformed
-    body simply means "no per-agent env", never a 400.
-    """
-    if not request.can_read_body:
-        return None
-    try:
-        body = await request.json()
-    except (ValueError, json.JSONDecodeError):
-        return None
-    if not isinstance(body, dict):
-        return None
-    runtime_env = body.get("runtime_env")
-    if not isinstance(runtime_env, dict):
-        return None
-    return {str(k): str(v) for k, v in runtime_env.items()}
-
-
 async def _destroy(request: web.Request) -> web.Response:
-    """Tear down the App's container and remove its local data dir (option A: full).
-
-    This is the **app-deletion** path: it removes both the container and the
-    bind-mounted data dir. For a config-change rebuild use ``/recreate`` instead,
-    which keeps the data dir — do NOT route rebuilds here or session transcripts
-    and workspace files are lost.
-
-    Container removal is the point of this call; the local-dir removal is
-    best-effort — a missing or partially-removed dir must not fail the request
-    (the container is already gone, and a stale dir is harmless). The dir is the
-    App's own ``{apps_root}/{app_id}`` subtree (workspace + claude), never outside.
-    """
-    app_id = request.match_info["app_id"]
+    key = _key(request)
+    instance_id, generation, data_path, _ = await _lifecycle_body(request, require_path=True)
     manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
-    await manager.destroy(app_id)
-    app_dir = _app_data_path(request, app_id)
     try:
-        shutil.rmtree(app_dir, ignore_errors=True)
+        trusted_data_path = await manager.destroy(
+            key,
+            instance_id=instance_id,
+            generation=generation,
+            expected_data_path=data_path,
+        )
+    except RuntimeIdentityConflictError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "runtime_identity_conflict"}), content_type="application/json"
+        ) from error
+    if trusted_data_path is None:
+        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
+    try:
+        shutil.rmtree(trusted_data_path, ignore_errors=True)
     except Exception:
-        logger.warning("Failed to remove local dir for app %s", app_id, exc_info=True)
+        logger.warning("Failed to remove local dir for %s/%s", key.app_id, key.role.value, exc_info=True)
     return web.json_response({"destroyed": True})
 
 
 async def _recreate(request: web.Request) -> web.Response:
-    """Tear down the App's container but KEEP its local data dir (rebuild path).
-
-    Used when a config change must take effect: the container carries its config
-    as start-time env, so it has to be torn down and re-ensured. The bind-mounted
-    data dir (workspace + claude/session transcripts) is persistent and MUST
-    survive — the next ``ensure`` rebuilds the container and re-mounts the same
-    dir. Only true app deletion (``/destroy``) may remove the data dir.
-    """
-    app_id = request.match_info["app_id"]
+    key = _key(request)
+    instance_id, generation, _, _ = await _lifecycle_body(request, require_path=False)
     manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
-    # Graceful stop before teardown: interrupt any in-flight run and wait for its
-    # agent_stopped terminal to fan out over the live events stream, so the
-    # front-end sees a neutral stop instead of a hard-cut mid-reply. Best-effort —
-    # a drain timeout/failure (or a container already gone) must NEVER block the
-    # rebuild, or a config change would never take effect. Teardown always proceeds.
     proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
     try:
-        await proxy.drain(app_id, _RECREATE_DRAIN_TIMEOUT_SECONDS)
+        await proxy.drain(key, _RECREATE_DRAIN_TIMEOUT_SECONDS)
     except Exception:
-        logger.warning("Drain before recreate failed for app %s; destroying anyway", app_id, exc_info=True)
-    await manager.destroy(app_id)
+        logger.warning("Drain before recreate failed for %s/%s", key.app_id, key.role.value, exc_info=True)
+    trusted_data_path = await manager.destroy(key, instance_id=instance_id, generation=generation)
+    if trusted_data_path is None:
+        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
     return web.json_response({"destroyed": True})
 
 
 async def _messages(request: web.Request) -> web.Response:
-    """Inject a message into the session; returns the Runner's JSON ack.
-
-    Events are not streamed here — the client subscribes to the session-level
-    events channel (GET .../events). This hop just forwards the injection.
-
-    A ``RunnerNotReachableError`` means the container is physically gone (the
-    control plane had it serviceable, but it was removed out-of-band and Part 1's
-    self_check dropped the stale ref). Surface it as a distinct 409
-    ``runner_container_gone`` — never a bare 500 — so the Console can flip the DB
-    row UNAVAILABLE and drive a credentialed rebuild.
-    """
-    app_id = request.match_info["app_id"]
-    session_id = request.match_info["session_id"]
+    key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json()
-    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
     try:
-        result = await proxy.inject_message(app_id, session_id, body)
+        result = await request.app[_PROXY_KEY].inject_message(key, session_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
     return web.json_response(result)
 
 
 async def _events(request: web.Request) -> web.StreamResponse:
-    """Forward the Runner's session-level events SSE (GET) verbatim."""
-    app_id = request.match_info["app_id"]
-    session_id = request.match_info["session_id"]
-    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-
+    key, session_id = _key(request), request.match_info["session_id"]
     try:
-        stream = await proxy.open_events(app_id, session_id)
+        stream = await request.app[_PROXY_KEY].open_events(key, session_id)
     except RunnerNotReachableError:
         return _container_gone_response()
-
     response = web.StreamResponse(
         status=200,
         headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -216,65 +205,58 @@ async def _events(request: web.Request) -> web.StreamResponse:
 
 
 async def _stop(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
-    session_id = request.match_info["session_id"]
-    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    key, session_id = _key(request), request.match_info["session_id"]
     try:
-        result = await proxy.stop(app_id, session_id)
+        result = await request.app[_PROXY_KEY].stop(key, session_id)
     except RunnerNotReachableError:
         return _container_gone_response()
     return web.json_response(result)
 
 
 async def _sessions_list(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
-    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    # Listing is a read-only enumeration: before the container's Runner is
-    # reachable (cold start still rebuilding, or just swept on restart) there are
-    # no sessions to enumerate, so answer an empty list rather than a 500. The
-    # control plane's detail probe drives the "initializing" wait that pulls the
-    # container up; send/stop/messages still surface not-reachable as a fault.
+    key = _key(request)
     try:
-        return web.json_response(await proxy.list_sessions(app_id))
+        return web.json_response(await request.app[_PROXY_KEY].list_sessions(key))
     except RunnerNotReachableError:
         return web.json_response([])
 
 
 async def _session_messages(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
-    session_id = request.match_info["session_id"]
-    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
-    # This is the front-end detail probe's history-hydrate call, and it doubles as
-    # the liveness probe for a serviceable session. A RunnerNotReachableError here
-    # means the container is physically gone (Part 1's self_check dropped the stale
-    # ref) — surface a distinct 409 ``runner_container_gone`` so the Console detail
-    # endpoint can flip the row UNAVAILABLE, drive a credentialed rebuild, and
-    # report initializing (the probe then polls to recovery). Unlike list (a pure
-    # enumeration that answers [] while a container cold-starts), a session's
-    # history read must not silently claim "no history" for a vanished container —
-    # that would strand a ready session with no path back.
+    key, session_id = _key(request), request.match_info["session_id"]
     try:
-        return web.json_response(await proxy.get_messages(app_id, session_id))
+        return web.json_response(await request.app[_PROXY_KEY].get_messages(key, session_id))
     except RunnerNotReachableError:
         return _container_gone_response()
 
 
-def _file_store(request: web.Request, app_id: str):
-    factory = request.app[_FILE_STORE_FACTORY_KEY]
-    return factory(app_id)
+async def _file_store(request: web.Request, key: RuntimeInstanceKey):
+    instance_id = request.query.get("instance_id")
+    generation = request.query.get("generation")
+    if not instance_id or generation is None:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "runtime_identity_required"}), content_type="application/json"
+        )
+    try:
+        generation_value = int(generation)
+    except ValueError as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "runtime_identity_required"}), content_type="application/json"
+        ) from error
+    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    data_path = await manager.data_path(key, instance_id=instance_id, generation=generation_value)
+    if data_path is None:
+        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
+    return request.app[_FILE_STORE_FACTORY_KEY](key, data_path)
 
 
 async def _files_list(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
     scope = request.query.get("scope", "workspace")
-    store = _file_store(request, app_id)
-    entries = store.list(scope)
+    entries = (await _file_store(request, _key(request))).list(scope)
     return web.json_response({"scope": scope, "entries": entries})
 
 
 async def _files_upload(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
-    store = _file_store(request, app_id)
+    store = await _file_store(request, _key(request))
     reader = await request.multipart()
     field = await reader.next()
     if field is None:
@@ -287,11 +269,9 @@ async def _files_upload(request: web.Request) -> web.Response:
 
 
 async def _files_delete(request: web.Request) -> web.Response:
-    app_id = request.match_info["app_id"]
     scope = request.query.get("scope", "workspace")
     rel = request.query.get("path", "")
-    store = _file_store(request, app_id)
-    store.delete(f"{scope}/{rel}" if rel else scope)
+    (await _file_store(request, _key(request))).delete(f"{scope}/{rel}" if rel else scope)
     return web.json_response({"deleted": True})
 
 
@@ -308,11 +288,10 @@ def create_node_app(
     node_id: str,
     container_manager: _ContainerManagerLike,
     runner_proxy: _RunnerProxyLike,
-    file_store_factory: Callable[[str], Any],
+    file_store_factory: Callable[[RuntimeInstanceKey, str | None], Any],
     apps_root: str,
     container_cleaner: _ContainerCleaner | None = None,
 ) -> web.Application:
-    """Build the Node Agent aiohttp app wired to the Task 8 components."""
     app = web.Application()
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
@@ -320,17 +299,18 @@ def create_node_app(
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
     app[_APPS_ROOT_KEY] = apps_root
 
-    app.router.add_post("/nodes/apps/{app_id}/ensure", _ensure)
-    app.router.add_post("/nodes/apps/{app_id}/destroy", _destroy)
-    app.router.add_post("/nodes/apps/{app_id}/recreate", _recreate)
-    app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/messages", _messages)
-    app.router.add_get("/nodes/apps/{app_id}/sessions/{session_id}/events", _events)
-    app.router.add_post("/nodes/apps/{app_id}/sessions/{session_id}/stop", _stop)
-    app.router.add_get("/nodes/apps/{app_id}/sessions", _sessions_list)
-    app.router.add_get("/nodes/apps/{app_id}/sessions/{session_id}/messages", _session_messages)
-    app.router.add_get("/nodes/apps/{app_id}/files", _files_list)
-    app.router.add_post("/nodes/apps/{app_id}/files", _files_upload)
-    app.router.add_delete("/nodes/apps/{app_id}/files", _files_delete)
+    prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
+    app.router.add_post(f"{prefix}/ensure", _ensure)
+    app.router.add_post(f"{prefix}/destroy", _destroy)
+    app.router.add_post(f"{prefix}/recreate", _recreate)
+    app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
+    app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
+    app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)
+    app.router.add_get(f"{prefix}/sessions", _sessions_list)
+    app.router.add_get(f"{prefix}/sessions/{{session_id}}/messages", _session_messages)
+    app.router.add_get(f"{prefix}/files", _files_list)
+    app.router.add_post(f"{prefix}/files", _files_upload)
+    app.router.add_delete(f"{prefix}/files", _files_delete)
 
     app.on_startup.append(_make_startup_cleanup(container_cleaner))
     return app

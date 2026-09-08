@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 
 
 @runtime_checkable
@@ -33,7 +34,15 @@ class AppRuntime(Protocol):
     instance addressed by ``runtime_id``.
     """
 
-    async def ensure_instance(self, app_id: str, node_id: str, data_path: str) -> RuntimeRef:
+    async def ensure_instance(
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str,
+        node_id: str,
+        data_path: str,
+        generation: int,
+        runtime_env: dict[str, str] | None = None,
+    ) -> RuntimeRef:
         """Ensure a runtime instance exists for ``app_id`` and return its reference.
 
         Idempotent: a running instance is reused; a missing one is (re)created

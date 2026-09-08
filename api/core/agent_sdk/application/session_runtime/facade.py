@@ -90,7 +90,7 @@ class AgentSessionRuntimeFacade:
         if instance is None or instance.status not in _SERVICEABLE_STATUSES:
             return []
         try:
-            return self._gateway(instance).list_sessions(identity.app_id)
+            return self._gateway(instance).list_sessions(instance.key)
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             return []
@@ -109,7 +109,7 @@ class AgentSessionRuntimeFacade:
                 self._instances.request_rebuild(identity)
             return self._empty_detail(identity, session_id, "initializing")
         try:
-            messages = self._gateway(instance).history(identity.app_id, session_id)
+            messages = self._gateway(instance).history(instance.key, session_id)
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             return self._empty_detail(identity, session_id, "initializing")
@@ -127,7 +127,7 @@ class AgentSessionRuntimeFacade:
         self._ownership.require(identity, request.principal, session_id)
         instance = self._require_instance(identity)
         try:
-            result = self._gateway(instance).send(identity.app_id, session_id, runtime_input)
+            result = self._gateway(instance).send(instance.key, session_id, runtime_input)
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
@@ -145,7 +145,7 @@ class AgentSessionRuntimeFacade:
         self._ownership.require(identity, request.principal, session_id)
         instance = self._require_instance(identity)
         try:
-            source = self._gateway(instance).subscribe(identity.app_id, session_id)
+            source = self._gateway(instance).subscribe(instance.key, session_id)
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
@@ -156,7 +156,7 @@ class AgentSessionRuntimeFacade:
         self._ownership.require(identity, request.principal, target.session_id)
         instance = self._require_instance(identity)
         try:
-            result = self._gateway(instance).stop(identity.app_id, target)
+            result = self._gateway(instance).stop(instance.key, target)
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None

@@ -9,6 +9,7 @@ sniff, and non-stream calls are asserted without a live Node Agent.
 from __future__ import annotations
 
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 
 
 class FakeTransport:
@@ -48,6 +49,10 @@ def _client(transport) -> NodeAgentClient:
     return NodeAgentClient(transport=transport, node_url="http://10.0.0.1:8100")
 
 
+def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
+    return RuntimeInstanceKey(app_id="app-1", role=role)
+
+
 def test_open_event_stream_opens_transport_before_iteration_and_propagates_close() -> None:
     calls: list[str] = []
 
@@ -63,9 +68,9 @@ def test_open_event_stream_opens_transport_before_iteration_and_propagates_close
     transport.open_get_stream = lambda url: calls.append(url) or subscription  # type: ignore[attr-defined]
     client = _client(transport)
 
-    opened = client.open_event_stream("app-1", "s1")
+    opened = client.open_event_stream(_key(), "s1")
 
-    assert calls == ["http://10.0.0.1:8100/nodes/apps/app-1/sessions/s1/events"]
+    assert calls == ["http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/sessions/s1/events"]
     assert next(iter(opened)) == b": ping\n\n"
     opened.close()
     assert calls[-1] == "close"
@@ -79,9 +84,9 @@ def test_stream_events_forwards_sse_verbatim() -> None:
     ]
     transport = FakeTransport(sse_lines=lines)
     client = _client(transport)
-    out = list(client.stream_events("app-1", "s1"))
+    out = list(client.stream_events(_key(), "s1"))
     assert out == lines  # bytes forwarded unchanged
-    assert transport.get_stream_calls[0].endswith("/nodes/apps/app-1/sessions/s1/events")
+    assert transport.get_stream_calls[0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/events")
 
 
 def test_stream_events_sniffs_sdk_session_id() -> None:
@@ -92,7 +97,7 @@ def test_stream_events_sniffs_sdk_session_id() -> None:
     transport = FakeTransport(sse_lines=lines)
     client = _client(transport)
     sniffed: list[str] = []
-    for _ in client.stream_events("app-1", "s1", on_sdk_session_id=sniffed.append):
+    for _ in client.stream_events(_key(), "s1", on_sdk_session_id=sniffed.append):
         pass
     assert sniffed == ["sdk-xyz"]  # sniffed once, off the first envelope that carries it
 
@@ -106,7 +111,7 @@ def test_stream_events_sniff_survives_malformed_line() -> None:
     transport = FakeTransport(sse_lines=lines)
     client = _client(transport)
     sniffed: list[str] = []
-    out = list(client.stream_events("app-1", "s1", on_sdk_session_id=sniffed.append))
+    out = list(client.stream_events(_key(), "s1", on_sdk_session_id=sniffed.append))
     assert out == lines  # still forwarded verbatim, malformed line included
     assert sniffed == ["sdk-1"]  # malformed/comment lines are skipped, not fatal
 
@@ -114,71 +119,93 @@ def test_stream_events_sniff_survives_malformed_line() -> None:
 def test_inject_message_posts_and_returns_ack() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.inject_message("app-1", "s1", {"text": "hi"})
+    result = client.inject_message(_key(), "s1", {"text": "hi"})
     assert result == {"accepted": True}
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/messages")
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
     assert transport.posted[0][1] == {"text": "hi"}
 
 
 def test_stop_posts_control_call() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.stop("app-1", "s1")
+    result = client.stop(_key(), "s1")
     assert result == {"accepted": True}
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/sessions/s1/stop")
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
 
 
 def test_ensure_posts_to_ensure_endpoint() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.ensure("app-1")
+    result = client.ensure(_key(), instance_id="instance-1", generation=3, local_data_path="/data/preview/app-1")
     assert result == {"accepted": True}
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/ensure")
-    assert transport.posted[0][1] == {}  # no config → bare ensure body
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/ensure")
+    assert transport.posted[0][1] == {
+        "instance_id": "instance-1",
+        "generation": 3,
+        "local_data_path": "/data/preview/app-1",
+    }
 
 
 def test_ensure_forwards_runtime_env_in_body() -> None:
     transport = FakeTransport()
     client = _client(transport)
     env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
-    result = client.ensure("app-1", runtime_env=env)
+    result = client.ensure(
+        _key(),
+        instance_id="instance-1",
+        generation=3,
+        local_data_path="/data/preview/app-1",
+        runtime_env=env,
+    )
     assert result == {"accepted": True}
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/ensure")
-    assert transport.posted[0][1] == {"runtime_env": env}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/ensure")
+    assert transport.posted[0][1] == {
+        "instance_id": "instance-1",
+        "generation": 3,
+        "local_data_path": "/data/preview/app-1",
+        "runtime_env": env,
+    }
 
 
 def test_destroy_posts_to_destroy_endpoint() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.destroy("app-1")
+    result = client.destroy(_key(), instance_id="instance-1", generation=3, local_data_path="/data/preview/app-1")
     assert result == {"accepted": True}
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/destroy")
-    assert transport.posted[0][1] == {}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/destroy")
+    assert transport.posted[0][1] == {
+        "instance_id": "instance-1",
+        "generation": 3,
+        "local_data_path": "/data/preview/app-1",
+    }
 
 
 def test_recreate_posts_to_recreate_endpoint() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.recreate("app-1")
+    result = client.recreate(_key(), instance_id="instance-1", generation=3)
     assert result == {"accepted": True}
     # Rebuild path: hits /recreate (container-only teardown), NOT /destroy (which
     # rmtrees the persistent data dir).
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/recreate")
-    assert transport.posted[0][1] == {}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/recreate")
+    assert transport.posted[0][1] == {"instance_id": "instance-1", "generation": 3}
 
 
 def test_list_and_get_are_non_stream() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    sessions = client.list_sessions("app-1")
+    sessions = client.list_sessions(_key())
     assert sessions[0]["session_id"] == "s1"
-    messages = client.get_messages("app-1", "s1")
+    messages = client.get_messages(_key(), "s1")
     assert messages[0]["id"] == "u-1"
 
 
 def test_upload_relays_file() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.upload("app-1", "report.pdf", b"bytes")
+    result = client.upload(_key(), "report.pdf", b"bytes", instance_id="instance-1", generation=3)
     assert result["name"] == "report.pdf"
+    assert transport.uploaded[0][0].endswith(
+        "/nodes/apps/app-1/roles/preview/files?instance_id=instance-1&generation=3"
+    )
     assert transport.uploaded[0][1] == "report.pdf"

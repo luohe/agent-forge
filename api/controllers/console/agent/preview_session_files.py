@@ -18,6 +18,7 @@ from controllers.console.agent.error import (
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
@@ -37,6 +38,7 @@ def upload_preview_file(*, current_user: Account, agent_id: UUID) -> tuple[dict[
         resolved = service.resolve_for_request(
             agent_id=str(agent_id),
             tenant_id=tenant_id,
+            runtime_role=RuntimeRole.PREVIEW,
             require_serviceable=True,
         )
     except AppInstanceUnavailable as exc:
@@ -49,7 +51,16 @@ def upload_preview_file(*, current_user: Account, agent_id: UUID) -> tuple[dict[
     uploaded = request.files.get("file")
     if uploaded is None:
         raise EmptyMessageHTTPError()
-    return client.upload(resolved.app_id, uploaded.filename or "file", uploaded.read()), 200
+    return (
+        client.upload(
+            resolved.key,
+            uploaded.filename or "file",
+            uploaded.read(),
+            instance_id=resolved.instance_id,
+            generation=resolved.generation,
+        ),
+        200,
+    )
 
 
 def _resolve_app_id(*, tenant_id: str, agent_id: str) -> str | None:

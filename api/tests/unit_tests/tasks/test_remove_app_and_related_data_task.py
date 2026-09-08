@@ -242,7 +242,7 @@ class TestDeleteAgentAppInstance:
             assert session.query(AgentAppInstance).filter_by(app_id="app-2").count() == 1
         # Redis water-mark cleared with the sync client, correct key shape.
         redis.delete.assert_called_once()
-        assert redis.delete.call_args[0][0].endswith("agent:app:runtime:app-1")
+        assert redis.delete.call_args[0][0].endswith("agent:app:runtime:app-1:preview")
 
     def test_redis_failure_does_not_raise(self, monkeypatch, caplog: pytest.LogCaptureFixture):
         import tasks.remove_app_and_related_data_task as task_module
@@ -274,7 +274,7 @@ class TestDeleteAgentAppInstance:
 
         events: list[str] = []
 
-        def fake_notify(node_id: str, app_id: str) -> None:
+        def fake_notify(node_id, app_id, runtime_role, instance_id, generation, local_data_path) -> None:
             # Row must still exist when the node is notified (ordering guarantee).
             with factory() as session:
                 still_present = session.query(AgentAppInstance).filter_by(app_id="app-1").count()
@@ -300,7 +300,7 @@ class TestDeleteAgentAppInstance:
         monkeypatch.setattr(task_module.session_factory, "create_session", factory)
         monkeypatch.setattr("extensions.ext_redis.redis_client", MagicMock())
 
-        def boom(node_id: str, app_id: str) -> None:
+        def boom(node_id, app_id, runtime_role, instance_id, generation, local_data_path) -> None:
             raise RuntimeError("node unreachable")
 
         monkeypatch.setattr(task_module, "_notify_node_destroy", boom)

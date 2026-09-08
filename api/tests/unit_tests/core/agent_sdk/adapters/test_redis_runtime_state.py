@@ -13,6 +13,7 @@ from core.agent_sdk.adapters.redis_runtime_state import (
     NodeResource,
     RedisRuntimeState,
 )
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from extensions.redis_names import serialize_redis_name
 
 
@@ -44,7 +45,17 @@ def test_key_helpers_prefix_via_serialize_redis_name() -> None:
 
     assert state.node_heartbeat_key("node-a") == serialize_redis_name("agent:node:heartbeat:node-a")
     assert state.node_resource_key("node-a") == serialize_redis_name("agent:node:resource:node-a")
-    assert state.app_runtime_key("app-1") == serialize_redis_name("agent:app:runtime:app-1")
+    assert state.app_runtime_key("app-1") == serialize_redis_name("agent:app:runtime:app-1:preview")
+
+
+def test_app_runtime_keys_are_isolated_by_role() -> None:
+    state = RedisRuntimeState(AsyncMock())
+    preview = RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+    published = RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PUBLISHED)
+
+    assert state.app_runtime_key(preview) != state.app_runtime_key(published)
+    assert state.app_runtime_key(preview).endswith("agent:app:runtime:app-1:preview")
+    assert state.app_runtime_key(published).endswith("agent:app:runtime:app-1:published")
 
 
 def test_models_forbid_extra_fields() -> None:

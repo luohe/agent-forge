@@ -352,4 +352,4 @@ def test_stop_targets_current_session_run() -> None:
     result = facade.stop(_request(), StopTarget(session_id="session-a"), client_message_id="message-a")
 
     assert result.accepted is True
-    gateway.stop.assert_called_once_with("app-a", StopTarget(session_id="session-a"))
+    gateway.stop.assert_called_once_with(_instance().key, StopTarget(session_id="session-a"))

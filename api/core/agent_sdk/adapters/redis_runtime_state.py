@@ -26,6 +26,7 @@ import time
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from extensions.redis_names import serialize_redis_name
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,11 @@ APP_RUNTIME_TTL_SECONDS = 300
 # Logical name of the set tracking known node ids, so ``get_online_nodes`` can
 # enumerate candidates and then filter by heartbeat liveness.
 _NODE_MEMBERSHIP_NAME = "agent:node:members"
+
+
+def app_runtime_key(key: RuntimeInstanceKey) -> str:
+    """Return the single physical Redis key shape for an App runtime role."""
+    return serialize_redis_name(f"agent:app:runtime:{key.app_id}:{key.role.value}")
 
 
 class NodeResource(BaseModel):
@@ -93,8 +99,13 @@ class RedisRuntimeState:
     def node_resource_key(self, node_id: str) -> str:
         return serialize_redis_name(f"agent:node:resource:{node_id}")
 
-    def app_runtime_key(self, app_id: str) -> str:
-        return serialize_redis_name(f"agent:app:runtime:{app_id}")
+    def app_runtime_key(
+        self,
+        app_id: str | RuntimeInstanceKey,
+        runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
+    ) -> str:
+        key = app_id if isinstance(app_id, RuntimeInstanceKey) else RuntimeInstanceKey(app_id=app_id, role=runtime_role)
+        return app_runtime_key(key)
 
     def _node_membership_key(self) -> str:
         return serialize_redis_name(_NODE_MEMBERSHIP_NAME)
@@ -143,18 +154,27 @@ class RedisRuntimeState:
             logger.warning("get_online_nodes degraded to empty list due to Redis error", exc_info=True)
             return []
 
-    async def set_app_runtime(self, app_id: str, runtime: AppRuntimeState) -> None:
+    async def set_app_runtime(
+        self,
+        app_id: str | RuntimeInstanceKey,
+        runtime: AppRuntimeState,
+        runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
+    ) -> None:
         """Write an App instance's volatile runtime state with a TTL."""
         await self._redis.setex(
-            self.app_runtime_key(app_id),
+            self.app_runtime_key(app_id, runtime_role),
             APP_RUNTIME_TTL_SECONDS,
             runtime.model_dump_json(),
         )
 
-    async def get_app_runtime(self, app_id: str) -> AppRuntimeState | None:
+    async def get_app_runtime(
+        self,
+        app_id: str | RuntimeInstanceKey,
+        runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
+    ) -> AppRuntimeState | None:
         """Return the App's runtime state, or ``None`` if absent or on Redis error."""
         try:
-            raw_runtime = await self._redis.get(self.app_runtime_key(app_id))
+            raw_runtime = await self._redis.get(self.app_runtime_key(app_id, runtime_role))
         except RedisError:
             logger.warning("get_app_runtime degraded to None due to Redis error", exc_info=True)
             return None
@@ -162,6 +182,10 @@ class RedisRuntimeState:
             return None
         return AppRuntimeState.model_validate_json(raw_runtime)
 
-    async def clear_app_runtime(self, app_id: str) -> None:
-        """Delete an App instance's runtime state (e.g. on stop/destroy)."""
-        await self._redis.delete(self.app_runtime_key(app_id))
+    async def clear_app_runtime(
+        self,
+        app_id: str | RuntimeInstanceKey,
+        runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
+    ) -> None:
+        """Delete one role-scoped App runtime state entry."""
+        await self._redis.delete(self.app_runtime_key(app_id, runtime_role))

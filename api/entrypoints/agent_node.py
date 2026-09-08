@@ -26,6 +26,7 @@ from core.agent_sdk.adapters.docker_app_runtime import (
     DockerContainerIndex,
     create_docker_client,
 )
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app
 from core.agent_sdk.node.local_file_store import LocalFileStore
@@ -72,8 +73,10 @@ def build_node_app(*, runner_token: str) -> web.Application:
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
     cleaner = DockerContainerCleaner(docker_client)
 
-    def file_store_factory(app_id: str) -> LocalFileStore:
-        return LocalFileStore(app_id=app_id, data_path=f"{apps_root.rstrip('/')}/{app_id}")
+    def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> LocalFileStore:
+        if not data_path:
+            raise ValueError("local_data_path is required")
+        return LocalFileStore(app_id=key.app_id, data_path=data_path)
 
     app = create_node_app(
         node_id=node_id,

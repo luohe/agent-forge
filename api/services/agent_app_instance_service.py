@@ -74,8 +74,8 @@ class ResolvedInstance:
 
 
 class _RedisStateLike(Protocol):
-    def set_app_runtime(self, app_id: str, runtime: object) -> None: ...
-    def clear_app_runtime(self, app_id: str) -> None: ...
+    def set_app_runtime(self, key: RuntimeInstanceKey, runtime: object) -> None: ...
+    def clear_app_runtime(self, key: RuntimeInstanceKey) -> None: ...
 
 
 class _RuntimeLike(Protocol): ...
@@ -438,7 +438,7 @@ class AgentAppInstanceService:
             ).delete()
             session.commit()
         if result == 1:
-            self._redis_state.clear_app_runtime(app_id)
+            self._redis_state.clear_app_runtime(instance.key)
 
     def ensure_running(
         self,

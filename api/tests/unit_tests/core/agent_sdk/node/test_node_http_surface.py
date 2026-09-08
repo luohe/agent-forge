@@ -13,30 +13,53 @@ import asyncio
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.http_surface import create_node_app
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
 
 
 class FakeContainerManager:
     def __init__(self, order_log: list[str] | None = None) -> None:
-        self.ensured: list[tuple[str, str, str]] = []
+        self.ensured: list[tuple[RuntimeInstanceKey, str, str, int]] = []
         self.ensured_env: list[dict | None] = []
-        self.destroyed: list[str] = []
+        self.destroyed: list[tuple[RuntimeInstanceKey, str | None, int | None]] = []
+        self.bindings: dict[RuntimeInstanceKey, tuple[str, int, str]] = {}
         self._order_log = order_log
 
-    async def ensure(self, app_id: str, node_id: str, data_path: str, runtime_env: dict | None = None):
-        self.ensured.append((app_id, node_id, data_path))
+    async def ensure(self, key, instance_id, node_id, data_path, generation, runtime_env=None):
+        from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
+
+        binding = self.bindings.get(key)
+        if binding is not None and binding[0] != instance_id:
+            raise RuntimeIdentityConflictError("another instance owns this key")
+        self.ensured.append((key, instance_id, node_id, data_path, generation))
         self.ensured_env.append(runtime_env)
+        self.bindings[key] = (instance_id, generation, data_path)
 
         class _Ref:
-            runtime_id = f"cid-{app_id}"
+            runtime_id = f"cid-{key.app_id}-{key.role.value}"
 
         return _Ref()
 
-    async def destroy(self, app_id: str) -> None:
-        self.destroyed.append(app_id)
+    async def destroy(self, key, *, instance_id=None, generation=None, expected_data_path=None):
+        from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
+
+        binding = self.bindings.get(key)
+        if binding is None or binding[:2] != (instance_id, generation):
+            return None
+        if expected_data_path is not None and expected_data_path != binding[2]:
+            raise RuntimeIdentityConflictError("path mismatch")
+        self.destroyed.append((key, instance_id, generation))
+        self.bindings.pop(key, None)
         if self._order_log is not None:
-            self._order_log.append(f"destroy:{app_id}")
+            self._order_log.append(f"destroy:{key.app_id}:{key.role.value}")
+        return binding[2]
+
+    async def data_path(self, key, *, instance_id, generation):
+        binding = self.bindings.get(key)
+        if binding is None or binding[:2] != (instance_id, generation):
+            return None
+        return binding[2]
 
 
 class _FakeEventStream:
@@ -68,8 +91,8 @@ class FakeRunnerProxy:
         yield b'data: {"event":"message_accepted"}\n\n'
         yield b'data: {"event":"message_end"}\n\n'
 
-    async def open_events(self, app_id, session_id):
-        self.events_calls.append((app_id, session_id))
+    async def open_events(self, key, session_id):
+        self.events_calls.append((key, session_id))
         self.event_stream = _FakeEventStream(
             [
                 b'data: {"event":"message_accepted"}\n\n',
@@ -78,33 +101,33 @@ class FakeRunnerProxy:
         )
         return self.event_stream
 
-    async def stream_events(self, app_id, session_id):
-        stream = await self.open_events(app_id, session_id)
+    async def stream_events(self, key, session_id):
+        stream = await self.open_events(key, session_id)
         async for chunk in stream:
             yield chunk
 
-    async def inject_message(self, app_id, session_id, body):
-        self.inject_calls.append((app_id, session_id, body))
+    async def inject_message(self, key, session_id, body):
+        self.inject_calls.append((key, session_id, body))
         return {"accepted": True}
 
-    async def stop(self, app_id, session_id):
-        self.stop_calls.append((app_id, session_id))
+    async def stop(self, key, session_id):
+        self.stop_calls.append((key, session_id))
         return {"accepted": True}
 
-    async def drain(self, app_id, timeout):
-        self.drain_calls.append((app_id, timeout))
+    async def drain(self, key, timeout):
+        self.drain_calls.append((key, timeout))
         if self._order_log is not None:
-            self._order_log.append(f"drain:{app_id}")
+            self._order_log.append(f"drain:{key.app_id}:{key.role.value}")
         if self.drain_raises is not None:
             raise self.drain_raises
         return {"drained": 1}
 
-    async def list_sessions(self, app_id):
-        self.list_calls.append(app_id)
+    async def list_sessions(self, key):
+        self.list_calls.append(key)
         return [{"session_id": "s1"}]
 
-    async def get_messages(self, app_id, session_id):
-        self.messages_calls.append((app_id, session_id))
+    async def get_messages(self, key, session_id):
+        self.messages_calls.append((key, session_id))
         return [{"role": "user", "content": "hi"}]
 
 
@@ -126,8 +149,9 @@ def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
     manager = FakeContainerManager(order_log=order_log)
     proxy = proxy or FakeRunnerProxy(order_log=order_log)
 
-    def file_store_factory(app_id: str) -> LocalFileStore:
-        return LocalFileStore(app_id=app_id, data_path=str(tmp_root / app_id))
+    def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> LocalFileStore:
+        assert data_path is not None
+        return LocalFileStore(app_id=key.app_id, data_path=data_path)
 
     app = create_node_app(
         node_id="node-a",
@@ -138,6 +162,16 @@ def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
         container_cleaner=cleaner,
     )
     return app, manager, proxy
+
+
+def _bind(manager: FakeContainerManager, tmp_root, *, app_id: str = "app-1", role=RuntimeRole.PREVIEW) -> None:
+    key = RuntimeInstanceKey(app_id=app_id, role=role)
+    manager.bindings[key] = ("instance-1", 3, str(tmp_root / app_id))
+
+
+def _file_query(scope: str = "workspace", path: str | None = None) -> str:
+    query = f"instance_id=instance-1&generation=3&scope={scope}"
+    return f"{query}&path={path}" if path else query
 
 
 # --- startup cleanup (plan Step 1) -------------------------------------------
@@ -155,6 +189,39 @@ def test_startup_removes_labeled_containers(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_app_only_node_path_is_not_registered(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post("/nodes/apps/app-1/ensure", json={})
+            assert response.status == 404
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_invalid_runtime_role_is_rejected(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/admin/ensure",
+                json={"instance_id": "instance-1", "generation": 1, "local_data_path": str(tmp_path / "app-1")},
+            )
+            assert response.status == 400
+            assert manager.ensured == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 # --- files work without a running container (plan Step 1) --------------------
 
 
@@ -163,11 +230,12 @@ def test_files_work_without_running_container(tmp_path) -> None:
         (tmp_path / "app-1" / "claude").mkdir(parents=True)
         (tmp_path / "app-1" / "claude" / "session.json").write_text("{}")
 
-        app, _, _ = _make_app(tmp_path)
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/files?scope=claude")
+            r = await client.get(f"/nodes/apps/app-1/roles/preview/files?{_file_query('claude')}")
             assert r.status == 200
             body = await r.text()
             assert "session.json" in body
@@ -177,7 +245,99 @@ def test_files_work_without_running_container(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_destroy_cannot_remove_another_apps_bound_path(tmp_path) -> None:
+    async def run() -> None:
+        victim = tmp_path / "victim"
+        victim.mkdir()
+        (victim / "keep.txt").write_text("safe")
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path, app_id="attacker")
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/attacker/roles/preview/destroy",
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "local_data_path": str(victim),
+                },
+            )
+            assert response.status == 409
+            assert (victim / "keep.txt").read_text() == "safe"
+            assert manager.destroyed == []
+            assert RuntimeInstanceKey(app_id="attacker", role=RuntimeRole.PREVIEW) in manager.bindings
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_file_query_cannot_select_another_apps_path(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.get(
+                "/nodes/apps/app-2/roles/preview/files",
+                params={"instance_id": "instance-1", "generation": 3, "scope": "workspace"},
+            )
+            assert response.status == 409
+            assert (await response.json())["code"] == "stale_runtime_instance"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 # --- ensure cold-start -------------------------------------------------------
+
+
+def test_ensure_conflicting_instance_returns_409(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={
+                    "instance_id": "other-instance",
+                    "generation": 0,
+                    "local_data_path": str(tmp_path / "app-1"),
+                },
+            )
+            assert response.status == 409
+            assert (await response.json())["code"] == "runtime_identity_conflict"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_ensure_rejects_data_path_outside_configured_root(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "local_data_path": str(tmp_path.parent / "outside"),
+                },
+            )
+            assert response.status == 400
+            assert manager.ensured == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
 
 
 def test_ensure_triggers_container_manager(tmp_path) -> None:
@@ -186,9 +346,20 @@ def test_ensure_triggers_container_manager(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/ensure")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(tmp_path / "app-1")},
+            )
             assert r.status == 200
-            assert manager.ensured == [("app-1", "node-a", str(tmp_path / "app-1"))]
+            assert manager.ensured == [
+                (
+                    RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW),
+                    "instance-1",
+                    "node-a",
+                    str(tmp_path / "app-1"),
+                    3,
+                )
+            ]
             assert manager.ensured_env == [None]  # no body → no per-agent env
         finally:
             await client.close()
@@ -203,7 +374,15 @@ def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
         await client.start_server()
         try:
             env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
-            r = await client.post("/nodes/apps/app-1/ensure", json={"runtime_env": env})
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "local_data_path": str(tmp_path / "app-1"),
+                    "runtime_env": env,
+                },
+            )
             assert r.status == 200
             assert manager.ensured_env == [env]
         finally:
@@ -220,7 +399,10 @@ def test_ensure_tolerates_empty_or_missing_body(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/ensure", data=b"")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(tmp_path / "app-1")},
+            )
             assert r.status == 200
             assert manager.ensured_env == [None]
         finally:
@@ -232,6 +414,7 @@ def test_ensure_tolerates_empty_or_missing_body(tmp_path) -> None:
 def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
         # Seed the app's local dir (workspace + claude) as if it had been provisioned.
         app_dir = tmp_path / "app-1"
         (app_dir / "workspace").mkdir(parents=True)
@@ -241,9 +424,14 @@ def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/destroy")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/destroy",
+                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(app_dir)},
+            )
             assert r.status == 200
-            assert manager.destroyed == ["app-1"]
+            assert manager.destroyed == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "instance-1", 3)
+            ]
             assert not app_dir.exists()  # workspace + claude fully removed (option A)
         finally:
             await client.close()
@@ -258,6 +446,7 @@ def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
     # deletion (/destroy) may rmtree it.
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
         app_dir = tmp_path / "app-1"
         (app_dir / "workspace").mkdir(parents=True)
         (app_dir / "claude").mkdir(parents=True)
@@ -266,9 +455,13 @@ def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/recreate")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/recreate", json={"instance_id": "instance-1", "generation": 3}
+            )
             assert r.status == 200
-            assert manager.destroyed == ["app-1"]  # container torn down
+            assert manager.destroyed == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "instance-1", 3)
+            ]  # container torn down
             assert app_dir.exists()  # data dir preserved
             assert (app_dir / "claude" / "session.jsonl").read_text() == "history"
         finally:
@@ -284,15 +477,22 @@ def test_recreate_drains_active_runs_before_destroying(tmp_path) -> None:
     async def run() -> None:
         order: list[str] = []
         app, manager, proxy = _make_app(tmp_path, order_log=order)
+        _bind(manager, tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/recreate")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/recreate", json={"instance_id": "instance-1", "generation": 3}
+            )
             assert r.status == 200
-            assert proxy.drain_calls == [("app-1", 5.0)]  # drained with the 5s budget
-            assert manager.destroyed == ["app-1"]
+            assert proxy.drain_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), 5.0)
+            ]  # drained with the 5s budget
+            assert manager.destroyed == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "instance-1", 3)
+            ]
             # Order matters: drain must complete before the container is destroyed.
-            assert order == ["drain:app-1", "destroy:app-1"]
+            assert order == ["drain:app-1:preview", "destroy:app-1:preview"]
         finally:
             await client.close()
 
@@ -305,13 +505,18 @@ def test_recreate_destroys_even_if_drain_raises(tmp_path) -> None:
     # so the config change still takes effect.
     async def run() -> None:
         app, manager, proxy = _make_app(tmp_path)
+        _bind(manager, tmp_path)
         proxy.drain_raises = RuntimeError("drain blew up")
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/recreate")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/recreate", json={"instance_id": "instance-1", "generation": 3}
+            )
             assert r.status == 200
-            assert manager.destroyed == ["app-1"]  # teardown proceeded anyway
+            assert manager.destroyed == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "instance-1", 3)
+            ]  # teardown proceeded anyway
         finally:
             await client.close()
 
@@ -322,12 +527,18 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
     # still succeed — the container teardown is what matters, dir removal is best-effort.
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path, app_id="ghost-app")
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/ghost-app/destroy")
+            r = await client.post(
+                "/nodes/apps/ghost-app/roles/preview/destroy",
+                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(tmp_path / "ghost-app")},
+            )
             assert r.status == 200
-            assert manager.destroyed == ["ghost-app"]
+            assert manager.destroyed == [
+                (RuntimeInstanceKey(app_id="ghost-app", role=RuntimeRole.PREVIEW), "instance-1", 3)
+            ]
         finally:
             await client.close()
 
@@ -343,10 +554,12 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/sessions/s1/messages", json={"text": "hi"})
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/messages", json={"text": "hi"})
             assert r.status == 200
             assert (await r.json())["accepted"] is True
-            assert proxy.inject_calls == [("app-1", "s1", {"text": "hi"})]
+            assert proxy.inject_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", {"text": "hi"})
+            ]
         finally:
             await client.close()
 
@@ -355,15 +568,15 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
 
 def test_events_returns_container_gone_before_committing_sse_response(tmp_path) -> None:
     class _UnavailableRunnerProxy(FakeRunnerProxy):
-        async def open_events(self, app_id, session_id):
-            raise RunnerNotReachableError(app_id)
+        async def open_events(self, key, session_id):
+            raise RunnerNotReachableError(key.app_id)
 
     async def run() -> None:
         app, _, _ = _make_app(tmp_path, proxy=_UnavailableRunnerProxy())
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            response = await client.get("/nodes/apps/app-1/sessions/s1/events")
+            response = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
             assert response.status == 409
             assert await response.json() == {"code": "runner_container_gone"}
         finally:
@@ -378,12 +591,12 @@ def test_events_streams_sse_passthrough(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/sessions/s1/events")
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
             assert r.headers["content-type"].startswith("text/event-stream")
             body = await r.text()
             assert "message_accepted" in body
             assert "message_end" in body
-            assert proxy.events_calls == [("app-1", "s1")]
+            assert proxy.events_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
             assert proxy.event_stream is not None
             assert proxy.event_stream.closed is True
         finally:
@@ -398,13 +611,14 @@ def test_events_streams_sse_passthrough(tmp_path) -> None:
 def test_file_upload_writes_under_uploads(tmp_path) -> None:
     async def run() -> None:
         (tmp_path / "app-1" / "workspace" / "uploads").mkdir(parents=True)
-        app, _, _ = _make_app(tmp_path)
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
             form = FormData()
             form.add_field("file", b"data", filename="report.pdf", content_type="application/pdf")
-            r = await client.post("/nodes/apps/app-1/files", data=form)
+            r = await client.post(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=form)
             assert r.status == 200
             result = await r.json()
             assert result["name"] == "report.pdf"
@@ -420,11 +634,12 @@ def test_file_delete_removes_file(tmp_path) -> None:
         wdir = tmp_path / "app-1" / "workspace"
         wdir.mkdir(parents=True)
         (wdir / "x.txt").write_text("x")
-        app, _, _ = _make_app(tmp_path)
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.delete("/nodes/apps/app-1/files?scope=workspace&path=x.txt")
+            r = await client.delete(f"/nodes/apps/app-1/roles/preview/files?{_file_query('workspace', 'x.txt')}")
             assert r.status == 200
             assert not (wdir / "x.txt").exists()
         finally:
@@ -442,10 +657,10 @@ def test_stop_calls_runner_stop(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/sessions/s1/stop")
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
             assert r.status == 200
             assert await r.json() == {"accepted": True}
-            assert proxy.stop_calls == [("app-1", "s1")]
+            assert proxy.stop_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
         finally:
             await client.close()
 
@@ -461,10 +676,10 @@ def test_list_sessions_proxies_to_runner(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/sessions")
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions")
             assert r.status == 200
             assert await r.json() == [{"session_id": "s1"}]
-            assert proxy.list_calls == ["app-1"]
+            assert proxy.list_calls == [RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)]
         finally:
             await client.close()
 
@@ -477,10 +692,10 @@ def test_get_session_messages_proxies_to_runner(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
             assert r.status == 200
             assert await r.json() == [{"role": "user", "content": "hi"}]
-            assert proxy.messages_calls == [("app-1", "s1")]
+            assert proxy.messages_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
         finally:
             await client.close()
 
@@ -499,8 +714,8 @@ def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None
         from core.agent_sdk.node.local_file_store import LocalFileStore
 
         class NotReachableProxy(FakeRunnerProxy):
-            async def list_sessions(self, app_id):
-                raise RunnerNotReachableError(app_id)
+            async def list_sessions(self, key):
+                raise RunnerNotReachableError(key.app_id)
 
         def file_store_factory(app_id: str) -> LocalFileStore:
             return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
@@ -515,7 +730,7 @@ def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/sessions")
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions")
             assert r.status == 200
             assert await r.json() == []
         finally:
@@ -541,8 +756,8 @@ def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) ->
         from core.agent_sdk.node.local_file_store import LocalFileStore
 
         class NotReachableProxy(FakeRunnerProxy):
-            async def get_messages(self, app_id, session_id):
-                raise RunnerNotReachableError(app_id)
+            async def get_messages(self, key, session_id):
+                raise RunnerNotReachableError(key.app_id)
 
         def file_store_factory(app_id: str) -> LocalFileStore:
             return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
@@ -557,7 +772,7 @@ def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) ->
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
             _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()
@@ -609,7 +824,7 @@ def test_messages_returns_409_container_gone_when_not_reachable(tmp_path) -> Non
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/sessions/s1/messages", json={"text": "hi"})
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/messages", json={"text": "hi"})
             _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()
@@ -623,7 +838,7 @@ def test_stop_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/sessions/s1/stop")
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
             _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()
@@ -643,7 +858,7 @@ def test_session_messages_returns_409_container_gone_when_serviceable_probe(tmp_
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get("/nodes/apps/app-1/sessions/s1/messages")
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
             _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()

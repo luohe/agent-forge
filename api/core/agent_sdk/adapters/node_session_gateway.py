@@ -13,6 +13,7 @@ from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeEvent,
     RuntimeInput,
+    RuntimeInstanceKey,
     RuntimeStreamItem,
     StopTarget,
 )
@@ -51,15 +52,15 @@ class NodeSessionGateway:
     def __init__(self, client: NodeAgentClient) -> None:
         self._client = client
 
-    def send(self, app_id: str, session_id: str, runtime_input: RuntimeInput) -> dict[str, Any]:
+    def send(self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput) -> dict[str, Any]:
         body = {
             "client_message_id": runtime_input.client_message_id,
             "text": runtime_input.text,
             "files": self._workspace_files(runtime_input),
         }
-        return _call_node(lambda: self._client.inject_message(app_id, session_id, body))
+        return _call_node(lambda: self._client.inject_message(key, session_id, body))
 
-    def subscribe(self, app_id: str, session_id: str) -> NodeEventSubscription:
+    def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> NodeEventSubscription:
         """Open the events SSE eagerly, then hand back a closeable subscription.
 
         The Node round-trip and its status check happen here (synchronously), so a
@@ -68,20 +69,36 @@ class NodeSessionGateway:
         the already-open body, re-framing bytes to neutral stream items, and closes
         the upstream connection on exhaustion or explicit ``close()``.
         """
-        stream = _call_node(lambda: self._client.open_event_stream(app_id, session_id))
+        stream = _call_node(lambda: self._client.open_event_stream(key, session_id))
         return NodeEventSubscription(stream)
 
-    def stop(self, app_id: str, target: StopTarget) -> dict[str, Any]:
-        return _call_node(lambda: self._client.stop(app_id, target.session_id))
+    def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> dict[str, Any]:
+        return _call_node(lambda: self._client.stop(key, target.session_id))
 
-    def list_sessions(self, app_id: str) -> list[dict[str, Any]]:
-        return _call_node(lambda: self._client.list_sessions(app_id))
+    def list_sessions(self, key: RuntimeInstanceKey) -> list[dict[str, Any]]:
+        return _call_node(lambda: self._client.list_sessions(key))
 
-    def history(self, app_id: str, session_id: str) -> list[dict[str, Any]]:
-        return _call_node(lambda: self._client.get_messages(app_id, session_id))
+    def history(self, key: RuntimeInstanceKey, session_id: str) -> list[dict[str, Any]]:
+        return _call_node(lambda: self._client.get_messages(key, session_id))
 
-    def upload(self, app_id: str, filename: str, content: bytes) -> dict[str, Any]:
-        return _call_node(lambda: self._client.upload(app_id, filename, content))
+    def upload(
+        self,
+        key: RuntimeInstanceKey,
+        filename: str,
+        content: bytes,
+        *,
+        instance_id: str,
+        generation: int,
+    ) -> dict[str, Any]:
+        return _call_node(
+            lambda: self._client.upload(
+                key,
+                filename,
+                content,
+                instance_id=instance_id,
+                generation=generation,
+            )
+        )
 
     @staticmethod
     def _workspace_files(runtime_input: RuntimeInput) -> list[dict[str, str]]:

@@ -185,9 +185,9 @@ def test_node_ensure_forwards_resolved_env(monkeypatch: pytest.MonkeyPatch) -> N
     captured: dict[str, object] = {}
 
     class _FakeClient:
-        def ensure(self, app_id, runtime_env=None):
-            captured["app_id"] = app_id
-            captured["runtime_env"] = runtime_env
+        def ensure(self, key, **kwargs):
+            captured["key"] = key
+            captured.update(kwargs)
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
     monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: {"AGENT_RUNNER_MODEL": "m"})
@@ -195,8 +195,13 @@ def test_node_ensure_forwards_resolved_env(monkeypatch: pytest.MonkeyPatch) -> N
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
     node_ensure(_operation())
 
-    assert captured["app_id"] == "app-1"
-    assert captured["runtime_env"] == {"AGENT_RUNNER_MODEL": "m"}
+    assert captured == {
+        "key": RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW),
+        "instance_id": "instance-1",
+        "generation": 1,
+        "local_data_path": "/data/agent-apps/app-1",
+        "runtime_env": {"AGENT_RUNNER_MODEL": "m"},
+    }
 
 
 def test_node_ensure_skips_stale_operation_before_client_side_effect(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -229,8 +234,8 @@ def test_node_ensure_bare_when_tenant_unresolved(monkeypatch: pytest.MonkeyPatch
     captured: dict[str, object] = {}
 
     class _FakeClient:
-        def ensure(self, app_id, runtime_env=None):
-            captured["runtime_env"] = runtime_env
+        def ensure(self, key, **kwargs):
+            captured["runtime_env"] = kwargs["runtime_env"]
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: None)
 

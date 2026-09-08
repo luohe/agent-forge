@@ -13,6 +13,7 @@ import asyncio
 from core.agent_sdk.adapters.docker_app_runtime import DockerAppRuntime
 from core.agent_sdk.application.app_runtime import AppRuntime
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 
 
 class FakeContainer:
@@ -27,6 +28,10 @@ class FakeContainer:
         self.attrs = {
             "State": {"Status": status, "Health": {"Status": health} if health else {}},
             "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "49xxx"}]}},
+            "Mounts": [
+                {"Destination": "/app-data/workspace", "Source": "/data/preview/app-1/workspace"},
+                {"Destination": "/app-data/claude", "Source": "/data/preview/app-1/claude"},
+            ],
         }
 
     def start(self) -> None:
@@ -68,6 +73,10 @@ class FakeDockerClient:
         self.containers = FakeContainersApi()
 
 
+def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
+    return RuntimeInstanceKey(app_id="app-1", role=role)
+
+
 def _runtime(**overrides) -> DockerAppRuntime:
     client = FakeDockerClient()
     rt = DockerAppRuntime(
@@ -87,7 +96,7 @@ def test_ensure_instance_mounts_only_persisted_dirs(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
         data_path = str(tmp_path / "app-1")
-        ref = await rt.ensure_instance("app-1", "node-a", data_path)
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", data_path, 3)
         assert isinstance(ref, RuntimeRef)
         assert ref.runtime_backend == "docker"
 
@@ -104,7 +113,7 @@ def test_ensure_instance_mounts_only_persisted_dirs(tmp_path) -> None:
 def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         spec = rt.client.containers.created_spec
 
         assert spec["read_only"] is False
@@ -114,7 +123,13 @@ def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
         assert spec["nano_cpus"] == 1_000_000_000  # 1 CPU
         assert spec["pids_limit"] == 256
         assert spec["storage_opt"]["size"] is not None
-        assert spec["labels"]["agentforge-app"] == "app-1"
+        assert spec["name"] == "agentforge-app-1-preview"
+        assert spec["labels"] == {
+            "agentforge-app": "app-1",
+            "agentforge-runtime-role": "preview",
+            "agentforge-runtime-generation": "3",
+            "agentforge-instance-id": "instance-1",
+        }
         # docker.sock must never be mounted
         assert all("docker.sock" not in str(m) for m in _raw_mounts(spec))
 
@@ -124,7 +139,7 @@ def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
 def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         spec = rt.client.containers.created_spec
 
         # port 8080 bound to a 127.0.0.1 host port only
@@ -154,7 +169,7 @@ def test_ensure_instance_injects_runtime_env_over_provider_env(tmp_path) -> None
     async def run() -> None:
         rt = _runtime()
         runtime_env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_AUTH_TOKEN": "per-agent", "FOO": "bar"}
-        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"), runtime_env=runtime_env)
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3, runtime_env=runtime_env)
         env = rt.client.containers.created_spec["environment"]
         assert env["AGENT_RUNNER_MODEL"] == "claude-opus-4-5"
         assert env["ANTHROPIC_AUTH_TOKEN"] == "per-agent"  # overrides node-level "secret"
@@ -169,7 +184,7 @@ def test_ensure_instance_injects_runtime_env_over_provider_env(tmp_path) -> None
 def test_ensure_instance_without_runtime_env_keeps_provider_env(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         env = rt.client.containers.created_spec["environment"]
         assert env["ANTHROPIC_AUTH_TOKEN"] == "secret"  # node-level fallback unchanged
 
@@ -181,7 +196,7 @@ def test_ensure_instance_starts_the_container(tmp_path) -> None:
     # unstarted container would never bind its loopback port for callers to reach.
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         assert rt.client.containers.get(ref.runtime_id).started is True
 
     asyncio.run(run())
@@ -193,7 +208,7 @@ def test_ensure_instance_creates_bind_mount_source_dirs(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
         data_path = str(tmp_path / "app-1")
-        await rt.ensure_instance("app-1", "node-a", data_path)
+        await rt.ensure_instance(_key(), "instance-1", "node-a", data_path, 3)
         assert (tmp_path / "app-1" / "workspace").is_dir()
         assert (tmp_path / "app-1" / "claude").is_dir()
 
@@ -203,7 +218,7 @@ def test_ensure_instance_creates_bind_mount_source_dirs(tmp_path) -> None:
 def test_ensure_instance_runs_non_root_uid(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         spec = rt.client.containers.created_spec
         assert str(spec["user"]).startswith("1001")
 
@@ -216,7 +231,7 @@ def test_ensure_instance_runs_non_root_uid(tmp_path) -> None:
 def test_start_stop_destroy_delegate_to_container(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         container = rt.client.containers.get(ref.runtime_id)
 
         await rt.start(ref.runtime_id)
@@ -232,7 +247,7 @@ def test_start_stop_destroy_delegate_to_container(tmp_path) -> None:
 def test_inspect_reports_running_and_health_and_endpoint(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        ref = await rt.ensure_instance("app-1", "node-a", str(tmp_path / "app-1"))
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
         status = await rt.inspect(ref.runtime_id)
         assert isinstance(status, RuntimeStatus)
         assert status.running is True
@@ -251,10 +266,24 @@ def test_docker_runtime_satisfies_app_runtime_protocol() -> None:
 
 
 class _LabelledContainer:
-    def __init__(self, cid: str, app_id: str) -> None:
+    def __init__(self, cid: str, app_id: str, role: str = "preview", generation: int = 3) -> None:
         self.id = cid
-        self.labels = {"agentforge-app": app_id}
+        self.labels = {
+            "agentforge-app": app_id,
+            "agentforge-runtime-role": role,
+            "agentforge-runtime-generation": str(generation),
+            "agentforge-instance-id": "instance-1",
+        }
         self.removed = False
+        self.attrs = {
+            "Mounts": [
+                {"Destination": "/app-data/workspace", "Source": "/data/preview/app-1/workspace"},
+                {"Destination": "/app-data/claude", "Source": "/data/preview/app-1/claude"},
+            ]
+        }
+
+    def reload(self) -> None:
+        pass
 
     def remove(self, force: bool = False) -> None:
         self.removed = True
@@ -266,11 +295,15 @@ class _ListableContainers:
         self.list_filters: list[dict] = []
 
     def list(self, all=False, filters=None):
+        import builtins
+
         self.list_filters.append(filters or {})
-        label = (filters or {}).get("label", "")
-        if "=" in label:
-            _, app_id = label.split("=", 1)
-            return [c for c in self._containers if c.labels.get("agentforge-app") == app_id]
+        labels = (filters or {}).get("label", [])
+        if isinstance(labels, str):
+            labels = [labels]
+        if labels:
+            expected = dict(label.split("=", 1) for label in labels if "=" in label)
+            return [c for c in self._containers if builtins.all(c.labels.get(k) == v for k, v in expected.items())]
         return list(self._containers)
 
 
@@ -285,8 +318,25 @@ def test_container_index_finds_by_app_label() -> None:
 
         client = _ClientWithContainers([_LabelledContainer("cid-1", "app-1")])
         index = DockerContainerIndex(client)
-        assert await index.find_by_app("app-1") == "cid-1"
-        assert await index.find_by_app("app-2") is None
+        assert (await index.find(_key())).runtime_id == "cid-1"
+        assert await index.find(RuntimeInstanceKey(app_id="app-2", role=RuntimeRole.PREVIEW)) is None
+
+    asyncio.run(run())
+
+
+def test_container_index_filters_role_and_generation() -> None:
+    async def run() -> None:
+        from core.agent_sdk.adapters.docker_app_runtime import DockerContainerIndex
+
+        containers = [
+            _LabelledContainer("cid-preview", "app-1", "preview", 3),
+            _LabelledContainer("cid-published", "app-1", "published", 4),
+        ]
+        index = DockerContainerIndex(_ClientWithContainers(containers))
+
+        assert (await index.find(_key(), "instance-1", generation=3)).runtime_id == "cid-preview"
+        assert (await index.find(_key(RuntimeRole.PUBLISHED), "instance-1", generation=4)).runtime_id == "cid-published"
+        assert await index.find(_key(), "instance-1", generation=4) is None
 
     asyncio.run(run())
 

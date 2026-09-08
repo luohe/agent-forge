@@ -13,6 +13,7 @@ import asyncio
 from typing import Any
 
 from core.agent_sdk.application.contracts import RuntimeStatus
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError, RunnerProxy
 
 
@@ -25,10 +26,10 @@ class FakeLocator:
         self.ensured.append((app_id, node_id, data_path))
         return object()
 
-    async def self_check(self, app_id: str) -> RuntimeStatus | None:
+    async def self_check(self, key: RuntimeInstanceKey) -> RuntimeStatus | None:
         if self._endpoint is None:
             return None
-        return RuntimeStatus(runtime_id=f"cid-{app_id}", running=True, endpoint=self._endpoint)
+        return RuntimeStatus(runtime_id=f"cid-{key.app_id}-{key.role.value}", running=True, endpoint=self._endpoint)
 
 
 class _FakeEventStream:
@@ -70,6 +71,10 @@ class FakeClient:
         return {"ok": True}
 
 
+def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
+    return RuntimeInstanceKey(app_id="app-1", role=role)
+
+
 def _proxy(endpoint: str | None):
     locator = FakeLocator(endpoint=endpoint)
     client = FakeClient()
@@ -80,7 +85,7 @@ def _proxy(endpoint: str | None):
 def test_stream_resolves_via_self_check_without_ensuring() -> None:
     async def run() -> None:
         proxy, locator, client = _proxy("127.0.0.1:49201")
-        chunks = [c async for c in proxy.stream_sse("app-1", "s1", {"text": "hi"})]
+        chunks = [c async for c in proxy.stream_sse(_key(), "s1", {"text": "hi"})]
 
         # The proxy NEVER creates a container: it only resolves the endpoint via
         # self_check. The container is created solely by the credentialed control
@@ -100,7 +105,7 @@ def test_stream_resolves_via_self_check_without_ensuring() -> None:
 def test_stream_events_targets_events_endpoint_via_get() -> None:
     async def run() -> None:
         proxy, locator, client = _proxy("127.0.0.1:49205")
-        chunks = [c async for c in proxy.stream_events("app-1", "s1")]
+        chunks = [c async for c in proxy.stream_events(_key(), "s1")]
         # Endpoint resolved via self_check only — no container creation on the proxy.
         assert locator.ensured == []
         assert client.get_stream_args == ("http://127.0.0.1:49205", "/sessions/s1/events")
@@ -117,13 +122,13 @@ def test_base_url_never_ensures_only_self_checks() -> None:
     # RunnerNotReachable — but in neither case does the proxy create a container.
     async def run() -> None:
         proxy, locator, _ = _proxy("127.0.0.1:49250")
-        base = await proxy._base_url("app-1")
+        base = await proxy._base_url(_key())
         assert base == "http://127.0.0.1:49250"
         assert locator.ensured == []
 
         proxy2, locator2, _ = _proxy(endpoint=None)
         try:
-            await proxy2._base_url("app-1")
+            await proxy2._base_url(_key())
         except RunnerNotReachableError:
             pass
         else:
@@ -136,7 +141,7 @@ def test_base_url_never_ensures_only_self_checks() -> None:
 def test_inject_message_posts_to_messages_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49206")
-        result = await proxy.inject_message("app-1", "s1", {"text": "hi"})
+        result = await proxy.inject_message(_key(), "s1", {"text": "hi"})
         assert result == {"ok": True}
         assert client.json_calls == [("POST", "http://127.0.0.1:49206", "/sessions/s1/messages", {"text": "hi"})]
 
@@ -146,7 +151,7 @@ def test_inject_message_posts_to_messages_endpoint() -> None:
 def test_stop_calls_runner_stop_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49202")
-        result = await proxy.stop("app-1", "s1")
+        result = await proxy.stop(_key(), "s1")
         assert result == {"ok": True}
         assert client.json_calls == [("POST", "http://127.0.0.1:49202", "/sessions/s1/stop", None)]
 
@@ -159,7 +164,7 @@ def test_drain_uses_self_check_and_never_cold_starts() -> None:
     # It resolves the endpoint via self_check only, and POSTs the app-scoped /drain.
     async def run() -> None:
         proxy, locator, client = _proxy("127.0.0.1:49208")
-        result = await proxy.drain("app-1", timeout=5.0)
+        result = await proxy.drain(_key(), timeout=5.0)
         assert result == {"ok": True}
         assert locator.ensured == []  # never ensured — no cold-start
         assert client.json_calls == [("POST", "http://127.0.0.1:49208", "/drain", {"timeout": 5.0})]
@@ -172,7 +177,7 @@ def test_drain_is_noop_when_container_not_running() -> None:
     # a fault — there is nothing to gracefully stop before teardown.
     async def run() -> None:
         proxy, _, client = _proxy(endpoint=None)
-        result = await proxy.drain("app-1", timeout=5.0)
+        result = await proxy.drain(_key(), timeout=5.0)
         assert result == {"drained": 0, "reason": "not_running"}
         assert client.json_calls == []
 
@@ -191,7 +196,7 @@ def test_drain_folds_connection_error_into_noop() -> None:
             raise aiohttp.ServerDisconnectedError("container going away")
 
         client.request_json = _boom  # type: ignore[assignment]
-        result = await proxy.drain("app-1", timeout=5.0)
+        result = await proxy.drain(_key(), timeout=5.0)
         assert result == {"drained": 0, "reason": "not_running"}
 
     asyncio.run(run())
@@ -200,8 +205,8 @@ def test_drain_folds_connection_error_into_noop() -> None:
 def test_list_and_get_route_to_runner() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49203")
-        await proxy.list_sessions("app-1")
-        await proxy.get_messages("app-1", "s1")
+        await proxy.list_sessions(_key())
+        await proxy.get_messages(_key(), "s1")
         assert client.json_calls == [
             ("GET", "http://127.0.0.1:49203", "/sessions", None),
             ("GET", "http://127.0.0.1:49203", "/sessions/s1/messages", None),
@@ -214,7 +219,7 @@ def test_missing_endpoint_raises_not_reachable() -> None:
     async def run() -> None:
         proxy, _, _ = _proxy(endpoint=None)
         try:
-            [c async for c in proxy.stream_sse("app-1", "s1", {})]
+            [c async for c in proxy.stream_sse(_key(), "s1", {})]
         except RunnerNotReachableError:
             pass
         else:
@@ -240,7 +245,7 @@ def test_list_sessions_folds_cold_start_connection_error_into_not_reachable() ->
 
         client.request_json = _boom  # type: ignore[assignment]
         try:
-            await proxy.list_sessions("app-1")
+            await proxy.list_sessions(_key())
         except RunnerNotReachableError:
             pass
         else:
@@ -262,7 +267,7 @@ def test_list_sessions_does_not_swallow_http_status_error() -> None:
 
         client.request_json = _status_error  # type: ignore[assignment]
         try:
-            await proxy.list_sessions("app-1")
+            await proxy.list_sessions(_key())
         except aiohttp.ClientResponseError:
             pass
         except RunnerNotReachableError:
@@ -287,7 +292,7 @@ def test_get_messages_folds_cold_start_connection_error_into_not_reachable() -> 
 
         client.request_json = _boom  # type: ignore[assignment]
         try:
-            await proxy.get_messages("app-1", "s1")
+            await proxy.get_messages(_key(), "s1")
         except RunnerNotReachableError:
             pass
         else:
@@ -309,7 +314,7 @@ def test_get_messages_does_not_swallow_http_status_error() -> None:
 
         client.request_json = _status_error  # type: ignore[assignment]
         try:
-            await proxy.get_messages("app-1", "s1")
+            await proxy.get_messages(_key(), "s1")
         except aiohttp.ClientResponseError:
             pass
         except RunnerNotReachableError:

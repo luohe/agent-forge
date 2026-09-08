@@ -41,6 +41,7 @@ def test_resolve_maps_trusted_instance_binding() -> None:
         applied_config_source_kind="active_snapshot",
         applied_config_source_id="snapshot-a",
         applied_config_fingerprint="fingerprint-a",
+        local_data_path="/data/agent-apps/preview/app-a",
     )
     adapter = AgentRuntimeInstanceAdapter(
         service=service,
@@ -59,6 +60,7 @@ def test_resolve_maps_trusted_instance_binding() -> None:
         applied_config_source_kind="active_snapshot",
         applied_config_source_id="snapshot-a",
         applied_config_fingerprint="fingerprint-a",
+        local_data_path="/data/agent-apps/preview/app-a",
     )
     service.get_instance.assert_called_once_with(
         "app-a",
@@ -87,6 +89,7 @@ def test_resolve_selects_published_role() -> None:
         applied_config_source_kind="frozen_snapshot",
         applied_config_source_id="snapshot-published",
         applied_config_fingerprint="published-fingerprint",
+        local_data_path="/data/agent-apps/published/app-a",
     )
     adapter = AgentRuntimeInstanceAdapter(service=service, provision=Mock(), rebuild=Mock())
 

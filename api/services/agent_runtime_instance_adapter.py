@@ -43,6 +43,7 @@ class AgentRuntimeInstanceAdapter:
             applied_config_source_kind=resolved.applied_config_source_kind,
             applied_config_source_id=resolved.applied_config_source_id,
             applied_config_fingerprint=resolved.applied_config_fingerprint,
+            local_data_path=resolved.local_data_path,
         )
 
     def request_provision(self, identity: ResolvedRuntimeIdentity) -> None:
