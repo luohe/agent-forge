@@ -14,7 +14,9 @@ def test_handle_queues_provisioning_for_agent_app(monkeypatch: pytest.MonkeyPatc
 
     handler_module.handle(SimpleNamespace(id="app-1", mode=AppMode.AGENT))
 
-    delay.assert_called_once_with("app-1")
+    # App creation only provisions the preview surface; the role is explicit so a
+    # dropped default can never route a published provision here.
+    delay.assert_called_once_with("app-1", "preview")
 
 
 def test_handle_skips_non_agent_app(monkeypatch: pytest.MonkeyPatch) -> None:

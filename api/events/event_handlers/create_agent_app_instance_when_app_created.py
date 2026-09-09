@@ -17,6 +17,9 @@ def handle(sender, **kwargs) -> None:
         return
 
     try:
-        create_agent_app_instance_task.delay(app.id)
+        # App creation only provisions the preview surface; the published container
+        # is built later (on first publish), so the role is passed explicitly rather
+        # than relying on a default that a future caller might repurpose.
+        create_agent_app_instance_task.delay(app.id, "preview")
     except Exception:
         logger.exception("Failed to queue agent app instance provisioning for app %s", app.id)

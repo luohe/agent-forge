@@ -127,7 +127,9 @@ def test_mark_unavailable_is_generation_fenced() -> None:
     }
 
 
-def test_lifecycle_dispatch_uses_canonical_app_id() -> None:
+def test_lifecycle_dispatch_forwards_trusted_role() -> None:
+    # The dispatch must carry the resolved role so a provision/rebuild lands on the
+    # role's own container, never silently on preview. app_id + role together.
     provision = Mock()
     rebuild = Mock()
     adapter = AgentRuntimeInstanceAdapter(service=Mock(), provision=provision, rebuild=rebuild)
@@ -135,5 +137,24 @@ def test_lifecycle_dispatch_uses_canonical_app_id() -> None:
     adapter.request_provision(_identity())
     adapter.request_rebuild(_identity())
 
-    provision.assert_called_once_with("app-a")
-    rebuild.assert_called_once_with("app-a")
+    provision.assert_called_once_with("app-a", RuntimeRole.PREVIEW)
+    rebuild.assert_called_once_with("app-a", RuntimeRole.PREVIEW)
+
+
+def test_lifecycle_dispatch_forwards_published_role() -> None:
+    published = _identity().model_copy(
+        update={
+            "config_identity": _identity().config_identity.model_copy(
+                update={"role": RuntimeRole.PUBLISHED, "source_kind": "frozen_snapshot"}
+            )
+        }
+    )
+    provision = Mock()
+    rebuild = Mock()
+    adapter = AgentRuntimeInstanceAdapter(service=Mock(), provision=provision, rebuild=rebuild)
+
+    adapter.request_provision(published)
+    adapter.request_rebuild(published)
+
+    provision.assert_called_once_with("app-a", RuntimeRole.PUBLISHED)
+    rebuild.assert_called_once_with("app-a", RuntimeRole.PUBLISHED)

@@ -25,11 +25,31 @@ from celery import shared_task
 logger = logging.getLogger(__name__)
 
 
+def _coerce_runtime_role(runtime_role: str | None):
+    """Map a task-payload role string to a RuntimeRole, defaulting to preview.
+
+    The default is the rolling-deploy shim: an in-flight app-only payload enqueued
+    before this change carries no role, and an unrecognized value must never crash
+    a worker — both degrade to ``preview`` (the only surface provisioned today), so
+    a published provision is only ever reached by an explicit, recognized role.
+    """
+    from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+
+    if runtime_role is None:
+        return RuntimeRole.PREVIEW
+    try:
+        return RuntimeRole(runtime_role)
+    except ValueError:
+        logger.warning("unrecognized runtime_role %r in task payload, defaulting to preview", runtime_role)
+        return RuntimeRole.PREVIEW
+
+
 @shared_task(queue="agent_app", bind=True, max_retries=3)
-def create_agent_app_instance_task(self, app_id: str) -> None:
+def create_agent_app_instance_task(self, app_id: str, runtime_role: str | None = None) -> None:
     """Provision (idempotently) the container instance bound to an AGENT app."""
     from services.agent_node_scheduler import NoAvailableNode
 
+    role = _coerce_runtime_role(runtime_role)
     started_at = time.perf_counter()
     tenant_id = _resolve_tenant_id(app_id)
     if tenant_id is None:
@@ -39,7 +59,7 @@ def create_agent_app_instance_task(self, app_id: str) -> None:
 
     service = build_provisioning_instance_service()
     try:
-        service.create_instance(app_id=app_id, tenant_id=tenant_id)
+        service.create_instance(app_id=app_id, tenant_id=tenant_id, runtime_role=role)
     except NoAvailableNode:
         # Non-blocking by design: no online node right now. A later lazy trigger
         # (Preview surface) will retry when a node is available. Do not retry.
@@ -47,7 +67,9 @@ def create_agent_app_instance_task(self, app_id: str) -> None:
         return
 
     elapsed = time.perf_counter() - started_at
-    logger.info(click.style(f"Agent app instance provisioned: {app_id} latency: {elapsed:.3f}s", fg="green"))
+    logger.info(
+        click.style(f"Agent app instance provisioned: {app_id} role: {role.value} latency: {elapsed:.3f}s", fg="green")
+    )
 
 
 def _resolve_tenant_id(app_id: str) -> str | None:
@@ -234,7 +256,7 @@ def build_provisioning_instance_service():
 
 
 @shared_task(queue="agent_app", bind=True, max_retries=3)
-def refresh_agent_app_instance_config_task(self, app_id: str) -> None:
+def refresh_agent_app_instance_config_task(self, app_id: str, runtime_role: str | None = None) -> None:
     """Rebuild an AGENT app's container so a newly-saved config snapshot applies.
 
     Fired off the request path when ``save_composer`` activates a new snapshot: the
@@ -247,9 +269,12 @@ def refresh_agent_app_instance_config_task(self, app_id: str) -> None:
 
     Tenant boundary (api-tenant-boundary): ``tenant_id`` is re-derived from the
     trusted ``apps`` row by ``app_id`` and a deleted app short-circuits to a skip.
+    The role is scoped explicitly so a rebuild only ever rebuilds its own surface;
+    a legacy app-only payload degrades to the preview role (rolling-deploy shim).
     """
     from services.agent_node_scheduler import NoAvailableNode
 
+    role = _coerce_runtime_role(runtime_role)
     tenant_id = _resolve_tenant_id(app_id)
     if tenant_id is None:
         # App was deleted between save and execution — nothing to rebuild.
@@ -258,7 +283,7 @@ def refresh_agent_app_instance_config_task(self, app_id: str) -> None:
 
     service = build_provisioning_instance_service()
     try:
-        service.refresh_config(app_id=app_id)
+        service.refresh_config(app_id=app_id, runtime_role=role)
     except NoAvailableNode:
         # Non-blocking: no online node right now. A later lazy trigger rebuilds.
         logger.info("refresh_agent_app_instance_config_task: no available node for app %s, deferring", app_id)

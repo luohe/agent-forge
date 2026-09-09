@@ -27,19 +27,40 @@ def test_task_provisions_with_resolved_tenant(monkeypatch: pytest.MonkeyPatch) -
     import tasks.create_agent_app_instance_task as task_module
     from tasks.create_agent_app_instance_task import create_agent_app_instance_task
 
-    calls: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, RuntimeRole]] = []
 
     class _Service:
-        def create_instance(self, *, app_id: str, tenant_id: str):
-            calls.append((app_id, tenant_id))
+        def create_instance(self, *, app_id: str, tenant_id: str, runtime_role: RuntimeRole):
+            calls.append((app_id, tenant_id, runtime_role))
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
     monkeypatch.setattr(task_module, "build_provisioning_instance_service", lambda: _Service())
 
     create_agent_app_instance_task.run("app-1")
 
-    # tenant is taken from the trusted resolver, not from the payload.
-    assert calls == [("app-1", "tenant-9")]
+    # tenant is taken from the trusted resolver, not from the payload; an app-only
+    # payload (legacy / rolling-deploy shim) defaults to the preview role.
+    assert calls == [("app-1", "tenant-9", RuntimeRole.PREVIEW)]
+
+
+def test_task_provisions_published_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An explicit published dispatch must reach create_instance as PUBLISHED, so a
+    # published provision never silently lands on the preview container.
+    import tasks.create_agent_app_instance_task as task_module
+    from tasks.create_agent_app_instance_task import create_agent_app_instance_task
+
+    calls: list[tuple[str, str, RuntimeRole]] = []
+
+    class _Service:
+        def create_instance(self, *, app_id: str, tenant_id: str, runtime_role: RuntimeRole):
+            calls.append((app_id, tenant_id, runtime_role))
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "build_provisioning_instance_service", lambda: _Service())
+
+    create_agent_app_instance_task.run("app-1", "published")
+
+    assert calls == [("app-1", "tenant-9", RuntimeRole.PUBLISHED)]
 
 
 def test_task_swallows_no_available_node(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,7 +68,7 @@ def test_task_swallows_no_available_node(monkeypatch: pytest.MonkeyPatch) -> Non
     from tasks.create_agent_app_instance_task import create_agent_app_instance_task
 
     class _Service:
-        def create_instance(self, *, app_id: str, tenant_id: str):
+        def create_instance(self, *, app_id: str, tenant_id: str, runtime_role: RuntimeRole):
             raise NoAvailableNode("no node")
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")

@@ -385,5 +385,7 @@ class RosterAgentComposerApi(Resource):
                 )
                 rebuild_app_id = app.id if app is not None else None
         if rebuild_app_id is not None:
-            refresh_agent_app_instance_config_task.delay(rebuild_app_id)
+            # A composer save is a preview-surface action; the published container is
+            # rebuilt on publish (a separate path), so the role is explicit here.
+            refresh_agent_app_instance_config_task.delay(rebuild_app_id, "preview")
         return dump_response(ComposerSaveResponse, result), 200

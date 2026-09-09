@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from services.agent_node_scheduler import NoAvailableNode
 
 
@@ -25,18 +26,37 @@ def test_refresh_task_rebuilds_with_resolved_tenant(monkeypatch: pytest.MonkeyPa
     import tasks.create_agent_app_instance_task as task_module
     from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
 
-    calls: list[str] = []
+    calls: list[tuple[str, RuntimeRole]] = []
 
     class _Service:
-        def refresh_config(self, *, app_id: str):
-            calls.append(app_id)
+        def refresh_config(self, *, app_id: str, runtime_role: RuntimeRole):
+            calls.append((app_id, runtime_role))
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
     monkeypatch.setattr(task_module, "build_provisioning_instance_service", lambda: _Service())
 
     refresh_agent_app_instance_config_task.run("app-1")
 
-    assert calls == ["app-1"]
+    # An app-only payload (legacy / rolling-deploy shim) defaults to preview.
+    assert calls == [("app-1", RuntimeRole.PREVIEW)]
+
+
+def test_refresh_task_rebuilds_published_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+
+    calls: list[tuple[str, RuntimeRole]] = []
+
+    class _Service:
+        def refresh_config(self, *, app_id: str, runtime_role: RuntimeRole):
+            calls.append((app_id, runtime_role))
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "build_provisioning_instance_service", lambda: _Service())
+
+    refresh_agent_app_instance_config_task.run("app-1", "published")
+
+    assert calls == [("app-1", RuntimeRole.PUBLISHED)]
 
 
 def test_refresh_task_skips_deleted_app(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -46,7 +66,7 @@ def test_refresh_task_skips_deleted_app(monkeypatch: pytest.MonkeyPatch) -> None
     called = False
 
     class _Service:
-        def refresh_config(self, *, app_id: str):
+        def refresh_config(self, *, app_id: str, runtime_role: RuntimeRole):
             nonlocal called
             called = True
 
@@ -64,7 +84,7 @@ def test_refresh_task_swallows_no_available_node(monkeypatch: pytest.MonkeyPatch
     from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
 
     class _Service:
-        def refresh_config(self, *, app_id: str):
+        def refresh_config(self, *, app_id: str, runtime_role: RuntimeRole):
             raise NoAvailableNode("no node")
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")

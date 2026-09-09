@@ -316,7 +316,9 @@ def test_put_composer_triggers_container_rebuild_when_created(app: Flask, monkey
     with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer", method="PUT", json=payload):
         unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
 
-    delay.assert_called_once_with("app-42")
+    # A composer save rebuilds the preview surface; the role is explicit so the
+    # rebuild can never silently target a published container.
+    delay.assert_called_once_with("app-42", "preview")
 
 
 def test_put_composer_noop_does_not_rebuild(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

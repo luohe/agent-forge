@@ -8,6 +8,7 @@ from typing import Any
 from core.agent_sdk.application.session_runtime.contracts import (
     InstanceBinding,
     ResolvedRuntimeIdentity,
+    RuntimeRole,
 )
 from models.agent_app_instance import AppInstanceStatus
 
@@ -17,8 +18,8 @@ class AgentRuntimeInstanceAdapter:
         self,
         *,
         service: Any,
-        provision: Callable[[str], None],
-        rebuild: Callable[[str], None],
+        provision: Callable[[str, RuntimeRole], None],
+        rebuild: Callable[[str, RuntimeRole], None],
     ) -> None:
         self._service = service
         self._provision = provision
@@ -47,10 +48,10 @@ class AgentRuntimeInstanceAdapter:
         )
 
     def request_provision(self, identity: ResolvedRuntimeIdentity) -> None:
-        self._provision(identity.app_id)
+        self._provision(identity.app_id, identity.config_identity.role)
 
     def request_rebuild(self, identity: ResolvedRuntimeIdentity) -> None:
-        self._rebuild(identity.app_id)
+        self._rebuild(identity.app_id, identity.config_identity.role)
 
     def mark_unavailable(self, instance: InstanceBinding) -> bool:
         return self._service.transition(

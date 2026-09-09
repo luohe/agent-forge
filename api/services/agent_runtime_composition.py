@@ -7,6 +7,7 @@ import logging
 from configs import dify_config
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.application.session_runtime.errors import InstanceUnavailable
 from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade
 from core.db.session_factory import session_factory
@@ -75,19 +76,19 @@ def _resolve_app_id(tenant_id: str, agent_id: str) -> str | None:
     return result
 
 
-def _queue_provision(app_id: str) -> None:
+def _queue_provision(app_id: str, runtime_role: RuntimeRole) -> None:
     from tasks.create_agent_app_instance_task import create_agent_app_instance_task
 
     try:
-        create_agent_app_instance_task.delay(app_id)
+        create_agent_app_instance_task.delay(app_id, runtime_role.value)
     except Exception:
-        logger.exception("Failed to queue lazy provisioning for app %s", app_id)
+        logger.exception("Failed to queue lazy provisioning for app %s (role %s)", app_id, runtime_role.value)
 
 
-def _queue_rebuild(app_id: str) -> None:
+def _queue_rebuild(app_id: str, runtime_role: RuntimeRole) -> None:
     from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
 
     try:
-        refresh_agent_app_instance_config_task.delay(app_id)
+        refresh_agent_app_instance_config_task.delay(app_id, runtime_role.value)
     except Exception:
-        logger.exception("Failed to queue rebuild for app %s", app_id)
+        logger.exception("Failed to queue rebuild for app %s (role %s)", app_id, runtime_role.value)
