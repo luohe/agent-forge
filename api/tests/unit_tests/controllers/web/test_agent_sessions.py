@@ -8,7 +8,13 @@ from flask import Flask
 from pydantic import ValidationError
 
 from controllers.web import web_ns
-from controllers.web.agent_sessions import PublishedSessionListApi, PublishedSessionMessagesApi
+from controllers.web.agent_sessions import (
+    PublishedSessionDetailApi,
+    PublishedSessionEventsApi,
+    PublishedSessionListApi,
+    PublishedSessionMessagesApi,
+    PublishedSessionStopApi,
+)
 from core.agent_sdk.application.session_runtime.contracts import (
     CommandAck,
     ConfigIdentity,
@@ -35,10 +41,19 @@ def _end_user() -> SimpleNamespace:
     return SimpleNamespace(id="end-user-a", tenant_id="tenant-a")
 
 
-def test_published_transport_is_not_registered() -> None:
-    resources = {route.resource for route in web_ns.resources}
-    assert PublishedSessionListApi not in resources
-    assert PublishedSessionMessagesApi not in resources
+def _routes_by_resource() -> dict:
+    return {route.resource: route.urls for route in web_ns.resources}
+
+
+def test_published_transport_is_registered_on_expected_paths() -> None:
+    # Phase 2 attaches the published transport. Each API class must be reachable at
+    # its canonical /agent/sessions path (no collision with conversation/message).
+    routes = _routes_by_resource()
+    assert routes[PublishedSessionListApi] == ("/agent/sessions",)
+    assert routes[PublishedSessionDetailApi] == ("/agent/sessions/<uuid:session_id>",)
+    assert routes[PublishedSessionMessagesApi] == ("/agent/sessions/<uuid:session_id>/messages",)
+    assert routes[PublishedSessionEventsApi] == ("/agent/sessions/<uuid:session_id>/events",)
+    assert routes[PublishedSessionStopApi] == ("/agent/sessions/<uuid:session_id>/stop",)
 
 
 def test_create_uses_authenticated_app_identity_and_published_role(app: Flask, monkeypatch) -> None:
@@ -81,16 +96,21 @@ def test_message_rejects_client_identity_spoof_fields(app: Flask, monkeypatch) -
 
 
 def test_web_principal_owner_mismatch_never_calls_facade(app: Flask, monkeypatch) -> None:
+    # An owner-chain mismatch is a fail-closed 404 (Agent not found), and the facade
+    # is never reached — the mismatch is caught before any runtime access.
+    from werkzeug.exceptions import NotFound
+
     facade = Mock()
     monkeypatch.setattr("controllers.web.agent_sessions.build_runtime_facade", Mock(return_value=facade))
     api = PublishedSessionListApi()
 
     with app.test_request_context("/api/agent/sessions", method="POST"):
-        with pytest.raises(RuntimeTargetNotFound):
+        with pytest.raises(NotFound) as exc_info:
             api.post(
                 _app(),
                 SimpleNamespace(id="end-user-a", tenant_id="tenant-b"),
             )
+    assert exc_info.value.description == "Agent not found"
     facade.create_session.assert_not_called()
 
 
@@ -118,3 +138,101 @@ def test_message_enters_shared_facade_with_published_request(app: Flask, monkeyp
     assert runtime_request.principal.authenticated_app_id == "app-a"
     assert session_id == SESSION_ID
     assert runtime_input.text == "hello"
+
+
+# --- runtime fault translation: fail-closed, existence not leaked ------------
+
+
+def _facade_raising(exc: Exception, monkeypatch) -> Mock:
+    facade = Mock()
+    facade.create_session.side_effect = exc
+    facade.send.side_effect = exc
+    facade.get_session.side_effect = exc
+    facade.list_sessions.side_effect = exc
+    monkeypatch.setattr("controllers.web.agent_sessions.build_runtime_facade", Mock(return_value=facade))
+    return facade
+
+
+def test_unpublished_and_unknown_agent_return_identical_404(app: Flask, monkeypatch) -> None:
+    # Existence-leak regression anchor: an unpublished agent (AgentNotPublished) and
+    # a nonexistent/unauthorized one (RuntimeTargetNotFound) must be indistinguishable
+    # to the end user — same status, same body.
+    from werkzeug.exceptions import NotFound
+
+    from core.agent_sdk.application.session_runtime.errors import AgentNotPublished
+
+    faults = []
+    for exc in (AgentNotPublished("no published config"), RuntimeTargetNotFound("agent not found")):
+        _facade_raising(exc, monkeypatch)
+        api = PublishedSessionListApi()
+        with app.test_request_context("/api/agent/sessions", method="POST"):
+            with pytest.raises(NotFound) as exc_info:
+                api.post(_app(), _end_user())
+        faults.append((exc_info.value.code, exc_info.value.description))
+
+    assert faults[0] == faults[1]
+    assert faults[0] == (404, "Agent not found")
+
+
+def test_instance_initializing_maps_to_409(app: Flask, monkeypatch) -> None:
+    from controllers.web.error import AppInstanceInitializingHTTPError
+    from core.agent_sdk.application.session_runtime.errors import InstanceInitializing
+
+    _facade_raising(InstanceInitializing("provisioning"), monkeypatch)
+    api = PublishedSessionMessagesApi()
+
+    with app.test_request_context(
+        f"/api/agent/sessions/{SESSION_ID}/messages",
+        method="POST",
+        json={"client_message_id": "message-a", "text": "hello"},
+    ):
+        with pytest.raises(AppInstanceInitializingHTTPError):
+            api.post(_app(), _end_user(), SESSION_ID)
+
+
+def test_instance_maintenance_maps_to_409(app: Flask, monkeypatch) -> None:
+    from controllers.web.error import AppInstanceMaintenanceHTTPError
+    from core.agent_sdk.application.session_runtime.errors import InstanceMaintenance
+
+    _facade_raising(InstanceMaintenance("maintenance"), monkeypatch)
+    api = PublishedSessionMessagesApi()
+
+    with app.test_request_context(
+        f"/api/agent/sessions/{SESSION_ID}/messages",
+        method="POST",
+        json={"client_message_id": "message-a", "text": "hello"},
+    ):
+        with pytest.raises(AppInstanceMaintenanceHTTPError):
+            api.post(_app(), _end_user(), SESSION_ID)
+
+
+def test_instance_unavailable_maps_to_409(app: Flask, monkeypatch) -> None:
+    from controllers.web.error import AppInstanceUnavailableHTTPError
+    from core.agent_sdk.application.session_runtime.errors import InstanceUnavailable
+
+    _facade_raising(InstanceUnavailable("node down"), monkeypatch)
+    api = PublishedSessionMessagesApi()
+
+    with app.test_request_context(
+        f"/api/agent/sessions/{SESSION_ID}/messages",
+        method="POST",
+        json={"client_message_id": "message-a", "text": "hello"},
+    ):
+        with pytest.raises(AppInstanceUnavailableHTTPError):
+            api.post(_app(), _end_user(), SESSION_ID)
+
+
+def test_unsupported_attachment_maps_to_422(app: Flask, monkeypatch) -> None:
+    from controllers.web.error import UnsupportedAttachmentHTTPError
+    from core.agent_sdk.application.session_runtime.errors import UnsupportedAttachment
+
+    _facade_raising(UnsupportedAttachment("no attachments"), monkeypatch)
+    api = PublishedSessionMessagesApi()
+
+    with app.test_request_context(
+        f"/api/agent/sessions/{SESSION_ID}/messages",
+        method="POST",
+        json={"client_message_id": "message-a", "text": "hello"},
+    ):
+        with pytest.raises(UnsupportedAttachmentHTTPError):
+            api.post(_app(), _end_user(), SESSION_ID)

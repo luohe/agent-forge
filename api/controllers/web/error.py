@@ -13,6 +13,30 @@ class AgentNotPublishedError(BaseHTTPException):
     code = 400
 
 
+class AppInstanceUnavailableHTTPError(BaseHTTPException):
+    error_code = "app_instance_unavailable"
+    description = "The bound App node/container is unavailable; retry later."
+    code = 409
+
+
+class AppInstanceMaintenanceHTTPError(BaseHTTPException):
+    error_code = "app_instance_maintenance"
+    description = "The App is in over-quota maintenance mode; only file deletion is allowed."
+    code = 409
+
+
+class AppInstanceInitializingHTTPError(BaseHTTPException):
+    error_code = "app_instance_initializing"
+    description = "The App instance is being provisioned; wait and retry."
+    code = 409
+
+
+class UnsupportedAttachmentHTTPError(BaseHTTPException):
+    error_code = "unsupported_attachment"
+    description = "Message attachments are not supported by the runtime yet."
+    code = 422
+
+
 class NotCompletionAppError(BaseHTTPException):
     error_code = "not_completion_app"
     description = "Please check if your Completion app mode matches the right API route."

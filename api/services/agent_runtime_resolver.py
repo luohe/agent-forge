@@ -15,7 +15,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeRole,
 )
 from core.agent_sdk.application.session_runtime.errors import (
-    PublishedRuntimeUnsupported,
+    AgentNotPublished,
     RuntimeTargetNotFound,
 )
 from models.agent import AgentConfigSnapshot
@@ -98,7 +98,29 @@ class RoleAwareRuntimeResolver:
             )
             if agent is None:
                 raise RuntimeTargetNotFound("published Agent not found")
-        raise PublishedRuntimeUnsupported("published frozen configuration is not available")
+            if not agent.active_config_is_published or not agent.active_config_snapshot_id:
+                raise AgentNotPublished("Agent has no published runtime configuration")
+            snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+            if (
+                snapshot is None
+                or snapshot.tenant_id != request.principal.tenant_id
+                or snapshot.agent_id != str(agent.id)
+            ):
+                raise RuntimeTargetNotFound("published Agent config not found")
+            config_identity = ConfigIdentity(
+                role=RuntimeRole.PUBLISHED,
+                source_kind="frozen_snapshot",
+                source_id=str(snapshot.id),
+                version=str(snapshot.version),
+                fingerprint=_config_fingerprint(snapshot.config_snapshot_dict),
+                transitional=False,
+            )
+            return ResolvedRuntimeIdentity(
+                tenant_id=request.principal.tenant_id,
+                app_id=app_id,
+                agent_id=str(agent.id),
+                config_identity=config_identity,
+            )
 
 
 def resolve_preview_agent_app(*, session: Session, tenant_id: str, agent_id: str) -> tuple[Any, Any] | None:
