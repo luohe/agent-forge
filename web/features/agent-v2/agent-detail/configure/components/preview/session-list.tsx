@@ -3,12 +3,13 @@
 import type { SessionSummary, SessionTransport } from './session-transport'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { previewSessionTransport } from './session-transport'
 
 export type SessionListProps = {
-  agentId: string
   activeSessionId: string | null
-  transport?: SessionTransport
+  // Session runtime transport (Preview or Published), binding its own runtime
+  // identity internally. Required and referentially stable (memoized by the
+  // caller) so the list effect does not refetch on every render.
+  transport: SessionTransport
   onSelect: (sessionId: string) => void
   // Bumped by the parent after every turn completes (message_end) to signal
   // "a new session may now be listed". It is only a hint: this component
@@ -54,9 +55,8 @@ function groupSessions(sessions: SessionSummary[]): { key: GroupKey; items: Sess
 }
 
 export function AgentPreviewSessionList({
-  agentId,
   activeSessionId,
-  transport = previewSessionTransport,
+  transport,
   onSelect,
   refreshSignal,
 }: SessionListProps) {
@@ -92,7 +92,7 @@ export function AgentPreviewSessionList({
     }
     let cancelled = false
     transport
-      .listSessions(agentId)
+      .listSessions()
       .then((items) => {
         if (!cancelled) setSessions(items)
       })
@@ -106,10 +106,10 @@ export function AgentPreviewSessionList({
     return () => {
       cancelled = true
     }
-    // Re-fetch on mount, agent switch, and on a refreshSignal bump — but a bump
-    // only fetches when the just-active session is not yet listed (guard above),
-    // so continuing an existing session no longer re-pulls the list.
-  }, [agentId, transport, refreshSignal])
+    // Re-fetch on mount, transport switch, and on a refreshSignal bump — but a
+    // bump only fetches when the just-active session is not yet listed (guard
+    // above), so continuing an existing session no longer re-pulls the list.
+  }, [transport, refreshSignal])
 
   const groups = useMemo(() => groupSessions(sessions), [sessions])
 
@@ -121,7 +121,7 @@ export function AgentPreviewSessionList({
   }
 
   const handleNew = async () => {
-    const { sessionId } = await transport.createSession(agentId)
+    const { sessionId } = await transport.createSession()
     onSelect(sessionId)
   }
 

@@ -1,0 +1,435 @@
+'use client'
+
+import type { AppendMessage } from '@assistant-ui/react'
+import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
+import type { Ref } from 'react'
+import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-agent-session'
+import type { AgentPreviewChatController } from './session-chat-controller'
+import type { SessionTransport } from './session-transport'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { AppIconType } from '@/types/app'
+import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import AppIcon from '@/app/components/base/app-icon'
+import { useAgentSession } from './hooks/use-agent-session'
+import { toThreadMessageLike } from './preview-message-converter'
+import { PreviewThread } from './preview-thread'
+import { AgentPreviewSessionList } from './session-list'
+import { projectTaskList } from './task-list-state'
+
+// The App runtime session is unusable for sending in these states; the panel
+// shows a notice + retry instead of a live composer.
+const DEGRADED_STATUSES = new Set(['unavailable', 'maintenance'])
+const IDLE_INPUT_PLACEHOLDER = 'Message…'
+const RUNNING_INPUT_PLACEHOLDER = 'Queue another message…'
+
+const PERMISSION_LABELS: Record<string, string> = {
+  default: 'Default',
+  plan: 'Plan',
+  acceptEdits: 'Accept edits',
+}
+
+function capitalizeLabel(value?: string): string | undefined {
+  if (!value) return undefined
+  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`
+}
+
+function getSessionPermissionLabel(systemNotices: PreviewSystemNotice[]): string | undefined {
+  for (let index = systemNotices.length - 1; index >= 0; index -= 1) {
+    const notice = systemNotices[index]
+    if (!notice || notice.type !== 'init') continue
+    const permissionMode = notice.data.permissionMode ?? notice.data.permission_mode
+    return typeof permissionMode === 'string' ? PERMISSION_LABELS[permissionMode] : undefined
+  }
+  return undefined
+}
+
+// A short human label for a system notice banner. System notices are secondary
+// info (rate limits, conversation resets); we surface the type in a readable
+// form rather than minting a full i18n key per SDK subtype.
+function describeSystemNotice(notice: PreviewSystemNotice): string {
+  const label = notice.type
+    .replace(/[._]/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim()
+  const summary =
+    typeof notice.data.summary === 'string'
+      ? notice.data.summary
+      : typeof notice.data.message === 'string'
+        ? notice.data.message
+        : ''
+  return summary ? `${label}: ${summary}` : label
+}
+
+// Agent presentation metadata shared by both surfaces (Preview reads it from the
+// roster agent; Published reads it from the web-app site info). Transport-only —
+// no runtime identity leaks into this display type.
+export type AgentSessionDisplay = {
+  agentName?: string
+  agentIcon?: string | null
+  agentIconBackground?: string | null
+  agentIconType?: AppIconType | null
+  agentSoulConfig?: AgentSoulConfig
+}
+
+export type AgentSessionChatProps = AgentSessionDisplay & {
+  // The session runtime transport (Preview or Published). MUST be referentially
+  // stable across renders (the caller memoizes the factory result) so the hook
+  // does not re-subscribe its events channel on every render.
+  transport: SessionTransport
+  sessionId: string | null
+  disabled?: boolean
+  controllerRef?: Ref<AgentPreviewChatController>
+  onSessionIdChange?: (sessionId: string) => void
+}
+
+function EmptyState({
+  agentName,
+  agentIcon,
+  agentIconBackground,
+  agentIconType,
+}: Pick<AgentSessionDisplay, 'agentName' | 'agentIcon' | 'agentIconBackground' | 'agentIconType'>) {
+  const { t } = useTranslation('agentV2')
+  const imageUrl = agentIconType === 'image' || agentIconType === 'link' ? agentIcon : undefined
+  const iconType = imageUrl ? 'image' : agentIconType
+
+  return (
+    <div className="flex flex-col items-center px-12 pt-2 text-center">
+      <AppIcon
+        size="xxl"
+        rounded
+        iconType={iconType}
+        icon={agentIcon ?? undefined}
+        background={agentIconBackground}
+        imageUrl={imageUrl}
+        className="bg-background-default"
+      />
+      <div className="mt-3 max-w-full truncate text-lg text-text-primary">
+        {agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])}
+      </div>
+      <div className="mt-4 flex items-center gap-2 text-2xl text-text-primary">
+        <span
+          aria-hidden
+          className="i-ri-sparkling-fill size-6 text-[var(--color-preview-accent)]"
+        />
+        {t(($) => $['agentDetail.configure.preview.empty.prompt'])}
+      </div>
+      <p className="mt-2 max-w-full body-md-regular text-text-tertiary">
+        {t(($) => $['agentDetail.configure.preview.empty.description'])}
+      </p>
+    </div>
+  )
+}
+
+function DegradedNotice({
+  status,
+  onRetry,
+}: {
+  status: 'unavailable' | 'maintenance'
+  onRetry: () => void
+}) {
+  const { t } = useTranslation('agentV2')
+  const description =
+    status === 'maintenance'
+      ? t(($) => $['agentDetail.configure.preview.maintenance.description'])
+      : t(($) => $['agentDetail.configure.preview.unavailable.description'])
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-12 text-center">
+      <div className="system-md-medium text-text-secondary">
+        {t(($) => $['agentDetail.configure.preview.unavailable.title'])}
+      </div>
+      <p className="max-w-100 body-md-regular text-text-tertiary">{description}</p>
+      {status !== 'maintenance' && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="flex items-center gap-1 rounded-lg px-3 py-2 system-sm-medium text-text-accent hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        >
+          {t(($) => $['agentDetail.configure.preview.unavailable.retry'])}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function CreatingNotice() {
+  const { t } = useTranslation('agentV2')
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-12 text-center">
+      <span aria-hidden className="i-ri-loader-4-line size-6 animate-spin text-text-tertiary" />
+      <div className="system-md-medium text-text-secondary">
+        {t(($) => $['agentDetail.configure.preview.initializing.title'])}
+      </div>
+      <p className="max-w-100 body-md-regular text-text-tertiary">
+        {t(($) => $['agentDetail.configure.preview.initializing.description'])}
+      </p>
+    </div>
+  )
+}
+
+// The runtime-agnostic Agent session chat: session-list sidebar + live thread +
+// degraded/initializing/empty states, driven entirely by the injected transport.
+// Preview and Published each wrap this with their own memoized transport and
+// display metadata; nothing here is aware of agentId, share code, or auth.
+export function AgentSessionChat({
+  transport,
+  agentName,
+  agentIcon,
+  agentIconBackground,
+  agentIconType,
+  agentSoulConfig,
+  sessionId,
+  disabled,
+  controllerRef,
+  onSessionIdChange,
+}: AgentSessionChatProps) {
+  const { t } = useTranslation('agentV2')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [isStopping, setIsStopping] = useState(false)
+  const isStoppingRef = useRef(false)
+  const session: UseAgentSessionResult = useAgentSession({
+    sessionId,
+    transport,
+    onSessionIdChange,
+  })
+  const {
+    messages,
+    instanceStatus,
+    isRunning,
+    canSend,
+    sendMessage,
+    stop,
+    refresh,
+    systemNotices,
+  } = session
+
+  // Signal the session list after each turn finishes (isRunning true→false)
+  // that a new session may now be listed. This is only a hint: the list itself
+  // decides whether to re-fetch (it does so only when the active session isn't
+  // yet listed — i.e. it was just created). Signalling on every turn is fine
+  // because continuing an already-listed session is ignored downstream, so the
+  // list is not re-pulled on every message.
+  const [sessionListRefresh, setSessionListRefresh] = useState(0)
+  const prevIsRunningRef = useRef(isRunning)
+  useEffect(() => {
+    if (prevIsRunningRef.current && !isRunning) setSessionListRefresh((n) => n + 1)
+    prevIsRunningRef.current = isRunning
+  }, [isRunning])
+
+  const submitMessage = useCallback(
+    async (message: string, files?: FileEntity[]) => {
+      if (disabled || !canSend) return
+      await sendMessage({
+        text: message,
+        files: (files ?? []).map((f) => ({ path: f.id ?? '', name: f.name ?? '' })),
+      })
+    },
+    [disabled, canSend, sendMessage],
+  )
+
+  const handleSend = useCallback(
+    (message: string, files?: FileEntity[]) => {
+      void submitMessage(message, files)
+    },
+    [submitMessage],
+  )
+
+  const handleStop = useCallback(async () => {
+    if (isStoppingRef.current) return
+    isStoppingRef.current = true
+    setIsStopping(true)
+    try {
+      await stop()
+    } finally {
+      isStoppingRef.current = false
+      setIsStopping(false)
+    }
+  }, [stop])
+
+  // ExternalStore bridge: our self-owned messages/isRunning drive the runtime;
+  // onNew forwards the composer's text to our SSE send. convertMessage is the
+  // stable module-level converter (TRD §4.3/§6).
+  const onNew = useCallback(
+    async (message: AppendMessage) => {
+      const text = message.content
+        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+        .map((part) => part.text)
+        .join('')
+      handleSend(text)
+    },
+    [handleSend],
+  )
+
+  const taskList = useMemo(
+    () =>
+      projectTaskList(
+        messages.flatMap((message) =>
+          message.role === 'assistant' ? (message.toolInvocations ?? []) : [],
+        ),
+      ),
+    [messages],
+  )
+  const displayedMessages = useMemo(() => {
+    const handled = new Set(taskList.handledToolUseIds)
+    return messages.flatMap((message) => {
+      if (message.role !== 'assistant' || !message.toolInvocations) return [message]
+      const toolInvocations = message.toolInvocations.filter((tool) => !handled.has(tool.toolUseId))
+      const isTaskListAnchor = message.toolInvocations.some(
+        (tool) => tool.toolUseId === taskList.anchorToolUseId,
+      )
+      const tasks = isTaskListAnchor && taskList.tasks.length > 0 ? taskList.tasks : undefined
+      if (toolInvocations.length === 0 && message.content === '' && !tasks) return []
+      return [
+        {
+          ...message,
+          toolInvocations: toolInvocations.length > 0 ? toolInvocations : undefined,
+          taskList: tasks,
+        },
+      ]
+    })
+  }, [messages, taskList])
+
+  const runtime = useExternalStoreRuntime({
+    messages: displayedMessages,
+    isRunning,
+    onNew,
+    onCancel: handleStop,
+    convertMessage: toThreadMessageLike,
+  })
+
+  useImperativeHandle(
+    controllerRef,
+    () => ({
+      send: (message: string, files?: FileEntity[]) => handleSend(message, files),
+      stop: () => void handleStop(),
+      restart: () => void refresh(),
+    }),
+    [handleSend, handleStop, refresh],
+  )
+
+  if (DEGRADED_STATUSES.has(instanceStatus)) {
+    return (
+      <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+        <DegradedNotice
+          status={instanceStatus as 'unavailable' | 'maintenance'}
+          onRetry={() => void refresh()}
+        />
+      </div>
+    )
+  }
+
+  if (instanceStatus === 'initializing') {
+    return (
+      <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+        <CreatingNotice />
+      </div>
+    )
+  }
+
+  const isEmpty = messages.length === 0
+  const modelLabel = agentSoulConfig?.model?.model || undefined
+  const effortLabel = capitalizeLabel(agentSoulConfig?.sdk?.effort)
+  const permissionLabel = getSessionPermissionLabel(systemNotices ?? [])
+  const agentDisplayName =
+    agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])
+  // init is launch metadata and hook.* is internal plumbing — neither is a
+  // user-facing notice, so filter them out of the banner (they still reach the
+  // client; this is a rendering choice, not a drop). Then keep only the latest
+  // notice per type (a reconnect/refresh can re-emit the same kind repeatedly)
+  // and cap the banner so it never floods the header.
+  const visibleSystemNotices = (() => {
+    const meaningful = (systemNotices ?? []).filter(
+      (n) => n.type !== 'init' && !n.type.startsWith('hook.'),
+    )
+    const latestByType = new Map<string, PreviewSystemNotice>()
+    for (const n of meaningful) latestByType.set(n.type, n)
+    return [...latestByType.values()].slice(-3)
+  })()
+
+  return (
+    <div className="relative flex h-full min-h-0 overflow-hidden">
+      <aside
+        className={`flex shrink-0 flex-col border-r border-divider-subtle bg-background-section transition-[width] duration-200 ${
+          sidebarCollapsed ? 'w-12' : 'w-56'
+        }`}
+      >
+        <div className="flex h-10 shrink-0 items-center gap-1 px-2">
+          <button
+            type="button"
+            aria-label={
+              sidebarCollapsed
+                ? t(($) => $['agentDetail.configure.preview.sessionList.expand'])
+                : t(($) => $['agentDetail.configure.preview.sessionList.collapse'])
+            }
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          >
+            <span aria-hidden className="i-ri-side-bar-line size-4" />
+          </button>
+          {!sidebarCollapsed && (
+            <span className="truncate system-xs-medium text-text-tertiary">
+              {t(($) => $['agentDetail.configure.preview.sessionList.title'])}
+            </span>
+          )}
+        </div>
+        {!sidebarCollapsed && (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <AgentPreviewSessionList
+              transport={transport}
+              activeSessionId={sessionId}
+              refreshSignal={sessionListRefresh}
+              onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
+            />
+          </div>
+        )}
+      </aside>
+
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex h-10 shrink-0 items-center border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">
+          <span className="truncate">{agentDisplayName}</span>
+        </div>
+        {visibleSystemNotices.length > 0 && (
+          <div className="shrink-0 border-b border-divider-subtle bg-background-section px-3 py-1.5">
+            {visibleSystemNotices.map((notice) => (
+              <div
+                key={notice.id}
+                className="flex items-center gap-1.5 body-xs-regular text-text-tertiary"
+              >
+                <span aria-hidden className="i-ri-information-line size-3.5 shrink-0" />
+                <span className="truncate">{describeSystemNotice(notice)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="min-h-0 flex-1">
+          <AssistantRuntimeProvider runtime={runtime}>
+            <PreviewThread
+              inputDisabled={disabled || !canSend}
+              inputPlaceholder={isRunning ? RUNNING_INPUT_PLACEHOLDER : IDLE_INPUT_PLACEHOLDER}
+              modelLabel={modelLabel}
+              effortLabel={effortLabel}
+              permissionLabel={permissionLabel}
+              stopPending={isStopping}
+              onSubmit={submitMessage}
+              onStop={handleStop}
+              emptyState={
+                isEmpty ? (
+                  <div className="flex min-h-0 flex-1 items-center justify-center">
+                    <EmptyState
+                      agentName={agentName}
+                      agentIcon={agentIcon}
+                      agentIconBackground={agentIconBackground}
+                      agentIconType={agentIconType}
+                    />
+                  </div>
+                ) : undefined
+              }
+            />
+          </AssistantRuntimeProvider>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -81,9 +81,7 @@ function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
 describe('useAgentSession', () => {
   it('optimistically inserts the user message on send and stays sendable while running', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -102,7 +100,7 @@ describe('useAgentSession', () => {
     vi.useFakeTimers()
     try {
       const { transport, captured } = createFakeTransport()
-      renderHook(() => useAgentSession({ agentId: 'a', sessionId: 's', transport }))
+      renderHook(() => useAgentSession({ sessionId: 's', transport }))
       // Initial subscription.
       expect((transport.subscribeEvents as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
       // Events channel errors (e.g. 409 while the container is still starting).
@@ -125,9 +123,7 @@ describe('useAgentSession', () => {
     try {
       const setInterval = vi.spyOn(globalThis, 'setInterval')
       const { transport } = createFakeTransport()
-      const { result } = renderHook(() =>
-        useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-      )
+      const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
       expect(result.current.instanceStatus).toBe('initializing')
       expect(setInterval).not.toHaveBeenCalled()
     } finally {
@@ -139,9 +135,7 @@ describe('useAgentSession', () => {
     // Regression: getSession returns the raw status *value* ("ready"), which must
     // map to ready — not fall through a fault-code table and mis-resolve.
     const { transport } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
     expect(result.current.canSend).toBe(true)
   })
@@ -152,9 +146,7 @@ describe('useAgentSession', () => {
       messages: [] as ProjectedMessage[],
     }))
     const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(getSession).toHaveBeenCalled())
     expect(result.current.instanceStatus).toBe('initializing')
     // Composer is closed until the instance is ready.
@@ -171,9 +163,7 @@ describe('useAgentSession', () => {
       }
     })
     const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     // First probe: initializing (starts polling). A later poll sees ready.
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'), { timeout: 5000 })
     expect(getSession.mock.calls.length).toBeGreaterThanOrEqual(2)
@@ -181,9 +171,7 @@ describe('useAgentSession', () => {
 
   it('accumulates multi-turn history without letting a new run overwrite prior turns', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'first', files: [] })
@@ -218,33 +206,35 @@ describe('useAgentSession', () => {
 
   it('inserts the first Assistant fragment before a user message queued after run acceptance', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'first', files: [] })
     })
     const firstClientMessageId = result.current.messages[0]!.clientMessageId
     act(() => {
-      captured.onEvent(evt({
-        event: 'message_accepted',
-        sequence: 0,
-        runId: 'r1',
-        clientMessageId: firstClientMessageId,
-      }))
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
     })
     await act(async () => {
       await result.current.sendMessage({ text: 'second', files: [] })
     })
     act(() => {
-      captured.onEvent(evt({
-        event: 'message',
-        sequence: 1,
-        runId: 'r1',
-        messageId: 'm1',
-        answer: 'still running',
-      }))
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'm1',
+          answer: 'still running',
+        }),
+      )
     })
 
     expect(result.current.messages).toMatchObject([
@@ -256,42 +246,48 @@ describe('useAgentSession', () => {
 
   it('preserves message_id order for multiple Assistant messages in one run', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'start task', files: [] })
     })
     const clientMessageId = result.current.messages[0]!.clientMessageId
     act(() => {
-      captured.onEvent(evt({
-        event: 'message_accepted',
-        sequence: 0,
-        runId: 'r1',
-        clientMessageId,
-      }))
-      captured.onEvent(evt({
-        event: 'message',
-        sequence: 1,
-        runId: 'r1',
-        messageId: 'm1',
-        answer: 'Preparing command',
-      }))
-      captured.onEvent(evt({
-        event: 'agent_thought',
-        sequence: 2,
-        runId: 'r1',
-        messageId: 'm1',
-        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
-      }))
-      captured.onEvent(evt({
-        event: 'message',
-        sequence: 3,
-        runId: 'r1',
-        messageId: 'm2',
-        answer: 'Task started',
-      }))
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'm1',
+          answer: 'Preparing command',
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 2,
+          runId: 'r1',
+          messageId: 'm1',
+          tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 3,
+          runId: 'r1',
+          messageId: 'm2',
+          answer: 'Task started',
+        }),
+      )
     })
 
     expect(result.current.messages).toMatchObject([
@@ -303,9 +299,7 @@ describe('useAgentSession', () => {
 
   it('keeps the first run streaming when a second run is accepted and commits terminals FIFO', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'first', files: [] })
@@ -341,9 +335,7 @@ describe('useAgentSession', () => {
 
   it('commits a stopped run and continues with the next accepted run', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -366,9 +358,7 @@ describe('useAgentSession', () => {
 
   it('surfaces tool invocations on the streaming turn even before any answer text', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'read a file', files: [] })
@@ -395,9 +385,7 @@ describe('useAgentSession', () => {
 
   it('freezes tool invocations into the finished turn so they persist after the run ends', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'go', files: [] })
@@ -432,9 +420,7 @@ describe('useAgentSession', () => {
 
   it('stops the run neutrally on agent_stopped, keeping the partial answer', async () => {
     const { transport, captured, abort } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -464,9 +450,7 @@ describe('useAgentSession', () => {
 
   it('surfaces a non-neutral error and marks the turn errored', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -491,9 +475,7 @@ describe('useAgentSession', () => {
       throw err
     })
     const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await waitFor(() => expect(result.current.instanceStatus).toBe('unavailable'))
     expect(result.current.canSend).toBe(false)
@@ -507,9 +489,7 @@ describe('useAgentSession', () => {
       throw err
     })
     const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await waitFor(() => expect(result.current.instanceStatus).toBe('maintenance'))
     expect(result.current.canSend).toBe(false)
@@ -517,9 +497,7 @@ describe('useAgentSession', () => {
 
   it('does not crash and keeps history when the stream errors as unavailable (backend not wired)', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -533,9 +511,7 @@ describe('useAgentSession', () => {
 
   it('marks the current turn errored on a stream read error but keeps history sendable', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -559,9 +535,7 @@ describe('useAgentSession', () => {
     // stream error must NOT re-commit that already-frozen answer as a new turn —
     // that made every config save re-render the last reply once more.
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -590,9 +564,7 @@ describe('useAgentSession', () => {
 
   it('ignores duplicate or stale sequence events', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
       await result.current.sendMessage({ text: 'hi', files: [] })
@@ -614,13 +586,13 @@ describe('useAgentSession', () => {
     'background_tasks_changed',
   ])('does not surface %s as a user-visible system notice', async (systemType) => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
     act(() => {
-      captured.onEvent(evt({ event: 'system', runId: null, systemType, systemData: { task_id: 't1' } }))
+      captured.onEvent(
+        evt({ event: 'system', runId: null, systemType, systemData: { task_id: 't1' } }),
+      )
     })
 
     expect(result.current.systemNotices).toEqual([])
@@ -628,13 +600,18 @@ describe('useAgentSession', () => {
 
   it('still surfaces non-background system notices', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
     act(() => {
-      captured.onEvent(evt({ event: 'system', runId: null, systemType: 'rate_limit', systemData: { retry_after: 1 } }))
+      captured.onEvent(
+        evt({
+          event: 'system',
+          runId: null,
+          systemType: 'rate_limit',
+          systemData: { retry_after: 1 },
+        }),
+      )
     })
 
     expect(result.current.systemNotices).toMatchObject([
@@ -644,34 +621,38 @@ describe('useAgentSession', () => {
 
   it('keeps a runless background continuation separate from the prior Bash message', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
-      captured.onEvent(evt({
-        event: 'agent_thought',
-        sequence: 1,
-        runId: 'r1',
-        messageId: 'm1',
-        tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
-      }))
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'm1',
+          tool: { kind: 'tool_use', toolUseId: 'bash-1', name: 'Bash', input: {} },
+        }),
+      )
       captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r1', messageId: 'm1' }))
-      captured.onEvent(evt({
-        event: 'message',
-        sequence: 0,
-        runId: null,
-        messageId: 'm2',
-        answer: 'background finished',
-      }))
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 0,
+          runId: null,
+          messageId: 'm2',
+          answer: 'background finished',
+        }),
+      )
       captured.onEvent(evt({ event: 'message_end', sequence: 0, runId: null, messageId: 'm2' }))
     })
 
-    expect(result.current.messages.filter(message => message.role === 'assistant')).toMatchObject([
-      { id: 'm1', toolInvocations: [{ toolUseId: 'bash-1' }], status: 'done' },
-      { id: 'm2', content: 'background finished', status: 'done' },
-    ])
+    expect(result.current.messages.filter((message) => message.role === 'assistant')).toMatchObject(
+      [
+        { id: 'm1', toolInvocations: [{ toolUseId: 'bash-1' }], status: 'done' },
+        { id: 'm2', content: 'background finished', status: 'done' },
+      ],
+    )
     expect(result.current.messages.at(-1)?.toolInvocations).toBeUndefined()
   })
 
@@ -680,7 +661,7 @@ describe('useAgentSession', () => {
     const onSessionIdChange = vi.fn()
     const { transport, captured } = createFakeTransport({ createSession })
     const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport, onSessionIdChange }),
+      useAgentSession({ sessionId: 's', transport, onSessionIdChange }),
     )
 
     await act(async () => {
@@ -704,8 +685,8 @@ describe('useAgentSession', () => {
   it('lists sessions on mount', async () => {
     const listSessions = vi.fn(async () => [{ session_id: 's1' }] as SessionSummary[])
     const { transport } = createFakeTransport({ listSessions })
-    renderHook(() => useAgentSession({ agentId: 'a', sessionId: 's', transport }))
-    await waitFor(() => expect(listSessions).toHaveBeenCalledWith('a'))
+    renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(listSessions).toHaveBeenCalledWith())
   })
 
   it('hydrates history from the selected session projection', async () => {
@@ -717,16 +698,14 @@ describe('useAgentSession', () => {
       ],
     }))
     const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 'prior-session', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 'prior-session', transport }))
 
     await waitFor(() => expect(result.current.messages.length).toBe(2))
     expect(result.current.messages).toMatchObject([
       { role: 'user', content: 'earlier question' },
       { role: 'assistant', content: 'earlier answer' },
     ])
-    expect(getSession).toHaveBeenCalledWith('a', 'prior-session')
+    expect(getSession).toHaveBeenCalledWith('prior-session')
   })
 
   it('maps tool_events on a hydrated assistant turn into toolInvocations so tool cards survive refresh', async () => {
@@ -751,9 +730,7 @@ describe('useAgentSession', () => {
       ],
     }))
     const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 'prior-session', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 'prior-session', transport }))
 
     await waitFor(() => expect(result.current.messages.length).toBe(2))
     const assistant = result.current.messages[1]!
@@ -770,7 +747,7 @@ describe('useAgentSession', () => {
   })
 
   it('loads the newly selected session history when sessionId changes', async () => {
-    const getSession = vi.fn(async (_agentId: string, sessionId: string) => ({
+    const getSession = vi.fn(async (sessionId: string) => ({
       instanceStatus: 'ready',
       messages:
         sessionId === 's2'
@@ -779,8 +756,7 @@ describe('useAgentSession', () => {
     }))
     const { transport } = createFakeTransport({ getSession })
     const { result, rerender } = renderHook(
-      ({ sessionId }: { sessionId: string }) =>
-        useAgentSession({ agentId: 'a', sessionId, transport }),
+      ({ sessionId }: { sessionId: string }) => useAgentSession({ sessionId, transport }),
       { initialProps: { sessionId: 's1' } },
     )
 
@@ -804,9 +780,7 @@ describe('useAgentSession', () => {
     const createSession = vi.fn(async () => ({ sessionId: 'should-not-be-called' }))
     const onSessionIdChange = vi.fn()
     const { transport } = createFakeTransport({ listSessions, createSession })
-    renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: null, transport, onSessionIdChange }),
-    )
+    renderHook(() => useAgentSession({ sessionId: null, transport, onSessionIdChange }))
 
     await waitFor(() => expect(onSessionIdChange).toHaveBeenCalledWith('recent'))
     expect(createSession).not.toHaveBeenCalled()
@@ -817,11 +791,9 @@ describe('useAgentSession', () => {
     const createSession = vi.fn(async () => ({ sessionId: 'brand-new' }))
     const onSessionIdChange = vi.fn()
     const { transport } = createFakeTransport({ listSessions, createSession })
-    renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: null, transport, onSessionIdChange }),
-    )
+    renderHook(() => useAgentSession({ sessionId: null, transport, onSessionIdChange }))
 
-    await waitFor(() => expect(createSession).toHaveBeenCalledWith('a'))
+    await waitFor(() => expect(createSession).toHaveBeenCalledWith())
     expect(onSessionIdChange).toHaveBeenCalledWith('brand-new')
   })
 
@@ -845,9 +817,7 @@ describe('useAgentSession', () => {
       throw new SendMessageError('app_instance_initializing', 409)
     })
     const { transport } = createFakeTransport({ getSession, sendMessage })
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
     await act(async () => {
@@ -862,9 +832,7 @@ describe('useAgentSession', () => {
 
   it('does not degrade to unavailable on a 409 initializing from the events channel', async () => {
     const { transport, captured } = createFakeTransport()
-    const { result } = renderHook(() =>
-      useAgentSession({ agentId: 'a', sessionId: 's', transport }),
-    )
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
     act(() => {

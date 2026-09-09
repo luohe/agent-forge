@@ -1,0 +1,107 @@
+import { PASSPORT_HEADER_NAME, PUBLIC_API_PREFIX, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
+
+vi.mock('@/service/webapp-auth', () => ({
+  getWebAppAccessToken: vi.fn(() => 'access-token-xyz'),
+  getWebAppPassport: vi.fn((code: string) => `passport-for-${code}`),
+}))
+
+function okJson(body: unknown, status = 200): Response {
+  return {
+    status,
+    json: async () => body,
+  } as unknown as Response
+}
+
+describe('createPublishedSessionTransport', () => {
+  const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch
+  })
+
+  it('creates a session on the PUBLIC api prefix with no agentId in the path', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({ session_id: 'pub-1' }, 201))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    const result = await transport.createSession()
+
+    expect(result).toEqual({ sessionId: 'pub-1' })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions`)
+    expect(init.method).toBe('POST')
+  })
+
+  it('sends the web-app auth triple (bearer + passport + share code) on every request', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson([], 200))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await transport.listSessions()
+
+    const [, init] = fetchMock.mock.calls[0]!
+    const headers = init.headers as Headers
+    expect(headers.get('Authorization')).toBe('Bearer access-token-xyz')
+    expect(headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
+    expect(headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
+  })
+
+  it('posts a message to the session messages endpoint (no agentId)', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({}, 200))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await transport.sendMessage({
+      sessionId: 'sess-9',
+      body: { client_message_id: 'm1', text: 'hi', files: [] },
+    })
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/messages`)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toMatchObject({ client_message_id: 'm1', text: 'hi' })
+  })
+
+  it('maps a 409 instance fault on send to a SendMessageError carrying the code', async () => {
+    const { createPublishedSessionTransport, SendMessageError } =
+      await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({ code: 'app_instance_initializing' }, 409))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    const error = await transport
+      .sendMessage({
+        sessionId: 'sess-9',
+        body: { client_message_id: 'm1', text: 'hi', files: [] },
+      })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+
+    expect(error).toBeInstanceOf(SendMessageError)
+    expect(error).toMatchObject({ code: 'app_instance_initializing', httpStatus: 409 })
+  })
+
+  it('rejects file upload as unsupported (published attachments are not supported)', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    const transport = createPublishedSessionTransport('share-code-1')
+    await expect(transport.uploadFile(new File([''], 'f.txt'))).rejects.toThrow(/not supported/i)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('projects getSession status + messages from the published detail payload', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(
+      okJson({ instance_status: 'ready', messages: [{ role: 'user', content: 'hi' }] }, 200),
+    )
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    const detail = await transport.getSession('sess-9')
+
+    expect(detail.instanceStatus).toBe('ready')
+    expect(detail.messages).toEqual([{ role: 'user', content: 'hi' }])
+    const [url] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9`)
+  })
+})

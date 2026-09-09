@@ -23,7 +23,7 @@ import {
   reduceSessionState,
   toolEventsToInvocations,
 } from '../session-command-state'
-import { previewSessionTransport, SendMessageError } from '../session-transport'
+import { SendMessageError } from '../session-transport'
 
 export type PreviewInstanceStatus = 'initializing' | 'ready' | 'unavailable' | 'maintenance'
 
@@ -53,9 +53,13 @@ export type PreviewSystemNotice = {
 }
 
 export type UseAgentSessionArgs = {
-  agentId: string
   sessionId: string | null
-  transport?: SessionTransport
+  // The session runtime transport (Preview or Published). It binds its own
+  // runtime identity (agentId / share code) internally, so this hook is
+  // transport-agnostic. It MUST be referentially stable across renders (memoize
+  // the factory result): the events subscription re-subscribes whenever the
+  // transport reference changes.
+  transport: SessionTransport
   onSessionIdChange?: (sessionId: string) => void
 }
 
@@ -131,9 +135,8 @@ function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
 }
 
 export function useAgentSession({
-  agentId,
   sessionId,
-  transport = previewSessionTransport,
+  transport,
   onSessionIdChange,
 }: UseAgentSessionArgs): UseAgentSessionResult {
   const [runState, setRunState] = useState<SessionState>(createInitialSessionState)
@@ -324,11 +327,11 @@ export function useAgentSession({
 
   const ensureSession = useCallback(async (): Promise<string> => {
     if (sessionIdRef.current) return sessionIdRef.current
-    const { sessionId: created } = await transport.createSession(agentId)
+    const { sessionId: created } = await transport.createSession()
     sessionIdRef.current = created
     onSessionIdChange?.(created)
     return created
-  }, [agentId, transport, onSessionIdChange])
+  }, [transport, onSessionIdChange])
 
   const sendMessage = useCallback(
     async ({ text, files }: SendMessageInput) => {
@@ -352,7 +355,6 @@ export function useAgentSession({
       // the effect below), not on this call.
       try {
         await transport.sendMessage({
-          agentId,
           sessionId: activeSessionId,
           body: { client_message_id: clientMessageId, text, files },
         })
@@ -363,7 +365,7 @@ export function useAgentSession({
         else setInstanceStatus('unavailable')
       }
     },
-    [agentId, transport, ensureSession, handleStreamError],
+    [transport, ensureSession, handleStreamError],
   )
 
   const stop = useCallback(() => {
@@ -373,12 +375,12 @@ export function useAgentSession({
     // that frame, leaving isRunning=true forever so the composer never
     // re-enables — the stream ends on its own once the run is interrupted.
     const activeSessionId = sessionIdRef.current
-    if (activeSessionId) void transport.stop(agentId, activeSessionId, '').catch(() => {})
-  }, [agentId, transport])
+    if (activeSessionId) void transport.stop(activeSessionId, '').catch(() => {})
+  }, [transport])
 
   const refresh = useCallback(async () => {
     try {
-      const { sessionId: created } = await transport.createSession(agentId)
+      const { sessionId: created } = await transport.createSession()
       sessionIdRef.current = created
       onSessionIdChange?.(created)
     } catch {
@@ -391,7 +393,7 @@ export function useAgentSession({
     const fresh = createInitialSessionState()
     runStateRef.current = fresh
     setRunState(fresh)
-  }, [agentId, transport, onSessionIdChange])
+  }, [transport, onSessionIdChange])
 
   // Probe the instance once per session + list sessions, and load the selected
   // session's stored history. Re-runs when sessionId changes (session switch).
@@ -416,7 +418,7 @@ export function useAgentSession({
     // is lifted to the page-level state, which re-runs this effect with it set.
     if (!sessionId) {
       transport
-        .listSessions(agentId)
+        .listSessions()
         .then((items) => {
           if (cancelled) return
           const mostRecent = items[0]?.session_id
@@ -424,7 +426,7 @@ export function useAgentSession({
             onSessionIdChangeRef.current?.(mostRecent)
             return
           }
-          return transport.createSession(agentId).then(({ sessionId: created }) => {
+          return transport.createSession().then(({ sessionId: created }) => {
             if (!cancelled) onSessionIdChangeRef.current?.(created)
           })
         })
@@ -435,7 +437,7 @@ export function useAgentSession({
         cancelled = true
       }
     }
-    void transport.listSessions(agentId).catch(() => [])
+    void transport.listSessions().catch(() => [])
 
     const stopPolling = () => {
       if (pollTimer !== null) {
@@ -446,7 +448,7 @@ export function useAgentSession({
 
     const probe = () => {
       transport
-        .getSession(agentId, sessionId)
+        .getSession(sessionId)
         .then((res) => {
           if (cancelled) return
           const mapped = INSTANCE_STATUS_VALUE[res.instanceStatus] ?? 'unavailable'
@@ -480,7 +482,7 @@ export function useAgentSession({
       cancelled = true
       stopPolling()
     }
-  }, [agentId, sessionId, transport, reprobeNonce])
+  }, [sessionId, transport, reprobeNonce])
 
   // Subscribe to the session-level events channel once a session is selected.
   // One long-lived SSE carries ALL runs' events + system notices (broadcast on
@@ -518,7 +520,6 @@ export function useAgentSession({
     function subscribe() {
       if (cancelled) return
       handle = transport.subscribeEvents({
-        agentId,
         sessionId: activeSessionId,
         onEvent: (event) => {
           attempts = 0 // events are flowing; next reconnect starts fast again
@@ -546,7 +547,7 @@ export function useAgentSession({
       if (reconnectTimer !== null) clearTimeout(reconnectTimer)
       handle?.abort()
     }
-  }, [agentId, sessionId, transport])
+  }, [sessionId, transport])
 
   const messages = history
 

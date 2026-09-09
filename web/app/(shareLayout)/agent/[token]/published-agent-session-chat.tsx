@@ -1,0 +1,34 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { useWebAppStore } from '@/context/web-app-context'
+import { AgentSessionChat } from '@/features/agent-v2/agent-detail/configure/components/preview/agent-session-chat'
+import { createPublishedSessionTransport } from '@/features/agent-v2/agent-detail/configure/components/preview/session-transport'
+import { useGetWebAppInfo } from '@/service/use-share'
+
+// Published wrapper: binds the web-app published transport for the current share
+// (memoized so the session hook keeps a stable reference) and reads the agent's
+// display metadata from the web-app site info (the published app IS the web app,
+// so no extra agent fetch). A pure session chat — no workspace panel, no legacy
+// chat-messages — reusing the runtime-agnostic AgentSessionChat.
+export function PublishedAgentSessionChat() {
+  const shareCode = useWebAppStore((s) => s.shareCode)
+  const { data: appInfo } = useGetWebAppInfo()
+  const site = appInfo?.site
+  const transport = useMemo(() => createPublishedSessionTransport(shareCode ?? ''), [shareCode])
+  // Published sessions are not addressed by a URL param; the hook picks the most
+  // recent stored session (or creates one) once the instance is probed.
+  const [sessionId, setSessionId] = useState<string | null>(null)
+
+  return (
+    <AgentSessionChat
+      transport={transport}
+      agentName={site?.title}
+      agentIcon={site?.icon}
+      agentIconBackground={site?.icon_background}
+      agentIconType={site?.icon_type}
+      sessionId={sessionId}
+      onSessionIdChange={setSessionId}
+    />
+  )
+}

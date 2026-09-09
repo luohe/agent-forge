@@ -20,9 +20,17 @@
 import type { ProjectedToolEvent } from './session-command-state'
 import type { SessionStreamEvent } from './session-stream-adapter'
 import Cookies from 'js-cookie'
-import { API_PREFIX, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@/config'
+import {
+  API_PREFIX,
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER_NAME,
+  PASSPORT_HEADER_NAME,
+  PUBLIC_API_PREFIX,
+  WEB_APP_SHARE_CODE_HEADER_NAME,
+} from '@/config'
 // oxlint-disable-next-line no-restricted-imports
 import { get, post } from '@/service/base'
+import { getWebAppAccessToken, getWebAppPassport } from '@/service/webapp-auth'
 import { parseSessionEvent } from './session-stream-adapter'
 
 export type PreviewFileRef = {
@@ -51,7 +59,6 @@ export type ProjectedMessage = {
 }
 
 export type SendMessageArgs = {
-  agentId: string
   sessionId: string
   body: {
     client_message_id: string
@@ -61,7 +68,6 @@ export type SendMessageArgs = {
 }
 
 export type SubscribeEventsArgs = {
-  agentId: string
   sessionId: string
   onEvent: (event: SessionStreamEvent) => void
   onError: (code: string, httpStatus?: number) => void
@@ -72,6 +78,13 @@ export type StreamHandle = {
   abort: () => void
 }
 
+// The session transport interface is intentionally free of any runtime identity
+// (agentId / app / share code). Those are construction-time dependencies bound
+// once by a transport factory (createPreviewSessionTransport /
+// createPublishedSessionTransport) into the base path + auth, so every method
+// signature stays the same across surfaces and the session hook is transport-
+// agnostic. A caller MUST memoize the factory result — the hook re-subscribes
+// its events channel whenever the transport reference changes.
 export type SessionTransport = {
   // Inject a message into the session (POST → 200 ack). Events do NOT come back
   // on this call — they arrive on the session-level events channel below.
@@ -79,14 +92,13 @@ export type SessionTransport = {
   // Subscribe to the session's long-lived SSE events channel (all runs +
   // system notices). Returns a handle to abort (leave the session).
   subscribeEvents: (args: SubscribeEventsArgs) => StreamHandle
-  createSession: (agentId: string) => Promise<{ sessionId: string }>
-  listSessions: (agentId: string) => Promise<SessionSummary[]>
+  createSession: () => Promise<{ sessionId: string }>
+  listSessions: () => Promise<SessionSummary[]>
   getSession: (
-    agentId: string,
     sessionId: string,
   ) => Promise<{ instanceStatus: string; messages: ProjectedMessage[] }>
-  stop: (agentId: string, sessionId: string, clientMessageId: string) => Promise<void>
-  uploadFile: (agentId: string, file: File) => Promise<PreviewFileRef>
+  stop: (sessionId: string, clientMessageId: string) => Promise<void>
+  uploadFile: (file: File) => Promise<PreviewFileRef>
 }
 
 const UNAVAILABLE = 'unavailable'
@@ -101,10 +113,6 @@ const INSTANCE_FAULT_CODES = new Set([
   'app_instance_initializing',
 ])
 
-function basePath(agentId: string): string {
-  return `agent/${agentId}/preview/sessions`
-}
-
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError'
 }
@@ -112,70 +120,130 @@ function isAbortError(error: unknown): boolean {
 // A send that failed with a domain fault carries the code so the hook can map
 // it to an instance status (unavailable / maintenance / initializing).
 export class SendMessageError extends Error {
-  constructor(
-    readonly code: string,
-    readonly httpStatus?: number,
-  ) {
+  readonly code: string
+  readonly httpStatus?: number
+  constructor(code: string, httpStatus?: number) {
     super(code)
     this.name = 'SendMessageError'
+    this.code = code
+    this.httpStatus = httpStatus
   }
 }
 
 /**
- * Inject a message into the session (POST → 200 ack). Events are NOT returned
- * here — they arrive on the session-level events channel (subscribeEvents). A
- * domain fault (409 instance status) rejects with a SendMessageError so the
- * caller can surface the instance state.
+ * Build the Preview session transport for one agent. The Console CSRF-cookie
+ * auth and the agent-scoped base path (`agent/<id>/preview/sessions`, on the
+ * Console API prefix) are bound here once, so the returned transport carries no
+ * agentId in any method signature.
  */
-async function sendMessage({ agentId, sessionId, body }: SendMessageArgs): Promise<void> {
-  const url = `${API_PREFIX}/${basePath(agentId)}/${sessionId}/messages`
-  const res = await globalThis.fetch(url, {
-    method: 'POST',
-    mode: 'cors',
-    credentials: 'include',
-    redirect: 'follow',
-    headers: new Headers({
-      [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-      'Content-Type': 'application/json',
-    }),
-    body: JSON.stringify(body),
-  })
-  if (/^[23]\d{2}$/.test(String(res.status))) return
-  const data = (await res.json().catch(() => ({}))) as { code?: string }
-  const code = typeof data?.code === 'string' ? data.code : undefined
-  if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code))
-    throw new SendMessageError(code, 409)
-  throw new SendMessageError(UNAVAILABLE, res.status)
-}
+export function createPreviewSessionTransport(agentId: string): SessionTransport {
+  const basePath = `agent/${agentId}/preview/sessions`
 
-/**
- * Subscribe to the session's long-lived SSE events channel (GET), yielding one
- * flattened event at a time. Mirrors `sseGeneratorPost`'s cookie-auth + abort +
- * line-buffer reader, decoding with `parseSessionEvent`. The stream carries all
- * runs' events plus system notices until the client aborts (leaves the session)
- * or the connection ends (onDone — the caller may resubscribe).
- */
-function subscribeEvents({
-  agentId,
-  sessionId,
-  onEvent,
-  onError,
-  onDone,
-}: SubscribeEventsArgs): StreamHandle {
-  const abortController = new AbortController()
-
-  const url = `${API_PREFIX}/${basePath(agentId)}/${sessionId}/events`
-  const options: RequestInit = {
-    method: 'GET',
-    mode: 'cors',
-    credentials: 'include',
-    redirect: 'follow',
-    signal: abortController.signal,
-    headers: new Headers({
-      [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-    }),
+  async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
+    const url = `${API_PREFIX}/${basePath}/${sessionId}/messages`
+    const res = await globalThis.fetch(url, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: new Headers({
+        [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
+        'Content-Type': 'application/json',
+      }),
+      body: JSON.stringify(body),
+    })
+    if (/^[23]\d{2}$/.test(String(res.status))) return
+    const data = (await res.json().catch(() => ({}))) as { code?: string }
+    const code = typeof data?.code === 'string' ? data.code : undefined
+    if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code))
+      throw new SendMessageError(code, 409)
+    throw new SendMessageError(UNAVAILABLE, res.status)
   }
 
+  function subscribeEvents({
+    sessionId,
+    onEvent,
+    onError,
+    onDone,
+  }: SubscribeEventsArgs): StreamHandle {
+    const abortController = new AbortController()
+
+    const url = `${API_PREFIX}/${basePath}/${sessionId}/events`
+    const options: RequestInit = {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      signal: abortController.signal,
+      headers: new Headers({
+        [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
+      }),
+    }
+
+    readSessionEventStream(url, options, { onEvent, onError, onDone })
+
+    return { abort: () => abortController.abort() }
+  }
+
+  async function createSession(): Promise<{ sessionId: string }> {
+    const data = await post<{ session_id: string }>(basePath)
+    return { sessionId: data.session_id }
+  }
+
+  async function listSessions(): Promise<SessionSummary[]> {
+    const data = await get<SessionSummary[]>(basePath)
+    return Array.isArray(data) ? data : []
+  }
+
+  async function getSession(
+    sessionId: string,
+  ): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
+    const data = await get<{ instance_status?: string; messages?: ProjectedMessage[] }>(
+      `${basePath}/${sessionId}`,
+    )
+    return {
+      instanceStatus:
+        typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
+      messages: Array.isArray(data?.messages) ? data.messages : [],
+    }
+  }
+
+  async function stop(sessionId: string, clientMessageId: string): Promise<void> {
+    await post(`${basePath}/${sessionId}/stop`, {
+      body: { client_message_id: clientMessageId },
+    })
+  }
+
+  async function uploadFile(file: File): Promise<PreviewFileRef> {
+    const form = new FormData()
+    form.append('file', file)
+    const url = `${API_PREFIX}/${basePath}/files`
+    const res = await globalThis.fetch(url, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: new Headers({
+        [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
+      }),
+      body: form,
+    })
+    if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
+    return res.json()
+  }
+
+  return { sendMessage, subscribeEvents, createSession, listSessions, getSession, stop, uploadFile }
+}
+
+// Shared SSE reader for a session events channel: mirrors `sseGeneratorPost`'s
+// abort + line-buffer reader, decoding with `parseSessionEvent`. Auth and URL
+// are supplied by the caller (surface-specific), so Preview (CSRF cookie) and
+// Published (web-app bearer + passport) reuse the exact same stream decoding.
+function readSessionEventStream(
+  url: string,
+  options: RequestInit,
+  { onEvent, onError, onDone }: Pick<SubscribeEventsArgs, 'onEvent' | 'onError' | 'onDone'>,
+): void {
   const fail = (error: unknown) => {
     // Aborts are intentional (leaving the session) — never surface them.
     if (isAbortError(error)) return
@@ -223,63 +291,144 @@ function subscribeEvents({
       read()
     })
     .catch(fail)
-
-  return { abort: () => abortController.abort() }
 }
 
-async function createSession(agentId: string): Promise<{ sessionId: string }> {
-  const data = await post<{ session_id: string }>(basePath(agentId))
-  return { sessionId: data.session_id }
-}
-
-async function listSessions(agentId: string): Promise<SessionSummary[]> {
-  const data = await get<SessionSummary[]>(basePath(agentId))
-  return Array.isArray(data) ? data : []
-}
-
-async function getSession(
-  agentId: string,
-  sessionId: string,
-): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
-  const data = await get<{ instance_status?: string; messages?: ProjectedMessage[] }>(
-    `${basePath(agentId)}/${sessionId}`,
-  )
-  return {
-    instanceStatus: typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
-    messages: Array.isArray(data?.messages) ? data.messages : [],
+// Web-app auth for the Published surface: the shared runtime's published web API
+// authenticates the end user by the same triple the rest of the web app sends —
+// a bearer access token, the per-share passport, and the share code header. The
+// backend derives the app (and its tenant) from these; the client never carries
+// an agentId. Bound once into the published transport's headers.
+function publishedAuthHeaders(shareCode: string, extra?: Record<string, string>): Headers {
+  const headers = new Headers(extra)
+  const accessToken = getWebAppAccessToken()
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+  if (shareCode) {
+    headers.set(WEB_APP_SHARE_CODE_HEADER_NAME, shareCode)
+    headers.set(PASSPORT_HEADER_NAME, getWebAppPassport(shareCode))
   }
+  return headers
 }
 
-async function stop(agentId: string, sessionId: string, clientMessageId: string): Promise<void> {
-  await post(`${basePath(agentId)}/${sessionId}/stop`, {
-    body: { client_message_id: clientMessageId },
-  })
+async function publishedJson<T>(url: string, init: RequestInit, fallback: T): Promise<T> {
+  const res = await globalThis.fetch(url, init)
+  if (!/^[23]\d{2}$/.test(String(res.status))) throw new SendMessageError(UNAVAILABLE, res.status)
+  return (await res.json().catch(() => fallback)) as T
 }
 
-async function uploadFile(agentId: string, file: File): Promise<PreviewFileRef> {
-  const form = new FormData()
-  form.append('file', file)
-  const url = `${API_PREFIX}/${basePath(agentId)}/files`
-  const res = await globalThis.fetch(url, {
-    method: 'POST',
-    mode: 'cors',
-    credentials: 'include',
-    redirect: 'follow',
-    headers: new Headers({
-      [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-    }),
-    body: form,
-  })
-  if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
-  return res.json()
-}
+/**
+ * Build the Published session transport for one shared web-app. The web-app auth
+ * triple (bearer + passport + share-code header) and the token-scoped base path
+ * (`agent/sessions`, on the PUBLIC API prefix) are bound here once; the backend
+ * derives the app + tenant from the auth, so no agentId appears in any method.
+ * The interface is identical to Preview's, so the session hook is unchanged.
+ */
+export function createPublishedSessionTransport(shareCode: string): SessionTransport {
+  const basePath = `${PUBLIC_API_PREFIX}/agent/sessions`
 
-export const previewSessionTransport: SessionTransport = {
-  sendMessage,
-  subscribeEvents,
-  createSession,
-  listSessions,
-  getSession,
-  stop,
-  uploadFile,
+  async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
+    const res = await globalThis.fetch(`${basePath}/${sessionId}/messages`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    })
+    if (/^[23]\d{2}$/.test(String(res.status))) return
+    const data = (await res.json().catch(() => ({}))) as { code?: string }
+    const code = typeof data?.code === 'string' ? data.code : undefined
+    if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code))
+      throw new SendMessageError(code, 409)
+    throw new SendMessageError(UNAVAILABLE, res.status)
+  }
+
+  function subscribeEvents({
+    sessionId,
+    onEvent,
+    onError,
+    onDone,
+  }: SubscribeEventsArgs): StreamHandle {
+    const abortController = new AbortController()
+    const options: RequestInit = {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      signal: abortController.signal,
+      headers: publishedAuthHeaders(shareCode),
+    }
+    readSessionEventStream(`${basePath}/${sessionId}/events`, options, { onEvent, onError, onDone })
+    return { abort: () => abortController.abort() }
+  }
+
+  async function createSession(): Promise<{ sessionId: string }> {
+    const data = await publishedJson<{ session_id?: string }>(
+      basePath,
+      {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'include',
+        redirect: 'follow',
+        headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+      },
+      {},
+    )
+    return { sessionId: typeof data.session_id === 'string' ? data.session_id : '' }
+  }
+
+  async function listSessions(): Promise<SessionSummary[]> {
+    const data = await publishedJson<SessionSummary[]>(
+      basePath,
+      {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'include',
+        redirect: 'follow',
+        headers: publishedAuthHeaders(shareCode),
+      },
+      [],
+    )
+    return Array.isArray(data) ? data : []
+  }
+
+  async function getSession(
+    sessionId: string,
+  ): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
+    const data = await publishedJson<{ instance_status?: string; messages?: ProjectedMessage[] }>(
+      `${basePath}/${sessionId}`,
+      {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'include',
+        redirect: 'follow',
+        headers: publishedAuthHeaders(shareCode),
+      },
+      {},
+    )
+    return {
+      instanceStatus:
+        typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
+      messages: Array.isArray(data?.messages) ? data.messages : [],
+    }
+  }
+
+  async function stop(sessionId: string, clientMessageId: string): Promise<void> {
+    await globalThis.fetch(`${basePath}/${sessionId}/stop`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ client_message_id: clientMessageId }),
+    })
+  }
+
+  // Published attachments are unsupported (the backend rejects them with 422); a
+  // clear client-side error keeps the contract explicit rather than posting a
+  // request the runtime will refuse.
+  async function uploadFile(): Promise<PreviewFileRef> {
+    throw new Error('file upload is not supported for published sessions')
+  }
+
+  return { sendMessage, subscribeEvents, createSession, listSessions, getSession, stop, uploadFile }
 }

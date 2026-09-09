@@ -35,12 +35,7 @@ describe('AgentPreviewSessionList', () => {
     )
     const transport = createFakeTransport({ listSessions })
     render(
-      <AgentPreviewSessionList
-        agentId="a"
-        activeSessionId={null}
-        transport={transport}
-        onSelect={vi.fn()}
-      />,
+      <AgentPreviewSessionList activeSessionId={null} transport={transport} onSelect={vi.fn()} />,
     )
     expect(await screen.findByText('在项目中创建 txt 文件')).toBeInTheDocument()
     expect(screen.getByText('s2-uuid-xxxx')).toBeInTheDocument()
@@ -58,12 +53,7 @@ describe('AgentPreviewSessionList', () => {
     )
     const transport = createFakeTransport({ listSessions })
     render(
-      <AgentPreviewSessionList
-        agentId="a"
-        activeSessionId={null}
-        transport={transport}
-        onSelect={vi.fn()}
-      />,
+      <AgentPreviewSessionList activeSessionId={null} transport={transport} onSelect={vi.fn()} />,
     )
     expect(
       await screen.findByText('agentV2.agentDetail.configure.preview.sessionList.group.today'),
@@ -81,19 +71,14 @@ describe('AgentPreviewSessionList', () => {
     const onSelect = vi.fn()
     const transport = createFakeTransport({ createSession })
     render(
-      <AgentPreviewSessionList
-        agentId="a"
-        activeSessionId={null}
-        transport={transport}
-        onSelect={onSelect}
-      />,
+      <AgentPreviewSessionList activeSessionId={null} transport={transport} onSelect={onSelect} />,
     )
     fireEvent.click(
       await screen.findByRole('button', {
         name: 'agentV2.agentDetail.configure.preview.sessionList.new',
       }),
     )
-    await waitFor(() => expect(createSession).toHaveBeenCalledWith('a'))
+    await waitFor(() => expect(createSession).toHaveBeenCalledWith())
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith('new-1'))
   })
 
@@ -111,7 +96,6 @@ describe('AgentPreviewSessionList', () => {
     const transport = createFakeTransport({ listSessions })
     const { rerender } = render(
       <AgentPreviewSessionList
-        agentId="a"
         activeSessionId="new-1"
         transport={transport}
         onSelect={vi.fn()}
@@ -124,7 +108,6 @@ describe('AgentPreviewSessionList', () => {
     // the bump must re-fetch to pull it in.
     rerender(
       <AgentPreviewSessionList
-        agentId="a"
         activeSessionId="new-1"
         transport={transport}
         onSelect={vi.fn()}
@@ -143,7 +126,6 @@ describe('AgentPreviewSessionList', () => {
     const transport = createFakeTransport({ listSessions })
     const { rerender } = render(
       <AgentPreviewSessionList
-        agentId="a"
         activeSessionId="s1"
         transport={transport}
         onSelect={vi.fn()}
@@ -158,7 +140,6 @@ describe('AgentPreviewSessionList', () => {
     // changed, so the bump must be ignored (this is the every-message re-fetch bug).
     rerender(
       <AgentPreviewSessionList
-        agentId="a"
         activeSessionId="s1"
         transport={transport}
         onSelect={vi.fn()}
@@ -174,7 +155,6 @@ describe('AgentPreviewSessionList', () => {
     const transport = createFakeTransport({ listSessions })
     const { rerender } = render(
       <AgentPreviewSessionList
-        agentId="a"
         activeSessionId={null}
         transport={transport}
         onSelect={vi.fn()}
@@ -187,7 +167,6 @@ describe('AgentPreviewSessionList', () => {
     // fetching here would race the backend (session not yet listed), so we must NOT.
     rerender(
       <AgentPreviewSessionList
-        agentId="a"
         activeSessionId="new-1"
         transport={transport}
         onSelect={vi.fn()}
@@ -210,12 +189,7 @@ describe('AgentPreviewSessionList', () => {
     )
     const transport = createFakeTransport({ listSessions })
     render(
-      <AgentPreviewSessionList
-        agentId="a"
-        activeSessionId="s1"
-        transport={transport}
-        onSelect={vi.fn()}
-      />,
+      <AgentPreviewSessionList activeSessionId="s1" transport={transport} onSelect={vi.fn()} />,
     )
     const active = await screen.findByText('first')
     expect(active.closest('button')).toHaveAttribute('aria-current', 'true')
@@ -229,12 +203,7 @@ describe('AgentPreviewSessionList', () => {
     )
     const transport = createFakeTransport({ listSessions })
     render(
-      <AgentPreviewSessionList
-        agentId="a"
-        activeSessionId={null}
-        transport={transport}
-        onSelect={onSelect}
-      />,
+      <AgentPreviewSessionList activeSessionId={null} transport={transport} onSelect={onSelect} />,
     )
     fireEvent.click(await screen.findByText('first'))
     expect(onSelect).toHaveBeenCalledWith('s1')
