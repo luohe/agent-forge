@@ -299,6 +299,7 @@ def build_provisioning_instance_service():
         scheduler=PgNodeScheduler(session_factory=session_factory.create_session),
         node_ensure=_make_node_ensure(client_factory=client_factory),
         node_recreate=_make_node_recreate(client_factory=client_factory),
+        apps_root=dify_config.AGENT_NODE_APPS_ROOT,
     )
 
 
