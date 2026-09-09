@@ -66,7 +66,12 @@ def _identity(role: RuntimeRole = RuntimeRole.PREVIEW) -> ResolvedRuntimeIdentit
     )
 
 
-def _instance(status: str = "ready", generation: int = 3) -> InstanceBinding:
+def _instance(
+    status: str = "ready",
+    generation: int = 3,
+    *,
+    applied_config_fingerprint: str | None = "fingerprint-a",
+) -> InstanceBinding:
     return InstanceBinding(
         instance_id="instance-a",
         app_id="app-a",
@@ -74,6 +79,7 @@ def _instance(status: str = "ready", generation: int = 3) -> InstanceBinding:
         node_id="node-a",
         status=status,
         generation=generation,
+        applied_config_fingerprint=applied_config_fingerprint,
     )
 
 
@@ -353,3 +359,95 @@ def test_stop_targets_current_session_run() -> None:
 
     assert result.accepted is True
     gateway.stop.assert_called_once_with(_instance().key, StopTarget(session_id="session-a"))
+
+
+# --- C6 端2: transparent config-drift refresh -------------------------------
+
+
+def _drifted_instance(status: str = "ready") -> InstanceBinding:
+    # applied fingerprint differs from the resolver's desired "fingerprint-a".
+    return _instance(status=status, applied_config_fingerprint="stale-fingerprint")
+
+
+def test_send_on_drift_requests_rebuild_but_still_serves_from_current_container() -> None:
+    # A config save happened: the running container's applied fingerprint no longer
+    # matches desired. The request must trigger a background rebuild AND still serve
+    # this turn from the old container (transparent, non-blocking, never 409).
+    facade, _, _, instances, _, gateway = _facade(instance=_drifted_instance())
+    gateway.send.return_value = {"accepted": True, "run_id": "run-a"}
+
+    result = facade.send(
+        _request(),
+        "session-a",
+        RuntimeInput(client_message_id="message-a", text="hello"),
+    )
+
+    assert result.accepted is True  # served from the current container, not blocked
+    instances.request_rebuild.assert_called_once_with(_identity())
+    gateway.send.assert_called_once()  # the old container still handled this turn
+
+
+def test_no_drift_when_applied_matches_desired_does_not_rebuild() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())  # applied == desired
+    gateway.send.return_value = {"accepted": True}
+
+    facade.send(_request(), "session-a", RuntimeInput(client_message_id="message-a", text="hi"))
+
+    instances.request_rebuild.assert_not_called()
+
+
+def test_unknown_applied_fingerprint_is_not_treated_as_drift() -> None:
+    # A pre-C6 instance / bare ensure has applied=None. That is "unknown", not
+    # "different" — it must NOT trigger a rebuild loop.
+    facade, _, _, instances, _, gateway = _facade(instance=_instance(applied_config_fingerprint=None))
+    gateway.send.return_value = {"accepted": True}
+
+    facade.send(_request(), "session-a", RuntimeInput(client_message_id="message-a", text="hi"))
+
+    instances.request_rebuild.assert_not_called()
+
+
+def test_initializing_instance_is_not_probed_for_drift() -> None:
+    # While a rebuild is in flight the instance is INITIALIZING (non-serviceable):
+    # applied is still stale and desired is new, but drift must NOT re-trigger —
+    # this is the idempotency guard that prevents an infinite rebuild storm.
+    facade, _, _, instances, gateways, _ = _facade(instance=_drifted_instance(status="initializing"))
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(_request(), "session-a", RuntimeInput(client_message_id="message-a", text="hi"))
+
+    instances.request_rebuild.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_get_session_on_drift_requests_rebuild_but_returns_current_history() -> None:
+    # Viewing a session (not sending) must also trigger the transparent refresh, so
+    # a user who only reads still converges — and still sees the current history.
+    facade, _, _, instances, _, gateway = _facade(instance=_drifted_instance())
+    gateway.history.return_value = [{"role": "user", "content": "hi"}]
+
+    detail = facade.get_session(_request(), "session-a")
+
+    assert detail.instance_status == "ready"
+    assert detail.messages == [{"role": "user", "content": "hi"}]
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_list_sessions_on_drift_requests_rebuild_but_returns_current_list() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_drifted_instance())
+    gateway.list_sessions.return_value = [{"session_id": "session-a"}]
+
+    result = facade.list_sessions(_request())
+
+    assert result == [{"session_id": "session-a"}]
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_subscribe_events_on_drift_requests_rebuild_but_still_opens_stream() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_drifted_instance())
+    gateway.subscribe.return_value = _FakeSubscription([])
+
+    subscription = facade.subscribe_events(_request(), "session-a")
+    list(subscription)
+
+    instances.request_rebuild.assert_called_once_with(_identity())

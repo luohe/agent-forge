@@ -91,6 +91,18 @@ def _load_agent_config(app_id: str, tenant_id: str):
     ``None`` when the app has no bound agent / no active snapshot (nothing to
     inject — provisioning falls back to a bare ensure).
     """
+    snapshot = _load_active_snapshot(app_id, tenant_id)
+    return snapshot.config_snapshot if snapshot is not None else None
+
+
+def _load_active_snapshot(app_id: str, tenant_id: str):
+    """Load the bound Agent's active ``AgentConfigSnapshot`` row for an app, or None.
+
+    Same owner chain as ``_load_agent_config`` (app → bound agent → active
+    snapshot), but returns the snapshot *row* so callers can read its identity
+    (id) and version alongside the config body. Tenant boundary is enforced by
+    scoping the app lookup to ``tenant_id`` (never trust an ambient value).
+    """
     from sqlalchemy import select
 
     from core.db.session_factory import session_factory
@@ -104,8 +116,7 @@ def _load_agent_config(app_id: str, tenant_id: str):
         agent = app.agent_app_binding_with_session(session=session)
         if agent is None or not agent.active_config_snapshot_id:
             return None
-        snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
-        return snapshot.config_snapshot if snapshot is not None else None
+        return session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
 
 
 def _resolve_credentials(tenant_id: str, model_config):
@@ -156,23 +167,58 @@ def resolve_runtime_env(*, app_id: str, tenant_id: str) -> dict[str, str] | None
     )
 
 
+def resolve_applied_config(*, app_id: str, tenant_id: str):
+    """Resolve the config identity actually injected into the container, or None.
+
+    Deliberately independent of :func:`resolve_runtime_env`: it fingerprints the
+    active snapshot's config body (the SAME dict, via the SAME shared function the
+    request resolver uses), so ``applied == desired`` for an unchanged config —
+    *regardless of whether credentials resolved*. A missing credential degrades
+    env injection to a bare ensure, but the config still exists and its
+    fingerprint must still be recorded; otherwise ``applied(None) != desired``
+    would rebuild the container on every request forever (the drift loop trap).
+
+    Returns ``None`` only when there is genuinely no config to apply (no bound
+    agent / no active snapshot) — a bare ensure with no fingerprint to write.
+    """
+    from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
+    from services.agent_app_instance_service import AppliedConfigIdentity
+
+    snapshot = _load_active_snapshot(app_id, tenant_id)
+    if snapshot is None:
+        return None
+    return AppliedConfigIdentity(
+        source_kind="active_snapshot",
+        source_id=str(snapshot.id),
+        fingerprint=config_fingerprint(snapshot.config_snapshot_dict),
+    )
+
+
 def _make_node_ensure(*, client_factory):
-    """Build the node_ensure closure: resolve config → env, then Node Agent ensure.
+    """Build the node_ensure closure: resolve config → env, ensure, return applied id.
 
     The owning tenant is re-derived from the trusted apps row by ``app_id`` inside
     the closure (never trust an ambient value — api-tenant-boundary), so config
     resolution is scoped to the app's real tenant. Config resolution runs outside
     any DB write txn and must never raise past here — a resolution failure degrades
     to a bare ensure so a half-provisioned app still comes up.
+
+    Returns the :class:`AppliedConfigIdentity` actually injected (or ``None`` for a
+    bare ensure / stale operation) so the service can write it back onto the
+    instance row — the "applied" side of the drift comparison. The fingerprint is
+    resolved from config existence, not from ``runtime_env``, so a credential-less
+    bare ensure still records the fingerprint and does not loop (see
+    :func:`resolve_applied_config`).
     """
 
-    def node_ensure(operation) -> None:
+    def node_ensure(operation):
         if not operation.is_current():
-            return
+            return None
         tenant_id = _resolve_tenant_id(operation.key.app_id)
         runtime_env = resolve_runtime_env(app_id=operation.key.app_id, tenant_id=tenant_id) if tenant_id else None
+        applied_config = resolve_applied_config(app_id=operation.key.app_id, tenant_id=tenant_id) if tenant_id else None
         if not operation.is_current():
-            return
+            return None
         client = client_factory(operation.node_id)
         client.ensure(
             operation.key,
@@ -181,6 +227,7 @@ def _make_node_ensure(*, client_factory):
             local_data_path=operation.local_data_path,
             runtime_env=runtime_env,
         )
+        return applied_config
 
     return node_ensure
 

@@ -89,6 +89,7 @@ class AgentSessionRuntimeFacade:
         instance = self._instances.resolve(identity)
         if instance is None or instance.status not in _SERVICEABLE_STATUSES:
             return []
+        self._maybe_refresh_on_drift(identity, instance)
         try:
             return self._gateway(instance).list_sessions(instance.key)
         except RuntimeContainerGone:
@@ -108,6 +109,7 @@ class AgentSessionRuntimeFacade:
             if instance.status == "unavailable":
                 self._instances.request_rebuild(identity)
             return self._empty_detail(identity, session_id, "initializing")
+        self._maybe_refresh_on_drift(identity, instance)
         try:
             messages = self._gateway(instance).history(instance.key, session_id)
         except RuntimeContainerGone:
@@ -181,7 +183,28 @@ class AgentSessionRuntimeFacade:
             raise InstanceInitializing("runtime instance is being rebuilt")
         if instance.status not in _SERVICEABLE_STATUSES:
             raise InstanceInitializing("runtime instance is still initializing")
+        self._maybe_refresh_on_drift(identity, instance)
         return instance
+
+    def _maybe_refresh_on_drift(self, identity: ResolvedRuntimeIdentity, instance: InstanceBinding) -> None:
+        """Trigger a background rebuild when a serviceable instance's applied config
+        no longer matches the desired one, without disturbing the current request.
+
+        A config save activates a new snapshot, so the desired fingerprint moves
+        ahead of the fingerprint the running container was built with. This asks
+        the lifecycle owner to rebuild (which claims a new generation and moves the
+        instance to INITIALIZING), while the caller keeps serving this turn from the
+        current container — transparent and non-blocking, never a 409.
+
+        Only called on a serviceable instance, so an in-flight rebuild
+        (INITIALIZING) is never re-probed: that is the idempotency guard against a
+        rebuild storm while ``applied`` is still stale and ``desired`` is new. A
+        missing ``applied`` fingerprint (pre-C6 row / bare ensure) is "unknown", not
+        "different", so it never triggers a rebuild.
+        """
+        applied = instance.applied_config_fingerprint
+        if applied is not None and applied != identity.config_identity.fingerprint:
+            self._instances.request_rebuild(identity)
 
     def _heal_container(self, identity: ResolvedRuntimeIdentity, instance: InstanceBinding) -> None:
         if self._instances.mark_unavailable(instance):

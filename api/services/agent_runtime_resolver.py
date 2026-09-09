@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable
 from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
+from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint as _config_fingerprint
 from core.agent_sdk.application.session_runtime.contracts import (
     ConfigIdentity,
     ResolvedRuntimeIdentity,
@@ -100,11 +99,6 @@ class RoleAwareRuntimeResolver:
             if agent is None:
                 raise RuntimeTargetNotFound("published Agent not found")
         raise PublishedRuntimeUnsupported("published frozen configuration is not available")
-
-
-def _config_fingerprint(config: dict[str, Any]) -> str:
-    payload = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    return hashlib.sha256(payload).hexdigest()
 
 
 def resolve_preview_agent_app(*, session: Session, tenant_id: str, agent_id: str) -> tuple[Any, Any] | None:

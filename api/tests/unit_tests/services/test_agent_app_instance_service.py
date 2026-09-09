@@ -842,3 +842,83 @@ def test_refresh_config_marks_unavailable_on_rebuild_failure(session_factory) ->
     with session_factory() as session:
         inst = session.query(AgentAppInstance).filter_by(app_id=app_id).one()
         assert inst.status == AppInstanceStatus.UNAVAILABLE
+
+
+# --- C6 端1c: finalize writes back the applied config fingerprint ------------
+
+
+def test_create_instance_writes_back_applied_config_from_node_ensure(session_factory) -> None:
+    # node_ensure returns the config identity it actually injected; finalize must
+    # persist it so the drift check has an "applied" side to compare against.
+    app_id = "ca000000-0000-0000-0000-000000000001"
+    applied = AppliedConfigIdentity(source_kind="active_snapshot", source_id="snap-1", fingerprint="a" * 64)
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: applied,
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.applied_config_source_kind == "active_snapshot"
+    assert resolved.applied_config_source_id == "snap-1"
+    assert resolved.applied_config_fingerprint == "a" * 64
+
+
+def test_create_instance_leaves_applied_config_none_when_node_ensure_returns_none(session_factory) -> None:
+    # A bare ensure (no returned identity) keeps applied_config NULL — nothing to
+    # write, and the drift check treats a missing applied as "unknown".
+    app_id = "ca000000-0000-0000-0000-000000000002"
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: None,
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.applied_config_fingerprint is None
+
+
+def test_refresh_config_writes_back_applied_config_from_node_ensure(session_factory) -> None:
+    # A rebuild triggered by a config save must record the NEW fingerprint, so a
+    # subsequent request sees applied == desired and stops re-triggering drift.
+    app_id = "ca000000-0000-0000-0000-000000000003"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+    applied = AppliedConfigIdentity(source_kind="active_snapshot", source_id="snap-2", fingerprint="b" * 64)
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=lambda operation: applied,
+        node_recreate=lambda operation: None,
+    )
+
+    resolved = service.refresh_config(app_id=app_id)
+
+    assert resolved is not None
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.applied_config_fingerprint == "b" * 64
+
+
+def test_ensure_running_writes_back_applied_config_from_node_ensure(session_factory) -> None:
+    app_id = "ca000000-0000-0000-0000-000000000004"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+    applied = AppliedConfigIdentity(source_kind="active_snapshot", source_id="snap-3", fingerprint="c" * 64)
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=lambda operation: applied,
+    )
+
+    resolved = service.ensure_running(app_id=app_id)
+
+    assert resolved is not None
+    assert resolved.applied_config_fingerprint == "c" * 64

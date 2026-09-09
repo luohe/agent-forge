@@ -28,9 +28,7 @@ logger = logging.getLogger(__name__)
 _UNAVAILABLE_STATUSES = frozenset({AppInstanceStatus.UNAVAILABLE, AppInstanceStatus.DELETING})
 _PROVISIONED_STATUSES = frozenset({AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.STOPPED})
 _CREATE_REDRIVE_STATUSES = frozenset({AppInstanceStatus.UNAVAILABLE})
-_ENSURE_CLAIM_STATUSES = frozenset(
-    {AppInstanceStatus.READY, AppInstanceStatus.STOPPED, AppInstanceStatus.UNAVAILABLE}
-)
+_ENSURE_CLAIM_STATUSES = frozenset({AppInstanceStatus.READY, AppInstanceStatus.STOPPED, AppInstanceStatus.UNAVAILABLE})
 _REFRESH_CLAIM_STATUSES = _PROVISIONED_STATUSES | {AppInstanceStatus.UNAVAILABLE}
 _DEFAULT_INITIALIZING_LEASE = timedelta(minutes=5)
 
@@ -102,7 +100,7 @@ class AgentAppInstanceService:
         runtime: _RuntimeLike,
         app_resolver: Callable[[str, str], str | None] | None = None,
         scheduler: _SchedulerLike | None = None,
-        node_ensure: Callable[[RuntimeLifecycleOperation], None] | None = None,
+        node_ensure: Callable[[RuntimeLifecycleOperation], AppliedConfigIdentity | None] | None = None,
         node_recreate: Callable[[RuntimeLifecycleOperation], None] | None = None,
         node_cleanup: Callable[[RuntimeLifecycleOperation], None] | None = None,
         apps_root: str = "/data/agent-apps",
@@ -408,9 +406,10 @@ class AgentAppInstanceService:
             generation=generation,
             local_data_path=data_path,
         )
+        applied_config: AppliedConfigIdentity | None = None
         try:
             if self._node_ensure is not None and operation.is_current():
-                self._node_ensure(operation)
+                applied_config = self._node_ensure(operation)
         except Exception:
             self.transition(
                 app_id,
@@ -427,6 +426,7 @@ class AgentAppInstanceService:
             runtime_role=runtime_role,
             instance_id=instance_id,
             generation=generation,
+            applied_config=applied_config,
         )
         resolved = self.get_instance(app_id, runtime_role=runtime_role, tenant_id=tenant_id)
         if not finalized:
@@ -516,9 +516,10 @@ class AgentAppInstanceService:
             generation=generation,
             local_data_path=instance.local_data_path,
         )
+        applied_config: AppliedConfigIdentity | None = None
         try:
             if self._node_ensure is not None and operation.is_current():
-                self._node_ensure(operation)
+                applied_config = self._node_ensure(operation)
         except Exception:
             self.transition(
                 app_id,
@@ -534,6 +535,7 @@ class AgentAppInstanceService:
             runtime_role=runtime_role,
             instance_id=instance.instance_id,
             generation=generation,
+            applied_config=applied_config,
         )
         resolved = self.get_instance(app_id, runtime_role=runtime_role)
         if not finalized:

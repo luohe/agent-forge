@@ -264,3 +264,105 @@ def test_node_ensure_bare_when_tenant_unresolved(monkeypatch: pytest.MonkeyPatch
     node_ensure(_operation())
 
     assert captured["runtime_env"] is None
+
+
+# --- C6 端1b: resolve_applied_config + node_ensure returns the applied identity ---
+
+
+def _snapshot(agent_id="agent-1", snapshot_id="snap-1", version=7):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        id=snapshot_id,
+        agent_id=agent_id,
+        version=version,
+        config_snapshot_dict=_agent_config().model_dump(mode="json"),
+    )
+
+
+def test_resolve_applied_config_fingerprints_the_active_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The applied config identity must fingerprint the SAME dict the resolver
+    # fingerprints (snapshot.config_snapshot_dict) with the SAME shared function,
+    # so applied == desired for an unchanged config.
+    import tasks.create_agent_app_instance_task as task_module
+    from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
+
+    snapshot = _snapshot()
+    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: snapshot)
+
+    applied = task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9")
+
+    assert applied is not None
+    assert applied.source_kind == "active_snapshot"
+    assert applied.source_id == "snap-1"
+    assert applied.fingerprint == config_fingerprint(snapshot.config_snapshot_dict)
+
+
+def test_resolve_applied_config_is_independent_of_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Credential resolution failure yields a bare ensure (runtime_env=None), but
+    # the config still EXISTS, so the applied fingerprint must still be written.
+    # If it went None here, applied(None) != desired(non-None) would loop forever.
+    import tasks.create_agent_app_instance_task as task_module
+
+    snapshot = _snapshot()
+    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: snapshot)
+
+    applied = task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9")
+
+    assert applied is not None
+    assert applied.fingerprint  # present regardless of credential outcome
+
+
+def test_resolve_applied_config_returns_none_without_active_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+
+    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: None)
+
+    assert task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9") is None
+
+
+def test_node_ensure_returns_applied_config_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The node_ensure closure must hand the applied config identity back to the
+    # service so finalize can write it onto the instance row.
+    import tasks.create_agent_app_instance_task as task_module
+    from services.agent_app_instance_service import AppliedConfigIdentity
+
+    identity = AppliedConfigIdentity(source_kind="active_snapshot", source_id="snap-1", fingerprint="a" * 64)
+
+    class _FakeClient:
+        def ensure(self, key, **kwargs):
+            pass
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: None)
+    monkeypatch.setattr(task_module, "resolve_applied_config", lambda *, app_id, tenant_id: identity)
+
+    node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
+    result = node_ensure(_operation())
+
+    assert result == identity
+
+
+def test_node_ensure_returns_none_when_no_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+
+    class _FakeClient:
+        def ensure(self, key, **kwargs):
+            pass
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: None)
+    monkeypatch.setattr(task_module, "resolve_applied_config", lambda *, app_id, tenant_id: None)
+
+    node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
+    result = node_ensure(_operation())
+
+    assert result is None
+
+
+def test_node_ensure_returns_none_for_stale_operation(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A stale operation must skip both the client side effect and the fingerprint.
+    import tasks.create_agent_app_instance_task as task_module
+
+    node_ensure = task_module._make_node_ensure(client_factory=Mock())
+    assert node_ensure(_operation(is_current=lambda: False)) is None
