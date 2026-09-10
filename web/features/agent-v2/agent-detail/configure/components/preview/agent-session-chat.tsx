@@ -23,6 +23,11 @@ import { projectTaskList } from './task-list-state'
 const DEGRADED_STATUSES = new Set(['unavailable', 'maintenance'])
 const IDLE_INPUT_PLACEHOLDER = 'Message…'
 const RUNNING_INPUT_PLACEHOLDER = 'Queue another message…'
+// System notices are informational ("glance and gone"): auto-dismiss each from
+// the header banner after this long. The underlying systemNotices array is
+// never mutated (init notices still feed the permission label) — this only
+// hides them from the banner.
+const SYSTEM_NOTICE_DISMISS_MS = 6000
 
 const PERMISSION_LABELS: Record<string, string> = {
   default: 'Default',
@@ -189,6 +194,11 @@ export function AgentSessionChat({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [isStopping, setIsStopping] = useState(false)
   const isStoppingRef = useRef(false)
+  // Ids of system notices already auto-dismissed from the header banner. The
+  // underlying systemNotices array is append-only (never dropped, so init still
+  // feeds the permission label); this set hides them from the banner after a
+  // short delay so notices read as "glance and gone" rather than piling up.
+  const [dismissedNoticeIds, setDismissedNoticeIds] = useState<ReadonlySet<string>>(() => new Set())
   const session: UseAgentSessionResult = useAgentSession({
     sessionId,
     transport,
@@ -309,6 +319,52 @@ export function AgentSessionChat({
     [handleSend, handleStop, refresh],
   )
 
+  // init is launch metadata and hook.* is internal plumbing — neither is a
+  // user-facing notice, so filter them out of the banner (they still reach the
+  // client; this is a rendering choice, not a drop). Then keep only the latest
+  // notice per type (a reconnect/refresh can re-emit the same kind repeatedly)
+  // and cap the banner so it never floods the header.
+  const meaningfulNotices = useMemo(() => {
+    const meaningful = (systemNotices ?? []).filter(
+      (n) => n.type !== 'init' && !n.type.startsWith('hook.'),
+    )
+    const latestByType = new Map<string, PreviewSystemNotice>()
+    for (const n of meaningful) latestByType.set(n.type, n)
+    return [...latestByType.values()].slice(-3)
+  }, [systemNotices])
+  const visibleSystemNotices = useMemo(
+    () => meaningfulNotices.filter((notice) => !dismissedNoticeIds.has(notice.id)),
+    [meaningfulNotices, dismissedNoticeIds],
+  )
+
+  // Auto-dismiss each notice from the banner a short while after it first
+  // appears, so notices read as "glance and gone" instead of piling up.
+  // Timers are keyed by notice id and scheduled exactly once per notice, so a
+  // later notice arriving (or another dismissing) never resets a countdown.
+  const dismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  useEffect(() => {
+    for (const notice of meaningfulNotices) {
+      if (dismissTimersRef.current.has(notice.id)) continue
+      const timer = setTimeout(() => {
+        dismissTimersRef.current.delete(notice.id)
+        setDismissedNoticeIds((prev) => {
+          if (prev.has(notice.id)) return prev
+          const next = new Set(prev)
+          next.add(notice.id)
+          return next
+        })
+      }, SYSTEM_NOTICE_DISMISS_MS)
+      dismissTimersRef.current.set(notice.id, timer)
+    }
+  }, [meaningfulNotices])
+  useEffect(() => {
+    const timers = dismissTimersRef.current
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
   if (DEGRADED_STATUSES.has(instanceStatus)) {
     return (
       <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
@@ -334,19 +390,6 @@ export function AgentSessionChat({
   const permissionLabel = getSessionPermissionLabel(systemNotices ?? [])
   const agentDisplayName =
     agentName || t(($) => $['agentDetail.configure.preview.empty.defaultAgentName'])
-  // init is launch metadata and hook.* is internal plumbing — neither is a
-  // user-facing notice, so filter them out of the banner (they still reach the
-  // client; this is a rendering choice, not a drop). Then keep only the latest
-  // notice per type (a reconnect/refresh can re-emit the same kind repeatedly)
-  // and cap the banner so it never floods the header.
-  const visibleSystemNotices = (() => {
-    const meaningful = (systemNotices ?? []).filter(
-      (n) => n.type !== 'init' && !n.type.startsWith('hook.'),
-    )
-    const latestByType = new Map<string, PreviewSystemNotice>()
-    for (const n of meaningful) latestByType.set(n.type, n)
-    return [...latestByType.values()].slice(-3)
-  })()
 
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden">

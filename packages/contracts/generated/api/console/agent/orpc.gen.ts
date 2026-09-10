@@ -8,6 +8,8 @@ import {
   zGetAgentByAgentIdComposerPath,
   zGetAgentByAgentIdComposerResponse,
   zGetAgentByAgentIdPath,
+  zGetAgentByAgentIdPreviewSessionsBySessionIdEventsPath,
+  zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse,
   zGetAgentByAgentIdPreviewSessionsBySessionIdPath,
   zGetAgentByAgentIdPreviewSessionsBySessionIdResponse,
   zGetAgentByAgentIdPreviewSessionsPath,
@@ -24,6 +26,8 @@ import {
   zPostAgentByAgentIdPreviewSessionsFilesResponse,
   zPostAgentByAgentIdPreviewSessionsPath,
   zPostAgentByAgentIdPreviewSessionsResponse,
+  zPostAgentByAgentIdPublishPath,
+  zPostAgentByAgentIdPublishResponse,
   zPostAgentResponse,
   zPutAgentByAgentIdComposerBody,
   zPutAgentByAgentIdComposerPath,
@@ -66,7 +70,7 @@ export const composer = {
 }
 
 /**
- * Upload a file to the bound App's workspace/uploads via the Node Agent
+ * Upload remains on the existing Preview path until attachment materialization
  */
 export const post = oc
   .route({
@@ -74,7 +78,7 @@ export const post = oc
     method: 'POST',
     operationId: 'postAgentByAgentIdPreviewSessionsFiles',
     path: '/agent/{agent_id}/preview/sessions/files',
-    summary: "Upload a file to the bound App's workspace/uploads via the Node Agent",
+    summary: 'Upload remains on the existing Preview path until attachment materialization',
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsFilesPath }))
@@ -84,16 +88,27 @@ export const files = {
   post,
 }
 
-/**
- * Send a message; stream the Runner SSE back verbatim (first: message_accepted)
- */
+export const get2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdPreviewSessionsBySessionIdEvents',
+    path: '/agent/{agent_id}/preview/sessions/{session_id}/events',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdPreviewSessionsBySessionIdEventsPath }))
+  .output(zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse)
+
+export const events = {
+  get: get2,
+}
+
 export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdPreviewSessionsBySessionIdMessages',
     path: '/agent/{agent_id}/preview/sessions/{session_id}/messages',
-    summary: 'Send a message; stream the Runner SSE back verbatim (first: message_accepted)',
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath }))
@@ -118,59 +133,48 @@ export const stop = {
   post: post3,
 }
 
-/**
- * Return the App instance status + this session's message projection
- */
-export const get2 = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdPreviewSessionsBySessionId',
     path: '/agent/{agent_id}/preview/sessions/{session_id}',
-    summary: "Return the App instance status + this session's message projection",
     tags: ['console'],
   })
   .input(z.object({ params: zGetAgentByAgentIdPreviewSessionsBySessionIdPath }))
   .output(zGetAgentByAgentIdPreviewSessionsBySessionIdResponse)
 
 export const bySessionId = {
-  get: get2,
+  get: get3,
+  events,
   messages,
   stop,
 }
 
-/**
- * List sessions for the bound App (projection from the node)
- */
-export const get3 = oc
+export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdPreviewSessions',
     path: '/agent/{agent_id}/preview/sessions',
-    summary: 'List sessions for the bound App (projection from the node)',
     tags: ['console'],
   })
   .input(z.object({ params: zGetAgentByAgentIdPreviewSessionsPath }))
   .output(zGetAgentByAgentIdPreviewSessionsResponse)
 
-/**
- * Create a Preview session (server allocates the platform session id)
- */
 export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentByAgentIdPreviewSessions',
     path: '/agent/{agent_id}/preview/sessions',
-    summary: 'Create a Preview session (server allocates the platform session id)',
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsPath }))
   .output(zPostAgentByAgentIdPreviewSessionsResponse)
 
 export const sessions = {
-  get: get3,
+  get: get4,
   post: post4,
   files,
   bySessionId,
@@ -178,6 +182,25 @@ export const sessions = {
 
 export const preview = {
   sessions,
+}
+
+/**
+ * Publish a roster agent's active configuration so its web app can serve it
+ */
+export const post5 = oc
+  .route({
+    description: "Publish a roster agent's active configuration so its web app can serve it",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPublish',
+    path: '/agent/{agent_id}/publish',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostAgentByAgentIdPublishPath }))
+  .output(zPostAgentByAgentIdPublishResponse)
+
+export const publish = {
+  post: post5,
 }
 
 /**
@@ -199,7 +222,7 @@ export const delete_ = oc
 /**
  * Get a single roster agent under the current tenant
  */
-export const get4 = oc
+export const get5 = oc
   .route({
     description: 'Get a single roster agent under the current tenant',
     inputStructure: 'detailed',
@@ -213,15 +236,16 @@ export const get4 = oc
 
 export const byAgentId = {
   delete: delete_,
-  get: get4,
+  get: get5,
   composer,
   preview,
+  publish,
 }
 
 /**
  * List workspace-visible roster agents for the current tenant
  */
-export const get5 = oc
+export const get6 = oc
   .route({
     description: 'List workspace-visible roster agents for the current tenant',
     inputStructure: 'detailed',
@@ -236,7 +260,7 @@ export const get5 = oc
 /**
  * Create an Agent App and return its backing roster Agent
  */
-export const post5 = oc
+export const post6 = oc
   .route({
     description: 'Create an Agent App and return its backing roster Agent',
     inputStructure: 'detailed',
@@ -250,8 +274,8 @@ export const post5 = oc
   .output(zPostAgentResponse)
 
 export const agent = {
-  get: get5,
-  post: post5,
+  get: get6,
+  post: post6,
   byAgentId,
 }
 

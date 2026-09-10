@@ -52,6 +52,7 @@ from services.agent_roster_service import (
     get_roster_agent,
     get_roster_agent_by_app_id,
     list_roster_agents,
+    publish_agent,
     resolve_runtime_app,
     save_composer,
 )
@@ -158,6 +159,12 @@ class ComposerSaveResponse(ResponseModel):
     runtime_ready: bool
 
 
+class PublishResponse(ResponseModel):
+    snapshot_id: str
+    version: int
+    published: bool
+
+
 register_schema_models(console_ns, RosterAgentListQuery, AgentAppCreatePayload, ComposerSavePayload)
 register_response_schema_models(
     console_ns,
@@ -166,6 +173,7 @@ register_response_schema_models(
     RosterAgentListResponse,
     ComposerResponse,
     ComposerSaveResponse,
+    PublishResponse,
 )
 
 
@@ -389,3 +397,44 @@ class RosterAgentComposerApi(Resource):
             # rebuilt on publish (a separate path), so the role is explicit here.
             refresh_agent_app_instance_config_task.delay(rebuild_app_id, "preview")
         return dump_response(ComposerSaveResponse, result), 200
+
+
+@console_ns.route("/agent/<uuid:agent_id>/publish")
+class RosterAgentPublishApi(Resource):
+    @console_ns.doc("publish_roster_agent")
+    @console_ns.doc(description="Publish a roster agent's active configuration so its web app can serve it")
+    @console_ns.doc(params={"agent_id": "Agent ID"})
+    @console_ns.response(200, "Agent published", console_ns.models[PublishResponse.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @edit_permission_required
+    @with_current_user
+    def post(self, current_user: Account, agent_id: UUID):
+        publish_app_id: str | None = None
+        with session_factory.create_session() as session:
+            try:
+                result = publish_agent(
+                    session=session,
+                    tenant_id=current_user.current_tenant_id,
+                    agent_id=str(agent_id),
+                    account_id=current_user.id,
+                )
+            except RosterAgentNotFoundError:
+                raise NotFound("Agent not found")
+            except AgentConfigNotReadyError as exc:
+                raise AgentConfigNotReadyHTTPError(str(exc))
+            # Always rebuild the published container after a successful publish
+            # (not gated on created): a re-publish after a config change activates
+            # a new active snapshot while the flag was already published, and the
+            # model has no field distinguishing that — so the published container
+            # must always be rebuilt to run the current snapshot. A redundant
+            # rebuild is harmless (C6 drift no-ops when applied == desired). Resolve
+            # the app under the tenant owner chain; never trust a client app id.
+            app = resolve_runtime_app(
+                session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id)
+            )
+            publish_app_id = app.id if app is not None else None
+        if publish_app_id is not None:
+            refresh_agent_app_instance_config_task.delay(publish_app_id, "published")
+        return dump_response(PublishResponse, result), 200

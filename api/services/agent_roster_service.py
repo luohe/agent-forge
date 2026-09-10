@@ -190,3 +190,51 @@ def save_composer(
     session.commit()
 
     return {"snapshot_id": snapshot.id, "version": snapshot.version, "runtime_ready": True, "created": True}
+
+
+def publish_agent(
+    *,
+    session: Session,
+    tenant_id: str,
+    agent_id: str,
+    account_id: str,
+) -> dict:
+    """Mark the agent's active snapshot as the published runtime configuration.
+
+    Locks the agent row, requires a runnable active snapshot (a model-bearing
+    snapshot must already be activated by the composer), then flips
+    ``active_config_is_published`` so the published resolver stops failing closed.
+
+    ``published`` is the resulting state (always True on success). ``created``
+    reports whether *this* call flipped the flag false→True; it is for the
+    response/audit only and must NOT gate the container rebuild — the caller
+    always rebuilds the published container because a re-publish after a config
+    change activates a new active snapshot while the flag was already True, and
+    the model carries no "which snapshot was published" field to distinguish
+    that. Re-building an unchanged published container is harmless (C6 drift
+    no-ops when applied == desired).
+    """
+    agent = session.scalars(
+        select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id)).with_for_update()
+    ).one_or_none()
+    if agent is None:
+        raise RosterAgentNotFoundError("agent not found")
+
+    if not agent.active_config_snapshot_id or not agent.active_config_has_model:
+        raise AgentConfigNotReadyError("a runnable active configuration is required before publishing")
+
+    snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+    if snapshot is None or snapshot.tenant_id != tenant_id or snapshot.agent_id != str(agent.id):
+        raise AgentConfigNotReadyError("active configuration snapshot not found")
+
+    created = not agent.active_config_is_published
+    agent.active_config_is_published = True
+    agent.updated_by = account_id
+    session.commit()
+
+    return {
+        "snapshot_id": snapshot.id,
+        "version": snapshot.version,
+        "published": True,
+        "created": created,
+    }

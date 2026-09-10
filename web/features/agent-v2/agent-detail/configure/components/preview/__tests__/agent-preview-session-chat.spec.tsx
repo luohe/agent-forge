@@ -1,5 +1,5 @@
 import type { UseAgentSessionResult } from '../hooks/use-agent-session'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from '@/test/console/render'
 import { AgentPreviewSessionChat } from '../agent-preview-session-chat'
 
@@ -297,6 +297,27 @@ describe('AgentPreviewSessionChat', () => {
         permissionLabel: undefined,
       }),
     )
+  })
+
+  it('auto-dismisses a system notice from the header banner after a short delay', async () => {
+    vi.useFakeTimers()
+    try {
+      sessionState.current = makeSession({
+        systemNotices: [{ id: 'notice-1', type: 'rate_limit', data: { summary: 'Slow down' } }],
+      })
+      render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+      // Visible on first render...
+      expect(screen.getByText('Rate Limit: Slow down')).toBeInTheDocument()
+
+      // ...and gone once its dismiss timer fires.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000)
+      })
+      expect(screen.queryByText('Rate Limit: Slow down')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('submits a running-turn message directly through the session transport', async () => {

@@ -16,6 +16,7 @@ from controllers.console.agent.roster import (
     RosterAgentComposerApi,
     RosterAgentDetailApi,
     RosterAgentListApi,
+    RosterAgentPublishApi,
 )
 from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentStatus
 from services.agent_roster_service import (
@@ -61,6 +62,7 @@ def test_roster_routes_are_registered_under_agent_id() -> None:
     assert _urls_for(RosterAgentListApi) == {"/agent"}
     assert _urls_for(RosterAgentDetailApi) == {"/agent/<uuid:agent_id>"}
     assert _urls_for(RosterAgentComposerApi) == {"/agent/<uuid:agent_id>/composer"}
+    assert _urls_for(RosterAgentPublishApi) == {"/agent/<uuid:agent_id>/publish"}
 
 
 def test_post_agent_creates_agent_app_and_returns_roster_agent(
@@ -376,3 +378,109 @@ def test_delete_agent_deletes_backing_app_and_returns_204(app: Flask, monkeypatc
     assert resolve.call_args.kwargs["tenant_id"] == "tenant-a"
     assert resolve.call_args.kwargs["agent_id"] == "00000000-0000-0000-0000-000000000001"
     assert delete_app.call_args.args[0] is backing_app
+
+
+# --- publish endpoint: flip published state + provision the published container ---
+
+
+def test_post_publish_success_returns_published_and_provisions_published_container(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish = Mock(return_value={"snapshot_id": "snap-1", "version": 3, "published": True, "created": True})
+    monkeypatch.setattr("controllers.console.agent.roster.publish_agent", publish)
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-7"))
+    )
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        body, status = unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert status == 200
+    assert body == {"snapshot_id": "snap-1", "version": 3, "published": True}
+    assert publish.call_args.kwargs["tenant_id"] == "tenant-a"
+    assert publish.call_args.kwargs["account_id"] == "acc-1"
+    # The published container (not preview) is provisioned/rebuilt after publish.
+    assert delay.call_args.args == ("app-7", "published")
+
+
+def test_post_publish_always_provisions_even_when_already_published(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Re-publish after a config change: created=False (flag was already True), but
+    # the published container must still rebuild to pick up the new active snapshot.
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.publish_agent",
+        Mock(return_value={"snapshot_id": "snap-9", "version": 5, "published": True, "created": False}),
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-7"))
+    )
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert delay.call_args.args == ("app-7", "published")
+
+
+def test_post_publish_not_ready_returns_422(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.publish_agent",
+        Mock(side_effect=AgentConfigNotReadyError("no active snapshot to publish")),
+    )
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        with pytest.raises(AgentConfigNotReadyHTTPError) as exc_info:
+            unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert exc_info.value.code == 422
+    assert exc_info.value.error_code == "agent_config_not_ready"
+    delay.assert_not_called()  # nothing published → no provision
+
+
+def test_post_publish_unreachable_agent_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.publish_agent",
+        Mock(side_effect=RosterAgentNotFoundError("agent not found")),
+    )
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        with pytest.raises(NotFound):
+            unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    delay.assert_not_called()
+
+
+def test_post_publish_skips_provision_when_app_unresolved(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An agent with no bound app (should not happen for a publishable agent, but be
+    # defensive) must not crash: publish succeeds, provision is simply skipped.
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.publish_agent",
+        Mock(return_value={"snapshot_id": "snap-1", "version": 3, "published": True, "created": True}),
+    )
+    monkeypatch.setattr("controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=None))
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        _, status = unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert status == 200
+    delay.assert_not_called()

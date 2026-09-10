@@ -259,3 +259,153 @@ def test_save_composer_missing_agent_checked_before_soul_validation(
             account_id="account-1",
             soul={"prompt": {"system_prompt": "hi"}},
         )
+
+
+# --- publish_agent: flip the active snapshot into the published state ---------
+
+
+def _published(session: Session, agent: Agent):
+    session.refresh(agent)
+    return agent
+
+
+def test_publish_agent_marks_active_snapshot_published(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    # A saved, runnable agent publishes: the active snapshot becomes the frozen
+    # published config (active_config_is_published=True) so the published resolver
+    # stops failing closed.
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    saved = agent_roster_service.save_composer(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=_ready_soul()
+    )
+
+    result = agent_roster_service.publish_agent(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-2"
+    )
+
+    assert result["published"] is True
+    assert result["created"] is True  # first publish flips the flag false→true
+    assert result["snapshot_id"] == saved["snapshot_id"]
+    assert result["version"] == saved["version"]
+    _published(sqlite_session, agent)
+    assert agent.active_config_is_published is True
+    assert agent.updated_by == "account-2"
+
+
+def test_publish_agent_rejects_when_no_active_snapshot(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    # A brand-new agent has no active snapshot yet — nothing to publish. Must fail
+    # closed (not-ready) rather than mark an empty config as published.
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+
+    with pytest.raises(agent_roster_service.AgentConfigNotReadyError):
+        agent_roster_service.publish_agent(
+            session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
+        )
+    _published(sqlite_session, agent)
+    assert agent.active_config_is_published is False
+
+
+def test_publish_agent_rejects_when_no_runnable_model(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    # An active snapshot without a runnable model must not publish: the published
+    # container would have nothing to run. active_config_has_model gates it.
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    # Simulate a snapshot present but has_model false (composer never activated a model).
+    agent.active_config_snapshot_id = "00000000-0000-0000-0000-0000000000aa"
+    agent.active_config_has_model = False
+    sqlite_session.commit()
+
+    with pytest.raises(agent_roster_service.AgentConfigNotReadyError):
+        agent_roster_service.publish_agent(
+            session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
+        )
+
+
+def test_publish_agent_is_idempotent_when_already_published(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    # Re-publishing an already-published agent (no config change) is a safe no-op:
+    # the flag stays True and created=False so the caller can tell it was already
+    # published. Rebuild safety is handled by the caller + C6, not by suppressing here.
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    agent_roster_service.save_composer(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=_ready_soul()
+    )
+    first = agent_roster_service.publish_agent(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
+    )
+    second = agent_roster_service.publish_agent(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
+    )
+
+    assert first["created"] is True
+    assert second["created"] is False
+    assert second["published"] is True
+    _published(sqlite_session, agent)
+    assert agent.active_config_is_published is True
+
+
+def test_publish_agent_reports_new_snapshot_after_reconfigure(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    # Publish, then change the config (new snapshot), then publish again. The
+    # second publish must report the NEW active snapshot/version — the caller uses
+    # this + always-rebuild so the published container picks up the new config.
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    agent_roster_service.save_composer(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=_ready_soul()
+    )
+    agent_roster_service.publish_agent(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
+    )
+    changed = _ready_soul()
+    changed["prompt"]["system_prompt"] = "You are a specialist."
+    resaved = agent_roster_service.save_composer(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=changed
+    )
+
+    republished = agent_roster_service.publish_agent(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
+    )
+
+    assert republished["snapshot_id"] == resaved["snapshot_id"]
+    assert republished["version"] == resaved["version"]
+    assert republished["published"] is True
+
+
+def test_publish_agent_cross_tenant_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    agent_roster_service.save_composer(
+        session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=_ready_soul()
+    )
+
+    with pytest.raises(agent_roster_service.RosterAgentNotFoundError):
+        agent_roster_service.publish_agent(
+            session=sqlite_session, tenant_id="tenant-2", agent_id=agent.id, account_id="account-1"
+        )
+
+
+def test_publish_agent_missing_agent_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+
+    with pytest.raises(agent_roster_service.RosterAgentNotFoundError):
+        agent_roster_service.publish_agent(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id="00000000-0000-0000-0000-000000000001",
+            account_id="account-1",
+        )

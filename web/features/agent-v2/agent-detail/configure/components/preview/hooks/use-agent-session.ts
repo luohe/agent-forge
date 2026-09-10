@@ -134,6 +134,21 @@ function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
   })
 }
 
+// System-event subtypes that are runtime plumbing, not user-facing notices:
+// task/background progress and the per-request `status` heartbeat (the SDK emits
+// a `status: "requesting"` frame on every model call). They carry no summary to
+// show, so they are dropped at the source rather than piling up in the banner.
+// (init is kept — it feeds the permission label — and hook.* is filtered later
+// at the banner layer.)
+const NON_NOTICE_SYSTEM_TYPES = new Set([
+  'task_started',
+  'task_progress',
+  'task_updated',
+  'task_notification',
+  'background_tasks_changed',
+  'status',
+])
+
 export function useAgentSession({
   sessionId,
   transport,
@@ -182,14 +197,7 @@ export function useAgentSession({
     // separately (full passthrough) and do not run them through the reducer.
     if (event.event === 'system') {
       const type = event.systemType ?? 'system'
-      if (
-        type === 'task_started' ||
-        type === 'task_progress' ||
-        type === 'task_updated' ||
-        type === 'task_notification' ||
-        type === 'background_tasks_changed'
-      )
-        return
+      if (NON_NOTICE_SYSTEM_TYPES.has(type)) return
       setSystemNotices((items) => [...items, { id: newId(), type, data: event.systemData ?? {} }])
       return
     }

@@ -546,11 +546,22 @@ class AgentAppInstanceService:
         self,
         *,
         app_id: str,
+        tenant_id: str,
         runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
     ) -> ResolvedInstance | None:
-        instance = self.get_instance(app_id, runtime_role=runtime_role)
-        if instance is None:
-            return None
+        # recreate rebuilds an *existing* container in place; it presupposes a live
+        # container. Two states break that presupposition and must fall back to a
+        # full provision (create_instance → ensure), not recreate:
+        #   - no instance row yet (first publish of a role never provisioned)
+        #   - a non-serviceable row (unavailable/deleting) whose container is already
+        #     gone (e.g. a node restart swept it) — recreate would 409 on the absent
+        #     container and loop.
+        # create_instance already handles both (fresh insert, or claim+ensure of a
+        # non-provisioned row), so delegate. tenant_id is required and comes from the
+        # caller's trusted apps-row lookup (api-tenant-boundary).
+        instance = self.get_instance(app_id, runtime_role=runtime_role, tenant_id=tenant_id)
+        if instance is None or instance.status not in _PROVISIONED_STATUSES:
+            return self.create_instance(app_id=app_id, tenant_id=tenant_id, runtime_role=runtime_role)
         generation = self.claim_generation(
             app_id,
             runtime_role=runtime_role,

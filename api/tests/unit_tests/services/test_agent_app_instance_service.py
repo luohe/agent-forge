@@ -360,7 +360,7 @@ def test_resolve_and_lifecycle_methods_default_to_preview_with_two_roles(session
 
     assert service.resolve_for_request(agent_id="agent-1", tenant_id="t-1").runtime_role is RuntimeRole.PREVIEW
     assert service.ensure_running(app_id=app_id).runtime_role is RuntimeRole.PREVIEW
-    assert service.refresh_config(app_id=app_id).runtime_role is RuntimeRole.PREVIEW
+    assert service.refresh_config(app_id=app_id, tenant_id="t-1").runtime_role is RuntimeRole.PREVIEW
     assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED).generation == 5
     assert service.get_instance(app_id, runtime_role=RuntimeRole.PUBLISHED).status == AppInstanceStatus.READY
 
@@ -622,7 +622,7 @@ def test_refresh_config_destroys_then_reensures_keeping_row(session_factory) -> 
     destroyed: list[str] = []
     service = _refreshable_service(session_factory, ensured, destroyed)
 
-    resolved = service.refresh_config(app_id=app_id)
+    resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
 
     assert destroyed == [app_id]  # stale container torn down first
     assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]  # persisted legacy path is preserved
@@ -633,18 +633,52 @@ def test_refresh_config_destroys_then_reensures_keeping_row(session_factory) -> 
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
 
 
-def test_refresh_config_is_noop_without_instance(session_factory) -> None:
-    # No provisioned instance yet (config saved before any preview run): nothing
-    # to rebuild — must not call node I/O nor raise.
+def test_refresh_config_provisions_when_no_instance_yet(session_factory) -> None:
+    # First publish of a role never provisioned: recreate has no container to
+    # rebuild, so refresh_config must fall back to a full provision (create →
+    # ensure), not no-op. Otherwise the published container is never created.
+    ensured: list[tuple] = []
+    service = _provisioning_service(session_factory, ensured)
+
+    resolved = service.refresh_config(
+        app_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", tenant_id="t-1"
+    )
+
+    assert resolved is not None
+    assert resolved.status == AppInstanceStatus.READY
+    # A container was ensured (created), not recreated against a missing one.
+    assert ensured == [
+        (
+            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            "node-a",
+            "/data/agent-apps/preview/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        )
+    ]
+
+
+def test_refresh_config_provisions_when_instance_unavailable(session_factory) -> None:
+    # A node restart sweeps the container while its row lingers UNAVAILABLE. recreate
+    # would 409 on the absent container and loop; refresh_config must fall back to a
+    # full provision (ensure a fresh container) instead of recreating a ghost.
+    app_id = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.UNAVAILABLE, generation=3)
     ensured: list[tuple] = []
     destroyed: list[str] = []
-    service = _refreshable_service(session_factory, ensured, destroyed)
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: ensured.append(operation.key.app_id),
+        node_recreate=lambda operation: destroyed.append(operation.key.app_id),
+    )
 
-    resolved = service.refresh_config(app_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+    resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
 
-    assert resolved is None
-    assert destroyed == []
-    assert ensured == []
+    assert resolved is not None
+    assert resolved.status == AppInstanceStatus.READY
+    assert ensured == [app_id]  # ensured a fresh container
+    assert destroyed == []  # never recreated the swept container
 
 
 def test_refresh_config_marks_unavailable_when_recreate_fails(session_factory) -> None:
@@ -662,7 +696,7 @@ def test_refresh_config_marks_unavailable_when_recreate_fails(session_factory) -
     )
 
     with pytest.raises(RuntimeError, match="node recreate failed"):
-        service.refresh_config(app_id=app_id)
+        service.refresh_config(app_id=app_id, tenant_id="t-1")
 
     resolved = service.get_instance(app_id)
     assert resolved is not None
@@ -837,7 +871,7 @@ def test_refresh_config_marks_unavailable_on_rebuild_failure(session_factory) ->
     )
 
     with pytest.raises(RuntimeError):
-        service.refresh_config(app_id=app_id)
+        service.refresh_config(app_id=app_id, tenant_id="t-1")
 
     with session_factory() as session:
         inst = session.query(AgentAppInstance).filter_by(app_id=app_id).one()
@@ -900,7 +934,7 @@ def test_refresh_config_writes_back_applied_config_from_node_ensure(session_fact
         node_recreate=lambda operation: None,
     )
 
-    resolved = service.refresh_config(app_id=app_id)
+    resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
 
     assert resolved is not None
     assert resolved.status == AppInstanceStatus.READY

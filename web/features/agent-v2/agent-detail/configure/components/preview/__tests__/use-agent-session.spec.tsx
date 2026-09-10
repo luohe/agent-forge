@@ -584,6 +584,7 @@ describe('useAgentSession', () => {
     'task_updated',
     'task_notification',
     'background_tasks_changed',
+    'status',
   ])('does not surface %s as a user-visible system notice', async (systemType) => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))

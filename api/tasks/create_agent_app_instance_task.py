@@ -331,7 +331,7 @@ def refresh_agent_app_instance_config_task(self, app_id: str, runtime_role: str 
 
     service = build_provisioning_instance_service()
     try:
-        service.refresh_config(app_id=app_id, runtime_role=role)
+        service.refresh_config(app_id=app_id, tenant_id=tenant_id, runtime_role=role)
     except NoAvailableNode:
         # Non-blocking: no online node right now. A later lazy trigger rebuilds.
         logger.info("refresh_agent_app_instance_config_task: no available node for app %s, deferring", app_id)

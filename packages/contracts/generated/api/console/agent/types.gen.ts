@@ -109,6 +109,12 @@ export type ComposerSaveResponse = {
   version: number
 }
 
+export type PublishResponse = {
+  published: boolean
+  snapshot_id: string
+  version: number
+}
+
 export type AgentSoulConfig = {
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
@@ -794,6 +800,25 @@ export type GetAgentByAgentIdPreviewSessionsBySessionIdResponses = {
 export type GetAgentByAgentIdPreviewSessionsBySessionIdResponse =
   GetAgentByAgentIdPreviewSessionsBySessionIdResponses[keyof GetAgentByAgentIdPreviewSessionsBySessionIdResponses]
 
+export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsData = {
+  body?: never
+  path: {
+    agent_id: string
+    session_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/sessions/{session_id}/events'
+}
+
+export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse =
+  GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses[keyof GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses]
+
 export type PostAgentByAgentIdPreviewSessionsBySessionIdMessagesData = {
   body?: never
   path: {
@@ -831,3 +856,19 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses = {
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdStopResponse =
   PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses]
+
+export type PostAgentByAgentIdPublishData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/publish'
+}
+
+export type PostAgentByAgentIdPublishResponses = {
+  200: PublishResponse
+}
+
+export type PostAgentByAgentIdPublishResponse =
+  PostAgentByAgentIdPublishResponses[keyof PostAgentByAgentIdPublishResponses]

@@ -108,6 +108,15 @@ export const zComposerSaveResponse = z.object({
 })
 
 /**
+ * PublishResponse
+ */
+export const zPublishResponse = z.object({
+  published: z.boolean(),
+  snapshot_id: z.string(),
+  version: z.int(),
+})
+
+/**
  * AppVariableConfig
  */
 export const zAppVariableConfig = z.object({
@@ -956,6 +965,19 @@ export const zGetAgentByAgentIdPreviewSessionsBySessionIdResponse = z.record(
   z.unknown(),
 )
 
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsPath = z.object({
+  agent_id: z.uuid(),
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath = z.object({
   agent_id: z.uuid(),
   session_id: z.uuid(),
@@ -981,3 +1003,12 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse = z.recor
   z.string(),
   z.unknown(),
 )
+
+export const zPostAgentByAgentIdPublishPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent published
+ */
+export const zPostAgentByAgentIdPublishResponse = zPublishResponse

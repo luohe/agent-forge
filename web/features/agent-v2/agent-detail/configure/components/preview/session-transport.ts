@@ -2,11 +2,10 @@
 // container runtime's 3-hop SSE (browser ↔ Console API ↔ Node Agent ↔ Runner).
 //
 // Why this is hand-written and NOT the generated `consoleClient`:
-//   1. `grep -rn "preview/sessions" packages/contracts/generated/` is empty —
-//      these endpoints are not in the generated contract (they were registered
-//      with flask_restx and the OpenAPI regen is blocked locally by a missing
-//      libmagic; see the Task 12 leftover). The generated client physically
-//      cannot call them.
+//   1. The events endpoint is a long-lived SSE stream. The OpenAPI contract now
+//      carries `/agent/{agent_id}/preview/sessions/{session_id}/events`, but the
+//      generated client cannot drive a streamed body — it decodes a single JSON
+//      response — so the stream reader stays hand-written regardless.
 //   2. `service/base.ts`'s get/post carry a documented exception for
 //      "endpoints whose generated contract is missing or too loose, and for
 //      non-console flows such as streaming, upload".
