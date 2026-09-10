@@ -12,6 +12,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.exceptions import NotFound
 
+from controllers.common.agent_session_wire import encode_session_event
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AppInstanceInitializingHTTPError,
@@ -24,7 +25,6 @@ from controllers.console.agent.error import (
 from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
 from core.agent_sdk.application.session_runtime.contracts import (
     AttachmentRef,
-    RuntimeEvent,
     RuntimeInput,
     RuntimePrincipal,
     RuntimeRequest,
@@ -115,29 +115,6 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise UnsupportedAttachmentHTTPError() from exc
 
 
-def _preview_wire_event(event: RuntimeEvent) -> dict[str, Any]:
-    event_name = {
-        "accepted": "message_accepted",
-        "text": "message",
-        "tool": "agent_thought",
-        "terminal": "error" if event.payload.get("code") != "completed" else "message_end",
-        "system": "system",
-        "interaction_required": "system",
-    }[event.type]
-    wire = dict(event.payload)
-    wire.update(
-        {
-            "event": event_name,
-            "session_id": event.session_id,
-            "sdk_session_id": event.sdk_session_id,
-            "run_id": event.run_id,
-            "sequence": event.sequence,
-            "sdk_uuid": event.event_id,
-        }
-    )
-    return wire
-
-
 def _sse_response(stream: Callable[[], Iterator[str]]) -> Response:
     response = Response(stream_with_context(stream()), mimetype="text/event-stream")
     response.headers["Cache-Control"] = "no-cache"
@@ -207,7 +184,7 @@ class PreviewSessionEventsApi(Resource):
                             yield item.data
                         continue
                     if item.event is not None:
-                        yield f"data: {json.dumps(_preview_wire_event(item.event), separators=(',', ':'))}\n\n"
+                        yield f"data: {json.dumps(encode_session_event(item.event), separators=(',', ':'))}\n\n"
             finally:
                 subscription.close()
 

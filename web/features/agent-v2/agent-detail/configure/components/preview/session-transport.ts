@@ -326,13 +326,16 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
   const basePath = `${PUBLIC_API_PREFIX}/agent/sessions`
 
   async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
+    // Published attachments are not wired yet, and the published payload rejects
+    // unknown fields (extra="forbid"). Send only the fields the published
+    // endpoint accepts — the shared `files` field is preview-only for now.
     const res = await globalThis.fetch(`${basePath}/${sessionId}/messages`, {
       method: 'POST',
       mode: 'cors',
       credentials: 'include',
       redirect: 'follow',
       headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
+      body: JSON.stringify({ client_message_id: body.client_message_id, text: body.text }),
     })
     if (/^[23]\d{2}$/.test(String(res.status))) return
     const data = (await res.json().catch(() => ({}))) as { code?: string }

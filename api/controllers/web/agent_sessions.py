@@ -21,6 +21,7 @@ from flask import Response, request, stream_with_context
 from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.exceptions import NotFound
 
+from controllers.common.agent_session_wire import encode_session_event
 from controllers.web import web_ns
 from controllers.web.error import (
     AppInstanceInitializingHTTPError,
@@ -31,7 +32,6 @@ from controllers.web.error import (
 from controllers.web.wraps import WebApiResource
 from core.agent_sdk.application.session_runtime.contracts import (
     AttachmentRef,
-    RuntimeEvent,
     RuntimeInput,
     RuntimePrincipal,
     RuntimeRequest,
@@ -179,7 +179,7 @@ class PublishedSessionEventsApi(WebApiResource):
                             yield item.data
                         continue
                     if item.event is not None:
-                        yield f"data: {json.dumps(_published_event(item.event), separators=(',', ':'))}\n\n"
+                        yield f"data: {json.dumps(encode_session_event(item.event), separators=(',', ':'))}\n\n"
             finally:
                 events.close()
 
@@ -202,13 +202,3 @@ class PublishedSessionStopApi(WebApiResource):
         )
         return ack.model_dump(mode="json"), 200
 
-
-def _published_event(event: RuntimeEvent) -> dict:
-    return {
-        "event": event.type,
-        "session_id": event.session_id,
-        "run_id": event.run_id,
-        "sequence": event.sequence,
-        "event_id": event.event_id,
-        "payload": event.payload,
-    }

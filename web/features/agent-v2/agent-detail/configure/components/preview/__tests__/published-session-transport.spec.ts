@@ -60,7 +60,11 @@ describe('createPublishedSessionTransport', () => {
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/messages`)
     expect(init.method).toBe('POST')
-    expect(JSON.parse(String(init.body))).toMatchObject({ client_message_id: 'm1', text: 'hi' })
+    const sentBody = JSON.parse(String(init.body))
+    expect(sentBody).toEqual({ client_message_id: 'm1', text: 'hi' })
+    // The published payload forbids unknown fields; the preview-only `files`
+    // field must be stripped before the request goes out.
+    expect(sentBody).not.toHaveProperty('files')
   })
 
   it('maps a 409 instance fault on send to a SendMessageError carrying the code', async () => {
