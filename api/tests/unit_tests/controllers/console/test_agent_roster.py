@@ -212,6 +212,58 @@ def test_get_agent_detail_serializes_real_agent(app: Flask, monkeypatch: pytest.
     assert isinstance(body["updated_at"], int)
 
 
+def test_agent_site_payload_serializes_backing_site() -> None:
+    # The detail-page WebApp share card reads agent.site to build the
+    # /agent/{code} link; access_token aliases Site.code for that surface.
+    from controllers.console.agent.roster import _agent_site_payload
+
+    site = SimpleNamespace(
+        code="share-code-xyz",
+        title="Research Bot",
+        icon_type="emoji",
+        icon="🤖",
+        icon_background="#fff",
+        description="Finds things",
+        default_language="en-US",
+        chat_color_theme=None,
+        chat_color_theme_inverted=False,
+        customize_domain=None,
+        copyright=None,
+        privacy_policy=None,
+        input_placeholder=None,
+        custom_disclaimer=None,
+        customize_token_strategy="",
+        prompt_public=False,
+        app_base_url="https://apps.example.com",
+        show_workflow_steps=False,
+        use_icon_as_answer_icon=False,
+        created_by="acc-1",
+        created_at=datetime(2026, 8, 15, 12, 0, 0),
+        updated_by="acc-1",
+        updated_at=datetime(2026, 8, 15, 12, 30, 0),
+    )
+    app = Mock()
+    app.site_with_session = Mock(return_value=site)
+    session = Mock()
+
+    payload = _agent_site_payload(app, session=session)
+
+    assert payload is not None
+    assert payload["code"] == "share-code-xyz"
+    # access_token mirrors code so the share card's `access_token ?? code` reads it
+    assert payload["access_token"] == "share-code-xyz"
+    assert payload["app_base_url"] == "https://apps.example.com"
+    assert payload["title"] == "Research Bot"
+
+
+def test_agent_site_payload_none_without_backing_app() -> None:
+    from controllers.console.agent.roster import _agent_site_payload
+
+    session = Mock()
+
+    assert _agent_site_payload(None, session=session) is None
+
+
 def test_get_composer_missing_agent_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "controllers.console.agent.roster.get_composer",

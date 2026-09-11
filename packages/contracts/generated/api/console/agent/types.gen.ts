@@ -42,6 +42,7 @@ export type AgentAppDetailResponse = {
   icon_type?: string | null
   icon_url?: string | null
   id: string
+  maintainer?: string | null
   max_active_requests?: number | null
   mode?: string
   model_config?: {
@@ -51,9 +52,7 @@ export type AgentAppDetailResponse = {
   permission_keys?: Array<string>
   role: string
   scope: string
-  site?: {
-    [key: string]: unknown
-  } | null
+  site?: AppDetailSiteResponse | null
   source: string
   status: string
   tags?: Array<{
@@ -66,26 +65,6 @@ export type AgentAppDetailResponse = {
   workflow?: {
     [key: string]: unknown
   } | null
-}
-
-export type RosterAgentResponse = {
-  active_config_has_model: boolean
-  active_config_is_published: boolean
-  app_id?: string | null
-  created_at: number
-  created_by?: string | null
-  description: string
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: string | null
-  id: string
-  name: string
-  role: string
-  scope: string
-  source: string
-  status: string
-  updated_at: number
-  updated_by?: string | null
 }
 
 export type ComposerResponse = {
@@ -115,6 +94,54 @@ export type PublishResponse = {
   version: number
 }
 
+export type RosterAgentResponse = {
+  active_config_has_model: boolean
+  active_config_is_published: boolean
+  app_id?: string | null
+  created_at: number
+  created_by?: string | null
+  description: string
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  id: string
+  name: string
+  role: string
+  scope: string
+  source: string
+  status: string
+  updated_at: number
+  updated_by?: string | null
+}
+
+export type AppDetailSiteResponse = {
+  access_token?: string | null
+  app_base_url?: string | null
+  chat_color_theme?: string | null
+  chat_color_theme_inverted?: boolean | null
+  code?: string | null
+  copyright?: string | null
+  created_at?: number | null
+  created_by?: string | null
+  custom_disclaimer?: string | null
+  customize_domain?: string | null
+  customize_token_strategy?: string | null
+  default_language?: string | null
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | IconType | null
+  readonly icon_url: string | null
+  input_placeholder?: string | null
+  privacy_policy?: string | null
+  prompt_public?: boolean | null
+  show_workflow_steps?: boolean | null
+  title?: string | null
+  updated_at?: number | null
+  updated_by?: string | null
+  use_icon_as_answer_icon?: boolean | null
+}
+
 export type AgentSoulConfig = {
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
@@ -134,6 +161,8 @@ export type AgentSoulConfig = {
   sdk?: AgentSoulSdkConfig
   tools?: AgentSoulToolsConfig
 }
+
+export type IconType = 'emoji' | 'image' | 'link'
 
 export type AgentSoulAppFeaturesConfig = {
   file_upload?: AgentFileUploadFeatureConfig
@@ -622,6 +651,80 @@ export type AgentKnowledgeMetadataCondition = {
   value?: string | Array<string> | number | null
 }
 
+export type AgentAppDetailResponseWritable = {
+  access_mode?: string | null
+  active_config_has_model: boolean
+  active_config_is_published: boolean
+  api_base_url?: string | null
+  app_id?: string | null
+  backing_app_id?: string | null
+  bound_agent_id?: string | null
+  created_at: number
+  created_by?: string | null
+  debug_conversation_has_messages?: boolean
+  debug_conversation_id?: string | null
+  debug_conversation_message_count?: number
+  description: string
+  enable_api?: boolean
+  enable_site?: boolean
+  hidden_app_backed?: boolean
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
+  id: string
+  maintainer?: string | null
+  max_active_requests?: number | null
+  mode?: string
+  model_config?: {
+    [key: string]: unknown
+  } | null
+  name: string
+  permission_keys?: Array<string>
+  role: string
+  scope: string
+  site?: AppDetailSiteResponseWritable | null
+  source: string
+  status: string
+  tags?: Array<{
+    [key: string]: unknown
+  }>
+  tracing?: unknown | null
+  updated_at: number
+  updated_by?: string | null
+  use_icon_as_answer_icon?: boolean | null
+  workflow?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type AppDetailSiteResponseWritable = {
+  access_token?: string | null
+  app_base_url?: string | null
+  chat_color_theme?: string | null
+  chat_color_theme_inverted?: boolean | null
+  code?: string | null
+  copyright?: string | null
+  created_at?: number | null
+  created_by?: string | null
+  custom_disclaimer?: string | null
+  customize_domain?: string | null
+  customize_token_strategy?: string | null
+  default_language?: string | null
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | IconType | null
+  input_placeholder?: string | null
+  privacy_policy?: string | null
+  prompt_public?: boolean | null
+  show_workflow_steps?: boolean | null
+  title?: string | null
+  updated_at?: number | null
+  updated_by?: string | null
+  use_icon_as_answer_icon?: boolean | null
+}
+
 export type GetAgentData = {
   body?: never
   path?: never
@@ -690,7 +793,7 @@ export type GetAgentByAgentIdData = {
 }
 
 export type GetAgentByAgentIdResponses = {
-  200: RosterAgentResponse
+  200: AgentAppDetailResponse
 }
 
 export type GetAgentByAgentIdResponse = GetAgentByAgentIdResponses[keyof GetAgentByAgentIdResponses]

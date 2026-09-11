@@ -15,46 +15,29 @@ export const zAgentAppCreatePayload = z.object({
 })
 
 /**
- * AgentAppDetailResponse
+ * ComposerSavePayload
  */
-export const zAgentAppDetailResponse = z.object({
-  access_mode: z.string().nullish(),
-  active_config_has_model: z.boolean(),
-  active_config_is_published: z.boolean(),
-  api_base_url: z.string().nullish(),
-  app_id: z.string().nullish(),
-  backing_app_id: z.string().nullish(),
-  bound_agent_id: z.string().nullish(),
-  created_at: z.int(),
-  created_by: z.string().nullish(),
-  debug_conversation_has_messages: z.boolean().optional().default(false),
-  debug_conversation_id: z.string().nullish(),
-  debug_conversation_message_count: z.int().optional().default(0),
-  description: z.string(),
-  enable_api: z.boolean().optional().default(true),
-  enable_site: z.boolean().optional().default(true),
-  hidden_app_backed: z.boolean().optional().default(false),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: z.string().nullish(),
-  icon_url: z.string().nullish(),
-  id: z.string(),
-  max_active_requests: z.int().nullish(),
-  mode: z.string().optional().default('agent'),
-  model_config: z.record(z.string(), z.unknown()).nullish(),
-  name: z.string(),
-  permission_keys: z.array(z.string()).optional(),
-  role: z.string(),
-  scope: z.string(),
-  site: z.record(z.string(), z.unknown()).nullish(),
-  source: z.string(),
-  status: z.string(),
-  tags: z.array(z.record(z.string(), z.unknown())).optional(),
-  tracing: z.unknown().nullish(),
-  updated_at: z.int(),
-  updated_by: z.string().nullish(),
-  use_icon_as_answer_icon: z.boolean().nullish(),
-  workflow: z.record(z.string(), z.unknown()).nullish(),
+export const zComposerSavePayload = z.object({
+  agent_soul: z.record(z.string(), z.unknown()),
+  variant: z.string().optional().default('agent_app'),
+})
+
+/**
+ * ComposerSaveResponse
+ */
+export const zComposerSaveResponse = z.object({
+  runtime_ready: z.boolean(),
+  snapshot_id: z.string(),
+  version: z.int(),
+})
+
+/**
+ * PublishResponse
+ */
+export const zPublishResponse = z.object({
+  published: z.boolean(),
+  snapshot_id: z.string(),
+  version: z.int(),
 })
 
 /**
@@ -91,29 +74,83 @@ export const zRosterAgentListResponse = z.object({
 })
 
 /**
- * ComposerSavePayload
+ * IconType
  */
-export const zComposerSavePayload = z.object({
-  agent_soul: z.record(z.string(), z.unknown()),
-  variant: z.string().optional().default('agent_app'),
+export const zIconType = z.enum(['emoji', 'image', 'link'])
+
+/**
+ * AppDetailSiteResponse
+ */
+export const zAppDetailSiteResponse = z.object({
+  access_token: z.string().nullish(),
+  app_base_url: z.string().nullish(),
+  chat_color_theme: z.string().nullish(),
+  chat_color_theme_inverted: z.boolean().nullish(),
+  code: z.string().nullish(),
+  copyright: z.string().nullish(),
+  created_at: z.int().nullish(),
+  created_by: z.string().nullish(),
+  custom_disclaimer: z.string().nullish(),
+  customize_domain: z.string().nullish(),
+  customize_token_strategy: z.string().nullish(),
+  default_language: z.string().nullish(),
+  description: z.string().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.union([z.string(), zIconType]).nullish(),
+  icon_url: z.string().nullable(),
+  input_placeholder: z.string().nullish(),
+  privacy_policy: z.string().nullish(),
+  prompt_public: z.boolean().nullish(),
+  show_workflow_steps: z.boolean().nullish(),
+  title: z.string().nullish(),
+  updated_at: z.int().nullish(),
+  updated_by: z.string().nullish(),
+  use_icon_as_answer_icon: z.boolean().nullish(),
 })
 
 /**
- * ComposerSaveResponse
+ * AgentAppDetailResponse
  */
-export const zComposerSaveResponse = z.object({
-  runtime_ready: z.boolean(),
-  snapshot_id: z.string(),
-  version: z.int(),
-})
-
-/**
- * PublishResponse
- */
-export const zPublishResponse = z.object({
-  published: z.boolean(),
-  snapshot_id: z.string(),
-  version: z.int(),
+export const zAgentAppDetailResponse = z.object({
+  access_mode: z.string().nullish(),
+  active_config_has_model: z.boolean(),
+  active_config_is_published: z.boolean(),
+  api_base_url: z.string().nullish(),
+  app_id: z.string().nullish(),
+  backing_app_id: z.string().nullish(),
+  bound_agent_id: z.string().nullish(),
+  created_at: z.int(),
+  created_by: z.string().nullish(),
+  debug_conversation_has_messages: z.boolean().optional().default(false),
+  debug_conversation_id: z.string().nullish(),
+  debug_conversation_message_count: z.int().optional().default(0),
+  description: z.string(),
+  enable_api: z.boolean().optional().default(true),
+  enable_site: z.boolean().optional().default(true),
+  hidden_app_backed: z.boolean().optional().default(false),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+  id: z.string(),
+  maintainer: z.string().nullish(),
+  max_active_requests: z.int().nullish(),
+  mode: z.string().optional().default('agent'),
+  model_config: z.record(z.string(), z.unknown()).nullish(),
+  name: z.string(),
+  permission_keys: z.array(z.string()).optional(),
+  role: z.string(),
+  scope: z.string(),
+  site: zAppDetailSiteResponse.nullish(),
+  source: z.string(),
+  status: z.string(),
+  tags: z.array(z.record(z.string(), z.unknown())).optional(),
+  tracing: z.unknown().nullish(),
+  updated_at: z.int(),
+  updated_by: z.string().nullish(),
+  use_icon_as_answer_icon: z.boolean().nullish(),
+  workflow: z.record(z.string(), z.unknown()).nullish(),
 })
 
 /**
@@ -867,6 +904,80 @@ export const zComposerResponse = z.object({
   runtime_ready: z.boolean(),
 })
 
+/**
+ * AppDetailSiteResponse
+ */
+export const zAppDetailSiteResponseWritable = z.object({
+  access_token: z.string().nullish(),
+  app_base_url: z.string().nullish(),
+  chat_color_theme: z.string().nullish(),
+  chat_color_theme_inverted: z.boolean().nullish(),
+  code: z.string().nullish(),
+  copyright: z.string().nullish(),
+  created_at: z.int().nullish(),
+  created_by: z.string().nullish(),
+  custom_disclaimer: z.string().nullish(),
+  customize_domain: z.string().nullish(),
+  customize_token_strategy: z.string().nullish(),
+  default_language: z.string().nullish(),
+  description: z.string().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.union([z.string(), zIconType]).nullish(),
+  input_placeholder: z.string().nullish(),
+  privacy_policy: z.string().nullish(),
+  prompt_public: z.boolean().nullish(),
+  show_workflow_steps: z.boolean().nullish(),
+  title: z.string().nullish(),
+  updated_at: z.int().nullish(),
+  updated_by: z.string().nullish(),
+  use_icon_as_answer_icon: z.boolean().nullish(),
+})
+
+/**
+ * AgentAppDetailResponse
+ */
+export const zAgentAppDetailResponseWritable = z.object({
+  access_mode: z.string().nullish(),
+  active_config_has_model: z.boolean(),
+  active_config_is_published: z.boolean(),
+  api_base_url: z.string().nullish(),
+  app_id: z.string().nullish(),
+  backing_app_id: z.string().nullish(),
+  bound_agent_id: z.string().nullish(),
+  created_at: z.int(),
+  created_by: z.string().nullish(),
+  debug_conversation_has_messages: z.boolean().optional().default(false),
+  debug_conversation_id: z.string().nullish(),
+  debug_conversation_message_count: z.int().optional().default(0),
+  description: z.string(),
+  enable_api: z.boolean().optional().default(true),
+  enable_site: z.boolean().optional().default(true),
+  hidden_app_backed: z.boolean().optional().default(false),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+  id: z.string(),
+  maintainer: z.string().nullish(),
+  max_active_requests: z.int().nullish(),
+  mode: z.string().optional().default('agent'),
+  model_config: z.record(z.string(), z.unknown()).nullish(),
+  name: z.string(),
+  permission_keys: z.array(z.string()).optional(),
+  role: z.string(),
+  scope: z.string(),
+  site: zAppDetailSiteResponseWritable.nullish(),
+  source: z.string(),
+  status: z.string(),
+  tags: z.array(z.record(z.string(), z.unknown())).optional(),
+  tracing: z.unknown().nullish(),
+  updated_at: z.int(),
+  updated_by: z.string().nullish(),
+  use_icon_as_answer_icon: z.boolean().nullish(),
+  workflow: z.record(z.string(), z.unknown()).nullish(),
+})
+
 export const zGetAgentQuery = z.object({
   is_created_by_me: z.boolean().optional().default(false),
   limit: z.int().gte(1).lte(100).optional().default(20),
@@ -903,7 +1014,7 @@ export const zGetAgentByAgentIdPath = z.object({
 /**
  * Roster agent retrieved
  */
-export const zGetAgentByAgentIdResponse = zRosterAgentResponse
+export const zGetAgentByAgentIdResponse = zAgentAppDetailResponse
 
 export const zGetAgentByAgentIdComposerPath = z.object({
   agent_id: z.uuid(),

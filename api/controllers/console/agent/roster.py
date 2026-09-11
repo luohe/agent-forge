@@ -14,6 +14,7 @@ from uuid import UUID
 from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
 from configs import dify_config
@@ -27,6 +28,7 @@ from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
     UnsupportedRuntimeConfigHTTPError,
 )
+from controllers.console.app.app import AppDetailSiteResponse
 from controllers.console.wraps import (
     RBACPermission,
     RBACResourceScope,
@@ -42,7 +44,7 @@ from core.rbac import RBACResourceWhitelistScope
 from fields.base import ResponseModel
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from libs.login import login_required
-from models import Account
+from models import Account, App
 from models.agent_config_entities import AgentSoulConfig
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
@@ -123,11 +125,17 @@ class AgentAppDetailResponse(RosterAgentResponse):
     access_mode: str | None = None
     api_base_url: str | None = None
     icon_url: str | None = None
+    # Backing App.maintainer (owner account id) — the detail-page access-control
+    # button uses it to resolve who may manage the web app's access policy.
+    maintainer: str | None = None
 
     max_active_requests: int | None = None
     model_config_: dict[str, Any] | None = Field(default=None, alias="model_config")
     permission_keys: list[str] = Field(default_factory=list)
-    site: dict[str, Any] | None = None
+    # Typed so the exported OpenAPI carries the real Site shape (code, brand,
+    # colors, app_base_url) the detail-page WebApp share card reads, instead of
+    # an opaque dict. Populated from the backing App's Site in _agent_detail_payload.
+    site: AppDetailSiteResponse | None = None
     tags: list[dict[str, Any]] = Field(default_factory=list)
     tracing: Any | None = None
     use_icon_as_answer_icon: bool | None = None
@@ -177,12 +185,39 @@ register_response_schema_models(
 )
 
 
-def _agent_detail_payload(agent: Any, *, permission_keys: list[str] | None = None) -> dict[str, Any]:
+def _agent_detail_payload(
+    agent: Any,
+    *,
+    session: Session,
+    permission_keys: list[str] | None = None,
+) -> dict[str, Any]:
     payload = dump_response(AgentAppDetailResponse, agent)
     payload["bound_agent_id"] = payload["id"]
     payload["icon_url"] = build_icon_url(payload.get("icon_type"), payload.get("icon"))
     payload["permission_keys"] = permission_keys or []
+
+    app = _backing_app(agent, session=session)
+    payload["site"] = _agent_site_payload(app, session=session)
+    payload["maintainer"] = app.maintainer if app is not None else None
     return payload
+
+
+def _backing_app(agent: Any, *, session: Session) -> App | None:
+    app_id = getattr(agent, "app_id", None)
+    if not app_id:
+        return None
+    return session.get(App, app_id)
+
+
+def _agent_site_payload(app: App | None, *, session: Session) -> dict[str, Any] | None:
+    """Serialize the backing App's Site — the /agent/{code} web share the detail
+    page's WebApp card links to. An agent without a bound app has no web share."""
+    if app is None:
+        return None
+    site = app.site_with_session(session=session)
+    if site is None:
+        return None
+    return AppDetailSiteResponse.model_validate(site, from_attributes=True).model_dump(mode="json")
 
 
 @console_ns.route("/agent")
@@ -267,6 +302,7 @@ class RosterAgentListApi(Resource):
 
             response = _agent_detail_payload(
                 agent,
+                session=session,
                 permission_keys=permission_keys_map.get(app_id, []),
             )
             response["access_mode"] = "private" if FeatureService.get_system_features().webapp_auth.enabled else None
@@ -287,7 +323,7 @@ class RosterAgentDetailApi(Resource):
     @console_ns.doc("get_roster_agent")
     @console_ns.doc(description="Get a single roster agent under the current tenant")
     @console_ns.doc(params={"agent_id": "Agent ID"})
-    @console_ns.response(200, "Roster agent retrieved", console_ns.models[RosterAgentResponse.__name__])
+    @console_ns.response(200, "Roster agent retrieved", console_ns.models[AgentAppDetailResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -301,7 +337,15 @@ class RosterAgentDetailApi(Resource):
             )
             if agent is None:
                 raise NotFound("Agent not found")
-            return dump_response(RosterAgentResponse, agent), 200
+            permission_keys: list[str] = []
+            if agent.app_id:
+                permission_keys = enterprise_rbac_service.RBACService.AppPermissions.batch_get(
+                    str(current_user.current_tenant_id),
+                    current_user.id,
+                    [str(agent.app_id)],
+                    session=session,
+                ).get(str(agent.app_id), [])
+            return _agent_detail_payload(agent, session=session, permission_keys=permission_keys), 200
 
     @console_ns.doc("delete_roster_agent")
     @console_ns.doc(description="Delete an Agent App by its roster agent id")

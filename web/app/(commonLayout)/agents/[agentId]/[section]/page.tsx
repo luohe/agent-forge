@@ -1,5 +1,14 @@
+import type { AgentDetailSectionKey } from '@/features/agent-v2/agent-detail/section'
 import { AgentDetailPage } from '@/features/agent-v2/agent-detail/page'
 import { notFound } from '@/next/navigation'
+
+// Sections wired to the Claude Agent runtime. logs/monitoring stay gated until
+// agent-detail-observability rebuilds their runtime-native data source.
+const ENABLED_SECTIONS = new Set<AgentDetailSectionKey>(['configure', 'access'])
+
+function isEnabledSection(section: string): section is AgentDetailSectionKey {
+  return ENABLED_SECTIONS.has(section as AgentDetailSectionKey)
+}
 
 export default async function AgentDetailSectionPage({
   params,
@@ -8,7 +17,7 @@ export default async function AgentDetailSectionPage({
 }) {
   const { agentId, section } = await params
 
-  if (section !== 'configure') notFound()
+  if (!isEnabledSection(section)) notFound()
 
   return <AgentDetailPage agentId={agentId} section={section} />
 }

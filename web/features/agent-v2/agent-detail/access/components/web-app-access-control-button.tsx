@@ -1,6 +1,6 @@
 'use client'
 
-import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -17,7 +17,7 @@ const AccessControl = dynamic(() => import('@/app/components/app/app-access-cont
   ssr: false,
 })
 
-export function WebAppAccessControlButton({ agent }: { agent?: AgentAppDetailWithSite }) {
+export function WebAppAccessControlButton({ agent }: { agent?: AgentAppDetailResponse }) {
   const { t } = useTranslation('agentV2')
   const [showAccessControl, setShowAccessControl] = useState(false)
   const appId = agent?.backing_app_id

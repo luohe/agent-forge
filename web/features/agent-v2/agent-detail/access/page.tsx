@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
-import { ServiceApiAccessCard } from './components/service-api-access-card'
 import { WebAppAccessCard } from './components/web-app-access-card'
 
 type AgentAccessPageProps = {
@@ -55,13 +54,16 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
         }}
       >
         <div className="w-full min-w-0 space-y-6">
-          <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
+          {/* ServiceApi/api-keys card hidden: its backend (agent.apiAccess/apiKeys)
+              targets the legacy Dify service API, not the Claude Agent runtime.
+              Tracked in agent-detail-observability (card 2), pending a
+              runtime-native API-key entry. */}
+          <div className="grid w-full grid-cols-1 gap-3">
             <WebAppAccessCard
               agent={agentQuery.data}
               agentId={agentId}
               isLoading={agentQuery.isPending}
             />
-            <ServiceApiAccessCard agentId={agentId} />
           </div>
         </div>
       </ScrollArea>

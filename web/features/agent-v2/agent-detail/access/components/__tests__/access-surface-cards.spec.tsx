@@ -1,11 +1,10 @@
-import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
-import { ServiceApiAccessCard } from '../service-api-access-card'
 import { WebAppAccessCard } from '../web-app-access-card'
 
 const mocks = vi.hoisted(() => ({
@@ -216,8 +215,17 @@ vi.mock('@/service/client', () => ({
   },
 }))
 
-function createAgent(overrides: Partial<AgentAppDetailWithSite> = {}): AgentAppDetailWithSite {
+function createAgent(overrides: Partial<AgentAppDetailResponse> = {}): AgentAppDetailResponse {
   return {
+    active_config_has_model: true,
+    active_config_is_published: true,
+    created_at: 1781660000,
+    description: 'Support Agent',
+    role: 'analyst',
+    scope: 'roster',
+    source: 'agent_app',
+    status: 'active',
+    updated_at: 1781660000,
     enable_api: true,
     enable_site: true,
     icon_url: null,
@@ -237,7 +245,7 @@ function createAgent(overrides: Partial<AgentAppDetailWithSite> = {}): AgentAppD
       show_workflow_steps: false,
       title: 'Support Agent',
       use_icon_as_answer_icon: false,
-    } as NonNullable<AgentAppDetailWithSite['site']> & {
+    } as NonNullable<AgentAppDetailResponse['site']> & {
       access_token: string
       app_base_url: string
     },
@@ -461,7 +469,7 @@ describe('Agent access surface cards', () => {
       })
       expect(mocks.siteMutation.mock.calls[0]?.[0].body).not.toHaveProperty('enable_sso')
       expect(
-        queryClient.getQueryData<AgentAppDetailWithSite>(['agent-detail', 'agent-1']),
+        queryClient.getQueryData<AgentAppDetailResponse>(['agent-detail', 'agent-1']),
       ).toMatchObject({
         site: {
           access_token: 'new-site-token',
@@ -598,109 +606,12 @@ describe('Agent access surface cards', () => {
     })
   })
 
-  describe('Service API access', () => {
-    it('should render service API data and toggle Agent API status through the generated Agent endpoint', async () => {
-      const user = userEvent.setup()
-      mocks.apiAccessQueryFn.mockResolvedValueOnce({
-        api_key_count: 2,
-        enabled: true,
-        service_api_base_url: 'https://api.example.test/v1',
-      })
-      mocks.apiEnableMutation.mockResolvedValueOnce({
-        api_key_count: 2,
-        enabled: false,
-        service_api_base_url: 'https://api.example.test/v1',
-      })
-
-      renderWithQueryClient(<ServiceApiAccessCard agentId="agent-1" />)
-
-      expect(await screen.findByText('https://api.example.test/v1')).toBeInTheDocument()
-      expect(screen.getByText('2')).toBeInTheDocument()
-
-      await user.click(
-        screen.getByRole('switch', {
-          name: 'agentV2.agentDetail.access.toggleSurface:{"name":"agentV2.agentDetail.access.serviceApi.title"}',
-        }),
-      )
-
-      await waitFor(() => {
-        expect(mocks.apiEnableMutation.mock.calls[0]?.[0]).toEqual({
-          params: {
-            agent_id: 'agent-1',
-          },
-          body: {
-            enable_api: false,
-          },
-        })
-      })
-    })
-
-    it('should manage API keys with the Agent API key endpoints', async () => {
-      const user = userEvent.setup()
-      mocks.apiAccessQueryFn.mockResolvedValue({
-        api_key_count: 1,
-        enabled: true,
-        service_api_base_url: 'https://api.example.test/v1',
-      })
-      mocks.apiKeysQueryFn.mockResolvedValue({
-        data: [
-          {
-            created_at: 1781660000,
-            id: 'key-1',
-            last_used_at: null,
-            token: 'app-existing-secret-key-token',
-            type: 'app',
-          },
-        ],
-      })
-      mocks.createApiKeyMutation.mockResolvedValueOnce({
-        created_at: 1781660100,
-        id: 'key-2',
-        last_used_at: null,
-        token: 'app-new-secret-key-token',
-        type: 'app',
-      })
-      mocks.deleteApiKeyMutation.mockResolvedValueOnce(undefined)
-
-      renderWithQueryClient(<ServiceApiAccessCard agentId="agent-1" />)
-
-      await user.click(
-        await screen.findByRole('button', {
-          name: /agentV2\.agentDetail\.access\.serviceApi\.actions\.apiKey/,
-        }),
-      )
-
-      const dialog = await screen.findByRole('dialog', { name: 'appApi.apiKeyModal.apiSecretKey' })
-      expect(await within(dialog).findByText('app...ing-secret-key-token')).toBeInTheDocument()
-
-      await user.click(
-        within(dialog).getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
-      )
-
-      await waitFor(() => {
-        expect(mocks.createApiKeyMutation.mock.calls[0]?.[0]).toEqual({
-          params: {
-            agent_id: 'agent-1',
-          },
-        })
-      })
-      expect(await screen.findByText('appApi.apiKeyModal.generateTips')).toBeInTheDocument()
-      expect(screen.getByText('app-new-secret-key-token')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'appApi.actionMsg.ok' }))
-
-      await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
-      await user.click(await screen.findByRole('button', { name: 'common.operation.confirm' }))
-
-      await waitFor(() => {
-        expect(mocks.deleteApiKeyMutation.mock.calls[0]?.[0]).toEqual({
-          params: {
-            agent_id: 'agent-1',
-            api_key_id: 'key-1',
-          },
-        })
-      })
-    })
-  })
+  // Service API access card is hidden for now: its backend
+  // (agent.apiAccess/apiEnable/apiKeys) targets the legacy Dify service API,
+  // not the Claude Agent runtime. Its tests move with the card in
+  // agent-detail-observability (card 2), once a runtime-native API-key entry
+  // exists. The ServiceApiAccessCard/agent-api-key-modal source stays in tree
+  // until then, but is no longer rendered or imported here.
 
   describe('Web app access control', () => {
     const accessControlAgent = () =>

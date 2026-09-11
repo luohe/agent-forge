@@ -1,6 +1,6 @@
 'use client'
 
-import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { ConfigParams, SettingsAppInfo } from '@/app/components/app/overview/settings'
 import type { AppIconType } from '@/types/app'
@@ -24,7 +24,7 @@ export function WebAppAccessCard({
   agentId,
   isLoading,
 }: {
-  agent?: AgentAppDetailWithSite
+  agent?: AgentAppDetailResponse
   agentId: string
   isLoading: boolean
 }) {
@@ -70,7 +70,7 @@ export function WebAppAccessCard({
   const toggleSiteMutation = useMutation(
     consoleQuery.apps.byAppId.siteEnable.post.mutationOptions({
       onSuccess: (_updatedApp, variables) => {
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
+        queryClient.setQueryData<AgentAppDetailResponse | undefined>(
           agentDetailQueryKey,
           (agentDetail) =>
             agentDetail
@@ -90,7 +90,7 @@ export function WebAppAccessCard({
   const resetAccessTokenMutation = useMutation(
     consoleQuery.apps.byAppId.site.accessTokenReset.post.mutationOptions({
       onSuccess: (site) => {
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
+        queryClient.setQueryData<AgentAppDetailResponse | undefined>(
           agentDetailQueryKey,
           (agentDetail) => {
             if (!agentDetail || !agentDetail.site) return agentDetail
@@ -155,7 +155,7 @@ export function WebAppAccessCard({
         body: sitePayload,
       })
 
-      queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
+      queryClient.setQueryData<AgentAppDetailResponse | undefined>(
         agentDetailQueryKey,
         (agentDetail) =>
           agentDetail
@@ -300,7 +300,7 @@ export function WebAppAccessCard({
   )
 }
 
-function createSettingsAppInfo(agent: AgentAppDetailWithSite): SettingsAppInfo | null {
+function createSettingsAppInfo(agent: AgentAppDetailResponse): SettingsAppInfo | null {
   const site = agent.site
   const appId = agent.app_id
   if (!site || !appId) return null
@@ -334,7 +334,7 @@ function isAppIconType(iconType: unknown): iconType is AppIconType {
   return iconType === 'image' || iconType === 'emoji' || iconType === 'link'
 }
 
-function getSettingsIcon(agent: AgentAppDetailWithSite) {
+function getSettingsIcon(agent: AgentAppDetailResponse) {
   const site = agent.site
   if (site && isAppIconType(site.icon_type) && site.icon) {
     return {
@@ -350,7 +350,8 @@ function getSettingsIcon(agent: AgentAppDetailWithSite) {
       icon_type: agent.icon_type,
       icon: agent.icon,
       icon_background: agent.icon_background ?? null,
-      icon_url: agent.icon_type === 'image' || agent.icon_type === 'link' ? agent.icon_url : null,
+      icon_url:
+        agent.icon_type === 'image' || agent.icon_type === 'link' ? (agent.icon_url ?? null) : null,
     }
   }
 
@@ -362,7 +363,7 @@ function getSettingsIcon(agent: AgentAppDetailWithSite) {
   }
 }
 
-function getAgentWebAppUrl(agent?: AgentAppDetailWithSite) {
+function getAgentWebAppUrl(agent?: AgentAppDetailResponse) {
   const site = agent?.site
   const token = site?.access_token ?? site?.code
   if (!token) return ''
