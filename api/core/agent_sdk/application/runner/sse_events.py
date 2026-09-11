@@ -200,3 +200,99 @@ def system_notice(
         sdk_uuid=sdk_uuid,
         payload={"system_type": system_type, "data": data, "parent_tool_use_id": parent_tool_use_id},
     )
+
+
+def interaction_required(
+    *,
+    session_id: str,
+    run_id: str | None,
+    sequence: int,
+    request_id: str,
+    interaction_kind: str,
+    payload: dict[str, Any],
+    takeover_principal: str | None = None,
+    config_fingerprint: str | None = None,
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    """A HITL request awaiting a user decision (§3.1).
+
+    ``request_id`` routes the answer; ``interaction_kind`` drives front-end
+    rendering; ``takeover_principal`` lets the client show an operable card only
+    to the current takeover holder. ``payload`` is the redacted, kind-specific
+    body built by the projection layer (never the raw SDK tool input verbatim).
+    """
+    body = dict(payload)
+    body.update(
+        {
+            "request_id": request_id,
+            "interaction_kind": interaction_kind,
+            "takeover_principal": takeover_principal,
+            "config_fingerprint": config_fingerprint,
+        }
+    )
+    return SseEvent(
+        event="interaction_required",
+        session_id=session_id,
+        sdk_session_id=sdk_session_id,
+        run_id=run_id,
+        sequence=sequence,
+        payload=body,
+    )
+
+
+def interaction_resolved(
+    *,
+    session_id: str,
+    run_id: str | None,
+    sequence: int,
+    request_id: str,
+    resolution: str,
+    resolved_by: str | None = None,
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    """A pending interaction reached a terminal state (§3.2).
+
+    ``resolution`` is one of allowed / denied / cancelled / expired /
+    runtime_lost; ``resolved_by`` is the principal that answered (None for a
+    system-driven cancel/expire). Lets every subscriber converge its UI,
+    including non-takeover onlookers showing a read-only state.
+    """
+    return SseEvent(
+        event="interaction_resolved",
+        session_id=session_id,
+        sdk_session_id=sdk_session_id,
+        run_id=run_id,
+        sequence=sequence,
+        payload={"request_id": request_id, "resolution": resolution, "resolved_by": resolved_by},
+    )
+
+
+def runtime_state(
+    *,
+    session_id: str,
+    sequence: int,
+    model: str | None,
+    permission_mode: str | None,
+    available_permission_modes: list[str] | None = None,
+    available_models: list[str] | None = None,
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    """The session's current runtime state (model + permission mode).
+
+    Emitted at init and after a successful switch so the front-end menu reflects
+    the live value. ``available_*`` are the role-resolved options (Published is
+    constrained to the editor-published menu); ``None`` means "not advertised".
+    """
+    payload: dict[str, Any] = {"model": model, "permission_mode": permission_mode}
+    if available_permission_modes is not None:
+        payload["available_permission_modes"] = available_permission_modes
+    if available_models is not None:
+        payload["available_models"] = available_models
+    return SseEvent(
+        event="runtime_state",
+        session_id=session_id,
+        sdk_session_id=sdk_session_id,
+        run_id=None,
+        sequence=sequence,
+        payload=payload,
+    )

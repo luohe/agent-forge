@@ -27,6 +27,9 @@ SseEventName = Literal[
     "message_end",  # current Run finished (usage/model/stop_reason metadata); Session stays open
     "error",  # failure or neutral Stop (agent_stopped, status=499)
     "system",  # non-conversational SDK notice (init / task_* / rate_limit / conversation_reset / hook / mirror_error)
+    "interaction_required",  # HITL: a run is waiting on a user decision (kind-tagged)
+    "interaction_resolved",  # HITL: a pending interaction was answered / cancelled / expired
+    "runtime_state",  # session model + permission mode (init and after a switch)
 ]
 
 MessageRole = Literal["user", "assistant"]
@@ -69,6 +72,52 @@ class StopCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_message_id: str
+
+
+InteractionKind = Literal["tool_permission", "ask_question", "exit_plan"]
+
+
+class ResolveInteractionCommand(BaseModel):
+    """Answer one pending HITL interaction (决策 3, kind-tagged).
+
+    Routed by ``request_id`` to the SessionActor's InteractionBroker, which
+    resolves the pending ``can_use_tool`` future — NOT enqueued behind normal
+    messages (that would deadlock the run awaiting the callback). ``behavior`` is
+    the coarse allow/deny; ``updated_input`` carries an ``ask_question`` answer
+    merged back into the tool input; ``interrupt`` aborts the run on a deny.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str
+    kind: InteractionKind
+    behavior: Literal["allow", "deny"]
+    updated_input: dict[str, Any] | None = None
+    message: str = ""
+    interrupt: bool = False
+
+
+class SetPermissionModeCommand(BaseModel):
+    """Change the session's permission mode mid-conversation (control command).
+
+    Serialized on the actor's command queue so a switch never resolves an
+    already-pending interaction (决策 6); it applies to tool requests produced
+    after it takes effect.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_request_id: str
+    mode: str
+
+
+class SetModelCommand(BaseModel):
+    """Change the session's model mid-conversation; ``None`` resets to default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_request_id: str
+    model: str | None = None
 
 
 class SseEvent(BaseModel):

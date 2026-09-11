@@ -39,6 +39,8 @@ class FakeRuntimeSession:
         self.send_calls: list[str] = []
         self.interrupt_calls = 0
         self.disconnect_calls = 0
+        self.permission_mode_calls: list[str] = []
+        self.model_calls: list[str | None] = []
 
     async def send(self, text: str) -> None:
         self.send_calls.append(text)
@@ -58,6 +60,12 @@ class FakeRuntimeSession:
 
     async def interrupt(self) -> None:
         self.interrupt_calls += 1
+
+    async def set_permission_mode(self, mode: str) -> None:
+        self.permission_mode_calls.append(mode)
+
+    async def set_model(self, model: str | None) -> None:
+        self.model_calls.append(model)
 
     async def disconnect(self) -> None:
         self.disconnect_calls += 1
@@ -137,9 +145,11 @@ class FakeRuntimePort:
     def __init__(self) -> None:
         self.session = FakeRuntimeSession()
         self.open_calls = 0
+        self.permission_handler = None
 
-    async def open(self, session_id: str, options: object) -> FakeRuntimeSession:
+    async def open(self, session_id: str, options: object, permission_handler=None) -> FakeRuntimeSession:
         self.open_calls += 1
+        self.permission_handler = permission_handler
         return self.session
 
 
@@ -843,3 +853,216 @@ def test_project_messages_maps_to_session_message_view() -> None:
     assert views[1].id == "a-1"  # sdk_uuid fallback
     assert views[1].run_id == "r-1"
     assert views[1].tool_events == [{"tool_use_id": "tu-1"}]
+
+
+# --- HITL: interaction broker + control commands -----------------------------
+
+from core.agent_sdk.application.contracts import (
+    ResolveInteractionCommand,
+    SetModelCommand,
+    SetPermissionModeCommand,
+)
+from core.agent_sdk.application.runner.sdk_runtime_port import InteractionRequest
+
+
+def _events_by(events: list[SseEvent], name: str) -> list[SseEvent]:
+    return [e for e in events if e.event == name]
+
+
+def test_permission_handler_emits_interaction_required_and_awaits_decision() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("do it"))
+
+        # Drive the SDK callback the adapter would call from inside can_use_tool.
+        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Bash",
+                                     tool_input={"command": "ls"})
+        handler = h.port.permission_handler
+        assert handler is not None
+        decision_task = asyncio.create_task(handler(request))
+        await h.drain()
+
+        # An interaction_required event is emitted; the callback is still pending.
+        required = _events_by(h._events, "interaction_required")
+        assert len(required) == 1
+        assert required[0].payload["interaction_kind"] == "tool_permission"
+        assert required[0].payload["tool_name"] == "Bash"
+        request_id = required[0].payload["request_id"]
+        assert not decision_task.done()
+
+        # Answer it; the awaiting callback resolves with the decision.
+        await h.actor.resolve_interaction(
+            ResolveInteractionCommand(request_id=request_id, kind="tool_permission", behavior="allow")
+        )
+        await h.drain()
+        assert decision_task.done()
+        assert (await decision_task).behavior == "allow"
+        resolved = _events_by(h._events, "interaction_resolved")
+        assert resolved[0].payload["resolution"] == "allowed"
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_resolve_redacts_dangerous_tool_input_in_event() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Write",
+                                     tool_input={"file_path": "/x", "content": "SECRET"})
+        handler = h.port.permission_handler
+        assert handler is not None
+        asyncio.create_task(handler(request))
+        await h.drain()
+        payload = _events_by(h._events, "interaction_required")[0].payload
+        # file_path is on the safe allowlist; content is summarized, never verbatim.
+        assert payload["tool_input"]["file_path"] == "/x"
+        assert payload["tool_input"]["content"] == "<str>"
+        assert "SECRET" not in str(payload)
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_ask_question_payload_passes_questions_through() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        questions = [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]
+        request = InteractionRequest(tool_use_id="q-1", kind="ask_question", tool_name="AskUserQuestion",
+                                     tool_input={"questions": questions})
+        handler = h.port.permission_handler
+        assert handler is not None
+        asyncio.create_task(handler(request))
+        await h.drain()
+        payload = _events_by(h._events, "interaction_required")[0].payload
+        assert payload["interaction_kind"] == "ask_question"
+        assert payload["questions"] == questions
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_stop_cancels_pending_interaction() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("do it"))
+        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Bash")
+        handler = h.port.permission_handler
+        assert handler is not None
+        decision_task = asyncio.create_task(handler(request))
+        await h.drain()
+        assert not decision_task.done()
+
+        await h.enqueue(stop())
+        await h.drain()
+        # The pending interaction is cancelled (deny+interrupt) so the callback
+        # returns rather than wedging, and a resolved(cancelled) is emitted.
+        assert decision_task.done()
+        decision = await decision_task
+        assert decision.behavior == "deny"
+        assert decision.interrupt is True
+        resolved = _events_by(h._events, "interaction_resolved")
+        assert any(e.payload["resolution"] == "cancelled" for e in resolved)
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_set_permission_mode_delegates_and_emits_runtime_state() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(SetPermissionModeCommand(client_request_id="c1", mode="acceptEdits"))
+        await h.drain()
+        assert h.runtime.permission_mode_calls == ["acceptEdits"]
+        state = _events_by(h._events, "runtime_state")
+        assert state[-1].payload["permission_mode"] == "acceptEdits"
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_set_model_delegates_and_emits_runtime_state() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(SetModelCommand(client_request_id="c1", model="claude-opus-5"))
+        await h.drain()
+        assert h.runtime.model_calls == ["claude-opus-5"]
+        state = _events_by(h._events, "runtime_state")
+        assert state[-1].payload["model"] == "claude-opus-5"
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_switch_serializes_after_pending_interaction_without_resolving_it() -> None:
+    # 决策 6: a mode switch does not resolve an already-pending interaction; it
+    # lands on the command queue and the pending decision is still the user's.
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("do it"))
+        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Bash")
+        handler = h.port.permission_handler
+        assert handler is not None
+        decision_task = asyncio.create_task(handler(request))
+        await h.drain()
+
+        # Switch mode while the interaction is pending.
+        await h.enqueue(SetPermissionModeCommand(client_request_id="c1", mode="bypassPermissions"))
+        await h.drain()
+        # The switch applied to the SDK, but the pending interaction is untouched.
+        assert h.runtime.permission_mode_calls == ["bypassPermissions"]
+        assert not decision_task.done()
+        assert h.actor.has_pending_interactions
+
+        # The user still has to answer it explicitly.
+        request_id = _events_by(h._events, "interaction_required")[0].payload["request_id"]
+        await h.actor.resolve_interaction(
+            ResolveInteractionCommand(request_id=request_id, kind="tool_permission", behavior="deny")
+        )
+        await h.drain()
+        assert (await decision_task).behavior == "deny"
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_close_settles_pending_interactions_as_runtime_lost() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Bash")
+        handler = h.port.permission_handler
+        assert handler is not None
+        decision_task = asyncio.create_task(handler(request))
+        await h.drain()
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+        # The pending future is settled (deny) so the callback never hangs.
+        assert decision_task.done()
+        assert (await decision_task).behavior == "deny"
+        assert any(
+            e.event == "interaction_resolved" and e.payload["resolution"] == "runtime_lost" for e in h._events
+        )
+
+    asyncio.run(run())

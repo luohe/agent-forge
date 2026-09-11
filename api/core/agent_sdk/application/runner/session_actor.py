@@ -30,9 +30,19 @@ from collections import deque
 from collections.abc import AsyncIterator
 from typing import Any
 
-from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
+from core.agent_sdk.application.contracts import (
+    ResolveInteractionCommand,
+    SendMessageCommand,
+    SetModelCommand,
+    SetPermissionModeCommand,
+    SseEvent,
+    StopCommand,
+)
 from core.agent_sdk.application.runner import sse_events
+from core.agent_sdk.application.runner.interaction_broker import InteractionBroker
 from core.agent_sdk.application.runner.sdk_runtime_port import (
+    InteractionDecision,
+    InteractionRequest,
     RuntimeSession,
     SdkResult,
     SdkRuntimePort,
@@ -40,6 +50,12 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkTextDelta,
     SdkToolEvent,
 )
+
+# Commands the writer loop applies in arrival order (control plane). The HITL
+# answer (ResolveInteractionCommand) is NOT in this union: it resolves a pending
+# future out of band (see ``resolve_interaction``) rather than queueing behind a
+# run that may be blocking inside the callback (决策 2/8).
+_QueuedCommand = SendMessageCommand | StopCommand | SetPermissionModeCommand | SetModelCommand
 
 # Sentinel pushed on the output queue to end ``events()`` cleanly on close.
 _EVENTS_DONE = object()
@@ -62,7 +78,7 @@ class SessionActor:
         self._runtime_port = runtime
         self._options = options
 
-        self._commands: asyncio.Queue[SendMessageCommand | StopCommand] = asyncio.Queue()
+        self._commands: asyncio.Queue[_QueuedCommand] = asyncio.Queue()
         # Per-subscriber broadcast: each events() subscription gets its own queue,
         # and _emit fans out to all of them. A single shared queue would let
         # concurrent subscribers (multiple SSE connections on one session — the
@@ -79,6 +95,17 @@ class SessionActor:
         self._sequence = 0
         self._sdk_session_id: str | None = None
         self._last_active = time.monotonic()
+
+        # HITL: pending ``can_use_tool`` futures keyed by platform request_id. The
+        # adapter drives ``_permission_handler`` from inside the SDK callback; the
+        # answer arrives via ``resolve_interaction`` out of band (决策 8).
+        self._interactions = InteractionBroker()
+        # Current runtime state, surfaced via ``runtime_state`` events and mutated
+        # by SetModel/SetPermissionMode control commands. Seeded from the launch
+        # options so the first ``runtime_state`` reflects what the container booted
+        # with; the actor only tracks the value it has applied.
+        self._permission_mode: str | None = getattr(options, "permission_mode", None)
+        self._model: str | None = getattr(options, "model", None)
 
         # Run bookkeeping. The SDK/CLI processes turns strictly sequentially
         # (turn1 all messages -> turn1 ResultMessage -> turn2 ...), so the reader
@@ -107,11 +134,13 @@ class SessionActor:
         """Open the SDK session and launch the single writer + reader coroutines."""
         if self._session is not None:
             return
-        self._session = await self._runtime_port.open(self._session_id, self._options)
+        self._session = await self._runtime_port.open(
+            self._session_id, self._options, permission_handler=self._permission_handler
+        )
         self._reader_task = asyncio.create_task(self._reader_loop(self._session))
         self._writer_task = asyncio.create_task(self._writer_loop(self._session))
 
-    async def enqueue(self, command: SendMessageCommand | StopCommand) -> None:
+    async def enqueue(self, command: _QueuedCommand) -> None:
         """Append a message or Stop to the in-memory queue (arrival-ordered)."""
         self._touch()
         await self._commands.put(command)
@@ -190,6 +219,20 @@ class SessionActor:
         if self._closed:
             return
         self._closed = True
+        # Settle every pending HITL future before tearing the client down, so no
+        # callback coroutine is left awaiting a decision that can never arrive
+        # (决策 8). Emitted as runtime_lost so onlookers converge.
+        for pending in self._interactions.cancel_all(reason="runtime_lost"):
+            await self._emit(
+                sse_events.interaction_resolved(
+                    session_id=self._session_id,
+                    run_id=pending.run_id,
+                    sequence=self._next_seq(),
+                    request_id=pending.request_id,
+                    resolution="runtime_lost",
+                    sdk_session_id=self._sdk_session_id,
+                )
+            )
         if self._writer_task is not None:
             self._writer_task.cancel()
         if self._reader_task is not None:
@@ -212,12 +255,22 @@ class SessionActor:
     # -- writer ---------------------------------------------------------------
 
     async def _writer_loop(self, session: RuntimeSession) -> None:
-        """Serially apply commands: messages start Runs, Stops interrupt them."""
+        """Serially apply commands: messages start Runs, Stops/switches control them.
+
+        Control commands (SetPermissionMode / SetModel) are serialized here with
+        messages and Stops so a switch never races an in-flight run's ordering;
+        a switch with pending interactions simply lands after them in arrival
+        order (决策 6) — it does not resolve or reprice a pending decision.
+        """
         while True:
             command = await self._commands.get()
             self._touch()
             if isinstance(command, StopCommand):
                 await self._handle_stop(session)
+            elif isinstance(command, SetPermissionModeCommand):
+                await self._handle_set_permission_mode(session, command)
+            elif isinstance(command, SetModelCommand):
+                await self._handle_set_model(session, command)
             else:
                 await self._handle_message(session, command)
 
@@ -247,7 +300,101 @@ class SessionActor:
         if run_id is None:
             return  # nothing in flight; a Stop with no active Run is a no-op
         self._aborting_run_ids.add(run_id)
+        # Cancel that run's pending interactions first: their awaiting callbacks
+        # get a deny(interrupt) so the SDK is not left blocked inside can_use_tool
+        # while we interrupt (决策 8). Each cancellation surfaces as a resolved.
+        for pending in self._interactions.cancel_run(run_id, reason="cancelled"):
+            await self._emit(
+                sse_events.interaction_resolved(
+                    session_id=self._session_id,
+                    run_id=pending.run_id,
+                    sequence=self._next_seq(),
+                    request_id=pending.request_id,
+                    resolution="cancelled",
+                    sdk_session_id=self._sdk_session_id,
+                )
+            )
         await session.interrupt()
+
+    async def _handle_set_permission_mode(self, session: RuntimeSession, command: SetPermissionModeCommand) -> None:
+        await session.set_permission_mode(command.mode)
+        self._permission_mode = command.mode
+        await self._emit_runtime_state()
+
+    async def _handle_set_model(self, session: RuntimeSession, command: SetModelCommand) -> None:
+        await session.set_model(command.model)
+        self._model = command.model
+        await self._emit_runtime_state()
+
+    # -- HITL interaction -----------------------------------------------------
+
+    async def _permission_handler(self, request: InteractionRequest) -> InteractionDecision:
+        """SDK ``can_use_tool`` bridge: raise a HITL request and await its answer.
+
+        Registers a pending future, projects an ``interaction_required`` event to
+        subscribers, and awaits the user's decision. The run producing the tool
+        call is the FIFO head; the request is tagged with it so a Stop of that run
+        cancels the interaction. Cancellation (Stop / close / SDK cancel) settles
+        the future with a deny, so this coroutine always returns and never wedges
+        the SDK callback.
+        """
+        run_id = self._pending_run_ids[0] if self._pending_run_ids else None
+        registered = self._interactions.register(request, run_id=run_id)
+        await self._emit(
+            sse_events.interaction_required(
+                session_id=self._session_id,
+                run_id=run_id,
+                sequence=self._next_seq(),
+                request_id=registered.request_id,
+                interaction_kind=request.kind,
+                payload=_interaction_payload(request),
+                sdk_session_id=self._sdk_session_id,
+            )
+        )
+        return await registered.pending.future
+
+    async def resolve_interaction(self, command: ResolveInteractionCommand) -> None:
+        """Answer a pending interaction out of band (not via the command queue).
+
+        Called directly by the runner surface's answer endpoint so it resolves the
+        pending future immediately, rather than queueing behind a run that is
+        blocking inside the callback (决策 2 — that would deadlock). Idempotency /
+        unknown-id faults propagate as :class:`InteractionError` for the transport
+        to map to a domain error.
+        """
+        decision = InteractionDecision(
+            behavior=command.behavior,
+            updated_input=command.updated_input,
+            message=command.message,
+            interrupt=command.interrupt,
+        )
+        pending = self._interactions.resolve(command.request_id, decision)
+        await self._emit(
+            sse_events.interaction_resolved(
+                session_id=self._session_id,
+                run_id=pending.run_id,
+                sequence=self._next_seq(),
+                request_id=pending.request_id,
+                resolution="allowed" if command.behavior == "allow" else "denied",
+                sdk_session_id=self._sdk_session_id,
+            )
+        )
+
+    async def _emit_runtime_state(self) -> None:
+        await self._emit(
+            sse_events.runtime_state(
+                session_id=self._session_id,
+                sequence=self._next_seq(),
+                model=self._model,
+                permission_mode=self._permission_mode,
+                sdk_session_id=self._sdk_session_id,
+            )
+        )
+
+    @property
+    def has_pending_interactions(self) -> bool:
+        """Whether any HITL request is awaiting a decision (drives switch races)."""
+        return self._interactions.has_pending()
 
     # -- reader ---------------------------------------------------------------
 
@@ -390,3 +537,44 @@ class SessionActor:
 
     def _touch(self) -> None:
         self._last_active = time.monotonic()
+
+
+# Tool-input keys safe to surface in an interaction card. Anything else is
+# summarized rather than sent verbatim, so a Bash command or a Write body does
+# not leak a secret into the SSE stream / client logs (决策 8 日志纪律). The
+# front-end shows title/display_name/description as the primary prompt text.
+_SAFE_TOOL_INPUT_KEYS = frozenset({"command", "description", "path", "file_path", "url", "pattern", "query", "plan"})
+
+
+def _interaction_payload(request: InteractionRequest) -> dict[str, Any]:
+    """Build the kind-specific, redacted SSE payload for an interaction (§3.1).
+
+    ``tool_permission`` surfaces the tool name plus a redacted view of the input
+    and the SDK-provided prompt text. ``ask_question`` passes the questions
+    through (they are model-authored prompts, not user secrets). ``exit_plan``
+    passes the plan text. The raw tool input is never emitted verbatim.
+    """
+    if request.kind == "ask_question":
+        return {"questions": request.tool_input.get("questions", [])}
+    if request.kind == "exit_plan":
+        return {"plan": request.tool_input.get("plan", "")}
+    return {
+        "tool_name": request.tool_name,
+        "tool_input": _redact_tool_input(request.tool_input),
+        "title": request.title,
+        "display_name": request.display_name,
+        "description": request.description,
+        "blocked_path": request.blocked_path,
+        "suggestions_available": request.suggestions_available,
+    }
+
+
+def _redact_tool_input(tool_input: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the small allowlist of display-safe keys; summarize the rest."""
+    redacted: dict[str, Any] = {}
+    for key, value in tool_input.items():
+        if key in _SAFE_TOOL_INPUT_KEYS and isinstance(value, str):
+            redacted[key] = value
+        else:
+            redacted[key] = f"<{type(value).__name__}>"
+    return redacted
