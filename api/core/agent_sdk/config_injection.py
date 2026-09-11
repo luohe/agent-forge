@@ -59,12 +59,20 @@ class LaunchOptionsConfig:
     :class:`RuntimeLaunchRequest`. ``None`` means "the runtime keeps its default":
     an empty tool list becomes ``None`` so an unconfigured agent still gets the
     platform's full Claude Code tool set rather than zero tools.
+
+    ``allowed_tools`` is a historical field name: it carries the *model-visible*
+    tool set the editor chose (mapped to the SDK ``tools`` option), NOT the SDK's
+    auto-approve subset. ``permission_mode`` is the initial permission mode the
+    container launches with (决策 5): the config field was previously dropped, so
+    the container always ran ``bypassPermissions``; wiring it here is what lets
+    ``can_use_tool`` ever fire.
     """
 
     system_prompt_append: str | None = None
     allowed_tools: list[str] | None = None
     max_turns: int | None = None
     effort: str | None = None
+    permission_mode: str | None = None
 
 
 def build_runtime_env(
@@ -121,6 +129,7 @@ def build_launch_options_config(config: AgentSoulConfig) -> LaunchOptionsConfig:
         allowed_tools=list(sdk_config.allowed_tools) or None,
         max_turns=sdk_config.max_turns,
         effort=sdk_config.effort,
+        permission_mode=sdk_config.permission_mode or None,
     )
 
 

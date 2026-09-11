@@ -18,7 +18,7 @@ types:
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -98,6 +98,60 @@ class SdkSystemNotice:
 SdkMessage = SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice
 
 
+InteractionKind = Literal["tool_permission", "ask_question", "exit_plan"]
+
+
+@dataclass(frozen=True)
+class InteractionRequest:
+    """A neutral HITL request the SDK ``can_use_tool`` callback surfaced.
+
+    The adapter mints this from a real ``ToolPermissionContext`` and hands it to
+    the :class:`PermissionHandler` the SessionActor supplies; the actor projects
+    it to an ``interaction_required`` SSE event and awaits the user's answer.
+    ``tool_use_id`` is the SDK correlation key (always populated in the callback);
+    ``kind`` drives how the front-end renders and how the answer maps back to a
+    :class:`InteractionDecision`. ``tool_input`` is the raw SDK input — the
+    projection layer is responsible for redacting sensitive fields before it
+    reaches a client or a log.
+    """
+
+    tool_use_id: str
+    kind: InteractionKind
+    tool_name: str
+    tool_input: dict[str, Any] = field(default_factory=dict)
+    title: str | None = None
+    display_name: str | None = None
+    description: str | None = None
+    blocked_path: str | None = None
+    suggestions_available: bool = False
+
+
+@dataclass(frozen=True)
+class InteractionDecision:
+    """The user's answer to an :class:`InteractionRequest`.
+
+    ``behavior`` is the coarse allow/deny the adapter turns into a
+    ``PermissionResultAllow`` / ``PermissionResultDeny``. ``updated_input`` carries
+    the modified tool input for an ``ask_question`` answer (the SDK expects the
+    answers merged back into the tool input) or a redirected path; ``interrupt``
+    maps to ``PermissionResultDeny(interrupt=True)`` to abort the run. Only the
+    fields relevant to the request's kind are set.
+    """
+
+    behavior: Literal["allow", "deny"]
+    updated_input: dict[str, Any] | None = None
+    message: str = ""
+    interrupt: bool = False
+
+
+# The async callback the SessionActor supplies so the adapter can raise a HITL
+# request out of ``can_use_tool`` and await the user's decision. The adapter owns
+# translating to/from real SDK permission types; the actor owns the pending
+# future, the SSE projection, and the answer routing (Clean Architecture: the
+# inner layer defines the interface, the adapter implements against the SDK).
+PermissionHandler = Callable[[InteractionRequest], Awaitable[InteractionDecision]]
+
+
 @runtime_checkable
 class RuntimeSession(Protocol):
     """One Session's live SDK conversation channel.
@@ -119,6 +173,18 @@ class RuntimeSession(Protocol):
         """Interrupt the in-flight run; the SDK drains to an aborted result."""
         ...
 
+    async def set_permission_mode(self, mode: str) -> None:
+        """Change the session's permission mode mid-conversation (control command).
+
+        Applies to tool requests produced after it takes effect; it does not
+        retroactively resolve an already-pending interaction (决策 6).
+        """
+        ...
+
+    async def set_model(self, model: str | None) -> None:
+        """Change the session's model mid-conversation; ``None`` resets to default."""
+        ...
+
     async def disconnect(self) -> None:
         """Tear down the client/transport/subprocess (idle release or close)."""
         ...
@@ -132,8 +198,20 @@ class SdkRuntimePort(Protocol):
     (``core.agent_sdk.adapters.claude_agent_sdk_runtime``). ``options`` is the
     backend-specific launch config (Task 5 builds ``ClaudeAgentOptions``); this
     port keeps it opaque so the actor stays SDK-agnostic.
+
+    ``permission_handler`` is the actor-supplied HITL callback. When present and
+    the launch config resolves to an interactive permission mode, the adapter
+    wires it into ``can_use_tool`` so a gated tool call raises an
+    :class:`InteractionRequest` and awaits the user's :class:`InteractionDecision`.
+    ``None`` (or a non-interactive / bypass mode) keeps the legacy auto-approve
+    behavior with no reverse channel.
     """
 
-    async def open(self, session_id: str, options: Any) -> RuntimeSession:
+    async def open(
+        self,
+        session_id: str,
+        options: Any,
+        permission_handler: PermissionHandler | None = None,
+    ) -> RuntimeSession:
         """Open (or resume) the SDK session and return its channel."""
         ...

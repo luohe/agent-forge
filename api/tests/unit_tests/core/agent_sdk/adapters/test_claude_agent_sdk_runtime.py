@@ -487,6 +487,8 @@ class FakeClaudeSDKClient:
         self.query_calls: list[str] = []
         self.interrupt_calls = 0
         self.disconnect_calls = 0
+        self.permission_mode_calls: list[str] = []
+        self.model_calls: list[str | None] = []
         self._inbox: asyncio.Queue[object] = asyncio.Queue()
         self._end = object()
 
@@ -507,6 +509,12 @@ class FakeClaudeSDKClient:
 
     async def interrupt(self) -> None:
         self.interrupt_calls += 1
+
+    async def set_permission_mode(self, mode: str) -> None:
+        self.permission_mode_calls.append(mode)
+
+    async def set_model(self, model: str | None = None) -> None:
+        self.model_calls.append(model)
 
     async def disconnect(self) -> None:
         self.disconnect_calls += 1
@@ -918,3 +926,128 @@ def test_session_reader_drops_thinking_blocks(monkeypatch) -> None:
     )
     assert rows[0]["content"] == "visible answer"
     assert "secret" not in rows[0]["content"]
+
+
+# --- HITL: interactive permission mode, tool split, can_use_tool binding ------
+
+
+def test_build_options_interactive_mode_splits_dangerous_out_of_auto_approve() -> None:
+    # Under an interactive mode the dangerous tools stay model-visible (tools) but
+    # leave the SDK auto-approve subset (allowed_tools) so they fall through to
+    # can_use_tool instead of being shadowed by a bare allow entry.
+    o = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="default"))
+    assert "Bash" in o.tools
+    assert "Bash" not in o.allowed_tools
+    assert "WebSearch" in o.tools
+    assert "WebSearch" not in o.allowed_tools
+    # Non-dangerous tools stay auto-approved.
+    assert "Read" in o.allowed_tools
+    assert o.permission_mode == "default"
+
+
+def test_build_options_non_interactive_mode_keeps_legacy_shape() -> None:
+    # bypass / dontAsk never call the callback: whole set auto-approved.
+    for mode in ("bypassPermissions", "dontAsk"):
+        o = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode=mode))
+        assert set(o.tools) == set(o.allowed_tools)
+        assert o.can_use_tool is None
+
+
+def test_build_options_wires_can_use_tool_only_when_interactive() -> None:
+    handler = object()
+    interactive = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="plan"), can_use_tool=handler)
+    assert interactive.can_use_tool is handler
+    # Even if a callback is passed, a non-interactive mode never wires it.
+    bypass = build_options(
+        RuntimeLaunchRequest(session_id="s1", permission_mode="bypassPermissions"), can_use_tool=handler
+    )
+    assert bypass.can_use_tool is None
+
+
+def test_open_binds_permission_handler_under_interactive_mode() -> None:
+    from claude_agent_sdk import ToolPermissionContext
+
+    from core.agent_sdk.application.runner.sdk_runtime_port import InteractionDecision, InteractionRequest
+
+    async def run() -> None:
+        captured: dict[str, object] = {}
+
+        def factory(options):
+            captured["can_use_tool"] = options.can_use_tool
+            return FakeClaudeSDKClient()
+
+        seen: list[InteractionRequest] = []
+
+        async def handler(request: InteractionRequest) -> InteractionDecision:
+            seen.append(request)
+            return InteractionDecision(behavior="allow")
+
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        options = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="default"))
+        await runtime.open("s1", options, permission_handler=handler)
+
+        bound = captured["can_use_tool"]
+        assert bound is not None
+        # Driving the bound SDK callback raises a neutral InteractionRequest and
+        # maps the decision back to a PermissionResultAllow.
+        result = await bound("Bash", {"command": "ls"}, ToolPermissionContext(tool_use_id="tu-1"))
+        assert seen[0].tool_name == "Bash"
+        assert seen[0].kind == "tool_permission"
+        assert seen[0].tool_use_id == "tu-1"
+        assert result.behavior == "allow"
+
+    asyncio.run(run())
+
+
+def test_bound_callback_maps_ask_question_and_exit_plan_kinds() -> None:
+    from claude_agent_sdk import ToolPermissionContext
+
+    from core.agent_sdk.application.runner.sdk_runtime_port import InteractionDecision, InteractionRequest
+
+    async def run() -> None:
+        kinds: list[str] = []
+
+        async def handler(request: InteractionRequest) -> InteractionDecision:
+            kinds.append(request.kind)
+            if request.kind == "ask_question":
+                return InteractionDecision(behavior="allow", updated_input={**request.tool_input, "answers": {}})
+            return InteractionDecision(behavior="allow")
+
+        bound = car._bind_can_use_tool(handler)
+        await bound("AskUserQuestion", {"questions": []}, ToolPermissionContext(tool_use_id="q-1"))
+        await bound("ExitPlanMode", {"plan": "do it"}, ToolPermissionContext(tool_use_id="p-1"))
+        assert kinds == ["ask_question", "exit_plan"]
+
+    asyncio.run(run())
+
+
+def test_bound_callback_deny_maps_to_permission_result_deny() -> None:
+    from claude_agent_sdk import ToolPermissionContext
+
+    from core.agent_sdk.application.runner.sdk_runtime_port import InteractionDecision, InteractionRequest
+
+    async def run() -> None:
+        async def handler(request: InteractionRequest) -> InteractionDecision:
+            return InteractionDecision(behavior="deny", message="nope", interrupt=True)
+
+        bound = car._bind_can_use_tool(handler)
+        result = await bound("Bash", {"command": "rm -rf /"}, ToolPermissionContext(tool_use_id="tu-9"))
+        assert result.behavior == "deny"
+        assert result.message == "nope"
+        assert result.interrupt is True
+
+    asyncio.run(run())
+
+
+def test_session_set_permission_mode_and_set_model_delegate_to_client() -> None:
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        await session.set_permission_mode("acceptEdits")
+        await session.set_model("claude-opus-5")
+        await session.set_model(None)
+        assert fake.permission_mode_calls == ["acceptEdits"]
+        assert fake.model_calls == ["claude-opus-5", None]
+
+    asyncio.run(run())

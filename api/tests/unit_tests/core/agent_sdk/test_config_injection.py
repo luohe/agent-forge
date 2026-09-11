@@ -117,7 +117,7 @@ def test_runtime_env_embeds_launch_config_json() -> None:
     config = AgentSoulConfig(
         model=_model(),
         prompt=AgentSoulPromptConfig(system_prompt="You are a payroll expert."),
-        sdk=AgentSoulSdkConfig(allowed_tools=["Read"], max_turns=30, effort="low"),
+        sdk=AgentSoulSdkConfig(allowed_tools=["Read"], max_turns=30, effort="low", permission_mode="plan"),
     )
     env = build_runtime_env(config=config, api_key="k", api_url=None)
     launch = json.loads(env[RUNTIME_ENV_LAUNCH_CONFIG])
@@ -126,6 +126,7 @@ def test_runtime_env_embeds_launch_config_json() -> None:
         "allowed_tools": ["Read"],
         "max_turns": 30,
         "effort": "low",
+        "permission_mode": "plan",
     }
 
 
@@ -162,6 +163,22 @@ def test_launch_config_carries_tool_whitelist_and_knobs() -> None:
     assert launch.allowed_tools == ["Read", "Grep"]
     assert launch.max_turns == 50
     assert launch.effort == "medium"
+
+
+def test_launch_config_carries_permission_mode() -> None:
+    # The stored permission_mode must reach the launch knobs (it was previously
+    # dropped, leaving the container permanently on bypass — 决策 5).
+    config = AgentSoulConfig(model=_model(), sdk=AgentSoulSdkConfig(permission_mode="acceptEdits"))
+    launch = build_launch_options_config(config)
+    assert launch.permission_mode == "acceptEdits"
+
+
+def test_launch_config_default_permission_mode_is_carried() -> None:
+    # The SdkConfig default is "default"; it is a real interactive mode and must
+    # be carried through, not coerced to None.
+    config = AgentSoulConfig(model=_model())
+    launch = build_launch_options_config(config)
+    assert launch.permission_mode == "default"
 
 
 def test_launch_config_empty_tools_means_none_not_empty_list() -> None:
