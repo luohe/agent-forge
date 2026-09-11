@@ -72,6 +72,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 | [agent-preview-claude-native-ui](../01-需求池/agent-preview-claude-native-ui.md) | 进行中 | **P0** | 通用 Preview UI 与 TaskCreate/TaskUpdate/TaskGet/TaskList 聚合卡片均已完成代码、自动化测试和真实 Preview 验收；整体需求仍按 PRD 的其他完成条件保持进行中 |
 | [agent-workspace-files](../01-需求池/agent-workspace-files.md) | 草稿 | 中 | 文件管理 CRUD；地基（local_file_store/路径校验）已落地，中间层 read/write + 前端面板待建 |
 | [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md) | 草稿 | P1 | 契约生成体系修复（重新生成即删活接口，前端 session-transport 待迁 consoleClient）|
+| [agent-detail-observability](../01-需求池/agent-detail-observability.md) | 草稿 | 中 | 详情页 logs/monitoring 面板 + ServiceApi/api-keys 卡（卡2）；三者均接老 Dify 数据源/引擎（Conversation/Message 表、`/chat-messages` service API），需基于 Claude runtime 重建数据源与 API-Key 入口（待 ADR 定 A1/A2）；同批仅卡1 WebApp 分享卡先做 |
 
 ### 能力分区 · 工具接入（伞需求 + 子需求）
 
