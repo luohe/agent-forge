@@ -9,7 +9,6 @@ import { toast } from '@langgenius/dify-ui/toast'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import CustomizeModal from '@/app/components/app/overview/customize'
 import EmbeddedModal from '@/app/components/app/overview/embedded'
 import SettingsModal from '@/app/components/app/overview/settings'
 import ShareQRCode from '@/app/components/base/qrcode'
@@ -32,7 +31,6 @@ export function WebAppAccessCard({
   const { t: tCommon } = useTranslation('common')
   const queryClient = useQueryClient()
   const appId = agent?.app_id
-  const apiBaseUrl = agent?.api_base_url
   const site = agent?.site
   const accessToken = site?.access_token ?? site?.code
   const appBaseUrl =
@@ -53,15 +51,7 @@ export function WebAppAccessCard({
         }
       : null
   const settingsAppInfo = agent ? createSettingsAppInfo(agent) : null
-  const customizeConfig =
-    appId && apiBaseUrl
-      ? {
-          apiBaseUrl,
-          appId,
-        }
-      : null
   const showSsoBadge = agent?.access_mode === AccessMode.EXTERNAL_MEMBERS
-  const [showCustomizeModal, setShowCustomizeModal] = useState(false)
   const [showEmbeddedModal, setShowEmbeddedModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
   const agentDetailQueryKey = consoleQuery.agent.byAgentId.get.queryKey({
@@ -247,26 +237,22 @@ export function WebAppAccessCard({
         <span aria-hidden className="i-ri-window-line size-4" />
         {t(($) => $['agentDetail.access.webApp.actions.embedded'])}
       </Button>
-      <Button
-        variant="secondary"
-        size="medium"
-        className="gap-1.5 px-3"
-        disabled={!customizeConfig}
-        onClick={() => setShowCustomizeModal(true)}
-      >
-        <span aria-hidden className="i-ri-paint-brush-line size-4" />
-        {t(($) => $['agentDetail.access.webApp.actions.customize'])}
-      </Button>
-      <Button
-        variant="secondary"
-        size="medium"
-        className="gap-1.5 px-3"
-        disabled={!settingsAppInfo || updateSiteMutation.isPending}
-        onClick={() => setShowSettingsModal(true)}
-      >
-        <span aria-hidden className="i-ri-palette-line size-4" />
-        {t(($) => $['agentDetail.access.webApp.actions.settings'])}
-      </Button>
+      {/* Brand settings button hidden: the values it edits (description, theme
+          color, input placeholder, copyright, …) are saved but the Claude-native
+          agent run page does not render them yet, so editing them misleads users.
+          Restore when agent-webapp-site-branding wires the run page to site. */}
+      {false && (
+        <Button
+          variant="secondary"
+          size="medium"
+          className="gap-1.5 px-3"
+          disabled={!settingsAppInfo || updateSiteMutation.isPending}
+          onClick={() => setShowSettingsModal(true)}
+        >
+          <span aria-hidden className="i-ri-palette-line size-4" />
+          {t(($) => $['agentDetail.access.webApp.actions.settings'])}
+        </Button>
+      )}
       <WebAppAccessControlButton agent={agent} />
       {settingsAppInfo && (
         <SettingsModal
@@ -275,15 +261,6 @@ export function WebAppAccessCard({
           isShow={showSettingsModal}
           onClose={() => setShowSettingsModal(false)}
           onSave={handleSaveSettings}
-        />
-      )}
-      {customizeConfig && (
-        <CustomizeModal
-          isShow={showCustomizeModal}
-          onClose={() => setShowCustomizeModal(false)}
-          appId={customizeConfig.appId}
-          api_base_url={customizeConfig.apiBaseUrl}
-          sourceCodeRepository="webapp-conversation"
         />
       )}
       {embeddedConfig && (

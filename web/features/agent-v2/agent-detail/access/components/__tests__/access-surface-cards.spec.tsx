@@ -321,29 +321,6 @@ describe('Agent access surface cards', () => {
       })
     })
 
-    it('should open the customize dialog with the backing app id and API base URL', async () => {
-      const user = userEvent.setup()
-
-      renderWithQueryClient(
-        <WebAppAccessCard agent={createAgent()} agentId="agent-1" isLoading={false} />,
-      )
-
-      await user.click(
-        screen.getByRole('button', { name: 'agentV2.agentDetail.access.webApp.actions.customize' }),
-      )
-
-      const dialog = await screen.findByRole('dialog', {
-        name: 'appOverview.overview.appInfo.customize.title',
-      })
-      expect(dialog).toHaveTextContent(/NEXT_PUBLIC_APP_ID=\s*'app-1'/)
-      expect(dialog).toHaveTextContent(/NEXT_PUBLIC_API_URL=\s*'https:\/\/api\.example\.test\/v1'/)
-      expect(
-        within(dialog).getByRole('button', {
-          name: /appOverview\.overview\.appInfo\.customize\.way1\.step1Operation/,
-        }),
-      ).toHaveAttribute('href', 'https://github.com/langgenius/webapp-conversation')
-    })
-
     it('should open the embedded dialog with the Agent web app route', async () => {
       const user = userEvent.setup()
 
@@ -396,7 +373,9 @@ describe('Agent access surface cards', () => {
       })
     })
 
-    it('should save settings through the backing app id and update the agent detail cache', async () => {
+    // Skipped while the brand-settings button is hidden (agent-webapp-site-branding):
+    // the run page does not render site branding yet. Restore with the button.
+    it.skip('should save settings through the backing app id and update the agent detail cache', async () => {
       const user = userEvent.setup()
       const agent = createAgent({
         site: {
@@ -482,7 +461,8 @@ describe('Agent access surface cards', () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['agent-detail', 'agent-1'] })
     })
 
-    it('should fall back to the Agent icon tuple when WebApp site icon data is missing', async () => {
+    // Skipped while the brand-settings button is hidden (agent-webapp-site-branding).
+    it.skip('should fall back to the Agent icon tuple when WebApp site icon data is missing', async () => {
       const user = userEvent.setup()
       const agent = createAgent({
         icon: 'agent-image-file-id',
@@ -562,7 +542,8 @@ describe('Agent access surface cards', () => {
       ).toBeDisabled()
     })
 
-    it('should keep settings disabled until the backing app id and site data are available', () => {
+    // Skipped while the brand-settings button is hidden (agent-webapp-site-branding).
+    it.skip('should keep settings disabled until the backing app id and site data are available', () => {
       const agentWithoutApp = createAgent({
         app_id: null,
       })
@@ -588,20 +569,6 @@ describe('Agent access surface cards', () => {
 
       expect(
         screen.getByRole('button', { name: 'agentV2.agentDetail.access.webApp.actions.settings' }),
-      ).toBeDisabled()
-    })
-
-    it('should keep customize disabled until the generated contract provides the required fields', () => {
-      renderWithQueryClient(
-        <WebAppAccessCard
-          agent={createAgent({ api_base_url: null })}
-          agentId="agent-1"
-          isLoading={false}
-        />,
-      )
-
-      expect(
-        screen.getByRole('button', { name: 'agentV2.agentDetail.access.webApp.actions.customize' }),
       ).toBeDisabled()
     })
   })
