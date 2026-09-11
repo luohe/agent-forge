@@ -1,9 +1,9 @@
 'use client'
 
-import type { AgentIconType } from '@dify/contracts/api/console/agent/types.gen'
 import type { ComponentProps } from 'react'
 import type { AgentDetailSectionKey } from './section'
 import type { NavIcon } from '@/app/components/app-sidebar/nav-link'
+import type { AppIconType } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
@@ -50,6 +50,7 @@ const createAgentNavIcon = (iconClassName: string) => {
 
 const configureIcon = createAgentNavIcon('i-custom-vender-agent-v2-configure')
 const configureActiveIcon = createAgentNavIcon('i-custom-vender-agent-v2-configure-active')
+const accessIcon = createAgentNavIcon('i-ri-global-line')
 
 const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
   {
@@ -57,6 +58,12 @@ const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
     href: getAgentDetailPath(agentId, 'configure'),
     icon: configureIcon,
     activeIcon: configureActiveIcon,
+  },
+  {
+    labelKey: 'agentDetail.sections.access',
+    href: getAgentDetailPath(agentId, 'access'),
+    icon: accessIcon,
+    activeIcon: accessIcon,
   },
 ]
 
@@ -161,7 +168,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   const agent = agentQuery.data
   const imageUrl =
     agent?.icon_type === 'image' || agent?.icon_type === 'link' ? agent.icon : undefined
-  const iconType = (imageUrl ? 'image' : agent?.icon_type) as AgentIconType | null | undefined
+  const iconType = (imageUrl ? 'image' : agent?.icon_type) as AppIconType | null | undefined
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')}>

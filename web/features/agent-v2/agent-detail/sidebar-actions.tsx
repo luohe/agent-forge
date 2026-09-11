@@ -1,6 +1,6 @@
 'use client'
 
-import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +17,7 @@ import { DuplicateAgentDialog } from '@/features/agent-v2/roster/components/dupl
 import { EditAgentDialog } from '@/features/agent-v2/roster/components/edit-agent-dialog'
 
 type AgentDetailSidebarActionAgent = Pick<
-  AgentAppPartial,
+  AgentAppDetailResponse,
   | 'app_id'
   | 'description'
   | 'icon'
@@ -40,7 +40,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const [duplicateSessionKey, setDuplicateSessionKey] = useState(0)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const dialogAgent: AgentAppPartial = {
+  const dialogAgent = {
     description: agent.description,
     icon: agent.icon,
     icon_background: agent.icon_background,

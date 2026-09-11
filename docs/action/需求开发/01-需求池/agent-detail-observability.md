@@ -15,10 +15,10 @@
 
 ## 卡1 交付后的遗留 follow-up（2026-09-12）
 
-卡1（WebApp 分享卡）已接入新 Claude runtime 并提交（后端 detail 装配 site+maintainer、契约定型、前端类型对齐、access 路由放行）。两处未完成，因触及**独立的 roster 模块契约债**，明确留作后续：
+卡1（WebApp 分享卡）已接入新 Claude runtime 并提交（后端 detail 装配 site+maintainer、契约定型、前端类型对齐、access 路由放行、**详情页侧边栏 access 导航 tab 已加**）。一处遗留，属**独立的 roster 模块契约债**，留作后续：
 
-1. **详情页 access 导航 tab 未加**：`navigation.tsx` 的侧边栏本应加一个 access tab（configure 旁），但它渲染 `AgentDetailSidebarActions`，而后者的 prop 类型 `Pick<AgentAppPartial, …>` 引用的 **`AgentAppPartial` 在当前 agent 契约里已不存在**（失效旧类型），导致 `navigation.tsx` 有既有基线 tsc 错误。改 navigation 就必须先修这条链。故卡1 未加导航 tab，**access 页当前仅能通过 URL 直达**（`/agents/{id}/access`，路由已放行、`AgentDetailPage` 的 access 分支已可达）。
-2. **roster 模块 `AgentAppPartial` 契约债**：`AgentAppPartial` 失效牵动 7 个文件——`sidebar-actions.tsx` + roster 模块的 `edit-agent-dialog`/`duplicate-agent-dialog`/`agent-roster-list`/`roster/page` 及其测试。它们把 `AgentAppPartial` 用作 dialog prop 类型和 `getQueryData` 泛型。需统一迁移到 `AgentAppDetailResponse`（字段兼容）或新的 partial 类型。**这是独立任务，不属于本 observability 需求，也不属于卡1**；建议单列或并入 [contracts-regeneration-fix](./contracts-regeneration-fix.md)。补上它之后，再回来给详情页加 access 导航 tab。
+1. **详情页 access 导航 tab —— 已加**：`navigation.tsx` 侧边栏已加 access tab（configure 旁），access 页可从侧边栏进入，也可 URL 直达。为让 `navigation.tsx`/`sidebar-actions.tsx` 自身 tsc 干净，`sidebar-actions.tsx` 的类型从失效的 `AgentAppPartial` 切到 `AgentAppDetailResponse` + 本地内联对象；它把 `dialogAgent` 传给 roster 的 Edit/Duplicate dialog，那两个 dialog 的 prop 仍标注失效的 `AgentAppPartial`（退化为 any，故传值不报错），债留在 roster 文件。
+2. **roster 模块 `AgentAppPartial` 契约债（未解，独立任务）**：`AgentAppPartial` 在当前 agent 契约里已不存在，仍被 roster 模块约 6 个文件用作 dialog prop 类型和 `getQueryData` 泛型——`edit-agent-dialog`/`duplicate-agent-dialog`/`agent-roster-list`/`roster/page` 及其测试（tsc 基线错误 8 条）。需统一迁移到 `AgentAppDetailResponse`（字段兼容）或新的 partial 类型。**不属于本 observability 需求，也不属于卡1**；建议单列或并入 [contracts-regeneration-fix](./contracts-regeneration-fix.md)。
 
 ---
 
