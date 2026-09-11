@@ -795,6 +795,52 @@ export const zWebMessageInfiniteScrollPaginationWritable = z.object({
 /**
  * Success
  */
+export const zGetAgentSessionsResponse = z.record(z.string(), z.unknown())
+
+/**
+ * Success
+ */
+export const zPostAgentSessionsResponse = z.record(z.string(), z.unknown())
+
+export const zGetAgentSessionsBySessionIdPath = z.object({
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAgentSessionsBySessionIdResponse = z.record(z.string(), z.unknown())
+
+export const zGetAgentSessionsBySessionIdEventsPath = z.object({
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAgentSessionsBySessionIdEventsResponse = z.record(z.string(), z.unknown())
+
+export const zPostAgentSessionsBySessionIdMessagesPath = z.object({
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentSessionsBySessionIdMessagesResponse = z.record(z.string(), z.unknown())
+
+export const zPostAgentSessionsBySessionIdStopPath = z.object({
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentSessionsBySessionIdStopResponse = z.record(z.string(), z.unknown())
+
+/**
+ * Success
+ */
 export const zPostAudioToTextResponse = zAudioToTextResponse
 
 export const zPostChatMessagesBody = zChatMessagePayload

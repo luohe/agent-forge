@@ -574,6 +574,108 @@ export type WebMessageListItemWritable = {
   total_price?: string | null
 }
 
+export type GetAgentSessionsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/agent/sessions'
+}
+
+export type GetAgentSessionsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentSessionsResponse = GetAgentSessionsResponses[keyof GetAgentSessionsResponses]
+
+export type PostAgentSessionsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/agent/sessions'
+}
+
+export type PostAgentSessionsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentSessionsResponse = PostAgentSessionsResponses[keyof PostAgentSessionsResponses]
+
+export type GetAgentSessionsBySessionIdData = {
+  body?: never
+  path: {
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}'
+}
+
+export type GetAgentSessionsBySessionIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentSessionsBySessionIdResponse =
+  GetAgentSessionsBySessionIdResponses[keyof GetAgentSessionsBySessionIdResponses]
+
+export type GetAgentSessionsBySessionIdEventsData = {
+  body?: never
+  path: {
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}/events'
+}
+
+export type GetAgentSessionsBySessionIdEventsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentSessionsBySessionIdEventsResponse =
+  GetAgentSessionsBySessionIdEventsResponses[keyof GetAgentSessionsBySessionIdEventsResponses]
+
+export type PostAgentSessionsBySessionIdMessagesData = {
+  body?: never
+  path: {
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}/messages'
+}
+
+export type PostAgentSessionsBySessionIdMessagesResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentSessionsBySessionIdMessagesResponse =
+  PostAgentSessionsBySessionIdMessagesResponses[keyof PostAgentSessionsBySessionIdMessagesResponses]
+
+export type PostAgentSessionsBySessionIdStopData = {
+  body?: never
+  path: {
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}/stop'
+}
+
+export type PostAgentSessionsBySessionIdStopResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentSessionsBySessionIdStopResponse =
+  PostAgentSessionsBySessionIdStopResponses[keyof PostAgentSessionsBySessionIdStopResponses]
+
 export type PostAudioToTextData = {
   body?: never
   path?: never

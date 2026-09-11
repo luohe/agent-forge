@@ -3,7 +3,7 @@ import type { AppIconType } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
 import AppIcon from '@/app/components/base/app-icon'
-import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
+import { buildInstalledAppNavPath } from '@/app/components/explore/installed-app/routes'
 import ItemOperation from '@/app/components/explore/item-operation'
 import Link from '@/next/link'
 
@@ -12,6 +12,8 @@ type IAppNavItemProps = {
   name: string
   ariaLabel?: string
   id: string
+  mode: string
+  webShareCode?: string | null
   icon_type: AppIconType | null
   icon: string
   icon_background: string
@@ -28,6 +30,8 @@ export default function AppNavItem({
   name,
   ariaLabel,
   id,
+  mode,
+  webShareCode,
   icon_type,
   icon,
   icon_background,
@@ -38,7 +42,7 @@ export default function AppNavItem({
   uninstallable,
   onDelete,
 }: IAppNavItemProps) {
-  const url = buildInstalledAppPath(id)
+  const url = buildInstalledAppNavPath(id, mode, webShareCode)
   const isMainNav = variant === 'mainNav'
 
   return (

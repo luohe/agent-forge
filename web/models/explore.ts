@@ -10,6 +10,10 @@ type AppBasicInfo = {
   name: string
   description: string
   use_icon_as_answer_icon: boolean
+  // Public web-share code (Site.code), present only when the site is enabled.
+  // Agent apps link to /agent/{web_share_code} from the sidebar. Optional to
+  // match the generated contract (web_share_code?: string | null).
+  web_share_code?: string | null
 }
 
 export type AppCategory = string

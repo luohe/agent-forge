@@ -112,6 +112,10 @@ const normalizeAppBasicInfo = (
     typeof source.use_icon_as_answer_icon === 'boolean'
       ? source.use_icon_as_answer_icon
       : false
+  const webShareCode =
+    source && 'web_share_code' in source && typeof source.web_share_code === 'string'
+      ? source.web_share_code
+      : null
 
   return {
     id: source?.id ?? fallbackId,
@@ -123,6 +127,7 @@ const normalizeAppBasicInfo = (
     name: source?.name ?? '',
     description,
     use_icon_as_answer_icon: useIconAsAnswerIcon,
+    web_share_code: webShareCode,
   }
 }
 

@@ -16,7 +16,7 @@ from models.agent import (
     AgentStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import App, AppMode
+from models.model import App, AppMode, InstalledApp
 
 
 class AgentConfigNotReadyError(Exception):
@@ -192,6 +192,33 @@ def save_composer(
     return {"snapshot_id": snapshot.id, "version": snapshot.version, "runtime_ready": True, "created": True}
 
 
+def _ensure_installed_app(*, session: Session, app: App) -> None:
+    """Idempotently register the app in the tenant's installed-app list.
+
+    The console sidebar's "published web apps" list is driven by ``InstalledApp``
+    rows. A self-published agent is its own owner, so ``app_owner_tenant_id``
+    equals the app's tenant. Guarded by the ``unique_tenant_app`` constraint;
+    a pre-existing row (re-publish) is left untouched. Flushed within the
+    caller's transaction so it commits atomically with the publish flip.
+    """
+    existing = session.scalar(
+        select(InstalledApp.id).where(
+            InstalledApp.tenant_id == app.tenant_id,
+            InstalledApp.app_id == app.id,
+        )
+    )
+    if existing is not None:
+        return
+    session.add(
+        InstalledApp(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            app_owner_tenant_id=app.tenant_id,
+        )
+    )
+    session.flush()
+
+
 def publish_agent(
     *,
     session: Session,
@@ -230,6 +257,15 @@ def publish_agent(
     created = not agent.active_config_is_published
     agent.active_config_is_published = True
     agent.updated_by = account_id
+
+    # Surface the published agent in the tenant's console sidebar. Scoped to the
+    # agent's bound app (its Site drives the /agent/{code} web share the sidebar
+    # links to); an agent without an app_id has no web share and is skipped.
+    if agent.app_id:
+        app = session.get(App, agent.app_id)
+        if app is not None and app.tenant_id == tenant_id:
+            _ensure_installed_app(session=session, app=app)
+
     session.commit()
 
     return {

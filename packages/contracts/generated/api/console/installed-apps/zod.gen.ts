@@ -216,6 +216,7 @@ export const zInstalledAppInfoResponse = z.object({
   mode: z.string().nullish(),
   name: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
+  web_share_code: z.string().nullish(),
 })
 
 /**
@@ -460,6 +461,7 @@ export const zInstalledAppInfoResponseWritable = z.object({
   mode: z.string().nullish(),
   name: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
+  web_share_code: z.string().nullish(),
 })
 
 /**

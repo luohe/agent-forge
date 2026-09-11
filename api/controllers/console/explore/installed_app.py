@@ -24,7 +24,7 @@ from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from libs.helper import to_timestamp
 from libs.login import login_required
-from models import Account, App, AppModelConfig, InstalledApp, RecommendedApp, Workflow
+from models import Account, Agent, AgentStatus, App, AppModelConfig, InstalledApp, RecommendedApp, Workflow
 from models.model import AppMode, IconType
 from services.account_service import TenantService
 from services.enterprise.enterprise_service import EnterpriseService
@@ -61,6 +61,19 @@ def _safe_primitive(value: Any) -> Any:
     return None
 
 
+def _resolve_web_share_code(app: Any) -> str | None:
+    """The app's public web-share code, only when the site is enabled.
+
+    Returns ``Site.code`` for an app whose site is turned on, else None. The
+    sidebar uses this to link agent apps to their /agent/{code} web share; a
+    disabled site yields no reachable link.
+    """
+    if not getattr(app, "enable_site", False):
+        return None
+    site = getattr(app, "site", None)
+    return _safe_primitive(getattr(site, "code", None))
+
+
 def _published_app_filter():
     """Return the SQL predicate for installed-app web API availability.
 
@@ -68,17 +81,33 @@ def _published_app_filter():
     workflow-style apps and the published app model config for easy UI apps.
     Keep the list endpoint aligned in SQL so it does not return entries that
     will immediately fail with app_unavailable when opened.
+
+    Agent apps carry neither a published workflow nor an app model config;
+    their published state lives on the ``Agent`` record. They are surfaced when
+    an ACTIVE agent bound to the app has published its active config — the
+    sidebar links them to the ``/agent/{code}`` web share, not the installed-app
+    run page, so the workflow/model-config availability constraints do not apply.
     """
     workflow_app_modes = (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)
     has_published_workflow = exists(select(Workflow.id).where(Workflow.id == App.workflow_id))
     has_published_model_config = exists(select(AppModelConfig.id).where(AppModelConfig.id == App.app_model_config_id))
+    has_published_agent = exists(
+        select(Agent.id).where(
+            Agent.app_id == App.id,
+            Agent.active_config_is_published.is_(True),
+            Agent.status == AgentStatus.ACTIVE,
+        )
+    )
 
-    return and_(
-        App.mode != AppMode.AGENT,
-        or_(
-            and_(App.mode.in_(workflow_app_modes), App.workflow_id.isnot(None), has_published_workflow),
-            and_(~App.mode.in_(workflow_app_modes), App.app_model_config_id.isnot(None), has_published_model_config),
+    return or_(
+        and_(App.mode.in_(workflow_app_modes), App.workflow_id.isnot(None), has_published_workflow),
+        and_(
+            ~App.mode.in_(workflow_app_modes),
+            App.mode != AppMode.AGENT,
+            App.app_model_config_id.isnot(None),
+            has_published_model_config,
         ),
+        and_(App.mode == AppMode.AGENT, has_published_agent),
     )
 
 
@@ -91,6 +120,10 @@ class InstalledAppInfoResponse(ResponseModel):
     icon: str | None = None
     icon_background: str | None = None
     use_icon_as_answer_icon: bool | None = None
+    # The app's public web-share code (Site.code), present only when the site is
+    # enabled. The agent sidebar links agent apps to /agent/{web_share_code}
+    # rather than the installed-app run page; null means "no reachable share".
+    web_share_code: str | None = None
 
     @field_validator("mode", "icon_type", mode="before")
     @classmethod
@@ -130,6 +163,7 @@ class InstalledAppResponse(ResponseModel):
             "icon": _safe_primitive(getattr(value, "icon", None)),
             "icon_background": _safe_primitive(getattr(value, "icon_background", None)),
             "use_icon_as_answer_icon": _safe_primitive(getattr(value, "use_icon_as_answer_icon", None)),
+            "web_share_code": _resolve_web_share_code(value),
         }
 
     @field_validator("last_used_at", mode="before")

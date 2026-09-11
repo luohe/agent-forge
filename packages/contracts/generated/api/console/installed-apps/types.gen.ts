@@ -229,6 +229,7 @@ export type InstalledAppInfoResponse = {
   mode?: string | null
   name?: string | null
   use_icon_as_answer_icon?: boolean | null
+  web_share_code?: string | null
 }
 
 export type AgentThought = {
@@ -376,6 +377,7 @@ export type InstalledAppInfoResponseWritable = {
   mode?: string | null
   name?: string | null
   use_icon_as_answer_icon?: boolean | null
+  web_share_code?: string | null
 }
 
 export type GetInstalledAppsData = {

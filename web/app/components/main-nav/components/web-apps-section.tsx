@@ -155,6 +155,8 @@ const WebAppsSectionContent = () => {
       key={id}
       variant="mainNav"
       name={app.name}
+      mode={app.mode}
+      webShareCode={app.web_share_code}
       ariaLabel={t(($) => $['mainNav.webApps.openApp'], { ns: 'common', name: app.name })}
       icon_type={app.icon_type}
       icon={app.icon}

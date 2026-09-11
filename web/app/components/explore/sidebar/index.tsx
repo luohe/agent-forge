@@ -53,12 +53,19 @@ const SideBar = () => {
   const webAppsLabelId = React.useId()
   const installedAppItems = installedApps.map(
     (
-      { id, is_pinned, uninstallable, app: { name, icon_type, icon, icon_url, icon_background } },
+      {
+        id,
+        is_pinned,
+        uninstallable,
+        app: { name, mode, web_share_code, icon_type, icon, icon_url, icon_background },
+      },
       index,
     ) => (
       <React.Fragment key={id}>
         <Item
           name={name}
+          mode={mode}
+          webShareCode={web_share_code}
           icon_type={icon_type}
           icon={icon}
           icon_background={icon_background}

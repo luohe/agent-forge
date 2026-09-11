@@ -4,6 +4,8 @@ import AppNavItem from '../index'
 const baseProps = {
   name: 'My App',
   id: 'app-123',
+  mode: 'chat',
+  webShareCode: null,
   icon_type: 'emoji' as const,
   icon: '🤖',
   icon_background: '#fff',
@@ -38,6 +40,22 @@ describe('AppNavItem', () => {
       expect(link).toHaveAttribute('href', '/installed/app-123')
       expect(link).toHaveAttribute('aria-label', 'My App')
       expect(link).not.toHaveAttribute('aria-current')
+    })
+
+    it('should link an agent app to its published web share', () => {
+      render(<AppNavItem {...baseProps} mode="agent" webShareCode="share-abc" />)
+
+      const link = screen.getByRole('link', { name: 'My App' })
+
+      expect(link).toHaveAttribute('href', '/agent/share-abc')
+    })
+
+    it('should fall back to the installed path for an agent without a share code', () => {
+      render(<AppNavItem {...baseProps} mode="agent" webShareCode={null} />)
+
+      const link = screen.getByRole('link', { name: 'My App' })
+
+      expect(link).toHaveAttribute('href', '/installed/app-123')
     })
 
     it('should use a contextual accessible name when ariaLabel is provided', () => {
