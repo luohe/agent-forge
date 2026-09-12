@@ -16,7 +16,7 @@
 
 ## 一句话需求
 
-在 Agent v2 Preview 中提供 Workspace 文件与目录管理：浏览、读取、新建、编辑保存、删除、显式递归删除、重命名和移动；文件操作由绑定节点的 Node Agent 直接处理宿主机 Workspace，Agent 容器仅通过 bind mount 共享同一目录。
+在 Agent v2 Preview 与 Published 中提供共用的 VS Code 风格常驻双栏 Workspace Shell：浏览、读取、新建、编辑保存、删除、显式递归删除、重命名和移动；同一 surface 内，文件操作由绑定节点的 Node Agent 直接处理宿主机 Workspace，Runner 通过 bind mount 共享同一目录；Preview 与 Published 的物理 Workspace 永久隔离。
 
 **优先级**：中（第二期可用性，edit 态核心能力）。
 
@@ -32,17 +32,20 @@ Workspace 同时由编辑者和容器内 Agent/Bash/Git 修改。管理 API 不�
 
 - 文件：列表、读取、新建、覆盖保存、删除、重命名、移动。
 - 文件夹：列表、新建、删除空目录、显式递归删除、重命名、移动。
-- 左侧文件树、右侧文本编辑器；图片/二进制只读或降级提示。
+- Preview/Published 共用 VS Code 风格常驻双栏 Shell：左侧模块/文件树，右侧内容区；目录树基于 `@langgenius/dify-ui/file-tree` 的 `AgentFileTree` 封装；图片/二进制只读或降级提示。
+- Published 面向所有已认证且可访问该 App 的终端用户提供完整 CRUD，不仅限编辑者。
+- 搜索入口本期保持可见但禁用，并通过 tooltip 标注“暂不支持”；不提供搜索 API、快捷键或客户端递归模拟。
 - Workspace 相对路径校验、根目录保护、symlink 策略。
-- tenant → agent → app 的完整 owner chain。
+- tenant → agent → app 的完整 owner chain，并按 Preview/Published surface 与访问身份授权。
 - Node 内部请求的 `instance_id + generation` fencing。
 - maintenance、大小限制、目录规模限制、结构化错误和审计。
 
 ### 不在范围
 
 - `.claude/` 配置目录编辑。
-- Publish 态在线编辑。
+- Preview 与 Published 之间复制、覆盖、合并或回流文件；发布/重发只更新配置。
 - 多人实时协同、文件历史版本和冲突合并。
+- 搜索 API、搜索快捷键或通过递归目录列表模拟搜索。
 - 让 Runner 容器提供文件 HTTP API或通过 `docker exec` 执行 CRUD。
 - 把 S3/FUSE 直接当作 Runner 的 POSIX 工作目录。
 
@@ -52,8 +55,10 @@ Workspace 同时由编辑者和容器内 Agent/Bash/Git 修改。管理 API 不�
 2. 文件管理是 App/Role 资源，不属于 Session/HITL 命令，不走 Session takeover 或 HITL SSE。
 3. 普通 CRUD 不依赖容器存活；Workspace 整体恢复、快照切换、迁移和清空才协调容器生命周期。
 4. 本地 active Workspace 使用安全 POSIX Adapter，替代并最终移除现有 `LocalFileStore`，不保留两套本地 CRUD。
-5. 后续通过 OpenDAL 接入 S3 snapshot/hydrate/checkpoint；Runner 始终使用本地物化目录。
-6. 所有递归删除必须显式声明并二次确认；Workspace 根永远不可删除、移动或重命名。
+5. Preview 与 Published 使用永久隔离的物理 Workspace；同一 surface 内 Node 与 Runner 共享 mount，不同 surface 永不共享 mount。
+6. 发布/重发仅更新 Published 配置，绝不复制、覆盖、合并或回流任一 surface 的文件。
+7. 后续通过 OpenDAL 接入 S3 snapshot/hydrate/checkpoint；Runner 始终使用本地物化目录。
+8. 所有递归删除必须显式声明并二次确认；Workspace 根永远不可删除、移动或重命名。
 
 ## 当前现状
 

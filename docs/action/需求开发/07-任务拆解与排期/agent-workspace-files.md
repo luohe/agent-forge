@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 任务拆解
 
-> 状态: 待实施 | 日期: 2026-09-12
+> 状态: 进行中 | 日期: 2026-09-12
 
 ## 关联文档
 
@@ -33,11 +33,15 @@
 
 退出标准：在 Node 层不启动 Runner 容器也能完成 CRUD；过期 generation 被拒绝。
 
-## 阶段 3：Console Facade 与 API
+## 阶段 3：Facade、Preview Console 与 Published Web API
 
 - [ ] 新增 WorkspaceFacade 和 composition。
-- [ ] 新增独立 preview Workspace Controller。
-- [ ] 接入 tenant → agent → app owner chain。
+- [ ] 保留独立 Preview Console Workspace Controller，并新增 Published Web Workspace Controller；共享领域 Facade 与 wire schema，认证适配保持分离。
+- [ ] 接入 tenant → agent → app owner chain，并区分 Preview 编辑权限与 Published 已认证 App 访问权限。
+- [ ] Published 对所有已认证且可访问 App 的终端用户开放完整 CRUD。
+- [ ] 将 surface/identity 纳入路由、实例解析、缓存上下文与安全审计。
+- [ ] 保证 Preview/Published 使用永久隔离物理根；同 surface Node/Runner 共享 mount，不同 surface 不共享。
+- [ ] 增加发布/重发无 Workspace 文件 I/O 的回归测试。
 - [ ] 实现 maintenance 动作矩阵与审计。
 - [ ] 将 legacy 上传旁路迁入或标记后续迁移。
 - [ ] 更新 OpenAPI 并生成前端 contract。
@@ -46,22 +50,28 @@
 
 ## 阶段 4：前端
 
-- [ ] 改造现有 working-directory panel 和 hook。
+- [ ] 从当前 Workspace Dialog 半成品迁移数据 hooks、Monaco、dirty guard 和 mutation 行为，废弃 Header/Dialog 主入口。
+- [ ] 拆分 Session runtime/controller owner、Session 左栏与 Conversation 右侧 surface，确保只有一个 Session/SSE/HITL 状态源。
 - [ ] 替换残留 sandbox API/type。
-- [ ] 实现文件树懒加载和刷新。
-- [ ] 实现文本查看、编辑、保存和 dirty guard。
+- [ ] 将 Workspace 接入 Preview/Published 共用的 VS Code 风格常驻双栏 Shell。
+- [ ] 实现文件树懒加载、cursor 分页、请求取消、`truncated` 提示和刷新。
+- [ ] query keys 加入 surface/identity，mutation 仅刷新对应上下文缓存。
+- [ ] 保留可见但禁用的搜索入口和 tooltip；确认无 API、快捷键或递归模拟。
+- [ ] 实现文本查看、编辑、保存、revision 更新和 dirty guard。
 - [ ] 实现新建文件/文件夹。
-- [ ] 实现 rename/move 对话框。
-- [ ] 实现文件、空目录、递归目录删除确认。
-- [ ] 映射结构化错误并完善 loading/empty/error 状态。
-- [ ] 启用 Preview 入口。
+- [ ] 实现 rename 与基于目录选择器的 move 对话框。
+- [ ] 实现文件、空目录、递归目录删除确认及删除子树后的选中项/编辑器清理。
+- [ ] 映射结构化错误并完善 pending/loading/empty/error/readOnly 状态与 a11y。
+- [ ] 启用 Preview 与 Published 入口。
 
 退出标准：前端组件测试通过；操作不进入 Session/HITL transport。
 
 ## 阶段 5：真实链路验收与收尾
 
 - [ ] 重建 API、Agent Node 和必要的前端环境。
-- [ ] 容器运行时验证 UI 与 Agent 双向修改可见。
+- [ ] Preview/Published 分别验证同 surface 内 UI 与 Runner 双向修改可见。
+- [ ] 验证不同 surface 文件互不可见、mount 不共享，发布/重发前后文件均不复制/覆盖/合并/回流。
+- [ ] 验证 Published 所有已认证且可访问 App 的终端用户完整 CRUD，未授权用户被拒绝。
 - [ ] 容器停止时验证普通 CRUD 可用。
 - [ ] 验证 maintenance、配额、文件大小、递归删除。
 - [ ] 安全审查和租户边界审查。
@@ -72,7 +82,7 @@
 - [ ] immutable blob/manifest snapshot store。
 - [ ] 本地 materializer/hydrate/checkpoint。
 - [ ] lease/generation fencing 和失败恢复。
-- [ ] 发布绑定 Workspace snapshot。
+- [ ] snapshot namespace 按 runtime role 隔离；hydrate/checkpoint 仅用于同一 Workspace 自身备份、恢复或节点迁移，禁止作为发布或回流通道。
 - [ ] 配额对账、生命周期和垃圾回收。
 
 该阶段不与本轮本地 CRUD 混合提交。

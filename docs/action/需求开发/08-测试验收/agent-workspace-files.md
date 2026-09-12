@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 测试验收
 
-> 状态: 待执行 | 日期: 2026-09-12
+> 状态: 进行中 | 日期: 2026-09-12
 
 ## 关联文档
 
@@ -30,7 +30,9 @@
 - [ ] 并发替换父目录为 symlink 时不能逃逸 Workspace。
 - [ ] tenant A 不能读取或修改 tenant B 的 Workspace。
 - [ ] 浏览器不能指定 app ID、Node URL、宿主机根目录或 `.claude` scope。
-- [ ] 审计日志不包含文件内容。
+- [ ] 审计日志包含 tenant、agent/app、role、surface、认证 identity、动作、源/目标路径、recursive/overwrite、结果与拒绝原因，但不包含文件内容。
+- [ ] Preview 与 Published 解析到不同物理根且 mount 不共享；伪造或混用 surface/identity 不能越权。
+- [ ] Published 未认证或无 App 访问权的用户被拒绝；所有已认证且可访问 App 的终端用户均可完整 CRUD。
 
 ## 3. Node 与实例 fencing
 
@@ -47,31 +49,41 @@
 - [ ] 超过单文件上限的 write 返回 413。
 - [ ] 超限 read 不返回可被误保存的截断文本。
 - [ ] Workspace 总量和文件数超限返回结构化错误。
-- [ ] 目录列表超过上限时正确分页或标记 truncated。
+- [ ] 目录列表在 0/1/最大条目、恰好一页、多页和空尾页边界下 cursor 正确，无重复或遗漏。
+- [ ] `truncated` 与 `next_cursor` 呈现一致；切换目录/折叠/卸载会取消或忽略过期请求。
 
-## 5. Console API
+## 5. Preview Console 与 Published Web API
 
-- [ ] 所有端点执行登录、初始化和 owner chain 校验。
+- [ ] Preview 端点执行 Console 登录、初始化和 owner chain 校验；Published 端点执行 Web passport、App/EndUser tenant 与 App 访问校验。
+- [ ] Published 未发布、未知目标与越权请求对外返回一致的资源隐藏错误；请求不得注入 app/agent/role/node/instance/generation。
 - [ ] Controller 只翻译请求/响应，不直接访问文件系统。
 - [ ] Gateway 自动附加可信 instance/generation。
 - [ ] 所有领域错误映射到接口契约规定的 HTTP/code。
 - [ ] Workspace API 不触发 Session takeover、InteractionBroker 或 HITL SSE。
+- [ ] 发布/重发只更新配置，测试确认不调用 Workspace 文件 API，且两侧文件均未复制、覆盖、合并或回流。
 
 ## 6. 前端
 
-- [ ] 文件树懒加载、刷新、空目录和排序正确。
+- [ ] Preview/Published 共用 VS Code 风格常驻双栏 Shell，左侧模块/文件树与右侧内容正确联动。
+- [ ] query keys 含 surface/identity；切换 surface 或用户时不复用目录、文件和 draft 缓存。
+- [ ] 文件树懒加载、cursor 分页边界、请求取消、`truncated`、刷新、空目录和排序正确。
+- [ ] 搜索入口可见但禁用，tooltip 可由鼠标和键盘获知；无搜索 API、快捷键或递归目录请求。
 - [ ] 文本、图片、二进制和超限文件展示正确。
 - [ ] 保存成功清除 dirty；失败保留 draft。
 - [ ] 切换文件、关闭面板和离开页面时保护未保存内容。
 - [ ] 新建文件/目录的非法名称与冲突反馈正确。
-- [ ] rename/move 成功后清理旧缓存并刷新目标目录。
-- [ ] 非空目录递归删除必须二次确认。
+- [ ] rename/move/delete 成功后清理旧路径整棵缓存子树并刷新源/目标父目录；move 只能通过目录选择器选择目标。
+- [ ] 非空目录递归删除必须二次确认；删除包含当前选中项的子树后清空选择、编辑器和相关缓存。
+- [ ] mutation pending 防止重复提交，并提供正确禁用、进度和关闭行为。
+- [ ] revision 保存成功后更新；冲突保留 draft，readOnly 不可误保存。
+- [ ] 文件树键盘导航、焦点恢复、可读标签、弹窗焦点与错误非颜色表达满足 a11y。
 - [ ] maintenance、quota、stale generation 和 container gone 提示明确。
 
 ## 7. 真实链路
 
-- [ ] Runner 容器运行时，UI 保存后容器立即可见。
-- [ ] 容器内 Agent/Bash 修改后，UI 刷新可见。
+- [ ] Preview 与 Published 各自的 Runner 运行时，UI 保存后同 surface 容器立即可见。
+- [ ] 同 surface 容器内 Agent/Bash 修改后，UI 刷新可见；另一 surface 始终不可见。
+- [ ] 发布和重发前后，Preview/Published 文件内容分别保持不变且无跨 surface 文件操作。
 - [ ] Runner 容器停止后，Node Agent 仍可 list/read/write/delete。
 - [ ] 容器重建后 Workspace 内容保留。
 - [ ] App 删除时按既有生命周期清理完整本地目录。
@@ -99,3 +111,8 @@ git diff --check
 - 容器停止后普通 CRUD 不可用。
 - 前端仍调用已删除 sandbox contract。
 - 实现将 Workspace CRUD 接入 Session/HITL SSE。
+- Preview/Published 共用物理 Workspace、mount 或 query cache。
+- 发布/重发复制、覆盖、合并或回流文件。
+- Published 未向所有已认证且可访问 App 的终端用户提供完整 CRUD。
+- 搜索入口实际发起 API、注册快捷键或递归模拟搜索。
+- 分页/取消/`truncated`、pending/a11y/readOnly/revision、递归删除子树清理或目录选择 move 未通过验收。

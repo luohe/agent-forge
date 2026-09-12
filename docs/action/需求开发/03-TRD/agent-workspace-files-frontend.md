@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 前端 TRD
 
-> 状态: 已确认 | 日期: 2026-09-12
+> 状态: 进行中 | 日期: 2026-09-12
 
 ## 关联文档
 
@@ -12,9 +12,9 @@
 
 ## 1. 概述
 
-在 Agent v2 Preview 中启用 Workspace 文件管理抽屉，基于现有工作目录面板重建数据层，并扩展为完整的文件与目录管理：浏览、查看、编辑保存、创建、删除、重命名和移动。
+在 Agent v2 Preview 与 Published 中复用同一个 VS Code 风格常驻双栏 Workspace Shell：左侧模块/文件树，右侧内容区，并提供浏览、查看、编辑保存、创建、删除、重命名和移动。Published 中所有已认证且可访问 App 的终端用户拥有完整 CRUD。
 
-复用现有 Monaco 与 Dify 设计系统，不新增编辑器依赖。Workspace 操作不接入 Session/HITL SSE；mutation 成功后按目录粒度刷新查询。
+复用现有 Monaco 与 Dify 设计系统，不新增编辑器依赖。Workspace 操作不接入 Session/HITL SSE；mutation 成功后按目录粒度刷新查询。搜索入口保持可见但禁用，tooltip 标注“暂不支持”，本期不绑定 API、快捷键或递归模拟。
 
 ## 2. 现状与改造原则
 
@@ -23,7 +23,9 @@
 - 保留可复用的展示和导航组件，替换悬空数据源。
 - API 类型使用新 Workspace contract，不继续传播 `Sandbox*` 命名。
 - 请求状态交给 React Query；组件只组合用例，不隐藏网络副作用。
-- 文件树以目录为查询单元，避免每次操作递归拉取整棵树。
+- 目录树使用 `@langgenius/dify-ui/file-tree` 导出的 `AgentFileTree` 作为基础能力，在 Workspace 层封装数据适配、操作菜单与状态，不另造一套通用树组件。
+- 文件树以目录为查询单元，懒加载且分页，避免每次操作递归拉取整棵树；遵守服务端分页上限，切换目录/翻页时取消过期请求并正确呈现 `truncated`。
+- Preview/Published 共用组件但不共用缓存；所有 query key 必须包含 `surface` 与访问 `identity`。
 - 不把文件事件混入聊天 reducer 或 HITL SSE。
 
 ## 3. 组件结构
@@ -31,23 +33,26 @@
 建议结构：
 
 ```text
-preview/
-├── workspace-files-panel.tsx
-├── workspace-file-tree.tsx
-├── workspace-file-editor.tsx
-├── workspace-file-actions.tsx
+workspace-shell/
+├── workspace-shell.tsx
+├── module-switcher.tsx
+├── session-sidebar.tsx
+├── files-sidebar.tsx
+├── file-editor.tsx
+├── workspace-actions.tsx
 ├── workspace-move-dialog.tsx
 ├── workspace-delete-dialog.tsx
-└── hook/
-    ├── use-workspace-files-panel.tsx
+├── search-placeholder.tsx
+└── hooks/
     ├── use-workspace-directory.ts
     └── use-workspace-file.ts
 ```
 
-迁移现有 `working-directory-panel.tsx` 和 `use-working-directory-panel.tsx`，避免新旧两套组件长期并存。Breadcrumb 可继续复用并改为 Workspace contract。
+Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`、`workspaceTransport`、surface、Workspace cache identity 和展示信息。迁移现有 `working-directory-panel.tsx` 与半成品 Dialog，避免新旧两套组件长期并存；Dialog 仅用于动作输入与确认，不再作为 Workspace 主容器。Breadcrumb 可继续复用并改为 surface-neutral 的 Workspace contract。
 
 ## 4. 状态模型
 
+- `activeModule`：`conversation | files | search`；搜索仅渲染禁用占位。
 - `currentDirectory`：当前目录路径。
 - `expandedDirectories`：展开节点集合。
 - `selectedPath`：当前选中文件或目录。
@@ -56,22 +61,23 @@ preview/
 - `isDirty`：`draft !== openFile.text`。
 - mutation 状态：由各操作 hook 管理，不使用一个全局 loading 布尔值。
 
-切换文件、关闭面板或离开页面时，如果 `isDirty`，必须确认是否丢弃修改。
+切换文件、Agent、surface 或离开页面时，如果 `isDirty`，必须确认是否丢弃修改。会话/文件模块切换应保持各自状态与挂载；只有 Workspace identity 真正变化时才清空选中路径、展开状态、草稿和 dirty 状态，不能把 Preview 或某个用户上下文的草稿带入另一缓存上下文。
 
 ## 5. 数据请求与缓存
 
 建议 query key：
 
 ```ts
-['agent-workspace', agentId, 'directory', normalizedPath]
-['agent-workspace', agentId, 'file', normalizedPath]
+['agent-workspace', surface, identity, agentId, 'directory', normalizedPath, cursor]
+['agent-workspace', surface, identity, agentId, 'file', normalizedPath]
 ```
 
 规则：
 
-- 展开目录时懒加载直接子项。
-- mutation 成功后只 invalidate 受影响的父目录和文件 query。
-- rename/move 后清理旧路径 query，预取或刷新新路径。
+- 展开目录时懒加载直接子项，按 cursor 分页；目录切换、折叠或组件卸载时取消不再需要的请求。
+- `truncated=true` 或存在 `next_cursor` 时展示“加载更多”，不得误报完整目录。
+- mutation 成功后只 invalidate 同 surface、同 identity 下受影响的父目录和文件 query。
+- rename/move/delete 后清理旧路径的整棵目录与文件 query 子树，同时刷新源父目录和目标父目录；不能只删除精确命中的单个 key。
 - delete 后若删除当前打开文件，清空编辑器；删除目录则折叠对应树节点。
 - 不做长期客户端目录快照，手动刷新必须看到 Agent 在容器内产生的变化。
 
@@ -100,7 +106,8 @@ preview/
 ### 6.4 重命名和移动
 
 - 重命名只输入 basename。
-- 移动通过目录选择器选择目标父目录，不允许任意输入宿主机路径。
+- 移动通过按需懒加载、可分页的目录选择器选择目标父目录，不允许任意输入宿主机路径。
+- 目录选择器禁止选择源目录自身或后代，并在 pending 时锁定重复提交但保留取消能力。
 - 目标已存在、目录移动到自身/后代等错误保持用户输入，便于修正。
 
 ### 6.5 删除
@@ -126,24 +133,28 @@ preview/
 
 ## 8. 与聊天和 HITL 的边界
 
-- 面板入口可位于 Preview Composer 附近，但数据和状态独立。
+- Workspace 是 Preview/Published 共用 Shell 的常驻模块，不以临时抽屉或仅 Preview Composer 附件存在；左侧选择联动右侧内容。
 - 不修改聊天消息 reducer 保存 Workspace 数据。
-- 不依赖 Session ID；同一 App 的不同 Session 看到同一 Workspace。
+- 不依赖 Session ID；同一 App、同一 surface 的不同 Session 看到该 surface 的同一 Workspace，Preview 与 Published Session 永不共享 Workspace。
 - 不订阅 HITL SSE。第一期通过 mutation invalidate 和用户手动刷新保证可见性。
 - 后续若需要 Agent 文件变更实时通知，新增独立 Workspace version/event 通道。
 
 ## 9. 修改清单
 
-- 改造/重命名现有 working-directory panel 和 hook。
-- 启用 Composer 中 Workspace 面板入口。
-- 新增 Workspace query/mutation hooks 和操作弹窗。
-- 复用现有 Monaco 封装。
-- 使用 regenerated console API types/client，移除本功能对残留 sandbox 类型的引用。
-- 增加组件和 hooks 测试。
+- 将现有 Workspace Dialog 半成品的数据 hooks、Monaco、dirty guard 和 mutation 行为迁移到常驻 Shell，移除 Header/Dialog 主入口。
+- 从现有 Session Chat 中拆出单一 runtime/controller owner、Session 左栏和 Conversation 右侧 surface，避免重复 Session、SSE 或 HITL 状态。
+- Preview 与 Published 分别注入 Console Workspace transport 和 Published Web Workspace transport；共享组件不直接依赖任一认证方式。
+- 目录树复用现有 `AgentFileTree` 与 `@langgenius/dify-ui/file-tree`；新增 Workspace query/mutation hooks 和动作弹窗。
+- 使用 regenerated Console/Web API types/client，移除本功能对残留 sandbox 类型的引用。
+- 删除旧 `useWorkspaceFilesPanel` 和 Header 工作目录接线，但不误删其他 workflow sandbox panel。
+- 增加共享 Shell、组件和 hooks 测试。
 
 ## 10. 测试
 
-- 文件树排序、懒加载、刷新和空目录。
+- Preview/Published Shell 一致性、常驻双栏布局及 surface/identity 缓存隔离。
+- 文件树排序、懒加载、分页边界、请求取消、`truncated`、刷新和空目录。
+- 搜索入口可见、禁用、tooltip 正确，且无 API 调用、快捷键和递归模拟。
+- pending 状态防重复提交、焦点管理、键盘导航、可读标签和只读态。
 - 文本/图片/二进制/超限预览。
 - dirty 状态、切换文件和关闭面板确认。
 - 创建文件和目录的成功、非法名称和冲突。

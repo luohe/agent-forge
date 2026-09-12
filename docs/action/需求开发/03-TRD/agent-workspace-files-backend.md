@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 后端 TRD
 
-> 状态: 已确认 | 日期: 2026-09-12
+> 状态: 进行中 | 日期: 2026-09-12
 
 ## 关联文档
 
@@ -11,14 +11,14 @@
 
 ## 1. 概述
 
-重建 Web → Console → Node Agent → 宿主机 Workspace 的完整管理链路。普通文件操作由 Node Agent 执行，不进入 Runner 容器；容器通过 bind mount 与 Node Agent 共享同一目录。
+重建 Web → Console → Node Agent → 宿主机 Workspace 的完整管理链路，同时服务 Preview 与 Published。普通文件操作由 Node Agent 执行，不进入 Runner 容器；同一 surface 的 Runner 通过 bind mount 与 Node Agent 共享同一目录，Preview 与 Published 使用永久隔离的物理根目录且不共享 mount。发布/重发只更新配置，文件绝不跨 surface 复制、覆盖、合并或回流。
 
 最新 HITL 接线不改变 Workspace 存储职责。Workspace 是 App/Role 资源，不是 Session 命令：新建独立 Facade、Port 和 Gateway，不扩展 `AgentSessionRuntimeFacade`、`SessionGateway`、InteractionBroker 或 Session SSE。
 
 ## 2. 分层与依赖方向
 
 ```text
-Console Workspace Controller
+Preview Console Controller / Published Web Controller
   → WorkspaceFacade
     → WorkspaceInstanceResolver Port
     → WorkspaceGateway Port
@@ -44,6 +44,7 @@ api/core/agent_sdk/adapters/node_workspace_gateway.py
 api/core/agent_sdk/node/secure_posix_workspace_store.py
 api/services/agent_workspace_composition.py
 api/controllers/console/agent/preview_workspace.py
+api/controllers/web/agent_workspace.py
 ```
 
 业务契约由 application 层拥有；HTTP、OpenDAL、POSIX 和 Docker 都是外层细节。
@@ -52,8 +53,10 @@ api/controllers/console/agent/preview_workspace.py
 
 ### 3.1 标识与路径
 
-- `WorkspaceKey`：由可信 owner chain 和实例解析构造，至少包含 tenant/app/role/instance/generation/node 信息。
+- `WorkspaceKey`：由可信 owner chain 和实例解析构造，至少包含 tenant/app/runtime role/instance/generation/node 信息；产品层的 `preview | published` surface 映射到可信 `RuntimeRole`。终端用户 identity 属于授权与审计上下文，不改变同一 Published App 的共享 Workspace identity。
 - `WorkspacePath`：规范化 POSIX 相对路径；禁止绝对路径、NUL、反斜杠、`.`、`..` 和空 segment。
+- Preview/Published root 必须由服务端按 surface 分别解析为不同物理目录；发布流程无文件同步分支。
+- Published identity 来自已认证终端用户，且必须先验证其可访问目标 App；所有此类用户拥有完整 CRUD。
 - 浏览器不能传 app_id、tenant prefix、Node URL 或宿主机绝对路径。
 - Console API 固定 workspace scope；`.claude/` 不开放。
 
@@ -90,7 +93,7 @@ Facade 负责业务策略；Store 负责路径内的存储机制。不要用布�
 
 ### 4.2 操作语义
 
-- list：仅列当前目录直接子项，稳定排序，返回类型、size、mtime、revision；支持分页/上限。
+- list：仅列当前目录直接子项，稳定排序，返回类型、size、mtime、revision；强制服务端分页上限，使用 opaque cursor，并明确返回 `next_cursor`/`truncated`。
 - read：只允许普通文件；按配置限制 bytes；二进制返回 metadata，不尝试文本编辑。
 - write：同目录临时文件，写入并 flush，按策略 fsync，然后 `os.replace`；失败时旧文件保持完整。
 - mkdir：默认仅创建一层；`parents` 如开放必须显式。
@@ -150,14 +153,14 @@ Facade 负责业务策略；Store 负责路径内的存储机制。不要用布�
 
 ### 6.3 Facade 与 Controller
 
-- `WorkspaceFacade` 负责 owner chain、实例状态、maintenance 动作策略、审计和 Gateway 调用。
-- Controller 只做认证、请求解析、Facade 调用和响应映射。
-- 新建独立 `preview_workspace.py`，避免继续扩肥 `preview_sessions.py`。
+- `WorkspaceFacade` 负责 owner chain、surface/identity 授权、实例状态、maintenance 动作策略、审计和 Gateway 调用。
+- Controller 只做认证、请求解析、Facade 调用和响应映射；Preview 校验编辑权限，Published 校验终端用户已认证且可访问 App，随后开放完整 CRUD。
+- Preview 使用 Console 路由适配器，Published 使用 Web API 路由适配器；两者共用同一 Facade/领域契约，分别执行编辑者认证与 Web App 终端用户认证，避免继续扩肥 Session Controller。
 - 现有 `preview_session_files.py` 上传旁路后续迁入同一 Facade，避免重复 owner/instance/node 解析。
 
 ## 7. 容器并发与生命周期
 
-普通 CRUD 不暂停容器。Node Agent 和容器遵循共享 POSIX 目录的并发语义；文件保存使用原子替换降低读到半截内容的风险。
+普通 CRUD 不暂停容器。同一 surface 的 Node Agent 和 Runner 遵循共享 POSIX 目录的并发语义；文件保存使用原子替换降低读到半截内容的风险。Preview 与 Published 的 root、mount、实例解析和审计维度始终分离；发布/重发不得触发任何文件复制、覆盖、合并或回流。
 
 以下操作才需要 maintenance 和容器协调：
 
@@ -177,7 +180,7 @@ Facade 负责业务策略；Store 负责路径内的存储机制。不要用布�
 - checkpoint：稳定点将本地变化写回新 snapshot；
 - lease/generation CAS：阻止旧节点迟到提交。
 
-Runner 不持有 S3 凭证，不直接使用 S3/FUSE。S3 的目录是逻辑 prefix，rename/move 通常为 copy+delete，公共契约不得承诺 POSIX 原子性。
+Runner 不持有 S3 凭证，不直接使用 S3/FUSE。S3 的目录是逻辑 prefix，rename/move 通常为 copy+delete，公共契约不得承诺 POSIX 原子性。Snapshot namespace 必须包含 runtime role，hydrate/checkpoint 只能作用于同一 Workspace identity；不得形成 Preview → Published 发布通道或 Published → Preview 回流通道。
 
 ## 9. 错误码
 
@@ -202,6 +205,7 @@ Runner 不持有 S3 凭证，不直接使用 S3/FUSE。S3 的目录是逻辑 pre
 - Store：完整文件/目录 CRUD、原子写、冲突、root、symlink、TOCTOU 防护、递归删除。
 - Surface：路由、大小限制、错误映射、instance/generation fencing。
 - Client/Transport：query 编码、PUT/DELETE、container-gone。
-- Facade/Controller：owner chain、maintenance 动作矩阵、审计字段、跨租户隐藏。
-- 运行态：容器运行时双向可见；容器停止时仍可 CRUD。
+- Facade/Controller：owner chain、Preview 编辑权限、Published 已认证 App 访问权限及完整 CRUD、surface/identity 审计字段、跨租户隐藏。
+- 隔离：Preview/Published 解析到不同物理根和 mount；发布/重发不产生文件 I/O；任何跨 surface 路径均拒绝。
+- 运行态：同一 surface 中容器运行时双向可见；容器停止时仍可 CRUD；不同 surface 修改互不可见。
 - 不默认本地运行 integration tests；真实链路在重建镜像后验收。

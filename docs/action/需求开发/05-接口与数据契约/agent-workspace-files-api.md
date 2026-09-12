@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 接口契约
 
-> 状态: 已确认 | 日期: 2026-09-12 | 范围: Agent v2 Preview Workspace
+> 状态: 进行中 | 日期: 2026-09-12 | 范围: Agent v2 Preview / Published Workspace
 
 ## 关联文档
 
@@ -13,17 +13,18 @@
 
 ## 1. 范围与边界
 
-Console 基路径：
+外部 API 按认证 surface 分离：
 
 ```text
-/console/api/agent/{agent_id}/preview/workspace
+Preview Console: /console/api/agent/{agent_id}/preview/workspace
+Published Web:   /api/agent/workspace
 ```
 
-浏览器只提供 Workspace 相对路径和操作参数。tenant、app、role、node URL、instance ID 和 generation 均由服务端 owner chain 与实例解析获得。
+Preview 与 Published 共用下述资源 schema，但分别由 Console 编辑者认证和 Published Web App 终端用户认证承载。服务端必须从路由与认证上下文确定 `RuntimeRole.PREVIEW` 或 `RuntimeRole.PUBLISHED`，并解析到永久隔离的物理 Workspace。浏览器只提供 Workspace 相对路径和操作参数，不得指定或切换 surface、tenant、app、agent、role、node URL、instance ID、generation 或宿主机根路径。Published 的 App identity 来自 Web passport，所有已认证且可访问该 App 的终端用户通过后开放完整 CRUD。
 
 Node 内部请求必须携带可信 `instance_id + generation`，用于拒绝旧实例请求。Console contract 不暴露这两个字段。
 
-## 2. Console API
+## 2. 共享操作契约
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -35,6 +36,8 @@ Node 内部请求必须携带可信 `instance_id + generation`，用于拒绝旧
 | DELETE | `/directory?path=&recursive=false` | 删除目录 |
 | POST | `/rename` | 同一父目录重命名 |
 | POST | `/move` | 移动文件或目录 |
+
+搜索不属于本期 API：不得增加 search endpoint，也不得用客户端递归调用 `/entries` 模拟搜索。
 
 ## 3. 数据结构
 
@@ -116,7 +119,9 @@ write、mkdir、rename、move 成功均返回新的 `WorkspaceEntry`。
 
 - 只返回直接子项，不递归。
 - 目录优先，其次文件；同类按名称稳定排序。
-- `limit` 有服务端最大值；目录过大通过 cursor 分页。
+- `limit` 有服务端最大值；目录过大通过 opaque cursor 分页。
+- 客户端必须将 `next_cursor` 用于下一页，并在 `truncated=true` 时保留未完整加载提示；切换目录时取消或忽略旧请求。
+- cursor 只能用于同一 surface、identity 和 path，不得跨上下文复用。
 
 ### read
 
@@ -146,7 +151,7 @@ write、mkdir、rename、move 成功均返回新的 `WorkspaceEntry`。
 
 ## 6. Node 内部 API
 
-Node 路由与 Console 操作一一对应，但每个请求额外携带：
+Node 路由与外部操作一一对应，但每个请求额外携带：
 
 ```json
 {
@@ -157,7 +162,7 @@ Node 路由与 Console 操作一一对应，但每个请求额外携带：
 
 GET/DELETE 可通过 query 或内部 header 传递，PUT/POST 可放 body；具体形式由 Node Client 固定。Node Surface 必须在取得 Store 前校验两者，与当前实例不一致时拒绝。
 
-Node response 使用与 Console 相同的领域字段；Console 只负责映射，不重新扫描文件系统或组装 metadata。
+Node response 使用与外部 API 相同的领域字段；Console/Web Controller 只负责映射，不重新扫描文件系统或组装 metadata。
 
 ## 7. maintenance 动作矩阵
 
@@ -190,8 +195,10 @@ Node response 使用与 Console 相同的领域字段；Console 只负责映射�
 
 ## 9. 安全与审计
 
-- Console 鉴权后执行完整 tenant → agent → app owner chain。
-- Node 根据可信 instance/generation 解析根目录，禁止请求提供绝对根路径。
+- Preview Console 鉴权后执行完整 tenant → agent → app owner chain并校验编辑权限；Published Web API 从 passport 取得 App 与终端用户，校验 tenant/App 访问关系，后者无读写权限分级，统一提供完整 CRUD。未发布、未知或越权目标遵循资源隐藏语义。
+- 服务端将 runtime role 与认证 identity 纳入授权、路由及审计上下文；客户端 query key 同样必须包含 surface 与不泄露凭据的 Workspace cache identity。不同终端用户访问同一 Published App 时仍指向同一生产 Workspace。
+- Node 根据可信 surface/instance/generation 解析根目录，禁止请求提供绝对根路径；Preview/Published 物理根与 mount 永久隔离。
+- 发布/重发仅更新配置，不调用任何 Workspace 文件 API，不复制、覆盖、合并或回流文件。
 - 所有 source/destination 都执行 containment 与 symlink 安全策略。
 - 审计记录动作、主体、App、role、相对路径、recursive/overwrite 和结果，不记录文件内容。
 - 不在 URL 中手工拼接未经编码的路径；Client 使用 query params/JSON body。

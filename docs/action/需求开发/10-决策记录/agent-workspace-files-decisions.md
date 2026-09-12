@@ -1,6 +1,6 @@
 # Agent Workspace 文件管理决策记录
 
-> 状态: 已确认 | 日期: 2026-09-12
+> 状态: 进行中 | 日期: 2026-09-12
 
 ## 关联文档
 
@@ -17,7 +17,7 @@
 
 **决定**：Console 通过绑定节点的 Node Agent 管理宿主机 Workspace；不进入 Runner 容器、不使用 `docker exec`，API 服务不直接访问节点目录。
 
-**理由**：Workspace 由 Node Agent 持有，API 与目标目录可能不在同一主机；普通 CRUD 不应依赖容器存活。Node Agent 与容器通过同一 bind mount 共享修改。
+**理由**：Workspace 由 Node Agent 持有，API 与目标目录可能不在同一主机；普通 CRUD 不应依赖容器存活。同一 runtime role 的 Node Agent 与 Runner 通过同一 bind mount 共享修改，Preview 与 Published 的 mount source 保持隔离。
 
 ## 决策 2：Workspace 不属于 Session/HITL
 
@@ -35,7 +35,7 @@
 
 ## 决策 4：OpenDAL 用于后续 S3 快照与物化
 
-**决定**：后续通过独立 `OpenDALWorkspaceSnapshotStore` 保存 immutable blob/manifest；Runner 始终使用本地物化目录。节点启动或迁移时 hydrate，稳定点或显式操作 checkpoint。
+**决定**：后续通过独立 `OpenDALWorkspaceSnapshotStore` 保存 immutable blob/manifest；Runner 始终使用本地物化目录。节点启动或迁移时 hydrate，稳定点或显式操作 checkpoint。Snapshot namespace 必须包含 runtime role，hydrate/checkpoint 只能作用于同一 Workspace identity。
 
 **理由**：S3 是对象存储，不具备 POSIX 目录、原子 rename、锁、inotify 和随机小写入语义。只切换 OpenDAL scheme 不能满足 Claude Agent SDK、Bash、Git 和语言工具的工作目录要求。
 
@@ -58,4 +58,28 @@
 
 **决定**：list/read/write/mkdir/delete/rename/move 直接在 Node Agent 执行，不主动暂停容器。整体恢复、快照切换、迁移和清空必须进入 maintenance，阻止新 Run，并更新 generation。
 
-**后果**：编辑者和 Agent 可并发操作同一目录。写入采用原子替换；接口返回 opaque revision，为后续 If-Match 冲突检测留口。
+**后果**：编辑者或 Published 终端用户可与同 surface 的 Agent 并发操作同一目录。写入采用原子替换；接口返回 opaque revision，为后续 If-Match 冲突检测留口。
+
+## 决策 8：Preview 与 Published 共用 Shell，但 Workspace 永久隔离
+
+**决定**：Preview 与 Published 复用同一套 VS Code 风格常驻双栏 Shell、`AgentFileTree`、Monaco 和文件领域能力，但分别使用 `RuntimeRole.PREVIEW` 与 `RuntimeRole.PUBLISHED` 的实例、物理根、bind mount、generation 和客户端缓存 namespace。同一 surface 内 Node 与 Runner 共享目录，不同 surface 永不共享可写 Workspace。
+
+**理由**：共享 UI 能保证一致体验，而沿用现有 role-scoped runtime 可以避免跨节点共享存储、共享目录删除、双层 fencing 和历史数据迁移的复杂度。隔离边界必须覆盖后端实例解析与前端 query key，不能只依靠视觉入口区分。
+
+## 决策 9：发布与重发仅更新配置
+
+**决定**：首次发布、重发、配置更新和版本切换只更新 Published 配置，不复制、覆盖、合并、初始化或回流 Preview/Published 文件。后续 snapshot、hydrate 和 checkpoint 只能用于同一 Workspace 自身的备份、恢复或节点迁移，不得成为跨 surface 发布通道。
+
+**理由**：Published Workspace 允许终端用户在线修改，隐式同步会覆盖生产数据并引入无法自动解决的双向冲突。若未来需要显式同步，必须作为独立需求定义预览、冲突和恢复策略。
+
+## 决策 10：Published 已认证终端用户拥有完整 CRUD
+
+**决定**：所有已认证且可访问目标 Published App 的终端用户均可对该 App 的生产 Workspace 执行 list/read/write/mkdir/delete/rename/move。不同终端用户共享该 Published App 的同一生产 Workspace；匿名或无 App 访问权请求在到达 Node 前拒绝。
+
+**理由**：Published Workspace 是 App + runtime role 资源，不是终端用户私有存储。Published Web Controller 必须使用独立于 Console 编辑者的认证适配器，并将 actor、surface、路径和结果写入不含文件内容的审计日志。
+
+## 决策 11：搜索本期仅保留禁用入口
+
+**决定**：常驻 Shell 保留可见的搜索模块入口和可访问 tooltip，但入口不可进入搜索流程；不注册搜索快捷键，不增加 search API 或索引，也不得通过递归 list 模拟搜索。
+
+**理由**：保留稳定的信息架构和后续扩展位置，同时避免在没有性能、安全和分页设计时引入无界目录扫描。Preview 与 Published 使用相同的禁用状态。
