@@ -25,6 +25,10 @@ class WorkspaceNotADirectory(WorkspaceError):  # noqa: N818
     """The requested entry is not a directory."""
 
 
+class WorkspaceEntryTypeConflict(WorkspaceError):  # noqa: N818
+    """The requested operation conflicts with the entry type."""
+
+
 class WorkspaceDestinationExists(WorkspaceError):  # noqa: N818
     """The destination already exists and overwrite was not requested."""
 
@@ -47,3 +51,7 @@ class WorkspaceOperationUnsupported(WorkspaceError):  # noqa: N818
 
 class WorkspaceIOConflict(WorkspaceError):  # noqa: N818
     """The entry changed concurrently while an operation was in progress."""
+
+
+class WorkspaceRevisionConflict(WorkspaceError):  # noqa: N818
+    """The file revision no longer matches the caller's expected revision."""

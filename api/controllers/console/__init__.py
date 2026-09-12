@@ -47,6 +47,7 @@ from . import (
 
 # Import agent preview session controllers
 from .agent import preview_sessions as agent_preview_sessions
+from .agent import preview_workspace as agent_preview_workspace
 
 # Import agent roster controllers
 from .agent import roster as agent_roster
@@ -131,6 +132,7 @@ __all__ = [
     "activate",
     "advanced_prompt_template",
     "agent_preview_sessions",
+    "agent_preview_workspace",
     "agent_roster",
     "annotation",
     "api",

@@ -33,6 +33,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceNotAFile,
     WorkspaceOperationTooLarge,
     WorkspaceOperationUnsupported,
+    WorkspaceRevisionConflict,
     WorkspaceRootOperationForbidden,
 )
 
@@ -43,11 +44,12 @@ _RENAME_NOREPLACE = 1
 class SecurePosixWorkspaceStore:
     """POSIX Workspace operations anchored to an open root directory descriptor."""
 
-    def __init__(self, *, root: Path) -> None:
+    def __init__(self, *, root: Path, max_scan_entries: int = 10_000) -> None:
         root_stat = os.lstat(root)
         if stat_module.S_ISLNK(root_stat.st_mode) or not stat_module.S_ISDIR(root_stat.st_mode):
             raise WorkspaceInvalidPath("workspace root must be a real directory")
         self.root = root
+        self._max_scan_entries = max_scan_entries
         self._root_fd = os.open(root, _OPEN_DIRECTORY_FLAGS)
         try:
             opened = os.fstat(self._root_fd)
@@ -136,12 +138,10 @@ class SecurePosixWorkspaceStore:
         if limit < 1:
             raise ValueError("limit must be positive")
         with self._directory_fd(path.parts) as directory_fd:
-            names = sorted(os.listdir(directory_fd), key=lambda name: (name.casefold(), name))
-            if cursor is not None:
-                names = [name for name in names if name > cursor]
-            truncated = len(names) > limit
-            names = names[:limit]
             entries: list[WorkspaceEntry] = []
+            names = os.listdir(directory_fd)
+            if len(names) > self._max_scan_entries:
+                raise WorkspaceOperationTooLarge("workspace directory exceeds its scan budget")
             for name in names:
                 try:
                     result = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
@@ -149,11 +149,22 @@ class SecurePosixWorkspaceStore:
                     continue
                 child_path = f"{path.value}/{name}" if path.value else name
                 entries.append(self._entry(child_path, name, result))
-        entries.sort(
-            key=lambda entry: (entry.kind is not WorkspaceEntryKind.DIRECTORY, entry.name.casefold(), entry.name)
-        )
-        next_cursor = names[-1] if truncated and names else None
+        entries.sort(key=self._entry_sort_key)
+        if cursor is not None:
+            entries = [entry for entry in entries if self._entry_cursor(entry) > cursor]
+        truncated = len(entries) > limit
+        entries = entries[:limit]
+        next_cursor = self._entry_cursor(entries[-1]) if truncated and entries else None
         return WorkspacePage(path=path.value, entries=tuple(entries), next_cursor=next_cursor, truncated=truncated)
+
+    @staticmethod
+    def _entry_sort_key(entry: WorkspaceEntry) -> tuple[bool, str, str]:
+        return (entry.kind is not WorkspaceEntryKind.DIRECTORY, entry.name.casefold(), entry.name)
+
+    @classmethod
+    def _entry_cursor(cls, entry: WorkspaceEntry) -> str:
+        is_not_directory, folded, name = cls._entry_sort_key(entry)
+        return f"{int(is_not_directory)}\x00{folded}\x00{name}"
 
     def read_file(self, path: WorkspacePath, *, max_bytes: int) -> WorkspaceFile:
         if max_bytes < 0:
@@ -201,6 +212,7 @@ class SecurePosixWorkspaceStore:
                     raise WorkspaceDestinationExists("workspace destination already exists")
                 if not stat_module.S_ISREG(existing.st_mode):
                     raise WorkspaceNotAFile("workspace destination is not a regular file")
+            self._require_expected_revision(command, name, existing)
 
             temporary = f".workspace-tmp-{secrets.token_hex(12)}"
             file_fd = os.open(
@@ -222,6 +234,12 @@ class SecurePosixWorkspaceStore:
                 if command.create_only:
                     self._rename_no_replace(parent_fd, temporary, parent_fd, name)
                 else:
+                    if command.expected_revision is not None:
+                        try:
+                            current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                        except FileNotFoundError:
+                            current = None
+                        self._require_expected_revision(command, name, current)
                     os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
                 self._sync_directory(parent_fd)
             finally:
@@ -231,7 +249,18 @@ class SecurePosixWorkspaceStore:
                     pass
             return self._entry(command.path.value, name, self._stat_at(parent_fd, name))
 
+    @classmethod
+    def _require_expected_revision(
+        cls, command: WriteFileCommand, name: str, existing: os.stat_result | None
+    ) -> None:
+        if command.expected_revision is None:
+            return
+        if existing is None or cls._entry(command.path.value, name, existing).revision != command.expected_revision:
+            raise WorkspaceRevisionConflict("workspace file revision changed")
+
     def create_directory(self, command: CreateDirectoryCommand) -> WorkspaceEntry:
+        if command.parents:
+            raise WorkspaceOperationUnsupported("recursive directory creation is not supported")
         with self._parent_fd(command.path) as (parent_fd, name):
             try:
                 os.mkdir(name, command.mode & 0o777, dir_fd=parent_fd)
@@ -288,6 +317,8 @@ class SecurePosixWorkspaceStore:
         os.rmdir(name, dir_fd=parent_fd)
 
     def rename(self, command: RenameCommand) -> WorkspaceEntry:
+        if command.overwrite:
+            raise WorkspaceOperationUnsupported("overwrite rename is not supported")
         new_name = WorkspacePath.parse(command.new_name)
         if len(new_name.parts) != 1:
             raise WorkspaceInvalidPath("workspace entry name must be a basename")
@@ -295,6 +326,8 @@ class SecurePosixWorkspaceStore:
         return self._move(command.source, new_path)
 
     def move(self, command: MoveCommand) -> WorkspaceEntry:
+        if command.overwrite:
+            raise WorkspaceOperationUnsupported("overwrite move is not supported")
         return self._move(command.source, command.destination)
 
     def _move(self, source: WorkspacePath, destination: WorkspacePath) -> WorkspaceEntry:

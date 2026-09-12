@@ -21,7 +21,7 @@ class AppInstanceUnavailableHTTPError(BaseHTTPException):
 
 class AppInstanceMaintenanceHTTPError(BaseHTTPException):
     error_code = "app_instance_maintenance"
-    description = "The App is in over-quota maintenance mode; only file deletion is allowed."
+    description = "The App is in maintenance mode; workspace reads and cleanup remain available."
     code = 409
 
 
@@ -70,4 +70,58 @@ class ApprovalAuthorityTransferredHTTPError(BaseHTTPException):
 class RuntimeControlRejectedHTTPError(BaseHTTPException):
     error_code = "runtime_control_rejected"
     description = "The requested runtime control change was rejected."
+    code = 409
+
+
+class WorkspaceInvalidPathHTTPError(BaseHTTPException):
+    error_code = "workspace_invalid_path"
+    description = "The workspace path is invalid."
+    code = 400
+
+
+class WorkspaceEntryNotFoundHTTPError(BaseHTTPException):
+    error_code = "workspace_entry_not_found"
+    description = "The workspace entry does not exist."
+    code = 404
+
+
+class WorkspaceEntryExistsHTTPError(BaseHTTPException):
+    error_code = "workspace_entry_exists"
+    description = "The workspace destination already exists."
+    code = 409
+
+
+class WorkspaceDirectoryNotEmptyHTTPError(BaseHTTPException):
+    error_code = "workspace_directory_not_empty"
+    description = "The workspace directory is not empty."
+    code = 409
+
+
+class WorkspaceEntryTypeConflictHTTPError(BaseHTTPException):
+    error_code = "workspace_entry_type_conflict"
+    description = "The workspace entry type is incompatible with the operation."
+    code = 409
+
+
+class WorkspaceIOConflictHTTPError(BaseHTTPException):
+    error_code = "workspace_io_conflict"
+    description = "The workspace entry changed during the operation."
+    code = 409
+
+
+class WorkspaceOperationTooLargeHTTPError(BaseHTTPException):
+    error_code = "workspace_operation_too_large"
+    description = "The workspace operation exceeds its configured limit."
+    code = 413
+
+
+class WorkspaceOperationUnsupportedHTTPError(BaseHTTPException):
+    error_code = "workspace_operation_unsupported"
+    description = "The workspace backend cannot provide the requested operation."
+    code = 422
+
+
+class WorkspaceRevisionConflictHTTPError(BaseHTTPException):
+    error_code = "workspace_revision_conflict"
+    description = "The workspace file changed after it was read."
     code = 409

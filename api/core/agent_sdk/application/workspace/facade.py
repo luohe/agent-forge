@@ -38,10 +38,22 @@ class AgentWorkspaceFacade:
         self._instances = instances
         self._gateways = gateways
 
-    def list_dir(self, request: RuntimeRequest, path: WorkspacePath) -> dict[str, Any]:
+    def list_dir(
+        self,
+        request: RuntimeRequest,
+        path: WorkspacePath,
+        *,
+        cursor: str | None = None,
+        limit: int = 200,
+    ) -> dict[str, Any]:
         instance, gateway = self._resolve(request, allow_maintenance=True)
         return gateway.list_dir(
-            instance.key, path.value, instance_id=instance.instance_id, generation=instance.generation
+            instance.key,
+            path.value,
+            instance_id=instance.instance_id,
+            generation=instance.generation,
+            cursor=cursor,
+            limit=limit,
         )
 
     def read_file(self, request: RuntimeRequest, path: WorkspacePath) -> dict[str, Any]:

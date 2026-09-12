@@ -36,6 +36,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceNotAFile,
     WorkspaceOperationTooLarge,
     WorkspaceOperationUnsupported,
+    WorkspaceRevisionConflict,
     WorkspaceRootOperationForbidden,
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
@@ -379,6 +380,25 @@ def _workspace_path(raw: str | None, *, allow_root: bool = False) -> WorkspacePa
     return WorkspacePath.parse(raw or "", allow_root=allow_root)
 
 
+async def _workspace_body(request: web.Request) -> dict[str, object]:
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError) as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
+        ) from error
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    return body
+
+
+def _workspace_bool(body: dict[str, object], field: str) -> bool:
+    value = body.get(field, False)
+    if not isinstance(value, bool):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    return value
+
+
 async def _workspace_call(request: web.Request, operation):
     store = await _file_store(request, _key(request))
 
@@ -423,6 +443,10 @@ async def _workspace_call(request: web.Request, operation):
         raise web.HTTPConflict(
             text=json.dumps({"code": "workspace_entry_type_conflict"}), content_type="application/json"
         ) from error
+    except WorkspaceRevisionConflict as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "workspace_revision_conflict"}), content_type="application/json"
+        ) from error
     except WorkspaceIOConflict as error:
         raise web.HTTPConflict(
             text=json.dumps({"code": "workspace_io_conflict"}), content_type="application/json"
@@ -451,8 +475,8 @@ async def _workspace_file_read(request: web.Request) -> web.Response:
 
 
 async def _workspace_file_write(request: web.Request) -> web.Response:
-    body = await request.json()
-    path = _workspace_path(body.get("path"))
+    body = await _workspace_body(request)
+    path = _workspace_path(body.get("path") if isinstance(body.get("path"), str) else None)
     content = body.get("content")
     if not isinstance(content, str):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
@@ -464,14 +488,26 @@ async def _workspace_file_write(request: web.Request) -> web.Response:
             text=json.dumps({"code": "workspace_file_too_large"}),
             content_type="application/json",
         )
-    command = WriteFileCommand(path=path, content=encoded, create_only=body.get("create_only") is True)
+    expected_revision = body.get("expected_revision")
+    if expected_revision is not None and not isinstance(expected_revision, str):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    command = WriteFileCommand(
+        path=path,
+        content=encoded,
+        create_only=_workspace_bool(body, "create_only"),
+        expected_revision=expected_revision,
+    )
     entry = await _workspace_call(request, lambda store: store.write_file(command))
     return web.json_response(_entry_json(entry))
 
 
 async def _workspace_directory_create(request: web.Request) -> web.Response:
-    body = await request.json()
-    command = CreateDirectoryCommand(path=_workspace_path(body.get("path")))
+    body = await _workspace_body(request)
+    path = body.get("path")
+    command = CreateDirectoryCommand(
+        path=_workspace_path(path if isinstance(path, str) else None),
+        parents=_workspace_bool(body, "parents"),
+    )
     entry = await _workspace_call(request, lambda store: store.create_directory(command))
     return web.json_response(_entry_json(entry))
 
@@ -493,16 +529,26 @@ async def _workspace_directory_delete(request: web.Request) -> web.Response:
 
 
 async def _workspace_rename(request: web.Request) -> web.Response:
-    body = await request.json()
-    command = RenameCommand(source=_workspace_path(body.get("path")), new_name=body.get("new_name", ""))
+    body = await _workspace_body(request)
+    path = body.get("path")
+    new_name = body.get("new_name")
+    command = RenameCommand(
+        source=_workspace_path(path if isinstance(path, str) else None),
+        new_name=new_name if isinstance(new_name, str) else "",
+        overwrite=_workspace_bool(body, "overwrite"),
+    )
     entry = await _workspace_call(request, lambda store: store.rename(command))
     return web.json_response(_entry_json(entry))
 
 
 async def _workspace_move(request: web.Request) -> web.Response:
-    body = await request.json()
+    body = await _workspace_body(request)
+    source = body.get("source")
+    destination = body.get("destination")
     command = MoveCommand(
-        source=_workspace_path(body.get("source")), destination=_workspace_path(body.get("destination"))
+        source=_workspace_path(source if isinstance(source, str) else None),
+        destination=_workspace_path(destination if isinstance(destination, str) else None),
+        overwrite=_workspace_bool(body, "overwrite"),
     )
     entry = await _workspace_call(request, lambda store: store.move(command))
     return web.json_response(_entry_json(entry))

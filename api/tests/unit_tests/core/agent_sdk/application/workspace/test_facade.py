@@ -55,8 +55,8 @@ class FakeGateway:
     def __init__(self):
         self.calls = []
 
-    def list_dir(self, key, path, *, instance_id, generation):
-        self.calls.append(("list", key, path, instance_id, generation))
+    def list_dir(self, key, path, *, instance_id, generation, cursor=None, limit=200):
+        self.calls.append(("list", key, path, instance_id, generation, cursor, limit))
         return {"path": path, "entries": []}
 
     def read_file(self, key, path, *, instance_id, generation):
@@ -136,7 +136,7 @@ def test_list_is_available_without_running_container(status: str) -> None:
     result = facade.list_dir(_request(), WorkspacePath.root())
 
     assert result == {"path": "", "entries": []}
-    assert gateway.calls[0][3:] == ("instance-1", 7)
+    assert gateway.calls[0][3:] == ("instance-1", 7, None, 200)
 
 
 def test_write_forwards_runtime_fence() -> None:
@@ -153,9 +153,7 @@ def test_maintenance_allows_delete_but_rejects_write() -> None:
 
     assert facade.delete_file(_request(), WorkspacePath.parse("old.txt")) == {"deleted": True}
     with pytest.raises(InstanceMaintenance):
-        facade.write_file(
-            _request(), WriteFileCommand(path=WorkspacePath.parse("new.txt"), content=b"new")
-        )
+        facade.write_file(_request(), WriteFileCommand(path=WorkspacePath.parse("new.txt"), content=b"new"))
     assert [call[0] for call in gateway.calls] == ["delete_file"]
 
 

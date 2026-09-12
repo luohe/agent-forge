@@ -59,7 +59,7 @@ class AppInstanceStatus(StrEnum):
     STOPPED = "stopped"
     # Bound node offline / unhealthy; messages, files, and delete fail with 409.
     UNAVAILABLE = "unavailable"
-    # Over-quota maintenance mode; only file deletion is allowed.
+    # Over-quota maintenance mode; workspace reads and cleanup remain available.
     MAINTENANCE = "maintenance"
     # App deletion in progress (container + local directory teardown).
     DELETING = "deleting"

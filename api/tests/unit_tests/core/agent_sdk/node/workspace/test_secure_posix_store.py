@@ -21,6 +21,9 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceInvalidMove,
     WorkspaceInvalidPath,
     WorkspaceNotAFile,
+    WorkspaceOperationTooLarge,
+    WorkspaceOperationUnsupported,
+    WorkspaceRevisionConflict,
     WorkspaceRootOperationForbidden,
 )
 from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
@@ -97,9 +100,29 @@ def test_list_directory_is_bounded(store: SecurePosixWorkspaceStore) -> None:
 
     assert [entry.name for entry in first.entries] == ["a.txt", "b.txt"]
     assert first.truncated is True
-    assert first.next_cursor == "b.txt"
+    assert first.next_cursor is not None
     assert [entry.name for entry in second.entries] == ["c.txt"]
     assert second.truncated is False
+
+
+def test_list_pagination_preserves_global_directory_and_case_order(store: SecurePosixWorkspaceStore) -> None:
+    for name in ("b.txt", "C.txt", "d.txt"):
+        store.write_file(WriteFileCommand(path=WorkspacePath.parse(name), content=b"x"))
+    store.create_directory(CreateDirectoryCommand(path=WorkspacePath.parse("z-dir")))
+
+    first = store.list_dir(WorkspacePath.root(), limit=2)
+    second = store.list_dir(WorkspacePath.root(), cursor=first.next_cursor, limit=2)
+
+    assert [entry.name for entry in first.entries] == ["z-dir", "b.txt"]
+    assert [entry.name for entry in second.entries] == ["C.txt", "d.txt"]
+
+
+def test_list_directory_rejects_excessive_scan(workspace_root: Path) -> None:
+    for name in ("a", "b", "c"):
+        (workspace_root / name).touch()
+    with SecurePosixWorkspaceStore(root=workspace_root, max_scan_entries=2) as bounded_store:
+        with pytest.raises(WorkspaceOperationTooLarge):
+            bounded_store.list_dir(WorkspacePath.root())
 
 
 def test_read_rejects_directory(store: SecurePosixWorkspaceStore) -> None:
@@ -145,6 +168,67 @@ def test_create_only_commit_detects_destination_created_during_write(
 
     assert (workspace_root / "note.txt").read_bytes() == b"other"
     assert not any(entry.name.startswith(".workspace-tmp-") for entry in workspace_root.iterdir())
+
+
+def test_write_requires_matching_expected_revision(store: SecurePosixWorkspaceStore) -> None:
+    path = WorkspacePath.parse("note.txt")
+    created = store.write_file(WriteFileCommand(path=path, content=b"old"))
+
+    updated = store.write_file(
+        WriteFileCommand(path=path, content=b"new", expected_revision=created.revision)
+    )
+
+    assert updated.revision != created.revision
+    assert store.read_file(path, max_bytes=10).content == b"new"
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_write_rejects_stale_or_missing_expected_revision(
+    store: SecurePosixWorkspaceStore, existing: bool
+) -> None:
+    path = WorkspacePath.parse("note.txt")
+    if existing:
+        store.write_file(WriteFileCommand(path=path, content=b"old"))
+
+    with pytest.raises(WorkspaceRevisionConflict):
+        store.write_file(WriteFileCommand(path=path, content=b"new", expected_revision="stale"))
+
+    if existing:
+        assert store.read_file(path, max_bytes=10).content == b"old"
+    else:
+        with pytest.raises(WorkspaceEntryNotFound):
+            store.stat(path)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda store: store.create_directory(
+            CreateDirectoryCommand(path=WorkspacePath.parse("parent/child"), parents=True)
+        ),
+        lambda store: store.rename(
+            RenameCommand(source=WorkspacePath.parse("source.txt"), new_name="target.txt", overwrite=True)
+        ),
+        lambda store: store.move(
+            MoveCommand(
+                source=WorkspacePath.parse("source.txt"),
+                destination=WorkspacePath.parse("target.txt"),
+                overwrite=True,
+            )
+        ),
+    ],
+)
+def test_unsupported_optional_mutation_modes_are_rejected(store: SecurePosixWorkspaceStore, operation) -> None:
+    with pytest.raises(WorkspaceOperationUnsupported):
+        operation(store)
+
+
+def test_optional_mutation_modes_default_to_false() -> None:
+    assert CreateDirectoryCommand(path=WorkspacePath.parse("dir")).parents is False
+    assert RenameCommand(source=WorkspacePath.parse("a"), new_name="b").overwrite is False
+    assert MoveCommand(
+        source=WorkspacePath.parse("a"), destination=WorkspacePath.parse("b")
+    ).overwrite is False
 
 
 def test_atomic_write_failure_preserves_existing_file(

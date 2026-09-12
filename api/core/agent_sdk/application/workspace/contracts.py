@@ -69,12 +69,14 @@ class WriteFileCommand:
     content: bytes
     mode: int = 0o644
     create_only: bool = False
+    expected_revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CreateDirectoryCommand:
     path: WorkspacePath
     mode: int = 0o755
+    parents: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,9 +90,11 @@ class DeleteDirectoryCommand:
 class RenameCommand:
     source: WorkspacePath
     new_name: str
+    overwrite: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class MoveCommand:
     source: WorkspacePath
     destination: WorkspacePath
+    overwrite: bool = False

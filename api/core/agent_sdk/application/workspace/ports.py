@@ -17,7 +17,16 @@ from core.agent_sdk.application.workspace.contracts import (
 
 
 class WorkspaceGateway(Protocol):
-    def list_dir(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> dict[str, Any]: ...
+    def list_dir(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        cursor: str | None = None,
+        limit: int = 200,
+    ) -> dict[str, Any]: ...
     def read_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> dict[str, Any]: ...
     def write_file(
         self, key: RuntimeInstanceKey, command: WriteFileCommand, *, instance_id: str, generation: int

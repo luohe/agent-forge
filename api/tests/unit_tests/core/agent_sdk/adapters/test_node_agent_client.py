@@ -217,12 +217,14 @@ def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
 
     client.list_workspace_entries(_key(), "目录/a #&", **identity)
     client.read_workspace_file(_key(), "目录/a #&.txt", **identity)
-    client.write_workspace_file(_key(), "src/main.py", "hello", create_only=True, **identity)
-    client.create_workspace_directory(_key(), "src/lib", **identity)
+    client.write_workspace_file(
+        _key(), "src/main.py", "hello", create_only=True, expected_revision="rev-1", **identity
+    )
+    client.create_workspace_directory(_key(), "src/lib", parents=True, **identity)
     client.delete_workspace_file(_key(), "src/main.py", **identity)
     client.delete_workspace_directory(_key(), "src", recursive=True, **identity)
-    client.rename_workspace_entry(_key(), "src/a.py", "b.py", **identity)
-    client.move_workspace_entry(_key(), "src/b.py", "dst/b.py", **identity)
+    client.rename_workspace_entry(_key(), "src/a.py", "b.py", overwrite=True, **identity)
+    client.move_workspace_entry(_key(), "src/b.py", "dst/b.py", overwrite=True, **identity)
 
     assert "path=%E7%9B%AE%E5%BD%95%2Fa+%23%26" in transport.get_calls[0]
     assert "path=%E7%9B%AE%E5%BD%95%2Fa+%23%26.txt" in transport.get_calls[1]
@@ -231,12 +233,46 @@ def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
         (
             "http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/file"
             "?instance_id=instance-1&generation=3",
-            {"path": "src/main.py", "content": "hello", "create_only": True},
+            {
+                "path": "src/main.py",
+                "content": "hello",
+                "create_only": True,
+                "expected_revision": "rev-1",
+            },
         )
     ]
     assert len(transport.delete_calls) == 2
-    assert transport.posted[-2][1] == {"path": "src/a.py", "new_name": "b.py"}
-    assert transport.posted[-1][1] == {"source": "src/b.py", "destination": "dst/b.py"}
+    assert transport.posted[-3][1] == {"path": "src/lib", "parents": True}
+    assert transport.posted[-2][1] == {"path": "src/a.py", "new_name": "b.py", "overwrite": True}
+    assert transport.posted[-1][1] == {
+        "source": "src/b.py",
+        "destination": "dst/b.py",
+        "overwrite": True,
+    }
+
+
+def test_workspace_optional_mutations_default_to_false() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    identity = {"instance_id": "instance-1", "generation": 3}
+
+    client.write_workspace_file(_key(), "note.txt", "hello", **identity)
+    client.create_workspace_directory(_key(), "src", **identity)
+    client.rename_workspace_entry(_key(), "note.txt", "renamed.txt", **identity)
+    client.move_workspace_entry(_key(), "renamed.txt", "src/renamed.txt", **identity)
+
+    assert transport.put_calls[0][1] == {
+        "path": "note.txt",
+        "content": "hello",
+        "create_only": False,
+    }
+    assert transport.posted[-3][1] == {"path": "src", "parents": False}
+    assert transport.posted[-2][1] == {"path": "note.txt", "new_name": "renamed.txt", "overwrite": False}
+    assert transport.posted[-1][1] == {
+        "source": "renamed.txt",
+        "destination": "src/renamed.txt",
+        "overwrite": False,
+    }
 
 
 def test_upload_relays_file() -> None:

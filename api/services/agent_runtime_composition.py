@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from configs import dify_config
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.application.session_runtime.errors import InstanceUnavailable
 from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade
@@ -25,44 +25,68 @@ from services.agent_session_ownership import PreviewAppScopedSessionOwnership
 logger = logging.getLogger(__name__)
 
 
+def _node_internal_url(trusted_node_id: str) -> str:
+    with session_factory.create_session() as session:
+        node = session.get(Node, trusted_node_id)
+        internal_url = node.internal_url if node is not None else None
+    if not internal_url:
+        raise InstanceUnavailable(f"runtime node {trusted_node_id!r} is unavailable")
+    return internal_url
+
+
 class NodeSessionGatewayFactory:
     def for_node(self, trusted_node_id: str):
         from core.agent_sdk.adapters.node_session_gateway import NodeSessionGateway
 
-        with session_factory.create_session() as session:
-            node = session.get(Node, trusted_node_id)
-            internal_url = node.internal_url if node is not None else None
-        if not internal_url:
-            internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
-        if not internal_url:
-            raise InstanceUnavailable("runtime node URL is unavailable")
-        return NodeSessionGateway(NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url))
+        return NodeSessionGateway(
+            NodeAgentClient(transport=NodeHttpTransport(), node_url=_node_internal_url(trusted_node_id))
+        )
 
 
-def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
-    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
-    from core.agent_sdk.adapters.redis_takeover_registry import RedisTakeoverRegistry
+class NodeWorkspaceGatewayFactory:
+    def for_node(self, trusted_node_id: str):
+        from core.agent_sdk.adapters.node_workspace_gateway import NodeWorkspaceGateway
 
-    resolver = RoleAwareRuntimeResolver(
+        return NodeWorkspaceGateway(
+            NodeAgentClient(transport=NodeHttpTransport(), node_url=_node_internal_url(trusted_node_id))
+        )
+
+
+def _build_resolver() -> RoleAwareRuntimeResolver:
+    return RoleAwareRuntimeResolver(
         session_factory=session_factory.create_session,
         resolve_preview=resolve_preview_agent_app,
         resolve_published=resolve_published_agent,
     )
+
+
+def _build_instances() -> AgentRuntimeInstanceAdapter:
     service = AgentAppInstanceService(
         session_factory=session_factory.create_session,
         redis_state=RedisRuntimeState(redis_client),
         runtime=None,
         app_resolver=lambda tenant_id, agent_id: _resolve_app_id(tenant_id, agent_id),
     )
-    instances = AgentRuntimeInstanceAdapter(
-        service=service,
-        provision=_queue_provision,
-        rebuild=_queue_rebuild,
+    return AgentRuntimeInstanceAdapter(service=service, provision=_queue_provision, rebuild=_queue_rebuild)
+
+
+def build_agent_workspace_facade():
+    from core.agent_sdk.application.workspace.facade import AgentWorkspaceFacade
+
+    return AgentWorkspaceFacade(
+        resolver=_build_resolver(),
+        instances=_build_instances(),
+        gateways=NodeWorkspaceGatewayFactory(),
     )
+
+
+def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
+    from core.agent_sdk.adapters.redis_takeover_registry import RedisTakeoverRegistry
+
     return AgentSessionRuntimeFacade(
-        resolver=resolver,
+        resolver=_build_resolver(),
         ownership=PreviewAppScopedSessionOwnership(),
-        instances=instances,
+        instances=_build_instances(),
         gateways=NodeSessionGatewayFactory(),
         takeover=RedisTakeoverRegistry(redis_client),
     )

@@ -147,9 +147,19 @@ class NodeAgentClient:
         return urlencode({"instance_id": instance_id, "generation": generation, **values})
 
     def list_workspace_entries(
-        self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        cursor: str | None = None,
+        limit: int = 200,
     ) -> Any:
-        query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
+        values: dict[str, str | int | bool] = {"path": path, "limit": limit}
+        if cursor is not None:
+            values["cursor"] = cursor
+        query = self._workspace_query(instance_id=instance_id, generation=generation, **values)
         return self._transport.get(self._url(key, f"/workspace/entries?{query}"))
 
     def read_workspace_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> Any:
@@ -165,22 +175,30 @@ class NodeAgentClient:
         instance_id: str,
         generation: int,
         create_only: bool = False,
+        expected_revision: str | None = None,
     ) -> Any:
         query = self._workspace_query(instance_id=instance_id, generation=generation)
-        return self._transport.put(
-            self._url(key, f"/workspace/file?{query}"),
-            {"path": path, "content": content, "create_only": create_only},
-        )
+        body: dict[str, Any] = {"path": path, "content": content, "create_only": create_only}
+        if expected_revision is not None:
+            body["expected_revision"] = expected_revision
+        return self._transport.put(self._url(key, f"/workspace/file?{query}"), body)
 
     def create_workspace_directory(
-        self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        parents: bool = False,
     ) -> Any:
         query = self._workspace_query(instance_id=instance_id, generation=generation)
-        return self._transport.post(self._url(key, f"/workspace/directory?{query}"), {"path": path})
+        return self._transport.post(
+            self._url(key, f"/workspace/directory?{query}"),
+            {"path": path, "parents": parents},
+        )
 
-    def delete_workspace_file(
-        self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
-    ) -> Any:
+    def delete_workspace_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> Any:
         query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
         return self._transport.delete(self._url(key, f"/workspace/file?{query}"))
 
@@ -209,11 +227,12 @@ class NodeAgentClient:
         *,
         instance_id: str,
         generation: int,
+        overwrite: bool = False,
     ) -> Any:
         query = self._workspace_query(instance_id=instance_id, generation=generation)
         return self._transport.post(
             self._url(key, f"/workspace/rename?{query}"),
-            {"path": path, "new_name": new_name},
+            {"path": path, "new_name": new_name, "overwrite": overwrite},
         )
 
     def move_workspace_entry(
@@ -224,11 +243,12 @@ class NodeAgentClient:
         *,
         instance_id: str,
         generation: int,
+        overwrite: bool = False,
     ) -> Any:
         query = self._workspace_query(instance_id=instance_id, generation=generation)
         return self._transport.post(
             self._url(key, f"/workspace/move?{query}"),
-            {"source": source, "destination": destination},
+            {"source": source, "destination": destination, "overwrite": overwrite},
         )
 
     def upload(
