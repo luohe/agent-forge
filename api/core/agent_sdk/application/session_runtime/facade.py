@@ -23,6 +23,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     InstanceMaintenance,
     InstanceUnavailable,
     RuntimeContainerGone,
+    RuntimeControlRejected,
     UnsupportedAttachment,
 )
 from core.agent_sdk.application.session_runtime.ports import (
@@ -33,6 +34,7 @@ from core.agent_sdk.application.session_runtime.ports import (
     SessionOwnershipPort,
     TakeoverRegistry,
 )
+from core.agent_sdk.permission_modes import SessionPermissionMode, is_available_permission_mode
 
 _SERVICEABLE_STATUSES = frozenset({"ready", "running", "stopped"})
 
@@ -211,11 +213,13 @@ class AgentSessionRuntimeFacade:
         self,
         request: RuntimeRequest,
         session_id: str,
-        mode: str,
+        mode: SessionPermissionMode | str,
         *,
         client_request_id: str,
     ) -> dict[str, Any]:
         """Switch the session's permission mode (决策 5/6), takeover-gated."""
+        if not is_available_permission_mode(mode):
+            raise RuntimeControlRejected(f"unsupported permission mode: {mode}")
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
         self._require_takeover(identity, request.principal, session_id)

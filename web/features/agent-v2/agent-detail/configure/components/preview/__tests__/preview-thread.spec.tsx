@@ -609,22 +609,23 @@ describe('PreviewThread composer', () => {
     expect(pending).toHaveAttribute('aria-busy', 'true')
   })
 
-  it('keeps send and stop available while a response is running', async () => {
+  it('switches the running action from stop to send when a draft is entered', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn(async () => {})
     const onStop = vi.fn(async () => {})
     render(<ThreadHarness messages={[]} isRunning threadProps={{ onSubmit, onStop }} />)
 
-    const input = screen.getByRole('textbox', { name: 'Message' })
-    await user.type(input, 'next turn{Enter}')
-
-    expect(onSubmit).toHaveBeenCalledWith('next turn')
-    expect(input).toHaveValue('')
-
+    expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull()
     const stop = screen.getByRole('button', { name: 'Stop response' })
     expect(stop).toHaveAttribute('aria-busy', 'false')
-    await user.click(stop)
-    expect(onStop).toHaveBeenCalledTimes(1)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'next turn')
+
+    expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(onSubmit).toHaveBeenCalledWith('next turn')
+    expect(onStop).not.toHaveBeenCalled()
   })
 
   it('keeps the draft when a direct submission fails', async () => {
@@ -656,7 +657,19 @@ describe('PreviewThread composer', () => {
       'aria-busy',
       'true',
     )
-    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull()
+  })
+
+  it('keeps the pending action while the runtime is starting even with a draft', async () => {
+    const user = userEvent.setup()
+    render(
+      <ThreadHarness messages={[]} threadProps={{ runPending: true, onSubmit: async () => {} }} />,
+    )
+
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'queued turn')
+
+    expect(screen.getByRole('button', { name: 'Starting response' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull()
   })
 
   it('disables editing and submitting when the composer is unavailable', async () => {

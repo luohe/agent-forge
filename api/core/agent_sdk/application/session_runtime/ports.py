@@ -18,6 +18,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     SessionSummary,
     StopTarget,
 )
+from core.agent_sdk.permission_modes import SessionPermissionMode
 
 
 class RuntimeIdentityConfigResolver(Protocol):
@@ -59,7 +60,7 @@ class SessionGateway(Protocol):
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
     ) -> dict[str, Any]: ...
     def set_permission_mode(
-        self, key: RuntimeInstanceKey, session_id: str, mode: str, *, client_request_id: str
+        self, key: RuntimeInstanceKey, session_id: str, mode: SessionPermissionMode, *, client_request_id: str
     ) -> dict[str, Any]: ...
     def set_model(
         self, key: RuntimeInstanceKey, session_id: str, model: str | None, *, client_request_id: str

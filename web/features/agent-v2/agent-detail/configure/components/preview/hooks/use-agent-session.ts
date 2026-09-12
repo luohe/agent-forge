@@ -467,6 +467,9 @@ export function useAgentSession({
     if (lastProbedSessionIdRef.current !== sessionId) {
       lastProbedSessionIdRef.current = sessionId
       hasLocalActivityRef.current = false
+      const fresh = createInitialSessionState()
+      runStateRef.current = fresh
+      setRunState(fresh)
     }
 
     // No session selected yet (first entry into Preview): pick one before probing.
@@ -524,9 +527,6 @@ export function useAgentSession({
           // local optimistic state if the user has already started sending.
           if (hasLocalActivityRef.current) return
           setHistory(projectHistory(res.messages))
-          const fresh = createInitialSessionState()
-          runStateRef.current = fresh
-          setRunState(fresh)
         })
         .catch((probeError) => {
           if (cancelled) return

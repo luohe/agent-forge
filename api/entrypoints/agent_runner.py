@@ -85,6 +85,7 @@ def build_registry(
                 allowed_tools=launch.get("allowed_tools"),
                 max_turns=launch.get("max_turns"),
                 effort=launch.get("effort"),
+                permission_mode=launch.get("permission_mode"),
             )
         )
 

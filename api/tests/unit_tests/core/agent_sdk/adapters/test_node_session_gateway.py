@@ -278,6 +278,20 @@ def test_set_permission_mode_delegates_with_client_request_id() -> None:
     client.set_permission_mode.assert_called_once_with(_key(), "session-a", "acceptEdits", client_request_id="c1")
 
 
+def test_runtime_control_rejection_is_mapped_to_domain_fault() -> None:
+    from core.agent_sdk.application.session_runtime.errors import RuntimeControlRejected
+
+    client = FakeNodeClient()
+    response = httpx.Response(409, json={"code": "runtime_control_rejected"}, request=httpx.Request("POST", "http://node"))
+    client.set_permission_mode.side_effect = httpx.HTTPStatusError(
+        "rejected", request=response.request, response=response
+    )
+    gateway = NodeSessionGateway(client)
+
+    with pytest.raises(RuntimeControlRejected):
+        gateway.set_permission_mode(_key(), "session-a", "acceptEdits", client_request_id="c1")
+
+
 def test_set_model_delegates_with_client_request_id() -> None:
     client = FakeNodeClient()
     gateway = NodeSessionGateway(client)

@@ -134,6 +134,22 @@ describe('createPublishedSessionTransport', () => {
     })
   })
 
+  it('preserves status and domain code when interaction resolution fails', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({ code: 'approval_authority_transferred' }, 409))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await expect(
+      transport.respondInteraction('sess-9', 'ir-1', {
+        kind: 'tool_permission',
+        behavior: 'allow',
+      }),
+    ).rejects.toMatchObject({
+      code: 'approval_authority_transferred',
+      httpStatus: 409,
+    })
+  })
+
   it('switches the permission mode with a client_request_id envelope', async () => {
     const { createPublishedSessionTransport } = await import('../session-transport')
     fetchMock.mockResolvedValueOnce(okJson({}, 200))
@@ -145,6 +161,17 @@ describe('createPublishedSessionTransport', () => {
     expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/permission-mode`)
     expect(init.method).toBe('POST')
     expect(JSON.parse(String(init.body))).toEqual({ client_request_id: 'req-1', mode: 'plan' })
+  })
+
+  it('rejects a failed permission-mode command with its domain error', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({ code: 'runtime_control_rejected' }, 409))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await expect(transport.setPermissionMode('sess-9', 'plan', 'req-1')).rejects.toMatchObject({
+      code: 'runtime_control_rejected',
+      httpStatus: 409,
+    })
   })
 
   it('switches the model with a client_request_id envelope', async () => {
@@ -160,6 +187,17 @@ describe('createPublishedSessionTransport', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       client_request_id: 'req-2',
       model: 'claude-sonnet-5',
+    })
+  })
+
+  it('rejects a failed model command with its HTTP status', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({}, 503))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await expect(transport.setModel('sess-9', 'claude-sonnet-5', 'req-2')).rejects.toMatchObject({
+      code: 'unavailable',
+      httpStatus: 503,
     })
   })
 })

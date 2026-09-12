@@ -46,6 +46,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
+from core.agent_sdk.permission_modes import SessionPermissionMode
 from libs.login import login_required
 from models import Account
 
@@ -83,11 +84,11 @@ class PreviewResolveInteractionPayload(BaseModel):
     interrupt: bool = False
 
 
-class PreviewPermissionModePayload(BaseModel):
+class PreviewSessionPermissionModePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_request_id: str
-    mode: str
+    mode: SessionPermissionMode
 
 
 class PreviewModelPayload(BaseModel):
@@ -275,7 +276,7 @@ class PreviewSessionPermissionModeApi(Resource):
     @account_initialization_required
     @with_current_user
     def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
-        payload = PreviewPermissionModePayload.model_validate(request.get_json() or {})
+        payload = PreviewSessionPermissionModePayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().set_permission_mode(
                 _runtime_request(current_user, agent_id),

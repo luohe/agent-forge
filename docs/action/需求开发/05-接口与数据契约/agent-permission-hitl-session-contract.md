@@ -97,13 +97,13 @@ Agent 在某 run 中触发了一个需要用户交互的请求。
   "payload": {
     "model": "claude-sonnet-5",
     "permission_mode": "default",
-    "available_permission_modes": ["default", "plan", "acceptEdits"],
+    "available_permission_modes": ["default", "acceptEdits", "plan", "bypassPermissions"],
     "available_models": ["claude-sonnet-5", "claude-opus-5"]
   }
 }
 ```
 
-`available_*` 按 role 解析（Published 受发布配置菜单约束）。
+`runtime_state` 在每次 SSE 订阅建立时先发送当前快照，并在 mode/model 切换成功后广播。`available_permission_modes` 当前对 Preview / Published 一致，固定为上述四项；`bypassPermissions` 依赖 Runner 启动时透传 `--allow-dangerously-skip-permissions`。SDK 类型中的 `auto` 依赖 CLI feature gate、模型识别和账户能力，当前会话不声明也不接受；`dontAsk` 同样不属于产品/API 候选。`available_models` 仍只可来自后端可信配置，未知时省略而非由前端猜测。
 
 ---
 
@@ -135,7 +135,7 @@ POST  {prefix}/interactions/{request_id}/resolve
 
 ```text
 POST  {prefix}/runtime/permission-mode
-{ "client_request_id": "uuid", "mode": "default" | "plan" | "acceptEdits" | ... }
+{ "client_request_id": "uuid", "mode": "default" | "acceptEdits" | "plan" | "bypassPermissions" }
 → { "accepted": true }
 ```
 

@@ -450,6 +450,9 @@ export type PreviewThreadProps = {
   onSubmit?: (message: string) => Promise<void>
   onStop?: () => Promise<void>
   emptyState?: React.ReactNode
+  hitlBar?: React.ReactNode
+  composerFooter?: React.ReactNode
+  composerHidden?: boolean
 }
 
 const DEFAULT_INPUT_PLACEHOLDER = 'How can I help you today?'
@@ -530,8 +533,15 @@ export function PreviewThread({
   onSubmit,
   onStop,
   emptyState,
+  hitlBar,
+  composerFooter,
+  composerHidden = false,
 }: PreviewThreadProps) {
   const aui = useAui()
+  // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
+  const isRunning = useAuiState((state) => state.thread.isRunning)
+  // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
+  const isComposerEmpty = useAuiState((state) => state.composer.isEmpty)
   return (
     <ThreadPrimitive.Root className="flex h-full min-h-0 flex-col bg-background-default">
       <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
@@ -541,99 +551,107 @@ export function PreviewThread({
       <div className="relative z-10 shrink-0 before:pointer-events-none before:absolute before:right-0 before:bottom-full before:left-0 before:h-12 before:bg-gradient-to-t before:from-background-default before:to-transparent before:content-['']">
         <div className="relative mx-auto w-full max-w-3xl p-3 pt-0">
           <ScrollToBottom />
-          <ComposerPrimitive.Root className="overflow-hidden rounded-2xl border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
-            <div className="max-h-40 overflow-y-auto px-3 pt-2.5 pb-1">
-              <ComposerPrimitive.Input
-                aria-label="Message"
-                disabled={inputDisabled}
-                placeholder={inputPlaceholder}
-                submitMode={onSubmit ? 'none' : 'enter'}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
-                    return
-                  if (!onSubmit) return
-                  event.preventDefault()
-                  const text = event.currentTarget.value.trim()
-                  if (!text || inputDisabled) return
-                  void onSubmit(text)
-                    .then(() => aui.composer.setText(''))
-                    .catch(() => {
-                      // Keep the draft available for retry; the session hook owns transport errors.
-                    })
-                }}
-                maxRows={8}
-                className="block min-h-5 w-full resize-none bg-transparent text-[15px] leading-5 text-text-primary outline-hidden placeholder:text-text-tertiary"
-              />
-            </div>
-            <div className="h-px bg-divider-subtle" />
-            <div className="flex min-w-0 items-center gap-1 p-1 pl-1.5">
-              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap">
-                <button
-                  type="button"
-                  disabled
-                  aria-label="Attach files (coming soon)"
-                  className={`${composerToolClass} disabled:cursor-not-allowed disabled:text-text-quaternary`}
-                >
-                  <span aria-hidden className="i-ri-attachment-2 size-3" />
-                </button>
-                <ReadOnlyComposerMeta
-                  modelLabel={modelLabel}
-                  effortLabel={effortLabel}
-                  permissionLabel={permissionLabel}
+          {hitlBar}
+          {!composerHidden ? (
+            <ComposerPrimitive.Root className="overflow-hidden rounded-2xl border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
+              <div className="max-h-40 overflow-y-auto px-3 pt-2.5 pb-1">
+                <ComposerPrimitive.Input
+                  aria-label="Message"
+                  disabled={inputDisabled}
+                  placeholder={inputPlaceholder}
+                  submitMode={onSubmit ? 'none' : 'enter'}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
+                      return
+                    if (!onSubmit) return
+                    event.preventDefault()
+                    const text = event.currentTarget.value.trim()
+                    if (!text || inputDisabled) return
+                    void onSubmit(text)
+                      .then(() => aui.composer.setText(''))
+                      .catch(() => {
+                        // Keep the draft available for retry; the session hook owns transport errors.
+                      })
+                  }}
+                  maxRows={8}
+                  className="block min-h-5 w-full resize-none bg-transparent text-[15px] leading-5 text-text-primary outline-hidden placeholder:text-text-tertiary"
                 />
               </div>
-              {runPending ? (
-                <button
-                  type="button"
-                  disabled
-                  aria-label="Starting response"
-                  aria-busy="true"
-                  className={primaryActionClass}
-                >
-                  <span aria-hidden className="i-ri-loader-4-line size-3 animate-spin" />
-                </button>
-              ) : onSubmit ? (
-                <RuntimeSubmitButton inputDisabled={inputDisabled} onSubmit={onSubmit} />
-              ) : (
-                <ComposerPrimitive.Send
-                  aria-label="Send message"
-                  disabled={inputDisabled}
-                  className={primaryActionClass}
-                >
-                  <span aria-hidden className="i-ri-arrow-up-line size-3" />
-                </ComposerPrimitive.Send>
-              )}
-              <ThreadPrimitive.If running>
-                {onStop ? (
+              <div className="h-px bg-divider-subtle" />
+              <div className="flex min-w-0 items-center gap-1 p-1 pl-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap">
                   <button
                     type="button"
-                    aria-label={stopPending ? 'Stopping response' : 'Stop response'}
-                    aria-busy={stopPending}
-                    disabled={inputDisabled || stopPending}
-                    onClick={() => void onStop()}
-                    className={primaryActionClass}
+                    disabled
+                    aria-label="Attach files (coming soon)"
+                    className={`${composerToolClass} disabled:cursor-not-allowed disabled:text-text-quaternary`}
                   >
-                    <span
-                      aria-hidden
-                      className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
-                    />
+                    <span aria-hidden className="i-ri-attachment-2 size-3" />
                   </button>
-                ) : (
-                  <ComposerPrimitive.Cancel
-                    aria-label={stopPending ? 'Stopping response' : 'Stop response'}
-                    aria-busy={stopPending}
-                    disabled={inputDisabled || stopPending}
+                  {composerFooter ?? (
+                    <ReadOnlyComposerMeta
+                      modelLabel={modelLabel}
+                      effortLabel={effortLabel}
+                      permissionLabel={permissionLabel}
+                    />
+                  )}
+                </div>
+                {runPending ? (
+                  <button
+                    type="button"
+                    disabled
+                    aria-label="Starting response"
+                    aria-busy="true"
                     className={primaryActionClass}
                   >
-                    <span
-                      aria-hidden
-                      className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
-                    />
-                  </ComposerPrimitive.Cancel>
+                    <span aria-hidden className="i-ri-loader-4-line size-3 animate-spin" />
+                  </button>
+                ) : isRunning && isComposerEmpty ? (
+                  onStop ? (
+                    <button
+                      type="button"
+                      aria-label={stopPending ? 'Stopping response' : 'Stop response'}
+                      aria-busy={stopPending}
+                      disabled={inputDisabled || stopPending}
+                      onClick={() => void onStop()}
+                      className={primaryActionClass}
+                    >
+                      <span
+                        aria-hidden
+                        className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
+                      />
+                    </button>
+                  ) : (
+                    <ComposerPrimitive.Cancel
+                      aria-label={stopPending ? 'Stopping response' : 'Stop response'}
+                      aria-busy={stopPending}
+                      disabled={inputDisabled || stopPending}
+                      className={primaryActionClass}
+                    >
+                      <span
+                        aria-hidden
+                        className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
+                      />
+                    </ComposerPrimitive.Cancel>
+                  )
+                ) : onSubmit ? (
+                  <RuntimeSubmitButton inputDisabled={inputDisabled} onSubmit={onSubmit} />
+                ) : (
+                  <ComposerPrimitive.Send
+                    aria-label="Send message"
+                    disabled={inputDisabled}
+                    className={primaryActionClass}
+                  >
+                    <span aria-hidden className="i-ri-arrow-up-line size-3" />
+                  </ComposerPrimitive.Send>
                 )}
-              </ThreadPrimitive.If>
+              </div>
+            </ComposerPrimitive.Root>
+          ) : (
+            <div className="rounded-xl border border-divider-subtle bg-background-default p-1 shadow-sm">
+              {composerFooter}
             </div>
-          </ComposerPrimitive.Root>
+          )}
         </div>
       </div>
     </ThreadPrimitive.Root>

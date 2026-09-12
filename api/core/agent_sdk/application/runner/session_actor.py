@@ -28,6 +28,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 from core.agent_sdk.application.contracts import (
@@ -50,12 +51,27 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkTextDelta,
     SdkToolEvent,
 )
+from core.agent_sdk.permission_modes import AVAILABLE_PERMISSION_MODES, SessionPermissionMode
 
 # Commands the writer loop applies in arrival order (control plane). The HITL
 # answer (ResolveInteractionCommand) is NOT in this union: it resolves a pending
 # future out of band (see ``resolve_interaction``) rather than queueing behind a
 # run that may be blocking inside the callback (决策 2/8).
-_QueuedCommand = SendMessageCommand | StopCommand | SetPermissionModeCommand | SetModelCommand
+_ControlCommand = SetPermissionModeCommand | SetModelCommand
+
+
+@dataclass(frozen=True)
+class _PendingControl:
+    command: _ControlCommand
+    completed: asyncio.Future[None]
+
+
+class RuntimeControlError(RuntimeError):
+    """The live SDK client rejected a serialized runtime control command."""
+
+
+_QueuedCommand = SendMessageCommand | StopCommand | _ControlCommand | _PendingControl
+
 
 # Sentinel pushed on the output queue to end ``events()`` cleanly on close.
 _EVENTS_DONE = object()
@@ -91,6 +107,7 @@ class SessionActor:
         self._session: RuntimeSession | None = None
         self._writer_task: asyncio.Task[None] | None = None
         self._reader_task: asyncio.Task[None] | None = None
+        self._pending_control_futures: set[asyncio.Future[None]] = set()
 
         self._sequence = 0
         self._sdk_session_id: str | None = None
@@ -104,7 +121,7 @@ class SessionActor:
         # by SetModel/SetPermissionMode control commands. Seeded from the launch
         # options so the first ``runtime_state`` reflects what the container booted
         # with; the actor only tracks the value it has applied.
-        self._permission_mode: str | None = getattr(options, "permission_mode", None)
+        self._permission_mode: SessionPermissionMode | None = getattr(options, "permission_mode", None)
         self._model: str | None = getattr(options, "model", None)
 
         # Run bookkeeping. The SDK/CLI processes turns strictly sequentially
@@ -139,11 +156,33 @@ class SessionActor:
         )
         self._reader_task = asyncio.create_task(self._reader_loop(self._session))
         self._writer_task = asyncio.create_task(self._writer_loop(self._session))
+        self._writer_task.add_done_callback(self._writer_finished)
 
-    async def enqueue(self, command: _QueuedCommand) -> None:
-        """Append a message or Stop to the in-memory queue (arrival-ordered)."""
+    async def enqueue(
+        self, command: SendMessageCommand | StopCommand | SetPermissionModeCommand | SetModelCommand
+    ) -> None:
+        """Append a fire-and-forget command to the arrival-ordered queue."""
+        self._ensure_writer_running()
         self._touch()
         await self._commands.put(command)
+
+    async def execute_control(self, command: _ControlCommand) -> None:
+        """Apply a control command in queue order and report its real outcome."""
+        self._ensure_writer_running()
+        completed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._pending_control_futures.add(completed)
+        self._touch()
+        await self._commands.put(_PendingControl(command=command, completed=completed))
+        try:
+            await completed
+        finally:
+            self._pending_control_futures.discard(completed)
+
+    def _ensure_writer_running(self) -> None:
+        if self._closed:
+            raise RuntimeControlError("runtime session is closed")
+        if self._writer_task is None or self._writer_task.done():
+            raise RuntimeControlError("runtime command writer is unavailable")
 
     def events(self, ping_interval: float | None = None) -> AsyncIterator[SseEvent | object]:
         """One subscriber's SSE event stream; ends after :meth:`close`.
@@ -161,6 +200,9 @@ class SessionActor:
         """
         queue: asyncio.Queue[SseEvent | object] = asyncio.Queue()
         self._subscribers.add(queue)
+        queue.put_nowait(self._runtime_state_event())
+        if self._closed:
+            queue.put_nowait(_EVENTS_DONE)
 
         async def _gen() -> AsyncIterator[SseEvent | object]:
             try:
@@ -235,6 +277,7 @@ class SessionActor:
             )
         if self._writer_task is not None:
             self._writer_task.cancel()
+        self._fail_pending_controls(RuntimeControlError("runtime session closed before applying control"))
         if self._reader_task is not None:
             self._reader_task.cancel()
         if self._session is not None:
@@ -265,14 +308,28 @@ class SessionActor:
         while True:
             command = await self._commands.get()
             self._touch()
+            if isinstance(command, _PendingControl):
+                try:
+                    await self._handle_control(session, command.command)
+                except Exception as error:
+                    if not command.completed.done():
+                        command.completed.set_exception(RuntimeControlError(str(error)))
+                else:
+                    if not command.completed.done():
+                        command.completed.set_result(None)
+                continue
             if isinstance(command, StopCommand):
                 await self._handle_stop(session)
-            elif isinstance(command, SetPermissionModeCommand):
-                await self._handle_set_permission_mode(session, command)
-            elif isinstance(command, SetModelCommand):
-                await self._handle_set_model(session, command)
+            elif isinstance(command, (SetPermissionModeCommand, SetModelCommand)):
+                await self._handle_control(session, command)
             else:
                 await self._handle_message(session, command)
+
+    async def _handle_control(self, session: RuntimeSession, command: _ControlCommand) -> None:
+        if isinstance(command, SetPermissionModeCommand):
+            await self._handle_set_permission_mode(session, command)
+        else:
+            await self._handle_set_model(session, command)
 
     async def _handle_message(self, session: RuntimeSession, command: SendMessageCommand) -> None:
         # Mid-turn: do NOT wait for the previous run's terminal. Append this run
@@ -381,14 +438,16 @@ class SessionActor:
         )
 
     async def _emit_runtime_state(self) -> None:
-        await self._emit(
-            sse_events.runtime_state(
-                session_id=self._session_id,
-                sequence=self._next_seq(),
-                model=self._model,
-                permission_mode=self._permission_mode,
-                sdk_session_id=self._sdk_session_id,
-            )
+        await self._emit(self._runtime_state_event())
+
+    def _runtime_state_event(self) -> SseEvent:
+        return sse_events.runtime_state(
+            session_id=self._session_id,
+            sequence=self._next_seq(),
+            model=self._model,
+            permission_mode=self._permission_mode,
+            available_permission_modes=list(AVAILABLE_PERMISSION_MODES),
+            sdk_session_id=self._sdk_session_id,
         )
 
     @property
@@ -529,6 +588,19 @@ class SessionActor:
         # a subscriber unregistering mid-emit does not disturb the loop.
         for queue in list(self._subscribers):
             await queue.put(event)
+
+    def _writer_finished(self, task: asyncio.Task[None]) -> None:
+        if task.cancelled():
+            error = RuntimeControlError("runtime command writer stopped")
+        else:
+            cause = task.exception()
+            error = RuntimeControlError(str(cause) if cause is not None else "runtime command writer stopped")
+        self._fail_pending_controls(error)
+
+    def _fail_pending_controls(self, error: RuntimeControlError) -> None:
+        for completed in list(self._pending_control_futures):
+            if not completed.done():
+                completed.set_exception(error)
 
     def _next_seq(self) -> int:
         seq = self._sequence

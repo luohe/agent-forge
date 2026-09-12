@@ -18,9 +18,8 @@ Both are side-effect free (no DB, no SDK, no Docker) so they are unit-tested in
 isolation and reused by the provisioning path and the Runner composition root.
 
 Scope (决策 agent-config-injection-decisions, 稳妥切片): L1/L2 structured
-injection only. ``permission_mode`` stays at the container's current
-``bypassPermissions`` because removing it without the HITL reverse channel would
-strand any non-bypass turn on ``can_use_tool`` — that is a separate, larger task.
+injection plus the initial ``permission_mode`` now that the HITL reverse channel
+is available. Runtime mode changes remain a separate SessionActor control path.
 """
 
 from __future__ import annotations
@@ -30,6 +29,7 @@ import json
 from dataclasses import dataclass
 from typing import Final
 
+from core.agent_sdk.permission_modes import SessionPermissionMode
 from models.agent_config_entities import AgentSoulConfig
 
 # The env name the in-container Runner reads the model from (agent_runner reads
@@ -72,7 +72,7 @@ class LaunchOptionsConfig:
     allowed_tools: list[str] | None = None
     max_turns: int | None = None
     effort: str | None = None
-    permission_mode: str | None = None
+    permission_mode: SessionPermissionMode | None = None
 
 
 def build_runtime_env(

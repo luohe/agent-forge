@@ -7,11 +7,17 @@ import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-age
 import type { AgentPreviewChatController } from './session-chat-controller'
 import type { SessionTransport } from './session-transport'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type {
+  DefaultModel,
+  Model,
+} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { AppIconType } from '@/types/app'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { HitlInteractionPanel } from './hitl/hitl-interaction-panel'
+import { RuntimeControls } from './hitl/runtime-controls'
 import { useAgentSession } from './hooks/use-agent-session'
 import { toThreadMessageLike } from './preview-message-converter'
 import { PreviewThread } from './preview-thread'
@@ -87,6 +93,8 @@ export type AgentSessionChatProps = AgentSessionDisplay & {
   disabled?: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   onSessionIdChange?: (sessionId: string) => void
+  modelList?: Model[]
+  fallbackModel?: DefaultModel
 }
 
 function EmptyState({
@@ -189,6 +197,8 @@ export function AgentSessionChat({
   disabled,
   controllerRef,
   onSessionIdChange,
+  modelList,
+  fallbackModel,
 }: AgentSessionChatProps) {
   const { t } = useTranslation('agentV2')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -213,6 +223,11 @@ export function AgentSessionChat({
     stop,
     refresh,
     systemNotices,
+    pendingInteractions,
+    runtimeState,
+    respondInteraction,
+    setPermissionMode,
+    setModel,
   } = session
 
   // Signal the session list after each turn finishes (isRunning true→false)
@@ -457,6 +472,25 @@ export function AgentSessionChat({
               stopPending={isStopping}
               onSubmit={submitMessage}
               onStop={handleStop}
+              composerHidden={pendingInteractions.length > 0}
+              composerFooter={
+                <RuntimeControls
+                  runtimeState={runtimeState}
+                  modelList={modelList}
+                  fallbackModel={fallbackModel}
+                  disabled={disabled}
+                  setPermissionMode={setPermissionMode}
+                  setModel={setModel}
+                />
+              }
+              hitlBar={
+                pendingInteractions.length > 0 ? (
+                  <HitlInteractionPanel
+                    interactions={pendingInteractions}
+                    respondInteraction={respondInteraction}
+                  />
+                ) : undefined
+              }
               emptyState={
                 isEmpty ? (
                   <div className="flex min-h-0 flex-1 items-center justify-center">

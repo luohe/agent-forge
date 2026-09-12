@@ -133,11 +133,19 @@ export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
   { name: 'Monitor', hidden: true },
   { name: 'TaskOutput', hidden: true },
   { name: 'TaskStop', hidden: true },
-  // Disabled: parity-only, never launched (no HITL reverse channel / MCP wiring).
-  { name: 'AskUserQuestion', disabled: true },
+  {
+    name: 'AskUserQuestion',
+    icon: 'i-ri-question-answer-line',
+    labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.AskUserQuestion',
+  },
+  {
+    name: 'ExitPlanMode',
+    icon: 'i-ri-checkbox-circle-line',
+    labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.ExitPlanMode',
+  },
+  // Disabled: parity-only, never launched until MCP resource wiring is available.
   { name: 'ListMcpResourcesTool', disabled: true },
   { name: 'ReadMcpResourceTool', disabled: true },
-  { name: 'ExitPlanMode', disabled: true },
 ] as const
 
 export const BUILTIN_TOOL_NAMES: BuiltinToolName[] = BUILTIN_TOOLS.map((tool) => tool.name)

@@ -27,9 +27,7 @@ def test_registry_without_launch_config_keeps_defaults() -> None:
     options = _options_for("s1")
     assert options.model == "claude-opus-4-5"
     # Visible tools plus the always-on todo Task* set land in the default launch.
-    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(
-        options.allowed_tools
-    )
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(options.tools)
     assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(options.allowed_tools)
     assert options.system_prompt is None
     assert options.max_turns is None
@@ -41,6 +39,7 @@ def test_registry_applies_launch_config_to_options() -> None:
         "allowed_tools": ["Read", "Grep"],
         "max_turns": 50,
         "effort": "medium",
+        "permission_mode": "bypassPermissions",
     }
     options = _options_for("s1", launch_config=launch)
     assert options.system_prompt == {
@@ -53,6 +52,7 @@ def test_registry_applies_launch_config_to_options() -> None:
     assert set(options.allowed_tools) == {"Read", "Grep", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"}
     assert options.max_turns == 50
     assert options.effort == "medium"
+    assert options.permission_mode == "bypassPermissions"
 
 
 def test_load_launch_config_parses_env_json() -> None:

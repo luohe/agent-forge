@@ -22,6 +22,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from core.agent_sdk.permission_modes import SessionPermissionMode
+
 
 @dataclass(frozen=True)
 class SdkTextDelta:
@@ -173,7 +175,7 @@ class RuntimeSession(Protocol):
         """Interrupt the in-flight run; the SDK drains to an aborted result."""
         ...
 
-    async def set_permission_mode(self, mode: str) -> None:
+    async def set_permission_mode(self, mode: SessionPermissionMode) -> None:
         """Change the session's permission mode mid-conversation (control command).
 
         Applies to tool requests produced after it takes effect; it does not

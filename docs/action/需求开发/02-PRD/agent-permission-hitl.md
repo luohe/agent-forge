@@ -19,7 +19,7 @@
 
 ### 一句话
 
-编辑者定义发布态可用的 permission 模式集合、终端用户在允许范围内选择；当 SDK 真正需要交互时，把工具审批 / AskUserQuestion / ExitPlanMode 送到前端、由当前接管者作答，并把答复交还同一在途 run，同时支持运行时热切 mode / model。
+Preview 与 Published 暂时使用同一组平台 permission 模式候选；当 SDK 真正需要交互时，把工具审批 / AskUserQuestion / ExitPlanMode 送到前端、由当前接管者作答，并把答复交还同一在途 run，同时支持运行时热切 mode / model。
 
 ### 优先级
 
@@ -68,7 +68,7 @@
 |---|---|---|
 | P-1 | 启动注入 | 打通配置 `permission_mode` → `LaunchOptionsConfig` → 容器 env → `build_options`，决定容器初始 mode；`build_options` 不再硬编码 bypass；不打通则 `can_use_tool` 永不触发、审批 UI 无处弹 |
 | P-2 | 运行时切换 mode | 菜单主动切 mode 经 SetPermissionMode 控制命令 → SDK `set_permission_mode`，活会话生效；只影响之后新产生的工具请求 |
-| P-3 | 可选集合按 role 约束 | Preview 编辑者可选范围较宽（含调试 mode）；Published 终端用户只能在编辑者发布配置定义的菜单集合内选，**不能自由切到 bypass**；落在 resolver 已有 role 分叉 |
+| P-3 | 统一可信候选 | Preview 与 Published 暂时使用相同的服务端候选：`default` / `acceptEdits` / `plan` / `bypassPermissions`；两端都允许 bypass。SDK 类型中的 `auto` 依赖 CLI gate，当前不进入菜单/API；`dontAsk` 同样不属于产品候选 |
 
 ### 4.2 工具策略正确拆分（D9 前置能力）
 
@@ -116,7 +116,7 @@
 
 ### 5.1 做什么
 
-- permission_mode 启动注入 + 运行时切换（含 role 约束的可选集合）。
+- permission_mode 启动注入 + 运行时切换（Preview / Published 暂时共用四项可信候选）。
 - 工具三集合正确拆分、`can_use_tool` 接线、AskUserQuestion / ExitPlanMode 解禁。
 - 工具审批 / 问答 / 计划确认统一管线（kind 分流）与全链路回答。
 - 运行时切换 model。

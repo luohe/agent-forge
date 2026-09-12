@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from urllib.parse import urlencode
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
+from core.agent_sdk.permission_modes import SessionPermissionMode
 
 
 class _EventStream(Protocol):
@@ -118,7 +119,7 @@ class NodeAgentClient:
         )
 
     def set_permission_mode(
-        self, key: RuntimeInstanceKey, session_id: str, mode: str, *, client_request_id: str
+        self, key: RuntimeInstanceKey, session_id: str, mode: SessionPermissionMode, *, client_request_id: str
     ) -> dict[str, Any]:
         return self._transport.post(
             self._url(key, f"/sessions/{session_id}/runtime/permission-mode"),

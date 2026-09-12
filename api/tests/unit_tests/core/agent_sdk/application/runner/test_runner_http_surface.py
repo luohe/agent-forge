@@ -32,6 +32,7 @@ class FakeActor:
     def __init__(self, session_id: str) -> None:
         self.session_id = session_id
         self.enqueued: list[object] = []
+        self.control_error: Exception | None = None
         self.stop_calls = 0
         self.close_calls = 0
         self.resolved: list[object] = []
@@ -73,6 +74,11 @@ class FakeActor:
 
     async def enqueue(self, command: object) -> None:
         self.enqueued.append(command)
+
+    async def execute_control(self, command: object) -> None:
+        self.enqueued.append(command)
+        if self.control_error is not None:
+            raise self.control_error
 
     async def resolve_interaction(self, command: object) -> None:
         if self.resolve_error is not None:
@@ -486,6 +492,41 @@ def test_set_permission_mode_enqueues_control_command() -> None:
             actor = registry.get("s1")
             assert actor is not None
             assert any(isinstance(c, SetPermissionModeCommand) and c.mode == "acceptEdits" for c in actor.enqueued)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_set_permission_mode_reports_runtime_rejection() -> None:
+    from core.agent_sdk.application.runner.session_actor import RuntimeControlError
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            actor = await registry.get_or_create("s1")
+            actor.control_error = RuntimeControlError("writer unavailable")
+            body = {"client_request_id": "c1", "mode": "acceptEdits"}
+            response = await client.post("/sessions/s1/runtime/permission-mode", json=body, headers=_auth())
+            assert response.status == 409
+            assert (await response.json())["code"] == "runtime_control_rejected"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_set_permission_mode_rejects_unknown_mode() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, _ = _make_client(loop)
+        await client.start_server()
+        try:
+            body = {"client_request_id": "c1", "mode": "dontAsk"}
+            r = await client.post("/sessions/s1/runtime/permission-mode", json=body, headers=_auth())
+            assert r.status == 422
         finally:
             await client.close()
 

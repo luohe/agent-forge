@@ -54,6 +54,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
+from core.agent_sdk.permission_modes import SessionPermissionMode
 from models import App, EndUser
 
 
@@ -93,11 +94,11 @@ class PublishedResolveInteractionPayload(BaseModel):
     interrupt: bool = False
 
 
-class PublishedPermissionModePayload(BaseModel):
+class PublishedSessionPermissionModePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_request_id: str
-    mode: str
+    mode: SessionPermissionMode
 
 
 class PublishedModelPayload(BaseModel):
@@ -261,7 +262,7 @@ class PublishedSessionResolveInteractionApi(WebApiResource):
 @web_ns.route("/agent/sessions/<uuid:session_id>/runtime/permission-mode")
 class PublishedSessionPermissionModeApi(WebApiResource):
     def post(self, app_model: App, end_user: EndUser, session_id: UUID):
-        payload = PublishedPermissionModePayload.model_validate(request.get_json() or {})
+        payload = PublishedSessionPermissionModePayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().set_permission_mode(
                 _published_request(app_model, end_user),

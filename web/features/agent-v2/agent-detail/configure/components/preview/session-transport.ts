@@ -148,6 +148,24 @@ export class SendMessageError extends Error {
   }
 }
 
+export class SessionCommandError extends Error {
+  readonly code: string
+  readonly httpStatus: number
+  constructor(code: string, httpStatus: number) {
+    super(code)
+    this.name = 'SessionCommandError'
+    this.code = code
+    this.httpStatus = httpStatus
+  }
+}
+
+async function assertPublishedCommandSucceeded(response: Response): Promise<void> {
+  if (/^[23]\d{2}$/.test(String(response.status))) return
+  const data = (await response.json().catch(() => ({}))) as { code?: unknown }
+  const code = typeof data.code === 'string' ? data.code : UNAVAILABLE
+  throw new SessionCommandError(code, response.status)
+}
+
 /**
  * Build the Preview session transport for one agent. The Console CSRF-cookie
  * auth and the agent-scoped base path (`agent/<id>/preview/sessions`, on the
@@ -488,14 +506,18 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     requestId: string,
     body: ResolveInteractionBody,
   ): Promise<void> {
-    await globalThis.fetch(`${basePath}/${sessionId}/interactions/${requestId}/resolve`, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    })
+    const response = await globalThis.fetch(
+      `${basePath}/${sessionId}/interactions/${requestId}/resolve`,
+      {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'include',
+        redirect: 'follow',
+        headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      },
+    )
+    await assertPublishedCommandSucceeded(response)
   }
 
   async function setPermissionMode(
@@ -503,7 +525,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     mode: string,
     clientRequestId: string,
   ): Promise<void> {
-    await globalThis.fetch(`${basePath}/${sessionId}/runtime/permission-mode`, {
+    const response = await globalThis.fetch(`${basePath}/${sessionId}/runtime/permission-mode`, {
       method: 'POST',
       mode: 'cors',
       credentials: 'include',
@@ -511,6 +533,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
       headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ client_request_id: clientRequestId, mode }),
     })
+    await assertPublishedCommandSucceeded(response)
   }
 
   async function setModel(
@@ -518,7 +541,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     model: string | null,
     clientRequestId: string,
   ): Promise<void> {
-    await globalThis.fetch(`${basePath}/${sessionId}/runtime/model`, {
+    const response = await globalThis.fetch(`${basePath}/${sessionId}/runtime/model`, {
       method: 'POST',
       mode: 'cors',
       credentials: 'include',
@@ -526,6 +549,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
       headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ client_request_id: clientRequestId, model }),
     })
+    await assertPublishedCommandSucceeded(response)
   }
 
   // Published attachments are unsupported (the backend rejects them with 422); a

@@ -18,6 +18,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.agent_sdk.permission_modes import SessionPermissionMode
+
 # The SSE event names (§3.4). ``event`` is a field *inside* the JSON payload,
 # not an SSE protocol ``event:`` line — transport stays Dify's single ``data: {json}``.
 SseEventName = Literal[
@@ -108,7 +110,7 @@ class SetPermissionModeCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_request_id: str
-    mode: str
+    mode: SessionPermissionMode
 
 
 class SetModelCommand(BaseModel):

@@ -116,7 +116,7 @@ can_use_tool 挂起
 
 **后果**：config_injection 与 build_options 补 permission_mode 透传；RuntimeSession port + adapter 新增 `set_permission_mode`。
 
-**可选集合按 role 约束**：Preview 编辑者可选范围较宽（含调试用 mode）；Published 终端用户只能在编辑者发布配置里定义的菜单集合内选，不能自由切到 bypass。落在 resolver 已有的 role 分叉里。可选集合 schema / 默认值细节见 PRD 与接口契约。
+**可选集合暂不按 role 区分（2026-09-12 补充决策）**：Preview 与 Published 共用 `default` / `acceptEdits` / `plan` / `bypassPermissions` 四项可信候选，两端均允许 bypass；Runner 通过 SDK `extra_args` 正式透传 `--allow-dangerously-skip-permissions`，容器需重建后能力才生效。SDK 类型中的 `auto` 依赖 CLI feature gate、模型识别和账户能力，在没有可靠能力探测前不进入菜单/API；`dontAsk` 同样不属于首批产品候选。ownership、takeover 与多租户校验不因候选统一而放宽。
 
 ---
 

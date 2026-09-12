@@ -247,22 +247,34 @@ async def _resolve_interaction(request: web.Request) -> web.Response:
 
 
 async def _set_permission_mode(request: web.Request) -> web.Response:
+    import aiohttp
+
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json()
     try:
         result = await request.app[_PROXY_KEY].set_permission_mode(key, session_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
+    except aiohttp.ClientResponseError as exc:
+        if exc.status == 409:
+            return web.json_response({"code": "runtime_control_rejected"}, status=409)
+        raise
     return web.json_response(result)
 
 
 async def _set_model(request: web.Request) -> web.Response:
+    import aiohttp
+
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json()
     try:
         result = await request.app[_PROXY_KEY].set_model(key, session_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
+    except aiohttp.ClientResponseError as exc:
+        if exc.status == 409:
+            return web.json_response({"code": "runtime_control_rejected"}, status=409)
+        raise
     return web.json_response(result)
 
 

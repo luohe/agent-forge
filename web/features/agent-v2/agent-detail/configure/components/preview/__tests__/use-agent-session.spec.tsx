@@ -28,6 +28,7 @@ function evt(
     parentToolUseId: overrides.parentToolUseId ?? null,
     systemType: overrides.systemType,
     systemData: overrides.systemData,
+    runtimeState: overrides.runtimeState,
     neutral: overrides.neutral ?? false,
     raw: overrides.raw ?? {},
   }
@@ -72,6 +73,9 @@ function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
       messages: [] as ProjectedMessage[],
     })),
     stop: vi.fn(async () => {}),
+    respondInteraction: vi.fn(async () => {}),
+    setPermissionMode: vi.fn(async () => {}),
+    setModel: vi.fn(async () => {}),
     uploadFile: vi.fn(async () => ({ path: 'workspace/uploads/f', name: 'f' })),
     ...overrides,
   }
@@ -129,6 +133,41 @@ describe('useAgentSession', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('preserves an initial runtime state that arrives before history hydration', async () => {
+    let resolveSession:
+      | ((value: { instanceStatus: string; messages: ProjectedMessage[] }) => void)
+      | undefined
+    const getSession = vi.fn(
+      () =>
+        new Promise<{ instanceStatus: string; messages: ProjectedMessage[] }>((resolve) => {
+          resolveSession = resolve
+        }),
+    )
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    act(() =>
+      captured.onEvent(
+        evt({
+          event: 'runtime_state',
+          runId: null,
+          runtimeState: {
+            model: 'claude-sonnet-5',
+            permissionMode: 'default',
+            availablePermissionModes: ['default', 'acceptEdits'],
+            availableModels: [],
+          },
+        }),
+      ),
+    )
+    expect(result.current.runtimeState?.permissionMode).toBe('default')
+
+    await act(async () => {
+      resolveSession?.({ instanceStatus: 'ready', messages: [] })
+    })
+    expect(result.current.runtimeState?.permissionMode).toBe('default')
   })
 
   it('maps a ready instance status value from the probe (not through the fault codes)', async () => {

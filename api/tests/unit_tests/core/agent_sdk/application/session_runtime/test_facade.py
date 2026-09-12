@@ -21,6 +21,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     InstanceMaintenance,
     PublishedRuntimeUnsupported,
     RuntimeContainerGone,
+    RuntimeControlRejected,
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
@@ -500,9 +501,7 @@ def test_resolve_interaction_forwards_when_holder() -> None:
 def test_resolve_interaction_refused_when_not_holder() -> None:
     facade, takeover, gateway = _facade_with_takeover(is_holder=False)
     with pytest.raises(ApprovalAuthorityTransferred):
-        facade.resolve_interaction(
-            _request(), "session-a", "ir-1", {"kind": "tool_permission", "behavior": "allow"}
-        )
+        facade.resolve_interaction(_request(), "session-a", "ir-1", {"kind": "tool_permission", "behavior": "allow"})
     gateway.resolve_interaction.assert_not_called()
 
 
@@ -511,6 +510,14 @@ def test_set_permission_mode_forwards_when_holder() -> None:
     gateway.set_permission_mode.return_value = {"accepted": True}
     facade.set_permission_mode(_request(), "session-a", "acceptEdits", client_request_id="c-1")
     gateway.set_permission_mode.assert_called_once()
+
+
+def test_set_permission_mode_rejects_unavailable_modes_before_gateway() -> None:
+    for mode in ("auto", "dontAsk"):
+        facade, _, gateway = _facade_with_takeover(is_holder=True)
+        with pytest.raises(RuntimeControlRejected):
+            facade.set_permission_mode(_request(), "session-a", mode, client_request_id="c-1")
+        gateway.set_permission_mode.assert_not_called()
 
 
 def test_set_permission_mode_refused_when_not_holder() -> None:

@@ -100,7 +100,7 @@
 
 - [ ] `interaction_required` 从「降级为 system」升级为独立事件，encoder（`agent_session_wire.py`）调整；不改现有 `message_accepted` / `message` / `agent_thought` / `message_end` / `error` 语义。
 - [ ] `interaction_resolved` 携带 `resolution`（allowed / denied / cancelled / expired / runtime_lost）+ `resolved_by`，让所有在线订阅者收敛 UI。
-- [ ] `runtime_state` 在 init 与切换成功后发出，含 `model` / `permission_mode` / `available_permission_modes` / `available_models`；`available_*` 按 role 解析（Published 受发布配置菜单约束）。
+- [x] `runtime_state` 在每次 SSE 订阅建立时先发当前快照，并在切换成功后广播；含 `model` / `permission_mode` / 四项 `available_permission_modes`。Preview / Published 候选一致且均允许 bypass；`auto` / `dontAsk` 被服务端拒绝。`available_models` 尚无可信候选来源时保持省略。
 - [ ] 三端点（`interactions/{request_id}/resolve`、`runtime/permission-mode`、`runtime/model`）POST 只返回 JSON ACK，事件经独立 GET events SSE；两 role 各一薄 controller、body 相同、鉴权入口不同（Preview Account / Published EndUser passport）。
 - [ ] `runtime/model` 只接受 model ID，后端按可信配置重校验（tenant 凭证 / role 允许集合 / provider 约束），不透传任意串；`null` 重置默认（依赖 A-7）。
 - [ ] Published 存在性不泄露：owner chain 不匹配复用 `access_revoked` / 404。
@@ -120,23 +120,36 @@
 ### C.2 Published 审批闭环（PRD US-2）
 
 - [ ] Published 终端用户会话内触发需交互工具 → 收到审批卡 → 作答 → run 继续（与 Preview 同一套反向通道）。
-- [ ] Published permission mode 菜单只呈现编辑者发布配置定义的集合，**无 bypass 选项**（PRD P-3）。
+- [x] Published 与 Preview 使用相同的四项服务端候选，并允许 `bypassPermissions`；菜单过滤 `auto`、`dontAsk` 与未知值（PRD P-3 最新决策）。
 
 ### C.3 AskUserQuestion / ExitPlanMode（PRD US-3）
 
-- [ ] AskUserQuestion：单选 / 多选 / 自由文本三形态 UI 正确渲染并作答，答复带回同一 run（依赖 A-4）。
-- [ ] ExitPlanMode：计划内容（markdown）展示，批准 / 拒绝 → 按 Probe 冻结路径回到 run（依赖 A-5）。
+- [x] AskUserQuestion：单选 / 多选 / 自由文本三形态 UI 已实现；组件测试已验证 `answers` 按完整问题文本为 key，并验证自由文本使用独立 `response`。真实同 run 恢复仍依赖 A-4 Probe。
+- [x] ExitPlanMode：计划 Markdown 展示及批准 / 拒绝 UI 已实现；真实运行时触发与同 run 恢复仍依赖 A-5 Probe。
 
 ### C.4 运行时切换菜单（PRD US-4/US-5）
 
-- [ ] 切换 permission mode 菜单：回显当前值（来自 `runtime_state`），切换后新工具请求按新 mode 判定，挂起审批不受影响、不被自动批准（依赖 A-6）。
-- [ ] 切换 model 菜单：回显当前 model，切换 / 重置默认活会话生效（依赖 A-7）；被拒时前端呈现 `runtime_control_rejected`。
+- [x] permission mode 常驻控件已接入 `runtime_state` 当前值和服务端四项可信候选；候选缺失时只读，不使用前端硬编码兜底。`bypassPermissions` 依赖 Runner 启动 flag；`auto` 等待可靠 CLI gate 探测后再开放。切换后真实 SDK 效果与挂起审批竞态仍依赖 A-6 Probe。
+- [x] model 控件仅使用 `runtime_state.available_models` 可信候选；候选缺失时只读。活会话切换 / 重置默认及拒绝反馈仍依赖 A-7 Probe 与真实链路验收。
 
 ### C.5 接管者定向呈现（PRD US-6，决策 4）
 
 - [ ] interaction 事件广播给所有在线订阅者，但**只有接管者渲染可操作卡**，非接管者显示只读提示、无可点按钮。
 - [ ] 接管者切换（B 接管后）：审批权随最近发消息者转移，A、B 呈现按各自身份与 `takeover_principal` 比对刷新。
 - [ ] 非接管者尝试提交（绕过前端隐藏）→ 后端返回 `approval_authority_transferred`，前端呈现权限已转移提示。
+
+### C.5.1 前端实现验证记录（2026-09-12）
+
+- [x] 三类交互卡与固定底部容器已接入共享 `AgentSessionChat`；有 pending interaction 时 composer 隐藏。
+- [x] `takeover_principal` 缺失时采用乐观可操作策略；`approval_authority_transferred` 与 `interaction_already_resolved` 分别降级为对应只读提示，其他 409、404、5xx 和网络失败呈现可重试错误。
+- [x] Published resolve 对非 2xx 响应抛出保留 HTTP status 与 domain code 的 `SessionCommandError`，不再把 409 误判为成功。
+- [x] AskUserQuestion 的 `updated_input` 保留完整原始工具输入（含 `questions`），再追加 `answers` 或 `response`，符合 SDK 替换语义。
+- [x] runtime 候选采用安全闭合：仅呈现后端 `available_*` 指定的可切换项；候选未知时只读展示当前值，不用 workspace 全量列表替代权限边界。
+- [x] 定向检查通过：HITL 新增/修改文件 `vp check` 无 lint、格式或类型错误。
+- [x] 定向测试通过：HITL 与 Published transport 共 6 个测试文件 31 个测试；后端 permission/control 链定向测试 246 项通过。
+- [ ] 真实浏览器验证未执行：本次未启动长服务；三类 interaction 的真实同 run 恢复仍需网关支持的 Claude model 验证。
+- [ ] 全量 type-check 未通过，失败均为仓库既有 generated contract / Next route 类型错误；筛选本次 HITL 路径无报错。
+- [ ] 全量 i18n check 未通过，缺失项为既有 `agentDetail.configure.preview.actions.stop` 及 `common.stepByStepTour.*`；本次新增 21 个 HITL key 已同步到全部 23 个 locale。
 
 ### C.6 重复提交与过期反馈（决策 8，对齐契约错误码）
 

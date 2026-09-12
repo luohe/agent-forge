@@ -65,6 +65,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkTextDelta,
     SdkToolEvent,
 )
+from core.agent_sdk.permission_modes import SessionPermissionMode, is_available_permission_mode
 
 # Container-fixed paths (Global Constraints / Task 0 freeze): the session cwd and
 # the Claude config dir are the two persisted mounts; nothing else is writable.
@@ -83,9 +84,8 @@ CLAUDE_CONFIG_DIR = "/app-data/claude"
 #     whitelist can never strand the agent without its todo tools.
 #   - _BACKGROUND_TASK_TOOLS: pulled in only as a dependency of a shell/subagent
 #     tool (see _TOOL_DEPENDENCIES), never on their own.
-#   - disabled: AskUserQuestion / ListMcpResourcesTool / ReadMcpResourceTool /
-#     ExitPlanMode — carried in ALL_TOOLS for parity, and filtered out of any
-#     launch by _expand_tools.
+#   - disabled: MCP resource discovery tools carried in ALL_TOOLS for parity and
+#     filtered out of launches until their runtime integration is available.
 ALL_TOOLS = (
     # Visible in the whitelist UI (frontend VISIBLE_TOOLS).
     "Read",
@@ -108,15 +108,16 @@ ALL_TOOLS = (
     "Monitor",
     "TaskOutput",
     "TaskStop",
-    # Disabled: parity-only, never launched (no HITL reverse channel / MCP wiring).
+    # HITL tools surfaced through can_use_tool.
     "AskUserQuestion",
+    "ExitPlanMode",
+    # Disabled: parity-only until MCP resource wiring is available.
     "ListMcpResourcesTool",
     "ReadMcpResourceTool",
-    "ExitPlanMode",
 )
 
 # Tools that never launch: kept in ALL_TOOLS only for frontend parity.
-_DISABLED_TOOLS = frozenset({"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"})
+_DISABLED_TOOLS = frozenset({"ListMcpResourcesTool", "ReadMcpResourceTool"})
 
 # The agent's own todo tracking. Injected into every launch by _expand_tools,
 # whatever the whitelist, so narrowing the whitelist never strands the agent
@@ -144,18 +145,13 @@ DEFAULT_TOOLS = tuple(
 )
 
 
-# Tools that reach the shell / network / subagent spawning. Under an interactive
-# permission mode these are the calls worth gating through can_use_tool, so they
-# are kept OUT of the SDK auto-approve ``allowed_tools`` subset (a bare allowed
-# entry would shadow the callback — SDK warns CLAUDE_SDK_CAN_USE_TOOL_SHADOWED).
-# Read-only / editing tools stay auto-approved; the permission mode still governs
-# edits (acceptEdits vs default) inside the SDK.
-_DANGEROUS_TOOLS = frozenset({"Bash", "WebSearch", "WebFetch", "Agent"})
-
-# Permission modes that never invoke can_use_tool (everything auto-approved or
-# hard-denied without a prompt). Under these the adapter keeps the legacy shape:
-# tools == allowed_tools, no handler wired.
-_NON_INTERACTIVE_MODES = frozenset({"bypassPermissions", "dontAsk"})
+# Tools that mutate files, reach the shell/network, spawn agents, or explicitly
+# require user interaction. They stay OUT of the SDK auto-approve subset (a bare
+# allowed entry would shadow both the active permission mode and can_use_tool —
+# SDK warns CLAUDE_SDK_CAN_USE_TOOL_SHADOWED). Read-only tools stay auto-approved.
+_DANGEROUS_TOOLS = frozenset(
+    {"Write", "Edit", "Bash", "WebSearch", "WebFetch", "Agent", "AskUserQuestion", "ExitPlanMode"}
+)
 
 
 def _expand_tools(tools: list[str]) -> list[str]:
@@ -206,11 +202,9 @@ class RuntimeLaunchRequest:
 
     ``permission_mode`` is the initial permission mode (决策 5). ``allowed_tools``
     is a historical name carrying the editor-chosen *model-visible* tool set
-    (mapped to the SDK ``tools`` option), NOT the SDK auto-approve subset. When
-    ``permission_mode`` is unset or a non-interactive mode (bypassPermissions /
-    dontAsk) the launch keeps the legacy shape (tools == allowed_tools, no HITL);
-    an interactive mode narrows the SDK auto-approve subset to the non-dangerous
-    tools so dangerous ones fall through to ``can_use_tool``.
+    (mapped to the SDK ``tools`` option), NOT the SDK auto-approve subset. The SDK
+    auto-approve subset always excludes dangerous tools so a later runtime switch
+    from bypass to an interactive mode can still reach ``can_use_tool``.
     """
 
     session_id: str
@@ -223,26 +217,25 @@ class RuntimeLaunchRequest:
     allowed_tools: list[str] | None = None
     max_turns: int | None = None
     effort: str | None = None
-    permission_mode: str | None = None
+    permission_mode: SessionPermissionMode | None = None
 
 
-def _resolve_permission_mode(mode: str | None) -> str:
-    """The initial mode handed to the SDK; unset keeps the legacy bypass default."""
-    return mode or "bypassPermissions"
+def _resolve_permission_mode(mode: SessionPermissionMode | str | None) -> SessionPermissionMode:
+    """Resolve and validate the initial mode at the container trust boundary."""
+    resolved = mode or "bypassPermissions"
+    if not is_available_permission_mode(resolved):
+        raise ValueError(f"unsupported permission mode: {resolved}")
+    return resolved
 
 
-def _auto_approved_subset(tools: list[str], mode: str) -> list[str]:
-    """The SDK ``allowed_tools`` (auto-approve) subset for the launch tool set.
+def _auto_approved_subset(tools: list[str]) -> list[str]:
+    """Return the stable SDK auto-approve subset for the launch tool set.
 
-    Non-interactive modes (bypass / dontAsk) never call the callback, so the whole
-    set is auto-approved — the legacy shape (tools == allowed_tools). An
-    interactive mode drops the dangerous tools from the auto-approve subset so
-    they fall through to ``can_use_tool`` instead of being shadowed by a bare
-    allow entry (SDK ``CLAUDE_SDK_CAN_USE_TOOL_SHADOWED``). The tools stay in the
-    model-visible ``tools`` set either way; only their auto-approval changes.
+    Dangerous tools remain model-visible but never receive a static allow rule.
+    ``bypassPermissions`` can still approve them through the SDK mode itself; if
+    the live session later switches to ``default``, they can fall through to the
+    callback instead of remaining shadowed by launch-time configuration.
     """
-    if mode in _NON_INTERACTIVE_MODES:
-        return list(tools)
     return [tool for tool in tools if tool not in _DANGEROUS_TOOLS]
 
 
@@ -254,15 +247,15 @@ def build_options(
     """Build the ``ClaudeAgentOptions`` for one App container Session.
 
     ``can_use_tool`` is the adapter-level SDK callback (already bound to a
-    :class:`PermissionHandler`); it is wired only under an interactive permission
-    mode, so an unconfigured / bypass launch never gets a reverse channel.
+    :class:`PermissionHandler`). It remains attached in every launch mode so a
+    live session can switch from bypass to an interactive mode without rebuilding
+    the SDK client; the SDK mode itself decides whether the callback is invoked.
     """
     env = {"CLAUDE_CONFIG_DIR": request.claude_config_dir, **request.extra_env}
     requested = list(request.allowed_tools) if request.allowed_tools else list(DEFAULT_TOOLS)
     tools = _expand_tools(requested)
     mode = _resolve_permission_mode(request.permission_mode)
-    interactive = mode not in _NON_INTERACTIVE_MODES
-    allowed = _auto_approved_subset(tools, mode)
+    allowed = _auto_approved_subset(tools)
     system_prompt = _append_system_prompt(request.system_prompt_append)
     return ClaudeAgentOptions(
         tools=tools,
@@ -270,7 +263,7 @@ def build_options(
         setting_sources=["project", "local", "user"],
         include_partial_messages=True,
         permission_mode=mode,
-        can_use_tool=can_use_tool if interactive else None,
+        can_use_tool=can_use_tool,
         cwd=request.cwd,
         env=env,
         model=request.model,
@@ -280,6 +273,7 @@ def build_options(
         system_prompt=system_prompt,
         max_turns=request.max_turns,
         effort=request.effort,
+        extra_args={"allow-dangerously-skip-permissions": None},
     )
 
 
@@ -534,7 +528,7 @@ class _ClaudeRuntimeSession:
     async def interrupt(self) -> None:
         await self._client.interrupt()
 
-    async def set_permission_mode(self, mode: str) -> None:
+    async def set_permission_mode(self, mode: SessionPermissionMode) -> None:
         await self._client.set_permission_mode(mode)
 
     async def set_model(self, model: str | None) -> None:
@@ -550,17 +544,6 @@ _INTERACTION_KIND_BY_TOOL: dict[str, InteractionKind] = {
     "AskUserQuestion": "ask_question",
     "ExitPlanMode": "exit_plan",
 }
-
-
-def _is_interactive(options: Any) -> bool:
-    """Whether this launch runs under an interactive permission mode.
-
-    Reads the resolved ``permission_mode`` off the built ``ClaudeAgentOptions``;
-    non-interactive modes (bypass / dontAsk) never call ``can_use_tool``, so the
-    reverse channel is not wired for them.
-    """
-    mode = getattr(options, "permission_mode", None)
-    return mode is not None and mode not in _NON_INTERACTIVE_MODES
 
 
 def _bind_can_use_tool(handler: PermissionHandler) -> Any:
@@ -617,7 +600,7 @@ class ClaudeAgentSdkRuntime:
         permission_handler: PermissionHandler | None = None,
     ) -> RuntimeSession:
         resolved = await self._resolve_create_or_resume(session_id, options)
-        if permission_handler is not None and _is_interactive(resolved):
+        if permission_handler is not None:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
         client = self._client_factory(resolved)
         await client.connect()

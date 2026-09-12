@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 
+import pytest
+
 from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
 from core.agent_sdk.application.runner.sdk_runtime_port import (
@@ -40,6 +42,7 @@ class FakeRuntimeSession:
         self.interrupt_calls = 0
         self.disconnect_calls = 0
         self.permission_mode_calls: list[str] = []
+        self.permission_mode_error: Exception | None = None
         self.model_calls: list[str | None] = []
 
     async def send(self, text: str) -> None:
@@ -63,6 +66,8 @@ class FakeRuntimeSession:
 
     async def set_permission_mode(self, mode: str) -> None:
         self.permission_mode_calls.append(mode)
+        if self.permission_mode_error is not None:
+            raise self.permission_mode_error
 
     async def set_model(self, model: str | None) -> None:
         self.model_calls.append(model)
@@ -418,7 +423,8 @@ def test_first_event_is_message_accepted() -> None:
         await h.runtime.emit_success_result("hi")
 
         events = await h.collect()
-        assert events[0].event == "message_accepted"
+        conversational_events = [event for event in events if event.event != "runtime_state"]
+        assert conversational_events[0].event == "message_accepted"
 
     asyncio.run(run())
 
@@ -658,7 +664,11 @@ def test_events_ping_does_not_terminate_the_stream() -> None:
         await actor.start()
 
         gen = actor.events(ping_interval=0.02)
-        # Idle: the first item must be a ping (not a stream end).
+        # Every subscription begins with a current runtime snapshot.
+        initial = await gen.__anext__()
+        assert isinstance(initial, SseEvent)
+        assert initial.event == "runtime_state"
+        # Idle: the next item must be a ping (not a stream end).
         first = await gen.__anext__()
         assert first is _PING
         # Another idle interval → another ping (generator survived the first).
@@ -863,6 +873,7 @@ from core.agent_sdk.application.contracts import (
     SetPermissionModeCommand,
 )
 from core.agent_sdk.application.runner.sdk_runtime_port import InteractionRequest
+from core.agent_sdk.permission_modes import AVAILABLE_PERMISSION_MODES
 
 
 def _events_by(events: list[SseEvent], name: str) -> list[SseEvent]:
@@ -876,8 +887,9 @@ def test_permission_handler_emits_interaction_required_and_awaits_decision() -> 
         await h.enqueue(user_msg("do it"))
 
         # Drive the SDK callback the adapter would call from inside can_use_tool.
-        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Bash",
-                                     tool_input={"command": "ls"})
+        request = InteractionRequest(
+            tool_use_id="tu-1", kind="tool_permission", tool_name="Bash", tool_input={"command": "ls"}
+        )
         handler = h.port.permission_handler
         assert handler is not None
         decision_task = asyncio.create_task(handler(request))
@@ -911,8 +923,12 @@ def test_resolve_redacts_dangerous_tool_input_in_event() -> None:
     async def run() -> None:
         h = ActorHarness()
         await h.start()
-        request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Write",
-                                     tool_input={"file_path": "/x", "content": "SECRET"})
+        request = InteractionRequest(
+            tool_use_id="tu-1",
+            kind="tool_permission",
+            tool_name="Write",
+            tool_input={"file_path": "/x", "content": "SECRET"},
+        )
         handler = h.port.permission_handler
         assert handler is not None
         asyncio.create_task(handler(request))
@@ -934,8 +950,9 @@ def test_ask_question_payload_passes_questions_through() -> None:
         h = ActorHarness()
         await h.start()
         questions = [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]
-        request = InteractionRequest(tool_use_id="q-1", kind="ask_question", tool_name="AskUserQuestion",
-                                     tool_input={"questions": questions})
+        request = InteractionRequest(
+            tool_use_id="q-1", kind="ask_question", tool_name="AskUserQuestion", tool_input={"questions": questions}
+        )
         handler = h.port.permission_handler
         assert handler is not None
         asyncio.create_task(handler(request))
@@ -979,6 +996,50 @@ def test_stop_cancels_pending_interaction() -> None:
     asyncio.run(run())
 
 
+def test_new_subscriber_receives_current_runtime_state() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        options = type("Options", (), {"permission_mode": "plan", "model": "claude-sonnet-5"})()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=options)
+        await actor.start()
+
+        first = await actor.events().__anext__()
+        assert isinstance(first, SseEvent)
+        assert first.event == "runtime_state"
+        assert first.payload == {
+            "model": "claude-sonnet-5",
+            "permission_mode": "plan",
+            "available_permission_modes": list(AVAILABLE_PERMISSION_MODES),
+        }
+        await actor.close()
+
+    asyncio.run(run())
+
+
+def test_reconnecting_subscriber_receives_latest_runtime_state() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        options = type("Options", (), {"permission_mode": "default", "model": None})()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=options)
+        await actor.start()
+        first_stream = actor.events()
+        assert (await first_stream.__anext__()).payload["permission_mode"] == "default"
+        await first_stream.aclose()
+
+        await actor.enqueue(SetPermissionModeCommand(client_request_id="c1", mode="plan"))
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        second_stream = actor.events()
+        snapshot = await second_stream.__anext__()
+        assert snapshot.payload["permission_mode"] == "plan"
+        assert snapshot.payload["available_permission_modes"] == list(AVAILABLE_PERMISSION_MODES)
+        await second_stream.aclose()
+        await actor.close()
+
+    asyncio.run(run())
+
+
 def test_set_permission_mode_delegates_and_emits_runtime_state() -> None:
     async def run() -> None:
         h = ActorHarness()
@@ -988,9 +1049,32 @@ def test_set_permission_mode_delegates_and_emits_runtime_state() -> None:
         assert h.runtime.permission_mode_calls == ["acceptEdits"]
         state = _events_by(h._events, "runtime_state")
         assert state[-1].payload["permission_mode"] == "acceptEdits"
+        assert state[-1].payload["available_permission_modes"] == list(AVAILABLE_PERMISSION_MODES)
         await h.actor.close()
         if h._consumer is not None:
             await h._consumer
+
+    asyncio.run(run())
+
+
+def test_control_failure_is_reported_without_stopping_writer() -> None:
+    from core.agent_sdk.application.runner.session_actor import RuntimeControlError
+
+    async def run() -> None:
+        port = FakeRuntimePort()
+        options = type("Options", (), {"permission_mode": "default", "model": None})()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=options)
+        await actor.start()
+        port.session.permission_mode_error = ValueError("mode rejected")
+
+        with pytest.raises(RuntimeControlError, match="mode rejected"):
+            await actor.execute_control(SetPermissionModeCommand(client_request_id="c1", mode="acceptEdits"))
+
+        port.session.permission_mode_error = None
+        await actor.execute_control(SetPermissionModeCommand(client_request_id="c2", mode="plan"))
+        assert port.session.permission_mode_calls == ["acceptEdits", "plan"]
+        assert (await actor.events().__anext__()).payload["permission_mode"] == "plan"
+        await actor.close()
 
     asyncio.run(run())
 
@@ -1061,8 +1145,6 @@ def test_close_settles_pending_interactions_as_runtime_lost() -> None:
         # The pending future is settled (deny) so the callback never hangs.
         assert decision_task.done()
         assert (await decision_task).behavior == "deny"
-        assert any(
-            e.event == "interaction_resolved" and e.payload["resolution"] == "runtime_lost" for e in h._events
-        )
+        assert any(e.event == "interaction_resolved" and e.payload["resolution"] == "runtime_lost" for e in h._events)
 
     asyncio.run(run())

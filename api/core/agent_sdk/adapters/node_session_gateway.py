@@ -20,9 +20,11 @@ from core.agent_sdk.application.session_runtime.contracts import (
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceUnavailable,
     RuntimeContainerGone,
+    RuntimeControlRejected,
     UnsupportedRuntimeCommand,
 )
 from core.agent_sdk.exceptions import RunnerContainerGone
+from core.agent_sdk.permission_modes import SessionPermissionMode
 
 _EVENT_TYPES = {
     "message_accepted": "accepted",
@@ -45,6 +47,15 @@ def _call_node[Result](operation: Callable[[], Result]) -> Result:
         return operation()
     except RunnerContainerGone as error:
         raise RuntimeContainerGone(str(error)) from error
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 409:
+            try:
+                code = error.response.json().get("code")
+            except (TypeError, ValueError):
+                code = None
+            if code == "runtime_control_rejected":
+                raise RuntimeControlRejected("runtime rejected control command") from error
+        raise
     except httpx.RequestError as error:
         raise InstanceUnavailable("runtime node is unreachable") from error
 
@@ -84,7 +95,7 @@ class NodeSessionGateway:
         return _call_node(lambda: self._client.resolve_interaction(key, session_id, request_id, decision))
 
     def set_permission_mode(
-        self, key: RuntimeInstanceKey, session_id: str, mode: str, *, client_request_id: str
+        self, key: RuntimeInstanceKey, session_id: str, mode: SessionPermissionMode, *, client_request_id: str
     ) -> dict[str, Any]:
         return _call_node(
             lambda: self._client.set_permission_mode(key, session_id, mode, client_request_id=client_request_id)

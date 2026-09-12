@@ -173,6 +173,20 @@ def test_launch_config_carries_permission_mode() -> None:
     assert launch.permission_mode == "acceptEdits"
 
 
+def test_launch_config_accepts_all_product_permission_modes() -> None:
+    for mode in ("default", "acceptEdits", "plan", "auto", "bypassPermissions"):
+        assert AgentSoulSdkConfig(permission_mode=mode).permission_mode == mode
+
+
+def test_launch_config_rejects_unavailable_permission_modes() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    for mode in ("dontAsk",):
+        with pytest.raises(ValidationError):
+            AgentSoulSdkConfig(permission_mode=mode)  # type: ignore[arg-type]
+
+
 def test_launch_config_default_permission_mode_is_carried() -> None:
     # The SdkConfig default is "default"; it is a real interactive mode and must
     # be carried through, not coerced to None.

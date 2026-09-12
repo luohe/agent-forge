@@ -37,6 +37,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
 
 from aiohttp import web
+from pydantic import ValidationError
 
 from core.agent_sdk.application.contracts import (
     ResolveInteractionCommand,
@@ -51,7 +52,7 @@ from core.agent_sdk.application.runner.interaction_broker import (
     InteractionNotFoundError,
 )
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
-from core.agent_sdk.application.runner.session_actor import _PING
+from core.agent_sdk.application.runner.session_actor import _PING, RuntimeControlError
 
 _TOKEN_KEY = web.AppKey("runner_token", str)
 _REGISTRY_KEY = web.AppKey("session_registry", object)
@@ -87,6 +88,7 @@ class _ActorLike(Protocol):
     async def enqueue(
         self, command: SendMessageCommand | StopCommand | SetPermissionModeCommand | SetModelCommand
     ) -> None: ...
+    async def execute_control(self, command: SetPermissionModeCommand | SetModelCommand) -> None: ...
     async def resolve_interaction(self, command: ResolveInteractionCommand) -> None: ...
     def events(self, ping_interval: float | None = None) -> AsyncIterator[object]: ...
     async def stop(self) -> None: ...
@@ -105,13 +107,19 @@ _Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
 @web.middleware
 async def _bearer_auth_middleware(request: web.Request, handler: _Handler):
-    """Reject any non-``/health`` request without the exact Bearer token (401)."""
+    """Reject unauthenticated or structurally invalid runtime requests."""
     if request.path != "/health":
         expected = request.app[_TOKEN_KEY]
         provided = request.headers.get("Authorization", "")
         if provided != f"Bearer {expected}":
             raise web.HTTPUnauthorized(text=json.dumps({"code": "unauthorized"}), content_type="application/json")
-    return await handler(request)
+    try:
+        return await handler(request)
+    except ValidationError as error:
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "invalid_request", "details": error.errors()}),
+            content_type="application/json",
+        ) from error
 
 
 async def _health(request: web.Request) -> web.Response:
@@ -227,7 +235,10 @@ async def _post_permission_mode(request: web.Request) -> web.Response:
     command = SetPermissionModeCommand.model_validate(body)
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = await registry.get_or_create(session_id)
-    await actor.enqueue(command)
+    try:
+        await actor.execute_control(command)
+    except RuntimeControlError as error:
+        return web.json_response({"code": "runtime_control_rejected", "message": str(error)}, status=409)
     return web.json_response({"accepted": True})
 
 
@@ -238,7 +249,10 @@ async def _post_model(request: web.Request) -> web.Response:
     command = SetModelCommand.model_validate(body)
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = await registry.get_or_create(session_id)
-    await actor.enqueue(command)
+    try:
+        await actor.execute_control(command)
+    except RuntimeControlError as error:
+        return web.json_response({"code": "runtime_control_rejected", "message": str(error)}, status=409)
     return web.json_response({"accepted": True})
 
 

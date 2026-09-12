@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     ResultError,
@@ -156,8 +157,8 @@ def _failed_result(*, session_id: str = "sdk-1") -> ResultMessage:
 def test_build_options_opens_default_tools_and_settings() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1"))
     # Visible whitelist tools plus the always-on todo Task* set.
-    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(o.allowed_tools)
-    assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(o.allowed_tools)
+    assert {"Read", "Write", "Edit", "Grep", "Glob", "Bash", "WebSearch", "WebFetch", "Agent"} <= set(o.tools)
+    assert {"TaskCreate", "TaskUpdate", "TaskGet", "TaskList"} <= set(o.tools)
     assert o.setting_sources == ["project", "local", "user"]
     assert o.include_partial_messages is True
     assert str(o.cwd).endswith("/app-data/workspace")
@@ -179,24 +180,32 @@ def test_build_options_injects_claude_config_dir_and_model() -> None:
 
 
 def test_build_options_defaults_keep_default_tool_set_and_bypass() -> None:
-    # With no per-agent config the container keeps its first-phase behavior:
-    # the default tool set (visible + always-on todo), bypass permission (HITL
-    # reverse channel not built yet).
+    # With no per-agent config the container keeps its bypass default while
+    # retaining a stable auto-approve subset that supports later live switching.
     o = build_options(RuntimeLaunchRequest(session_id="s1"))
-    # DEFAULT_TOOLS carries Bash + Agent, so expansion pulls the background-task
-    # tools in; the always-on todo Task* set is appended on every launch.
-    assert set(o.allowed_tools) == set(car.DEFAULT_TOOLS) | set(car._ALWAYS_ON_TOOLS) | {
-        "Monitor",
-        "TaskOutput",
-        "TaskStop",
-    }
-    # Disabled parity tools never launch, even in the default set.
-    assert not (
-        {"AskUserQuestion", "ListMcpResourcesTool", "ReadMcpResourceTool", "ExitPlanMode"} & set(o.allowed_tools)
+    expected_tools = (
+        set(car.DEFAULT_TOOLS)
+        | set(car._ALWAYS_ON_TOOLS)
+        | {
+            "Monitor",
+            "TaskOutput",
+            "TaskStop",
+        }
     )
+    assert set(o.tools) == expected_tools
+    assert set(o.allowed_tools) == expected_tools - set(car._DANGEROUS_TOOLS)
+    # MCP resource tools remain disabled; HITL tools are now launchable.
+    assert not ({"ListMcpResourcesTool", "ReadMcpResourceTool"} & set(o.tools))
+    assert {"AskUserQuestion", "ExitPlanMode"} <= set(o.tools)
     assert o.permission_mode == "bypassPermissions"
+    assert o.extra_args == {"allow-dangerously-skip-permissions": None}
     assert o.system_prompt is None
     assert o.max_turns is None
+
+
+def test_build_options_rejects_non_product_permission_mode() -> None:
+    with pytest.raises(ValueError, match="unsupported permission mode"):
+        build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="dontAsk"))  # type: ignore[arg-type]
 
 
 def test_build_options_appends_agent_system_prompt_as_preset() -> None:
@@ -222,25 +231,35 @@ def test_build_options_injects_always_on_tools_for_any_whitelist() -> None:
 
 def test_build_options_expands_bash_background_dependencies() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Bash", "Read"]))
-    # Bash drags in the background-task management tools; Task* is always on.
-    assert set(o.allowed_tools) == {"Bash", "Read", "Monitor", "TaskOutput", "TaskStop"} | set(car._ALWAYS_ON_TOOLS)
+    # Bash stays visible and drags in background-task management tools, but its
+    # dangerous call is not statically auto-approved.
+    assert set(o.tools) == {"Bash", "Read", "Monitor", "TaskOutput", "TaskStop"} | set(car._ALWAYS_ON_TOOLS)
+    assert set(o.allowed_tools) == set(o.tools) - {"Bash"}
 
 
 def test_build_options_expands_agent_background_dependencies() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Agent"]))
-    assert set(o.allowed_tools) == {"Agent", "Monitor", "TaskOutput", "TaskStop"} | set(car._ALWAYS_ON_TOOLS)
+    assert set(o.tools) == {"Agent", "Monitor", "TaskOutput", "TaskStop"} | set(car._ALWAYS_ON_TOOLS)
+    assert set(o.allowed_tools) == set(o.tools) - {"Agent"}
 
 
 def test_build_options_does_not_expand_without_shell_or_subagent() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "WebFetch"]))
-    # No background deps pulled in, but the always-on todo tools still land.
-    assert set(o.allowed_tools) == {"Read", "WebFetch"} | set(car._ALWAYS_ON_TOOLS)
+    # No background deps are pulled in; WebFetch stays visible but gated.
+    assert set(o.tools) == {"Read", "WebFetch"} | set(car._ALWAYS_ON_TOOLS)
+    assert set(o.allowed_tools) == {"Read"} | set(car._ALWAYS_ON_TOOLS)
 
 
 def test_build_options_filters_disabled_tools_from_explicit_whitelist() -> None:
-    # Even if a disabled tool is somehow submitted, it never reaches the SDK.
-    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "ExitPlanMode"]))
+    # MCP resource discovery remains disabled even if submitted explicitly.
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["Read", "ReadMcpResourceTool"]))
     assert set(o.allowed_tools) == {"Read"} | set(car._ALWAYS_ON_TOOLS)
+
+
+def test_build_options_keeps_hitl_tools_launchable_and_not_auto_approved() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["AskUserQuestion", "ExitPlanMode"]))
+    assert {"AskUserQuestion", "ExitPlanMode"} <= set(o.tools)
+    assert not ({"AskUserQuestion", "ExitPlanMode"} & set(o.allowed_tools))
 
 
 def test_build_options_expansion_is_deduplicated_and_order_preserving() -> None:
@@ -248,7 +267,7 @@ def test_build_options_expansion_is_deduplicated_and_order_preserving() -> None:
     # Monitor is both a dependency and explicitly listed: appears once, and the
     # explicit order (Bash, Agent, Monitor) precedes the pulled-in deps, which
     # precede the always-on todo tools appended last.
-    assert o.allowed_tools == [
+    assert o.tools == [
         "Bash",
         "Agent",
         "Monitor",
@@ -940,28 +959,24 @@ def test_build_options_interactive_mode_splits_dangerous_out_of_auto_approve() -
     assert "Bash" not in o.allowed_tools
     assert "WebSearch" in o.tools
     assert "WebSearch" not in o.allowed_tools
-    # Non-dangerous tools stay auto-approved.
+    # Non-dangerous tools stay auto-approved; edits remain mode-controlled.
     assert "Read" in o.allowed_tools
+    assert "Write" not in o.allowed_tools
+    assert "Edit" not in o.allowed_tools
     assert o.permission_mode == "default"
 
 
-def test_build_options_non_interactive_mode_keeps_legacy_shape() -> None:
-    # bypass / dontAsk never call the callback: whole set auto-approved.
-    for mode in ("bypassPermissions", "dontAsk"):
-        o = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode=mode))
-        assert set(o.tools) == set(o.allowed_tools)
-        assert o.can_use_tool is None
+def test_build_options_bypass_keeps_dangerous_tools_out_of_static_allow_rules() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="bypassPermissions"))
+    assert "Bash" in o.tools
+    assert "Bash" not in o.allowed_tools
 
 
-def test_build_options_wires_can_use_tool_only_when_interactive() -> None:
+def test_build_options_keeps_callback_across_initial_modes() -> None:
     handler = object()
-    interactive = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="plan"), can_use_tool=handler)
-    assert interactive.can_use_tool is handler
-    # Even if a callback is passed, a non-interactive mode never wires it.
-    bypass = build_options(
-        RuntimeLaunchRequest(session_id="s1", permission_mode="bypassPermissions"), can_use_tool=handler
-    )
-    assert bypass.can_use_tool is None
+    for mode in ("default", "acceptEdits", "plan", "auto", "bypassPermissions"):
+        options = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode=mode), can_use_tool=handler)
+        assert options.can_use_tool is handler
 
 
 def test_open_binds_permission_handler_under_interactive_mode() -> None:
@@ -995,6 +1010,29 @@ def test_open_binds_permission_handler_under_interactive_mode() -> None:
         assert seen[0].kind == "tool_permission"
         assert seen[0].tool_use_id == "tu-1"
         assert result.behavior == "allow"
+
+    asyncio.run(run())
+
+
+def test_open_binds_permission_handler_when_initial_mode_is_bypass() -> None:
+    async def run() -> None:
+        captured: dict[str, object] = {}
+
+        def factory(options):
+            captured["can_use_tool"] = options.can_use_tool
+            captured["allowed_tools"] = options.allowed_tools
+            return FakeClaudeSDKClient()
+
+        async def handler(request):
+            return car.InteractionDecision(behavior="allow")
+
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        options = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="bypassPermissions"))
+        session = await runtime.open("s1", options, permission_handler=handler)
+        await session.set_permission_mode("default")
+
+        assert captured["can_use_tool"] is not None
+        assert "Bash" not in captured["allowed_tools"]
 
     asyncio.run(run())
 
