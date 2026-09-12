@@ -34,6 +34,8 @@ class FakeActor:
         self.enqueued: list[object] = []
         self.stop_calls = 0
         self.close_calls = 0
+        self.resolved: list[object] = []
+        self.resolve_error: Exception | None = None
         self._events: list[SseEvent] = []
         self._run_id = "run-1"
 
@@ -71,6 +73,11 @@ class FakeActor:
 
     async def enqueue(self, command: object) -> None:
         self.enqueued.append(command)
+
+    async def resolve_interaction(self, command: object) -> None:
+        if self.resolve_error is not None:
+            raise self.resolve_error
+        self.resolved.append(command)
 
     def events(self, ping_interval: float | None = None) -> AsyncIterator[SseEvent]:
         async def _gen() -> AsyncIterator[SseEvent]:
@@ -396,3 +403,110 @@ def test_entrypoint_build_app_wires_surface(monkeypatch) -> None:
     assert ("POST", "/sessions/{session_id}/messages") in paths
     assert ("GET", "/sessions/{session_id}/events") in paths
     assert ("GET", "/sessions") in paths
+
+
+# --- HITL: resolve interaction + runtime control endpoints -------------------
+
+
+def test_resolve_interaction_requires_token_and_calls_actor() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            body = {"kind": "tool_permission", "behavior": "allow"}
+            r = await client.post("/sessions/s1/interactions/ir-1/resolve", json=body, headers={})
+            assert r.status == 401
+
+            await registry.get_or_create("s1")
+            r = await client.post("/sessions/s1/interactions/ir-1/resolve", json=body, headers=_auth())
+            assert r.status == 200
+            assert (await r.json())["request_id"] == "ir-1"
+            actor = registry.get("s1")
+            assert actor is not None
+            assert len(actor.resolved) == 1
+            assert actor.resolved[0].request_id == "ir-1"
+            assert actor.resolved[0].behavior == "allow"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_resolve_interaction_unknown_session_is_404() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, _ = _make_client(loop)
+        await client.start_server()
+        try:
+            body = {"kind": "tool_permission", "behavior": "allow"}
+            r = await client.post("/sessions/ghost/interactions/ir-1/resolve", json=body, headers=_auth())
+            assert r.status == 404
+            assert (await r.json())["code"] == "interaction_not_found"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_resolve_interaction_already_resolved_is_409() -> None:
+    from core.agent_sdk.application.runner.interaction_broker import InteractionAlreadyResolvedError
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            actor = await registry.get_or_create("s1")
+            actor.resolve_error = InteractionAlreadyResolvedError("ir-1")
+            body = {"kind": "tool_permission", "behavior": "allow"}
+            r = await client.post("/sessions/s1/interactions/ir-1/resolve", json=body, headers=_auth())
+            assert r.status == 409
+            assert (await r.json())["code"] == "interaction_already_resolved"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_set_permission_mode_enqueues_control_command() -> None:
+    from core.agent_sdk.application.contracts import SetPermissionModeCommand
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            body = {"client_request_id": "c1", "mode": "acceptEdits"}
+            r = await client.post("/sessions/s1/runtime/permission-mode", json=body, headers={})
+            assert r.status == 401
+
+            r = await client.post("/sessions/s1/runtime/permission-mode", json=body, headers=_auth())
+            assert r.status == 200
+            actor = registry.get("s1")
+            assert actor is not None
+            assert any(isinstance(c, SetPermissionModeCommand) and c.mode == "acceptEdits" for c in actor.enqueued)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_set_model_enqueues_control_command() -> None:
+    from core.agent_sdk.application.contracts import SetModelCommand
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            body = {"client_request_id": "c1", "model": "claude-opus-5"}
+            r = await client.post("/sessions/s1/runtime/model", json=body, headers=_auth())
+            assert r.status == 200
+            actor = registry.get("s1")
+            assert actor is not None
+            assert any(isinstance(c, SetModelCommand) and c.model == "claude-opus-5" for c in actor.enqueued)
+        finally:
+            await client.close()
+
+    asyncio.run(run())

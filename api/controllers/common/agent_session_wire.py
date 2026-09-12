@@ -23,7 +23,9 @@ _EVENT_NAME: dict[str, str] = {
     "text": "message",
     "tool": "agent_thought",
     "system": "system",
-    "interaction_required": "system",
+    "interaction_required": "interaction_required",
+    "interaction_resolved": "interaction_resolved",
+    "runtime_state": "runtime_state",
 }
 
 

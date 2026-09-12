@@ -49,6 +49,9 @@ class FakeNodeClient:
         self.event_stream = _FakeEventStream(sse_chunks or [], on_iter_error=iter_error)
         self.inject_message = Mock(return_value={"accepted": True, "run_id": "run-a"})
         self.stop = Mock(return_value={"accepted": True})
+        self.resolve_interaction = Mock(return_value={"accepted": True, "request_id": "ir-1"})
+        self.set_permission_mode = Mock(return_value={"accepted": True})
+        self.set_model = Mock(return_value={"accepted": True})
         self.list_sessions = Mock(return_value=[{"session_id": "session-a"}])
         self.get_messages = Mock(return_value=[{"role": "user", "content": "hello"}])
 
@@ -257,3 +260,26 @@ def test_runner_container_gone_is_mapped_to_runtime_fault(operation: str) -> Non
 
     with pytest.raises(RuntimeContainerGone):
         invoke()
+
+
+def test_resolve_interaction_delegates_to_node_client() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    decision = {"kind": "tool_permission", "behavior": "allow"}
+    result = gateway.resolve_interaction(_key(), "session-a", "ir-1", decision)
+    assert result == {"accepted": True, "request_id": "ir-1"}
+    client.resolve_interaction.assert_called_once_with(_key(), "session-a", "ir-1", decision)
+
+
+def test_set_permission_mode_delegates_with_client_request_id() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    gateway.set_permission_mode(_key(), "session-a", "acceptEdits", client_request_id="c1")
+    client.set_permission_mode.assert_called_once_with(_key(), "session-a", "acceptEdits", client_request_id="c1")
+
+
+def test_set_model_delegates_with_client_request_id() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    gateway.set_model(_key(), "session-a", "claude-opus-5", client_request_id="c1")
+    client.set_model.assert_called_once_with(_key(), "session-a", "claude-opus-5", client_request_id="c1")

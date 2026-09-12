@@ -55,6 +55,15 @@ class SessionGateway(Protocol):
     ) -> CommandAck | dict[str, Any]: ...
     def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> EventSubscription: ...
     def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> CommandAck | dict[str, Any]: ...
+    def resolve_interaction(
+        self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
+    ) -> dict[str, Any]: ...
+    def set_permission_mode(
+        self, key: RuntimeInstanceKey, session_id: str, mode: str, *, client_request_id: str
+    ) -> dict[str, Any]: ...
+    def set_model(
+        self, key: RuntimeInstanceKey, session_id: str, model: str | None, *, client_request_id: str
+    ) -> dict[str, Any]: ...
     def list_sessions(self, key: RuntimeInstanceKey) -> list[SessionSummary | dict[str, Any]]: ...
     def history(self, key: RuntimeInstanceKey, session_id: str) -> list[dict[str, Any]]: ...
     def upload(
@@ -70,3 +79,28 @@ class SessionGateway(Protocol):
 
 class SessionGatewayFactory(Protocol):
     def for_node(self, trusted_node_id: str) -> SessionGateway: ...
+
+
+class TakeoverRegistry(Protocol):
+    """Tracks the current takeover holder of a session (决策 4).
+
+    The takeover holder is the principal that most recently sent a message on a
+    session; only they may answer that session's interactions or issue runtime
+    control commands. Implementations are backed by short-lived shared state
+    (Redis) so the gate survives across control-plane processes. This is an
+    activity-follows gate, NOT user-level session isolation — a peer who can send
+    to the session can take it over (Published 已知边界).
+    """
+
+    def record(self, identity: ResolvedRuntimeIdentity, principal: RuntimePrincipal, session_id: str) -> None:
+        """Mark ``principal`` as the current takeover holder of the session."""
+        ...
+
+    def is_holder(self, identity: ResolvedRuntimeIdentity, principal: RuntimePrincipal, session_id: str) -> bool:
+        """Whether ``principal`` currently holds takeover of the session.
+
+        A session with no recorded holder yet (first control before any send)
+        returns False, so the caller surfaces "authority transferred" rather than
+        letting an unestablished holder act.
+        """
+        ...

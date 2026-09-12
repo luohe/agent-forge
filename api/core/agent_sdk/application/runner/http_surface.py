@@ -38,7 +38,18 @@ from typing import Any, Protocol, runtime_checkable
 
 from aiohttp import web
 
-from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
+from core.agent_sdk.application.contracts import (
+    ResolveInteractionCommand,
+    SendMessageCommand,
+    SetModelCommand,
+    SetPermissionModeCommand,
+    SseEvent,
+    StopCommand,
+)
+from core.agent_sdk.application.runner.interaction_broker import (
+    InteractionAlreadyResolvedError,
+    InteractionNotFoundError,
+)
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
 from core.agent_sdk.application.runner.session_actor import _PING
 
@@ -73,7 +84,10 @@ class SessionReader(Protocol):
 
 
 class _ActorLike(Protocol):
-    async def enqueue(self, command: SendMessageCommand | StopCommand) -> None: ...
+    async def enqueue(
+        self, command: SendMessageCommand | StopCommand | SetPermissionModeCommand | SetModelCommand
+    ) -> None: ...
+    async def resolve_interaction(self, command: ResolveInteractionCommand) -> None: ...
     def events(self, ping_interval: float | None = None) -> AsyncIterator[object]: ...
     async def stop(self) -> None: ...
     async def close(self) -> None: ...
@@ -181,6 +195,53 @@ async def _post_stop(request: web.Request) -> web.Response:
     return web.json_response({"accepted": True})
 
 
+async def _post_resolve_interaction(request: web.Request) -> web.Response:
+    """Answer one pending HITL interaction (§4.1).
+
+    Routed to the live actor's InteractionBroker out of band (not the command
+    queue) so it resolves the pending ``can_use_tool`` future immediately. A
+    missing actor / unknown request is a 404; a second answer is a 409. The
+    control plane already enforced takeover authority before reaching here.
+    """
+    session_id = request.match_info["session_id"]
+    request_id = request.match_info["request_id"]
+    body = await request.json()
+    command = ResolveInteractionCommand.model_validate({**body, "request_id": request_id})
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    actor = registry.get(session_id)
+    if actor is None:
+        return web.json_response({"code": "interaction_not_found"}, status=404)
+    try:
+        await actor.resolve_interaction(command)
+    except InteractionNotFoundError:
+        return web.json_response({"code": "interaction_not_found"}, status=404)
+    except InteractionAlreadyResolvedError:
+        return web.json_response({"code": "interaction_already_resolved"}, status=409)
+    return web.json_response({"accepted": True, "request_id": request_id})
+
+
+async def _post_permission_mode(request: web.Request) -> web.Response:
+    """Switch the session's permission mode (§4.2) via a serialized control command."""
+    session_id = request.match_info["session_id"]
+    body = await request.json()
+    command = SetPermissionModeCommand.model_validate(body)
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    actor = await registry.get_or_create(session_id)
+    await actor.enqueue(command)
+    return web.json_response({"accepted": True})
+
+
+async def _post_model(request: web.Request) -> web.Response:
+    """Switch the session's model (§4.3) via a serialized control command."""
+    session_id = request.match_info["session_id"]
+    body = await request.json()
+    command = SetModelCommand.model_validate(body)
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    actor = await registry.get_or_create(session_id)
+    await actor.enqueue(command)
+    return web.json_response({"accepted": True})
+
+
 async def _post_drain(request: web.Request) -> web.Response:
     """Gracefully drain every session's in-flight run before container teardown.
 
@@ -244,6 +305,9 @@ def create_runner_app(
     app.router.add_post("/sessions/{session_id}/messages", _post_messages)
     app.router.add_get("/sessions/{session_id}/events", _get_events)
     app.router.add_post("/sessions/{session_id}/stop", _post_stop)
+    app.router.add_post("/sessions/{session_id}/interactions/{request_id}/resolve", _post_resolve_interaction)
+    app.router.add_post("/sessions/{session_id}/runtime/permission-mode", _post_permission_mode)
+    app.router.add_post("/sessions/{session_id}/runtime/model", _post_model)
     app.router.add_post("/drain", _post_drain)
     app.router.add_post("/sessions/{session_id}/close", _post_close)
     app.router.add_get("/sessions", _get_sessions)

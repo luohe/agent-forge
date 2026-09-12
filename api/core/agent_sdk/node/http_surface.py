@@ -55,6 +55,11 @@ class _RunnerProxyLike(Protocol):
     async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> _RunnerEventStream: ...
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
     async def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]: ...
+    async def resolve_interaction(
+        self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
+    ) -> Any: ...
+    async def set_permission_mode(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
+    async def set_model(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
     async def drain(self, key: RuntimeInstanceKey, timeout: float) -> dict[str, Any]: ...
     async def list_sessions(self, key: RuntimeInstanceKey) -> Any: ...
     async def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any: ...
@@ -213,6 +218,54 @@ async def _stop(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def _resolve_interaction(request: web.Request) -> web.Response:
+    """Forward a HITL interaction answer to the Runner (§4.1), transparently.
+
+    The Runner owns the interaction's status: a 404 (unknown request) / 409
+    (already resolved) must reach the control plane as that same status, not be
+    folded into the container-gone signal. A genuinely unreachable container
+    still maps to 409 runner_container_gone like every other session call.
+    """
+    import aiohttp
+
+    key, session_id = _key(request), request.match_info["session_id"]
+    request_id = request.match_info["request_id"]
+    body = await request.json()
+    try:
+        result = await request.app[_PROXY_KEY].resolve_interaction(key, session_id, request_id, body)
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    except aiohttp.ClientResponseError as exc:
+        # Preserve the Runner's own 4xx interaction status (404 not_found / 409
+        # already_resolved). The Runner set a JSON code body, but raise_for_status
+        # dropped it; rebuild the code from the status so the control plane maps it.
+        code = {404: "interaction_not_found", 409: "interaction_already_resolved"}.get(exc.status)
+        if code is not None:
+            return web.json_response({"code": code}, status=exc.status)
+        raise
+    return web.json_response(result)
+
+
+async def _set_permission_mode(request: web.Request) -> web.Response:
+    key, session_id = _key(request), request.match_info["session_id"]
+    body = await request.json()
+    try:
+        result = await request.app[_PROXY_KEY].set_permission_mode(key, session_id, body)
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    return web.json_response(result)
+
+
+async def _set_model(request: web.Request) -> web.Response:
+    key, session_id = _key(request), request.match_info["session_id"]
+    body = await request.json()
+    try:
+        result = await request.app[_PROXY_KEY].set_model(key, session_id, body)
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    return web.json_response(result)
+
+
 async def _sessions_list(request: web.Request) -> web.Response:
     key = _key(request)
     try:
@@ -306,6 +359,9 @@ def create_node_app(
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)
+    app.router.add_post(f"{prefix}/sessions/{{session_id}}/interactions/{{request_id}}/resolve", _resolve_interaction)
+    app.router.add_post(f"{prefix}/sessions/{{session_id}}/runtime/permission-mode", _set_permission_mode)
+    app.router.add_post(f"{prefix}/sessions/{{session_id}}/runtime/model", _set_model)
     app.router.add_get(f"{prefix}/sessions", _sessions_list)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/messages", _session_messages)
     app.router.add_get(f"{prefix}/files", _files_list)

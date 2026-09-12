@@ -41,6 +41,7 @@ class NodeSessionGatewayFactory:
 
 def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    from core.agent_sdk.adapters.redis_takeover_registry import RedisTakeoverRegistry
 
     resolver = RoleAwareRuntimeResolver(
         session_factory=session_factory.create_session,
@@ -63,6 +64,7 @@ def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
         ownership=PreviewAppScopedSessionOwnership(),
         instances=instances,
         gateways=NodeSessionGatewayFactory(),
+        takeover=RedisTakeoverRegistry(redis_client),
     )
 
 

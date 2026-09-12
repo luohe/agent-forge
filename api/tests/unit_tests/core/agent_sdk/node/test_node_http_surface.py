@@ -82,6 +82,10 @@ class FakeRunnerProxy:
         self.messages_calls: list[tuple[str, str]] = []
         self.inject_calls: list[tuple[str, str, dict]] = []
         self.events_calls: list[tuple[str, str]] = []
+        self.resolve_calls: list[tuple] = []
+        self.resolve_raises: BaseException | None = None
+        self.permission_mode_calls: list[tuple] = []
+        self.model_calls: list[tuple] = []
         self.event_stream: _FakeEventStream | None = None
         self.drain_calls: list[tuple[str, float]] = []
         self._order_log = order_log
@@ -112,6 +116,20 @@ class FakeRunnerProxy:
 
     async def stop(self, key, session_id):
         self.stop_calls.append((key, session_id))
+        return {"accepted": True}
+
+    async def resolve_interaction(self, key, session_id, request_id, decision):
+        self.resolve_calls.append((key, session_id, request_id, decision))
+        if self.resolve_raises is not None:
+            raise self.resolve_raises
+        return {"accepted": True, "request_id": request_id}
+
+    async def set_permission_mode(self, key, session_id, body):
+        self.permission_mode_calls.append((key, session_id, body))
+        return {"accepted": True}
+
+    async def set_model(self, key, session_id, body):
+        self.model_calls.append((key, session_id, body))
         return {"accepted": True}
 
     async def drain(self, key, timeout):
@@ -903,3 +921,93 @@ def test_entrypoint_sample_resources_shape(tmp_path) -> None:
     assert "cpu_pct" in sample
     assert "mem_pct" in sample
     assert 0.0 <= sample["disk_free_pct"] <= 100.0
+
+
+def test_resolve_interaction_forwards_to_proxy(tmp_path) -> None:
+    async def scenario() -> None:
+        proxy = FakeRunnerProxy()
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/interactions/ir-1/resolve",
+                json={"kind": "tool_permission", "behavior": "allow"},
+            )
+            assert r.status == 200
+            assert (await r.json())["request_id"] == "ir-1"
+            assert len(proxy.resolve_calls) == 1
+            key, session_id, request_id, decision = proxy.resolve_calls[0]
+            assert key.app_id == "app-1"
+            assert session_id == "s1"
+            assert request_id == "ir-1"
+            assert decision == {"kind": "tool_permission", "behavior": "allow"}
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_resolve_interaction_passes_through_runner_409(tmp_path) -> None:
+    import aiohttp
+
+    async def scenario() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.resolve_raises = aiohttp.ClientResponseError(
+            request_info=None, history=(), status=409, message="already resolved"
+        )
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/interactions/ir-1/resolve",
+                json={"kind": "tool_permission", "behavior": "allow"},
+            )
+            # The Runner's own 4xx interaction status is preserved, not folded
+            # into container-gone.
+            assert r.status == 409
+            assert (await r.json())["code"] == "interaction_already_resolved"
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_set_permission_mode_forwards_to_proxy(tmp_path) -> None:
+    async def scenario() -> None:
+        proxy = FakeRunnerProxy()
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/runtime/permission-mode",
+                json={"client_request_id": "c1", "mode": "acceptEdits"},
+            )
+            assert r.status == 200
+            assert proxy.permission_mode_calls[0][1] == "s1"
+            assert proxy.permission_mode_calls[0][2] == {"client_request_id": "c1", "mode": "acceptEdits"}
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_set_model_forwards_to_proxy(tmp_path) -> None:
+    async def scenario() -> None:
+        proxy = FakeRunnerProxy()
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/runtime/model",
+                json={"client_request_id": "c1", "model": "claude-opus-5"},
+            )
+            assert r.status == 200
+            assert proxy.model_calls[0][2] == {"client_request_id": "c1", "model": "claude-opus-5"}
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())

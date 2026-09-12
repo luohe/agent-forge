@@ -451,3 +451,87 @@ def test_subscribe_events_on_drift_requests_rebuild_but_still_opens_stream() -> 
     list(subscription)
 
     instances.request_rebuild.assert_called_once_with(_identity())
+
+
+# --- HITL: takeover gate + resolve / control forwarding ----------------------
+
+from core.agent_sdk.application.session_runtime.errors import ApprovalAuthorityTransferred  # noqa: E402
+
+
+def _facade_with_takeover(*, is_holder: bool = True, instance: InstanceBinding | None = None):
+    resolver = Mock()
+    resolver.resolve.return_value = _identity()
+    ownership = Mock()
+    ownership.require.side_effect = lambda resolved, principal, session_id: OwnedSession(session_id=session_id)
+    instances = Mock()
+    instances.resolve.return_value = instance or _instance()
+    gateway = Mock()
+    gateways = Mock()
+    gateways.for_node.return_value = gateway
+    takeover = Mock()
+    takeover.is_holder.return_value = is_holder
+    facade = AgentSessionRuntimeFacade(
+        resolver=resolver,
+        ownership=ownership,
+        instances=instances,
+        gateways=gateways,
+        takeover=takeover,
+    )
+    return facade, takeover, gateway
+
+
+def test_send_records_takeover_holder() -> None:
+    facade, takeover, gateway = _facade_with_takeover()
+    gateway.send.return_value = {"accepted": True, "run_id": "r-1"}
+    facade.send(_request(), "session-a", RuntimeInput(client_message_id="m-1", text="hi"))
+    takeover.record.assert_called_once_with(_identity(), _request().principal, "session-a")
+
+
+def test_resolve_interaction_forwards_when_holder() -> None:
+    facade, takeover, gateway = _facade_with_takeover(is_holder=True)
+    gateway.resolve_interaction.return_value = {"accepted": True, "request_id": "ir-1"}
+    result = facade.resolve_interaction(
+        _request(), "session-a", "ir-1", {"kind": "tool_permission", "behavior": "allow"}
+    )
+    assert result["accepted"] is True
+    gateway.resolve_interaction.assert_called_once()
+
+
+def test_resolve_interaction_refused_when_not_holder() -> None:
+    facade, takeover, gateway = _facade_with_takeover(is_holder=False)
+    with pytest.raises(ApprovalAuthorityTransferred):
+        facade.resolve_interaction(
+            _request(), "session-a", "ir-1", {"kind": "tool_permission", "behavior": "allow"}
+        )
+    gateway.resolve_interaction.assert_not_called()
+
+
+def test_set_permission_mode_forwards_when_holder() -> None:
+    facade, takeover, gateway = _facade_with_takeover(is_holder=True)
+    gateway.set_permission_mode.return_value = {"accepted": True}
+    facade.set_permission_mode(_request(), "session-a", "acceptEdits", client_request_id="c-1")
+    gateway.set_permission_mode.assert_called_once()
+
+
+def test_set_permission_mode_refused_when_not_holder() -> None:
+    facade, takeover, gateway = _facade_with_takeover(is_holder=False)
+    with pytest.raises(ApprovalAuthorityTransferred):
+        facade.set_permission_mode(_request(), "session-a", "bypassPermissions", client_request_id="c-1")
+    gateway.set_permission_mode.assert_not_called()
+
+
+def test_set_model_refused_when_not_holder() -> None:
+    facade, takeover, gateway = _facade_with_takeover(is_holder=False)
+    with pytest.raises(ApprovalAuthorityTransferred):
+        facade.set_model(_request(), "session-a", "claude-opus-5", client_request_id="c-1")
+    gateway.set_model.assert_not_called()
+
+
+def test_no_takeover_registry_keeps_legacy_ungated_behavior() -> None:
+    # Without a takeover registry (existing wiring / tests), resolve is not gated.
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    gateway.resolve_interaction.return_value = {"accepted": True}
+    result = facade.resolve_interaction(
+        _request(), "session-a", "ir-1", {"kind": "tool_permission", "behavior": "deny"}
+    )
+    assert result["accepted"] is True

@@ -124,6 +124,32 @@ class RunnerProxy:
         base_url = await self._base_url(key)
         return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop")
 
+    async def resolve_interaction(
+        self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
+    ) -> Any:
+        """Forward a HITL interaction answer to the Runner (contract §4.1).
+
+        Returns the Runner's JSON ack; a 404/409 from the Runner (unknown /
+        already-resolved interaction) surfaces as the client's HTTP error so the
+        control plane can translate it — it is NOT folded into not-reachable.
+        """
+        base_url = await self._base_url(key)
+        return await self._client.request_json(
+            "POST", base_url, f"/sessions/{session_id}/interactions/{request_id}/resolve", decision
+        )
+
+    async def set_permission_mode(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
+        """Forward a permission-mode switch control command to the Runner (§4.2)."""
+        base_url = await self._base_url(key)
+        return await self._client.request_json(
+            "POST", base_url, f"/sessions/{session_id}/runtime/permission-mode", body
+        )
+
+    async def set_model(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
+        """Forward a model switch control command to the Runner (§4.3)."""
+        base_url = await self._base_url(key)
+        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/runtime/model", body)
+
     async def drain(self, key: RuntimeInstanceKey, timeout: float) -> dict[str, Any]:
         """Gracefully drain the app's in-flight runs just before container teardown.
 

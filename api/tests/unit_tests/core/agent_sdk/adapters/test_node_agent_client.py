@@ -209,3 +209,28 @@ def test_upload_relays_file() -> None:
         "/nodes/apps/app-1/roles/preview/files?instance_id=instance-1&generation=3"
     )
     assert transport.uploaded[0][1] == "report.pdf"
+
+
+def test_resolve_interaction_posts_decision_to_runner() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    result = client.resolve_interaction(_key(), "s1", "ir-1", {"kind": "tool_permission", "behavior": "allow"})
+    assert result == {"accepted": True}
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/interactions/ir-1/resolve")
+    assert transport.posted[0][1] == {"kind": "tool_permission", "behavior": "allow"}
+
+
+def test_set_permission_mode_posts_control_command() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    client.set_permission_mode(_key(), "s1", "acceptEdits", client_request_id="c1")
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/runtime/permission-mode")
+    assert transport.posted[0][1] == {"client_request_id": "c1", "mode": "acceptEdits"}
+
+
+def test_set_model_posts_control_command() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    client.set_model(_key(), "s1", "claude-opus-5", client_request_id="c1")
+    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/runtime/model")
+    assert transport.posted[0][1] == {"client_request_id": "c1", "model": "claude-opus-5"}

@@ -10,6 +10,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     InstanceBinding,
     ResolvedRuntimeIdentity,
     RuntimeInput,
+    RuntimePrincipal,
     RuntimeRequest,
     RuntimeStreamItem,
     SessionDetail,
@@ -17,6 +18,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     StopTarget,
 )
 from core.agent_sdk.application.session_runtime.errors import (
+    ApprovalAuthorityTransferred,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -29,6 +31,7 @@ from core.agent_sdk.application.session_runtime.ports import (
     SessionGateway,
     SessionGatewayFactory,
     SessionOwnershipPort,
+    TakeoverRegistry,
 )
 
 _SERVICEABLE_STATUSES = frozenset({"ready", "running", "stopped"})
@@ -73,11 +76,16 @@ class AgentSessionRuntimeFacade:
         ownership: SessionOwnershipPort,
         instances: InstanceRuntimePort,
         gateways: SessionGatewayFactory,
+        takeover: TakeoverRegistry | None = None,
     ) -> None:
         self._resolver = resolver
         self._ownership = ownership
         self._instances = instances
         self._gateways = gateways
+        # Tracks the current takeover holder per session (决策 4: 审批权 = 最近发
+        # 消息的人). None keeps the legacy behavior (no takeover gate) so existing
+        # wiring / tests that do not supply one are unaffected.
+        self._takeover = takeover
 
     def create_session(self, request: RuntimeRequest) -> SessionSummary:
         identity = self._resolver.resolve(request)
@@ -133,6 +141,11 @@ class AgentSessionRuntimeFacade:
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
+        # A successful send makes this principal the current takeover holder: the
+        # authority to answer this session's interactions / issue runtime control
+        # follows whoever is actively driving the conversation (决策 4).
+        if self._takeover is not None:
+            self._takeover.record(identity, request.principal, session_id)
         if isinstance(result, CommandAck):
             return result
         return CommandAck(
@@ -170,6 +183,85 @@ class AgentSessionRuntimeFacade:
             client_message_id=client_message_id,
             run_id=result.get("run_id"),
         )
+
+    def resolve_interaction(
+        self,
+        request: RuntimeRequest,
+        session_id: str,
+        request_id: str,
+        decision: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Answer a pending HITL interaction (决策 3/4).
+
+        Gated by the takeover check: only the principal currently driving the
+        session may answer its interactions. The decision is forwarded to the
+        Runner's broker, which resolves the pending ``can_use_tool`` future.
+        """
+        identity = self._resolver.resolve(request)
+        self._ownership.require(identity, request.principal, session_id)
+        self._require_takeover(identity, request.principal, session_id)
+        instance = self._require_instance(identity)
+        try:
+            return self._gateway(instance).resolve_interaction(instance.key, session_id, request_id, decision)
+        except RuntimeContainerGone:
+            self._heal_container(identity, instance)
+            raise InstanceInitializing("runtime container is being rebuilt") from None
+
+    def set_permission_mode(
+        self,
+        request: RuntimeRequest,
+        session_id: str,
+        mode: str,
+        *,
+        client_request_id: str,
+    ) -> dict[str, Any]:
+        """Switch the session's permission mode (决策 5/6), takeover-gated."""
+        identity = self._resolver.resolve(request)
+        self._ownership.require(identity, request.principal, session_id)
+        self._require_takeover(identity, request.principal, session_id)
+        instance = self._require_instance(identity)
+        try:
+            return self._gateway(instance).set_permission_mode(
+                instance.key, session_id, mode, client_request_id=client_request_id
+            )
+        except RuntimeContainerGone:
+            self._heal_container(identity, instance)
+            raise InstanceInitializing("runtime container is being rebuilt") from None
+
+    def set_model(
+        self,
+        request: RuntimeRequest,
+        session_id: str,
+        model: str | None,
+        *,
+        client_request_id: str,
+    ) -> dict[str, Any]:
+        """Switch the session's model, takeover-gated."""
+        identity = self._resolver.resolve(request)
+        self._ownership.require(identity, request.principal, session_id)
+        self._require_takeover(identity, request.principal, session_id)
+        instance = self._require_instance(identity)
+        try:
+            return self._gateway(instance).set_model(
+                instance.key, session_id, model, client_request_id=client_request_id
+            )
+        except RuntimeContainerGone:
+            self._heal_container(identity, instance)
+            raise InstanceInitializing("runtime container is being rebuilt") from None
+
+    def _require_takeover(
+        self, identity: ResolvedRuntimeIdentity, principal: RuntimePrincipal, session_id: str
+    ) -> None:
+        """Enforce that ``principal`` is the current takeover holder (决策 4).
+
+        No registry configured keeps the legacy ungated behavior. When present,
+        a non-holder (or an as-yet-unestablished holder) is refused so a peer
+        cannot answer another driver's interaction / hijack runtime control.
+        """
+        if self._takeover is None:
+            return
+        if not self._takeover.is_holder(identity, principal, session_id):
+            raise ApprovalAuthorityTransferred("approval authority is held by another session participant")
 
     def _require_instance(self, identity: ResolvedRuntimeIdentity) -> InstanceBinding:
         instance = self._instances.resolve(identity)

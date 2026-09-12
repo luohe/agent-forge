@@ -45,3 +45,19 @@ class UnsupportedAttachment(SessionRuntimeError):  # noqa: N818
 
 class RuntimeContainerGone(SessionRuntimeError):  # noqa: N818
     """The node observed that the bound runtime container no longer exists."""
+
+
+class ApprovalAuthorityTransferred(SessionRuntimeError):  # noqa: N818
+    """The principal answering/controlling is not the current takeover holder (决策 4)."""
+
+
+class InteractionNotFound(SessionRuntimeError):  # noqa: N818
+    """No pending interaction for this request_id (never existed)."""
+
+
+class InteractionAlreadyResolved(SessionRuntimeError):  # noqa: N818
+    """The interaction was already answered (idempotent: first answer wins)."""
+
+
+class RuntimeControlRejected(SessionRuntimeError):  # noqa: N818
+    """A model / permission-mode switch was rejected (not in the role's allowed set)."""

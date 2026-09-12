@@ -24,9 +24,13 @@ from werkzeug.exceptions import NotFound
 from controllers.common.agent_session_wire import encode_session_event
 from controllers.web import web_ns
 from controllers.web.error import (
+    ApprovalAuthorityTransferredHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
+    InteractionAlreadyResolvedHTTPError,
+    InteractionNotFoundHTTPError,
+    RuntimeControlRejectedHTTPError,
     UnsupportedAttachmentHTTPError,
 )
 from controllers.web.wraps import WebApiResource
@@ -40,9 +44,13 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     AgentNotPublished,
+    ApprovalAuthorityTransferred,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
+    InteractionAlreadyResolved,
+    InteractionNotFound,
+    RuntimeControlRejected,
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
@@ -73,6 +81,30 @@ class PublishedStopPayload(BaseModel):
 
     client_message_id: str
     run_id: str | None = None
+
+
+class PublishedResolveInteractionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    behavior: str
+    updated_input: dict | None = None
+    message: str = ""
+    interrupt: bool = False
+
+
+class PublishedPermissionModePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_request_id: str
+    mode: str
+
+
+class PublishedModelPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_request_id: str
+    model: str | None = None
 
 
 def build_runtime_facade():
@@ -118,6 +150,14 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise AppInstanceUnavailableHTTPError() from exc
     except UnsupportedAttachment as exc:
         raise UnsupportedAttachmentHTTPError() from exc
+    except InteractionNotFound as exc:
+        raise InteractionNotFoundHTTPError() from exc
+    except InteractionAlreadyResolved as exc:
+        raise InteractionAlreadyResolvedHTTPError() from exc
+    except ApprovalAuthorityTransferred as exc:
+        raise ApprovalAuthorityTransferredHTTPError() from exc
+    except RuntimeControlRejected as exc:
+        raise RuntimeControlRejectedHTTPError() from exc
 
 
 @web_ns.route("/agent/sessions")
@@ -201,4 +241,49 @@ class PublishedSessionStopApi(WebApiResource):
             )
         )
         return ack.model_dump(mode="json"), 200
+
+
+@web_ns.route("/agent/sessions/<uuid:session_id>/interactions/<request_id>/resolve")
+class PublishedSessionResolveInteractionApi(WebApiResource):
+    def post(self, app_model: App, end_user: EndUser, session_id: UUID, request_id: str):
+        payload = PublishedResolveInteractionPayload.model_validate(request.get_json() or {})
+        result = _translate_runtime_fault(
+            lambda: build_runtime_facade().resolve_interaction(
+                _published_request(app_model, end_user),
+                str(session_id),
+                request_id,
+                payload.model_dump(),
+            )
+        )
+        return result, 200
+
+
+@web_ns.route("/agent/sessions/<uuid:session_id>/runtime/permission-mode")
+class PublishedSessionPermissionModeApi(WebApiResource):
+    def post(self, app_model: App, end_user: EndUser, session_id: UUID):
+        payload = PublishedPermissionModePayload.model_validate(request.get_json() or {})
+        result = _translate_runtime_fault(
+            lambda: build_runtime_facade().set_permission_mode(
+                _published_request(app_model, end_user),
+                str(session_id),
+                payload.mode,
+                client_request_id=payload.client_request_id,
+            )
+        )
+        return result, 200
+
+
+@web_ns.route("/agent/sessions/<uuid:session_id>/runtime/model")
+class PublishedSessionModelApi(WebApiResource):
+    def post(self, app_model: App, end_user: EndUser, session_id: UUID):
+        payload = PublishedModelPayload.model_validate(request.get_json() or {})
+        result = _translate_runtime_fault(
+            lambda: build_runtime_facade().set_model(
+                _published_request(app_model, end_user),
+                str(session_id),
+                payload.model,
+                client_request_id=payload.client_request_id,
+            )
+        )
+        return result, 200
 

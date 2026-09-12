@@ -72,7 +72,16 @@ class RuntimeInput(BaseModel):
 class RuntimeEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Literal["accepted", "text", "tool", "system", "terminal", "interaction_required"]
+    type: Literal[
+        "accepted",
+        "text",
+        "tool",
+        "system",
+        "terminal",
+        "interaction_required",
+        "interaction_resolved",
+        "runtime_state",
+    ]
     session_id: str
     sdk_session_id: str | None = None
     run_id: str | None = None

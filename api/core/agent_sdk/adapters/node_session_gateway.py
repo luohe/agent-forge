@@ -31,6 +31,9 @@ _EVENT_TYPES = {
     "message_end": "terminal",
     "error": "terminal",
     "system": "system",
+    "interaction_required": "interaction_required",
+    "interaction_resolved": "interaction_resolved",
+    "runtime_state": "runtime_state",
 }
 _ENVELOPE_KEYS = frozenset(
     {"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"}
@@ -74,6 +77,25 @@ class NodeSessionGateway:
 
     def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> dict[str, Any]:
         return _call_node(lambda: self._client.stop(key, target.session_id))
+
+    def resolve_interaction(
+        self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
+    ) -> dict[str, Any]:
+        return _call_node(lambda: self._client.resolve_interaction(key, session_id, request_id, decision))
+
+    def set_permission_mode(
+        self, key: RuntimeInstanceKey, session_id: str, mode: str, *, client_request_id: str
+    ) -> dict[str, Any]:
+        return _call_node(
+            lambda: self._client.set_permission_mode(key, session_id, mode, client_request_id=client_request_id)
+        )
+
+    def set_model(
+        self, key: RuntimeInstanceKey, session_id: str, model: str | None, *, client_request_id: str
+    ) -> dict[str, Any]:
+        return _call_node(
+            lambda: self._client.set_model(key, session_id, model, client_request_id=client_request_id)
+        )
 
     def list_sessions(self, key: RuntimeInstanceKey) -> list[dict[str, Any]]:
         return _call_node(lambda: self._client.list_sessions(key))

@@ -15,11 +15,15 @@ from werkzeug.exceptions import NotFound
 from controllers.common.agent_session_wire import encode_session_event
 from controllers.console import console_ns
 from controllers.console.agent.error import (
+    ApprovalAuthorityTransferredHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
     EmptyMessageHTTPError,
+    InteractionAlreadyResolvedHTTPError,
+    InteractionNotFoundHTTPError,
     MessageTooLargeHTTPError,
+    RuntimeControlRejectedHTTPError,
     UnsupportedAttachmentHTTPError,
 )
 from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
@@ -32,9 +36,13 @@ from core.agent_sdk.application.session_runtime.contracts import (
     StopTarget,
 )
 from core.agent_sdk.application.session_runtime.errors import (
+    ApprovalAuthorityTransferred,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
+    InteractionAlreadyResolved,
+    InteractionNotFound,
+    RuntimeControlRejected,
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
@@ -63,6 +71,30 @@ class PreviewStopPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_message_id: str
+
+
+class PreviewResolveInteractionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    behavior: str
+    updated_input: dict | None = None
+    message: str = ""
+    interrupt: bool = False
+
+
+class PreviewPermissionModePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_request_id: str
+    mode: str
+
+
+class PreviewModelPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_request_id: str
+    model: str | None = None
 
 
 def build_runtime_facade():
@@ -113,6 +145,14 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise AppInstanceUnavailableHTTPError() from exc
     except UnsupportedAttachment as exc:
         raise UnsupportedAttachmentHTTPError() from exc
+    except InteractionNotFound as exc:
+        raise InteractionNotFoundHTTPError() from exc
+    except InteractionAlreadyResolved as exc:
+        raise InteractionAlreadyResolvedHTTPError() from exc
+    except ApprovalAuthorityTransferred as exc:
+        raise ApprovalAuthorityTransferredHTTPError() from exc
+    except RuntimeControlRejected as exc:
+        raise RuntimeControlRejectedHTTPError() from exc
 
 
 def _sse_response(stream: Callable[[], Iterator[str]]) -> Response:
@@ -207,6 +247,63 @@ class PreviewSessionStopApi(Resource):
             )
         )
         return {"accepted": result.accepted}, 200
+
+
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/interactions/<request_id>/resolve")
+class PreviewSessionResolveInteractionApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, agent_id: UUID, session_id: UUID, request_id: str):
+        payload = PreviewResolveInteractionPayload.model_validate(request.get_json() or {})
+        result = _translate_runtime_fault(
+            lambda: build_runtime_facade().resolve_interaction(
+                _runtime_request(current_user, agent_id),
+                str(session_id),
+                request_id,
+                payload.model_dump(),
+            )
+        )
+        return result, 200
+
+
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/runtime/permission-mode")
+class PreviewSessionPermissionModeApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
+        payload = PreviewPermissionModePayload.model_validate(request.get_json() or {})
+        result = _translate_runtime_fault(
+            lambda: build_runtime_facade().set_permission_mode(
+                _runtime_request(current_user, agent_id),
+                str(session_id),
+                payload.mode,
+                client_request_id=payload.client_request_id,
+            )
+        )
+        return result, 200
+
+
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/runtime/model")
+class PreviewSessionModelApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
+        payload = PreviewModelPayload.model_validate(request.get_json() or {})
+        result = _translate_runtime_fault(
+            lambda: build_runtime_facade().set_model(
+                _runtime_request(current_user, agent_id),
+                str(session_id),
+                payload.model,
+                client_request_id=payload.client_request_id,
+            )
+        )
+        return result, 200
 
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>")

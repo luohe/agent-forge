@@ -63,8 +63,24 @@ def test_terminal_failure_becomes_error() -> None:
     assert wire["event"] == "error"
 
 
-def test_system_and_interaction_required_both_map_to_system() -> None:
+def test_system_event_maps_to_system() -> None:
     assert encode_session_event(_event("system", {"system_type": "init"}))["event"] == "system"
-    assert (
-        encode_session_event(_event("interaction_required", {"prompt": "?"}))["event"] == "system"
+
+
+def test_hitl_events_map_to_their_own_wire_names() -> None:
+    # interaction_required is no longer downgraded to system: it is a first-class
+    # HITL event the front-end renders as an approval card (决策 3).
+    required = encode_session_event(
+        _event("interaction_required", {"request_id": "ir-1", "interaction_kind": "tool_permission"})
     )
+    assert required["event"] == "interaction_required"
+    assert required["request_id"] == "ir-1"
+    assert required["interaction_kind"] == "tool_permission"
+
+    resolved = encode_session_event(_event("interaction_resolved", {"request_id": "ir-1", "resolution": "allowed"}))
+    assert resolved["event"] == "interaction_resolved"
+    assert resolved["resolution"] == "allowed"
+
+    state = encode_session_event(_event("runtime_state", {"model": "m", "permission_mode": "default"}))
+    assert state["event"] == "runtime_state"
+    assert state["permission_mode"] == "default"

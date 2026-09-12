@@ -37,6 +37,30 @@ class UnsupportedAttachmentHTTPError(BaseHTTPException):
     code = 422
 
 
+class InteractionNotFoundHTTPError(BaseHTTPException):
+    error_code = "interaction_not_found"
+    description = "No pending interaction for this request id."
+    code = 404
+
+
+class InteractionAlreadyResolvedHTTPError(BaseHTTPException):
+    error_code = "interaction_already_resolved"
+    description = "This interaction has already been answered."
+    code = 409
+
+
+class ApprovalAuthorityTransferredHTTPError(BaseHTTPException):
+    error_code = "approval_authority_transferred"
+    description = "Approval authority has moved to another session participant."
+    code = 409
+
+
+class RuntimeControlRejectedHTTPError(BaseHTTPException):
+    error_code = "runtime_control_rejected"
+    description = "The requested runtime control change was rejected."
+    code = 409
+
+
 class NotCompletionAppError(BaseHTTPException):
     error_code = "not_completion_app"
     description = "Please check if your Completion app mode matches the right API route."

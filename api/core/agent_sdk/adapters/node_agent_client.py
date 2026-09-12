@@ -110,6 +110,29 @@ class NodeAgentClient:
     def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]:
         return self._transport.post(self._url(key, f"/sessions/{session_id}/stop"), {})
 
+    def resolve_interaction(
+        self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
+    ) -> dict[str, Any]:
+        return self._transport.post(
+            self._url(key, f"/sessions/{session_id}/interactions/{request_id}/resolve"), decision
+        )
+
+    def set_permission_mode(
+        self, key: RuntimeInstanceKey, session_id: str, mode: str, *, client_request_id: str
+    ) -> dict[str, Any]:
+        return self._transport.post(
+            self._url(key, f"/sessions/{session_id}/runtime/permission-mode"),
+            {"client_request_id": client_request_id, "mode": mode},
+        )
+
+    def set_model(
+        self, key: RuntimeInstanceKey, session_id: str, model: str | None, *, client_request_id: str
+    ) -> dict[str, Any]:
+        return self._transport.post(
+            self._url(key, f"/sessions/{session_id}/runtime/model"),
+            {"client_request_id": client_request_id, "model": model},
+        )
+
     def list_sessions(self, key: RuntimeInstanceKey) -> Any:
         return self._transport.get(self._url(key, "/sessions"))
 
