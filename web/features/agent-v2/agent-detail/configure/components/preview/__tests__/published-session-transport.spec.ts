@@ -108,4 +108,58 @@ describe('createPublishedSessionTransport', () => {
     const [url] = fetchMock.mock.calls[0]!
     expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9`)
   })
+
+  it('answers a pending interaction on the resolve endpoint with the auth triple', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({}, 200))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await transport.respondInteraction('sess-9', 'ir-1', {
+      kind: 'tool_permission',
+      behavior: 'allow',
+      updated_input: null,
+    })
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/interactions/ir-1/resolve`)
+    expect(init.method).toBe('POST')
+    const headers = init.headers as Headers
+    expect(headers.get('Authorization')).toBe('Bearer access-token-xyz')
+    expect(headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
+    expect(headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
+    expect(JSON.parse(String(init.body))).toEqual({
+      kind: 'tool_permission',
+      behavior: 'allow',
+      updated_input: null,
+    })
+  })
+
+  it('switches the permission mode with a client_request_id envelope', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({}, 200))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await transport.setPermissionMode('sess-9', 'plan', 'req-1')
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/permission-mode`)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({ client_request_id: 'req-1', mode: 'plan' })
+  })
+
+  it('switches the model with a client_request_id envelope', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({}, 200))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    await transport.setModel('sess-9', 'claude-sonnet-5', 'req-2')
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/model`)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({
+      client_request_id: 'req-2',
+      model: 'claude-sonnet-5',
+    })
+  })
 })
