@@ -135,13 +135,15 @@ class InteractionDecision:
     ``behavior`` is the coarse allow/deny the adapter turns into a
     ``PermissionResultAllow`` / ``PermissionResultDeny``. ``updated_input`` carries
     the modified tool input for an ``ask_question`` answer (the SDK expects the
-    answers merged back into the tool input) or a redirected path; ``interrupt``
-    maps to ``PermissionResultDeny(interrupt=True)`` to abort the run. Only the
-    fields relevant to the request's kind are set.
+    answers merged back into the tool input) or a redirected path;
+    ``permission_mode`` selects the session mode restored after an approved plan;
+    ``interrupt`` maps to ``PermissionResultDeny(interrupt=True)`` to abort the
+    run. Only the fields relevant to the request's kind are set.
     """
 
     behavior: Literal["allow", "deny"]
     updated_input: dict[str, Any] | None = None
+    permission_mode: Literal["default", "acceptEdits"] | None = None
     message: str = ""
     interrupt: bool = False
 

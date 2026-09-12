@@ -433,6 +433,15 @@ def test_resolve_interaction_requires_token_and_calls_actor() -> None:
             assert len(actor.resolved) == 1
             assert actor.resolved[0].request_id == "ir-1"
             assert actor.resolved[0].behavior == "allow"
+
+            plan_body = {
+                "kind": "exit_plan",
+                "behavior": "allow",
+                "permission_mode": "acceptEdits",
+            }
+            r = await client.post("/sessions/s1/interactions/ir-2/resolve", json=plan_body, headers=_auth())
+            assert r.status == 200
+            assert actor.resolved[1].permission_mode == "acceptEdits"
         finally:
             await client.close()
 

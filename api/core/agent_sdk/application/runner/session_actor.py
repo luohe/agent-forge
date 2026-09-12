@@ -51,7 +51,11 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkTextDelta,
     SdkToolEvent,
 )
-from core.agent_sdk.permission_modes import AVAILABLE_PERMISSION_MODES, SessionPermissionMode
+from core.agent_sdk.permission_modes import (
+    AVAILABLE_PERMISSION_MODES,
+    SessionPermissionMode,
+    is_available_permission_mode,
+)
 
 # Commands the writer loop applies in arrival order (control plane). The HITL
 # answer (ResolveInteractionCommand) is NOT in this union: it resolves a pending
@@ -422,6 +426,7 @@ class SessionActor:
         decision = InteractionDecision(
             behavior=command.behavior,
             updated_input=command.updated_input,
+            permission_mode=command.permission_mode,
             message=command.message,
             interrupt=command.interrupt,
         )
@@ -468,7 +473,14 @@ class SessionActor:
     async def _project(self, message: SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice) -> None:
         # System notices are not tied to a run (init / task_* / rate_limit / ...):
         # emit straight through, unaffected by run bookkeeping or aborting state.
+        # Claude Code reports internally-triggered mode transitions (for example,
+        # EnterPlanMode) on status/init notices, so mirror those into the actor's
+        # runtime snapshot before forwarding the raw notice.
         if isinstance(message, SdkSystemNotice):
+            permission_mode = _permission_mode_from_notice(message)
+            if permission_mode is not None and permission_mode != self._permission_mode:
+                self._permission_mode = permission_mode
+                await self._emit_runtime_state()
             await self._emit(
                 sse_events.system_notice(
                     session_id=self._session_id,
@@ -616,6 +628,16 @@ class SessionActor:
 # not leak a secret into the SSE stream / client logs (决策 8 日志纪律). The
 # front-end shows title/display_name/description as the primary prompt text.
 _SAFE_TOOL_INPUT_KEYS = frozenset({"command", "description", "path", "file_path", "url", "pattern", "query", "plan"})
+
+
+def _permission_mode_from_notice(message: SdkSystemNotice) -> SessionPermissionMode | None:
+    """Extract a validated Claude Code permission-mode update from a system notice."""
+    candidate: object | None = None
+    if message.system_type == "status":
+        candidate = message.data.get("permissionMode")
+    elif message.system_type == "init":
+        candidate = message.data.get("current_permission_mode")
+    return candidate if is_available_permission_mode(candidate) else None
 
 
 def _interaction_payload(request: InteractionRequest) -> dict[str, Any]:

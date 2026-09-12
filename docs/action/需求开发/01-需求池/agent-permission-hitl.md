@@ -1,6 +1,6 @@
 # Agent 权限模式与 HITL 双向通道
 
-> 状态: 草稿 | 日期: 2026-09-01 | 事实校准: 2026-09-07
+> 状态: 开发中 | 日期: 2026-09-01 | 事实校准: 2026-09-12
 
 ## 关联文档
 
@@ -21,15 +21,16 @@
 
 ## 当前态（代码核实口径）
 
-- SDK 锁定为 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）。自 0.2.140 起，`ClaudeSDKClient` 的 string prompt 路径可与 `can_use_tool` 共用控制通道，因此“不支持 string prompt”已不再是 HITL 前置阻塞；但 AgentForge 尚未实现产品 HITL，仍须针对**本地已安装 wheel**做最小 Probe，确认 permission result、AskUserQuestion / ExitPlanMode、会话内切换及 callback shadowing 的精确行为。文档或其他版本实现不能替代 Probe。
-- 当前 runtime 将最终工具集合同时写给 `ClaudeAgentOptions.tools` 与 `allowed_tools`，并固定 `permission_mode="bypassPermissions"`，未传 `can_use_tool`。
+- SDK 锁定为 `claude-agent-sdk==0.2.152`（bundled Claude Code runtime 2.1.259）。自 0.2.140 起，`ClaudeSDKClient` 的 string prompt 路径可与 `can_use_tool` 共用控制通道，因此“不支持 string prompt”已不再是 HITL 前置阻塞；但真实同 run 恢复仍须针对**本地已安装 wheel**做最小 Probe，确认 permission result、AskUserQuestion / ExitPlanMode、会话内切换及 callback shadowing 的精确行为。文档或其他版本实现不能替代 Probe。
+- 当前 runtime 已拆分 `tools` 与 `allowed_tools` 并接入 `can_use_tool`；`AskUserQuestion`、`EnterPlanMode`、其隐藏依赖 `ExitPlanMode` 已进入工具策略。`EnterPlanMode` 静默进入，`ExitPlanMode` 通过 HITL 审批退出。
+- SessionActor 已从 Claude Code `system/status.permissionMode`（以及 init 的 `current_permission_mode`）同步内部模式变化，并广播 `runtime_state`；ExitPlanMode 批准可选择恢复 `acceptEdits` 或 `default`。
 - SDK 语义必须分开：
   - `tools`：模型可见、可尝试调用的工具集合；
   - `allowed_tools`：其中无需交互、自动批准的子集；
   - `disallowed_tools`：明确禁止的工具；
   - `can_use_tool`：仅当权限判定仍需要交互时回调，不是每次工具调用的观察器。
-- 因当前 `tools == allowed_tools` 且 bypass，现有链路没有真实审批点。实现 HITL 时不能继续把同一集合同时塞进两者。
-- `AskUserQuestion` 与 `ExitPlanMode` 当前在工具策略中被标为 disabled，并由 runtime 展开阶段过滤，实际上不会进入 SDK 启动工具集合；不能把它们描述为“已作为普通 tool_use 流到前端”。
+- 当前危险工具不进入 `allowed_tools`，会按 permission mode 进入 `can_use_tool`；只读工具与平台 always-on 工具保留静默批准语义。
+- `AskUserQuestion` 与计划模式工具已解除过滤：白名单仅展示 `EnterPlanMode`（“计划模式”），运行时按依赖注入隐藏的 `ExitPlanMode`；不兼容旧的仅保存 `ExitPlanMode` 配置。
 - System / rate-limit notice 的后端中性消息、SSE 映射已有**部分实现**；仍需核对前端消费、提示体验和端到端覆盖，不能继续写成“Layer 1 全部静默丢弃”，也不能宣称全链路已完成。
 - 旧 Workflow 的 `pending_form_id` / `pending_tool_call_id` 属已删除链路的遗留建模，只能参考“暂停/恢复”概念，不能作为可复用的当前生产骨架或实现依赖。
 
@@ -68,7 +69,7 @@
 
 - 0.2.140 起 string prompt + `can_use_tool` 的 SDK 前置已满足；本地 0.2.152 wheel Probe 结果仍须落入实现测试依据，关键权限行为不靠猜测。
 - runtime 不再固定 bypass；`tools`、`allowed_tools`、`disallowed_tools` 按各自语义生成，`can_use_tool` 仅处理需交互请求。
-- preview 能触发真实审批并在批准/拒绝后继续同一 run；AskUserQuestion / ExitPlanMode 解除当前过滤后能展示、作答并继续。
+- preview 能触发真实审批并在批准/拒绝后继续同一 run；AskUserQuestion / ExitPlanMode 能展示、作答并继续。进入计划模式不产生普通审批；退出计划模式展示两种批准方式、继续规划和反馈输入。
 - system / rate-limit notice 的已有后端部分实现被复用，前端提示和端到端测试闭环。
 - 旧 Workflow 字段未成为新实现依赖。
 

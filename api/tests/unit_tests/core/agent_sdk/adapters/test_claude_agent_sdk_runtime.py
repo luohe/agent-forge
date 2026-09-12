@@ -190,13 +190,14 @@ def test_build_options_defaults_keep_default_tool_set_and_bypass() -> None:
             "Monitor",
             "TaskOutput",
             "TaskStop",
+            "ExitPlanMode",
         }
     )
     assert set(o.tools) == expected_tools
     assert set(o.allowed_tools) == expected_tools - set(car._DANGEROUS_TOOLS)
     # MCP resource tools remain disabled; HITL tools are now launchable.
     assert not ({"ListMcpResourcesTool", "ReadMcpResourceTool"} & set(o.tools))
-    assert {"AskUserQuestion", "ExitPlanMode"} <= set(o.tools)
+    assert {"AskUserQuestion", "EnterPlanMode", "ExitPlanMode"} <= set(o.tools)
     assert o.permission_mode == "bypassPermissions"
     assert o.extra_args == {"allow-dangerously-skip-permissions": None}
     assert o.system_prompt is None
@@ -256,10 +257,17 @@ def test_build_options_filters_disabled_tools_from_explicit_whitelist() -> None:
     assert set(o.allowed_tools) == {"Read"} | set(car._ALWAYS_ON_TOOLS)
 
 
-def test_build_options_keeps_hitl_tools_launchable_and_not_auto_approved() -> None:
-    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["AskUserQuestion", "ExitPlanMode"]))
-    assert {"AskUserQuestion", "ExitPlanMode"} <= set(o.tools)
+def test_build_options_expands_plan_mode_with_silent_enter_and_gated_exit() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["AskUserQuestion", "EnterPlanMode"]))
+    assert {"AskUserQuestion", "EnterPlanMode", "ExitPlanMode"} <= set(o.tools)
+    assert "EnterPlanMode" in o.allowed_tools
     assert not ({"AskUserQuestion", "ExitPlanMode"} & set(o.allowed_tools))
+
+
+def test_build_options_does_not_expand_legacy_exit_plan_mode() -> None:
+    o = build_options(RuntimeLaunchRequest(session_id="s1", allowed_tools=["ExitPlanMode"]))
+    assert "EnterPlanMode" not in o.tools
+    assert "ExitPlanMode" in o.tools
 
 
 def test_build_options_expansion_is_deduplicated_and_order_preserving() -> None:
@@ -1037,7 +1045,7 @@ def test_open_binds_permission_handler_when_initial_mode_is_bypass() -> None:
     asyncio.run(run())
 
 
-def test_bound_callback_maps_ask_question_and_exit_plan_kinds() -> None:
+def test_bound_callback_maps_special_hitl_kinds_and_keeps_enter_plan_generic() -> None:
     from claude_agent_sdk import ToolPermissionContext
 
     from core.agent_sdk.application.runner.sdk_runtime_port import InteractionDecision, InteractionRequest
@@ -1053,8 +1061,32 @@ def test_bound_callback_maps_ask_question_and_exit_plan_kinds() -> None:
 
         bound = car._bind_can_use_tool(handler)
         await bound("AskUserQuestion", {"questions": []}, ToolPermissionContext(tool_use_id="q-1"))
-        await bound("ExitPlanMode", {"plan": "do it"}, ToolPermissionContext(tool_use_id="p-1"))
-        assert kinds == ["ask_question", "exit_plan"]
+        await bound("EnterPlanMode", {}, ToolPermissionContext(tool_use_id="enter-1"))
+        await bound("ExitPlanMode", {"plan": "do it"}, ToolPermissionContext(tool_use_id="exit-1"))
+        assert kinds == ["ask_question", "tool_permission", "exit_plan"]
+
+    asyncio.run(run())
+
+
+def test_exit_plan_approval_updates_session_permission_mode() -> None:
+    from claude_agent_sdk import ToolPermissionContext
+
+    from core.agent_sdk.application.runner.sdk_runtime_port import InteractionDecision, InteractionRequest
+
+    async def run() -> None:
+        async def handler(request: InteractionRequest) -> InteractionDecision:
+            return InteractionDecision(behavior="allow", permission_mode="acceptEdits")
+
+        bound = car._bind_can_use_tool(handler)
+        result = await bound(
+            "ExitPlanMode",
+            {"plan": "do it"},
+            ToolPermissionContext(tool_use_id="exit-1"),
+        )
+        assert result.behavior == "allow"
+        assert result.updated_permissions == [
+            car.PermissionUpdate(type="setMode", mode="acceptEdits", destination="session")
+        ]
 
     asyncio.run(run())
 

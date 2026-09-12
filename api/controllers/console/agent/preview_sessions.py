@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from flask import Response, request, stream_with_context
@@ -80,6 +80,7 @@ class PreviewResolveInteractionPayload(BaseModel):
     kind: str
     behavior: str
     updated_input: dict | None = None
+    permission_mode: Literal["default", "acceptEdits"] | None = None
     message: str = ""
     interrupt: bool = False
 

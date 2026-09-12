@@ -12,8 +12,9 @@ const freshStore = () => {
 }
 
 describe('agent composer sdk-tools store', () => {
-  it('includes HITL tools in the configurable whitelist', () => {
-    expect(VISIBLE_TOOL_NAMES).toEqual(expect.arrayContaining(['AskUserQuestion', 'ExitPlanMode']))
+  it('exposes plan mode as one configurable tool', () => {
+    expect(VISIBLE_TOOL_NAMES).toEqual(expect.arrayContaining(['AskUserQuestion', 'EnterPlanMode']))
+    expect(VISIBLE_TOOL_NAMES).not.toContain('ExitPlanMode')
   })
 
   it('treats undefined whitelist as every visible tool enabled', () => {

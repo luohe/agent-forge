@@ -513,7 +513,7 @@ def test_set_permission_mode_forwards_when_holder() -> None:
 
 
 def test_set_permission_mode_rejects_unavailable_modes_before_gateway() -> None:
-    for mode in ("auto", "dontAsk"):
+    for mode in ("dontAsk", "unknown"):
         facade, _, gateway = _facade_with_takeover(is_holder=True)
         with pytest.raises(RuntimeControlRejected):
             facade.set_permission_mode(_request(), "session-a", mode, client_request_id="c-1")

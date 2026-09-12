@@ -33,6 +33,7 @@ type BuiltinToolName =
   | 'TaskOutput'
   | 'TaskStop'
   | 'AskUserQuestion'
+  | 'EnterPlanMode'
   | 'ListMcpResourcesTool'
   | 'ReadMcpResourceTool'
   | 'ExitPlanMode'
@@ -139,10 +140,12 @@ export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
     labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.AskUserQuestion',
   },
   {
-    name: 'ExitPlanMode',
-    icon: 'i-ri-checkbox-circle-line',
-    labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.ExitPlanMode',
+    name: 'EnterPlanMode',
+    icon: 'i-ri-draft-line',
+    labelKey: 'agentDetail.configure.advancedSettings.toolWhitelist.tools.EnterPlanMode',
+    dependencies: ['ExitPlanMode'],
   },
+  { name: 'ExitPlanMode', hidden: true },
   // Disabled: parity-only, never launched until MCP resource wiring is available.
   { name: 'ListMcpResourcesTool', disabled: true },
   { name: 'ReadMcpResourceTool', disabled: true },

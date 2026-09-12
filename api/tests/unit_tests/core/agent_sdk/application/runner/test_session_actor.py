@@ -650,6 +650,44 @@ def test_system_notice_passes_through_as_system_event() -> None:
     asyncio.run(run())
 
 
+def test_status_notice_updates_permission_mode_and_emits_runtime_state() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.runtime.emit_system("status", {"permissionMode": "plan"})
+        await h.drain()
+
+        state = _events_by(h._events, "runtime_state")
+        assert state[-1].payload["permission_mode"] == "plan"
+        systems = _events_by(h._events, "system")
+        assert systems[-1].payload["data"]["permissionMode"] == "plan"
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_init_notice_updates_permission_mode_and_ignores_unknown_mode() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.runtime.emit_system("init", {"current_permission_mode": "acceptEdits"})
+        await h.runtime.emit_system("status", {"permissionMode": "unknown"})
+        await h.drain()
+
+        state = _events_by(h._events, "runtime_state")
+        assert len(state) == 2  # Initial snapshot plus the valid init transition only.
+        assert state[-1].payload["permission_mode"] == "acceptEdits"
+        await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
 def test_events_ping_does_not_terminate_the_stream() -> None:
     """Regression: an idle events stream yields _PING on timeout and KEEPS GOING.
 

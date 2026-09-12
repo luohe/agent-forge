@@ -115,6 +115,7 @@ export type ResolveInteractionBody = {
   kind: 'tool_permission' | 'ask_question' | 'exit_plan'
   behavior: 'allow' | 'deny'
   updated_input?: Record<string, unknown> | null
+  permission_mode?: 'default' | 'acceptEdits'
   message?: string
   interrupt?: boolean
 }

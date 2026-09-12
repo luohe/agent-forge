@@ -38,6 +38,7 @@ from claude_agent_sdk import (
     MirrorErrorMessage,
     PermissionResultAllow,
     PermissionResultDeny,
+    PermissionUpdate,
     RateLimitEvent,
     ResultError,
     ResultMessage,
@@ -108,8 +109,10 @@ ALL_TOOLS = (
     "Monitor",
     "TaskOutput",
     "TaskStop",
-    # HITL tools surfaced through can_use_tool.
+    # HITL tools surfaced through can_use_tool. EnterPlanMode is the visible
+    # whitelist capability; ExitPlanMode is injected as its hidden dependency.
     "AskUserQuestion",
+    "EnterPlanMode",
     "ExitPlanMode",
     # Disabled: parity-only until MCP resource wiring is available.
     "ListMcpResourcesTool",
@@ -124,14 +127,16 @@ _DISABLED_TOOLS = frozenset({"ListMcpResourcesTool", "ReadMcpResourceTool"})
 # without its todo tools.
 _ALWAYS_ON_TOOLS = ("TaskCreate", "TaskUpdate", "TaskGet", "TaskList")
 
-# Background task management, pulled in only when a tool that can spawn background
-# work is present (see _TOOL_DEPENDENCIES).
+# Dependency-only tools are omitted from the visible/default set and injected when
+# their owning capability is enabled.
 _BACKGROUND_TASK_TOOLS = ("Monitor", "TaskOutput", "TaskStop")
+_DEPENDENCY_ONLY_TOOLS = (*_BACKGROUND_TASK_TOOLS, "ExitPlanMode")
 
 # A visible tool → the hidden tools it drags in when enabled.
 _TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "Bash": _BACKGROUND_TASK_TOOLS,
     "Agent": _BACKGROUND_TASK_TOOLS,
+    "EnterPlanMode": ("ExitPlanMode",),
 }
 
 # The whitelist an unconfigured agent is treated as having: exactly the visible
@@ -141,7 +146,7 @@ _TOOL_DEPENDENCIES: dict[str, tuple[str, ...]] = {
 DEFAULT_TOOLS = tuple(
     tool
     for tool in ALL_TOOLS
-    if tool not in _DISABLED_TOOLS and tool not in _ALWAYS_ON_TOOLS and tool not in _BACKGROUND_TASK_TOOLS
+    if tool not in _DISABLED_TOOLS and tool not in _ALWAYS_ON_TOOLS and tool not in _DEPENDENCY_ONLY_TOOLS
 )
 
 
@@ -150,7 +155,16 @@ DEFAULT_TOOLS = tuple(
 # allowed entry would shadow both the active permission mode and can_use_tool —
 # SDK warns CLAUDE_SDK_CAN_USE_TOOL_SHADOWED). Read-only tools stay auto-approved.
 _DANGEROUS_TOOLS = frozenset(
-    {"Write", "Edit", "Bash", "WebSearch", "WebFetch", "Agent", "AskUserQuestion", "ExitPlanMode"}
+    {
+        "Write",
+        "Edit",
+        "Bash",
+        "WebSearch",
+        "WebFetch",
+        "Agent",
+        "AskUserQuestion",
+        "ExitPlanMode",
+    }
 )
 
 
@@ -576,7 +590,19 @@ def _bind_can_use_tool(handler: PermissionHandler) -> Any:
         )
         decision = await handler(request)
         if decision.behavior == "allow":
-            return PermissionResultAllow(updated_input=decision.updated_input)
+            updated_permissions = None
+            if request.kind == "exit_plan" and decision.permission_mode is not None:
+                updated_permissions = [
+                    PermissionUpdate(
+                        type="setMode",
+                        mode=decision.permission_mode,
+                        destination="session",
+                    )
+                ]
+            return PermissionResultAllow(
+                updated_input=decision.updated_input,
+                updated_permissions=updated_permissions,
+            )
         return PermissionResultDeny(message=decision.message, interrupt=decision.interrupt)
 
     return _can_use_tool

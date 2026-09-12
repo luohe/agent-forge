@@ -86,7 +86,9 @@ class ResolveInteractionCommand(BaseModel):
     resolves the pending ``can_use_tool`` future — NOT enqueued behind normal
     messages (that would deadlock the run awaiting the callback). ``behavior`` is
     the coarse allow/deny; ``updated_input`` carries an ``ask_question`` answer
-    merged back into the tool input; ``interrupt`` aborts the run on a deny.
+    merged back into the tool input; ``permission_mode`` selects the post-plan
+    execution mode when approving ``exit_plan``; ``interrupt`` aborts the run on
+    a deny.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -95,6 +97,7 @@ class ResolveInteractionCommand(BaseModel):
     kind: InteractionKind
     behavior: Literal["allow", "deny"]
     updated_input: dict[str, Any] | None = None
+    permission_mode: Literal["default", "acceptEdits"] | None = None
     message: str = ""
     interrupt: bool = False
 
