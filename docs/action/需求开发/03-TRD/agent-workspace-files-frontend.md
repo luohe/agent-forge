@@ -1,110 +1,154 @@
-# Agent Workspace 文件 CRUD — 前端 TRD
+# Agent Workspace 文件与目录管理 — 前端 TRD
 
-> 状态: 草稿 | 日期: 2026-08-30
+> 状态: 已确认 | 日期: 2026-09-12
 
 ## 关联文档
 
 - PRD: [agent-workspace-files](../02-PRD/agent-workspace-files.md)
-- 接口契约: [agent-workspace-files-api](../05-接口与数据契约/agent-workspace-files-api.md)
 - 后端 TRD: [agent-workspace-files-backend](./agent-workspace-files-backend.md)
-- 界面姊妹需求（Claude 风格）: [agent-preview-chatgpt-ui-frontend](./agent-preview-chatgpt-ui-frontend.md)
+- 接口契约: [agent-workspace-files-api](../05-接口与数据契约/agent-workspace-files-api.md)
+- 交互流程: [agent-workspace-files](../06-交互与流程/agent-workspace-files.md)
+- 决策记录: [agent-workspace-files-decisions](../10-决策记录/agent-workspace-files-decisions.md)
 
-## 概述
+## 1. 概述
 
-在 preview 面板提供 workspace 文件管理 UI：左文件树 + 右 Monaco 编辑器 + 新建/保存/删除。**起点是现有但未启用的** `working-directory-panel.tsx`（684 行只读浏览器）——它调的 console 路由已删，需切到新 `workspace/files` 契约，并从只读扩成 CRUD。Monaco 复用仓库现成封装，不新引依赖。
+在 Agent v2 Preview 中启用 Workspace 文件管理抽屉，基于现有工作目录面板重建数据层，并扩展为完整的文件与目录管理：浏览、查看、编辑保存、创建、删除、重命名和移动。
 
-## 现状事实基线（代码查实 2026-08-30）
+复用现有 Monaco 与 Dify 设计系统，不新增编辑器依赖。Workspace 操作不接入 Session/HITL SSE；mutation 成功后按目录粒度刷新查询。
 
-- **`working-directory-panel.tsx`（684 行，未启用）**：已有文件树（`buildSandboxFileTree` :88）、面包屑（`working-directory-breadcrumb.tsx`）、懒加载子目录（`useQueries` :348）、只读预览（文本/图片）。但：
-  - 调的 `sandbox.files.*`（:285/:302/:397）**是已删除路由的残留契约** → 必须切到新 `workspace/files`。
-  - **无写/删/新建**、无 Monaco（内容走 `AgentSkillDetailDialog` 只读预览 :626）。
-  - **未挂载**：`composer-session.tsx:519-522` 传 `undefined`/`false`，仅 `mode==='build'` 显示。
-- **Monaco 现成封装**（复用，不新引）：`web/app/components/workflow-shared/nodes/_base/components/editor/code-editor/index.tsx`（`@monaco-editor/react` 在 catalog）。
-- **数据访问**：走 `@/service/client` 的 `consoleClient`/`consoleQuery`（generated），新 `workspace/files` 契约 regen 后可用。
+## 2. 现状与改造原则
 
-## 核心设计
+现有 `working-directory-panel` 已包含文件树、面包屑和部分预览形态，但调用的是已删除的 sandbox contract，且入口未启用。改造遵循：
 
-### 组件结构
+- 保留可复用的展示和导航组件，替换悬空数据源。
+- API 类型使用新 Workspace contract，不继续传播 `Sandbox*` 命名。
+- 请求状态交给 React Query；组件只组合用例，不隐藏网络副作用。
+- 文件树以目录为查询单元，避免每次操作递归拉取整棵树。
+- 不把文件事件混入聊天 reducer 或 HITL SSE。
 
+## 3. 组件结构
+
+建议结构：
+
+```text
+preview/
+├── workspace-files-panel.tsx
+├── workspace-file-tree.tsx
+├── workspace-file-editor.tsx
+├── workspace-file-actions.tsx
+├── workspace-move-dialog.tsx
+├── workspace-delete-dialog.tsx
+└── hook/
+    ├── use-workspace-files-panel.tsx
+    ├── use-workspace-directory.ts
+    └── use-workspace-file.ts
 ```
-WorkspaceFilesPanel（改造自 working-directory-panel.tsx）
-├─ 左：FileTree（复用现有树 + 面包屑；切新契约；加右键/按钮菜单：新建/删除）
-├─ 右：FileViewer
-│   ├─ 文本 → CodeEditor（复用 Monaco 封装，按扩展名设语言）
-│   └─ 图片/二进制 → 只读预览（现有）
-└─ 工具栏：新建文件、保存（有改动时激活）、删除
+
+迁移现有 `working-directory-panel.tsx` 和 `use-working-directory-panel.tsx`，避免新旧两套组件长期并存。Breadcrumb 可继续复用并改为 Workspace contract。
+
+## 4. 状态模型
+
+- `currentDirectory`：当前目录路径。
+- `expandedDirectories`：展开节点集合。
+- `selectedPath`：当前选中文件或目录。
+- `openFile`：内容、binary、truncated、revision、metadata。
+- `draft`：编辑器文本。
+- `isDirty`：`draft !== openFile.text`。
+- mutation 状态：由各操作 hook 管理，不使用一个全局 loading 布尔值。
+
+切换文件、关闭面板或离开页面时，如果 `isDirty`，必须确认是否丢弃修改。
+
+## 5. 数据请求与缓存
+
+建议 query key：
+
+```ts
+['agent-workspace', agentId, 'directory', normalizedPath]
+['agent-workspace', agentId, 'file', normalizedPath]
 ```
 
-### 数据流（切新契约）
+规则：
 
-| 操作 | 前端调用（generated client） | 契约端点 |
-|---|---|---|
-| list | `consoleQuery` GET workspace/files?path | `GET .../preview/workspace/files` |
-| read | `consoleQuery` GET workspace/files/read?path | `GET .../files/read` |
-| write | `consoleClient` PUT workspace/files | `PUT .../files` |
-| delete | `consoleClient` DELETE workspace/files?path | `DELETE .../files` |
+- 展开目录时懒加载直接子项。
+- mutation 成功后只 invalidate 受影响的父目录和文件 query。
+- rename/move 后清理旧路径 query，预取或刷新新路径。
+- delete 后若删除当前打开文件，清空编辑器；删除目录则折叠对应树节点。
+- 不做长期客户端目录快照，手动刷新必须看到 Agent 在容器内产生的变化。
 
-### F-1 文件树（复用 + 切契约）
+## 6. 交互
 
-复用 `buildSandboxFileTree` + 懒加载 + 面包屑，把数据源从残留 `sandbox.files.get` 切到新 `workspace/files`。`WorkspaceFileEntry` 的 type/size/mtime 渲染图标（复用 `getFileIconType`）。
+### 6.1 浏览和查看
 
-### F-2 读 + F-3 编辑保存（Monaco）
+- 文件夹点击展开/折叠；双击或面包屑进入目录。
+- 文本文件使用 Monaco；语言按扩展名映射。
+- 图片可使用只读预览。
+- 二进制或超限文件显示 metadata 与不可编辑提示，不把截断内容误保存回原文件。
 
-- 点击文件 → `read` → 文本进 `CodeEditor`（Monaco），按扩展名设 language；二进制/图片走只读预览。
-- Monaco 可编辑；本地维护 dirty 状态（当前内容 ≠ 已保存内容）。
-- 保存 → `write`（PUT）→ 成功清 dirty + toast；失败（如 maintenance 409）toast 明确提示。
-- 切换文件/关闭有未保存改动 → 确认提示（防丢失）。
+### 6.2 新建
 
-### F-4 新建 + F-5 删除
+- 在当前目录或目标目录菜单中新建文件/文件夹。
+- 名称为空、包含 `/`、反斜杠或非法 segment 时前端即时提示；后端仍做权威校验。
+- 创建冲突显示明确错误，不自动追加后缀。
 
-- 新建：工具栏按钮 → 输入文件名（+ 所在目录）→ `write` 空内容或初始内容 → 刷新树。
-- 删除：文件项菜单/按钮 → **确认弹窗**（`Dialog`，防误删）→ `delete` → 从树移除 + toast。
+### 6.3 保存
 
-### 挂载启用
+- 保存按钮仅在文本可编辑且 dirty 时启用。
+- 保存携带读取时返回的 revision 字段；一期后端可不强制，但前端 contract 保留。
+- 保存成功更新 revision、清除 dirty 并刷新父目录 metadata。
+- 保存失败保留 draft。
 
-现 `working-directory-panel` 未启用。本需求需：
-- 决定入口形态（PRD 开放问题 1）：preview 独立 Tab / 侧边抽屉 / 复用现有 `use-working-directory-panel` 抽屉钩子。
-- 若复用抽屉钩子：`composer-session.tsx` 传入真实 `onOpenWorkingDirectory` + `showWorkingDirectoryAction`，去掉 `mode==='build'` 限制（或按 edit 态显示）。
+### 6.4 重命名和移动
 
-### 视觉
+- 重命名只输入 basename。
+- 移动通过目录选择器选择目标父目录，不允许任意输入宿主机路径。
+- 目标已存在、目录移动到自身/后代等错误保持用户输入，便于修正。
 
-文件树/工具栏用 Dify token + `i-ri-*`；若与 [agent-preview-chatgpt-ui](./agent-preview-chatgpt-ui-frontend.md) 的 Claude 风格并存，配色协调（代码模块可不强套 Claude 奶油色，用中性 Dify 面板色即可，因它是工具性面板非对话区）。
+### 6.5 删除
 
-## 修改清单
+- 文件和空目录使用普通确认弹窗。
+- 非空目录返回 `workspace_directory_not_empty` 后，允许用户发起显式递归删除。
+- 递归确认必须显示相对路径和不可恢复提示。
+- 不提供删除 Workspace 根的入口。
 
-| 文件 | 变更 | 原因 |
-|------|------|------|
-| `preview/working-directory-panel.tsx` → 改造/重命名 `workspace-files-panel.tsx` | 切新契约；加 Monaco 编辑；加新建/保存/删除 + 确认弹窗；dirty 提示 | F-1~F-5 主体 |
-| `preview/working-directory-breadcrumb.tsx` | 复用（可能微调数据源类型） | 导航 |
-| `preview/hook/use-working-directory-panel.tsx` | 启用挂载；接入口 | 面板启用 |
-| `composer-session.tsx`（:519-522） | 传真实 handler，启用入口（edit 态） | 挂载 |
-| Monaco 封装 | 复用 `workflow-shared/.../code-editor`，不改 | 编辑器 |
-| `types.gen`（regen 后） | 用新 `Workspace*` 类型，删残留 `Sandbox*` 引用 | 契约对齐 |
-| `__tests__/workspace-files-panel.spec.tsx`（新） | 树渲染、Monaco 挂载、保存/删除交互、dirty 提示、越界错误提示 | 验收 |
+## 7. 错误呈现
 
-> **无新依赖**（Monaco 已在 catalog；client 用 generated）。
+| code | 前端行为 |
+|---|---|
+| `workspace_invalid_path` | 表单内提示路径非法 |
+| `workspace_entry_not_found` | Toast，并刷新父目录 |
+| `workspace_entry_exists` | 保留弹窗输入，提示名称冲突 |
+| `workspace_directory_not_empty` | 提供显式递归删除确认 |
+| `workspace_revision_conflict` | 保留 draft，提示刷新或覆盖；一期可不触发 |
+| `workspace_readonly` | 显示 maintenance 只读提示 |
+| `workspace_file_too_large` | 显示大小限制，不进入可编辑态 |
+| `workspace_quota_exceeded` | 显示配额提示并建议删除文件 |
+| stale/container gone | 刷新实例状态；不要归类为普通文件不存在 |
 
-## 验证方式
+## 8. 与聊天和 HITL 的边界
 
-1. **Vitest/RTL**：树渲染（mock list）、点击读文件挂 Monaco、编辑触发 dirty、保存调 write、删除确认弹窗、maintenance 错误提示。沿用 `web/docs/test.md` + `frontend-testing` skill。
-2. **真实浏览器**：起服务，preview 打开文件面板 → 浏览树 → 开文件（高亮）→ 编辑保存 → 新建 → 删除；验证越界路径/维护态被拒且有提示。
-3. `tsc --noEmit` 零错误。
+- 面板入口可位于 Preview Composer 附近，但数据和状态独立。
+- 不修改聊天消息 reducer 保存 Workspace 数据。
+- 不依赖 Session ID；同一 App 的不同 Session 看到同一 Workspace。
+- 不订阅 HITL SSE。第一期通过 mutation invalidate 和用户手动刷新保证可见性。
+- 后续若需要 Agent 文件变更实时通知，新增独立 Workspace version/event 通道。
 
-## 风险与缓解
+## 9. 修改清单
 
-| 风险 | 影响 | 缓解 |
-|------|------|------|
-| 残留 sandbox 契约与新 workspace 契约混淆 | 调到已删 404 | regen 后全量切新契约；grep 清 `sandbox.files` 旧调用 |
-| Monaco 首次加载重（bundle） | 面板打开卡顿 | 复用现有封装（已 dynamic import）；按需加载 |
-| dirty 状态 + 文件切换丢改动 | 用户丢失编辑 | 切换/关闭前确认弹窗；保存前不切 |
-| 编辑期 Agent 也写同文件 | 覆盖冲突 | PRD 开放问题 4：默认后写覆盖；如需检测留后续 |
-| 大文件进 Monaco 卡死 | 浏览器卡 | 后端 truncated + 前端对超大文件只读/提示 |
-| 工具性面板套 Claude 奶油色突兀 | 视觉不协调 | 代码面板用中性 Dify 面板色，不强套对话区风格 |
+- 改造/重命名现有 working-directory panel 和 hook。
+- 启用 Composer 中 Workspace 面板入口。
+- 新增 Workspace query/mutation hooks 和操作弹窗。
+- 复用现有 Monaco 封装。
+- 使用 regenerated console API types/client，移除本功能对残留 sandbox 类型的引用。
+- 增加组件和 hooks 测试。
 
-## 待核实项（实现前回查）
+## 10. 测试
 
-- 入口形态最终决定（PRD 开放问题 1）：Tab / 抽屉 / 复用现有钩子。
-- Monaco 封装 `code-editor/index.tsx` 的 props 接口（language/value/onChange/readOnly），确认可直接用。
-- `working-directory-panel` 改造 vs 新建组件的取舍（684 行，多数只读逻辑可复用，建议原地改造 + 重命名）。
-- 契约 regen 后 `consoleQuery`/`consoleClient` 的 workspace/files 方法名。
-- 文档不等同代码事实：实现前回查 `working-directory-panel.tsx`、Monaco 封装、`composer-session.tsx` 当前实现。
+- 文件树排序、懒加载、刷新和空目录。
+- 文本/图片/二进制/超限预览。
+- dirty 状态、切换文件和关闭面板确认。
+- 创建文件和目录的成功、非法名称和冲突。
+- 保存成功、失败和 revision 冲突。
+- rename/move 成功及错误恢复。
+- 文件、空目录、非空目录递归删除确认。
+- maintenance、quota、stale instance 错误呈现。
+- 确认 Workspace 操作不触发聊天/HITL transport。

@@ -1,131 +1,207 @@
-# Agent Workspace 文件 CRUD — 后端 TRD
+# Agent Workspace 文件与目录管理 — 后端 TRD
 
-> 状态: 草稿 | 日期: 2026-08-30
+> 状态: 已确认 | 日期: 2026-09-12
 
 ## 关联文档
 
 - PRD: [agent-workspace-files](../02-PRD/agent-workspace-files.md)
 - 接口契约: [agent-workspace-files-api](../05-接口与数据契约/agent-workspace-files-api.md)
 - 前端 TRD: [agent-workspace-files-frontend](./agent-workspace-files-frontend.md)
-- 后端地基决策: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)
+- 决策记录: [agent-workspace-files-decisions](../10-决策记录/agent-workspace-files-decisions.md)
 
-## 概述
+## 1. 概述
 
-重建 workspace 文件 CRUD 的后端链路：新增 console 路由（4 端点）→ 给 `node_agent_client` 加 4 个网关方法 → node surface 补 read/write 两端点 → 复用 `local_file_store`。第一期 list/read/write/delete，scope 固定 workspace。**store 底层已有能力，主要工作是接通中间两层 + 组装 read 的结构化响应。**
+重建 Web → Console → Node Agent → 宿主机 Workspace 的完整管理链路。普通文件操作由 Node Agent 执行，不进入 Runner 容器；容器通过 bind mount 与 Node Agent 共享同一目录。
 
-## 模块结构
+最新 HITL 接线不改变 Workspace 存储职责。Workspace 是 App/Role 资源，不是 Session 命令：新建独立 Facade、Port 和 Gateway，不扩展 `AgentSessionRuntimeFacade`、`SessionGateway`、InteractionBroker 或 Session SSE。
 
+## 2. 分层与依赖方向
+
+```text
+Console Workspace Controller
+  → WorkspaceFacade
+    → WorkspaceInstanceResolver Port
+    → WorkspaceGateway Port
+      → NodeWorkspaceGateway
+        → NodeAgentClient / NodeHttpTransport
+          → Node Agent HTTP Surface
+            → SecurePosixWorkspaceStore
+              → host apps/{role}/{app_id}/workspace
+                    ↕ bind mount
+                Runner /app-data/workspace
 ```
-api/controllers/console/agent/preview_sessions.py（或新 preview_workspace.py）
-  └─ ★新增 4 个 Resource: WorkspaceFilesApi(GET list / PUT write / DELETE) + WorkspaceFileReadApi(GET read)
-api/core/agent_sdk/adapters/node_agent_client.py
-  ├─ _Transport Protocol (:22-26)  ← ★补 delete(url)
-  └─ ★新增 list_files / read_file / write_file / delete_file
-api/core/agent_sdk/node/http_surface.py
-  ├─ _files_list (:149，现有，复用)
-  ├─ _files_delete (:171，现有，复用)
-  ├─ ★新增 _files_read（组装 binary/size/truncated）
-  └─ ★新增 _files_write（非 upload 直写）
-api/core/agent_sdk/node/local_file_store.py  ← 不改（list/read/write/delete + containment 已有）
+
+新增建议：
+
+```text
+api/core/agent_sdk/application/workspace/
+├── contracts.py
+├── errors.py
+├── ports.py
+└── facade.py
+
+api/core/agent_sdk/adapters/node_workspace_gateway.py
+api/core/agent_sdk/node/secure_posix_workspace_store.py
+api/services/agent_workspace_composition.py
+api/controllers/console/agent/preview_workspace.py
 ```
 
-## 核心设计
+业务契约由 application 层拥有；HTTP、OpenDAL、POSIX 和 Docker 都是外层细节。
 
-### 层 1：local_file_store（不改，复用）
+## 3. Workspace 领域模型
 
-现有签名（`local_file_store.py:57-82`）：
+### 3.1 标识与路径
+
+- `WorkspaceKey`：由可信 owner chain 和实例解析构造，至少包含 tenant/app/role/instance/generation/node 信息。
+- `WorkspacePath`：规范化 POSIX 相对路径；禁止绝对路径、NUL、反斜杠、`.`、`..` 和空 segment。
+- 浏览器不能传 app_id、tenant prefix、Node URL 或宿主机绝对路径。
+- Console API 固定 workspace scope；`.claude/` 不开放。
+
+### 3.2 Port
+
 ```python
-def list(self, rel_dir: str) -> list[str]        # :57 返回 entry.name 列表
-def read(self, rel_path: str) -> bytes           # :63 裸 bytes
-def write(self, rel_path, content: bytes, *, mode=...) -> None  # :66，maintenance 禁写 :67-68
-def delete(self, rel_path: str) -> None          # :74
-```
-containment（`resolve` :43-55）：拒绝绝对路径、`../`、symlink 逃逸。**全部复用，不改。**
-
-> **缺口 1（本期在上层补，不改 store）**：`list` 只返回 name（无 type/size/mtime）；`read` 只返回 bytes（无 binary/size/truncated）。这些结构化字段在 **node surface 层组装**（旧 sandbox controller 曾做，已删）。
-
-### 层 2：node http_surface（补 read/write）
-
-- **`_files_read`（新）**：query `path` + `scope=workspace` → `store.read(rel)` 得 bytes → 组装 `WorkspaceReadResponse`：
-  - `binary`：尝试 UTF-8 decode，失败则 `binary=true, text=null`。
-  - `size`：`len(bytes)`。
-  - `truncated`：若超大小上限，截断并标记（上限值见下）。
-- **`_files_write`（新）**：body `{path, content}` + scope → `store.write(rel, content.encode())` → `WorkspaceWriteResponse{path, size}`。maintenance 由 store 抛 `PermissionError`，surface 翻译 409/423。
-- **`_files_list`（复用 :149）**：现只返回 name；**需增强返回 type/size/mtime**（`WorkspaceFileEntry`）——在 surface 用 `os.scandir`/`stat` 补齐（store 的 `list` 可保持不变，surface 直接 scandir，或给 store 加 `list_detailed`）。TRD 建议 surface 层 scandir，避免动 store。
-- 路由注册（:211-213 追加）：
-  ```python
-  app.router.add_get("/nodes/apps/{app_id}/files/read", _files_read)   # 新
-  app.router.add_put("/nodes/apps/{app_id}/files", _files_write)       # 新
-  ```
-
-### 层 3：node_agent_client（补 4 方法 + Transport.delete）
-
-照现有 `_url` + `_transport` 模式（`node_agent_client.py:36/97`）：
-```python
-def list_files(self, app_id, path):     return self._transport.get(self._url(app_id, f"/files?scope=workspace&path={path}"))
-def read_file(self, app_id, path):      return self._transport.get(self._url(app_id, f"/files/read?scope=workspace&path={path}"))
-def write_file(self, app_id, path, content: bytes):  return self._transport.put(self._url(app_id, "/files"), {...})
-def delete_file(self, app_id, path):    return self._transport.delete(self._url(app_id, f"/files?scope=workspace&path={path}"))
-```
-`_Transport` Protocol（:22-26）**补 `delete(url)` + `put(url, json)`**（当前只有 get/post/upload/stream_post）。或 write 复用 `post`、delete 复用 `post` 带 method 参数——TRD 建议补 delete/put 保持 REST 语义清晰。
-
-### 层 4：console controller（新 4 端点）
-
-照 `PreviewSessionFilesApi`（:311-330）模式：`_require_app_id`（owner chain）→ `_resolve_serviceable`（409 翻译）→ `build_node_client(node_id)` → 调对应 `client.*_file(s)` → 返回 dict + status。错误经既有 HTTPError 翻译 + 新增 `invalid_path`（400）/`file_not_found`（404）/`maintenance_readonly`（409/423）。
-
-### 数据流
-
-```
-浏览器 → console GET/PUT/DELETE /preview/workspace/files
-  → owner chain + serviceable 校验
-  → node_agent_client.{list,read,write,delete}_file
-  → node surface（组装结构化响应）
-  → local_file_store（containment 校验 + 读写）
+class WorkspaceStore(Protocol):
+    def list_dir(self, path: WorkspacePath, *, cursor: str | None, limit: int) -> WorkspacePage: ...
+    def stat(self, path: WorkspacePath) -> WorkspaceEntry: ...
+    def read_file(self, path: WorkspacePath, *, max_bytes: int) -> WorkspaceFile: ...
+    def write_file(self, command: WriteFileCommand) -> WorkspaceEntry: ...
+    def create_directory(self, command: CreateDirectoryCommand) -> WorkspaceEntry: ...
+    def delete_file(self, path: WorkspacePath) -> None: ...
+    def delete_directory(self, command: DeleteDirectoryCommand) -> None: ...
+    def rename(self, command: RenameCommand) -> WorkspaceEntry: ...
+    def move(self, command: MoveCommand) -> WorkspaceEntry: ...
 ```
 
-## 修改清单
+Facade 负责业务策略；Store 负责路径内的存储机制。不要用布尔参数隐藏不同命令，递归目录删除和普通文件删除使用独立命令。
 
-| 文件 | 变更 | 原因 |
-|------|------|------|
-| `preview_sessions.py`（或新 `preview_workspace.py`） | 新增 4 个 Resource（list/read/write/delete） | 重建 console 路由 |
-| `node_agent_client.py` | `_Transport` 补 delete/put；加 4 网关方法 | 接通网关层 |
-| `http_surface.py` | 新增 `_files_read`/`_files_write`；`_files_list` 补 type/size/mtime；注册路由 | 补 surface 缺口 + 结构化响应 |
-| `local_file_store.py` | **不改**（或按需加 `list_detailed`） | 底层已够 |
-| node surface 的 HTTP transport 实现 | 补 delete/put 方法（Protocol 落地方） | 支持新方法 |
-| 契约重新生成 | 删残留 `sandbox` 契约，生成 `Workspace*` | 前端类型对齐 |
-| 后端单测 | 新增：4 操作 + 安全（路径逃逸/租户越界/maintenance 禁写/超大文件） | 验收 |
+## 4. SecurePosixWorkspaceStore
 
-## 配置变更
+现有 `local_file_store.py` 只支持基础 CRUD，后续由单一 `SecurePosixWorkspaceStore` 替代；迁移期可保留 deprecated wrapper，但最终不得存在两套本地 CRUD。
 
-- **文件大小上限**（新）：read/write 的字节上限（防超大文件撑爆内存/响应）。建议配置项 `AGENT_WORKSPACE_FILE_MAX_BYTES`，默认值 TRD 评审定（如 1MB 文本）。走 `configs.dify_config`。
-- 无 DB migration（文件在容器 store，不入库）。
+### 4.1 安全要求
 
-## 验证方式
+- 以预打开 Workspace 根目录 fd 为操作锚点，优先使用 `dir_fd`/openat 风格 API。
+- 中间目录逐级校验并禁止跟随 symlink；不得只做一次 `realpath` 后再按字符串路径操作。
+- symlink 仅作为链接本身处理；递归删除绝不跟随 target。
+- source 与 destination 双向校验。
+- Workspace 根不可删除、移动、重命名。
+- 目录不可移动到自身或自己的后代。
+- `app_id`、role 和实例目录由可信记录解析；Node 路由参数不能直接拼出任意根路径。
 
-- **单测**（仓库根 `uv run --project api pytest api/tests/unit_tests/core/agent_sdk/... api/tests/unit_tests/controllers/console/agent/...`）：
-  - store 层：list/read/write/delete 正常路径（已有测试可参考）。
-  - **安全**：`resolve` 拒绝 `../`/绝对路径/symlink；maintenance 态 write 抛 PermissionError；超大文件截断/拒绝。
-  - surface 层：`_files_read` 的 binary/text/truncated 组装；`_files_write` 写回。
-  - controller 层：owner chain 越权 404、serviceable 409、越界 400。
-- **格式/类型**：`dev/reformat`、`dev/ty-check`（或 `dev/pyrefly-check-local api/core/agent_sdk`）。
-- integration 默认 CI-only。
+### 4.2 操作语义
 
-## 风险与缓解
+- list：仅列当前目录直接子项，稳定排序，返回类型、size、mtime、revision；支持分页/上限。
+- read：只允许普通文件；按配置限制 bytes；二进制返回 metadata，不尝试文本编辑。
+- write：同目录临时文件，写入并 flush，按策略 fsync，然后 `os.replace`；失败时旧文件保持完整。
+- mkdir：默认仅创建一层；`parents` 如开放必须显式。
+- delete file：删除文件或 symlink 本身，不接受目录。
+- delete directory：空目录正常删除；非空目录只有 `recursive=true` 才执行。
+- rename：只接收 basename，默认不覆盖。
+- move：仅限同一 Workspace；使用本地 rename；`EXDEV` 返回 unsupported，不隐式复制后删除。
 
-| 风险 | 影响 | 缓解 |
-|------|------|------|
-| 写入面全新，安全漏洞（目录逃逸/越权写） | 高危：跨租户改文件 | 全链路复用 store containment + owner chain；**安全测试为验收必过项**；code review 走 `/tenant-boundary-review` |
-| read 无大小上限，超大文件 OOM | 服务不稳 | 加 `AGENT_WORKSPACE_FILE_MAX_BYTES`，surface 层截断 + truncated 标记 |
-| `_files_list` 补 stat 性能（大目录） | 列目录慢 | 复用现有懒加载（前端逐层展开）；大目录 truncated |
-| 残留 sandbox 契约与新 workspace 契约并存混淆 | 打到已删 404 | 删残留契约 + regen；前端同步切新路由 |
-| maintenance 态语义（禁写但可读） | 编辑保存失败无提示 | 明确 409/423 + 前端提示"实例维护中，暂不可写" |
-| OpenAPI regen 本地阻塞（libmagic 缺失，上游提及） | 契约生成不了 | 参考 `session-transport.ts` 的手写 exception 先行，regen 恢复后迁移 |
+### 4.3 状态与配额
 
-## 待核实项（实现前回查）
+- list/read/delete 在 maintenance 可用；write/mkdir/rename/move 禁止。
+- `AGENT_WORKSPACE_FILE_MAX_BYTES` 初始默认 1 MiB；read 超限返回 metadata + truncated/不可编辑状态，write 超限返回 413。
+- 总容量、文件数与递归操作节点上限通过策略 Port 注入；实现需与独立 quota hardening 需求对齐。
+- 不做长期 metadata cache，Node Agent 每次读取同一宿主机目录，以看到容器直接变更。
 
-- node surface 的 HTTP transport 具体实现类（Protocol 的生产落地方），补 delete/put 的位置。
-- `_files_list` 补 type/size/mtime：surface 层 scandir vs 给 store 加 `list_detailed` 的取舍。
-- 旧 sandbox controller（commit `0166bb8` 前）组装 read 结构的逻辑，作参考（但以当前 store 为准）。
-- 文件大小上限默认值 + 超限是拒绝（413）还是截断（truncated）。
-- console 路由放进 `preview_sessions.py` 还是新建 `preview_workspace.py`（后者更清晰，文件已大）。
-- 文档不等同代码事实：实现前回查上述文件当前实现。
+## 5. Node Agent HTTP Surface
+
+在现有文件入口基础上补完整 CRUD，并保留当前 `_file_store` 的实例 fencing：
+
+- 每个请求必须携带 `instance_id + generation`。
+- Node 根据 ContainerManager 中可信实例取得 `data_path`，不相信调用方提供根路径。
+- scope 固定为 workspace。
+- 请求体有上限；路径由 JSON/query 正确编码，不手拼 URL。
+- 领域错误统一映射稳定 HTTP code/error code。
+
+建议内部路由：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/nodes/apps/{app_id}/workspace/entries?path=&cursor=&limit=` | list |
+| GET | `/nodes/apps/{app_id}/workspace/file?path=` | read |
+| PUT | `/nodes/apps/{app_id}/workspace/file` | create/write |
+| POST | `/nodes/apps/{app_id}/workspace/directory` | mkdir |
+| DELETE | `/nodes/apps/{app_id}/workspace/file?path=` | delete file |
+| DELETE | `/nodes/apps/{app_id}/workspace/directory?path=&recursive=` | delete directory |
+| POST | `/nodes/apps/{app_id}/workspace/rename` | rename |
+| POST | `/nodes/apps/{app_id}/workspace/move` | move |
+
+内部请求统一携带 `instance_id`、`generation`；可以放 query/header/body，但必须由 Node Client 自动附加，不能由浏览器控制。
+
+## 6. Node Client、Gateway 与 Console
+
+### 6.1 Transport
+
+`NodeAgentClient` 当前 transport 缺 PUT/DELETE。扩展为通用 request 或补对应方法；生产 `NodeHttpTransport` 必须继续执行 container-gone 信号识别和稳定错误翻译。
+
+### 6.2 Workspace Gateway
+
+新增 `NodeWorkspaceGateway`，负责：
+
+- 从 resolved instance 取 node URL/app/instance/generation；
+- 调用 Node Client；
+- 将 HTTP payload 转为 application contracts；
+- 将 Node 错误转换为 Workspace 领域错误。
+
+不得把文件方法加入已经承担 Session 与 HITL 的 `SessionGateway`。
+
+### 6.3 Facade 与 Controller
+
+- `WorkspaceFacade` 负责 owner chain、实例状态、maintenance 动作策略、审计和 Gateway 调用。
+- Controller 只做认证、请求解析、Facade 调用和响应映射。
+- 新建独立 `preview_workspace.py`，避免继续扩肥 `preview_sessions.py`。
+- 现有 `preview_session_files.py` 上传旁路后续迁入同一 Facade，避免重复 owner/instance/node 解析。
+
+## 7. 容器并发与生命周期
+
+普通 CRUD 不暂停容器。Node Agent 和容器遵循共享 POSIX 目录的并发语义；文件保存使用原子替换降低读到半截内容的风险。
+
+以下操作才需要 maintenance 和容器协调：
+
+- Workspace 整体恢复或清空；
+- Snapshot 切换；
+- 节点迁移；
+- 本地物化 generation 替换。
+
+这类操作必须阻止新 Run、停/冻结容器、切换目录、更新 generation 后再恢复。
+
+## 8. OpenDAL/S3 后续演进
+
+不把 Dify 的 `BaseStorage` 当作 Workspace Port。后续新增：
+
+- `OpenDALWorkspaceSnapshotStore`：immutable blob + manifest；
+- `WorkspaceMaterializer`：S3 snapshot hydrate 到 Node 本地 generation；
+- checkpoint：稳定点将本地变化写回新 snapshot；
+- lease/generation CAS：阻止旧节点迟到提交。
+
+Runner 不持有 S3 凭证，不直接使用 S3/FUSE。S3 的目录是逻辑 prefix，rename/move 通常为 copy+delete，公共契约不得承诺 POSIX 原子性。
+
+## 9. 错误码
+
+| 场景 | HTTP | code |
+|---|---:|---|
+| 非法/越界路径 | 400 | `workspace_invalid_path` |
+| root 敏感操作 | 400 | `workspace_root_operation_forbidden` |
+| 不存在 | 404 | `workspace_entry_not_found` |
+| owner chain 不匹配 | 404 | 沿用资源隐藏语义 |
+| 目标已存在 | 409 | `workspace_entry_exists` |
+| 类型冲突 | 409 | `workspace_entry_type_conflict` |
+| 非空目录未声明递归 | 409 | `workspace_directory_not_empty` |
+| revision 冲突 | 409 | `workspace_revision_conflict` |
+| 实例 generation 过期 | 409 | 沿用 stale instance/generation 语义 |
+| maintenance 禁止写操作 | 423 | `workspace_readonly` |
+| 文件过大 | 413 | `workspace_file_too_large` |
+| 配额超限 | 413 | `workspace_quota_exceeded` |
+| 后端不支持 | 422 | `workspace_operation_unsupported` |
+
+## 10. 测试
+
+- Store：完整文件/目录 CRUD、原子写、冲突、root、symlink、TOCTOU 防护、递归删除。
+- Surface：路由、大小限制、错误映射、instance/generation fencing。
+- Client/Transport：query 编码、PUT/DELETE、container-gone。
+- Facade/Controller：owner chain、maintenance 动作矩阵、审计字段、跨租户隐藏。
+- 运行态：容器运行时双向可见；容器停止时仍可 CRUD。
+- 不默认本地运行 integration tests；真实链路在重建镜像后验收。
