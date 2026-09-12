@@ -13,9 +13,19 @@
 // plus a per-message error status — the initial return is a valid empty state,
 // so the UI never white-screens.
 
-import type { SessionState, ToolInvocation } from '../session-command-state'
+import type {
+  PendingInteraction,
+  RuntimeStateView,
+  SessionState,
+  ToolInvocation,
+} from '../session-command-state'
 import type { SessionStreamEvent } from '../session-stream-adapter'
-import type { PreviewFileRef, ProjectedMessage, SessionTransport } from '../session-transport'
+import type {
+  PreviewFileRef,
+  ProjectedMessage,
+  ResolveInteractionBody,
+  SessionTransport,
+} from '../session-transport'
 import type { PreviewTask } from '../task-list-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -70,8 +80,18 @@ export type UseAgentSessionResult = {
   canSend: boolean
   error: string | null
   systemNotices: PreviewSystemNotice[]
+  // Pending HITL interactions (tool approvals / questions / plan confirmations).
+  // The UI renders an operable card only for the current takeover holder.
+  pendingInteractions: PendingInteraction[]
+  // Current session model + permission mode (+ role-resolved menus), or null
+  // until the first runtime_state arrives.
+  runtimeState: RuntimeStateView | null
   sendMessage: (input: SendMessageInput) => Promise<void>
   stop: () => void
+  // Answer a pending interaction (allow/deny + optional answers/plan decision).
+  respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
+  setPermissionMode: (mode: string) => Promise<void>
+  setModel: (model: string | null) => Promise<void>
   refresh: () => Promise<void>
   onEvent: (event: SessionStreamEvent) => void
 }
@@ -386,6 +406,36 @@ export function useAgentSession({
     if (activeSessionId) void transport.stop(activeSessionId, '').catch(() => {})
   }, [transport])
 
+  // Answer a pending interaction. The result comes back over the events stream
+  // as interaction_resolved (which the reducer folds out of pendingInteractions),
+  // so this only issues the command; it never mutates local state directly.
+  const respondInteraction = useCallback(
+    async (requestId: string, body: ResolveInteractionBody) => {
+      const activeSessionId = sessionIdRef.current
+      if (!activeSessionId) return
+      await transport.respondInteraction(activeSessionId, requestId, body)
+    },
+    [transport],
+  )
+
+  const setPermissionMode = useCallback(
+    async (mode: string) => {
+      const activeSessionId = sessionIdRef.current
+      if (!activeSessionId) return
+      await transport.setPermissionMode(activeSessionId, mode, newId())
+    },
+    [transport],
+  )
+
+  const setModel = useCallback(
+    async (model: string | null) => {
+      const activeSessionId = sessionIdRef.current
+      if (!activeSessionId) return
+      await transport.setModel(activeSessionId, model, newId())
+    },
+    [transport],
+  )
+
   const refresh = useCallback(async () => {
     try {
       const { sessionId: created } = await transport.createSession()
@@ -570,8 +620,13 @@ export function useAgentSession({
     canSend,
     error,
     systemNotices,
+    pendingInteractions: runState.pendingInteractions,
+    runtimeState: runState.runtimeState,
     sendMessage,
     stop,
+    respondInteraction,
+    setPermissionMode,
+    setModel,
     refresh,
     onEvent,
   }

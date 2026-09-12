@@ -24,6 +24,9 @@ function evt(
     parentToolUseId: overrides.parentToolUseId ?? null,
     systemType: overrides.systemType,
     systemData: overrides.systemData,
+    interaction: overrides.interaction,
+    interactionResolved: overrides.interactionResolved,
+    runtimeState: overrides.runtimeState,
     neutral: overrides.neutral ?? false,
     raw: overrides.raw ?? {},
   }
@@ -667,5 +670,114 @@ describe('toolEventsToInvocations', () => {
   it('returns an empty array for no events', () => {
     expect(toolEventsToInvocations([])).toEqual([])
     expect(toolEventsToInvocations(undefined)).toEqual([])
+  })
+})
+
+describe('reduceSessionState — HITL interactions and runtime state', () => {
+  const interaction = (requestId: string, overrides = {}) => ({
+    requestId,
+    kind: 'tool_permission' as const,
+    takeoverPrincipal: 'account:u1',
+    configFingerprint: 'cf-1',
+    payload: { tool_name: 'Bash' },
+    ...overrides,
+  })
+
+  it('adds a pending interaction on interaction_required', () => {
+    const s = createInitialSessionState()
+    const next = reduceSessionState(
+      s,
+      evt({
+        event: 'interaction_required',
+        runId: 'r1',
+        sequence: 1,
+        interaction: interaction('ir-1'),
+      }),
+    )
+    expect(next.pendingInteractions).toHaveLength(1)
+    expect(next.pendingInteractions[0]).toMatchObject({
+      requestId: 'ir-1',
+      runId: 'r1',
+      kind: 'tool_permission',
+      takeoverPrincipal: 'account:u1',
+    })
+  })
+
+  it('de-dups a re-broadcast interaction_required by requestId', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(
+      s,
+      evt({ event: 'interaction_required', sequence: 1, interaction: interaction('ir-1') }),
+    )
+    const again = reduceSessionState(
+      s,
+      evt({ event: 'interaction_required', sequence: 2, interaction: interaction('ir-1') }),
+    )
+    expect(again.pendingInteractions).toHaveLength(1)
+  })
+
+  it('removes a pending interaction on interaction_resolved', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(
+      s,
+      evt({ event: 'interaction_required', sequence: 1, interaction: interaction('ir-1') }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'interaction_required', sequence: 2, interaction: interaction('ir-2') }),
+    )
+    const resolved = reduceSessionState(
+      s,
+      evt({
+        event: 'interaction_resolved',
+        runId: null,
+        sequence: 3,
+        interactionResolved: { requestId: 'ir-1', resolution: 'allowed', resolvedBy: 'account:u1' },
+      }),
+    )
+    expect(resolved.pendingInteractions.map((it) => it.requestId)).toEqual(['ir-2'])
+  })
+
+  it('ignores interaction_resolved for an unknown request (pending list unchanged)', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(
+      s,
+      evt({ event: 'interaction_required', sequence: 1, interaction: interaction('ir-1') }),
+    )
+    const next = reduceSessionState(
+      s,
+      evt({
+        event: 'interaction_resolved',
+        runId: null,
+        sequence: 2,
+        interactionResolved: { requestId: 'ghost', resolution: 'expired', resolvedBy: null },
+      }),
+    )
+    expect(next.pendingInteractions).toBe(s.pendingInteractions)
+    expect(next.pendingInteractions.map((it) => it.requestId)).toEqual(['ir-1'])
+  })
+
+  it('mirrors runtime_state into the session state', () => {
+    const s = createInitialSessionState()
+    const next = reduceSessionState(
+      s,
+      evt({
+        event: 'runtime_state',
+        runId: null,
+        sequence: 1,
+        runtimeState: {
+          model: 'claude-sonnet-5',
+          permissionMode: 'default',
+          availablePermissionModes: ['default', 'plan'],
+          availableModels: ['claude-sonnet-5'],
+        },
+      }),
+    )
+    expect(next.runtimeState).toEqual({
+      model: 'claude-sonnet-5',
+      permissionMode: 'default',
+      availablePermissionModes: ['default', 'plan'],
+      availableModels: ['claude-sonnet-5'],
+    })
   })
 })

@@ -15,10 +15,10 @@ from werkzeug.exceptions import NotFound
 from controllers.common.agent_session_wire import encode_session_event
 from controllers.console import console_ns
 from controllers.console.agent.error import (
-    ApprovalAuthorityTransferredHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
+    ApprovalAuthorityTransferredHTTPError,
     EmptyMessageHTTPError,
     InteractionAlreadyResolvedHTTPError,
     InteractionNotFoundHTTPError,

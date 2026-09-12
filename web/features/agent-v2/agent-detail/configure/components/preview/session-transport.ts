@@ -97,7 +97,26 @@ export type SessionTransport = {
     sessionId: string,
   ) => Promise<{ instanceStatus: string; messages: ProjectedMessage[] }>
   stop: (sessionId: string, clientMessageId: string) => Promise<void>
+  // Answer a pending HITL interaction (allow/deny/answers). Routed by requestId
+  // to the runtime's InteractionBroker; only the current takeover holder is
+  // accepted (a 409 approval_authority_transferred surfaces as ControlError).
+  respondInteraction: (
+    sessionId: string,
+    requestId: string,
+    body: ResolveInteractionBody,
+  ) => Promise<void>
+  // Switch the session's permission mode / model (control commands, §4.2/§4.3).
+  setPermissionMode: (sessionId: string, mode: string, clientRequestId: string) => Promise<void>
+  setModel: (sessionId: string, model: string | null, clientRequestId: string) => Promise<void>
   uploadFile: (file: File) => Promise<PreviewFileRef>
+}
+
+export type ResolveInteractionBody = {
+  kind: 'tool_permission' | 'ask_question' | 'exit_plan'
+  behavior: 'allow' | 'deny'
+  updated_input?: Record<string, unknown> | null
+  message?: string
+  interrupt?: boolean
 }
 
 const UNAVAILABLE = 'unavailable'
@@ -213,6 +232,34 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     })
   }
 
+  async function respondInteraction(
+    sessionId: string,
+    requestId: string,
+    body: ResolveInteractionBody,
+  ): Promise<void> {
+    await post(`${basePath}/${sessionId}/interactions/${requestId}/resolve`, { body })
+  }
+
+  async function setPermissionMode(
+    sessionId: string,
+    mode: string,
+    clientRequestId: string,
+  ): Promise<void> {
+    await post(`${basePath}/${sessionId}/runtime/permission-mode`, {
+      body: { client_request_id: clientRequestId, mode },
+    })
+  }
+
+  async function setModel(
+    sessionId: string,
+    model: string | null,
+    clientRequestId: string,
+  ): Promise<void> {
+    await post(`${basePath}/${sessionId}/runtime/model`, {
+      body: { client_request_id: clientRequestId, model },
+    })
+  }
+
   async function uploadFile(file: File): Promise<PreviewFileRef> {
     const form = new FormData()
     form.append('file', file)
@@ -231,7 +278,18 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     return res.json()
   }
 
-  return { sendMessage, subscribeEvents, createSession, listSessions, getSession, stop, uploadFile }
+  return {
+    sendMessage,
+    subscribeEvents,
+    createSession,
+    listSessions,
+    getSession,
+    stop,
+    respondInteraction,
+    setPermissionMode,
+    setModel,
+    uploadFile,
+  }
 }
 
 // Shared SSE reader for a session events channel: mirrors `sseGeneratorPost`'s
@@ -425,6 +483,51 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     })
   }
 
+  async function respondInteraction(
+    sessionId: string,
+    requestId: string,
+    body: ResolveInteractionBody,
+  ): Promise<void> {
+    await globalThis.fetch(`${basePath}/${sessionId}/interactions/${requestId}/resolve`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    })
+  }
+
+  async function setPermissionMode(
+    sessionId: string,
+    mode: string,
+    clientRequestId: string,
+  ): Promise<void> {
+    await globalThis.fetch(`${basePath}/${sessionId}/runtime/permission-mode`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ client_request_id: clientRequestId, mode }),
+    })
+  }
+
+  async function setModel(
+    sessionId: string,
+    model: string | null,
+    clientRequestId: string,
+  ): Promise<void> {
+    await globalThis.fetch(`${basePath}/${sessionId}/runtime/model`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ client_request_id: clientRequestId, model }),
+    })
+  }
+
   // Published attachments are unsupported (the backend rejects them with 422); a
   // clear client-side error keeps the contract explicit rather than posting a
   // request the runtime will refuse.
@@ -432,5 +535,16 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     throw new Error('file upload is not supported for published sessions')
   }
 
-  return { sendMessage, subscribeEvents, createSession, listSessions, getSession, stop, uploadFile }
+  return {
+    sendMessage,
+    subscribeEvents,
+    createSession,
+    listSessions,
+    getSession,
+    stop,
+    respondInteraction,
+    setPermissionMode,
+    setModel,
+    uploadFile,
+  }
 }

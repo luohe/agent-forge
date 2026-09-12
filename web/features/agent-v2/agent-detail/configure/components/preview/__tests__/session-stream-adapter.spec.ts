@@ -105,4 +105,63 @@ describe('parseSessionEvent', () => {
     const e = parseSessionEvent('{"event":"message","session_id":"s","sequence":3,"answer":"x"}')
     expect(e).toMatchObject({ event: 'message', sequence: 3, answer: 'x' })
   })
+
+  it('promotes a tool_permission interaction_required with redacted body', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"interaction_required","session_id":"s","run_id":"r","sequence":5,' +
+        '"request_id":"ir-1","interaction_kind":"tool_permission","takeover_principal":"account:u1",' +
+        '"config_fingerprint":"cf-1","tool_name":"Bash","title":"Run ls?","tool_input":{"command":"ls"}}',
+    )
+    expect(e?.event).toBe('interaction_required')
+    expect(e?.interaction).toMatchObject({
+      requestId: 'ir-1',
+      kind: 'tool_permission',
+      takeoverPrincipal: 'account:u1',
+      configFingerprint: 'cf-1',
+    })
+    // The kind-specific body is passed through; envelope/routing keys are stripped.
+    expect(e?.interaction?.payload).toMatchObject({ tool_name: 'Bash', title: 'Run ls?' })
+    expect(e?.interaction?.payload.request_id).toBeUndefined()
+    expect(e?.interaction?.payload.interaction_kind).toBeUndefined()
+  })
+
+  it('promotes an ask_question interaction with its questions', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"interaction_required","session_id":"s","run_id":"r","sequence":6,' +
+        '"request_id":"q-1","interaction_kind":"ask_question","questions":[{"question":"Which?"}]}',
+    )
+    expect(e?.interaction?.kind).toBe('ask_question')
+    expect(e?.interaction?.payload.questions).toEqual([{ question: 'Which?' }])
+  })
+
+  it('rejects an interaction_required with an unknown kind', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"interaction_required","session_id":"s","sequence":7,"request_id":"x","interaction_kind":"bogus"}',
+    )
+    expect(e?.interaction).toBeUndefined()
+  })
+
+  it('promotes interaction_resolved with resolution', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"interaction_resolved","session_id":"s","sequence":8,"request_id":"ir-1","resolution":"allowed","resolved_by":"account:u1"}',
+    )
+    expect(e?.interactionResolved).toMatchObject({
+      requestId: 'ir-1',
+      resolution: 'allowed',
+      resolvedBy: 'account:u1',
+    })
+  })
+
+  it('promotes runtime_state with model, mode and menus', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"runtime_state","session_id":"s","sequence":9,"model":"claude-sonnet-5",' +
+        '"permission_mode":"default","available_permission_modes":["default","plan"],"available_models":["claude-sonnet-5"]}',
+    )
+    expect(e?.runtimeState).toEqual({
+      model: 'claude-sonnet-5',
+      permissionMode: 'default',
+      availablePermissionModes: ['default', 'plan'],
+      availableModels: ['claude-sonnet-5'],
+    })
+  })
 })

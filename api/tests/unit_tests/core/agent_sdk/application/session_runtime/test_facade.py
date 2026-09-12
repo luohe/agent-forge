@@ -455,7 +455,7 @@ def test_subscribe_events_on_drift_requests_rebuild_but_still_opens_stream() -> 
 
 # --- HITL: takeover gate + resolve / control forwarding ----------------------
 
-from core.agent_sdk.application.session_runtime.errors import ApprovalAuthorityTransferred  # noqa: E402
+from core.agent_sdk.application.session_runtime.errors import ApprovalAuthorityTransferred
 
 
 def _facade_with_takeover(*, is_holder: bool = True, instance: InstanceBinding | None = None):

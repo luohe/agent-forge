@@ -15,6 +15,12 @@ export type SessionStreamEventName =
   | 'message_end'
   | 'error'
   | 'system'
+  | 'interaction_required'
+  | 'interaction_resolved'
+  | 'runtime_state'
+
+// HITL interaction kind (backend contract §3.1): drives which card the UI renders.
+export type InteractionKind = 'tool_permission' | 'ask_question' | 'exit_plan'
 
 // Tool activity carried by `agent_thought` (backend contract: kind discriminates
 // call vs result; tool_use_id pairs them; tool_result has no name).
@@ -55,6 +61,32 @@ export type SessionStreamEvent = {
   // / conversation_reset / hook.* / mirror_error) and its payload verbatim.
   systemType?: string
   systemData?: Record<string, unknown>
+  // Promoted from an `interaction_required` event (HITL, contract §3.1): the
+  // pending request the current takeover holder must answer.
+  interaction?: {
+    requestId: string
+    kind: InteractionKind
+    takeoverPrincipal: string | null
+    configFingerprint: string | null
+    // Kind-specific, already-redacted body (tool_permission: tool/title/…;
+    // ask_question: questions[]; exit_plan: plan). Passed through verbatim.
+    payload: Record<string, unknown>
+  }
+  // Promoted from an `interaction_resolved` event: a pending request reached a
+  // terminal state so onlookers can converge their UI.
+  interactionResolved?: {
+    requestId: string
+    resolution: 'allowed' | 'denied' | 'cancelled' | 'expired' | 'runtime_lost'
+    resolvedBy: string | null
+  }
+  // Promoted from a `runtime_state` event: current model + permission mode and
+  // the role-resolved option menus, for the composer's control affordances.
+  runtimeState?: {
+    model: string | null
+    permissionMode: string | null
+    availablePermissionModes?: string[]
+    availableModels?: string[]
+  }
   // A neutral terminal (agent_stopped) is a clean stop, not a failure.
   neutral: boolean
   // The full flattened payload, for fields not promoted above (e.g. tool events).
@@ -147,7 +179,72 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
       event === 'system' && typeof payload.data === 'object' && payload.data !== null
         ? (payload.data as Record<string, unknown>)
         : undefined,
+    interaction: event === 'interaction_required' ? extractInteraction(payload) : undefined,
+    interactionResolved:
+      event === 'interaction_resolved' ? extractInteractionResolved(payload) : undefined,
+    runtimeState: event === 'runtime_state' ? extractRuntimeState(payload) : undefined,
     neutral: code === AGENT_STOPPED_CODE,
     raw: payload,
+  }
+}
+
+const _ENVELOPE_KEYS = new Set([
+  'event',
+  'session_id',
+  'sdk_session_id',
+  'run_id',
+  'sequence',
+  'sdk_uuid',
+  'request_id',
+  'interaction_kind',
+  'takeover_principal',
+  'config_fingerprint',
+])
+
+// Promote an `interaction_required` payload. The kind-specific body is whatever
+// keys are not envelope/routing fields (tool_name/title/questions/plan/…), passed
+// through verbatim — the backend already redacted it.
+function extractInteraction(payload: Record<string, unknown>): SessionStreamEvent['interaction'] {
+  const requestId = typeof payload.request_id === 'string' ? payload.request_id : undefined
+  const kind = payload.interaction_kind
+  if (!requestId || (kind !== 'tool_permission' && kind !== 'ask_question' && kind !== 'exit_plan'))
+    return undefined
+  const body: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(payload)) {
+    if (!_ENVELOPE_KEYS.has(key)) body[key] = value
+  }
+  return {
+    requestId,
+    kind,
+    takeoverPrincipal: normalizeId(payload.takeover_principal),
+    configFingerprint: normalizeId(payload.config_fingerprint),
+    payload: body,
+  }
+}
+
+function extractInteractionResolved(
+  payload: Record<string, unknown>,
+): SessionStreamEvent['interactionResolved'] {
+  const requestId = typeof payload.request_id === 'string' ? payload.request_id : undefined
+  const resolution = payload.resolution
+  const valid = ['allowed', 'denied', 'cancelled', 'expired', 'runtime_lost']
+  if (!requestId || typeof resolution !== 'string' || !valid.includes(resolution)) return undefined
+  return {
+    requestId,
+    resolution: resolution as NonNullable<SessionStreamEvent['interactionResolved']>['resolution'],
+    resolvedBy: normalizeId(payload.resolved_by),
+  }
+}
+
+function extractRuntimeState(payload: Record<string, unknown>): SessionStreamEvent['runtimeState'] {
+  const asStringArray = (value: unknown): string[] | undefined =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+      ? (value as string[])
+      : undefined
+  return {
+    model: normalizeId(payload.model),
+    permissionMode: normalizeId(payload.permission_mode),
+    availablePermissionModes: asStringArray(payload.available_permission_modes),
+    availableModels: asStringArray(payload.available_models),
   }
 }

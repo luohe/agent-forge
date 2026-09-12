@@ -95,6 +95,29 @@ export type SessionState = {
   // drop the new run's frames — that was bug B-1). A run is de-duped only
   // against its own last-seen sequence.
   runSequences: Record<string, number>
+  // Pending HITL interactions keyed by requestId, in arrival order. The UI
+  // renders an operable card only for the current takeover holder; an
+  // interaction_resolved event (answer / cancel / expire) removes its entry.
+  pendingInteractions: PendingInteraction[]
+  // Current runtime model + permission mode, mirrored from runtime_state events
+  // so the composer's control affordances reflect the live session.
+  runtimeState: RuntimeStateView | null
+}
+
+// One pending HITL interaction surfaced to the UI (contract §3.1).
+export type PendingInteraction = {
+  requestId: string
+  runId: string | null
+  kind: 'tool_permission' | 'ask_question' | 'exit_plan'
+  takeoverPrincipal: string | null
+  payload: Record<string, unknown>
+}
+
+export type RuntimeStateView = {
+  model: string | null
+  permissionMode: string | null
+  availablePermissionModes: string[]
+  availableModels: string[]
 }
 
 export function createInitialSessionState(): SessionState {
@@ -109,6 +132,8 @@ export function createInitialSessionState(): SessionState {
     assistantMessages: [],
     error: null,
     runSequences: {},
+    pendingInteractions: [],
+    runtimeState: null,
   }
 }
 
@@ -361,6 +386,49 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
         answer: nextRunId ? '' : base.answer,
         toolInvocations: nextRunId ? [] : base.toolInvocations,
         error: event.neutral ? null : (event.code ?? 'error'),
+      }
+    }
+
+    case 'interaction_required': {
+      if (!event.interaction) return base
+      // De-dup: a re-broadcast of an already-pending request keeps one entry.
+      if (base.pendingInteractions.some((it) => it.requestId === event.interaction!.requestId))
+        return base
+      return {
+        ...base,
+        pendingInteractions: [
+          ...base.pendingInteractions,
+          {
+            requestId: event.interaction.requestId,
+            runId: event.runId,
+            kind: event.interaction.kind,
+            takeoverPrincipal: event.interaction.takeoverPrincipal,
+            payload: event.interaction.payload,
+          },
+        ],
+      }
+    }
+
+    case 'interaction_resolved': {
+      if (!event.interactionResolved) return base
+      const { requestId } = event.interactionResolved
+      if (!base.pendingInteractions.some((it) => it.requestId === requestId)) return base
+      return {
+        ...base,
+        pendingInteractions: base.pendingInteractions.filter((it) => it.requestId !== requestId),
+      }
+    }
+
+    case 'runtime_state': {
+      if (!event.runtimeState) return base
+      return {
+        ...base,
+        runtimeState: {
+          model: event.runtimeState.model,
+          permissionMode: event.runtimeState.permissionMode,
+          availablePermissionModes: event.runtimeState.availablePermissionModes ?? [],
+          availableModels: event.runtimeState.availableModels ?? [],
+        },
       }
     }
 
