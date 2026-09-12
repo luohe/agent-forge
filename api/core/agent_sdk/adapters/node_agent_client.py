@@ -22,6 +22,8 @@ class _Transport(Protocol):
     def open_get_stream(self, url: str) -> _EventStream: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
     def get(self, url: str) -> Any: ...
+    def put(self, url: str, json: dict[str, Any]) -> Any: ...
+    def delete(self, url: str) -> Any: ...
     def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]: ...
 
 
@@ -139,6 +141,95 @@ class NodeAgentClient:
 
     def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any:
         return self._transport.get(self._url(key, f"/sessions/{session_id}/messages"))
+
+    @staticmethod
+    def _workspace_query(*, instance_id: str, generation: int, **values: str | int | bool) -> str:
+        return urlencode({"instance_id": instance_id, "generation": generation, **values})
+
+    def list_workspace_entries(
+        self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
+        return self._transport.get(self._url(key, f"/workspace/entries?{query}"))
+
+    def read_workspace_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
+        return self._transport.get(self._url(key, f"/workspace/file?{query}"))
+
+    def write_workspace_file(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        content: str,
+        *,
+        instance_id: str,
+        generation: int,
+        create_only: bool = False,
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation)
+        return self._transport.put(
+            self._url(key, f"/workspace/file?{query}"),
+            {"path": path, "content": content, "create_only": create_only},
+        )
+
+    def create_workspace_directory(
+        self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation)
+        return self._transport.post(self._url(key, f"/workspace/directory?{query}"), {"path": path})
+
+    def delete_workspace_file(
+        self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
+        return self._transport.delete(self._url(key, f"/workspace/file?{query}"))
+
+    def delete_workspace_directory(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        recursive: bool = False,
+    ) -> Any:
+        query = self._workspace_query(
+            instance_id=instance_id,
+            generation=generation,
+            path=path,
+            recursive=str(recursive).lower(),
+        )
+        return self._transport.delete(self._url(key, f"/workspace/directory?{query}"))
+
+    def rename_workspace_entry(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        new_name: str,
+        *,
+        instance_id: str,
+        generation: int,
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation)
+        return self._transport.post(
+            self._url(key, f"/workspace/rename?{query}"),
+            {"path": path, "new_name": new_name},
+        )
+
+    def move_workspace_entry(
+        self,
+        key: RuntimeInstanceKey,
+        source: str,
+        destination: str,
+        *,
+        instance_id: str,
+        generation: int,
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation)
+        return self._transport.post(
+            self._url(key, f"/workspace/move?{query}"),
+            {"source": source, "destination": destination},
+        )
 
     def upload(
         self,

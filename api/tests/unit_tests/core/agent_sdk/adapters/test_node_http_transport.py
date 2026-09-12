@@ -107,6 +107,40 @@ def test_get_returns_json() -> None:
     assert transport.get("http://node/nodes/apps/a/sessions") == [{"session_id": "s1"}]
 
 
+def test_put_sends_json_and_returns_json() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "PUT"
+        assert json.loads(request.content) == {"path": "src/main.py", "content": "hello"}
+        return httpx.Response(200, json={"path": "src/main.py"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    assert transport.put("http://node/workspace/file", {"path": "src/main.py", "content": "hello"}) == {
+        "path": "src/main.py"
+    }
+
+
+def test_delete_returns_json() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "DELETE"
+        return httpx.Response(200, json={"deleted": True})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    assert transport.delete("http://node/workspace/file?path=src%2Fmain.py") == {"deleted": True}
+
+
+def test_put_and_delete_translate_container_gone() -> None:
+    from core.agent_sdk.exceptions import RunnerContainerGone
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"code": "runner_container_gone"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    with pytest.raises(RunnerContainerGone):
+        transport.put("http://node/workspace/file", {})
+    with pytest.raises(RunnerContainerGone):
+        transport.delete("http://node/workspace/file")
+
+
 def test_upload_sends_multipart_file_field() -> None:
     seen: dict[str, object] = {}
 

@@ -20,6 +20,8 @@ class FakeTransport:
         self.posted: list[tuple[str, dict]] = []
         self.get_calls: list[str] = []
         self.get_stream_calls: list[str] = []
+        self.put_calls: list[tuple[str, dict]] = []
+        self.delete_calls: list[str] = []
         self.uploaded: list[tuple[str, str, bytes]] = []
 
     def stream_post(self, url: str, json: dict):
@@ -39,6 +41,14 @@ class FakeTransport:
         if url.endswith("/messages"):
             return [{"id": "u-1", "role": "user", "content": "hi", "created_at": 1}]
         return [{"session_id": "s1", "title": "Chat", "updated_at": 10}]
+
+    def put(self, url: str, json: dict) -> dict:
+        self.put_calls.append((url, json))
+        return {"path": json["path"]}
+
+    def delete(self, url: str) -> dict:
+        self.delete_calls.append(url)
+        return {"deleted": True}
 
     def upload(self, url: str, filename: str, content: bytes) -> dict:
         self.uploaded.append((url, filename, content))
@@ -198,6 +208,35 @@ def test_list_and_get_are_non_stream() -> None:
     assert sessions[0]["session_id"] == "s1"
     messages = client.get_messages(_key(), "s1")
     assert messages[0]["id"] == "u-1"
+
+
+def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+    identity = {"instance_id": "instance-1", "generation": 3}
+
+    client.list_workspace_entries(_key(), "目录/a #&", **identity)
+    client.read_workspace_file(_key(), "目录/a #&.txt", **identity)
+    client.write_workspace_file(_key(), "src/main.py", "hello", create_only=True, **identity)
+    client.create_workspace_directory(_key(), "src/lib", **identity)
+    client.delete_workspace_file(_key(), "src/main.py", **identity)
+    client.delete_workspace_directory(_key(), "src", recursive=True, **identity)
+    client.rename_workspace_entry(_key(), "src/a.py", "b.py", **identity)
+    client.move_workspace_entry(_key(), "src/b.py", "dst/b.py", **identity)
+
+    assert "path=%E7%9B%AE%E5%BD%95%2Fa+%23%26" in transport.get_calls[0]
+    assert "path=%E7%9B%AE%E5%BD%95%2Fa+%23%26.txt" in transport.get_calls[1]
+    assert all("instance_id=instance-1&generation=3" in url for url in transport.get_calls)
+    assert transport.put_calls == [
+        (
+            "http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/file"
+            "?instance_id=instance-1&generation=3",
+            {"path": "src/main.py", "content": "hello", "create_only": True},
+        )
+    ]
+    assert len(transport.delete_calls) == 2
+    assert transport.posted[-2][1] == {"path": "src/a.py", "new_name": "b.py"}
+    assert transport.posted[-1][1] == {"source": "src/b.py", "destination": "dst/b.py"}
 
 
 def test_upload_relays_file() -> None:

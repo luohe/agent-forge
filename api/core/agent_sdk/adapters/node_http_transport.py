@@ -150,6 +150,18 @@ class NodeHttpTransport:
         response.raise_for_status()
         return response.json()
 
+    def put(self, url: str, json: dict[str, Any]) -> Any:
+        response = self._client.put(url, json=json)
+        _raise_container_gone_if_signalled(response)
+        response.raise_for_status()
+        return response.json()
+
+    def delete(self, url: str) -> Any:
+        response = self._client.delete(url)
+        _raise_container_gone_if_signalled(response)
+        response.raise_for_status()
+        return response.json()
+
     def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]:
         response = self._client.post(url, files={"file": (filename, content)})
         response.raise_for_status()
