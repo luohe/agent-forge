@@ -4,6 +4,12 @@ import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
   zDeleteAgentByAgentIdPath,
+  zDeleteAgentByAgentIdPreviewWorkspaceDirectoryPath,
+  zDeleteAgentByAgentIdPreviewWorkspaceDirectoryQuery,
+  zDeleteAgentByAgentIdPreviewWorkspaceDirectoryResponse,
+  zDeleteAgentByAgentIdPreviewWorkspaceFilePath,
+  zDeleteAgentByAgentIdPreviewWorkspaceFileQuery,
+  zDeleteAgentByAgentIdPreviewWorkspaceFileResponse,
   zDeleteAgentByAgentIdResponse,
   zGetAgentByAgentIdComposerPath,
   zGetAgentByAgentIdComposerResponse,
@@ -14,24 +20,48 @@ import {
   zGetAgentByAgentIdPreviewSessionsBySessionIdResponse,
   zGetAgentByAgentIdPreviewSessionsPath,
   zGetAgentByAgentIdPreviewSessionsResponse,
+  zGetAgentByAgentIdPreviewWorkspaceEntriesPath,
+  zGetAgentByAgentIdPreviewWorkspaceEntriesQuery,
+  zGetAgentByAgentIdPreviewWorkspaceEntriesResponse,
+  zGetAgentByAgentIdPreviewWorkspaceFilePath,
+  zGetAgentByAgentIdPreviewWorkspaceFileQuery,
+  zGetAgentByAgentIdPreviewWorkspaceFileResponse,
   zGetAgentByAgentIdResponse,
   zGetAgentQuery,
   zGetAgentResponse,
   zPostAgentBody,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse,
   zPostAgentByAgentIdPreviewSessionsBySessionIdStopPath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse,
   zPostAgentByAgentIdPreviewSessionsFilesPath,
   zPostAgentByAgentIdPreviewSessionsFilesResponse,
   zPostAgentByAgentIdPreviewSessionsPath,
   zPostAgentByAgentIdPreviewSessionsResponse,
+  zPostAgentByAgentIdPreviewWorkspaceDirectoryBody,
+  zPostAgentByAgentIdPreviewWorkspaceDirectoryPath,
+  zPostAgentByAgentIdPreviewWorkspaceDirectoryResponse,
+  zPostAgentByAgentIdPreviewWorkspaceMoveBody,
+  zPostAgentByAgentIdPreviewWorkspaceMovePath,
+  zPostAgentByAgentIdPreviewWorkspaceMoveResponse,
+  zPostAgentByAgentIdPreviewWorkspaceRenameBody,
+  zPostAgentByAgentIdPreviewWorkspaceRenamePath,
+  zPostAgentByAgentIdPreviewWorkspaceRenameResponse,
   zPostAgentByAgentIdPublishPath,
   zPostAgentByAgentIdPublishResponse,
   zPostAgentResponse,
   zPutAgentByAgentIdComposerBody,
   zPutAgentByAgentIdComposerPath,
   zPutAgentByAgentIdComposerResponse,
+  zPutAgentByAgentIdPreviewWorkspaceFileBody,
+  zPutAgentByAgentIdPreviewWorkspaceFilePath,
+  zPutAgentByAgentIdPreviewWorkspaceFileResponse,
 } from './zod.gen'
 
 /**
@@ -107,6 +137,33 @@ export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolve',
+    path: '/agent/{agent_id}/preview/sessions/{session_id}/interactions/{request_id}/resolve',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath,
+    }),
+  )
+  .output(zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse)
+
+export const resolve = {
+  post: post2,
+}
+
+export const byRequestId = {
+  resolve,
+}
+
+export const interactions = {
+  byRequestId,
+}
+
+export const post3 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
     operationId: 'postAgentByAgentIdPreviewSessionsBySessionIdMessages',
     path: '/agent/{agent_id}/preview/sessions/{session_id}/messages',
     tags: ['console'],
@@ -115,10 +172,47 @@ export const post2 = oc
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse)
 
 export const messages = {
-  post: post2,
+  post: post3,
 }
 
-export const post3 = oc
+export const post4 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewSessionsBySessionIdRuntimeModel',
+    path: '/agent/{agent_id}/preview/sessions/{session_id}/runtime/model',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath }))
+  .output(zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse)
+
+export const model = {
+  post: post4,
+}
+
+export const post5 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionMode',
+    path: '/agent/{agent_id}/preview/sessions/{session_id}/runtime/permission-mode',
+    tags: ['console'],
+  })
+  .input(
+    z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath }),
+  )
+  .output(zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse)
+
+export const permissionMode = {
+  post: post5,
+}
+
+export const runtime = {
+  model,
+  permissionMode,
+}
+
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -130,7 +224,7 @@ export const post3 = oc
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse)
 
 export const stop = {
-  post: post3,
+  post: post6,
 }
 
 export const get3 = oc
@@ -147,7 +241,9 @@ export const get3 = oc
 export const bySessionId = {
   get: get3,
   events,
+  interactions,
   messages,
+  runtime,
   stop,
 }
 
@@ -162,7 +258,7 @@ export const get4 = oc
   .input(z.object({ params: zGetAgentByAgentIdPreviewSessionsPath }))
   .output(zGetAgentByAgentIdPreviewSessionsResponse)
 
-export const post4 = oc
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -175,19 +271,180 @@ export const post4 = oc
 
 export const sessions = {
   get: get4,
-  post: post4,
+  post: post7,
   files,
   bySessionId,
 }
 
+export const delete_ = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAgentByAgentIdPreviewWorkspaceDirectory',
+    path: '/agent/{agent_id}/preview/workspace/directory',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zDeleteAgentByAgentIdPreviewWorkspaceDirectoryPath,
+      query: zDeleteAgentByAgentIdPreviewWorkspaceDirectoryQuery,
+    }),
+  )
+  .output(zDeleteAgentByAgentIdPreviewWorkspaceDirectoryResponse)
+
+export const post8 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewWorkspaceDirectory',
+    path: '/agent/{agent_id}/preview/workspace/directory',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewWorkspaceDirectoryBody,
+      params: zPostAgentByAgentIdPreviewWorkspaceDirectoryPath,
+    }),
+  )
+  .output(zPostAgentByAgentIdPreviewWorkspaceDirectoryResponse)
+
+export const directory = {
+  delete: delete_,
+  post: post8,
+}
+
+export const get5 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdPreviewWorkspaceEntries',
+    path: '/agent/{agent_id}/preview/workspace/entries',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdPreviewWorkspaceEntriesPath,
+      query: zGetAgentByAgentIdPreviewWorkspaceEntriesQuery.optional(),
+    }),
+  )
+  .output(zGetAgentByAgentIdPreviewWorkspaceEntriesResponse)
+
+export const entries = {
+  get: get5,
+}
+
+export const delete2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAgentByAgentIdPreviewWorkspaceFile',
+    path: '/agent/{agent_id}/preview/workspace/file',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zDeleteAgentByAgentIdPreviewWorkspaceFilePath,
+      query: zDeleteAgentByAgentIdPreviewWorkspaceFileQuery,
+    }),
+  )
+  .output(zDeleteAgentByAgentIdPreviewWorkspaceFileResponse)
+
+export const get6 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdPreviewWorkspaceFile',
+    path: '/agent/{agent_id}/preview/workspace/file',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdPreviewWorkspaceFilePath,
+      query: zGetAgentByAgentIdPreviewWorkspaceFileQuery,
+    }),
+  )
+  .output(zGetAgentByAgentIdPreviewWorkspaceFileResponse)
+
+export const put2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putAgentByAgentIdPreviewWorkspaceFile',
+    path: '/agent/{agent_id}/preview/workspace/file',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutAgentByAgentIdPreviewWorkspaceFileBody,
+      params: zPutAgentByAgentIdPreviewWorkspaceFilePath,
+    }),
+  )
+  .output(zPutAgentByAgentIdPreviewWorkspaceFileResponse)
+
+export const file = {
+  delete: delete2,
+  get: get6,
+  put: put2,
+}
+
+export const post9 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewWorkspaceMove',
+    path: '/agent/{agent_id}/preview/workspace/move',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewWorkspaceMoveBody,
+      params: zPostAgentByAgentIdPreviewWorkspaceMovePath,
+    }),
+  )
+  .output(zPostAgentByAgentIdPreviewWorkspaceMoveResponse)
+
+export const move = {
+  post: post9,
+}
+
+export const post10 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewWorkspaceRename',
+    path: '/agent/{agent_id}/preview/workspace/rename',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewWorkspaceRenameBody,
+      params: zPostAgentByAgentIdPreviewWorkspaceRenamePath,
+    }),
+  )
+  .output(zPostAgentByAgentIdPreviewWorkspaceRenameResponse)
+
+export const rename = {
+  post: post10,
+}
+
+export const workspace = {
+  directory,
+  entries,
+  file,
+  move,
+  rename,
+}
+
 export const preview = {
   sessions,
+  workspace,
 }
 
 /**
  * Publish a roster agent's active configuration so its web app can serve it
  */
-export const post5 = oc
+export const post11 = oc
   .route({
     description: "Publish a roster agent's active configuration so its web app can serve it",
     inputStructure: 'detailed',
@@ -200,13 +457,13 @@ export const post5 = oc
   .output(zPostAgentByAgentIdPublishResponse)
 
 export const publish = {
-  post: post5,
+  post: post11,
 }
 
 /**
  * Delete an Agent App by its roster agent id
  */
-export const delete_ = oc
+export const delete3 = oc
   .route({
     description: 'Delete an Agent App by its roster agent id',
     inputStructure: 'detailed',
@@ -222,7 +479,7 @@ export const delete_ = oc
 /**
  * Get a single roster agent under the current tenant
  */
-export const get5 = oc
+export const get7 = oc
   .route({
     description: 'Get a single roster agent under the current tenant',
     inputStructure: 'detailed',
@@ -235,8 +492,8 @@ export const get5 = oc
   .output(zGetAgentByAgentIdResponse)
 
 export const byAgentId = {
-  delete: delete_,
-  get: get5,
+  delete: delete3,
+  get: get7,
   composer,
   preview,
   publish,
@@ -245,7 +502,7 @@ export const byAgentId = {
 /**
  * List workspace-visible roster agents for the current tenant
  */
-export const get6 = oc
+export const get8 = oc
   .route({
     description: 'List workspace-visible roster agents for the current tenant',
     inputStructure: 'detailed',
@@ -260,7 +517,7 @@ export const get6 = oc
 /**
  * Create an Agent App and return its backing roster Agent
  */
-export const post6 = oc
+export const post12 = oc
   .route({
     description: 'Create an Agent App and return its backing roster Agent',
     inputStructure: 'detailed',
@@ -274,8 +531,8 @@ export const post6 = oc
   .output(zPostAgentResponse)
 
 export const agent = {
-  get: get6,
-  post: post6,
+  get: get8,
+  post: post12,
   byAgentId,
 }
 

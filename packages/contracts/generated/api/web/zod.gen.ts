@@ -820,6 +820,19 @@ export const zGetAgentSessionsBySessionIdEventsPath = z.object({
  */
 export const zGetAgentSessionsBySessionIdEventsResponse = z.record(z.string(), z.unknown())
 
+export const zPostAgentSessionsBySessionIdInteractionsByRequestIdResolvePath = z.object({
+  request_id: z.string(),
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
 export const zPostAgentSessionsBySessionIdMessagesPath = z.object({
   session_id: z.uuid(),
 })
@@ -828,6 +841,27 @@ export const zPostAgentSessionsBySessionIdMessagesPath = z.object({
  * Success
  */
 export const zPostAgentSessionsBySessionIdMessagesResponse = z.record(z.string(), z.unknown())
+
+export const zPostAgentSessionsBySessionIdRuntimeModelPath = z.object({
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentSessionsBySessionIdRuntimeModelResponse = z.record(z.string(), z.unknown())
+
+export const zPostAgentSessionsBySessionIdRuntimePermissionModePath = z.object({
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentSessionsBySessionIdRuntimePermissionModeResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
 
 export const zPostAgentSessionsBySessionIdStopPath = z.object({
   session_id: z.uuid(),

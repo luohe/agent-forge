@@ -640,6 +640,25 @@ export type GetAgentSessionsBySessionIdEventsResponses = {
 export type GetAgentSessionsBySessionIdEventsResponse =
   GetAgentSessionsBySessionIdEventsResponses[keyof GetAgentSessionsBySessionIdEventsResponses]
 
+export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveData = {
+  body?: never
+  path: {
+    request_id: string
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}/interactions/{request_id}/resolve'
+}
+
+export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse =
+  PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponses[keyof PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponses]
+
 export type PostAgentSessionsBySessionIdMessagesData = {
   body?: never
   path: {
@@ -657,6 +676,42 @@ export type PostAgentSessionsBySessionIdMessagesResponses = {
 
 export type PostAgentSessionsBySessionIdMessagesResponse =
   PostAgentSessionsBySessionIdMessagesResponses[keyof PostAgentSessionsBySessionIdMessagesResponses]
+
+export type PostAgentSessionsBySessionIdRuntimeModelData = {
+  body?: never
+  path: {
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}/runtime/model'
+}
+
+export type PostAgentSessionsBySessionIdRuntimeModelResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentSessionsBySessionIdRuntimeModelResponse =
+  PostAgentSessionsBySessionIdRuntimeModelResponses[keyof PostAgentSessionsBySessionIdRuntimeModelResponses]
+
+export type PostAgentSessionsBySessionIdRuntimePermissionModeData = {
+  body?: never
+  path: {
+    session_id: string
+  }
+  query?: never
+  url: '/agent/sessions/{session_id}/runtime/permission-mode'
+}
+
+export type PostAgentSessionsBySessionIdRuntimePermissionModeResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentSessionsBySessionIdRuntimePermissionModeResponse =
+  PostAgentSessionsBySessionIdRuntimePermissionModeResponses[keyof PostAgentSessionsBySessionIdRuntimePermissionModeResponses]
 
 export type PostAgentSessionsBySessionIdStopData = {
   body?: never

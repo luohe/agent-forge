@@ -32,6 +32,86 @@ export const zComposerSaveResponse = z.object({
 })
 
 /**
+ * WorkspaceDeleteResponse
+ */
+export const zWorkspaceDeleteResponse = z.object({
+  deleted: z.boolean(),
+})
+
+/**
+ * WorkspaceDirectoryCreatePayload
+ */
+export const zWorkspaceDirectoryCreatePayload = z.object({
+  parents: z.boolean().optional().default(false),
+  path: z.string(),
+})
+
+/**
+ * WorkspaceEntryResponse
+ */
+export const zWorkspaceEntryResponse = z.object({
+  mtime: z.int(),
+  name: z.string(),
+  path: z.string(),
+  revision: z.string(),
+  size: z.int().nullish(),
+  type: z.enum(['directory', 'file', 'other', 'symlink']),
+})
+
+/**
+ * WorkspaceEntriesResponse
+ */
+export const zWorkspaceEntriesResponse = z.object({
+  entries: z.array(zWorkspaceEntryResponse),
+  next_cursor: z.string().nullish(),
+  path: z.string(),
+  truncated: z.boolean().optional().default(false),
+})
+
+/**
+ * WorkspaceFileResponse
+ */
+export const zWorkspaceFileResponse = z.object({
+  binary: z.boolean(),
+  mtime: z.int(),
+  name: z.string(),
+  path: z.string(),
+  revision: z.string(),
+  size: z.int().nullish(),
+  text: z.string().nullish(),
+  truncated: z.boolean(),
+  type: z.enum(['directory', 'file', 'other', 'symlink']),
+})
+
+/**
+ * WorkspaceFileWritePayload
+ */
+export const zWorkspaceFileWritePayload = z.object({
+  content: z.string(),
+  create_only: z.boolean().optional().default(false),
+  expected_revision: z.string().nullish(),
+  path: z.string(),
+})
+
+/**
+ * WorkspaceMovePayload
+ */
+export const zWorkspaceMovePayload = z.object({
+  destination: z.string(),
+  overwrite: z.boolean().optional().default(false),
+  source: z.string(),
+})
+
+/**
+ * WorkspaceRenamePayload
+ */
+export const zWorkspaceRenamePayload = z.object({
+  new_name: z.string().min(1),
+  overwrite: z.boolean().optional().default(false),
+  path: z.string(),
+})
+
+/**
  * PublishResponse
  */
 export const zPublishResponse = z.object({
@@ -206,10 +286,9 @@ export const zAgentSoulPromptConfig = z.object({
  *
  * Persistable Agent SDK execution knobs without any secret material.
  *
- * ``permission_mode`` is intentionally a closed literal that excludes
- * ``bypassPermissions`` so production deployments cannot accidentally bypass
- * the permission system. Secrets (e.g. ``api_key``) MUST NOT be stored here;
- * they are resolved at runtime from the tenant-scoped credential store.
+ * ``permission_mode`` uses the same closed product contract for Preview and
+ * Published sessions. Secrets (e.g. ``api_key``) MUST NOT be stored here; they
+ * are resolved at runtime from the tenant-scoped credential store.
  */
 export const zAgentSoulSdkConfig = z.object({
   allowed_tools: z.array(z.string()).optional(),
@@ -217,7 +296,10 @@ export const zAgentSoulSdkConfig = z.object({
   effort: z.enum(['high', 'low', 'medium']).optional().default('high'),
   max_budget_tokens: z.int().gte(1).nullish(),
   max_turns: z.int().gte(1).lte(1000).optional().default(200),
-  permission_mode: z.enum(['acceptEdits', 'default', 'plan']).optional().default('default'),
+  permission_mode: z
+    .enum(['acceptEdits', 'auto', 'bypassPermissions', 'default', 'plan'])
+    .optional()
+    .default('default'),
 })
 
 /**
@@ -1089,6 +1171,19 @@ export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse = z.reco
   z.unknown(),
 )
 
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath =
+  z.object({
+    agent_id: z.uuid(),
+    request_id: z.string(),
+    session_id: z.uuid(),
+  })
+
+/**
+ * Success
+ */
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse =
+  z.record(z.string(), z.unknown())
+
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath = z.object({
   agent_id: z.uuid(),
   session_id: z.uuid(),
@@ -1098,6 +1193,32 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath = z.objec
  * Success
  */
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath = z.object({
+  agent_id: z.uuid(),
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath = z.object({
+  agent_id: z.uuid(),
+  session_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse = z.record(
   z.string(),
   z.unknown(),
 )
@@ -1114,6 +1235,105 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse = z.recor
   z.string(),
   z.unknown(),
 )
+
+export const zDeleteAgentByAgentIdPreviewWorkspaceDirectoryPath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zDeleteAgentByAgentIdPreviewWorkspaceDirectoryQuery = z.object({
+  path: z.string(),
+  recursive: z.boolean().optional().default(false),
+})
+
+/**
+ * Workspace directory deleted
+ */
+export const zDeleteAgentByAgentIdPreviewWorkspaceDirectoryResponse = zWorkspaceDeleteResponse
+
+export const zPostAgentByAgentIdPreviewWorkspaceDirectoryBody = zWorkspaceDirectoryCreatePayload
+
+export const zPostAgentByAgentIdPreviewWorkspaceDirectoryPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Workspace directory created
+ */
+export const zPostAgentByAgentIdPreviewWorkspaceDirectoryResponse = zWorkspaceEntryResponse
+
+export const zGetAgentByAgentIdPreviewWorkspaceEntriesPath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdPreviewWorkspaceEntriesQuery = z.object({
+  cursor: z.string().optional(),
+  limit: z.int().gte(1).lte(500).optional().default(200),
+  path: z.string().optional().default(''),
+})
+
+/**
+ * Workspace entries listed
+ */
+export const zGetAgentByAgentIdPreviewWorkspaceEntriesResponse = zWorkspaceEntriesResponse
+
+export const zDeleteAgentByAgentIdPreviewWorkspaceFilePath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zDeleteAgentByAgentIdPreviewWorkspaceFileQuery = z.object({
+  path: z.string(),
+})
+
+/**
+ * Workspace file deleted
+ */
+export const zDeleteAgentByAgentIdPreviewWorkspaceFileResponse = zWorkspaceDeleteResponse
+
+export const zGetAgentByAgentIdPreviewWorkspaceFilePath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdPreviewWorkspaceFileQuery = z.object({
+  path: z.string(),
+})
+
+/**
+ * Workspace file read
+ */
+export const zGetAgentByAgentIdPreviewWorkspaceFileResponse = zWorkspaceFileResponse
+
+export const zPutAgentByAgentIdPreviewWorkspaceFileBody = zWorkspaceFileWritePayload
+
+export const zPutAgentByAgentIdPreviewWorkspaceFilePath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Workspace file written
+ */
+export const zPutAgentByAgentIdPreviewWorkspaceFileResponse = zWorkspaceEntryResponse
+
+export const zPostAgentByAgentIdPreviewWorkspaceMoveBody = zWorkspaceMovePayload
+
+export const zPostAgentByAgentIdPreviewWorkspaceMovePath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Workspace entry moved
+ */
+export const zPostAgentByAgentIdPreviewWorkspaceMoveResponse = zWorkspaceEntryResponse
+
+export const zPostAgentByAgentIdPreviewWorkspaceRenameBody = zWorkspaceRenamePayload
+
+export const zPostAgentByAgentIdPreviewWorkspaceRenamePath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Workspace entry renamed
+ */
+export const zPostAgentByAgentIdPreviewWorkspaceRenameResponse = zWorkspaceEntryResponse
 
 export const zPostAgentByAgentIdPublishPath = z.object({
   agent_id: z.uuid(),

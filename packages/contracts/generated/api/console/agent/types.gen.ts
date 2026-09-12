@@ -88,6 +88,62 @@ export type ComposerSaveResponse = {
   version: number
 }
 
+export type WorkspaceDeleteResponse = {
+  deleted: boolean
+}
+
+export type WorkspaceDirectoryCreatePayload = {
+  parents?: boolean
+  path: string
+}
+
+export type WorkspaceEntryResponse = {
+  mtime: number
+  name: string
+  path: string
+  revision: string
+  size?: number | null
+  type: 'directory' | 'file' | 'other' | 'symlink'
+}
+
+export type WorkspaceEntriesResponse = {
+  entries: Array<WorkspaceEntryResponse>
+  next_cursor?: string | null
+  path: string
+  truncated?: boolean
+}
+
+export type WorkspaceFileResponse = {
+  binary: boolean
+  mtime: number
+  name: string
+  path: string
+  revision: string
+  size?: number | null
+  text?: string | null
+  truncated: boolean
+  type: 'directory' | 'file' | 'other' | 'symlink'
+}
+
+export type WorkspaceFileWritePayload = {
+  content: string
+  create_only?: boolean
+  expected_revision?: string | null
+  path: string
+}
+
+export type WorkspaceMovePayload = {
+  destination: string
+  overwrite?: boolean
+  source: string
+}
+
+export type WorkspaceRenamePayload = {
+  new_name: string
+  overwrite?: boolean
+  path: string
+}
+
 export type PublishResponse = {
   published: boolean
   snapshot_id: string
@@ -252,7 +308,7 @@ export type AgentSoulSdkConfig = {
   effort?: 'high' | 'low' | 'medium'
   max_budget_tokens?: number | null
   max_turns?: number
-  permission_mode?: 'acceptEdits' | 'default' | 'plan'
+  permission_mode?: 'acceptEdits' | 'auto' | 'bypassPermissions' | 'default' | 'plan'
 }
 
 export type AgentSoulToolsConfig = {
@@ -922,6 +978,26 @@ export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses = {
 export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse =
   GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses[keyof GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses]
 
+export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveData = {
+  body?: never
+  path: {
+    agent_id: string
+    request_id: string
+    session_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/sessions/{session_id}/interactions/{request_id}/resolve'
+}
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse =
+  PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponses]
+
 export type PostAgentByAgentIdPreviewSessionsBySessionIdMessagesData = {
   body?: never
   path: {
@@ -941,6 +1017,44 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponses = {
 export type PostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse =
   PostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponses]
 
+export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelData = {
+  body?: never
+  path: {
+    agent_id: string
+    session_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/sessions/{session_id}/runtime/model'
+}
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse =
+  PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponses]
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeData = {
+  body?: never
+  path: {
+    agent_id: string
+    session_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/sessions/{session_id}/runtime/permission-mode'
+}
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse =
+  PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponses]
+
 export type PostAgentByAgentIdPreviewSessionsBySessionIdStopData = {
   body?: never
   path: {
@@ -959,6 +1073,145 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses = {
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdStopResponse =
   PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses]
+
+export type DeleteAgentByAgentIdPreviewWorkspaceDirectoryData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    path: string
+    recursive?: boolean
+  }
+  url: '/agent/{agent_id}/preview/workspace/directory'
+}
+
+export type DeleteAgentByAgentIdPreviewWorkspaceDirectoryResponses = {
+  200: WorkspaceDeleteResponse
+}
+
+export type DeleteAgentByAgentIdPreviewWorkspaceDirectoryResponse =
+  DeleteAgentByAgentIdPreviewWorkspaceDirectoryResponses[keyof DeleteAgentByAgentIdPreviewWorkspaceDirectoryResponses]
+
+export type PostAgentByAgentIdPreviewWorkspaceDirectoryData = {
+  body: WorkspaceDirectoryCreatePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/workspace/directory'
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceDirectoryResponses = {
+  201: WorkspaceEntryResponse
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceDirectoryResponse =
+  PostAgentByAgentIdPreviewWorkspaceDirectoryResponses[keyof PostAgentByAgentIdPreviewWorkspaceDirectoryResponses]
+
+export type GetAgentByAgentIdPreviewWorkspaceEntriesData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: {
+    cursor?: string
+    limit?: number
+    path?: string
+  }
+  url: '/agent/{agent_id}/preview/workspace/entries'
+}
+
+export type GetAgentByAgentIdPreviewWorkspaceEntriesResponses = {
+  200: WorkspaceEntriesResponse
+}
+
+export type GetAgentByAgentIdPreviewWorkspaceEntriesResponse =
+  GetAgentByAgentIdPreviewWorkspaceEntriesResponses[keyof GetAgentByAgentIdPreviewWorkspaceEntriesResponses]
+
+export type DeleteAgentByAgentIdPreviewWorkspaceFileData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    path: string
+  }
+  url: '/agent/{agent_id}/preview/workspace/file'
+}
+
+export type DeleteAgentByAgentIdPreviewWorkspaceFileResponses = {
+  200: WorkspaceDeleteResponse
+}
+
+export type DeleteAgentByAgentIdPreviewWorkspaceFileResponse =
+  DeleteAgentByAgentIdPreviewWorkspaceFileResponses[keyof DeleteAgentByAgentIdPreviewWorkspaceFileResponses]
+
+export type GetAgentByAgentIdPreviewWorkspaceFileData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    path: string
+  }
+  url: '/agent/{agent_id}/preview/workspace/file'
+}
+
+export type GetAgentByAgentIdPreviewWorkspaceFileResponses = {
+  200: WorkspaceFileResponse
+}
+
+export type GetAgentByAgentIdPreviewWorkspaceFileResponse =
+  GetAgentByAgentIdPreviewWorkspaceFileResponses[keyof GetAgentByAgentIdPreviewWorkspaceFileResponses]
+
+export type PutAgentByAgentIdPreviewWorkspaceFileData = {
+  body: WorkspaceFileWritePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/workspace/file'
+}
+
+export type PutAgentByAgentIdPreviewWorkspaceFileResponses = {
+  200: WorkspaceEntryResponse
+}
+
+export type PutAgentByAgentIdPreviewWorkspaceFileResponse =
+  PutAgentByAgentIdPreviewWorkspaceFileResponses[keyof PutAgentByAgentIdPreviewWorkspaceFileResponses]
+
+export type PostAgentByAgentIdPreviewWorkspaceMoveData = {
+  body: WorkspaceMovePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/workspace/move'
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceMoveResponses = {
+  200: WorkspaceEntryResponse
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceMoveResponse =
+  PostAgentByAgentIdPreviewWorkspaceMoveResponses[keyof PostAgentByAgentIdPreviewWorkspaceMoveResponses]
+
+export type PostAgentByAgentIdPreviewWorkspaceRenameData = {
+  body: WorkspaceRenamePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/workspace/rename'
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceRenameResponses = {
+  200: WorkspaceEntryResponse
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceRenameResponse =
+  PostAgentByAgentIdPreviewWorkspaceRenameResponses[keyof PostAgentByAgentIdPreviewWorkspaceRenameResponses]
 
 export type PostAgentByAgentIdPublishData = {
   body?: never

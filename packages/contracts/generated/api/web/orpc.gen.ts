@@ -41,8 +41,14 @@ import {
   zPatchConversationsByCIdPinResponse,
   zPatchConversationsByCIdUnpinPath,
   zPatchConversationsByCIdUnpinResponse,
+  zPostAgentSessionsBySessionIdInteractionsByRequestIdResolvePath,
+  zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse,
   zPostAgentSessionsBySessionIdMessagesPath,
   zPostAgentSessionsBySessionIdMessagesResponse,
+  zPostAgentSessionsBySessionIdRuntimeModelPath,
+  zPostAgentSessionsBySessionIdRuntimeModelResponse,
+  zPostAgentSessionsBySessionIdRuntimePermissionModePath,
+  zPostAgentSessionsBySessionIdRuntimePermissionModeResponse,
   zPostAgentSessionsBySessionIdStopPath,
   zPostAgentSessionsBySessionIdStopResponse,
   zPostAgentSessionsResponse,
@@ -105,6 +111,29 @@ export const post = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
+    operationId: 'postAgentSessionsBySessionIdInteractionsByRequestIdResolve',
+    path: '/agent/sessions/{session_id}/interactions/{request_id}/resolve',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zPostAgentSessionsBySessionIdInteractionsByRequestIdResolvePath }))
+  .output(zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse)
+
+export const resolve = {
+  post,
+}
+
+export const byRequestId = {
+  resolve,
+}
+
+export const interactions = {
+  byRequestId,
+}
+
+export const post2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
     operationId: 'postAgentSessionsBySessionIdMessages',
     path: '/agent/sessions/{session_id}/messages',
     tags: ['web'],
@@ -113,10 +142,45 @@ export const post = oc
   .output(zPostAgentSessionsBySessionIdMessagesResponse)
 
 export const messages = {
-  post,
+  post: post2,
 }
 
-export const post2 = oc
+export const post3 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentSessionsBySessionIdRuntimeModel',
+    path: '/agent/sessions/{session_id}/runtime/model',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zPostAgentSessionsBySessionIdRuntimeModelPath }))
+  .output(zPostAgentSessionsBySessionIdRuntimeModelResponse)
+
+export const model = {
+  post: post3,
+}
+
+export const post4 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentSessionsBySessionIdRuntimePermissionMode',
+    path: '/agent/sessions/{session_id}/runtime/permission-mode',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zPostAgentSessionsBySessionIdRuntimePermissionModePath }))
+  .output(zPostAgentSessionsBySessionIdRuntimePermissionModeResponse)
+
+export const permissionMode = {
+  post: post4,
+}
+
+export const runtime = {
+  model,
+  permissionMode,
+}
+
+export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -128,7 +192,7 @@ export const post2 = oc
   .output(zPostAgentSessionsBySessionIdStopResponse)
 
 export const stop = {
-  post: post2,
+  post: post5,
 }
 
 export const get2 = oc
@@ -145,7 +209,9 @@ export const get2 = oc
 export const bySessionId = {
   get: get2,
   events,
+  interactions,
   messages,
+  runtime,
   stop,
 }
 
@@ -159,7 +225,7 @@ export const get3 = oc
   })
   .output(zGetAgentSessionsResponse)
 
-export const post3 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -171,7 +237,7 @@ export const post3 = oc
 
 export const sessions = {
   get: get3,
-  post: post3,
+  post: post6,
   bySessionId,
 }
 
@@ -184,7 +250,7 @@ export const agent = {
  *
  * Convert audio file to text using speech-to-text service.
  */
-export const post4 = oc
+export const post7 = oc
   .route({
     description: 'Convert audio file to text using speech-to-text service.',
     inputStructure: 'detailed',
@@ -197,13 +263,13 @@ export const post4 = oc
   .output(zPostAudioToTextResponse)
 
 export const audioToText = {
-  post: post4,
+  post: post7,
 }
 
 /**
  * Stop a running chat message task.
  */
-export const post5 = oc
+export const post8 = oc
   .route({
     description: 'Stop a running chat message task.',
     inputStructure: 'detailed',
@@ -216,7 +282,7 @@ export const post5 = oc
   .output(zPostChatMessagesByTaskIdStopResponse)
 
 export const stop2 = {
-  post: post5,
+  post: post8,
 }
 
 export const byTaskId = {
@@ -226,7 +292,7 @@ export const byTaskId = {
 /**
  * Create a chat message for conversational applications.
  */
-export const post6 = oc
+export const post9 = oc
   .route({
     description: 'Create a chat message for conversational applications.',
     inputStructure: 'detailed',
@@ -239,14 +305,14 @@ export const post6 = oc
   .output(zPostChatMessagesResponse)
 
 export const chatMessages = {
-  post: post6,
+  post: post9,
   byTaskId,
 }
 
 /**
  * Stop a running completion message task.
  */
-export const post7 = oc
+export const post10 = oc
   .route({
     description: 'Stop a running completion message task.',
     inputStructure: 'detailed',
@@ -259,7 +325,7 @@ export const post7 = oc
   .output(zPostCompletionMessagesByTaskIdStopResponse)
 
 export const stop3 = {
-  post: post7,
+  post: post10,
 }
 
 export const byTaskId2 = {
@@ -269,7 +335,7 @@ export const byTaskId2 = {
 /**
  * Create a completion message for text generation applications.
  */
-export const post8 = oc
+export const post11 = oc
   .route({
     description: 'Create a completion message for text generation applications.',
     inputStructure: 'detailed',
@@ -282,14 +348,14 @@ export const post8 = oc
   .output(zPostCompletionMessagesResponse)
 
 export const completionMessages = {
-  post: post8,
+  post: post11,
   byTaskId: byTaskId2,
 }
 
 /**
  * Rename a specific conversation with a custom name or auto-generate one.
  */
-export const post9 = oc
+export const post12 = oc
   .route({
     description: 'Rename a specific conversation with a custom name or auto-generate one.',
     inputStructure: 'detailed',
@@ -308,7 +374,7 @@ export const post9 = oc
   .output(zPostConversationsByCIdNameResponse)
 
 export const name = {
-  post: post9,
+  post: post12,
 }
 
 /**
@@ -395,7 +461,7 @@ export const conversations = {
 /**
  * Verify email code and complete login
  */
-export const post10 = oc
+export const post13 = oc
   .route({
     description: 'Verify email code and complete login',
     inputStructure: 'detailed',
@@ -408,13 +474,13 @@ export const post10 = oc
   .output(zPostEmailCodeLoginValidityResponse)
 
 export const validity = {
-  post: post10,
+  post: post13,
 }
 
 /**
  * Send email verification code for login
  */
-export const post11 = oc
+export const post14 = oc
   .route({
     description: 'Send email verification code for login',
     inputStructure: 'detailed',
@@ -427,7 +493,7 @@ export const post11 = oc
   .output(zPostEmailCodeLoginResponse)
 
 export const emailCodeLogin = {
-  post: post11,
+  post: post14,
   validity,
 }
 
@@ -457,7 +523,7 @@ export const emailCodeLogin = {
  * FileTooLargeError: File exceeds size limit
  * UnsupportedFileTypeError: File type not supported
  */
-export const post12 = oc
+export const post15 = oc
   .route({
     description:
       'Upload a file for use in web applications\nAccepts file uploads for use within web applications, supporting\nmultiple file types with automatic validation and storage.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user uploading the file\n\nForm Parameters:\n    file: The file to upload (required)\n    source: Optional source type (datasets or None)\n\nReturns:\n    dict: File information including ID, URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    NoFileUploadedError: No file provided in request\n    TooManyFilesError: Multiple files provided (only one allowed)\n    FilenameNotExistsError: File has no filename\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
@@ -472,7 +538,7 @@ export const post12 = oc
   .output(zPostFilesUploadResponse)
 
 export const upload = {
-  post: post12,
+  post: post15,
 }
 
 export const files = {
@@ -482,7 +548,7 @@ export const files = {
 /**
  * Reset user password with verification token
  */
-export const post13 = oc
+export const post16 = oc
   .route({
     description: 'Reset user password with verification token',
     inputStructure: 'detailed',
@@ -495,13 +561,13 @@ export const post13 = oc
   .output(zPostForgotPasswordResetsResponse)
 
 export const resets = {
-  post: post13,
+  post: post16,
 }
 
 /**
  * Verify password reset token validity
  */
-export const post14 = oc
+export const post17 = oc
   .route({
     description: 'Verify password reset token validity',
     inputStructure: 'detailed',
@@ -514,13 +580,13 @@ export const post14 = oc
   .output(zPostForgotPasswordValidityResponse)
 
 export const validity2 = {
-  post: post14,
+  post: post17,
 }
 
 /**
  * Send password reset email
  */
-export const post15 = oc
+export const post18 = oc
   .route({
     description: 'Send password reset email',
     inputStructure: 'detailed',
@@ -533,7 +599,7 @@ export const post15 = oc
   .output(zPostForgotPasswordResponse)
 
 export const forgotPassword = {
-  post: post15,
+  post: post18,
   resets,
   validity: validity2,
 }
@@ -562,7 +628,7 @@ export const status = {
  *
  * Authenticate user for web application access
  */
-export const post16 = oc
+export const post19 = oc
   .route({
     description: 'Authenticate user for web application access',
     inputStructure: 'detailed',
@@ -576,14 +642,14 @@ export const post16 = oc
   .output(zPostLoginResponse)
 
 export const login = {
-  post: post16,
+  post: post19,
   status,
 }
 
 /**
  * Logout user from web application
  */
-export const post17 = oc
+export const post20 = oc
   .route({
     description: 'Logout user from web application',
     inputStructure: 'detailed',
@@ -595,13 +661,13 @@ export const post17 = oc
   .output(zPostLogoutResponse)
 
 export const logout = {
-  post: post17,
+  post: post20,
 }
 
 /**
  * Submit feedback (like/dislike) for a specific message.
  */
-export const post18 = oc
+export const post21 = oc
   .route({
     description: 'Submit feedback (like/dislike) for a specific message.',
     inputStructure: 'detailed',
@@ -620,7 +686,7 @@ export const post18 = oc
   .output(zPostMessagesByMessageIdFeedbacksResponse)
 
 export const feedbacks = {
-  post: post18,
+  post: post21,
 }
 
 /**
@@ -776,7 +842,7 @@ export const passport = {
  * FileTooLargeError: File exceeds size limit
  * UnsupportedFileTypeError: File type not supported
  */
-export const post19 = oc
+export const post22 = oc
   .route({
     description:
       'Upload a file from a remote URL\nDownloads a file from the provided remote URL and uploads it\nto the platform storage for use in web applications.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user making the request\n\nJSON Parameters:\n    url: The remote URL to download the file from (required)\n\nReturns:\n    dict: File information including ID, signed URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    RemoteFileUploadError: Failed to fetch file from remote URL\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
@@ -792,7 +858,7 @@ export const post19 = oc
   .output(zPostRemoteFilesUploadResponse)
 
 export const upload2 = {
-  post: post19,
+  post: post22,
 }
 
 /**
@@ -874,7 +940,7 @@ export const get13 = oc
 /**
  * Save a specific message for later reference.
  */
-export const post20 = oc
+export const post23 = oc
   .route({
     description: 'Save a specific message for later reference.',
     inputStructure: 'detailed',
@@ -888,7 +954,7 @@ export const post20 = oc
 
 export const savedMessages = {
   get: get13,
-  post: post20,
+  post: post23,
   byMessageId: byMessageId2,
 }
 
@@ -944,7 +1010,7 @@ export const systemFeatures = {
  *
  * Convert text to audio using text-to-speech service.
  */
-export const post21 = oc
+export const post24 = oc
   .route({
     description: 'Convert text to audio using text-to-speech service.',
     inputStructure: 'detailed',
@@ -958,7 +1024,7 @@ export const post21 = oc
   .output(zPostTextToAudioResponse)
 
 export const textToAudio = {
-  post: post21,
+  post: post24,
 }
 
 /**
