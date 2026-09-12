@@ -53,6 +53,7 @@ class WorkspacePage:
     path: str
     entries: tuple[WorkspaceEntry, ...]
     next_cursor: str | None = None
+    truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)

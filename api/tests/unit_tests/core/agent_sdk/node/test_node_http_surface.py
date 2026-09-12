@@ -163,7 +163,7 @@ class FakeContainerCleaner:
 
 
 def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
-    from core.agent_sdk.adapters.secure_posix_workspace_store import SecurePosixWorkspaceStore
+    from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
     manager = FakeContainerManager(order_log=order_log)
     proxy = proxy or FakeRunnerProxy(order_log=order_log)

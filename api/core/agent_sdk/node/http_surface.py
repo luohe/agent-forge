@@ -356,7 +356,7 @@ def _page_json(page: WorkspacePage) -> dict[str, object]:
         "path": page.path,
         "entries": [_entry_json(entry) for entry in page.entries],
         "next_cursor": page.next_cursor,
-        "truncated": page.next_cursor is not None,
+        "truncated": page.truncated,
     }
 
 
@@ -381,9 +381,17 @@ def _workspace_path(raw: str | None, *, allow_root: bool = False) -> WorkspacePa
 
 async def _workspace_call(request: web.Request, operation):
     store = await _file_store(request, _key(request))
-    try:
+
+    def invoke():
         with store:
-            return await asyncio.to_thread(operation, store)
+            return operation(store)
+
+    task = asyncio.create_task(asyncio.to_thread(invoke))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
     except WorkspaceEntryNotFound as error:
         raise web.HTTPNotFound(
             text=json.dumps({"code": "workspace_entry_not_found"}), content_type="application/json"
@@ -423,7 +431,16 @@ async def _workspace_call(request: web.Request, operation):
 
 async def _workspace_entries(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"), allow_root=True)
-    page = await _workspace_call(request, lambda store: store.list_dir(path))
+    try:
+        limit = min(int(request.query.get("limit", "200")), 500)
+    except ValueError as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
+        ) from error
+    if limit < 1:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    cursor = request.query.get("cursor")
+    page = await _workspace_call(request, lambda store: store.list_dir(path, cursor=cursor, limit=limit))
     return web.json_response(_page_json(page))
 
 
@@ -505,7 +522,16 @@ async def _files_upload(request: web.Request) -> web.Response:
     if field is None:
         raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
     filename = os.path.basename(field.filename or "file") or "file"
-    content = await field.read(decode=False)
+    content = bytearray()
+    while chunk := await field.read_chunk():
+        content.extend(chunk)
+        if len(content) > 1024 * 1024:
+            raise web.HTTPRequestEntityTooLarge(
+                max_size=1024 * 1024,
+                actual_size=len(content),
+                text=json.dumps({"code": "workspace_file_too_large"}),
+                content_type="application/json",
+            )
 
     def upload(store):
         uploads = WorkspacePath.parse("uploads")
@@ -520,7 +546,7 @@ async def _files_upload(request: web.Request) -> web.Response:
             candidate = WorkspacePath.parse(f"uploads/{candidate_name}")
             try:
                 entry = store.write_file(
-                    WriteFileCommand(path=candidate, content=content, create_only=True, mode=0o755)
+                    WriteFileCommand(path=candidate, content=bytes(content), create_only=True, mode=0o755)
                 )
                 return entry
             except WorkspaceDestinationExists:

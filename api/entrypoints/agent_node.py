@@ -27,10 +27,10 @@ from core.agent_sdk.adapters.docker_app_runtime import (
     DockerContainerIndex,
     create_docker_client,
 )
-from core.agent_sdk.adapters.secure_posix_workspace_store import SecurePosixWorkspaceStore
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app
+from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
 
 def sample_resources(apps_root: str) -> dict[str, float | int]:

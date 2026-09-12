@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from core.agent_sdk.adapters.secure_posix_workspace_store import SecurePosixWorkspaceStore
 from core.agent_sdk.application.workspace.contracts import (
     CreateDirectoryCommand,
     DeleteDirectoryCommand,
@@ -24,6 +23,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceNotAFile,
     WorkspaceRootOperationForbidden,
 )
+from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
 
 @pytest.fixture
@@ -86,6 +86,20 @@ def test_list_directories_first_with_stable_names(store: SecurePosixWorkspaceSto
 
     entries = store.list_dir(WorkspacePath.root()).entries
     assert [entry.name for entry in entries] == ["a-dir", "z-dir", "A.txt", "b.txt"]
+
+
+def test_list_directory_is_bounded(store: SecurePosixWorkspaceStore) -> None:
+    for name in ("a.txt", "b.txt", "c.txt"):
+        store.write_file(WriteFileCommand(path=WorkspacePath.parse(name), content=b"x"))
+
+    first = store.list_dir(WorkspacePath.root(), limit=2)
+    second = store.list_dir(WorkspacePath.root(), cursor=first.next_cursor, limit=2)
+
+    assert [entry.name for entry in first.entries] == ["a.txt", "b.txt"]
+    assert first.truncated is True
+    assert first.next_cursor == "b.txt"
+    assert [entry.name for entry in second.entries] == ["c.txt"]
+    assert second.truncated is False
 
 
 def test_read_rejects_directory(store: SecurePosixWorkspaceStore) -> None:
@@ -225,14 +239,20 @@ def test_rename_and_move_without_overwrite(store: SecurePosixWorkspaceStore) -> 
         )
 
 
+@pytest.mark.parametrize("new_name", ["", "../escape", "nested/name", 123, None])
+def test_rename_rejects_invalid_basename(store: SecurePosixWorkspaceStore, new_name) -> None:
+    store.write_file(WriteFileCommand(path=WorkspacePath.parse("file.txt"), content=b"x"))
+
+    with pytest.raises((WorkspaceInvalidPath, WorkspaceRootOperationForbidden)):
+        store.rename(RenameCommand(source=WorkspacePath.parse("file.txt"), new_name=new_name))
+
+
 def test_move_rejects_directory_descendant(store: SecurePosixWorkspaceStore) -> None:
     store.create_directory(CreateDirectoryCommand(path=WorkspacePath.parse("src")))
     store.create_directory(CreateDirectoryCommand(path=WorkspacePath.parse("src/child")))
 
     with pytest.raises(WorkspaceInvalidMove):
-        store.move(
-            MoveCommand(source=WorkspacePath.parse("src"), destination=WorkspacePath.parse("src/child/moved"))
-        )
+        store.move(MoveCommand(source=WorkspacePath.parse("src"), destination=WorkspacePath.parse("src/child/moved")))
 
 
 def test_root_mutations_are_rejected(store: SecurePosixWorkspaceStore) -> None:

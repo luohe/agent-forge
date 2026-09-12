@@ -49,10 +49,13 @@ class SecurePosixWorkspaceStore:
             raise WorkspaceInvalidPath("workspace root must be a real directory")
         self.root = root
         self._root_fd = os.open(root, _OPEN_DIRECTORY_FLAGS)
-        opened = os.fstat(self._root_fd)
-        if (root_stat.st_dev, root_stat.st_ino) != (opened.st_dev, opened.st_ino):
+        try:
+            opened = os.fstat(self._root_fd)
+            if (root_stat.st_dev, root_stat.st_ino) != (opened.st_dev, opened.st_ino):
+                raise WorkspaceIOConflict("workspace root changed while opening")
+        except BaseException:
             self.close()
-            raise WorkspaceIOConflict("workspace root changed while opening")
+            raise
 
     def __enter__(self) -> SecurePosixWorkspaceStore:
         return self
@@ -129,10 +132,17 @@ class SecurePosixWorkspaceStore:
         with self._parent_fd(path) as (parent_fd, name):
             return self._entry(path.value, name, self._stat_at(parent_fd, name))
 
-    def list_dir(self, path: WorkspacePath) -> WorkspacePage:
+    def list_dir(self, path: WorkspacePath, *, cursor: str | None = None, limit: int = 200) -> WorkspacePage:
+        if limit < 1:
+            raise ValueError("limit must be positive")
         with self._directory_fd(path.parts) as directory_fd:
+            names = sorted(os.listdir(directory_fd), key=lambda name: (name.casefold(), name))
+            if cursor is not None:
+                names = [name for name in names if name > cursor]
+            truncated = len(names) > limit
+            names = names[:limit]
             entries: list[WorkspaceEntry] = []
-            for name in os.listdir(directory_fd):
+            for name in names:
                 try:
                     result = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
                 except FileNotFoundError:
@@ -142,7 +152,8 @@ class SecurePosixWorkspaceStore:
         entries.sort(
             key=lambda entry: (entry.kind is not WorkspaceEntryKind.DIRECTORY, entry.name.casefold(), entry.name)
         )
-        return WorkspacePage(path=path.value, entries=tuple(entries))
+        next_cursor = names[-1] if truncated and names else None
+        return WorkspacePage(path=path.value, entries=tuple(entries), next_cursor=next_cursor, truncated=truncated)
 
     def read_file(self, path: WorkspacePath, *, max_bytes: int) -> WorkspaceFile:
         if max_bytes < 0:
@@ -277,7 +288,10 @@ class SecurePosixWorkspaceStore:
         os.rmdir(name, dir_fd=parent_fd)
 
     def rename(self, command: RenameCommand) -> WorkspaceEntry:
-        new_path = WorkspacePath.parse("/".join((*command.source.parts[:-1], command.new_name)))
+        new_name = WorkspacePath.parse(command.new_name)
+        if len(new_name.parts) != 1:
+            raise WorkspaceInvalidPath("workspace entry name must be a basename")
+        new_path = WorkspacePath.parse("/".join((*command.source.parts[:-1], new_name.value)))
         return self._move(command.source, new_path)
 
     def move(self, command: MoveCommand) -> WorkspaceEntry:
