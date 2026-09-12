@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -12,6 +14,30 @@ from typing import Any, Protocol
 from aiohttp import web
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from core.agent_sdk.application.workspace.contracts import (
+    CreateDirectoryCommand,
+    DeleteDirectoryCommand,
+    MoveCommand,
+    RenameCommand,
+    WorkspaceEntry,
+    WorkspaceFile,
+    WorkspacePage,
+    WorkspacePath,
+    WriteFileCommand,
+)
+from core.agent_sdk.application.workspace.errors import (
+    WorkspaceDestinationExists,
+    WorkspaceDirectoryNotEmpty,
+    WorkspaceEntryNotFound,
+    WorkspaceInvalidMove,
+    WorkspaceInvalidPath,
+    WorkspaceIOConflict,
+    WorkspaceNotADirectory,
+    WorkspaceNotAFile,
+    WorkspaceOperationTooLarge,
+    WorkspaceOperationUnsupported,
+    WorkspaceRootOperationForbidden,
+)
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
 
@@ -314,29 +340,201 @@ async def _file_store(request: web.Request, key: RuntimeInstanceKey):
     return request.app[_FILE_STORE_FACTORY_KEY](key, data_path)
 
 
+def _entry_json(entry: WorkspaceEntry) -> dict[str, object]:
+    return {
+        "path": entry.path,
+        "name": entry.name,
+        "type": entry.kind.value,
+        "size": entry.size,
+        "mtime": entry.mtime_ns,
+        "revision": entry.revision,
+    }
+
+
+def _page_json(page: WorkspacePage) -> dict[str, object]:
+    return {
+        "path": page.path,
+        "entries": [_entry_json(entry) for entry in page.entries],
+        "next_cursor": page.next_cursor,
+        "truncated": page.next_cursor is not None,
+    }
+
+
+def _file_json(file: WorkspaceFile) -> dict[str, object]:
+    try:
+        text = file.content.decode("utf-8")
+        binary = False
+    except UnicodeDecodeError:
+        text = None
+        binary = True
+    return {
+        **_entry_json(file.entry),
+        "binary": binary,
+        "text": text,
+        "truncated": file.truncated,
+    }
+
+
+def _workspace_path(raw: str | None, *, allow_root: bool = False) -> WorkspacePath:
+    return WorkspacePath.parse(raw or "", allow_root=allow_root)
+
+
+async def _workspace_call(request: web.Request, operation):
+    store = await _file_store(request, _key(request))
+    try:
+        with store:
+            return await asyncio.to_thread(operation, store)
+    except WorkspaceEntryNotFound as error:
+        raise web.HTTPNotFound(
+            text=json.dumps({"code": "workspace_entry_not_found"}), content_type="application/json"
+        ) from error
+    except (WorkspaceInvalidPath, WorkspaceRootOperationForbidden, WorkspaceInvalidMove) as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "workspace_invalid_path"}), content_type="application/json"
+        ) from error
+    except WorkspaceOperationTooLarge as error:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=0,
+            actual_size=0,
+            text=json.dumps({"code": "workspace_operation_too_large"}),
+            content_type="application/json",
+        ) from error
+    except WorkspaceOperationUnsupported as error:
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "workspace_operation_unsupported"}), content_type="application/json"
+        ) from error
+    except WorkspaceDestinationExists as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "workspace_entry_exists"}), content_type="application/json"
+        ) from error
+    except WorkspaceDirectoryNotEmpty as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "workspace_directory_not_empty"}), content_type="application/json"
+        ) from error
+    except (WorkspaceNotAFile, WorkspaceNotADirectory) as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "workspace_entry_type_conflict"}), content_type="application/json"
+        ) from error
+    except WorkspaceIOConflict as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "workspace_io_conflict"}), content_type="application/json"
+        ) from error
+
+
+async def _workspace_entries(request: web.Request) -> web.Response:
+    path = _workspace_path(request.query.get("path"), allow_root=True)
+    page = await _workspace_call(request, lambda store: store.list_dir(path))
+    return web.json_response(_page_json(page))
+
+
+async def _workspace_file_read(request: web.Request) -> web.Response:
+    path = _workspace_path(request.query.get("path"))
+    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=1024 * 1024))
+    return web.json_response(_file_json(file))
+
+
+async def _workspace_file_write(request: web.Request) -> web.Response:
+    body = await request.json()
+    path = _workspace_path(body.get("path"))
+    content = body.get("content")
+    if not isinstance(content, str):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    encoded = content.encode()
+    if len(encoded) > 1024 * 1024:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=1024 * 1024,
+            actual_size=len(encoded),
+            text=json.dumps({"code": "workspace_file_too_large"}),
+            content_type="application/json",
+        )
+    command = WriteFileCommand(path=path, content=encoded, create_only=body.get("create_only") is True)
+    entry = await _workspace_call(request, lambda store: store.write_file(command))
+    return web.json_response(_entry_json(entry))
+
+
+async def _workspace_directory_create(request: web.Request) -> web.Response:
+    body = await request.json()
+    command = CreateDirectoryCommand(path=_workspace_path(body.get("path")))
+    entry = await _workspace_call(request, lambda store: store.create_directory(command))
+    return web.json_response(_entry_json(entry))
+
+
+async def _workspace_file_delete(request: web.Request) -> web.Response:
+    path = _workspace_path(request.query.get("path"))
+    await _workspace_call(request, lambda store: store.delete_file(path))
+    return web.json_response({"deleted": True})
+
+
+async def _workspace_directory_delete(request: web.Request) -> web.Response:
+    path = _workspace_path(request.query.get("path"))
+    raw_recursive = request.query.get("recursive", "false")
+    if raw_recursive not in {"true", "false"}:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    command = DeleteDirectoryCommand(path=path, recursive=raw_recursive == "true")
+    await _workspace_call(request, lambda store: store.delete_directory(command))
+    return web.json_response({"deleted": True})
+
+
+async def _workspace_rename(request: web.Request) -> web.Response:
+    body = await request.json()
+    command = RenameCommand(source=_workspace_path(body.get("path")), new_name=body.get("new_name", ""))
+    entry = await _workspace_call(request, lambda store: store.rename(command))
+    return web.json_response(_entry_json(entry))
+
+
+async def _workspace_move(request: web.Request) -> web.Response:
+    body = await request.json()
+    command = MoveCommand(
+        source=_workspace_path(body.get("source")), destination=_workspace_path(body.get("destination"))
+    )
+    entry = await _workspace_call(request, lambda store: store.move(command))
+    return web.json_response(_entry_json(entry))
+
+
 async def _files_list(request: web.Request) -> web.Response:
-    scope = request.query.get("scope", "workspace")
-    entries = (await _file_store(request, _key(request))).list(scope)
-    return web.json_response({"scope": scope, "entries": entries})
+    if request.query.get("scope", "workspace") != "workspace":
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_scope"}), content_type="application/json")
+    path = _workspace_path(request.query.get("path"), allow_root=True)
+    page = await _workspace_call(request, lambda store: store.list_dir(path))
+    return web.json_response({"scope": "workspace", "entries": [entry.name for entry in page.entries]})
 
 
 async def _files_upload(request: web.Request) -> web.Response:
-    store = await _file_store(request, _key(request))
     reader = await request.multipart()
     field = await reader.next()
     if field is None:
         raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
-    filename = field.filename or "file"
+    filename = os.path.basename(field.filename or "file") or "file"
     content = await field.read(decode=False)
-    rel_path = store.enforce_upload_naming(filename)
-    store.write(rel_path, content)
-    return web.json_response({"path": rel_path, "name": filename, "size": len(content)})
+
+    def upload(store):
+        uploads = WorkspacePath.parse("uploads")
+        try:
+            store.create_directory(CreateDirectoryCommand(path=uploads))
+        except WorkspaceDestinationExists:
+            pass
+        stem, extension = os.path.splitext(filename)
+        version = 0
+        while True:
+            candidate_name = filename if version == 0 else f"{stem}-v{version}{extension}"
+            candidate = WorkspacePath.parse(f"uploads/{candidate_name}")
+            try:
+                entry = store.write_file(
+                    WriteFileCommand(path=candidate, content=content, create_only=True, mode=0o755)
+                )
+                return entry
+            except WorkspaceDestinationExists:
+                version += 1
+
+    entry = await _workspace_call(request, upload)
+    return web.json_response({"path": f"workspace/{entry.path}", "name": filename, "size": len(content)})
 
 
 async def _files_delete(request: web.Request) -> web.Response:
-    scope = request.query.get("scope", "workspace")
-    rel = request.query.get("path", "")
-    (await _file_store(request, _key(request))).delete(f"{scope}/{rel}" if rel else scope)
+    if request.query.get("scope", "workspace") != "workspace":
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_scope"}), content_type="application/json")
+    path = _workspace_path(request.query.get("path"))
+    await _workspace_call(request, lambda store: store.delete_file(path))
     return web.json_response({"deleted": True})
 
 
@@ -379,6 +577,14 @@ def create_node_app(
     app.router.add_get(f"{prefix}/files", _files_list)
     app.router.add_post(f"{prefix}/files", _files_upload)
     app.router.add_delete(f"{prefix}/files", _files_delete)
+    app.router.add_get(f"{prefix}/workspace/entries", _workspace_entries)
+    app.router.add_get(f"{prefix}/workspace/file", _workspace_file_read)
+    app.router.add_put(f"{prefix}/workspace/file", _workspace_file_write)
+    app.router.add_post(f"{prefix}/workspace/directory", _workspace_directory_create)
+    app.router.add_delete(f"{prefix}/workspace/file", _workspace_file_delete)
+    app.router.add_delete(f"{prefix}/workspace/directory", _workspace_directory_delete)
+    app.router.add_post(f"{prefix}/workspace/rename", _workspace_rename)
+    app.router.add_post(f"{prefix}/workspace/move", _workspace_move)
 
     app.on_startup.append(_make_startup_cleanup(container_cleaner))
     return app

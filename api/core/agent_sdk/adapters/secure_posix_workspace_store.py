@@ -208,7 +208,10 @@ class SecurePosixWorkspaceStore:
             finally:
                 os.close(file_fd)
             try:
-                os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+                if command.create_only:
+                    self._rename_no_replace(parent_fd, temporary, parent_fd, name)
+                else:
+                    os.replace(temporary, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
                 self._sync_directory(parent_fd)
             finally:
                 try:

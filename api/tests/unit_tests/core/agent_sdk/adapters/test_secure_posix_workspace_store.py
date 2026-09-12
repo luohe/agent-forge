@@ -115,6 +115,24 @@ def test_create_only_does_not_replace_existing_file(store: SecurePosixWorkspaceS
     assert store.read_file(path, max_bytes=10).content == b"old"
 
 
+def test_create_only_commit_detects_destination_created_during_write(
+    store: SecurePosixWorkspaceStore, workspace_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = WorkspacePath.parse("note.txt")
+    original = store._rename_no_replace
+
+    def race(source_fd: int, source: str, destination_fd: int, destination: str) -> None:
+        (workspace_root / destination).write_bytes(b"other")
+        original(source_fd, source, destination_fd, destination)
+
+    monkeypatch.setattr(store, "_rename_no_replace", race)
+    with pytest.raises(WorkspaceDestinationExists):
+        store.write_file(WriteFileCommand(path=path, content=b"new", create_only=True))
+
+    assert (workspace_root / "note.txt").read_bytes() == b"other"
+    assert not any(entry.name.startswith(".workspace-tmp-") for entry in workspace_root.iterdir())
+
+
 def test_atomic_write_failure_preserves_existing_file(
     store: SecurePosixWorkspaceStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

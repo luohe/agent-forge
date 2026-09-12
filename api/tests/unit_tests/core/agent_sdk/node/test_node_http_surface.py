@@ -9,6 +9,7 @@ labelled containers are all asserted without Docker, Redis, or the network.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
@@ -162,14 +163,14 @@ class FakeContainerCleaner:
 
 
 def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
-    from core.agent_sdk.node.local_file_store import LocalFileStore
+    from core.agent_sdk.adapters.secure_posix_workspace_store import SecurePosixWorkspaceStore
 
     manager = FakeContainerManager(order_log=order_log)
     proxy = proxy or FakeRunnerProxy(order_log=order_log)
 
-    def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> LocalFileStore:
+    def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> SecurePosixWorkspaceStore:
         assert data_path is not None
-        return LocalFileStore(app_id=key.app_id, data_path=data_path)
+        return SecurePosixWorkspaceStore(root=Path(data_path) / "workspace")
 
     app = create_node_app(
         node_id="node-a",
@@ -184,6 +185,7 @@ def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
 
 def _bind(manager: FakeContainerManager, tmp_root, *, app_id: str = "app-1", role=RuntimeRole.PREVIEW) -> None:
     key = RuntimeInstanceKey(app_id=app_id, role=role)
+    (tmp_root / app_id / "workspace").mkdir(parents=True, exist_ok=True)
     manager.bindings[key] = ("instance-1", 3, str(tmp_root / app_id))
 
 
@@ -245,15 +247,15 @@ def test_invalid_runtime_role_is_rejected(tmp_path) -> None:
 
 def test_files_work_without_running_container(tmp_path) -> None:
     async def run() -> None:
-        (tmp_path / "app-1" / "claude").mkdir(parents=True)
-        (tmp_path / "app-1" / "claude" / "session.json").write_text("{}")
+        (tmp_path / "app-1" / "workspace").mkdir(parents=True)
+        (tmp_path / "app-1" / "workspace" / "session.json").write_text("{}")
 
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.get(f"/nodes/apps/app-1/roles/preview/files?{_file_query('claude')}")
+            r = await client.get(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}")
             assert r.status == 200
             body = await r.text()
             assert "session.json" in body
@@ -435,7 +437,7 @@ def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
         _bind(manager, tmp_path)
         # Seed the app's local dir (workspace + claude) as if it had been provisioned.
         app_dir = tmp_path / "app-1"
-        (app_dir / "workspace").mkdir(parents=True)
+        (app_dir / "workspace").mkdir(parents=True, exist_ok=True)
         (app_dir / "claude").mkdir(parents=True)
         (app_dir / "claude" / "session.jsonl").write_text("history")
 
@@ -466,7 +468,7 @@ def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
         app_dir = tmp_path / "app-1"
-        (app_dir / "workspace").mkdir(parents=True)
+        (app_dir / "workspace").mkdir(parents=True, exist_ok=True)
         (app_dir / "claude").mkdir(parents=True)
         (app_dir / "claude" / "session.jsonl").write_text("history")
 
@@ -641,6 +643,85 @@ def test_file_upload_writes_under_uploads(tmp_path) -> None:
             result = await r.json()
             assert result["name"] == "report.pdf"
             assert (tmp_path / "app-1" / "workspace" / "uploads" / "report.pdf").read_bytes() == b"data"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_crud_routes_work_without_running_container(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        base = "/nodes/apps/app-1/roles/preview/workspace"
+        identity = "instance_id=instance-1&generation=3"
+        try:
+            created_dir = await client.post(f"{base}/directory?{identity}", json={"path": "src"})
+            assert created_dir.status == 200
+
+            written = await client.put(
+                f"{base}/file?{identity}", json={"path": "src/main.py", "content": "print('hi')"}
+            )
+            assert written.status == 200
+            assert (await written.json())["type"] == "file"
+
+            listed = await client.get(f"{base}/entries?{identity}&path=src")
+            assert [entry["name"] for entry in (await listed.json())["entries"]] == ["main.py"]
+
+            read = await client.get(f"{base}/file?{identity}&path=src%2Fmain.py")
+            assert (await read.json())["text"] == "print('hi')"
+
+            renamed = await client.post(
+                f"{base}/rename?{identity}", json={"path": "src/main.py", "new_name": "app.py"}
+            )
+            assert (await renamed.json())["path"] == "src/app.py"
+
+            await client.post(f"{base}/directory?{identity}", json={"path": "dst"})
+            moved = await client.post(
+                f"{base}/move?{identity}", json={"source": "src/app.py", "destination": "dst/app.py"}
+            )
+            assert (await moved.json())["path"] == "dst/app.py"
+
+            deleted_file = await client.delete(f"{base}/file?{identity}&path=dst%2Fapp.py")
+            assert deleted_file.status == 200
+            deleted_dir = await client.delete(f"{base}/directory?{identity}&path=dst")
+            assert deleted_dir.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_routes_require_runtime_identity(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.get("/nodes/apps/app-1/roles/preview/workspace/entries")
+            assert response.status == 400
+            assert (await response.json())["code"] == "runtime_identity_required"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_routes_reject_stale_generation(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.get(
+                "/nodes/apps/app-1/roles/preview/workspace/entries?instance_id=instance-1&generation=2"
+            )
+            assert response.status == 409
+            assert (await response.json())["code"] == "stale_runtime_instance"
         finally:
             await client.close()
 
