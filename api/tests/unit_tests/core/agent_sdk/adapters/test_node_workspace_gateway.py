@@ -25,6 +25,16 @@ class FakeClient:
         self.calls.append(("list", key, path, identity))
         return {"path": path, "entries": []}
 
+    def read_workspace_file_raw(self, key, path, **options):
+        self.calls.append(("raw", key, path, options))
+        request = httpx.Request("GET", "http://node/workspace/raw")
+        return httpx.Response(
+            200,
+            request=request,
+            content=b"\x00raw",
+            headers={"Content-Type": "application/octet-stream", "ETag": '"rev-1"'},
+        )
+
     def write_workspace_file(self, key, path, content, **options):
         self.calls.append(("write", key, path, content, options))
         return {"path": path}
@@ -56,6 +66,21 @@ def test_gateway_forwards_runtime_fence() -> None:
             {"instance_id": "instance-1", "generation": 4, "cursor": None, "limit": 200},
         )
     ]
+
+
+def test_gateway_preserves_raw_bytes_and_headers() -> None:
+    client = FakeClient()
+    gateway = NodeWorkspaceGateway(client)
+
+    result = gateway.read_file_raw(
+        _key(), "asset.bin", instance_id="instance-1", generation=4, if_none_match='"old"'
+    )
+
+    assert result.content == b"\x00raw"
+    assert result.media_type == "application/octet-stream"
+    assert result.revision == "rev-1"
+    assert result.not_modified is False
+    assert client.calls[0][3]["if_none_match"] == '"old"'
 
 
 def test_gateway_decodes_write_content() -> None:

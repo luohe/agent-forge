@@ -19,6 +19,7 @@ class FakeTransport:
         self._sse_lines = sse_lines or []
         self.posted: list[tuple[str, dict]] = []
         self.get_calls: list[str] = []
+        self.get_raw_calls: list[tuple[str, str | None]] = []
         self.get_stream_calls: list[str] = []
         self.put_calls: list[tuple[str, dict]] = []
         self.delete_calls: list[str] = []
@@ -41,6 +42,10 @@ class FakeTransport:
         if url.endswith("/messages"):
             return [{"id": "u-1", "role": "user", "content": "hi", "created_at": 1}]
         return [{"session_id": "s1", "title": "Chat", "updated_at": 10}]
+
+    def get_raw(self, url: str, *, if_none_match: str | None = None):
+        self.get_raw_calls.append((url, if_none_match))
+        return object()
 
     def put(self, url: str, json: dict) -> dict:
         self.put_calls.append((url, json))
@@ -217,6 +222,7 @@ def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
 
     client.list_workspace_entries(_key(), "目录/a #&", **identity)
     client.read_workspace_file(_key(), "目录/a #&.txt", **identity)
+    client.read_workspace_file_raw(_key(), "目录/raw #&.bin", if_none_match='"rev-1"', **identity)
     client.write_workspace_file(
         _key(), "src/main.py", "hello", create_only=True, expected_revision="rev-1", **identity
     )
@@ -229,6 +235,8 @@ def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
     assert "path=%E7%9B%AE%E5%BD%95%2Fa+%23%26" in transport.get_calls[0]
     assert "path=%E7%9B%AE%E5%BD%95%2Fa+%23%26.txt" in transport.get_calls[1]
     assert all("instance_id=instance-1&generation=3" in url for url in transport.get_calls)
+    assert "path=%E7%9B%AE%E5%BD%95%2Fraw+%23%26.bin" in transport.get_raw_calls[0][0]
+    assert transport.get_raw_calls[0][1] == '"rev-1"'
     assert transport.put_calls == [
         (
             "http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/file"

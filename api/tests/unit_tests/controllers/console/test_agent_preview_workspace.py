@@ -37,6 +37,7 @@ from controllers.console.agent.preview_workspace import (
     PreviewWorkspaceEntriesApi,
     PreviewWorkspaceFileApi,
     PreviewWorkspaceMoveApi,
+    PreviewWorkspaceRawApi,
     PreviewWorkspaceRenameApi,
     _translate_workspace_fault,
 )
@@ -46,6 +47,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     InstanceUnavailable,
     RuntimeTargetNotFound,
 )
+from core.agent_sdk.application.workspace.contracts import WorkspaceRawFile
 from core.agent_sdk.application.workspace.errors import (
     WorkspaceDestinationExists,
     WorkspaceDirectoryNotEmpty,
@@ -96,6 +98,7 @@ def _facade(monkeypatch: pytest.MonkeyPatch) -> Mock:
 def test_preview_workspace_routes_are_registered() -> None:
     assert _urls_for(PreviewWorkspaceEntriesApi) == {"/agent/<uuid:agent_id>/preview/workspace/entries"}
     assert _urls_for(PreviewWorkspaceFileApi) == {"/agent/<uuid:agent_id>/preview/workspace/file"}
+    assert _urls_for(PreviewWorkspaceRawApi) == {"/agent/<uuid:agent_id>/preview/workspace/raw"}
     assert _urls_for(PreviewWorkspaceDirectoryApi) == {"/agent/<uuid:agent_id>/preview/workspace/directory"}
     assert _urls_for(PreviewWorkspaceRenameApi) == {"/agent/<uuid:agent_id>/preview/workspace/rename"}
     assert _urls_for(PreviewWorkspaceMoveApi) == {"/agent/<uuid:agent_id>/preview/workspace/move"}
@@ -129,7 +132,13 @@ def test_list_passes_trusted_preview_identity_and_pagination(app: Flask, monkeyp
 def test_root_list_and_file_read_serialize_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     facade = _facade(monkeypatch)
     facade.list_dir.return_value = {"path": "", "entries": [], "next_cursor": None, "truncated": False}
-    facade.read_file.return_value = {**ENTRY, "binary": False, "text": "hello", "truncated": False}
+    facade.read_file.return_value = {
+        **ENTRY,
+        "binary": False,
+        "media_type": "text/plain",
+        "editable": True,
+        "truncated": False,
+    }
 
     with app.test_request_context(f"/agent/{AGENT_ID}/preview/workspace/entries"):
         list_body, list_status = unwrap(PreviewWorkspaceEntriesApi().get)(
@@ -145,9 +154,30 @@ def test_root_list_and_file_read_serialize_success(app: Flask, monkeypatch: pyte
         200,
     )
     assert read_status == 200
-    assert read_body["text"] == "hello"
+    assert "text" not in read_body
+    assert read_body["media_type"] == "text/plain"
+    assert read_body["editable"] is True
     assert facade.list_dir.call_args.args[1].value == ""
     assert facade.read_file.call_args.args[1].value == "src/main.py"
+
+
+def test_raw_read_preserves_bytes_and_cache_headers(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    facade.read_file_raw.return_value = WorkspaceRawFile(content=b"raw", media_type="text/plain", revision="rev-1")
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/workspace/raw?path=note.txt", headers={"If-None-Match": '"old"'}
+    ):
+        response = unwrap(PreviewWorkspaceRawApi().get)(
+            PreviewWorkspaceRawApi(), current_user=_account(), agent_id=AGENT_ID
+        )
+
+    assert response.data == b"raw"
+    assert response.headers["ETag"] == '"rev-1"'
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert facade.read_file_raw.call_args.kwargs == {"if_none_match": '"old"'}
+    assert facade.read_file_raw.call_args.args[0].role.value == "preview"
 
 
 def test_file_write_builds_command_and_serializes_entry(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

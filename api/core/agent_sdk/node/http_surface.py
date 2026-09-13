@@ -361,17 +361,47 @@ def _page_json(page: WorkspacePage) -> dict[str, object]:
     }
 
 
+_TEXT_EDIT_MAX_BYTES = 1024 * 1024
+_RAW_READ_MAX_BYTES = 10 * 1024 * 1024
+_ACTIVE_MEDIA_TYPES = frozenset({"image/svg+xml", "text/css", "text/html", "text/javascript"})
+_MEDIA_TYPES = {
+    "css": "text/css",
+    "csv": "text/csv",
+    "gif": "image/gif",
+    "htm": "text/html",
+    "html": "text/html",
+    "jpeg": "image/jpeg",
+    "jpg": "image/jpeg",
+    "js": "text/javascript",
+    "json": "application/json",
+    "md": "text/markdown",
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "svg": "image/svg+xml",
+    "txt": "text/plain",
+    "webp": "image/webp",
+    "yaml": "application/yaml",
+    "yml": "application/yaml",
+}
+
+
+def _media_type_for(name: str) -> str:
+    _, _, extension = name.rpartition(".")
+    return _MEDIA_TYPES.get(extension.lower(), "application/octet-stream")
+
+
 def _file_json(file: WorkspaceFile) -> dict[str, object]:
     try:
-        text = file.content.decode("utf-8")
+        file.content.decode("utf-8")
         binary = False
     except UnicodeDecodeError:
-        text = None
         binary = True
+    editable = not binary and not file.truncated
     return {
         **_entry_json(file.entry),
         "binary": binary,
-        "text": text,
+        "media_type": _media_type_for(file.entry.name),
+        "editable": editable,
         "truncated": file.truncated,
     }
 
@@ -470,8 +500,34 @@ async def _workspace_entries(request: web.Request) -> web.Response:
 
 async def _workspace_file_read(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=1024 * 1024))
+    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=_TEXT_EDIT_MAX_BYTES))
     return web.json_response(_file_json(file))
+
+
+async def _workspace_file_raw(request: web.Request) -> web.Response:
+    path = _workspace_path(request.query.get("path"))
+    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=_RAW_READ_MAX_BYTES))
+    if file.truncated:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=_RAW_READ_MAX_BYTES,
+            actual_size=file.entry.size or _RAW_READ_MAX_BYTES + 1,
+            text=json.dumps({"code": "workspace_file_too_large"}),
+            content_type="application/json",
+        )
+
+    etag = file.entry.revision
+    headers = {
+        "Cache-Control": "private, no-cache",
+        "ETag": f'"{etag}"',
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.if_none_match and any(candidate.value in {etag, "*"} for candidate in request.if_none_match):
+        return web.Response(status=304, headers=headers)
+
+    media_type = _media_type_for(file.entry.name)
+    if media_type in _ACTIVE_MEDIA_TYPES:
+        headers["Content-Disposition"] = "attachment"
+    return web.Response(body=file.content, content_type=media_type, headers=headers)
 
 
 async def _workspace_file_write(request: web.Request) -> web.Response:
@@ -651,6 +707,7 @@ def create_node_app(
     app.router.add_delete(f"{prefix}/files", _files_delete)
     app.router.add_get(f"{prefix}/workspace/entries", _workspace_entries)
     app.router.add_get(f"{prefix}/workspace/file", _workspace_file_read)
+    app.router.add_get(f"{prefix}/workspace/raw", _workspace_file_raw)
     app.router.add_put(f"{prefix}/workspace/file", _workspace_file_write)
     app.router.add_post(f"{prefix}/workspace/directory", _workspace_directory_create)
     app.router.add_delete(f"{prefix}/workspace/file", _workspace_file_delete)

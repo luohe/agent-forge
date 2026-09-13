@@ -670,8 +670,25 @@ def test_workspace_crud_routes_work_without_running_container(tmp_path) -> None:
             listed = await client.get(f"{base}/entries?{identity}&path=src")
             assert [entry["name"] for entry in (await listed.json())["entries"]] == ["main.py"]
 
-            read = await client.get(f"{base}/file?{identity}&path=src%2Fmain.py")
-            assert (await read.json())["text"] == "print('hi')"
+            metadata = await client.get(f"{base}/file?{identity}&path=src%2Fmain.py")
+            metadata_body = await metadata.json()
+            assert "text" not in metadata_body
+            assert metadata_body["binary"] is False
+            assert metadata_body["editable"] is True
+            assert metadata_body["media_type"] == "application/octet-stream"
+
+            raw = await client.get(f"{base}/raw?{identity}&path=src%2Fmain.py")
+            assert await raw.read() == b"print('hi')"
+            assert raw.headers["Content-Type"].startswith("application/octet-stream")
+            assert raw.headers["Cache-Control"] == "private, no-cache"
+            assert raw.headers["X-Content-Type-Options"] == "nosniff"
+            assert raw.headers["ETag"].startswith('"')
+
+            not_modified = await client.get(
+                f"{base}/raw?{identity}&path=src%2Fmain.py", headers={"If-None-Match": raw.headers["ETag"]}
+            )
+            assert not_modified.status == 304
+            assert await not_modified.read() == b""
 
             renamed = await client.post(
                 f"{base}/rename?{identity}", json={"path": "src/main.py", "new_name": "app.py"}

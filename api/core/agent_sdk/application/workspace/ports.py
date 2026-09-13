@@ -12,6 +12,7 @@ from core.agent_sdk.application.workspace.contracts import (
     WorkspaceFile,
     WorkspacePage,
     WorkspacePath,
+    WorkspaceRawFile,
     WriteFileCommand,
 )
 
@@ -28,6 +29,15 @@ class WorkspaceGateway(Protocol):
         limit: int = 200,
     ) -> dict[str, Any]: ...
     def read_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> dict[str, Any]: ...
+    def read_file_raw(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        if_none_match: str | None = None,
+    ) -> WorkspaceRawFile: ...
     def write_file(
         self, key: RuntimeInstanceKey, command: WriteFileCommand, *, instance_id: str, generation: int
     ) -> dict[str, Any]: ...

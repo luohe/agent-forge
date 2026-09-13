@@ -150,6 +150,14 @@ class NodeHttpTransport:
         response.raise_for_status()
         return response.json()
 
+    def get_raw(self, url: str, *, if_none_match: str | None = None) -> httpx.Response:
+        headers = {"If-None-Match": if_none_match} if if_none_match else None
+        response = self._client.get(url, headers=headers)
+        _raise_container_gone_if_signalled(response)
+        if response.status_code != 304:
+            response.raise_for_status()
+        return response
+
     def put(self, url: str, json: dict[str, Any]) -> Any:
         response = self._client.put(url, json=json)
         _raise_container_gone_if_signalled(response)

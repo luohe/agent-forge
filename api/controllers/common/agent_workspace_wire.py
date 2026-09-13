@@ -1,7 +1,9 @@
 from typing import Literal
 
+from flask import Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.agent_sdk.application.workspace.contracts import WorkspaceRawFile
 from fields.base import ResponseModel
 
 WorkspaceEntryType = Literal["file", "directory", "symlink", "other"]
@@ -75,9 +77,21 @@ class WorkspaceEntriesResponse(ResponseModel):
 
 class WorkspaceFileResponse(WorkspaceEntryResponse):
     binary: bool
-    text: str | None = None
+    media_type: str
+    editable: bool
     truncated: bool
 
 
 class WorkspaceDeleteResponse(ResponseModel):
     deleted: bool
+
+
+def workspace_raw_response(file: WorkspaceRawFile) -> Response:
+    status = 304 if file.not_modified else 200
+    response = Response(file.content or b"", status=status, content_type=file.media_type)
+    response.headers["ETag"] = f'"{file.revision}"'
+    response.headers["Cache-Control"] = "private, no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if file.content_disposition:
+        response.headers["Content-Disposition"] = file.content_disposition
+    return response

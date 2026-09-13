@@ -20,7 +20,9 @@ from controllers.common.agent_workspace_wire import (
     WorkspaceFileWritePayload,
     WorkspaceMovePayload,
     WorkspaceRenamePayload,
+    workspace_raw_response,
 )
+from controllers.common.fields import BinaryFileResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.error import (
@@ -90,6 +92,7 @@ register_response_schema_models(
     WorkspaceEntriesResponse,
     WorkspaceFileResponse,
     WorkspaceDeleteResponse,
+    BinaryFileResponse,
 )
 
 
@@ -209,6 +212,26 @@ class PreviewWorkspaceFileApi(Resource):
             )
         )
         return dump_response(WorkspaceDeleteResponse, result), 200
+
+
+@console_ns.route("/agent/<uuid:agent_id>/preview/workspace/raw")
+class PreviewWorkspaceRawApi(Resource):
+    @console_ns.doc(params=query_params_from_model(WorkspaceFileQuery), produces=["application/octet-stream"])
+    @console_ns.response(200, "Workspace raw file read", console_ns.models[BinaryFileResponse.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, agent_id: UUID):
+        query = WorkspaceFileQuery.model_validate(request.args.to_dict(flat=True))
+        result = _translate_workspace_fault(
+            lambda: build_agent_workspace_facade().read_file_raw(
+                _runtime_request(current_user, agent_id),
+                WorkspacePath.parse(query.path),
+                if_none_match=request.headers.get("If-None-Match"),
+            )
+        )
+        return workspace_raw_response(result)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/workspace/directory")

@@ -22,6 +22,7 @@ class _Transport(Protocol):
     def open_get_stream(self, url: str) -> _EventStream: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
     def get(self, url: str) -> Any: ...
+    def get_raw(self, url: str, *, if_none_match: str | None = None) -> Any: ...
     def put(self, url: str, json: dict[str, Any]) -> Any: ...
     def delete(self, url: str) -> Any: ...
     def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]: ...
@@ -165,6 +166,18 @@ class NodeAgentClient:
     def read_workspace_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int) -> Any:
         query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
         return self._transport.get(self._url(key, f"/workspace/file?{query}"))
+
+    def read_workspace_file_raw(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        if_none_match: str | None = None,
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
+        return self._transport.get_raw(self._url(key, f"/workspace/raw?{query}"), if_none_match=if_none_match)
 
     def write_workspace_file(
         self,

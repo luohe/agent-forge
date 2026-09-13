@@ -63,6 +63,10 @@ class FakeGateway:
         self.calls.append(("read", key, path, instance_id, generation))
         return {"path": path, "text": "hello"}
 
+    def read_file_raw(self, key, path, *, instance_id, generation, if_none_match=None):
+        self.calls.append(("raw", key, path, instance_id, generation, if_none_match))
+        return {"content": b"raw"}
+
     def write_file(self, key, command, *, instance_id, generation):
         self.calls.append(("write", key, command, instance_id, generation))
         return {"path": command.path.value}
@@ -137,6 +141,16 @@ def test_list_is_available_without_running_container(status: str) -> None:
 
     assert result == {"path": "", "entries": []}
     assert gateway.calls[0][3:] == ("instance-1", 7, None, 200)
+
+
+def test_raw_read_forwards_runtime_fence_and_revision() -> None:
+    facade, gateway, _ = _facade("running")
+
+    assert facade.read_file_raw(_request(), WorkspacePath.parse("asset.bin"), if_none_match='"rev-1"') == {
+        "content": b"raw"
+    }
+    assert gateway.calls[0][0] == "raw"
+    assert gateway.calls[0][3:] == ("instance-1", 7, '"rev-1"')
 
 
 def test_write_forwards_runtime_fence() -> None:

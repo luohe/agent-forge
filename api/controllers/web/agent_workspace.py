@@ -18,7 +18,9 @@ from controllers.common.agent_workspace_wire import (
     WorkspaceFileWritePayload,
     WorkspaceMovePayload,
     WorkspaceRenamePayload,
+    workspace_raw_response,
 )
+from controllers.common.fields import BinaryFileResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.web import web_ns
 from controllers.web.agent_workspace_audit import emit_published_workspace_mutation
@@ -85,6 +87,7 @@ register_response_schema_models(
     WorkspaceEntriesResponse,
     WorkspaceFileResponse,
     WorkspaceDeleteResponse,
+    BinaryFileResponse,
 )
 
 
@@ -200,6 +203,22 @@ class PublishedWorkspaceFileApi(WebApiResource):
             app=app_model, end_user=end_user, operation="file.delete", path=query.path
         )
         return dump_response(WorkspaceDeleteResponse, result), 200
+
+
+@web_ns.route("/agent/workspace/raw")
+class PublishedWorkspaceRawApi(WebApiResource):
+    @web_ns.doc(params=query_params_from_model(WorkspaceFileQuery), produces=["application/octet-stream"])
+    @web_ns.response(200, "Workspace raw file read", web_ns.models[BinaryFileResponse.__name__])
+    def get(self, app_model: App, end_user: EndUser):
+        query = WorkspaceFileQuery.model_validate(request.args.to_dict(flat=True))
+        result = _translate_workspace_fault(
+            lambda: build_agent_workspace_facade().read_file_raw(
+                _runtime_request(app_model, end_user),
+                WorkspacePath.parse(query.path),
+                if_none_match=request.headers.get("If-None-Match"),
+            )
+        )
+        return workspace_raw_response(result)
 
 
 @web_ns.route("/agent/workspace/directory")

@@ -107,6 +107,21 @@ def test_get_returns_json() -> None:
     assert transport.get("http://node/nodes/apps/a/sessions") == [{"session_id": "s1"}]
 
 
+def test_get_raw_preserves_bytes_headers_and_not_modified() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers.get("if-none-match") == '"rev-1"':
+            return httpx.Response(304, headers={"ETag": '"rev-1"'})
+        return httpx.Response(200, content=b"\x00raw", headers={"Content-Type": "application/octet-stream"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    response = transport.get_raw("http://node/workspace/raw")
+    not_modified = transport.get_raw("http://node/workspace/raw", if_none_match='"rev-1"')
+
+    assert response.content == b"\x00raw"
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert not_modified.status_code == 304
+
+
 def test_put_sends_json_and_returns_json() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "PUT"

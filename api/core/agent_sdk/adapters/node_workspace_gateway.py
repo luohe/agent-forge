@@ -10,6 +10,7 @@ from core.agent_sdk.application.workspace.contracts import (
     DeleteDirectoryCommand,
     MoveCommand,
     RenameCommand,
+    WorkspaceRawFile,
     WriteFileCommand,
 )
 from core.agent_sdk.application.workspace.errors import (
@@ -53,6 +54,33 @@ class NodeWorkspaceGateway:
     def read_file(self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int):
         return self._call(
             lambda: self._client.read_workspace_file(key, path, instance_id=instance_id, generation=generation)
+        )
+
+    def read_file_raw(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        *,
+        instance_id: str,
+        generation: int,
+        if_none_match: str | None = None,
+    ) -> WorkspaceRawFile:
+        response = self._call(
+            lambda: self._client.read_workspace_file_raw(
+                key,
+                path,
+                instance_id=instance_id,
+                generation=generation,
+                if_none_match=if_none_match,
+            )
+        )
+        revision = response.headers.get("etag", "").strip('"')
+        return WorkspaceRawFile(
+            content=None if response.status_code == 304 else response.content,
+            media_type=response.headers.get("content-type", "application/octet-stream").partition(";")[0],
+            revision=revision,
+            content_disposition=response.headers.get("content-disposition"),
+            not_modified=response.status_code == 304,
         )
 
     def write_file(self, key: RuntimeInstanceKey, command: WriteFileCommand, *, instance_id: str, generation: int):

@@ -14,6 +14,7 @@ from controllers.web.agent_workspace import (
     PublishedWorkspaceEntriesApi,
     PublishedWorkspaceFileApi,
     PublishedWorkspaceMoveApi,
+    PublishedWorkspaceRawApi,
     PublishedWorkspaceRenameApi,
     _translate_workspace_fault,
 )
@@ -30,6 +31,7 @@ from controllers.web.error import (
 )
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.application.session_runtime.errors import AgentNotPublished, RuntimeTargetNotFound
+from core.agent_sdk.application.workspace.contracts import WorkspaceRawFile
 from core.agent_sdk.application.workspace.errors import (
     WorkspaceDestinationExists,
     WorkspaceDirectoryNotEmpty,
@@ -81,6 +83,7 @@ def _urls_for(resource: type) -> set[str]:
 def test_published_workspace_routes_are_registered() -> None:
     assert _urls_for(PublishedWorkspaceEntriesApi) == {"/agent/workspace/entries"}
     assert _urls_for(PublishedWorkspaceFileApi) == {"/agent/workspace/file"}
+    assert _urls_for(PublishedWorkspaceRawApi) == {"/agent/workspace/raw"}
     assert _urls_for(PublishedWorkspaceDirectoryApi) == {"/agent/workspace/directory"}
     assert _urls_for(PublishedWorkspaceRenameApi) == {"/agent/workspace/rename"}
     assert _urls_for(PublishedWorkspaceMoveApi) == {"/agent/workspace/move"}
@@ -115,6 +118,25 @@ def test_owner_mismatch_returns_hidden_404_before_facade(app: Flask, monkeypatch
 
     assert exc_info.value.description == "Agent not found"
     facade.list_dir.assert_not_called()
+
+
+def test_raw_read_preserves_bytes_and_cache_headers(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    facade.read_file_raw.return_value = WorkspaceRawFile(
+        content=b"raw", media_type="application/octet-stream", revision="rev-1"
+    )
+
+    with app.test_request_context(
+        "/api/agent/workspace/raw?path=asset.bin", headers={"If-None-Match": '"old"'}
+    ):
+        response = PublishedWorkspaceRawApi().get(_app(), _end_user())
+
+    assert response.data == b"raw"
+    assert response.headers["ETag"] == '"rev-1"'
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert facade.read_file_raw.call_args.kwargs == {"if_none_match": '"old"'}
+    assert facade.read_file_raw.call_args.args[0].role is RuntimeRole.PUBLISHED
 
 
 def test_write_builds_command_and_audits_without_content(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

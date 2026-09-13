@@ -64,6 +64,15 @@ class WorkspaceFile:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceRawFile:
+    content: bytes | None
+    media_type: str
+    revision: str
+    content_disposition: str | None = None
+    not_modified: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class WriteFileCommand:
     path: WorkspacePath
     content: bytes

@@ -15,6 +15,7 @@ from core.agent_sdk.application.workspace.contracts import (
     MoveCommand,
     RenameCommand,
     WorkspacePath,
+    WorkspaceRawFile,
     WriteFileCommand,
 )
 from core.agent_sdk.application.workspace.ports import (
@@ -60,6 +61,18 @@ class AgentWorkspaceFacade:
         instance, gateway = self._resolve(request, allow_maintenance=True)
         return gateway.read_file(
             instance.key, path.value, instance_id=instance.instance_id, generation=instance.generation
+        )
+
+    def read_file_raw(
+        self, request: RuntimeRequest, path: WorkspacePath, *, if_none_match: str | None = None
+    ) -> WorkspaceRawFile:
+        instance, gateway = self._resolve(request, allow_maintenance=True)
+        return gateway.read_file_raw(
+            instance.key,
+            path.value,
+            instance_id=instance.instance_id,
+            generation=instance.generation,
+            if_none_match=if_none_match,
         )
 
     def write_file(self, request: RuntimeRequest, command: WriteFileCommand) -> dict[str, Any]:
