@@ -125,6 +125,29 @@ describe('WorkspaceFilesPanel', () => {
     mocks.writeFile.mockResolvedValue(entries[0])
   })
 
+  it('handles an unavailable initial workspace load without an unhandled rejection', async () => {
+    vi.mocked(transport.listDirectory)
+      .mockRejectedValueOnce(
+        new Response(JSON.stringify({ code: 'app_instance_unavailable' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce({ entries, next_cursor: null, path: '', truncated: false })
+
+    renderPanel()
+
+    expect(
+      await screen.findByText('agentV2.agentDetail.configure.workspaceFiles.errorUnavailable'),
+    ).toBeInTheDocument()
+    await userEvent
+      .setup()
+      .click(
+        screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.reload' }),
+      )
+    expect(await screen.findByRole('treeitem', { name: 'report.md' })).toBeInTheDocument()
+  })
+
   it('hides the file tree sidebar while keeping the file content pane mounted', async () => {
     const user = userEvent.setup()
     const view = renderPanel()

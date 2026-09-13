@@ -33,6 +33,19 @@ type DraftEntry = {
   type: 'file' | 'directory'
 }
 
+type WorkspaceLoadError = 'initializing' | 'unavailable' | 'generic'
+
+async function workspaceLoadError(error: unknown): Promise<WorkspaceLoadError> {
+  if (!(error instanceof Response)) return 'generic'
+  const body = (await error
+    .clone()
+    .json()
+    .catch(() => ({}))) as { code?: unknown }
+  if (body.code === 'app_instance_initializing') return 'initializing'
+  if (body.code === 'app_instance_unavailable') return 'unavailable'
+  return 'generic'
+}
+
 type WorkspaceExplorerTreeProps = {
   readOnly: boolean
   dirtyPath?: string
@@ -83,6 +96,7 @@ export function WorkspaceExplorerTree({
   const [draftEntry, setDraftEntry] = useState<DraftEntry>()
   const [draftName, setDraftName] = useState('')
   const [draftError, setDraftError] = useState<string>()
+  const [loadError, setLoadError] = useState<WorkspaceLoadError>()
   const [pendingDelete, setPendingDelete] = useState<{
     entry: WorkspaceEntryResponse
     recursive: boolean
@@ -112,13 +126,34 @@ export function WorkspaceExplorerTree({
             size: null,
             type: 'directory',
           }
-        const parentEntries = await loadDirectory(getWorkspaceParentPath(itemId))
-        const entry = parentEntries.find((candidate) => candidate.path === itemId)
-        if (!entry) throw new Error(`Workspace entry not found: ${itemId}`)
-        return entry
+        try {
+          const parentEntries = await loadDirectory(getWorkspaceParentPath(itemId))
+          const entry = parentEntries.find((candidate) => candidate.path === itemId)
+          if (!entry) throw new Error(`Workspace entry not found: ${itemId}`)
+          setLoadError(undefined)
+          return entry
+        } catch (error) {
+          setLoadError(await workspaceLoadError(error))
+          return {
+            mtime: 0,
+            name: itemId.split('/').at(-1) ?? itemId,
+            path: itemId,
+            revision: '',
+            size: null,
+            type: 'file',
+          }
+        }
       },
-      getChildren: async (itemId) =>
-        (await loadDirectory(itemId === ROOT_ID ? '' : itemId)).map((entry) => entry.path),
+      getChildren: async (itemId) => {
+        try {
+          const entries = await loadDirectory(itemId === ROOT_ID ? '' : itemId)
+          setLoadError(undefined)
+          return entries.map((entry) => entry.path)
+        } catch (error) {
+          setLoadError(await workspaceLoadError(error))
+          return []
+        }
+      },
     },
     initialState: { expandedItems: [ROOT_ID], selectedItems: [] },
     state: { selectedItems: focusedPath ? [focusedPath] : [], focusedItem: focusedPath ?? null },
@@ -232,6 +267,16 @@ export function WorkspaceExplorerTree({
   const focusedParentPath = parentPathForEntry(
     focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
   )
+  const retryLoad = async () => {
+    setLoadError(undefined)
+    await onRefresh().catch(() => undefined)
+    await tree
+      .getRootItem()
+      .invalidateChildrenIds(true)
+      .catch(async (error: unknown) => {
+        setLoadError(await workspaceLoadError(error))
+      })
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -327,6 +372,29 @@ export function WorkspaceExplorerTree({
           }
         >
           <AssistiveTreeDescription tree={tree} />
+          {loadError && (
+            <div className="mx-2 my-1 rounded-md bg-background-section-burn px-2 py-2 system-xs-regular text-text-secondary">
+              <p>
+                {t(
+                  ($) =>
+                    $[
+                      loadError === 'initializing'
+                        ? 'agentDetail.configure.workspaceFiles.errorInitializing'
+                        : loadError === 'unavailable'
+                          ? 'agentDetail.configure.workspaceFiles.errorUnavailable'
+                          : 'agentDetail.configure.workspaceFiles.operationFailed'
+                    ],
+                )}
+              </p>
+              <button
+                type="button"
+                className="mt-1 text-text-accent"
+                onClick={() => void retryLoad()}
+              >
+                {t(($) => $['agentDetail.configure.workspaceFiles.reload'])}
+              </button>
+            </div>
+          )}
           {draftEntry?.parentPath === '' && (
             <form className="px-2 py-0.5" onSubmit={createEntry}>
               <input
