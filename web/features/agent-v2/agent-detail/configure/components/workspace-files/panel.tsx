@@ -4,7 +4,8 @@ import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
 import type { WorkspaceTransport } from './transport'
 import { toast } from '@langgenius/dify-ui/toast'
 import Editor from '@monaco-editor/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { debounce } from 'es-toolkit/compat'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
 import {
@@ -21,6 +22,9 @@ type WorkspaceFilesPanelProps = {
 }
 
 type PendingSelection = WorkspaceEntryResponse
+type WorkspaceSaveState = 'clean' | 'dirty' | 'saving' | 'error'
+
+export const WORKSPACE_AUTOSAVE_WAIT = 5000
 
 function WorkspaceImagePreview({ blob, name }: { blob: Blob; name: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob])
@@ -90,6 +94,11 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
   const [draft, setDraft] = useState<string | null>(null)
   const [baseline, setBaseline] = useState<string>()
   const [baselineRevision, setBaselineRevision] = useState<string>()
+  const [savePhase, setSavePhase] = useState<Exclude<WorkspaceSaveState, 'dirty'>>('clean')
+  const saveInFlightRef = useRef(false)
+  const selectedPathRef = useRef<string | undefined>(undefined)
+  selectedPathRef.current = selectedEntry?.path
+  const latestSaveRef = useRef<() => Promise<void>>(async () => undefined)
   const fileQuery = useWorkspaceFile(
     transport,
     selectedEntry?.type === 'file' ? selectedEntry.path : undefined,
@@ -103,8 +112,19 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     !!baselineRevision && !!fileQuery.data?.revision && baselineRevision !== fileQuery.data.revision
   const editorValue = draft ?? baseline ?? ''
   const dirty = baseline !== undefined && editorValue !== baseline
+  const saveState: WorkspaceSaveState = savePhase === 'clean' && dirty ? 'dirty' : savePhase
   const mutationPending = Object.values(mutations).some(
     (value) => typeof value === 'object' && value?.isPending,
+  )
+  const latestEditorValueRef = useRef(editorValue)
+  latestEditorValueRef.current = editorValue
+
+  const debouncedSave = useMemo(
+    () =>
+      debounce(() => {
+        void latestSaveRef.current().catch(() => undefined)
+      }, WORKSPACE_AUTOSAVE_WAIT),
+    [],
   )
 
   useEffect(() => {
@@ -133,6 +153,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     setDraft(null)
     setBaseline(undefined)
     setBaselineRevision(undefined)
+    setSavePhase('clean')
     setPendingSelection(undefined)
   }
 
@@ -184,21 +205,56 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     setDraft(null)
   }
 
-  const save = async () => {
-    if (!selectedEntry || !fileQuery.data?.editable || baseline === undefined) return
-    const entry = await runMutation(() =>
-      mutations.writeFile.mutateAsync({
-        path: selectedEntry.path,
-        content: editorValue,
-        expected_revision: baselineRevision,
-      }),
+  const save = useCallback(async () => {
+    if (
+      saveInFlightRef.current ||
+      !selectedEntry ||
+      !fileQuery.data?.editable ||
+      baseline === undefined ||
+      latestEditorValueRef.current === baseline
     )
-    setBaseline(editorValue)
-    setBaselineRevision(entry.revision)
-    setDraft(null)
-    await fileQuery.refetch()
-    toast.success(t(($) => $['agentDetail.configure.workspaceFiles.saved']))
-  }
+      return
+
+    const path = selectedEntry.path
+    const content = latestEditorValueRef.current
+    const expectedRevision = baselineRevision
+    saveInFlightRef.current = true
+    setSavePhase('saving')
+    try {
+      const entry = await mutations.writeFile.mutateAsync({
+        path,
+        content,
+        expected_revision: expectedRevision,
+      })
+      if (selectedPathRef.current !== path) return
+      setBaseline(content)
+      setBaselineRevision(entry.revision)
+      setDraft((current) => (current === content ? null : current))
+      setSavePhase('clean')
+      await fileQuery.refetch()
+    } catch (error) {
+      if (selectedPathRef.current === path) {
+        setSavePhase('error')
+        const key = await workspaceErrorMessageKey(error)
+        toast.error(t(($) => $[key]))
+      }
+      throw error
+    } finally {
+      saveInFlightRef.current = false
+      if (selectedPathRef.current === path && latestEditorValueRef.current !== content)
+        debouncedSave()
+    }
+  }, [baseline, baselineRevision, debouncedSave, fileQuery, mutations.writeFile, selectedEntry, t])
+  latestSaveRef.current = save
+
+  useEffect(() => {
+    if (readOnly || !dirty || savePhase === 'error') {
+      if (!dirty) debouncedSave.cancel?.()
+      return
+    }
+    debouncedSave()
+    return () => debouncedSave.cancel?.()
+  }, [debouncedSave, dirty, editorValue, readOnly, savePhase])
 
   const uploadFiles = async (parentPath: string, files: File[]) => {
     const results = await Promise.allSettled(
@@ -285,14 +341,43 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
             {selectedEntry?.name ?? t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
           </strong>
           {!readOnly && selectedEntry?.type === 'file' && (
-            <button
-              type="button"
-              disabled={!dirty || mutationPending}
-              onClick={() => void save()}
-              className="rounded-md px-3 py-1.5 text-text-accent disabled:opacity-40"
+            <div
+              className="flex items-center gap-1.5 system-xs-regular text-text-tertiary"
+              role="status"
             >
-              {t(($) => $['agentDetail.configure.workspaceFiles.save'])}
-            </button>
+              {saveState === 'saving' && (
+                <span
+                  aria-hidden
+                  className="i-ri-loader-4-line size-3.5 animate-spin text-text-accent"
+                />
+              )}
+              <span>
+                {t(
+                  ($) =>
+                    $[
+                      saveState === 'clean'
+                        ? 'agentDetail.configure.saveStatus.clean'
+                        : saveState === 'saving'
+                          ? 'agentDetail.configure.saveStatus.saving'
+                          : saveState === 'error'
+                            ? 'agentDetail.configure.saveStatus.error'
+                            : 'agentDetail.configure.saveStatus.dirty'
+                    ],
+                )}
+              </span>
+              {saveState === 'error' && (
+                <button
+                  type="button"
+                  className="text-text-accent"
+                  onClick={() => {
+                    setSavePhase('clean')
+                    void save().catch(() => undefined)
+                  }}
+                >
+                  {t(($) => $['agentDetail.configure.saveStatus.retry'])}
+                </button>
+              )}
+            </div>
           )}
         </header>
         <section className="relative min-h-0 flex-1">

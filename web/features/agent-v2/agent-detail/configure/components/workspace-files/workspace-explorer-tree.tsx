@@ -81,6 +81,7 @@ export function WorkspaceExplorerTree({
   const { t } = useTranslation('agentV2')
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const [contextEntry, setContextEntry] = useState<WorkspaceEntryResponse>()
+  const [focusedPath, setFocusedPath] = useState<string>()
   const [draftEntry, setDraftEntry] = useState<DraftEntry>()
   const [draftName, setDraftName] = useState('')
   const [draftError, setDraftError] = useState<string>()
@@ -121,9 +122,16 @@ export function WorkspaceExplorerTree({
       getChildren: async (itemId) =>
         (await loadDirectory(itemId === ROOT_ID ? '' : itemId)).map((entry) => entry.path),
     },
-    initialState: { expandedItems: [ROOT_ID], selectedItems: selectedPath ? [selectedPath] : [] },
-    state: { selectedItems: selectedPath ? [selectedPath] : [] },
-    setSelectedItems: () => {},
+    initialState: { expandedItems: [ROOT_ID], selectedItems: [] },
+    state: { selectedItems: focusedPath ? [focusedPath] : [], focusedItem: focusedPath ?? null },
+    setSelectedItems: (next) => {
+      const paths = typeof next === 'function' ? next(focusedPath ? [focusedPath] : []) : next
+      setFocusedPath(paths.at(-1))
+    },
+    setFocusedItem: (next) => {
+      const path = typeof next === 'function' ? next(focusedPath ?? null) : next
+      setFocusedPath(path ?? undefined)
+    },
     onPrimaryAction: (item) => {
       if (item.getId() !== ROOT_ID) onSelect(item.getItemData())
     },
@@ -220,11 +228,12 @@ export function WorkspaceExplorerTree({
     await tree.getItemInstance(parentPath || ROOT_ID).invalidateChildrenIds(true)
   }
 
-  const contextParentPath = contextEntry
-    ? contextEntry.type === 'directory'
-      ? contextEntry.path
-      : getWorkspaceParentPath(contextEntry.path)
-    : ''
+  const parentPathForEntry = (entry?: WorkspaceEntryResponse) =>
+    entry?.type === 'directory' ? entry.path : entry ? getWorkspaceParentPath(entry.path) : ''
+  const contextParentPath = parentPathForEntry(contextEntry)
+  const focusedParentPath = parentPathForEntry(
+    focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -238,7 +247,7 @@ export function WorkspaceExplorerTree({
               type="button"
               className="rounded p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
               aria-label={t(($) => $['agentDetail.configure.workspaceFiles.newFile'])}
-              onClick={() => startCreate('file')}
+              onClick={() => startCreate('file', focusedParentPath)}
             >
               <ExplorerActionIcon className="i-ri-file-add-line" />
             </button>
@@ -246,7 +255,7 @@ export function WorkspaceExplorerTree({
               type="button"
               className="rounded p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
               aria-label={t(($) => $['agentDetail.configure.workspaceFiles.newDirectory'])}
-              onClick={() => startCreate('directory')}
+              onClick={() => startCreate('directory', focusedParentPath)}
             >
               <ExplorerActionIcon className="i-ri-folder-add-line" />
             </button>
@@ -298,7 +307,21 @@ export function WorkspaceExplorerTree({
               {...tree.getContainerProps(
                 t(($) => $['agentDetail.configure.workspaceFiles.treeLabel']),
               )}
+              role="tree"
+              tabIndex={0}
               className="min-h-0 flex-1 overflow-auto py-1 outline-hidden"
+              onClick={(event) => {
+                if (event.target !== event.currentTarget) return
+                setFocusedPath(undefined)
+                tree.setSelectedItems([])
+                event.currentTarget.focus()
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && event.target === event.currentTarget) {
+                  setFocusedPath(undefined)
+                  tree.setSelectedItems([])
+                }
+              }}
               onContextMenu={(event) => {
                 if (event.target === event.currentTarget) setContextEntry(undefined)
               }}
@@ -344,7 +367,7 @@ export function WorkspaceExplorerTree({
                     {...item.getRenameInputProps()}
                     aria-label={t(($) => $['agentDetail.configure.workspaceFiles.rename'])}
                     style={{ marginInlineStart: item.getItemMeta().level * INDENT + 28 }}
-                    className="h-6 max-w-[calc(100%-2rem)] min-w-0 rounded border border-components-input-border-active bg-components-input-bg-normal px-1 text-text-primary outline-hidden"
+                    className="h-6 max-w-[calc(100%-2rem)] min-w-0 rounded border border-components-input-border-active bg-components-input-bg-normal px-1 system-xs-regular text-text-primary outline-hidden"
                   />
                 ) : (
                   <button
@@ -366,7 +389,7 @@ export function WorkspaceExplorerTree({
                       />
                     )}
                     {!item.isFolder() && <span className="w-4 shrink-0" />}
-                    <FileTreeIcon type={item.isFolder() ? 'folder' : getFileIconType(entry.name)} />
+                    {!item.isFolder() && <FileTreeIcon type={getFileIconType(entry.name)} />}
                     <FileTreeLabel>{entry.name}</FileTreeLabel>
                   </button>
                 )}

@@ -2,7 +2,7 @@ import type { WorkspaceTransport } from '../transport'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { WorkspaceFilesPanel } from '../panel'
+import { WORKSPACE_AUTOSAVE_WAIT, WorkspaceFilesPanel } from '../panel'
 
 const mocks = vi.hoisted(() => ({
   createDirectory: vi.fn(),
@@ -125,9 +125,12 @@ describe('WorkspaceFilesPanel', () => {
     mocks.writeFile.mockResolvedValue(entries[0])
   })
 
-  it('creates files inline and saves edited content', async () => {
+  it('creates files inline and automatically saves edited content', async () => {
     const user = userEvent.setup()
     renderPanel()
+    fireEvent.click(
+      screen.getByRole('tree', { name: 'agentV2.agentDetail.configure.workspaceFiles.treeLabel' }),
+    )
 
     await user.click(
       screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.newFile' }),
@@ -148,21 +151,22 @@ describe('WorkspaceFilesPanel', () => {
     await selectEntry(user, 'report.md')
     await user.clear(await screen.findByRole('textbox', { name: 'workspace editor' }))
     await user.type(screen.getByRole('textbox', { name: 'workspace editor' }), 'updated')
-    await user.click(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.save' }),
-    )
+    await new Promise((resolve) => setTimeout(resolve, WORKSPACE_AUTOSAVE_WAIT + 100))
 
-    expect(mocks.writeFile).toHaveBeenLastCalledWith({
-      path: 'report.md',
-      content: 'updated',
-      expected_revision: 'report-revision',
-    })
+    await waitFor(() =>
+      expect(mocks.writeFile).toHaveBeenLastCalledWith({
+        path: 'report.md',
+        content: 'updated',
+        expected_revision: 'report-revision',
+      }),
+    )
   })
 
-  it('creates directories inline without opening a dialog', async () => {
+  it('creates directories below the focused folder without opening a dialog', async () => {
     const user = userEvent.setup()
     renderPanel()
 
+    await selectEntry(user, 'archive')
     await user.click(
       screen.getByRole('button', {
         name: 'agentV2.agentDetail.configure.workspaceFiles.newDirectory',
@@ -175,7 +179,9 @@ describe('WorkspaceFilesPanel', () => {
       'documents{Enter}',
     )
 
-    await waitFor(() => expect(mocks.createDirectory).toHaveBeenCalledWith({ path: 'documents' }))
+    await waitFor(() =>
+      expect(mocks.createDirectory).toHaveBeenCalledWith({ path: 'archive/documents' }),
+    )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -193,6 +199,28 @@ describe('WorkspaceFilesPanel', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toHaveValue('unsaved')
+  })
+
+  it('clears tree selection from blank space without closing the editor', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    await selectEntry(user, 'report.md')
+    const tree = screen.getByRole('tree', {
+      name: 'agentV2.agentDetail.configure.workspaceFiles.treeLabel',
+    })
+    expect(screen.getByRole('treeitem', { name: 'report.md' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+
+    fireEvent.click(tree)
+
+    expect(screen.getByRole('treeitem', { name: 'report.md' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    )
+    expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
   it('uploads files from the Explorer toolbar', async () => {
