@@ -15,16 +15,25 @@ import type { AnyContractRouter, ContractRouterClient } from '@orpc/contract'
 import type { JsonifiedClient } from '@orpc/openapi-client'
 import type { RouterUtils, TanstackQueryOperationContext } from '@orpc/tanstack-query'
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
+import { contract as webRouterContract } from '@dify/contracts/api/web/orpc.gen'
 import { marketplaceRouterContract } from '@dify/contracts/marketplace'
 import { createORPCClient, onError } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
-import { API_PREFIX, APP_VERSION, IS_MARKETPLACE, MARKETPLACE_API_PREFIX } from '@/config'
+import {
+  API_PREFIX,
+  APP_VERSION,
+  IS_MARKETPLACE,
+  MARKETPLACE_API_PREFIX,
+  PUBLIC_API_PREFIX,
+} from '@/config'
 import { isClient } from '@/utils/client'
 // oxlint-disable-next-line no-restricted-imports
 import { request, sseGeneratorPost } from './base'
 import { createConsoleDynamicLink } from './console-link'
 import { normalizeConsoleOpenAPIURL } from './console-openapi-url'
+// oxlint-disable-next-line no-restricted-imports
+import { base as fetchBase } from './fetch'
 
 export function streamWorkflowGeneration(...args: Parameters<typeof sseGeneratorPost>) {
   return sseGeneratorPost(...args)
@@ -94,6 +103,25 @@ function createConsoleOpenAPILink(contract: AnyContractRouter): ConsoleClientLin
     ],
   })
 }
+
+const webLink = new OpenAPILink(webRouterContract, {
+  url: getBaseURL(PUBLIC_API_PREFIX),
+  fetch: (input, init) =>
+    fetchBase(input.url, init, {
+      fetchCompat: true,
+      isPublicAPI: true,
+      request: input,
+    }),
+  interceptors: [
+    onError((error) => {
+      console.error(error)
+    }),
+  ],
+})
+
+export const webClient: JsonifiedClient<ContractRouterClient<typeof webRouterContract>> =
+  createORPCClient(webLink)
+export const webQuery = createTanstackQueryUtils(webClient, { path: ['web'] })
 
 const marketplaceLink = new OpenAPILink(marketplaceRouterContract, {
   url: MARKETPLACE_API_PREFIX,
