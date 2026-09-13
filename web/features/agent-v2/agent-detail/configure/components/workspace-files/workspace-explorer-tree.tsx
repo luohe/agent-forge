@@ -268,17 +268,14 @@ export function WorkspaceExplorerTree({
     focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
   )
   const refreshExpandedDirectories = async () => {
-    const expandedDirectoryIds = tree
+    const expandedDirectories = tree
       .getItems()
       .filter((item) => item.isFolder() && item.isExpanded())
-      .map((item) => item.getId())
     await onRefresh()
-    await tree.getRootItem().invalidateChildrenIds(true)
-    await Promise.all(
-      expandedDirectoryIds.map((itemId) =>
-        tree.getItemInstance(itemId).invalidateChildrenIds(true),
-      ),
-    )
+    await Promise.all([
+      tree.getRootItem().invalidateChildrenIds(true),
+      ...expandedDirectories.map((item) => item.invalidateChildrenIds(true)),
+    ])
   }
 
   const retryLoad = async () => {

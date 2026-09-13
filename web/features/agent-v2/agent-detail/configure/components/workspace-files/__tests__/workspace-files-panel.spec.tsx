@@ -289,6 +289,7 @@ describe('WorkspaceFilesPanel', () => {
       name: 'refreshed.md',
       path: 'archive/refreshed.md',
     }
+    vi.mocked(transport.listDirectory).mockClear()
     vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
       entries: path === 'archive' ? [refreshedEntry] : path ? [] : entries,
       next_cursor: null,
@@ -302,6 +303,7 @@ describe('WorkspaceFilesPanel', () => {
 
     expect(await screen.findByRole('treeitem', { name: 'refreshed.md' })).toBeInTheDocument()
     expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
+    expect(transport.listDirectory).toHaveBeenCalledWith('archive', expect.anything())
   })
 
   it('confirms a directory deletion before sending one recursive request', async () => {
