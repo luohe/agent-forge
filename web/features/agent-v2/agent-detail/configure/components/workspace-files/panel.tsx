@@ -320,15 +320,26 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
               return moved
             })
           }
-          onDelete={(entry, recursive) =>
-            runMutation(async () => {
+          onDelete={async (entry, recursive) => {
+            try {
               if (entry.type === 'directory')
                 await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
               else await mutations.deleteFile.mutateAsync(entry.path)
               await mutations.refreshAfterPathChange(entry.path)
               if (selectedEntry?.path === entry.path) applySelection()
-            })
-          }
+            } catch (error) {
+              const code = await errorCode(error)
+              if (
+                entry.type !== 'directory' ||
+                recursive ||
+                code !== 'workspace_directory_not_empty'
+              ) {
+                const key = await workspaceErrorMessageKey(error)
+                toast.error(t(($) => $[key]))
+              }
+              throw error
+            }
+          }}
           onUpload={uploadFiles}
           onRefresh={async () => {
             await mutations.refreshWorkspace()

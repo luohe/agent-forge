@@ -14,8 +14,13 @@ const mocks = vi.hoisted(() => ({
   refreshAfterPathChange: vi.fn(),
   refreshWorkspace: vi.fn(),
   rename: vi.fn(),
+  toastError: vi.fn(),
   uploadFile: vi.fn(),
   writeFile: vi.fn(),
+}))
+
+vi.mock('@langgenius/dify-ui/toast', () => ({
+  toast: { error: mocks.toastError, success: vi.fn() },
 }))
 
 const fileResponses = new Map<string, object>()
@@ -118,6 +123,8 @@ describe('WorkspaceFilesPanel', () => {
       }
     }
     mocks.createDirectory.mockResolvedValue({ ...entries[2], name: 'documents', path: 'documents' })
+    mocks.deleteDirectory.mockResolvedValue(undefined)
+    mocks.deleteFile.mockResolvedValue(undefined)
     mocks.fileRefetch.mockResolvedValue(undefined)
     mocks.refreshAfterPathChange.mockResolvedValue(undefined)
     mocks.refreshWorkspace.mockResolvedValue(undefined)
@@ -255,6 +262,67 @@ describe('WorkspaceFilesPanel', () => {
     expect(reportItem).toHaveAttribute('aria-selected', 'false')
     expect(reportItem).not.toHaveAttribute('data-selected')
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+  })
+
+  it('asks for recursive confirmation without showing an error when a directory is not empty', async () => {
+    const user = userEvent.setup()
+    mocks.deleteDirectory
+      .mockRejectedValueOnce(
+        new Response(JSON.stringify({ code: 'workspace_directory_not_empty' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(undefined)
+    renderPanel()
+
+    const directory = await screen.findByRole('treeitem', { name: 'archive' })
+    fireEvent.contextMenu(directory)
+    await user.click(
+      await screen.findByRole('menuitem', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.delete',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
+    )
+
+    expect(
+      await screen.findByText((content) =>
+        content.startsWith('agentV2.agentDetail.configure.workspaceFiles.deleteRecursiveConfirm'),
+      ),
+    ).toBeInTheDocument()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
+    )
+    await waitFor(() =>
+      expect(mocks.deleteDirectory).toHaveBeenLastCalledWith({ path: 'archive', recursive: true }),
+    )
+  })
+
+  it('still reports ordinary file deletion failures', async () => {
+    const user = userEvent.setup()
+    mocks.deleteFile.mockRejectedValueOnce(new Error('delete failed'))
+    renderPanel()
+
+    const file = await screen.findByRole('treeitem', { name: 'notes.md' })
+    fireEvent.contextMenu(file)
+    await user.click(
+      await screen.findByRole('menuitem', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.delete',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
+    )
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        'agentV2.agentDetail.configure.workspaceFiles.operationFailed',
+      ),
+    )
   })
 
   it('uploads files from the Explorer toolbar', async () => {
