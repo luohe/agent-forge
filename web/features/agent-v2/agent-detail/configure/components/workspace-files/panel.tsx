@@ -302,11 +302,14 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
   const save = async () => {
     if (!selectedEntry || !fileQuery.data?.editable || baseline === undefined) return
     try {
-      await mutations.writeFile.mutateAsync({
+      const entry = await mutations.writeFile.mutateAsync({
         path: selectedEntry.path,
         content: editorValue,
         expected_revision: baselineRevision,
       })
+      setBaseline(editorValue)
+      setBaselineRevision(entry.revision)
+      setDraft(null)
     } catch (error) {
       const key = await workspaceErrorMessageKey(error)
       toast.error(t(($) => $[key]))
