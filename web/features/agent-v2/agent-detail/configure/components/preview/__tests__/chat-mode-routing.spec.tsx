@@ -20,6 +20,10 @@ vi.mock('../agent-preview-session-chat', () => ({
   },
 }))
 
+vi.mock('../../workspace-files/panel', () => ({
+  WorkspaceFilesPanel: () => null,
+}))
+
 // The soul-config hook pulls composer atoms we do not exercise here.
 vi.mock('../../../hooks', () => ({
   useAgentPreviewSoulConfig: (config: unknown) => config,

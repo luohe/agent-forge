@@ -8,19 +8,15 @@ function renderHeader({
   previewEnabled = true,
   onModeChange = vi.fn(),
   onToggleChatFeatures = vi.fn(),
-  onOpenWorkingDirectory = vi.fn(),
   onRefresh = vi.fn(),
   refreshDisabled = false,
-  showWorkingDirectoryAction = false,
 }: {
   mode?: 'build' | 'preview'
   previewEnabled?: boolean
   onModeChange?: (mode: 'build' | 'preview') => void
   onToggleChatFeatures?: () => void
-  onOpenWorkingDirectory?: () => void
   onRefresh?: () => void
   refreshDisabled?: boolean
-  showWorkingDirectoryAction?: boolean
 } = {}) {
   render(
     <AgentPreviewHeader
@@ -29,10 +25,8 @@ function renderHeader({
       isChatFeaturesOpen={false}
       onModeChange={onModeChange}
       onToggleChatFeatures={onToggleChatFeatures}
-      onOpenWorkingDirectory={onOpenWorkingDirectory}
       onRefresh={onRefresh}
       refreshDisabled={refreshDisabled}
-      showWorkingDirectoryAction={showWorkingDirectoryAction}
     />,
   )
 }
@@ -98,31 +92,6 @@ describe('AgentPreviewHeader', () => {
     )
 
     expect(onToggleChatFeatures).toHaveBeenCalledTimes(1)
-  })
-
-  it('should open the working directory from the build header', async () => {
-    const user = userEvent.setup()
-    const onOpenWorkingDirectory = vi.fn()
-    renderHeader({ mode: 'build', onOpenWorkingDirectory, showWorkingDirectoryAction: true })
-
-    const fileSystemButton = screen.getByRole('button', {
-      name: 'agentV2.agentDetail.configure.workingDirectory.open',
-    })
-    expect(fileSystemButton).toHaveTextContent(
-      'agentV2.agentDetail.configure.workingDirectory.fileSystem',
-    )
-
-    await user.click(fileSystemButton)
-
-    expect(onOpenWorkingDirectory).toHaveBeenCalledTimes(1)
-  })
-
-  it('should hide the working directory action when unavailable', () => {
-    renderHeader({ mode: 'build' })
-
-    expect(
-      screen.queryByRole('button', { name: 'agentV2.agentDetail.configure.workingDirectory.open' }),
-    ).not.toBeInTheDocument()
   })
 
   it('should disable preview mode when preview is unavailable', async () => {

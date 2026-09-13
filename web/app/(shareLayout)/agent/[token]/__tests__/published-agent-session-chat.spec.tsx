@@ -12,11 +12,22 @@ vi.mock('@/features/agent-v2/agent-detail/configure/components/preview/agent-ses
   },
 }))
 
+vi.mock('@/features/agent-v2/agent-detail/configure/components/workspace-files/panel', () => ({
+  WorkspaceFilesPanel: () => <div data-testid="workspace-files" />,
+}))
+
 const createPublishedSessionTransportMock = vi.hoisted(() =>
   vi.fn((_code: string) => ({ kind: 'published' })),
 )
 vi.mock('@/features/agent-v2/agent-detail/configure/components/preview/session-transport', () => ({
   createPublishedSessionTransport: (code: string) => createPublishedSessionTransportMock(code),
+}))
+
+const createPublishedWorkspaceTransportMock = vi.hoisted(() =>
+  vi.fn((_code: string) => ({ cacheIdentity: 'published', surface: 'published' })),
+)
+vi.mock('@/features/agent-v2/agent-detail/configure/components/workspace-files/transport', () => ({
+  createPublishedWorkspaceTransport: (code: string) => createPublishedWorkspaceTransportMock(code),
 }))
 
 const webAppStoreState = vi.hoisted(() => ({ shareCode: 'share-code-9' as string | null }))
@@ -46,6 +57,7 @@ describe('PublishedAgentSessionChat', () => {
     render(<PublishedAgentSessionChat />)
 
     expect(createPublishedSessionTransportMock).toHaveBeenCalledWith('share-code-9')
+    expect(createPublishedWorkspaceTransportMock).toHaveBeenCalledWith('share-code-9')
     const firstCall = agentSessionChatMock.mock.calls.at(0)
     expect(firstCall).toBeDefined()
     const props = firstCall![0] as AgentSessionChatProps
@@ -61,5 +73,6 @@ describe('PublishedAgentSessionChat', () => {
     render(<PublishedAgentSessionChat />)
 
     expect(createPublishedSessionTransportMock).toHaveBeenCalledWith('')
+    expect(createPublishedWorkspaceTransportMock).toHaveBeenCalledWith('')
   })
 })

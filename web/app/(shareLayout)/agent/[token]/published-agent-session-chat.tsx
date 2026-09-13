@@ -4,6 +4,9 @@ import { useMemo, useState } from 'react'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AgentSessionChat } from '@/features/agent-v2/agent-detail/configure/components/preview/agent-session-chat'
 import { createPublishedSessionTransport } from '@/features/agent-v2/agent-detail/configure/components/preview/session-transport'
+import { WorkspaceFilesPanel } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/panel'
+import { createPublishedWorkspaceTransport } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/transport'
+import { AgentWorkspaceShell } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/workspace-shell'
 import { useGetWebAppInfo } from '@/service/use-share'
 
 // Published wrapper: binds the web-app published transport for the current share
@@ -15,20 +18,33 @@ export function PublishedAgentSessionChat() {
   const shareCode = useWebAppStore((s) => s.shareCode)
   const { data: appInfo } = useGetWebAppInfo()
   const site = appInfo?.site
-  const transport = useMemo(() => createPublishedSessionTransport(shareCode ?? ''), [shareCode])
+  const cacheIdentity = shareCode ?? ''
+  const sessionTransport = useMemo(
+    () => createPublishedSessionTransport(cacheIdentity),
+    [cacheIdentity],
+  )
+  const workspaceTransport = useMemo(
+    () => createPublishedWorkspaceTransport(cacheIdentity),
+    [cacheIdentity],
+  )
   // Published sessions are not addressed by a URL param; the hook picks the most
   // recent stored session (or creates one) once the instance is probed.
   const [sessionId, setSessionId] = useState<string | null>(null)
 
   return (
-    <AgentSessionChat
-      transport={transport}
-      agentName={site?.title}
-      agentIcon={site?.icon}
-      agentIconBackground={site?.icon_background}
-      agentIconType={site?.icon_type}
-      sessionId={sessionId}
-      onSessionIdChange={setSessionId}
+    <AgentWorkspaceShell
+      conversation={
+        <AgentSessionChat
+          transport={sessionTransport}
+          agentName={site?.title}
+          agentIcon={site?.icon}
+          agentIconBackground={site?.icon_background}
+          agentIconType={site?.icon_type}
+          sessionId={sessionId}
+          onSessionIdChange={setSessionId}
+        />
+      }
+      files={<WorkspaceFilesPanel transport={workspaceTransport} />}
     />
   )
 }

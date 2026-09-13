@@ -3,7 +3,11 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigureConversationIds, AgentConfigureRightPanelMode } from '../../state'
 import type { AgentChatRuntimeProps } from './chat-runtime'
+import { useMemo } from 'react'
 import { useAgentPreviewSoulConfig } from '../../hooks'
+import { WorkspaceFilesPanel } from '../workspace-files/panel'
+import { createPreviewWorkspaceTransport } from '../workspace-files/transport'
+import { AgentWorkspaceShell } from '../workspace-files/workspace-shell'
 import { AgentPreviewSessionChat } from './agent-preview-session-chat'
 import { AgentBuildChat } from './build-chat'
 
@@ -42,6 +46,10 @@ export function AgentConfigureRightPanelChat({
   onConversationIdChange: (mode: AgentConfigureRightPanelMode, conversationId: string) => void
 }) {
   const previewAgentSoulConfig = useAgentPreviewSoulConfig(agentSoulConfig)
+  const workspaceTransport = useMemo(
+    () => createPreviewWorkspaceTransport(props.agentId),
+    [props.agentId],
+  )
   const conversationId = conversationIds[mode]
   const handleConversationIdChange = (newConversationId: string) => {
     onConversationIdChange(mode, newConversationId)
@@ -59,17 +67,22 @@ export function AgentConfigureRightPanelChat({
       onConversationIdChange={handleConversationIdChange}
     />
   ) : (
-    <AgentPreviewSessionChat
-      agentId={props.agentId}
-      agentName={props.agentName}
-      agentIcon={props.agentIcon}
-      agentIconBackground={props.agentIconBackground}
-      agentIconType={props.agentIconType}
-      agentSoulConfig={previewAgentSoulConfig}
-      sessionId={conversationId}
-      disabled={props.disabled}
-      controllerRef={props.controllerRef}
-      onSessionIdChange={handleConversationIdChange}
+    <AgentWorkspaceShell
+      conversation={
+        <AgentPreviewSessionChat
+          agentId={props.agentId}
+          agentName={props.agentName}
+          agentIcon={props.agentIcon}
+          agentIconBackground={props.agentIconBackground}
+          agentIconType={props.agentIconType}
+          agentSoulConfig={previewAgentSoulConfig}
+          sessionId={conversationId}
+          disabled={props.disabled}
+          controllerRef={props.controllerRef}
+          onSessionIdChange={handleConversationIdChange}
+        />
+      }
+      files={<WorkspaceFilesPanel transport={workspaceTransport} readOnly={props.disabled} />}
     />
   )
 }

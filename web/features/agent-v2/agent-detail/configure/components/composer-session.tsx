@@ -477,10 +477,8 @@ function AgentConfigurePageComposerContent({
               isChatFeaturesOpen={showChatFeatures}
               onModeChange={changeRightPanelMode}
               onToggleChatFeatures={() => setShowChatFeatures((open) => !open)}
-              onOpenWorkingDirectory={undefined}
               onRefresh={restartCurrentChat}
               refreshDisabled={isRestartCurrentChatDisabled}
-              showWorkingDirectoryAction={false}
             />
           }
           chat={
