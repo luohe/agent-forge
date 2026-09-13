@@ -305,7 +305,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
       await mutations.writeFile.mutateAsync({
         path: selectedEntry.path,
         content: editorValue,
-        expected_revision: fileQuery.data?.revision,
+        expected_revision: baselineRevision,
       })
     } catch (error) {
       const key = await workspaceErrorMessageKey(error)
