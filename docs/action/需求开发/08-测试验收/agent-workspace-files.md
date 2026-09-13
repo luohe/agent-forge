@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 测试验收
 
-> 状态: 进行中（后端 workspace 定向测试 105 passed，前端定向测试 12 passed；真实链路验收待重建环境执行） | 日期: 2026-09-13
+> 状态: 进行中（raw 后端链路定向测试 145 passed，raw 前端定向测试 9 passed；真实链路验收待重建环境执行） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -68,8 +68,10 @@
 - [ ] query keys 含 surface/identity；切换 surface 或用户时不复用目录、文件和 draft 缓存。
 - [ ] 文件树懒加载、cursor 分页边界、请求取消、`truncated`、刷新、空目录和排序正确。
 - [ ] 搜索入口可见但禁用，tooltip 可由鼠标和键盘获知；无搜索 API、快捷键或递归目录请求。
-- [ ] 文本、图片、二进制和超限文件展示正确。
-- [ ] 保存成功清除 dirty；失败保留 draft。
+- [x] 文本经 raw Blob 解码、常见安全图片经 object URL 展示、其他二进制可下载；HTML/SVG 等主动内容不内联执行。
+- [x] raw query key 包含 surface、identity、path、revision；对象 URL 在切换与卸载时释放。
+- [x] metadata 聚焦刷新发现 revision 变化时保留 dirty draft、显示外部更新提示并允许主动 reload。
+- [x] 保存成功清除 dirty；失败保留 draft，并以 baseline revision 做最终冲突保护。
 - [ ] 切换文件、关闭面板和离开页面时保护未保存内容。
 - [ ] 新建文件/目录的非法名称与冲突反馈正确。
 - [ ] rename/move/delete 成功后清理旧路径整棵缓存子树并刷新源/目标父目录；move 只能通过目录选择器选择目标。

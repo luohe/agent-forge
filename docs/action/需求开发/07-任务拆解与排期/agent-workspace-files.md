@@ -63,7 +63,8 @@
 - [x] 实现文件、空目录、递归目录删除确认及删除子树后的选中项/编辑器清理。
 - [x] 映射结构化错误并完善 pending/loading/empty/error/readOnly 状态与 a11y。（错误码→文案映射；a11y 键盘/焦点由 `@langgenius/dify-ui/file-tree` primitive 提供）
 - [x] 启用 Preview 与 Published 入口。
-- [ ] 图片预览：当前二进制/超限文件显示只读提示，尚无图片渲染；需后端在 `WorkspaceFileResponse` 增加图片数据/URL 通道并重生成 contract（后端扩展，本轮受阻）。
+- [x] raw Blob 通道：metadata/content 分离，文本解码给 Monaco，安全图片 object URL 预览，其他二进制下载。
+- [x] metadata revision 在窗口聚焦时刷新；外部更新保留 dirty draft、显示提示并允许主动 reload。
 
 退出标准：前端组件测试通过；操作不进入 Session/HITL transport。✅ workspace 前端定向测试 12 passed；workspace-files 内无 session/HITL 耦合。
 

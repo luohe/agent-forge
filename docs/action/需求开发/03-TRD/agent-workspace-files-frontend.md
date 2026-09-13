@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 前端 TRD
 
-> 状态: 进行中（Shell/传输层/错误映射/状态提示已落地并通过 12 项定向测试；图片预览待后端扩展，真实链路验收待做） | 日期: 2026-09-13
+> 状态: 已完成（Shell、raw Blob 传输、文本/图片/二进制展示及外部更新保护已落地；真实链路验收待做） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -56,9 +56,11 @@ Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`�
 - `currentDirectory`：当前目录路径。
 - `expandedDirectories`：展开节点集合。
 - `selectedPath`：当前选中文件或目录。
-- `openFile`：内容、binary、truncated、revision、metadata。
+- `openFileMetadata`：binary、media type、editable、truncated、revision 等 metadata，不含正文。
+- `rawBlob`：以 path + revision 为缓存键取得的原始内容。
+- `baseline`：文本 Blob 解码后的编辑基线。
 - `draft`：编辑器文本。
-- `isDirty`：`draft !== openFile.text`。
+- `isDirty`：`draft !== baseline`。
 - mutation 状态：由各操作 hook 管理，不使用一个全局 loading 布尔值。
 
 切换文件、Agent、surface 或离开页面时，如果 `isDirty`，必须确认是否丢弃修改。会话/文件模块切换应保持各自状态与挂载；只有 Workspace identity 真正变化时才清空选中路径、展开状态、草稿和 dirty 状态，不能把 Preview 或某个用户上下文的草稿带入另一缓存上下文。
@@ -69,7 +71,8 @@ Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`�
 
 ```ts
 ['agent-workspace', surface, identity, agentId, 'directory', normalizedPath, cursor]
-['agent-workspace', surface, identity, agentId, 'file', normalizedPath]
+['agent-workspace', surface, identity, 'file', normalizedPath]
+['agent-workspace', surface, identity, 'raw', normalizedPath, revision]
 ```
 
 规则：

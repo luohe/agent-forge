@@ -29,7 +29,8 @@ Node 内部请求必须携带可信 `instance_id + generation`，用于拒绝旧
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | `/entries?path=&cursor=&limit=` | 列出目录直接子项 |
-| GET | `/file?path=` | 读取文件 |
+| GET | `/file?path=` | 读取文件 metadata |
+| GET | `/raw?path=` | 读取原始文件 bytes |
 | PUT | `/file` | 新建或保存文件 |
 | POST | `/directory` | 新建目录 |
 | DELETE | `/file?path=` | 删除文件或 symlink |
@@ -62,13 +63,20 @@ type WorkspaceListResponse = {
 
 type WorkspaceReadResponse = {
   path: string
+  name: string
+  type: WorkspaceEntryType
   binary: boolean
-  text: string | null
+  media_type: string
+  editable: boolean
   size: number
-  mtime: number | null
-  revision: string | null
+  mtime: number
+  revision: string
   truncated: boolean
 }
+
+// GET /raw 返回原始 bytes，不使用 JSON/base64。
+// 响应头：ETag: "<revision>"、Cache-Control: private, no-cache、
+// X-Content-Type-Options: nosniff；If-None-Match 命中时返回 304。
 
 type WorkspaceWriteRequest = {
   path: string

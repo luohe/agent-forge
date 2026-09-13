@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 后端 TRD
 
-> 状态: 已完成（代码落地，后端 workspace 定向测试 105 passed；真实链路验收见任务拆解阶段 5） | 日期: 2026-09-13
+> 状态: 已完成（CRUD 与 raw 字节通道已落地，后端 raw 链路定向测试 145 passed；真实链路验收见任务拆解阶段 5） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -94,7 +94,8 @@ Facade 负责业务策略；Store 负责路径内的存储机制。不要用布�
 ### 4.2 操作语义
 
 - list：仅列当前目录直接子项，稳定排序，返回类型、size、mtime、revision；强制服务端分页上限，使用 opaque cursor，并明确返回 `next_cursor`/`truncated`。
-- read：只允许普通文件；按配置限制 bytes；二进制返回 metadata，不尝试文本编辑。
+- metadata read：只允许普通文件；最多探测 1 MiB UTF-8 内容以确定 `binary`、`editable` 和 `truncated`，正文不进入 JSON。
+- raw read：返回原始 bytes，当前单次上限 10 MiB；携带合法 quoted ETag、`private, no-cache` 与 `nosniff`，支持 `If-None-Match`/304；HTML、SVG、JS、CSS 强制 attachment。
 - write：同目录临时文件，写入并 flush，按策略 fsync，然后 `os.replace`；失败时旧文件保持完整。
 - mkdir：默认仅创建一层；`parents` 如开放必须显式。
 - delete file：删除文件或 symlink 本身，不接受目录。
