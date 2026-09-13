@@ -118,6 +118,12 @@ async function selectEntry(user: ReturnType<typeof userEvent.setup>, name: strin
 describe('WorkspaceFilesPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
+      entries: path === 'archive' ? [nestedEntry] : path ? [] : entries,
+      next_cursor: null,
+      path,
+      truncated: false,
+    }))
     fileResponses.clear()
     for (const entry of [...entries, nestedEntry]) {
       if (entry.type === 'file') {
@@ -290,6 +296,12 @@ describe('WorkspaceFilesPanel', () => {
       ),
     ).toBeInTheDocument()
     expect(mocks.deleteDirectory).not.toHaveBeenCalled()
+    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
+      entries: path ? [] : entries.filter((entry) => entry.path !== 'archive'),
+      next_cursor: null,
+      path,
+      truncated: false,
+    }))
 
     await user.click(
       screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
@@ -298,8 +310,7 @@ describe('WorkspaceFilesPanel', () => {
       expect(mocks.deleteDirectory).toHaveBeenCalledWith({ path: 'archive', recursive: true }),
     )
     expect(mocks.deleteDirectory).toHaveBeenCalledTimes(1)
-    expect(directory).toHaveAttribute('aria-selected', 'false')
-    expect(directory).not.toHaveAttribute('data-selected')
+    expect(screen.queryByRole('treeitem', { name: 'archive' })).not.toBeInTheDocument()
     expect(mocks.toastError).not.toHaveBeenCalled()
   })
 

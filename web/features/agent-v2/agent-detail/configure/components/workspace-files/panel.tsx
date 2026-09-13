@@ -95,6 +95,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
   const [baseline, setBaseline] = useState<string>()
   const [baselineRevision, setBaselineRevision] = useState<string>()
   const [savePhase, setSavePhase] = useState<Exclude<WorkspaceSaveState, 'dirty'>>('clean')
+  const [treeGeneration, setTreeGeneration] = useState(0)
   const saveInFlightRef = useRef(false)
   const selectedPathRef = useRef<string | undefined>(undefined)
   selectedPathRef.current = selectedEntry?.path
@@ -279,6 +280,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
       <aside className="flex w-80 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
         <WorkspaceExplorerTree
+          key={treeGeneration}
           readOnly={readOnly || mutationPending}
           selectedPath={selectedEntry?.path}
           dirtyPath={dirty ? selectedEntry?.path : undefined}
@@ -326,6 +328,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
                 await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
               else await mutations.deleteFile.mutateAsync(entry.path)
               await mutations.refreshAfterPathChange(entry.path)
+              setTreeGeneration((generation) => generation + 1)
               if (
                 selectedEntry?.path === entry.path ||
                 (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
