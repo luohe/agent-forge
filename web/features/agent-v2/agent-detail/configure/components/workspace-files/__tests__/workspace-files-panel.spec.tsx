@@ -24,6 +24,14 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
 }))
 
 const fileResponses = new Map<string, object>()
+const nestedEntry = {
+  mtime: 1,
+  name: 'nested.md',
+  path: 'archive/nested.md',
+  revision: 'nested-revision',
+  size: 6,
+  type: 'file' as const,
+}
 const entries = [
   {
     mtime: 1,
@@ -92,7 +100,7 @@ const transport = {
   cacheIdentity: 'agent-1',
   surface: 'preview',
   listDirectory: vi.fn(async (path: string) => ({
-    entries: path ? [] : entries,
+    entries: path === 'archive' ? [nestedEntry] : path ? [] : entries,
     next_cursor: null,
     path,
     truncated: false,
@@ -111,7 +119,7 @@ describe('WorkspaceFilesPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     fileResponses.clear()
-    for (const entry of entries) {
+    for (const entry of [...entries, nestedEntry]) {
       if (entry.type === 'file') {
         fileResponses.set(entry.path, {
           ...entry,
@@ -291,6 +299,32 @@ describe('WorkspaceFilesPanel', () => {
     )
     expect(mocks.deleteDirectory).toHaveBeenCalledTimes(1)
     expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it('clears an open descendant file after deleting its directory', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    await user.click(await screen.findByRole('treeitem', { name: 'archive' }))
+    await selectEntry(user, 'nested.md')
+    expect(await screen.findByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+
+    const directory = screen.getByRole('treeitem', { name: 'archive' })
+    fireEvent.contextMenu(directory)
+    await user.click(
+      await screen.findByRole('menuitem', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.delete',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
+    )
+
+    await waitFor(() => expect(mocks.deleteDirectory).toHaveBeenCalled())
+    expect(screen.queryByRole('textbox', { name: 'workspace editor' })).not.toBeInTheDocument()
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.workspaceFiles.noSelection'),
+    ).toBeInTheDocument()
   })
 
   it('still reports ordinary file deletion failures', async () => {

@@ -326,7 +326,11 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
                 await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
               else await mutations.deleteFile.mutateAsync(entry.path)
               await mutations.refreshAfterPathChange(entry.path)
-              if (selectedEntry?.path === entry.path) applySelection()
+              if (
+                selectedEntry?.path === entry.path ||
+                (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
+              )
+                applySelection()
             } catch (error) {
               const code = await errorCode(error)
               if (
