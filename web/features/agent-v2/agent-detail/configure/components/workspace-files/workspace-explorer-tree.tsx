@@ -581,7 +581,12 @@ export function WorkspaceExplorerTree({
                   !!dirtyPath &&
                   (dirtyPath === contextEntry.path || dirtyPath.startsWith(`${contextEntry.path}/`))
                 }
-                onClick={() => setPendingDelete({ entry: contextEntry, recursive: false })}
+                onClick={() =>
+                  setPendingDelete({
+                    entry: contextEntry,
+                    recursive: contextEntry.type === 'directory',
+                  })
+                }
               >
                 {t(($) => $['agentDetail.configure.workspaceFiles.delete'])}
               </ContextMenuItem>

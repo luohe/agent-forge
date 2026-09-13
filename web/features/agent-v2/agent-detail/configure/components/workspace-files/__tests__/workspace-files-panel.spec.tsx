@@ -264,16 +264,8 @@ describe('WorkspaceFilesPanel', () => {
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
-  it('asks for recursive confirmation without showing an error when a directory is not empty', async () => {
+  it('confirms a directory deletion before sending one recursive request', async () => {
     const user = userEvent.setup()
-    mocks.deleteDirectory
-      .mockRejectedValueOnce(
-        new Response(JSON.stringify({ code: 'workspace_directory_not_empty' }), {
-          status: 409,
-          headers: { 'content-type': 'application/json' },
-        }),
-      )
-      .mockResolvedValueOnce(undefined)
     renderPanel()
 
     const directory = await screen.findByRole('treeitem', { name: 'archive' })
@@ -283,23 +275,22 @@ describe('WorkspaceFilesPanel', () => {
         name: 'agentV2.agentDetail.configure.workspaceFiles.delete',
       }),
     )
-    await user.click(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
-    )
 
     expect(
       await screen.findByText((content) =>
         content.startsWith('agentV2.agentDetail.configure.workspaceFiles.deleteRecursiveConfirm'),
       ),
     ).toBeInTheDocument()
-    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(mocks.deleteDirectory).not.toHaveBeenCalled()
 
     await user.click(
       screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
     )
     await waitFor(() =>
-      expect(mocks.deleteDirectory).toHaveBeenLastCalledWith({ path: 'archive', recursive: true }),
+      expect(mocks.deleteDirectory).toHaveBeenCalledWith({ path: 'archive', recursive: true }),
     )
+    expect(mocks.deleteDirectory).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
   it('still reports ordinary file deletion failures', async () => {
