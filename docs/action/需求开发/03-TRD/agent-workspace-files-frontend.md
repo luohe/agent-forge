@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 前端 TRD
 
-> 状态: 已完成（Shell、raw Blob 传输、文本/图片/二进制展示及外部更新保护已落地；真实链路验收待做） | 日期: 2026-09-13
+> 状态: 已完成（Shell、raw Blob、Headless Tree Explorer、右键菜单、拖拽移动与桌面文件上传已落地；真实链路验收待做） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -23,7 +23,7 @@
 - 保留可复用的展示和导航组件，替换悬空数据源。
 - API 类型使用新 Workspace contract，不继续传播 `Sandbox*` 命名。
 - 请求状态交给 React Query；组件只组合用例，不隐藏网络副作用。
-- 目录树使用 `@langgenius/dify-ui/file-tree` 导出的 `AgentFileTree` 作为基础能力，在 Workspace 层封装数据适配、操作菜单与状态，不另造一套通用树组件。
+- Workspace 使用 `@headless-tree/core` / `@headless-tree/react` 作为无样式交互状态机，复用 dify-ui FileTree 视觉原语和 ContextMenu；现有 `AgentFileTree` 保留给其他业务，不与 Workspace 的展开、焦点和 ARIA 状态混用。
 - 文件树以目录为查询单元，懒加载且分页，避免每次操作递归拉取整棵树；遵守服务端分页上限，切换目录/翻页时取消过期请求并正确呈现 `truncated`。
 - Preview/Published 共用组件但不共用缓存；所有 query key 必须包含 `surface` 与访问 `identity`。
 - 不把文件事件混入聊天 reducer 或 HITL SSE。
@@ -48,7 +48,7 @@ workspace-shell/
     └── use-workspace-file.ts
 ```
 
-Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`、`workspaceTransport`、surface、Workspace cache identity 和展示信息。迁移现有 `working-directory-panel.tsx` 与半成品 Dialog，避免新旧两套组件长期并存；Dialog 仅用于动作输入与确认，不再作为 Workspace 主容器。Breadcrumb 可继续复用并改为 surface-neutral 的 Workspace contract。
+Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`、`workspaceTransport`、surface、Workspace cache identity 和展示信息。Workspace 文件操作不使用 Dialog：新建和重命名在树内行内完成，移动通过拖拽，删除及 dirty draft 使用树内/编辑区内确认条，桌面文件通过树顶部上传按钮或 foreign drop 上传。
 
 ## 4. 状态模型
 
@@ -109,14 +109,14 @@ Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`�
 ### 6.4 重命名和移动
 
 - 重命名只输入 basename。
-- 移动通过按需懒加载、可分页的目录选择器选择目标父目录，不允许任意输入宿主机路径。
-- 目录选择器禁止选择源目录自身或后代，并在 pending 时锁定重复提交但保留取消能力。
+- 移动通过 Headless Tree 的 pointer/keyboard DnD 将条目 reparent 到目标目录；第一期 `canReorder=false`，不做同级排序。
+- DnD 禁止选择源目录自身或后代；mutation 成功后刷新源、目标父目录，失败时不提交树缓存变化。
 - 目标已存在、目录移动到自身/后代等错误保持用户输入，便于修正。
 
 ### 6.5 删除
 
-- 文件和空目录使用普通确认弹窗。
-- 非空目录返回 `workspace_directory_not_empty` 后，允许用户发起显式递归删除。
+- 文件和空目录使用树内确认条，不打开 Dialog。
+- 非空目录先以 `recursive=false` 删除；返回 `workspace_directory_not_empty` 后，树内确认条升级为显式递归删除确认。
 - 递归确认必须显示相对路径和不可恢复提示。
 - 不提供删除 Workspace 根的入口。
 
@@ -147,7 +147,8 @@ Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`�
 - 将现有 Workspace Dialog 半成品的数据 hooks、Monaco、dirty guard 和 mutation 行为迁移到常驻 Shell，移除 Header/Dialog 主入口。
 - 从现有 Session Chat 中拆出单一 runtime/controller owner、Session 左栏和 Conversation 右侧 surface，避免重复 Session、SSE 或 HITL 状态。
 - Preview 与 Published 分别注入 Console Workspace transport 和 Published Web Workspace transport；共享组件不直接依赖任一认证方式。
-- 目录树复用现有 `AgentFileTree` 与 `@langgenius/dify-ui/file-tree`；新增 Workspace query/mutation hooks 和动作弹窗。
+- 新增 Workspace 专用 `WorkspaceExplorerTree`，Headless Tree 管理展开、selection、focus、F2 rename 和 DnD；React Query 与 transport 管理服务端事实和 mutation，不新增动作 Dialog。
+- 外部桌面多文件拖入按文件逐个调用 authenticated Workspace upload；目录拖入不递归展开，失败按批次汇总提示。
 - 使用 regenerated Console/Web API types/client，移除本功能对残留 sandbox 类型的引用。
 - 删除旧 `useWorkspaceFilesPanel` 和 Header 工作目录接线，但不误删其他 workflow sandbox panel。
 - 增加共享 Shell、组件和 hooks 测试。

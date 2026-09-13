@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 测试验收
 
-> 状态: 进行中（raw 后端链路定向测试 145 passed，raw 前端定向测试 9 passed；真实链路验收待重建环境执行） | 日期: 2026-09-13
+> 状态: 进行中（Workspace 后端定向测试 136 passed，前端 Explorer 定向测试 15 passed；真实链路验收待重建环境执行） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -74,11 +74,12 @@
 - [x] 保存成功清除 dirty；失败保留 draft，并以 baseline revision 做最终冲突保护。
 - [ ] 切换文件、关闭面板和离开页面时保护未保存内容。
 - [ ] 新建文件/目录的非法名称与冲突反馈正确。
-- [ ] rename/move/delete 成功后清理旧路径整棵缓存子树并刷新源/目标父目录；move 只能通过目录选择器选择目标。
-- [ ] 非空目录递归删除必须二次确认；删除包含当前选中项的子树后清空选择、编辑器和相关缓存。
-- [ ] mutation pending 防止重复提交，并提供正确禁用、进度和关闭行为。
-- [ ] revision 保存成功后更新；冲突保留 draft，readOnly 不可误保存。
-- [ ] 文件树键盘导航、焦点恢复、可读标签、弹窗焦点与错误非颜色表达满足 a11y。
+- [x] rename/move/delete 成功后清理旧路径整棵缓存子树并刷新源/目标父目录；move 通过 pointer/keyboard DnD reparent，不开放任意路径输入。
+- [x] 非空目录递归删除使用树内二阶段确认；dirty 当前文件或其祖先目录的删除入口被禁用。
+- [x] mutation pending 防止重复提交；文件树顶部按钮、右键菜单和行内输入均不使用 Dialog。
+- [x] revision 保存成功后更新；冲突保留 draft，readOnly 不可误保存。
+- [x] Headless Tree 提供键盘导航、焦点、ARIA tree/treeitem、F2 行内重命名与 keyboard DnD。
+- [x] 外部桌面文件可拖入 root/目录或通过顶部按钮上传；多文件逐个请求并汇总失败，Preview/Published 使用各自认证 transport。
 - [ ] maintenance、quota、stale generation 和 container gone 提示明确。
 
 ## 7. 真实链路

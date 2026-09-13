@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 交互流程
 
-> 状态: 进行中 | 日期: 2026-09-12
+> 状态: 已完成（Explorer 交互已落地；真实链路验收待做） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -26,8 +26,8 @@ Preview 与 Published 共用 VS Code 风格常驻双栏 Workspace Shell；Worksp
 
 - 左侧按目录懒加载，目录优先、同类按名称稳定排序。
 - 右侧展示选中文件；未选择时展示引导空态。
-- 面包屑表示当前目录，可逐级返回。
-- 文件与目录操作通过工具栏或上下文菜单触发；mutation pending 时禁用重复提交，保留可理解的进度与取消/关闭规则。
+- Headless Tree 负责树的展开、selection、focus、键盘导航、F2 重命名和 DnD。
+- 文件与目录操作只通过树顶部图标按钮、右键菜单、行内输入和拖拽触发；树外不提供独立文件操作按钮，也不使用 Dialog。mutation pending 时禁用重复提交。
 - 搜索入口保持可见但禁用，hover/focus tooltip 显示“暂不支持”；不响应搜索快捷键，不发 API，也不递归遍历目录模拟搜索。
 - Preview/Published 使用一致组件，但各自物理 Workspace、状态和缓存永久隔离。
 
@@ -51,7 +51,7 @@ Preview 与 Published 共用 VS Code 风格常驻双栏 Workspace Shell；Worksp
 
 ### 未保存内容保护
 
-存在 dirty 内容时，以下动作必须弹窗确认：
+存在 dirty 内容时，以下动作必须通过编辑区内确认条确认（不使用 Dialog）：
 
 - 打开另一个文件；
 - 切换会话/文件模块、surface、Agent 或离开页面；模块切换若保持编辑器挂载则无需重复确认；
@@ -82,16 +82,22 @@ Preview 与 Published 共用 VS Code 风格常驻双栏 Workspace Shell；Worksp
 
 ### 重命名
 
-- 弹窗只输入新 basename，不允许输入路径。
+- F2 或右键“重命名”在树行内输入新 basename，不允许输入路径。
 - 默认不覆盖同名目标。
 - 成功后刷新父目录，更新当前选择和打开文件路径。
 
 ### 移动
 
-- 使用 Workspace 目录选择器选择目标父目录；选择器按需懒加载并支持分页/`truncated` 提示。
-- 不允许选择源目录自身或后代；pending 时锁定重复提交，失败后保留选择。
+- 将文件或目录拖到目标目录完成 reparent；同时启用 Headless Tree keyboard DnD。服务端无同级 position，因此不支持 reorder。
+- 不允许拖入源目录自身或后代；pending 时锁定重复提交，失败时保持服务端和树结构不变。
 - 默认不覆盖目标。
 - 成功后刷新源父目录与目标父目录；当前打开文件继续指向新路径。
+
+### 外部桌面文件上传
+
+- 树顶部上传按钮上传到根目录；右键目录/条目上传到对应目录。
+- 文件可直接从桌面拖到 root 或目标目录；多文件逐个请求并汇总成功/失败。
+- 外部目录不递归读取；同名文件不覆盖。
 
 ## 6. 删除
 
@@ -140,6 +146,6 @@ Workspace 根不显示删除、重命名或移动入口。
 
 - 文件树支持键盘上下移动、展开、折叠和打开。
 - 所有图标按钮有可读标签和 focus indicator。
-- 弹窗初始焦点、Esc、确认按钮、pending/disabled 状态和危险操作颜色符合 Dify 设计系统。
+- 行内输入支持初始焦点、Enter 提交和 Esc 取消；确认条、pending/disabled 状态和危险操作颜色符合 Dify 设计系统。
 - readOnly 通过控件状态与可读说明共同表达；错误不只依赖颜色表达。
 - 禁用搜索入口可获得键盘焦点并读出 tooltip/`aria-describedby`，不能形成无反馈的键盘陷阱。

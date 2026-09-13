@@ -31,7 +31,8 @@ Node 内部请求必须携带可信 `instance_id + generation`，用于拒绝旧
 | GET | `/entries?path=&cursor=&limit=` | 列出目录直接子项 |
 | GET | `/file?path=` | 读取文件 metadata |
 | GET | `/raw?path=` | 读取原始文件 bytes |
-| PUT | `/file` | 新建或保存文件 |
+| PUT | `/file` | 新建或保存文本文件 |
+| POST | `/upload` | multipart 上传一个文件到指定父目录 |
 | POST | `/directory` | 新建目录 |
 | DELETE | `/file?path=` | 删除文件或 symlink |
 | DELETE | `/directory?path=&recursive=false` | 删除目录 |
@@ -107,7 +108,9 @@ type WorkspaceDeleteResponse = {
 }
 ```
 
-write、mkdir、rename、move 成功均返回新的 `WorkspaceEntry`。
+write、upload、mkdir、rename、move 成功均返回新的 `WorkspaceEntry`。
+
+`POST /upload` 使用 `multipart/form-data`：`file` 为必填文件 part，`parent_path` 为必填字符串且空字符串表示 Workspace 根。服务端使用上传文件 basename 与父目录安全拼接，单文件最大 1 MiB，固定 `create_only=true`，同名目标返回 409，不覆盖现有文件。多文件由前端逐文件请求并汇总结果；不提供外部目录递归上传。
 
 `revision` 是不透明 token，客户端不得解释其格式或假定为内容 MD5。后端一期可以不强制 `expected_revision`，但字段和 409 错误先稳定下来。
 

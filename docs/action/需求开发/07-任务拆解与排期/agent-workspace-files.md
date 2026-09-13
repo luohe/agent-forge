@@ -59,16 +59,17 @@
 - [x] 保留可见但禁用的搜索入口和 tooltip；确认无 API、快捷键或递归模拟。
 - [x] 实现文本查看、编辑、保存、revision 更新和 dirty guard。
 - [x] 实现新建文件/文件夹。
-- [x] 实现 rename 与基于目录选择器的 move 对话框。
-- [x] 实现文件、空目录、递归目录删除确认及删除子树后的选中项/编辑器清理。
-- [x] 映射结构化错误并完善 pending/loading/empty/error/readOnly 状态与 a11y。（错误码→文案映射；a11y 键盘/焦点由 `@langgenius/dify-ui/file-tree` primitive 提供）
+- [x] 以 Headless Tree 实现 F2/右键行内 rename、pointer/keyboard DnD reparent；服务端无 position，禁用同级 reorder。
+- [x] 实现树内文件/空目录确认，以及非空目录二阶段递归删除确认；不使用 Dialog。
+- [x] 实现正式 Preview/Published authenticated Workspace upload，并支持顶部按钮及外部桌面多文件拖入。
+- [x] 映射结构化错误并完善 pending/loading/empty/error/readOnly 状态与 a11y。（Headless Tree 提供键盘/焦点/ARIA，dify-ui 提供 FileTree 视觉与 ContextMenu）
 - [x] 启用 Preview 与 Published 入口。
 - [x] raw Blob 通道：metadata/content 分离，文本解码给 Monaco，安全图片 object URL 预览，其他二进制下载。
 - [x] metadata revision 在窗口聚焦时刷新；外部更新保留 dirty draft、显示提示并允许主动 reload。
 
-退出标准：前端组件测试通过；操作不进入 Session/HITL transport。✅ workspace 前端定向测试 12 passed；workspace-files 内无 session/HITL 耦合。
+退出标准：前端组件测试通过；操作不进入 Session/HITL transport。✅ workspace-files 前端定向测试 15 passed；workspace-files 内无 session/HITL 耦合。
 
-对应提交：`93fb777e`（web 客户端+传输层）、`fb005e98`（共享 Shell）、`86692e22`（错误映射+状态提示）。
+新增对应提交：`b64513af`（正式上传后端）、`feee30ff`（上传 contracts）、`73899956`（上传前端 transport）、`04ebe1f1`（Headless Tree Explorer）。
 
 ## 阶段 5：真实链路验收与收尾
 
