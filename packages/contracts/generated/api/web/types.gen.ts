@@ -61,6 +61,8 @@ export type AudioToTextResponse = {
   text: string
 }
 
+export type BinaryFileResponse = Blob | File
+
 export type BooleanResultResponse = {
   result: boolean
 }
@@ -568,12 +570,13 @@ export type WorkspaceEntryResponse = {
 
 export type WorkspaceFileResponse = {
   binary: boolean
+  editable: boolean
+  media_type: string
   mtime: number
   name: string
   path: string
   revision: string
   size?: number | null
-  text?: string | null
   truncated: boolean
   type: 'directory' | 'file' | 'other' | 'symlink'
 }
@@ -895,6 +898,22 @@ export type PostAgentWorkspaceMoveResponses = {
 
 export type PostAgentWorkspaceMoveResponse =
   PostAgentWorkspaceMoveResponses[keyof PostAgentWorkspaceMoveResponses]
+
+export type GetAgentWorkspaceRawData = {
+  body?: never
+  path?: never
+  query: {
+    path: string
+  }
+  url: '/agent/workspace/raw'
+}
+
+export type GetAgentWorkspaceRawResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAgentWorkspaceRawResponse =
+  GetAgentWorkspaceRawResponses[keyof GetAgentWorkspaceRawResponses]
 
 export type PostAgentWorkspaceRenameData = {
   body: WorkspaceRenamePayload

@@ -68,6 +68,13 @@ export const zAudioToTextResponse = z.object({
 })
 
 /**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
+
+/**
  * BooleanResultResponse
  */
 export const zBooleanResultResponse = z.object({
@@ -791,12 +798,13 @@ export const zWorkspaceEntriesResponse = z.object({
  */
 export const zWorkspaceFileResponse = z.object({
   binary: z.boolean(),
+  editable: z.boolean(),
+  media_type: z.string(),
   mtime: z.int(),
   name: z.string(),
   path: z.string(),
   revision: z.string(),
   size: z.int().nullish(),
-  text: z.string().nullish(),
   truncated: z.boolean(),
   type: z.enum(['directory', 'file', 'other', 'symlink']),
 })
@@ -1011,6 +1019,15 @@ export const zPostAgentWorkspaceMoveBody = zWorkspaceMovePayload
  * Workspace entry moved
  */
 export const zPostAgentWorkspaceMoveResponse = zWorkspaceEntryResponse
+
+export const zGetAgentWorkspaceRawQuery = z.object({
+  path: z.string(),
+})
+
+/**
+ * Workspace raw file read
+ */
+export const zGetAgentWorkspaceRawResponse = zBinaryFileResponse
 
 export const zPostAgentWorkspaceRenameBody = zWorkspaceRenamePayload
 

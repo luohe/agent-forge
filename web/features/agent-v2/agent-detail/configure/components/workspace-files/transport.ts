@@ -9,8 +9,37 @@ import type {
   WorkspaceRenamePayload,
 } from '@dify/contracts/api/web/types.gen'
 import { consoleClient, webClient } from '@/service/client'
+import { base as fetchBase } from '@/service/fetch'
 
 export type WorkspaceSurface = 'preview' | 'published'
+
+export type WorkspaceRawFile = {
+  blob?: Blob
+  revision?: string
+  notModified: boolean
+}
+
+async function readWorkspaceRaw(
+  url: string,
+  path: string,
+  signal: AbortSignal,
+  revision?: string,
+  isPublicAPI = false,
+): Promise<WorkspaceRawFile> {
+  const headers = new Headers()
+  if (revision) headers.set('If-None-Match', `"${revision}"`)
+  const response = await fetchBase<Response>(
+    url,
+    { headers, params: { path }, signal },
+    { isPublicAPI, needAllResponseContent: true },
+  )
+  if (response.status === 304) return { revision, notModified: true }
+  return {
+    blob: await response.blob(),
+    revision: response.headers.get('etag')?.replace(/^"|"$/g, ''),
+    notModified: false,
+  }
+}
 
 export type WorkspaceTransport = {
   surface: WorkspaceSurface
@@ -19,7 +48,12 @@ export type WorkspaceTransport = {
     path: string,
     options: { cursor?: string; limit: number; signal: AbortSignal },
   ) => Promise<WorkspaceEntriesResponse>
-  readFile: (path: string, signal: AbortSignal) => Promise<WorkspaceFileResponse>
+  readFileMetadata: (path: string, signal: AbortSignal) => Promise<WorkspaceFileResponse>
+  readFileRaw: (
+    path: string,
+    signal: AbortSignal,
+    revision?: string,
+  ) => Promise<WorkspaceRawFile>
   writeFile: (body: WorkspaceFileWritePayload) => Promise<WorkspaceEntryResponse>
   createDirectory: (body: WorkspaceDirectoryCreatePayload) => Promise<WorkspaceEntryResponse>
   deleteFile: (path: string) => Promise<WorkspaceDeleteResponse>
@@ -39,11 +73,13 @@ export function createPreviewWorkspaceTransport(agentId: string): WorkspaceTrans
         { params, query: { path, cursor, limit } },
         { signal },
       ),
-    readFile: (path, signal) =>
+    readFileMetadata: (path, signal) =>
       consoleClient.agent.byAgentId.preview.workspace.file.get(
         { params, query: { path } },
         { signal },
       ),
+    readFileRaw: (path, signal, revision) =>
+      readWorkspaceRaw(`/agent/${agentId}/preview/workspace/raw`, path, signal, revision),
     writeFile: (body) => consoleClient.agent.byAgentId.preview.workspace.file.put({ params, body }),
     createDirectory: (body) =>
       consoleClient.agent.byAgentId.preview.workspace.directory.post({ params, body }),
@@ -65,7 +101,10 @@ export function createPublishedWorkspaceTransport(cacheIdentity: string): Worksp
     cacheIdentity,
     listDirectory: (path, { cursor, limit, signal }) =>
       webClient.agent.workspace.entries.get({ query: { path, cursor, limit } }, { signal }),
-    readFile: (path, signal) => webClient.agent.workspace.file.get({ query: { path } }, { signal }),
+    readFileMetadata: (path, signal) =>
+      webClient.agent.workspace.file.get({ query: { path } }, { signal }),
+    readFileRaw: (path, signal, revision) =>
+      readWorkspaceRaw('/agent/workspace/raw', path, signal, revision, true),
     writeFile: (body) => webClient.agent.workspace.file.put({ body }),
     createDirectory: (body) => webClient.agent.workspace.directory.post({ body }),
     deleteFile: (path) => webClient.agent.workspace.file.delete({ query: { path } }),

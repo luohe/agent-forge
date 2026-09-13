@@ -115,12 +115,13 @@ export type WorkspaceEntriesResponse = {
 
 export type WorkspaceFileResponse = {
   binary: boolean
+  editable: boolean
+  media_type: string
   mtime: number
   name: string
   path: string
   revision: string
   size?: number | null
-  text?: string | null
   truncated: boolean
   type: 'directory' | 'file' | 'other' | 'symlink'
 }
@@ -137,6 +138,8 @@ export type WorkspaceMovePayload = {
   overwrite?: boolean
   source: string
 }
+
+export type BinaryFileResponse = Blob | File
 
 export type WorkspaceRenamePayload = {
   new_name: string
@@ -1196,6 +1199,24 @@ export type PostAgentByAgentIdPreviewWorkspaceMoveResponses = {
 
 export type PostAgentByAgentIdPreviewWorkspaceMoveResponse =
   PostAgentByAgentIdPreviewWorkspaceMoveResponses[keyof PostAgentByAgentIdPreviewWorkspaceMoveResponses]
+
+export type GetAgentByAgentIdPreviewWorkspaceRawData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query: {
+    path: string
+  }
+  url: '/agent/{agent_id}/preview/workspace/raw'
+}
+
+export type GetAgentByAgentIdPreviewWorkspaceRawResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAgentByAgentIdPreviewWorkspaceRawResponse =
+  GetAgentByAgentIdPreviewWorkspaceRawResponses[keyof GetAgentByAgentIdPreviewWorkspaceRawResponses]
 
 export type PostAgentByAgentIdPreviewWorkspaceRenameData = {
   body: WorkspaceRenamePayload

@@ -13,8 +13,11 @@ export const workspaceRootKey = ({ surface, cacheIdentity }: WorkspaceCacheIdent
   ['agent-workspace', surface, cacheIdentity] as const
 export const directoryKey = (identity: WorkspaceCacheIdentity, path: string) =>
   [...workspaceRootKey(identity), 'directory', path] as const
-export const fileKey = (identity: WorkspaceCacheIdentity, path: string) =>
+export const fileMetadataKey = (identity: WorkspaceCacheIdentity, path: string) =>
   [...workspaceRootKey(identity), 'file', path] as const
+export const fileKey = fileMetadataKey
+export const fileRawKey = (identity: WorkspaceCacheIdentity, path: string, revision: string) =>
+  [...workspaceRootKey(identity), 'raw', path, revision] as const
 
 function isPathInSubtree(candidate: string, root: string) {
   return candidate === root || candidate.startsWith(`${root}/`)
@@ -32,7 +35,7 @@ export function clearWorkspaceSubtree(
         queryKey[0] !== rootKey[0] ||
         queryKey[1] !== rootKey[1] ||
         queryKey[2] !== rootKey[2] ||
-        (queryKey[3] !== 'directory' && queryKey[3] !== 'file') ||
+        !['directory', 'file', 'raw'].includes(String(queryKey[3])) ||
         typeof queryKey[4] !== 'string'
       )
         return false
@@ -108,9 +111,23 @@ export function useWorkspaceDirectories(transport: WorkspaceTransport, paths: st
 
 export function useWorkspaceFile(transport: WorkspaceTransport, path?: string) {
   return useQuery({
-    queryKey: fileKey(transport, path ?? ''),
-    queryFn: ({ signal }) => transport.readFile(path!, signal),
+    queryKey: fileMetadataKey(transport, path ?? ''),
+    queryFn: ({ signal }) => transport.readFileMetadata(path!, signal),
     enabled: !!path,
+    refetchOnWindowFocus: true,
+  })
+}
+
+export function useWorkspaceFileRaw(
+  transport: WorkspaceTransport,
+  path?: string,
+  revision?: string,
+) {
+  return useQuery({
+    queryKey: fileRawKey(transport, path ?? '', revision ?? ''),
+    queryFn: ({ signal }) => transport.readFileRaw(path!, signal),
+    enabled: !!path && !!revision,
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
@@ -119,8 +136,11 @@ export function useWorkspaceMutations(transport: WorkspaceTransport) {
   const writeFile = useMutation({
     mutationFn: transport.writeFile,
     onSuccess: async (entry) => {
-      queryClient.setQueryData(fileKey(transport, entry.path), undefined)
-      await invalidateWorkspacePaths(queryClient, transport, [getWorkspaceParentPath(entry.path)])
+      queryClient.removeQueries({ queryKey: [...workspaceRootKey(transport), 'raw', entry.path] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: fileMetadataKey(transport, entry.path) }),
+        invalidateWorkspacePaths(queryClient, transport, [getWorkspaceParentPath(entry.path)]),
+      ])
     },
   })
   const createDirectory = useMutation({

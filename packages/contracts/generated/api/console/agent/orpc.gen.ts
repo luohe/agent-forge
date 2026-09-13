@@ -26,6 +26,9 @@ import {
   zGetAgentByAgentIdPreviewWorkspaceFilePath,
   zGetAgentByAgentIdPreviewWorkspaceFileQuery,
   zGetAgentByAgentIdPreviewWorkspaceFileResponse,
+  zGetAgentByAgentIdPreviewWorkspaceRawPath,
+  zGetAgentByAgentIdPreviewWorkspaceRawQuery,
+  zGetAgentByAgentIdPreviewWorkspaceRawResponse,
   zGetAgentByAgentIdResponse,
   zGetAgentQuery,
   zGetAgentResponse,
@@ -408,6 +411,26 @@ export const move = {
   post: post9,
 }
 
+export const get7 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdPreviewWorkspaceRaw',
+    path: '/agent/{agent_id}/preview/workspace/raw',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdPreviewWorkspaceRawPath,
+      query: zGetAgentByAgentIdPreviewWorkspaceRawQuery,
+    }),
+  )
+  .output(zGetAgentByAgentIdPreviewWorkspaceRawResponse)
+
+export const raw = {
+  get: get7,
+}
+
 export const post10 = oc
   .route({
     inputStructure: 'detailed',
@@ -433,6 +456,7 @@ export const workspace = {
   entries,
   file,
   move,
+  raw,
   rename,
 }
 
@@ -479,7 +503,7 @@ export const delete3 = oc
 /**
  * Get a single roster agent under the current tenant
  */
-export const get7 = oc
+export const get8 = oc
   .route({
     description: 'Get a single roster agent under the current tenant',
     inputStructure: 'detailed',
@@ -493,7 +517,7 @@ export const get7 = oc
 
 export const byAgentId = {
   delete: delete3,
-  get: get7,
+  get: get8,
   composer,
   preview,
   publish,
@@ -502,7 +526,7 @@ export const byAgentId = {
 /**
  * List workspace-visible roster agents for the current tenant
  */
-export const get8 = oc
+export const get9 = oc
   .route({
     description: 'List workspace-visible roster agents for the current tenant',
     inputStructure: 'detailed',
@@ -531,7 +555,7 @@ export const post12 = oc
   .output(zPostAgentResponse)
 
 export const agent = {
-  get: get8,
+  get: get9,
   post: post12,
   byAgentId,
 }

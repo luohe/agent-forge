@@ -73,12 +73,13 @@ export const zWorkspaceEntriesResponse = z.object({
  */
 export const zWorkspaceFileResponse = z.object({
   binary: z.boolean(),
+  editable: z.boolean(),
+  media_type: z.string(),
   mtime: z.int(),
   name: z.string(),
   path: z.string(),
   revision: z.string(),
   size: z.int().nullish(),
-  text: z.string().nullish(),
   truncated: z.boolean(),
   type: z.enum(['directory', 'file', 'other', 'symlink']),
 })
@@ -101,6 +102,13 @@ export const zWorkspaceMovePayload = z.object({
   overwrite: z.boolean().optional().default(false),
   source: z.string(),
 })
+
+/**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
 
 /**
  * WorkspaceRenamePayload
@@ -1323,6 +1331,19 @@ export const zPostAgentByAgentIdPreviewWorkspaceMovePath = z.object({
  * Workspace entry moved
  */
 export const zPostAgentByAgentIdPreviewWorkspaceMoveResponse = zWorkspaceEntryResponse
+
+export const zGetAgentByAgentIdPreviewWorkspaceRawPath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdPreviewWorkspaceRawQuery = z.object({
+  path: z.string(),
+})
+
+/**
+ * Workspace raw file read
+ */
+export const zGetAgentByAgentIdPreviewWorkspaceRawResponse = zBinaryFileResponse
 
 export const zPostAgentByAgentIdPreviewWorkspaceRenameBody = zWorkspaceRenamePayload
 

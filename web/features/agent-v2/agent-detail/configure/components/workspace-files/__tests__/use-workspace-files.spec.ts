@@ -4,6 +4,7 @@ import {
   clearWorkspaceSubtree,
   directoryKey,
   fileKey,
+  fileRawKey,
   workspaceRootKey,
 } from '../hooks/use-workspace-files'
 
@@ -20,10 +21,22 @@ describe('workspace query cache', () => {
     ])
   })
 
+  it('keys raw content by surface, path, and revision', () => {
+    expect(fileRawKey(previewIdentity, 'docs/readme.md', 'rev-1')).toEqual([
+      'agent-workspace',
+      'preview',
+      'agent-1',
+      'raw',
+      'docs/readme.md',
+      'rev-1',
+    ])
+  })
+
   it('removes only the selected subtree from the selected surface', () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(directoryKey(previewIdentity, 'docs'), 'preview directory')
     queryClient.setQueryData(fileKey(previewIdentity, 'docs/readme.md'), 'preview file')
+    queryClient.setQueryData(fileRawKey(previewIdentity, 'docs/readme.md', 'rev-1'), 'preview raw')
     queryClient.setQueryData(fileKey(previewIdentity, 'other.md'), 'other preview file')
     queryClient.setQueryData(fileKey(publishedIdentity, 'docs/readme.md'), 'published file')
 
@@ -31,6 +44,9 @@ describe('workspace query cache', () => {
 
     expect(queryClient.getQueryData(directoryKey(previewIdentity, 'docs'))).toBeUndefined()
     expect(queryClient.getQueryData(fileKey(previewIdentity, 'docs/readme.md'))).toBeUndefined()
+    expect(
+      queryClient.getQueryData(fileRawKey(previewIdentity, 'docs/readme.md', 'rev-1')),
+    ).toBeUndefined()
     expect(queryClient.getQueryData(fileKey(previewIdentity, 'other.md'))).toBe(
       'other preview file',
     )
