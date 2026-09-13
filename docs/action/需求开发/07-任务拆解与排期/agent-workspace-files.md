@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 任务拆解
 
-> 状态: 进行中 | 日期: 2026-09-12
+> 状态: 进行中（阶段 1-4 代码完成并通过定向测试，阶段 5 真实链路验收待做） | 日期: 2026-09-13
 
 ## 关联文档
 
@@ -12,61 +12,66 @@
 
 ## 阶段 1：领域模型与安全本地 Store
 
-- [ ] 新建 Workspace contracts、errors、ports。
-- [ ] 编写路径规范化和根目录保护测试。
-- [ ] 实现 `SecurePosixWorkspaceStore` 的 list/stat/read/write/mkdir/delete/rename/move。
-- [ ] 原子写与不跟随 symlink 测试。
-- [ ] 递归删除、目标冲突、目录移动到自身后代测试。
-- [ ] maintenance、大小和配额策略接口。
-- [ ] 迁移现有 `LocalFileStore` 调用；不保留第二套本地 CRUD。
+- [x] 新建 Workspace contracts、errors、ports。
+- [x] 编写路径规范化和根目录保护测试。
+- [x] 实现 `SecurePosixWorkspaceStore` 的 list/stat/read/write/mkdir/delete/rename/move。
+- [x] 原子写与不跟随 symlink 测试。
+- [x] 递归删除、目标冲突、目录移动到自身后代测试。
+- [x] maintenance、大小和配额策略接口。
+- [x] 迁移现有 `LocalFileStore` 调用；不保留第二套本地 CRUD。
 
-退出标准：Store 契约测试全部通过，路径逃逸和 symlink 安全用例通过。
+退出标准：Store 契约测试全部通过，路径逃逸和 symlink 安全用例通过。✅ `test_secure_posix_store.py` 通过。
 
 ## 阶段 2：Node Agent Surface 与 Transport
 
-- [ ] Node 文件路由补齐完整 CRUD。
-- [ ] 所有请求接入 instance ID + generation fencing。
-- [ ] `NodeAgentClient` 和 `NodeHttpTransport` 补 PUT/DELETE 或统一 request。
-- [ ] 新增 `NodeWorkspaceGateway`。
-- [ ] 完成稳定错误码映射和大小限制。
-- [ ] 覆盖 container-gone、stale generation、query 编码测试。
+- [x] Node 文件路由补齐完整 CRUD。
+- [x] 所有请求接入 instance ID + generation fencing。
+- [x] `NodeAgentClient` 和 `NodeHttpTransport` 补 PUT/DELETE 或统一 request。
+- [x] 新增 `NodeWorkspaceGateway`。
+- [x] 完成稳定错误码映射和大小限制。
+- [x] 覆盖 container-gone、stale generation、query 编码测试。
 
-退出标准：在 Node 层不启动 Runner 容器也能完成 CRUD；过期 generation 被拒绝。
+退出标准：在 Node 层不启动 Runner 容器也能完成 CRUD；过期 generation 被拒绝。✅ `test_node_workspace_gateway.py` / `test_node_http_surface.py` 通过。
 
 ## 阶段 3：Facade、Preview Console 与 Published Web API
 
-- [ ] 新增 WorkspaceFacade 和 composition。
-- [ ] 保留独立 Preview Console Workspace Controller，并新增 Published Web Workspace Controller；共享领域 Facade 与 wire schema，认证适配保持分离。
-- [ ] 接入 tenant → agent → app owner chain，并区分 Preview 编辑权限与 Published 已认证 App 访问权限。
-- [ ] Published 对所有已认证且可访问 App 的终端用户开放完整 CRUD。
-- [ ] 将 surface/identity 纳入路由、实例解析、缓存上下文与安全审计。
-- [ ] 保证 Preview/Published 使用永久隔离物理根；同 surface Node/Runner 共享 mount，不同 surface 不共享。
-- [ ] 增加发布/重发无 Workspace 文件 I/O 的回归测试。
-- [ ] 实现 maintenance 动作矩阵与审计。
-- [ ] 将 legacy 上传旁路迁入或标记后续迁移。
-- [ ] 更新 OpenAPI 并生成前端 contract。
+- [x] 新增 WorkspaceFacade 和 composition。
+- [x] 保留独立 Preview Console Workspace Controller，并新增 Published Web Workspace Controller；共享领域 Facade 与 wire schema，认证适配保持分离。
+- [x] 接入 tenant → agent → app owner chain，并区分 Preview 编辑权限与 Published 已认证 App 访问权限。
+- [x] Published 对所有已认证且可访问 App 的终端用户开放完整 CRUD。
+- [x] 将 surface/identity 纳入路由、实例解析、缓存上下文与安全审计。
+- [x] 保证 Preview/Published 使用永久隔离物理根；同 surface Node/Runner 共享 mount，不同 surface 不共享。
+- [x] 增加发布/重发无 Workspace 文件 I/O 的回归测试。
+- [x] 实现 maintenance 动作矩阵与审计。
+- [ ] 将 legacy 上传旁路迁入或标记后续迁移。（待确认是否本轮处理）
+- [x] 更新 OpenAPI 并生成前端 contract。
 
-退出标准：跨租户访问隐藏为 404；Console 到 Node 全链路单测通过。
+退出标准：跨租户访问隐藏为 404；Console 到 Node 全链路单测通过。✅ `test_facade.py` / `test_agent_workspace.py` / `test_agent_workspace_audit.py` / `test_agent_preview_workspace.py` 通过（后端 workspace 定向测试合计 105 passed）。
 
 ## 阶段 4：前端
 
-- [ ] 从当前 Workspace Dialog 半成品迁移数据 hooks、Monaco、dirty guard 和 mutation 行为，废弃 Header/Dialog 主入口。
-- [ ] 拆分 Session runtime/controller owner、Session 左栏与 Conversation 右侧 surface，确保只有一个 Session/SSE/HITL 状态源。
-- [ ] 替换残留 sandbox API/type。
-- [ ] 将 Workspace 接入 Preview/Published 共用的 VS Code 风格常驻双栏 Shell。
-- [ ] 实现文件树懒加载、cursor 分页、请求取消、`truncated` 提示和刷新。
-- [ ] query keys 加入 surface/identity，mutation 仅刷新对应上下文缓存。
-- [ ] 保留可见但禁用的搜索入口和 tooltip；确认无 API、快捷键或递归模拟。
-- [ ] 实现文本查看、编辑、保存、revision 更新和 dirty guard。
-- [ ] 实现新建文件/文件夹。
-- [ ] 实现 rename 与基于目录选择器的 move 对话框。
-- [ ] 实现文件、空目录、递归目录删除确认及删除子树后的选中项/编辑器清理。
-- [ ] 映射结构化错误并完善 pending/loading/empty/error/readOnly 状态与 a11y。
-- [ ] 启用 Preview 与 Published 入口。
+- [x] 从当前 Workspace Dialog 半成品迁移数据 hooks、Monaco、dirty guard 和 mutation 行为，废弃 Header/Dialog 主入口。
+- [x] 拆分 Session runtime/controller owner、Session 左栏与 Conversation 右侧 surface，确保只有一个 Session/SSE/HITL 状态源。
+- [x] 替换残留 sandbox API/type。（workspace-files 内无 sandbox 引用）
+- [x] 将 Workspace 接入 Preview/Published 共用的 VS Code 风格常驻双栏 Shell。
+- [x] 实现文件树懒加载、cursor 分页、请求取消、`truncated` 提示和刷新。
+- [x] query keys 加入 surface/identity，mutation 仅刷新对应上下文缓存。
+- [x] 保留可见但禁用的搜索入口和 tooltip；确认无 API、快捷键或递归模拟。
+- [x] 实现文本查看、编辑、保存、revision 更新和 dirty guard。
+- [x] 实现新建文件/文件夹。
+- [x] 实现 rename 与基于目录选择器的 move 对话框。
+- [x] 实现文件、空目录、递归目录删除确认及删除子树后的选中项/编辑器清理。
+- [x] 映射结构化错误并完善 pending/loading/empty/error/readOnly 状态与 a11y。（错误码→文案映射；a11y 键盘/焦点由 `@langgenius/dify-ui/file-tree` primitive 提供）
+- [x] 启用 Preview 与 Published 入口。
+- [ ] 图片预览：当前二进制/超限文件显示只读提示，尚无图片渲染；需后端在 `WorkspaceFileResponse` 增加图片数据/URL 通道并重生成 contract（后端扩展，本轮受阻）。
 
-退出标准：前端组件测试通过；操作不进入 Session/HITL transport。
+退出标准：前端组件测试通过；操作不进入 Session/HITL transport。✅ workspace 前端定向测试 12 passed；workspace-files 内无 session/HITL 耦合。
+
+对应提交：`93fb777e`（web 客户端+传输层）、`fb005e98`（共享 Shell）、`86692e22`（错误映射+状态提示）。
 
 ## 阶段 5：真实链路验收与收尾
+
+> 需重建 API + Agent Node + 前端环境并启动长服务，尚未执行。
 
 - [ ] 重建 API、Agent Node 和必要的前端环境。
 - [ ] Preview/Published 分别验证同 surface 内 UI 与 Runner 双向修改可见。

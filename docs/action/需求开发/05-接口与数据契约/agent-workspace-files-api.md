@@ -1,6 +1,6 @@
 # Agent Workspace 文件与目录管理 — 接口契约
 
-> 状态: 进行中 | 日期: 2026-09-12 | 范围: Agent v2 Preview / Published Workspace
+> 状态: 已完成（Preview Console + Published Web 端点落地，OpenAPI 与前端 contract 已生成） | 日期: 2026-09-13 | 范围: Agent v2 Preview / Published Workspace
 
 ## 关联文档
 
