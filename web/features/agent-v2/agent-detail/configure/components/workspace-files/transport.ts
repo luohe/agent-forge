@@ -78,7 +78,11 @@ export function createPreviewWorkspaceTransport(agentId: string): WorkspaceTrans
       ),
     readFileRaw: (path, signal, revision) =>
       readWorkspaceRaw(`/agent/${agentId}/preview/workspace/raw`, path, signal, revision),
-    writeFile: (body) => consoleClient.agent.byAgentId.preview.workspace.file.put({ params, body }),
+    writeFile: (body) =>
+      consoleClient.agent.byAgentId.preview.workspace.file.put(
+        { params, body },
+        { context: { silent: true } },
+      ),
     uploadFile: (file, parentPath) =>
       consoleClient.agent.byAgentId.preview.workspace.upload.post({
         params,
@@ -120,7 +124,8 @@ export function createPublishedWorkspaceTransport(cacheIdentity: string): Worksp
       ),
     readFileRaw: (path, signal, revision) =>
       readWorkspaceRaw('/agent/workspace/raw', path, signal, revision, true),
-    writeFile: (body) => webClient.agent.workspace.file.put({ body }),
+    writeFile: (body) =>
+      webClient.agent.workspace.file.put({ body }, { context: { silent: true } }),
     uploadFile: (file, parentPath) =>
       webClient.agent.workspace.upload.post({ body: { file, parent_path: parentPath } }),
     createDirectory: (body) => webClient.agent.workspace.directory.post({ body }),

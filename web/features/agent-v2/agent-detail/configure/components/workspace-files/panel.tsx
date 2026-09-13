@@ -526,6 +526,12 @@ export function WorkspaceFilesPanel({
               language={languageFromPath(fileQuery.data.path)}
               value={editorValue}
               onChange={(value) => setDraft(value ?? '')}
+              onMount={(editor) => {
+                editor.onDidBlurEditorText(() => {
+                  debouncedSave.cancel?.()
+                  void latestSaveRef.current().catch(() => undefined)
+                })
+              }}
               options={{ minimap: { enabled: false }, readOnly, wordWrap: 'on' }}
             />
           )}
