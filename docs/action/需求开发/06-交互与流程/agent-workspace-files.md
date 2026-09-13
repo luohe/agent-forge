@@ -20,13 +20,14 @@ Preview 与 Published 共用 VS Code 风格常驻双栏 Workspace Shell；Worksp
 │ ├─ src/              │ ┌──────────────────────────────┐ │
 │ │  └─ main.py        │ │ Monaco Editor                │ │
 │ └─ output/           │ └──────────────────────────────┘ │
-│                      │                 [取消] [保存]     │
+│                      │                 自动保存状态      │
 └──────────────────────┴──────────────────────────────────┘
 ```
 
 - 左侧按目录懒加载，目录优先、同类按名称稳定排序。
 - 右侧展示选中文件；未选择时展示引导空态。
-- Headless Tree 负责树的展开、selection、focus、键盘导航、F2 重命名和 DnD。
+- Headless Tree 负责树的展开、selection、focus、键盘导航、F2 重命名和 DnD；目录仅显示展开箭头，不显示 folder 图标。
+- Explorer 焦点与右侧打开文件解耦；点击树空白区域清空树焦点和选中样式，但保留右侧编辑器。
 - 文件与目录操作只通过树顶部图标按钮、右键菜单、行内输入和拖拽触发；树外不提供独立文件操作按钮，也不使用 Dialog。mutation pending 时禁用重复提交。
 - 搜索入口保持可见但禁用，hover/focus tooltip 显示“暂不支持”；不响应搜索快捷键，不发 API，也不递归遍历目录模拟搜索。
 - Preview/Published 使用一致组件，但各自物理 Workspace、状态和缓存永久隔离。
@@ -45,9 +46,9 @@ Preview 与 Published 共用 VS Code 风格常驻双栏 Workspace Shell；Worksp
 
 1. 点击文件后读取内容、metadata 和 revision。
 2. Monaco 展示文本并按扩展名选择语言。
-3. 用户编辑后标记 dirty；保存按钮启用。
-4. 保存成功更新 revision、清除 dirty，并刷新父目录 metadata。
-5. 保存失败保留 draft，允许重试或复制内容。
+3. 用户编辑后标记 dirty，停止输入 5 秒后自动保存。
+4. 标题栏显示“未保存 / 保存中 / 已保存 / 保存失败·重试”；保存成功更新 revision、清除对应 dirty 基线并刷新 metadata。
+5. 保存失败保留 draft，允许重试或复制内容；保存期间的新编辑排入下一次自动保存。
 
 ### 未保存内容保护
 

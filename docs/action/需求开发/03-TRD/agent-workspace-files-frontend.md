@@ -55,7 +55,8 @@ Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`�
 - `activeModule`：`conversation | files | search`；搜索仅渲染禁用占位。
 - `currentDirectory`：当前目录路径。
 - `expandedDirectories`：展开节点集合。
-- `selectedPath`：当前选中文件或目录。
+- `focusedPath`：Explorer 当前聚焦文件或目录；点击树空白区域后清空。
+- `selectedPath`：右侧当前打开文件；与 Explorer 焦点解耦，清空树焦点不关闭编辑器。
 - `openFileMetadata`：binary、media type、editable、truncated、revision 等 metadata，不含正文。
 - `rawBlob`：以 path + revision 为缓存键取得的原始内容。
 - `baseline`：文本 Blob 解码后的编辑基线。
@@ -95,16 +96,15 @@ Preview 与 Published 各保留薄 wrapper，仅负责注入 `sessionTransport`�
 
 ### 6.2 新建
 
-- 在当前目录或目标目录菜单中新建文件/文件夹。
+- 顶部新增按钮以 Explorer 焦点推导父目录：目录焦点创建在该目录下，文件焦点创建在其父目录，无焦点创建在根目录；右键菜单沿用相同规则。
 - 名称为空、包含 `/`、反斜杠或非法 segment 时前端即时提示；后端仍做权威校验。
 - 创建冲突显示明确错误，不自动追加后缀。
 
 ### 6.3 保存
 
-- 保存按钮仅在文本可编辑且 dirty 时启用。
-- 保存携带读取时返回的 revision 字段；一期后端可不强制，但前端 contract 保留。
-- 保存成功更新 revision、清除 dirty 并刷新父目录 metadata。
-- 保存失败保留 draft。
+- 文本编辑采用 5 秒 debounce 自动保存，标题栏展示未保存、保存中、已保存和失败重试状态，不保留手动 Save 按钮。
+- 自动保存携带 baseline revision；请求串行化，保存中产生的新编辑在当前请求完成后再次调度，旧响应不得覆盖新 draft。
+- 保存成功更新 revision、清除对应 dirty 基线并刷新 metadata；失败保留 draft并允许主动重试。
 
 ### 6.4 重命名和移动
 

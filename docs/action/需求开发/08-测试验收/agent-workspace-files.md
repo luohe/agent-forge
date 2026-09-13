@@ -71,14 +71,14 @@
 - [x] 文本经 raw Blob 解码、常见安全图片经 object URL 展示、其他二进制可下载；HTML/SVG 等主动内容不内联执行。
 - [x] raw query key 包含 surface、identity、path、revision；对象 URL 在切换与卸载时释放。
 - [x] metadata 聚焦刷新发现 revision 变化时保留 dirty draft、显示外部更新提示并允许主动 reload。
-- [x] 保存成功清除 dirty；失败保留 draft，并以 baseline revision 做最终冲突保护。
+- [x] 文本停止输入 5 秒后自动保存；保存状态可见，成功清除对应 dirty 基线，失败保留 draft并可重试，以 baseline revision 做冲突保护。
 - [ ] 切换文件、关闭面板和离开页面时保护未保存内容。
 - [ ] 新建文件/目录的非法名称与冲突反馈正确。
 - [x] rename/move/delete 成功后清理旧路径整棵缓存子树并刷新源/目标父目录；move 通过 pointer/keyboard DnD reparent，不开放任意路径输入。
 - [x] 非空目录递归删除使用树内二阶段确认；dirty 当前文件或其祖先目录的删除入口被禁用。
 - [x] mutation pending 防止重复提交；文件树顶部按钮、右键菜单和行内输入均不使用 Dialog。
 - [x] revision 保存成功后更新；冲突保留 draft，readOnly 不可误保存。
-- [x] Headless Tree 提供键盘导航、焦点、ARIA tree/treeitem、F2 行内重命名与 keyboard DnD。
+- [x] Headless Tree 提供键盘导航、焦点、ARIA tree/treeitem、F2 小字号行内重命名与 keyboard DnD；顶部新增遵循焦点目录，点击空白清焦但不关闭编辑器；目录仅保留箭头。
 - [x] 外部桌面文件可拖入 root/目录或通过顶部按钮上传；多文件逐个请求并汇总失败，Preview/Published 使用各自认证 transport。
 - [ ] maintenance、quota、stale generation 和 container gone 提示明确。
 
