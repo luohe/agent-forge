@@ -243,7 +243,6 @@ export function WorkspaceFilesPanel({
       setBaselineRevision(entry.revision)
       setDraft((current) => (current === content ? null : current))
       setSavePhase('clean')
-      await fileQuery.refetch()
     } catch (error) {
       if (selectedPathRef.current === path) {
         setSavePhase('error')
@@ -452,6 +451,8 @@ export function WorkspaceFilesPanel({
             </div>
           )}
           {!readError &&
+            !fileQuery.data &&
+            !rawBlob &&
             (fileQuery.isPending || rawQuery.isPending) &&
             selectedEntry?.type === 'file' && (
               <p className="p-6 text-text-tertiary">
