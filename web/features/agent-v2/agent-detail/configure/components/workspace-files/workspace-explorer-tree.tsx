@@ -35,7 +35,6 @@ type DraftEntry = {
 
 type WorkspaceExplorerTreeProps = {
   readOnly: boolean
-  selectedPath?: string
   dirtyPath?: string
   loadDirectory: (path: string) => Promise<WorkspaceEntryResponse[]>
   onSelect: (entry: WorkspaceEntryResponse) => void
@@ -66,7 +65,6 @@ function ExplorerActionIcon({ className }: { className: string }) {
 
 export function WorkspaceExplorerTree({
   readOnly,
-  selectedPath,
   dirtyPath,
   loadDirectory,
   onSelect,
@@ -373,7 +371,7 @@ export function WorkspaceExplorerTree({
                   <button
                     {...item.getProps()}
                     type="button"
-                    data-selected={selectedPath === entry.path || undefined}
+                    data-selected={focusedPath === entry.path || undefined}
                     data-drop-target={item.isUnorderedDragTarget() || undefined}
                     className="group/file-tree-row flex h-6 w-full min-w-0 items-center rounded-sm pe-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-1 focus-visible:inset-ring-state-accent-solid data-[drop-target]:bg-state-accent-hover data-[selected]:bg-state-base-active"
                     style={{ paddingInlineStart: item.getItemMeta().level * INDENT + 4 }}

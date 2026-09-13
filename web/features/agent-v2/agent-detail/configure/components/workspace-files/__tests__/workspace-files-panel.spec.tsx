@@ -94,8 +94,8 @@ const transport = {
   })),
 } as unknown as WorkspaceTransport
 
-function renderPanel() {
-  return render(<WorkspaceFilesPanel transport={transport} />)
+function renderPanel(sidebarCollapsed = false) {
+  return render(<WorkspaceFilesPanel transport={transport} sidebarCollapsed={sidebarCollapsed} />)
 }
 
 async function selectEntry(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -123,6 +123,20 @@ describe('WorkspaceFilesPanel', () => {
     mocks.refreshWorkspace.mockResolvedValue(undefined)
     mocks.uploadFile.mockResolvedValue(entries[0])
     mocks.writeFile.mockResolvedValue(entries[0])
+  })
+
+  it('hides the file tree sidebar while keeping the file content pane mounted', async () => {
+    const user = userEvent.setup()
+    const view = renderPanel()
+
+    await selectEntry(user, 'report.md')
+    expect(screen.getByRole('tree')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+
+    view.rerender(<WorkspaceFilesPanel transport={transport} sidebarCollapsed />)
+
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
   it('creates files inline and automatically saves edited content', async () => {
@@ -209,17 +223,14 @@ describe('WorkspaceFilesPanel', () => {
     const tree = screen.getByRole('tree', {
       name: 'agentV2.agentDetail.configure.workspaceFiles.treeLabel',
     })
-    expect(screen.getByRole('treeitem', { name: 'report.md' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    const reportItem = screen.getByRole('treeitem', { name: 'report.md' })
+    expect(reportItem).toHaveAttribute('aria-selected', 'true')
+    expect(reportItem).toHaveAttribute('data-selected', 'true')
 
     fireEvent.click(tree)
 
-    expect(screen.getByRole('treeitem', { name: 'report.md' })).toHaveAttribute(
-      'aria-selected',
-      'false',
-    )
+    expect(reportItem).toHaveAttribute('aria-selected', 'false')
+    expect(reportItem).not.toHaveAttribute('data-selected')
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
