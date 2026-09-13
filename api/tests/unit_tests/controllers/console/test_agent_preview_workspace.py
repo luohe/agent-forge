@@ -9,6 +9,14 @@ from flask import Flask
 from pydantic import ValidationError
 from werkzeug.exceptions import NotFound
 
+from controllers.common.agent_workspace_wire import (
+    WorkspaceDirectoryCreatePayload,
+    WorkspaceDirectoryDeleteQuery,
+    WorkspaceEntriesQuery,
+    WorkspaceFileWritePayload,
+    WorkspaceMovePayload,
+    WorkspaceRenamePayload,
+)
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AppInstanceInitializingHTTPError,
@@ -30,12 +38,6 @@ from controllers.console.agent.preview_workspace import (
     PreviewWorkspaceFileApi,
     PreviewWorkspaceMoveApi,
     PreviewWorkspaceRenameApi,
-    WorkspaceDirectoryCreatePayload,
-    WorkspaceDirectoryDeleteQuery,
-    WorkspaceEntriesQuery,
-    WorkspaceFileWritePayload,
-    WorkspaceMovePayload,
-    WorkspaceRenamePayload,
     _translate_workspace_fault,
 )
 from core.agent_sdk.application.session_runtime.errors import (

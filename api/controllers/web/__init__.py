@@ -17,6 +17,7 @@ web_ns = Namespace("web", description="Web application API operations", path="/"
 
 from . import (
     agent_sessions,
+    agent_workspace,
     app,
     audio,
     completion,
@@ -36,6 +37,7 @@ api.add_namespace(web_ns)
 
 __all__ = [
     "agent_sessions",
+    "agent_workspace",
     "api",
     "app",
     "audio",

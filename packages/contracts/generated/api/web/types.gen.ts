@@ -541,6 +541,62 @@ export type WebSiteResponse = {
   use_icon_as_answer_icon?: boolean | null
 }
 
+export type WorkspaceDeleteResponse = {
+  deleted: boolean
+}
+
+export type WorkspaceDirectoryCreatePayload = {
+  parents?: boolean
+  path: string
+}
+
+export type WorkspaceEntriesResponse = {
+  entries: Array<WorkspaceEntryResponse>
+  next_cursor?: string | null
+  path: string
+  truncated?: boolean
+}
+
+export type WorkspaceEntryResponse = {
+  mtime: number
+  name: string
+  path: string
+  revision: string
+  size?: number | null
+  type: 'directory' | 'file' | 'other' | 'symlink'
+}
+
+export type WorkspaceFileResponse = {
+  binary: boolean
+  mtime: number
+  name: string
+  path: string
+  revision: string
+  size?: number | null
+  text?: string | null
+  truncated: boolean
+  type: 'directory' | 'file' | 'other' | 'symlink'
+}
+
+export type WorkspaceFileWritePayload = {
+  content: string
+  create_only?: boolean
+  expected_revision?: string | null
+  path: string
+}
+
+export type WorkspaceMovePayload = {
+  destination: string
+  overwrite?: boolean
+  source: string
+}
+
+export type WorkspaceRenamePayload = {
+  new_name: string
+  overwrite?: boolean
+  path: string
+}
+
 export type GeneratedAppResponseWritable = JsonValue
 
 export type WebMessageInfiniteScrollPaginationWritable = {
@@ -730,6 +786,129 @@ export type PostAgentSessionsBySessionIdStopResponses = {
 
 export type PostAgentSessionsBySessionIdStopResponse =
   PostAgentSessionsBySessionIdStopResponses[keyof PostAgentSessionsBySessionIdStopResponses]
+
+export type DeleteAgentWorkspaceDirectoryData = {
+  body?: never
+  path?: never
+  query: {
+    path: string
+    recursive?: boolean
+  }
+  url: '/agent/workspace/directory'
+}
+
+export type DeleteAgentWorkspaceDirectoryResponses = {
+  200: WorkspaceDeleteResponse
+}
+
+export type DeleteAgentWorkspaceDirectoryResponse =
+  DeleteAgentWorkspaceDirectoryResponses[keyof DeleteAgentWorkspaceDirectoryResponses]
+
+export type PostAgentWorkspaceDirectoryData = {
+  body: WorkspaceDirectoryCreatePayload
+  path?: never
+  query?: never
+  url: '/agent/workspace/directory'
+}
+
+export type PostAgentWorkspaceDirectoryResponses = {
+  201: WorkspaceEntryResponse
+}
+
+export type PostAgentWorkspaceDirectoryResponse =
+  PostAgentWorkspaceDirectoryResponses[keyof PostAgentWorkspaceDirectoryResponses]
+
+export type GetAgentWorkspaceEntriesData = {
+  body?: never
+  path?: never
+  query?: {
+    cursor?: string
+    limit?: number
+    path?: string
+  }
+  url: '/agent/workspace/entries'
+}
+
+export type GetAgentWorkspaceEntriesResponses = {
+  200: WorkspaceEntriesResponse
+}
+
+export type GetAgentWorkspaceEntriesResponse =
+  GetAgentWorkspaceEntriesResponses[keyof GetAgentWorkspaceEntriesResponses]
+
+export type DeleteAgentWorkspaceFileData = {
+  body?: never
+  path?: never
+  query: {
+    path: string
+  }
+  url: '/agent/workspace/file'
+}
+
+export type DeleteAgentWorkspaceFileResponses = {
+  200: WorkspaceDeleteResponse
+}
+
+export type DeleteAgentWorkspaceFileResponse =
+  DeleteAgentWorkspaceFileResponses[keyof DeleteAgentWorkspaceFileResponses]
+
+export type GetAgentWorkspaceFileData = {
+  body?: never
+  path?: never
+  query: {
+    path: string
+  }
+  url: '/agent/workspace/file'
+}
+
+export type GetAgentWorkspaceFileResponses = {
+  200: WorkspaceFileResponse
+}
+
+export type GetAgentWorkspaceFileResponse =
+  GetAgentWorkspaceFileResponses[keyof GetAgentWorkspaceFileResponses]
+
+export type PutAgentWorkspaceFileData = {
+  body: WorkspaceFileWritePayload
+  path?: never
+  query?: never
+  url: '/agent/workspace/file'
+}
+
+export type PutAgentWorkspaceFileResponses = {
+  200: WorkspaceEntryResponse
+}
+
+export type PutAgentWorkspaceFileResponse =
+  PutAgentWorkspaceFileResponses[keyof PutAgentWorkspaceFileResponses]
+
+export type PostAgentWorkspaceMoveData = {
+  body: WorkspaceMovePayload
+  path?: never
+  query?: never
+  url: '/agent/workspace/move'
+}
+
+export type PostAgentWorkspaceMoveResponses = {
+  200: WorkspaceEntryResponse
+}
+
+export type PostAgentWorkspaceMoveResponse =
+  PostAgentWorkspaceMoveResponses[keyof PostAgentWorkspaceMoveResponses]
+
+export type PostAgentWorkspaceRenameData = {
+  body: WorkspaceRenamePayload
+  path?: never
+  query?: never
+  url: '/agent/workspace/rename'
+}
+
+export type PostAgentWorkspaceRenameResponses = {
+  200: WorkspaceEntryResponse
+}
+
+export type PostAgentWorkspaceRenameResponse =
+  PostAgentWorkspaceRenameResponses[keyof PostAgentWorkspaceRenameResponses]
 
 export type PostAudioToTextData = {
   body?: never

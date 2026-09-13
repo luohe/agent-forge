@@ -1,19 +1,27 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.exceptions import NotFound
 
-from controllers.common.schema import (
-    query_params_from_model,
-    register_response_schema_models,
-    register_schema_models,
+from controllers.common.agent_workspace_wire import (
+    WorkspaceDeleteResponse,
+    WorkspaceDirectoryCreatePayload,
+    WorkspaceDirectoryDeleteQuery,
+    WorkspaceEntriesQuery,
+    WorkspaceEntriesResponse,
+    WorkspaceEntryResponse,
+    WorkspaceFileQuery,
+    WorkspaceFileResponse,
+    WorkspaceFileWritePayload,
+    WorkspaceMovePayload,
+    WorkspaceRenamePayload,
 )
+from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AppInstanceInitializingHTTPError,
@@ -64,90 +72,10 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceRevisionConflict,
     WorkspaceRootOperationForbidden,
 )
-from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
 from services.agent_runtime_composition import build_agent_workspace_facade
-
-WorkspaceEntryType = Literal["file", "directory", "symlink", "other"]
-
-
-class WorkspaceEntriesQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str = ""
-    cursor: str | None = None
-    limit: int = Field(default=200, ge=1, le=500)
-
-
-class WorkspaceFileQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str
-
-
-class WorkspaceDirectoryDeleteQuery(WorkspaceFileQuery):
-    recursive: bool = False
-
-
-class WorkspaceFileWritePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str
-    content: str
-    create_only: bool = Field(default=False, strict=True)
-    expected_revision: str | None = None
-
-
-class WorkspaceDirectoryCreatePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str
-    parents: bool = Field(default=False, strict=True)
-
-
-class WorkspaceRenamePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str
-    new_name: str = Field(min_length=1)
-    overwrite: bool = Field(default=False, strict=True)
-
-
-class WorkspaceMovePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    source: str
-    destination: str
-    overwrite: bool = Field(default=False, strict=True)
-
-
-class WorkspaceEntryResponse(ResponseModel):
-    path: str
-    name: str
-    type: WorkspaceEntryType
-    size: int | None = None
-    mtime: int
-    revision: str
-
-
-class WorkspaceEntriesResponse(ResponseModel):
-    path: str
-    entries: list[WorkspaceEntryResponse]
-    next_cursor: str | None = None
-    truncated: bool = False
-
-
-class WorkspaceFileResponse(WorkspaceEntryResponse):
-    binary: bool
-    text: str | None = None
-    truncated: bool
-
-
-class WorkspaceDeleteResponse(ResponseModel):
-    deleted: bool
-
 
 register_schema_models(
     console_ns,

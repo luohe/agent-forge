@@ -750,6 +750,86 @@ export const zWebAppSiteResponse = z.object({
 })
 
 /**
+ * WorkspaceDeleteResponse
+ */
+export const zWorkspaceDeleteResponse = z.object({
+  deleted: z.boolean(),
+})
+
+/**
+ * WorkspaceDirectoryCreatePayload
+ */
+export const zWorkspaceDirectoryCreatePayload = z.object({
+  parents: z.boolean().optional().default(false),
+  path: z.string(),
+})
+
+/**
+ * WorkspaceEntryResponse
+ */
+export const zWorkspaceEntryResponse = z.object({
+  mtime: z.int(),
+  name: z.string(),
+  path: z.string(),
+  revision: z.string(),
+  size: z.int().nullish(),
+  type: z.enum(['directory', 'file', 'other', 'symlink']),
+})
+
+/**
+ * WorkspaceEntriesResponse
+ */
+export const zWorkspaceEntriesResponse = z.object({
+  entries: z.array(zWorkspaceEntryResponse),
+  next_cursor: z.string().nullish(),
+  path: z.string(),
+  truncated: z.boolean().optional().default(false),
+})
+
+/**
+ * WorkspaceFileResponse
+ */
+export const zWorkspaceFileResponse = z.object({
+  binary: z.boolean(),
+  mtime: z.int(),
+  name: z.string(),
+  path: z.string(),
+  revision: z.string(),
+  size: z.int().nullish(),
+  text: z.string().nullish(),
+  truncated: z.boolean(),
+  type: z.enum(['directory', 'file', 'other', 'symlink']),
+})
+
+/**
+ * WorkspaceFileWritePayload
+ */
+export const zWorkspaceFileWritePayload = z.object({
+  content: z.string(),
+  create_only: z.boolean().optional().default(false),
+  expected_revision: z.string().nullish(),
+  path: z.string(),
+})
+
+/**
+ * WorkspaceMovePayload
+ */
+export const zWorkspaceMovePayload = z.object({
+  destination: z.string(),
+  overwrite: z.boolean().optional().default(false),
+  source: z.string(),
+})
+
+/**
+ * WorkspaceRenamePayload
+ */
+export const zWorkspaceRenamePayload = z.object({
+  new_name: z.string().min(1),
+  overwrite: z.boolean().optional().default(false),
+  path: z.string(),
+})
+
+/**
  * GeneratedAppResponse
  */
 export const zGeneratedAppResponseWritable = zJsonValue
@@ -871,6 +951,73 @@ export const zPostAgentSessionsBySessionIdStopPath = z.object({
  * Success
  */
 export const zPostAgentSessionsBySessionIdStopResponse = z.record(z.string(), z.unknown())
+
+export const zDeleteAgentWorkspaceDirectoryQuery = z.object({
+  path: z.string(),
+  recursive: z.boolean().optional().default(false),
+})
+
+/**
+ * Workspace directory deleted
+ */
+export const zDeleteAgentWorkspaceDirectoryResponse = zWorkspaceDeleteResponse
+
+export const zPostAgentWorkspaceDirectoryBody = zWorkspaceDirectoryCreatePayload
+
+/**
+ * Workspace directory created
+ */
+export const zPostAgentWorkspaceDirectoryResponse = zWorkspaceEntryResponse
+
+export const zGetAgentWorkspaceEntriesQuery = z.object({
+  cursor: z.string().optional(),
+  limit: z.int().gte(1).lte(500).optional().default(200),
+  path: z.string().optional().default(''),
+})
+
+/**
+ * Workspace entries listed
+ */
+export const zGetAgentWorkspaceEntriesResponse = zWorkspaceEntriesResponse
+
+export const zDeleteAgentWorkspaceFileQuery = z.object({
+  path: z.string(),
+})
+
+/**
+ * Workspace file deleted
+ */
+export const zDeleteAgentWorkspaceFileResponse = zWorkspaceDeleteResponse
+
+export const zGetAgentWorkspaceFileQuery = z.object({
+  path: z.string(),
+})
+
+/**
+ * Workspace file read
+ */
+export const zGetAgentWorkspaceFileResponse = zWorkspaceFileResponse
+
+export const zPutAgentWorkspaceFileBody = zWorkspaceFileWritePayload
+
+/**
+ * Workspace file written
+ */
+export const zPutAgentWorkspaceFileResponse = zWorkspaceEntryResponse
+
+export const zPostAgentWorkspaceMoveBody = zWorkspaceMovePayload
+
+/**
+ * Workspace entry moved
+ */
+export const zPostAgentWorkspaceMoveResponse = zWorkspaceEntryResponse
+
+export const zPostAgentWorkspaceRenameBody = zWorkspaceRenamePayload
+
+/**
+ * Workspace entry renamed
+ */
+export const zPostAgentWorkspaceRenameResponse = zWorkspaceEntryResponse
 
 /**
  * Success
