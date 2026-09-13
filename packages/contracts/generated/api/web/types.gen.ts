@@ -929,6 +929,23 @@ export type PostAgentWorkspaceRenameResponses = {
 export type PostAgentWorkspaceRenameResponse =
   PostAgentWorkspaceRenameResponses[keyof PostAgentWorkspaceRenameResponses]
 
+export type PostAgentWorkspaceUploadData = {
+  body: {
+    file: Blob | File
+    parent_path: string
+  }
+  path?: never
+  query?: never
+  url: '/agent/workspace/upload'
+}
+
+export type PostAgentWorkspaceUploadResponses = {
+  201: WorkspaceEntryResponse
+}
+
+export type PostAgentWorkspaceUploadResponse =
+  PostAgentWorkspaceUploadResponses[keyof PostAgentWorkspaceUploadResponses]
+
 export type PostAudioToTextData = {
   body?: never
   path?: never

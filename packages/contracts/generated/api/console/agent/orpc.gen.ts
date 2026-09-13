@@ -56,6 +56,9 @@ import {
   zPostAgentByAgentIdPreviewWorkspaceRenameBody,
   zPostAgentByAgentIdPreviewWorkspaceRenamePath,
   zPostAgentByAgentIdPreviewWorkspaceRenameResponse,
+  zPostAgentByAgentIdPreviewWorkspaceUploadBody,
+  zPostAgentByAgentIdPreviewWorkspaceUploadPath,
+  zPostAgentByAgentIdPreviewWorkspaceUploadResponse,
   zPostAgentByAgentIdPublishPath,
   zPostAgentByAgentIdPublishResponse,
   zPostAgentResponse,
@@ -451,6 +454,27 @@ export const rename = {
   post: post10,
 }
 
+export const post11 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewWorkspaceUpload',
+    path: '/agent/{agent_id}/preview/workspace/upload',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewWorkspaceUploadBody,
+      params: zPostAgentByAgentIdPreviewWorkspaceUploadPath,
+    }),
+  )
+  .output(zPostAgentByAgentIdPreviewWorkspaceUploadResponse)
+
+export const upload = {
+  post: post11,
+}
+
 export const workspace = {
   directory,
   entries,
@@ -458,6 +482,7 @@ export const workspace = {
   move,
   raw,
   rename,
+  upload,
 }
 
 export const preview = {
@@ -468,7 +493,7 @@ export const preview = {
 /**
  * Publish a roster agent's active configuration so its web app can serve it
  */
-export const post11 = oc
+export const post12 = oc
   .route({
     description: "Publish a roster agent's active configuration so its web app can serve it",
     inputStructure: 'detailed',
@@ -481,7 +506,7 @@ export const post11 = oc
   .output(zPostAgentByAgentIdPublishResponse)
 
 export const publish = {
-  post: post11,
+  post: post12,
 }
 
 /**
@@ -541,7 +566,7 @@ export const get9 = oc
 /**
  * Create an Agent App and return its backing roster Agent
  */
-export const post12 = oc
+export const post13 = oc
   .route({
     description: 'Create an Agent App and return its backing roster Agent',
     inputStructure: 'detailed',
@@ -556,7 +581,7 @@ export const post12 = oc
 
 export const agent = {
   get: get9,
-  post: post12,
+  post: post13,
   byAgentId,
 }
 

@@ -1036,6 +1036,16 @@ export const zPostAgentWorkspaceRenameBody = zWorkspaceRenamePayload
  */
 export const zPostAgentWorkspaceRenameResponse = zWorkspaceEntryResponse
 
+export const zPostAgentWorkspaceUploadBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+  parent_path: z.string(),
+})
+
+/**
+ * Workspace file uploaded
+ */
+export const zPostAgentWorkspaceUploadResponse = zWorkspaceEntryResponse
+
 /**
  * Success
  */

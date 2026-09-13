@@ -1356,6 +1356,20 @@ export const zPostAgentByAgentIdPreviewWorkspaceRenamePath = z.object({
  */
 export const zPostAgentByAgentIdPreviewWorkspaceRenameResponse = zWorkspaceEntryResponse
 
+export const zPostAgentByAgentIdPreviewWorkspaceUploadBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+  parent_path: z.string(),
+})
+
+export const zPostAgentByAgentIdPreviewWorkspaceUploadPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Workspace file uploaded
+ */
+export const zPostAgentByAgentIdPreviewWorkspaceUploadResponse = zWorkspaceEntryResponse
+
 export const zPostAgentByAgentIdPublishPath = z.object({
   agent_id: z.uuid(),
 })

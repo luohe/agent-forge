@@ -68,6 +68,8 @@ import {
   zPostAgentWorkspaceMoveResponse,
   zPostAgentWorkspaceRenameBody,
   zPostAgentWorkspaceRenameResponse,
+  zPostAgentWorkspaceUploadBody,
+  zPostAgentWorkspaceUploadResponse,
   zPostAudioToTextResponse,
   zPostChatMessagesBody,
   zPostChatMessagesByTaskIdStopPath,
@@ -386,6 +388,22 @@ export const rename = {
   post: post9,
 }
 
+export const post10 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentWorkspaceUpload',
+    path: '/agent/workspace/upload',
+    successStatus: 201,
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAgentWorkspaceUploadBody }))
+  .output(zPostAgentWorkspaceUploadResponse)
+
+export const upload = {
+  post: post10,
+}
+
 export const workspace = {
   directory,
   entries,
@@ -393,6 +411,7 @@ export const workspace = {
   move,
   raw,
   rename,
+  upload,
 }
 
 export const agent = {
@@ -405,7 +424,7 @@ export const agent = {
  *
  * Convert audio file to text using speech-to-text service.
  */
-export const post10 = oc
+export const post11 = oc
   .route({
     description: 'Convert audio file to text using speech-to-text service.',
     inputStructure: 'detailed',
@@ -418,13 +437,13 @@ export const post10 = oc
   .output(zPostAudioToTextResponse)
 
 export const audioToText = {
-  post: post10,
+  post: post11,
 }
 
 /**
  * Stop a running chat message task.
  */
-export const post11 = oc
+export const post12 = oc
   .route({
     description: 'Stop a running chat message task.',
     inputStructure: 'detailed',
@@ -437,7 +456,7 @@ export const post11 = oc
   .output(zPostChatMessagesByTaskIdStopResponse)
 
 export const stop2 = {
-  post: post11,
+  post: post12,
 }
 
 export const byTaskId = {
@@ -447,7 +466,7 @@ export const byTaskId = {
 /**
  * Create a chat message for conversational applications.
  */
-export const post12 = oc
+export const post13 = oc
   .route({
     description: 'Create a chat message for conversational applications.',
     inputStructure: 'detailed',
@@ -460,14 +479,14 @@ export const post12 = oc
   .output(zPostChatMessagesResponse)
 
 export const chatMessages = {
-  post: post12,
+  post: post13,
   byTaskId,
 }
 
 /**
  * Stop a running completion message task.
  */
-export const post13 = oc
+export const post14 = oc
   .route({
     description: 'Stop a running completion message task.',
     inputStructure: 'detailed',
@@ -480,7 +499,7 @@ export const post13 = oc
   .output(zPostCompletionMessagesByTaskIdStopResponse)
 
 export const stop3 = {
-  post: post13,
+  post: post14,
 }
 
 export const byTaskId2 = {
@@ -490,7 +509,7 @@ export const byTaskId2 = {
 /**
  * Create a completion message for text generation applications.
  */
-export const post14 = oc
+export const post15 = oc
   .route({
     description: 'Create a completion message for text generation applications.',
     inputStructure: 'detailed',
@@ -503,14 +522,14 @@ export const post14 = oc
   .output(zPostCompletionMessagesResponse)
 
 export const completionMessages = {
-  post: post14,
+  post: post15,
   byTaskId: byTaskId2,
 }
 
 /**
  * Rename a specific conversation with a custom name or auto-generate one.
  */
-export const post15 = oc
+export const post16 = oc
   .route({
     description: 'Rename a specific conversation with a custom name or auto-generate one.',
     inputStructure: 'detailed',
@@ -529,7 +548,7 @@ export const post15 = oc
   .output(zPostConversationsByCIdNameResponse)
 
 export const name = {
-  post: post15,
+  post: post16,
 }
 
 /**
@@ -616,7 +635,7 @@ export const conversations = {
 /**
  * Verify email code and complete login
  */
-export const post16 = oc
+export const post17 = oc
   .route({
     description: 'Verify email code and complete login',
     inputStructure: 'detailed',
@@ -629,13 +648,13 @@ export const post16 = oc
   .output(zPostEmailCodeLoginValidityResponse)
 
 export const validity = {
-  post: post16,
+  post: post17,
 }
 
 /**
  * Send email verification code for login
  */
-export const post17 = oc
+export const post18 = oc
   .route({
     description: 'Send email verification code for login',
     inputStructure: 'detailed',
@@ -648,7 +667,7 @@ export const post17 = oc
   .output(zPostEmailCodeLoginResponse)
 
 export const emailCodeLogin = {
-  post: post17,
+  post: post18,
   validity,
 }
 
@@ -678,7 +697,7 @@ export const emailCodeLogin = {
  * FileTooLargeError: File exceeds size limit
  * UnsupportedFileTypeError: File type not supported
  */
-export const post18 = oc
+export const post19 = oc
   .route({
     description:
       'Upload a file for use in web applications\nAccepts file uploads for use within web applications, supporting\nmultiple file types with automatic validation and storage.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user uploading the file\n\nForm Parameters:\n    file: The file to upload (required)\n    source: Optional source type (datasets or None)\n\nReturns:\n    dict: File information including ID, URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    NoFileUploadedError: No file provided in request\n    TooManyFilesError: Multiple files provided (only one allowed)\n    FilenameNotExistsError: File has no filename\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
@@ -692,18 +711,18 @@ export const post18 = oc
   })
   .output(zPostFilesUploadResponse)
 
-export const upload = {
-  post: post18,
+export const upload2 = {
+  post: post19,
 }
 
 export const files = {
-  upload,
+  upload: upload2,
 }
 
 /**
  * Reset user password with verification token
  */
-export const post19 = oc
+export const post20 = oc
   .route({
     description: 'Reset user password with verification token',
     inputStructure: 'detailed',
@@ -716,13 +735,13 @@ export const post19 = oc
   .output(zPostForgotPasswordResetsResponse)
 
 export const resets = {
-  post: post19,
+  post: post20,
 }
 
 /**
  * Verify password reset token validity
  */
-export const post20 = oc
+export const post21 = oc
   .route({
     description: 'Verify password reset token validity',
     inputStructure: 'detailed',
@@ -735,13 +754,13 @@ export const post20 = oc
   .output(zPostForgotPasswordValidityResponse)
 
 export const validity2 = {
-  post: post20,
+  post: post21,
 }
 
 /**
  * Send password reset email
  */
-export const post21 = oc
+export const post22 = oc
   .route({
     description: 'Send password reset email',
     inputStructure: 'detailed',
@@ -754,7 +773,7 @@ export const post21 = oc
   .output(zPostForgotPasswordResponse)
 
 export const forgotPassword = {
-  post: post21,
+  post: post22,
   resets,
   validity: validity2,
 }
@@ -783,7 +802,7 @@ export const status = {
  *
  * Authenticate user for web application access
  */
-export const post22 = oc
+export const post23 = oc
   .route({
     description: 'Authenticate user for web application access',
     inputStructure: 'detailed',
@@ -797,14 +816,14 @@ export const post22 = oc
   .output(zPostLoginResponse)
 
 export const login = {
-  post: post22,
+  post: post23,
   status,
 }
 
 /**
  * Logout user from web application
  */
-export const post23 = oc
+export const post24 = oc
   .route({
     description: 'Logout user from web application',
     inputStructure: 'detailed',
@@ -816,13 +835,13 @@ export const post23 = oc
   .output(zPostLogoutResponse)
 
 export const logout = {
-  post: post23,
+  post: post24,
 }
 
 /**
  * Submit feedback (like/dislike) for a specific message.
  */
-export const post24 = oc
+export const post25 = oc
   .route({
     description: 'Submit feedback (like/dislike) for a specific message.',
     inputStructure: 'detailed',
@@ -841,7 +860,7 @@ export const post24 = oc
   .output(zPostMessagesByMessageIdFeedbacksResponse)
 
 export const feedbacks = {
-  post: post24,
+  post: post25,
 }
 
 /**
@@ -997,7 +1016,7 @@ export const passport = {
  * FileTooLargeError: File exceeds size limit
  * UnsupportedFileTypeError: File type not supported
  */
-export const post25 = oc
+export const post26 = oc
   .route({
     description:
       'Upload a file from a remote URL\nDownloads a file from the provided remote URL and uploads it\nto the platform storage for use in web applications.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user making the request\n\nJSON Parameters:\n    url: The remote URL to download the file from (required)\n\nReturns:\n    dict: File information including ID, signed URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    RemoteFileUploadError: Failed to fetch file from remote URL\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
@@ -1012,8 +1031,8 @@ export const post25 = oc
   .input(z.object({ body: zPostRemoteFilesUploadBody }))
   .output(zPostRemoteFilesUploadResponse)
 
-export const upload2 = {
-  post: post25,
+export const upload3 = {
+  post: post26,
 }
 
 /**
@@ -1053,7 +1072,7 @@ export const byUrl = {
 }
 
 export const remoteFiles = {
-  upload: upload2,
+  upload: upload3,
   byUrl,
 }
 
@@ -1095,7 +1114,7 @@ export const get16 = oc
 /**
  * Save a specific message for later reference.
  */
-export const post26 = oc
+export const post27 = oc
   .route({
     description: 'Save a specific message for later reference.',
     inputStructure: 'detailed',
@@ -1109,7 +1128,7 @@ export const post26 = oc
 
 export const savedMessages = {
   get: get16,
-  post: post26,
+  post: post27,
   byMessageId: byMessageId2,
 }
 
@@ -1165,7 +1184,7 @@ export const systemFeatures = {
  *
  * Convert text to audio using text-to-speech service.
  */
-export const post27 = oc
+export const post28 = oc
   .route({
     description: 'Convert text to audio using text-to-speech service.',
     inputStructure: 'detailed',
@@ -1179,7 +1198,7 @@ export const post27 = oc
   .output(zPostTextToAudioResponse)
 
 export const textToAudio = {
-  post: post27,
+  post: post28,
 }
 
 /**

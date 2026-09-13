@@ -1234,6 +1234,25 @@ export type PostAgentByAgentIdPreviewWorkspaceRenameResponses = {
 export type PostAgentByAgentIdPreviewWorkspaceRenameResponse =
   PostAgentByAgentIdPreviewWorkspaceRenameResponses[keyof PostAgentByAgentIdPreviewWorkspaceRenameResponses]
 
+export type PostAgentByAgentIdPreviewWorkspaceUploadData = {
+  body: {
+    file: Blob | File
+    parent_path: string
+  }
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/preview/workspace/upload'
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceUploadResponses = {
+  201: WorkspaceEntryResponse
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceUploadResponse =
+  PostAgentByAgentIdPreviewWorkspaceUploadResponses[keyof PostAgentByAgentIdPreviewWorkspaceUploadResponses]
+
 export type PostAgentByAgentIdPublishData = {
   body?: never
   path: {
