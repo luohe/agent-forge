@@ -104,13 +104,14 @@ function createConsoleOpenAPILink(contract: AnyContractRouter): ConsoleClientLin
   })
 }
 
-const webLink = new OpenAPILink(webRouterContract, {
+const webLink = new OpenAPILink<ConsoleClientContext>(webRouterContract, {
   url: getBaseURL(PUBLIC_API_PREFIX),
-  fetch: (input, init) =>
+  fetch: (input, init, options) =>
     fetchBase(input.url, init, {
       fetchCompat: true,
       isPublicAPI: true,
       request: input,
+      silent: options.context.silent,
     }),
   interceptors: [
     onError((error) => {

@@ -23,6 +23,14 @@ const VISIBLE_PERMISSION_MODES = new Set([
   'bypassPermissions',
 ])
 
+const PERMISSION_MODE_ICONS: Record<string, string> = {
+  default: 'i-ri-lock-2-line',
+  acceptEdits: 'i-ri-file-edit-line',
+  plan: 'i-ri-draft-line',
+  auto: 'i-ri-robot-2-line',
+  bypassPermissions: 'i-ri-key-2-line',
+}
+
 export type RuntimeControlsProps = {
   runtimeState: RuntimeStateView | null
   modelList?: Model[]
@@ -117,42 +125,58 @@ export function RuntimeControls({
   const activeModeLabel = activeMode
     ? (permissionModeLabels[activeMode] ?? activeMode)
     : t(($) => $['agentDetail.configure.preview.hitl.runtime.unavailable'])
+  const activeModeIcon = activeMode
+    ? (PERMISSION_MODE_ICONS[activeMode] ?? 'i-ri-settings-3-line')
+    : 'i-ri-settings-3-line'
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      {allowedModelList.length > 0 ? (
+        <ModelSelector
+          modelList={allowedModelList}
+          defaultModel={activeModel}
+          readonly={disabled || !!pendingControl}
+          onSelect={(model) => void changeModel(model)}
+          triggerClassName="h-7 max-w-56 text-text-tertiary hover:text-text-secondary"
+          hideProviderSettingsFooter
+        />
+      ) : runtimeState?.model ? (
+        <span className="max-w-56 truncate px-2 system-xs-regular text-text-tertiary">
+          {runtimeState.model}
+        </span>
+      ) : null}
       {permissionModes.length > 0 ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={t(($) => $['agentDetail.configure.preview.hitl.runtime.permission'])}
             disabled={disabled || !!pendingControl}
-            className="flex h-7 max-w-52 items-center gap-1 rounded-md px-2 system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled data-popup-open:bg-state-base-hover"
+            className="ml-auto flex h-7 max-w-52 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
           >
-            <span aria-hidden className="i-ri-shield-check-line size-3.5 shrink-0" />
+            <span aria-hidden className={`${activeModeIcon} size-3.5 shrink-0`} />
             <span className="truncate">{activeModeLabel}</span>
             <span aria-hidden className="i-ri-arrow-down-s-line size-3.5 shrink-0" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent placement="top-start" sideOffset={6} popupClassName="w-72 p-1.5">
+          <DropdownMenuContent placement="top-end" sideOffset={4} popupClassName="w-64 p-0.5">
             <DropdownMenuRadioGroup
               value={activeMode ?? ''}
               onValueChange={(value) => void changePermissionMode(value)}
-              className="space-y-0.5"
             >
               {permissionModes.map((mode) => (
                 <DropdownMenuRadioItem
                   key={mode}
                   value={mode}
                   closeOnClick
-                  className="min-h-14 items-start gap-2 px-2 py-2"
+                  className="h-auto min-h-10 items-start gap-1.5 px-1.5 py-1 text-text-tertiary"
                 >
                   <span
                     aria-hidden
-                    className="mt-0.5 i-ri-shield-line size-4 shrink-0 text-text-tertiary"
+                    className={`mt-0.5 ${PERMISSION_MODE_ICONS[mode] ?? 'i-ri-settings-3-line'} size-3.5 shrink-0 text-text-tertiary`}
                   />
-                  <span className="min-w-0 flex-1 py-px">
-                    <span className="block system-sm-medium leading-5 text-text-primary">
+                  <span className="min-w-0 flex-1">
+                    <span className="block system-xs-medium leading-4 text-text-secondary">
                       {permissionModeLabels[mode] ?? mode}
                     </span>
-                    <span className="block body-xs-regular leading-4 whitespace-normal text-text-tertiary">
+                    <span className="block system-2xs-regular leading-3.5 whitespace-normal text-text-tertiary">
                       {permissionModeDescriptions[mode]}
                     </span>
                   </span>
@@ -165,26 +189,12 @@ export function RuntimeControls({
       ) : (
         <span
           aria-label={t(($) => $['agentDetail.configure.preview.hitl.runtime.permission'])}
-          className="flex h-7 max-w-52 items-center gap-1 rounded-md px-2 system-xs-medium text-text-secondary"
+          className="ml-auto flex h-7 max-w-52 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary"
         >
-          <span aria-hidden className="i-ri-shield-check-line size-3.5 shrink-0" />
+          <span aria-hidden className={`${activeModeIcon} size-3.5 shrink-0`} />
           <span className="truncate">{activeModeLabel}</span>
         </span>
       )}
-      {allowedModelList.length > 0 ? (
-        <ModelSelector
-          modelList={allowedModelList}
-          defaultModel={activeModel}
-          readonly={disabled || !!pendingControl}
-          onSelect={(model) => void changeModel(model)}
-          triggerClassName="h-7 max-w-56"
-          hideProviderSettingsFooter
-        />
-      ) : runtimeState?.model ? (
-        <span className="max-w-56 truncate px-2 system-xs-regular text-text-secondary">
-          {runtimeState.model}
-        </span>
-      ) : null}
       {controlError ? (
         <span
           role="alert"

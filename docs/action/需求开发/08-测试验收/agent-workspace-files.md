@@ -64,7 +64,7 @@
 
 ## 6. 前端
 
-- [ ] Preview/Published 共用 VS Code 风格常驻双栏 Shell，左侧模块/文件树与右侧内容正确联动。
+- [x] Preview/Published 共用 VS Code 风格常驻双栏 Shell；会话列表与文件树统一宽度和折叠状态，点击非激活模块自动展开，重复点击激活模块收起/展开，激活按钮持续高亮，模块切换不卸载内容状态。
 - [ ] query keys 含 surface/identity；切换 surface 或用户时不复用目录、文件和 draft 缓存。
 - [ ] 文件树懒加载、cursor 分页边界、请求取消、`truncated`、刷新、空目录和排序正确。
 - [ ] 搜索入口可见但禁用，tooltip 可由鼠标和键盘获知；无搜索 API、快捷键或递归目录请求。
@@ -81,6 +81,7 @@
 - [x] Headless Tree 提供键盘导航、焦点、ARIA tree/treeitem、F2 小字号行内重命名与 keyboard DnD；顶部新增遵循焦点目录，点击空白清焦但不关闭编辑器；目录仅保留箭头。
 - [x] 外部桌面文件可拖入 root/目录或通过顶部按钮上传；多文件逐个请求并汇总失败，Preview/Published 使用各自认证 transport。
 - [ ] maintenance、quota、stale generation 和 container gone 提示明确。
+- [x] stale 文件条目读取 404 不重复重试或触发全局连续 toast；编辑区显示本地化“文件未找到”状态和刷新入口。
 
 ## 7. 真实链路
 

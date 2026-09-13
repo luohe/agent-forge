@@ -68,7 +68,7 @@ export function AgentConfigureRightPanelChat({
     />
   ) : (
     <AgentWorkspaceShell
-      conversation={
+      conversation={(sidebarCollapsed) => (
         <AgentPreviewSessionChat
           agentId={props.agentId}
           agentName={props.agentName}
@@ -78,11 +78,18 @@ export function AgentConfigureRightPanelChat({
           agentSoulConfig={previewAgentSoulConfig}
           sessionId={conversationId}
           disabled={props.disabled}
+          sidebarCollapsed={sidebarCollapsed}
           controllerRef={props.controllerRef}
           onSessionIdChange={handleConversationIdChange}
         />
-      }
-      files={<WorkspaceFilesPanel transport={workspaceTransport} readOnly={props.disabled} />}
+      )}
+      files={(sidebarCollapsed) => (
+        <WorkspaceFilesPanel
+          transport={workspaceTransport}
+          readOnly={props.disabled}
+          sidebarCollapsed={sidebarCollapsed}
+        />
+      )}
     />
   )
 }

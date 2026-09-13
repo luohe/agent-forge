@@ -91,6 +91,7 @@ export type AgentSessionChatProps = AgentSessionDisplay & {
   transport: SessionTransport
   sessionId: string | null
   disabled?: boolean
+  sidebarCollapsed?: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   onSessionIdChange?: (sessionId: string) => void
   modelList?: Model[]
@@ -195,13 +196,13 @@ export function AgentSessionChat({
   agentSoulConfig,
   sessionId,
   disabled,
+  sidebarCollapsed = false,
   controllerRef,
   onSessionIdChange,
   modelList,
   fallbackModel,
 }: AgentSessionChatProps) {
   const { t } = useTranslation('agentV2')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [isStopping, setIsStopping] = useState(false)
   const isStoppingRef = useRef(false)
   // Ids of system notices already auto-dismissed from the header banner. The
@@ -408,31 +409,8 @@ export function AgentSessionChat({
 
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden">
-      <aside
-        className={`flex shrink-0 flex-col border-r border-divider-subtle bg-background-section transition-[width] duration-200 ${
-          sidebarCollapsed ? 'w-12' : 'w-56'
-        }`}
-      >
-        <div className="flex h-10 shrink-0 items-center gap-1 px-2">
-          <button
-            type="button"
-            aria-label={
-              sidebarCollapsed
-                ? t(($) => $['agentDetail.configure.preview.sessionList.expand'])
-                : t(($) => $['agentDetail.configure.preview.sessionList.collapse'])
-            }
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          >
-            <span aria-hidden className="i-ri-side-bar-line size-4" />
-          </button>
-          {!sidebarCollapsed && (
-            <span className="truncate system-xs-medium text-text-tertiary">
-              {t(($) => $['agentDetail.configure.preview.sessionList.title'])}
-            </span>
-          )}
-        </div>
-        {!sidebarCollapsed && (
+      {!sidebarCollapsed && (
+        <aside className="flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
           <div className="min-h-0 flex-1 overflow-y-auto">
             <AgentPreviewSessionList
               transport={transport}
@@ -441,8 +419,8 @@ export function AgentSessionChat({
               onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
             />
           </div>
-        )}
-      </aside>
+        </aside>
+      )}
 
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-10 shrink-0 items-center border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">

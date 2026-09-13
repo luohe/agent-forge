@@ -20,13 +20,13 @@ import {
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
 import { FileTreeIcon, FileTreeLabel } from '@langgenius/dify-ui/file-tree'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getFileIconType } from '../orchestrate/files/file-icon'
 import { getWorkspaceParentPath, isValidWorkspaceName } from './hooks/use-workspace-files'
 
 const ROOT_ID = '__workspace_root__'
-const INDENT = 20
+const INDENT = 8
 
 type DraftEntry = {
   parentPath: string
@@ -46,9 +46,15 @@ async function workspaceLoadError(error: unknown): Promise<WorkspaceLoadError> {
   return 'generic'
 }
 
+type WorkspaceTreeRefreshRequest = {
+  parentPath: string
+  revision: number
+}
+
 type WorkspaceExplorerTreeProps = {
   readOnly: boolean
   dirtyPath?: string
+  refreshRequest?: WorkspaceTreeRefreshRequest
   loadDirectory: (path: string) => Promise<WorkspaceEntryResponse[]>
   onSelect: (entry: WorkspaceEntryResponse) => void
   onCreateFile: (parentPath: string, name: string) => Promise<WorkspaceEntryResponse>
@@ -79,6 +85,7 @@ function ExplorerActionIcon({ className }: { className: string }) {
 export function WorkspaceExplorerTree({
   readOnly,
   dirtyPath,
+  refreshRequest,
   loadDirectory,
   onSelect,
   onCreateFile,
@@ -261,16 +268,32 @@ export function WorkspaceExplorerTree({
     await tree.getItemInstance(parentPath || ROOT_ID).invalidateChildrenIds(true)
   }
 
+  useEffect(() => {
+    if (!refreshRequest) return
+    const parent = tree.getItemInstance(refreshRequest.parentPath || ROOT_ID)
+    void parent.invalidateChildrenIds(true).then(() => {
+      const focusedStillExists =
+        focusedPath && tree.getItems().some((item) => item.getId() === focusedPath)
+      if (!focusedStillExists) {
+        setFocusedPath(undefined)
+        tree.setSelectedItems([])
+      }
+    })
+  }, [focusedPath, refreshRequest, tree])
+
   const parentPathForEntry = (entry?: WorkspaceEntryResponse) =>
     entry?.type === 'directory' ? entry.path : entry ? getWorkspaceParentPath(entry.path) : ''
   const contextParentPath = parentPathForEntry(contextEntry)
   const focusedParentPath = parentPathForEntry(
     focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
   )
-  const reloadTree = () => onRefresh()
+  const reloadTree = async () => {
+    setLoadError(undefined)
+    await onRefresh()
+    await tree.getRootItem().invalidateChildrenIds()
+  }
 
   const retryLoad = async () => {
-    setLoadError(undefined)
     await reloadTree().catch(async (error: unknown) => {
       setLoadError(await workspaceLoadError(error))
     })

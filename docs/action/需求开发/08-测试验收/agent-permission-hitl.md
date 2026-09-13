@@ -147,6 +147,7 @@
 - [x] runtime 候选采用安全闭合：仅呈现后端 `available_*` 指定的可切换项；候选未知时只读展示当前值，不用 workspace 全量列表替代权限边界。
 - [x] 定向检查通过：HITL 新增/修改文件 `vp check` 无 lint、格式或类型错误。
 - [x] 2026-09-12 本轮定向验证：前端 Agent chat / HITL 共 7 个测试文件 54 项通过；后端 adapter + SessionActor 97 项通过，Runner / Node / Facade 交互传输链 100 项通过；改动文件静态检查通过。Runner 镜像内真实 CLI 行为仍待重新构建后人工验证。
+- [x] 2026-09-13 permission mode 常驻控件完成视觉收敛：工具文字颜色对齐 Preview 输入区其他工具，菜单字号与内边距缩小一级，权限入口右对齐；定向组件测试 5 项与 `vp check` 通过。
 - [ ] 真实浏览器验证未执行：本次未启动长服务；三类 interaction 的真实同 run 恢复仍需网关支持的 Claude model 验证。
 - [ ] 全量 type-check 未通过，失败均为仓库既有 generated contract / Next route 类型错误；筛选本次 HITL 路径无报错。
 - [ ] 全量 i18n check 未通过，缺失项为既有 `agentDetail.configure.preview.actions.stop` 及 `common.stepByStepTour.*`；本次新增 21 个 HITL key 已同步到全部 23 个 locale。

@@ -24,6 +24,7 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
 }))
 
 const fileResponses = new Map<string, object>()
+let fileReadError: unknown
 const nestedEntry = {
   mtime: 1,
   name: 'nested.md',
@@ -63,6 +64,7 @@ vi.mock('../hooks/use-workspace-files', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../hooks/use-workspace-files')>()),
   useWorkspaceFile: (_transport: WorkspaceTransport, path?: string) => ({
     data: path ? fileResponses.get(path) : undefined,
+    error: path ? fileReadError : undefined,
     isPending: false,
     refetch: mocks.fileRefetch,
   }),
@@ -124,6 +126,7 @@ describe('WorkspaceFilesPanel', () => {
       path,
       truncated: false,
     }))
+    fileReadError = undefined
     fileResponses.clear()
     for (const entry of [...entries, nestedEntry]) {
       if (entry.type === 'file') {
@@ -167,6 +170,38 @@ describe('WorkspaceFilesPanel', () => {
         screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.reload' }),
       )
     expect(await screen.findByRole('treeitem', { name: 'report.md' })).toBeInTheDocument()
+  })
+
+  it('shows a friendly inline state when the selected file no longer exists', async () => {
+    const user = userEvent.setup()
+    fileReadError = new Response(JSON.stringify({ code: 'workspace_entry_not_found' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    })
+    renderPanel()
+
+    await selectEntry(user, 'report.md')
+
+    expect(screen.getByText('agentV2.agentDetail.configure.files.missing')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'workspace editor' })).not.toBeInTheDocument()
+    vi.mocked(transport.listDirectory).mockResolvedValue({
+      entries: entries.filter((entry) => entry.path !== 'report.md'),
+      next_cursor: null,
+      path: '',
+      truncated: false,
+    })
+    await user.click(
+      screen.getAllByRole('button', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.refresh',
+      })[1]!,
+    )
+    expect(mocks.refreshWorkspace).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(screen.queryByRole('treeitem', { name: 'report.md' })).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByText('agentV2.agentDetail.configure.files.missing'),
+    ).not.toBeInTheDocument()
   })
 
   it('hides the file tree sidebar while keeping the file content pane mounted', async () => {
@@ -218,6 +253,20 @@ describe('WorkspaceFilesPanel', () => {
         expected_revision: 'report-revision',
       }),
     )
+  })
+
+  it('keeps the open file in the editor when a directory is selected', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    await selectEntry(user, 'report.md')
+    expect(await screen.findByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+    expect(screen.getAllByText('report.md')).toHaveLength(2)
+
+    await selectEntry(user, 'archive')
+
+    expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+    expect(screen.getAllByText('report.md')).toHaveLength(2)
   })
 
   it('creates directories below the focused folder without opening a dialog', async () => {
@@ -278,24 +327,27 @@ describe('WorkspaceFilesPanel', () => {
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
-  it('reloads the complete tree from its root', async () => {
+  it('reloads the root with the tree data loader refresh method', async () => {
     const user = userEvent.setup()
     renderPanel()
 
-    await user.click(await screen.findByRole('treeitem', { name: 'archive' }))
-    expect(await screen.findByRole('treeitem', { name: 'nested.md' })).toBeInTheDocument()
+    expect(await screen.findByRole('treeitem', { name: 'archive' })).toBeInTheDocument()
     vi.mocked(transport.listDirectory).mockClear()
+    vi.mocked(transport.listDirectory).mockResolvedValue({
+      entries: entries.filter((entry) => entry.path !== 'archive'),
+      next_cursor: null,
+      path: '',
+      truncated: false,
+    })
+
     await user.click(
       screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.refresh' }),
     )
 
-    await waitFor(() => expect(transport.listDirectory).toHaveBeenCalledWith('', expect.anything()))
-    expect(screen.getByRole('treeitem', { name: 'archive' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
+    await waitFor(() =>
+      expect(screen.queryByRole('treeitem', { name: 'archive' })).not.toBeInTheDocument(),
     )
-    expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
-    expect(transport.listDirectory).not.toHaveBeenCalledWith('archive', expect.anything())
+    expect(transport.listDirectory).toHaveBeenCalledWith('', expect.anything())
   })
 
   it('confirms a directory deletion before sending one recursive request', async () => {
@@ -358,6 +410,42 @@ describe('WorkspaceFilesPanel', () => {
     expect(
       screen.getByText('agentV2.agentDetail.configure.workspaceFiles.noSelection'),
     ).toBeInTheDocument()
+  })
+
+  it('removes an already missing file from the tree with one friendly error', async () => {
+    const user = userEvent.setup()
+    mocks.deleteFile.mockRejectedValueOnce(
+      new Response(JSON.stringify({ code: 'workspace_entry_not_found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    vi.mocked(transport.listDirectory)
+      .mockResolvedValueOnce({ entries, next_cursor: null, path: '', truncated: false })
+      .mockResolvedValue({
+        entries: entries.filter((entry) => entry.path !== 'notes.md'),
+        next_cursor: null,
+        path: '',
+        truncated: false,
+      })
+    renderPanel()
+
+    const file = await screen.findByRole('treeitem', { name: 'notes.md' })
+    fireEvent.contextMenu(file)
+    await user.click(
+      await screen.findByRole('menuitem', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.delete',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole('treeitem', { name: 'notes.md' })).not.toBeInTheDocument(),
+    )
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith('agentV2.agentDetail.configure.files.missing')
   })
 
   it('still reports ordinary file deletion failures', async () => {

@@ -32,7 +32,7 @@ async function readWorkspaceRaw(
   const response = await fetchBase<Response>(
     url,
     { headers, params: { path }, signal },
-    { isPublicAPI, needAllResponseContent: true },
+    { isPublicAPI, needAllResponseContent: true, silent: true },
   )
   if (response.status === 304) return { revision, notModified: true }
   return {
@@ -69,12 +69,12 @@ export function createPreviewWorkspaceTransport(agentId: string): WorkspaceTrans
     listDirectory: (path, { cursor, limit, signal }) =>
       consoleClient.agent.byAgentId.preview.workspace.entries.get(
         { params, query: { path, cursor, limit } },
-        { signal },
+        { signal, context: { silent: true } },
       ),
     readFileMetadata: (path, signal) =>
       consoleClient.agent.byAgentId.preview.workspace.file.get(
         { params, query: { path } },
-        { signal },
+        { signal, context: { silent: true } },
       ),
     readFileRaw: (path, signal, revision) =>
       readWorkspaceRaw(`/agent/${agentId}/preview/workspace/raw`, path, signal, revision),
@@ -87,12 +87,18 @@ export function createPreviewWorkspaceTransport(agentId: string): WorkspaceTrans
     createDirectory: (body) =>
       consoleClient.agent.byAgentId.preview.workspace.directory.post({ params, body }),
     deleteFile: (path) =>
-      consoleClient.agent.byAgentId.preview.workspace.file.delete({ params, query: { path } }),
+      consoleClient.agent.byAgentId.preview.workspace.file.delete(
+        { params, query: { path } },
+        { context: { silent: true } },
+      ),
     deleteDirectory: (path, recursive) =>
-      consoleClient.agent.byAgentId.preview.workspace.directory.delete({
-        params,
-        query: { path, recursive },
-      }),
+      consoleClient.agent.byAgentId.preview.workspace.directory.delete(
+        {
+          params,
+          query: { path, recursive },
+        },
+        { context: { silent: true } },
+      ),
     rename: (body) => consoleClient.agent.byAgentId.preview.workspace.rename.post({ params, body }),
     move: (body) => consoleClient.agent.byAgentId.preview.workspace.move.post({ params, body }),
   }
@@ -103,18 +109,28 @@ export function createPublishedWorkspaceTransport(cacheIdentity: string): Worksp
     surface: 'published',
     cacheIdentity,
     listDirectory: (path, { cursor, limit, signal }) =>
-      webClient.agent.workspace.entries.get({ query: { path, cursor, limit } }, { signal }),
+      webClient.agent.workspace.entries.get(
+        { query: { path, cursor, limit } },
+        { signal, context: { silent: true } },
+      ),
     readFileMetadata: (path, signal) =>
-      webClient.agent.workspace.file.get({ query: { path } }, { signal }),
+      webClient.agent.workspace.file.get(
+        { query: { path } },
+        { signal, context: { silent: true } },
+      ),
     readFileRaw: (path, signal, revision) =>
       readWorkspaceRaw('/agent/workspace/raw', path, signal, revision, true),
     writeFile: (body) => webClient.agent.workspace.file.put({ body }),
     uploadFile: (file, parentPath) =>
       webClient.agent.workspace.upload.post({ body: { file, parent_path: parentPath } }),
     createDirectory: (body) => webClient.agent.workspace.directory.post({ body }),
-    deleteFile: (path) => webClient.agent.workspace.file.delete({ query: { path } }),
+    deleteFile: (path) =>
+      webClient.agent.workspace.file.delete({ query: { path } }, { context: { silent: true } }),
     deleteDirectory: (path, recursive) =>
-      webClient.agent.workspace.directory.delete({ query: { path, recursive } }),
+      webClient.agent.workspace.directory.delete(
+        { query: { path, recursive } },
+        { context: { silent: true } },
+      ),
     rename: (body) => webClient.agent.workspace.rename.post({ body }),
     move: (body) => webClient.agent.workspace.move.post({ body }),
   }

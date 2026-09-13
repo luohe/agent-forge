@@ -17,6 +17,10 @@ vi.mock('@/context/account-state', async () => {
   }))
 })
 
+vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
+  useModelListAndDefaultModel: () => ({ modelList: [], defaultModel: undefined }),
+}))
+
 const sessionState = vi.hoisted(() => ({
   current: null as UseAgentSessionResult | null,
 }))
@@ -59,8 +63,13 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
     canSend: true,
     error: null,
     systemNotices: [],
+    pendingInteractions: [],
+    runtimeState: null,
     sendMessage: vi.fn(async () => {}),
     stop: vi.fn(),
+    respondInteraction: vi.fn(async () => {}),
+    setPermissionMode: vi.fn(async () => {}),
+    setModel: vi.fn(async () => {}),
     refresh: vi.fn(async () => {}),
     onEvent: vi.fn(),
     ...overrides,
@@ -83,10 +92,28 @@ describe('AgentPreviewSessionChat', () => {
       />,
     )
 
-    // The session list is now a persistent left rail (no dropdown trigger to
-    // open first), so the mocked list button is directly present.
     fireEvent.click(screen.getByRole('button', { name: /sessions active:current-session/ }))
     expect(onSessionIdChange).toHaveBeenCalledWith('picked-session')
+  })
+
+  it('hides the controlled session sidebar without hiding the chat content', () => {
+    sessionState.current = makeSession()
+    render(
+      <AgentPreviewSessionChat
+        agentId="a"
+        sessionId="current-session"
+        sidebarCollapsed
+        agentName="Scout"
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: /sessions active:/ })).not.toBeInTheDocument()
+    expect(screen.getAllByText('Scout')).not.toHaveLength(0)
+    expect(
+      screen.queryByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.sessionList.expand',
+      }),
+    ).not.toBeInTheDocument()
   })
 
   it('renders the unavailable notice with a retry action when degraded', () => {

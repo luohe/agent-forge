@@ -7,6 +7,11 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 const WORKSPACE_PAGE_SIZE = 200
 const WORKSPACE_MAX_PAGES = 10
 
+function retryWorkspaceQuery(failureCount: number, error: unknown) {
+  if (error instanceof Response && error.status < 500) return false
+  return failureCount < 1
+}
+
 export type WorkspaceCacheIdentity = Pick<WorkspaceTransport, 'surface' | 'cacheIdentity'>
 
 export const workspaceRootKey = ({ surface, cacheIdentity }: WorkspaceCacheIdentity) =>
@@ -96,6 +101,7 @@ function workspaceDirectoryQueryOptions(transport: WorkspaceTransport, path: str
 
       return { path, entries, next_cursor: cursor ?? null, truncated: truncated || !!cursor }
     },
+    retry: retryWorkspaceQuery,
   }
 }
 
@@ -114,7 +120,8 @@ export function useWorkspaceFile(transport: WorkspaceTransport, path?: string) {
     queryKey: fileMetadataKey(transport, path ?? ''),
     queryFn: ({ signal }) => transport.readFileMetadata(path!, signal),
     enabled: !!path,
-    refetchOnWindowFocus: true,
+    retry: retryWorkspaceQuery,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -127,6 +134,7 @@ export function useWorkspaceFileRaw(
     queryKey: fileRawKey(transport, path ?? '', revision ?? ''),
     queryFn: ({ signal }) => transport.readFileRaw(path!, signal),
     enabled: !!path && !!revision,
+    retry: retryWorkspaceQuery,
     staleTime: Number.POSITIVE_INFINITY,
   })
 }

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
 import {
+  getWorkspaceParentPath,
   joinWorkspacePath,
   useWorkspaceFile,
   useWorkspaceFileRaw,
@@ -19,6 +20,7 @@ import { WorkspaceExplorerTree } from './workspace-explorer-tree'
 type WorkspaceFilesPanelProps = {
   transport: WorkspaceTransport
   readOnly?: boolean
+  sidebarCollapsed?: boolean
 }
 
 type PendingSelection = WorkspaceEntryResponse
@@ -87,7 +89,15 @@ async function workspaceErrorMessageKey(error: unknown): Promise<WorkspaceErrorM
   )
 }
 
-export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFilesPanelProps) {
+function isWorkspaceEntryNotFound(error: unknown) {
+  return error instanceof Response && error.status === 404
+}
+
+export function WorkspaceFilesPanel({
+  transport,
+  readOnly = false,
+  sidebarCollapsed = false,
+}: WorkspaceFilesPanelProps) {
   const { t } = useTranslation('agentV2')
   const [selectedEntry, setSelectedEntry] = useState<WorkspaceEntryResponse>()
   const [pendingSelection, setPendingSelection] = useState<PendingSelection>()
@@ -95,7 +105,10 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
   const [baseline, setBaseline] = useState<string>()
   const [baselineRevision, setBaselineRevision] = useState<string>()
   const [savePhase, setSavePhase] = useState<Exclude<WorkspaceSaveState, 'dirty'>>('clean')
-  const [treeGeneration, setTreeGeneration] = useState(0)
+  const [treeRefreshRequest, setTreeRefreshRequest] = useState<{
+    parentPath: string
+    revision: number
+  }>()
   const saveInFlightRef = useRef(false)
   const selectedPathRef = useRef<string | undefined>(undefined)
   selectedPathRef.current = selectedEntry?.path
@@ -107,6 +120,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
   const rawQuery = useWorkspaceFileRaw(transport, fileQuery.data?.path, fileQuery.data?.revision)
   const mutations = useWorkspaceMutations(transport)
   const rawBlob = rawQuery.data?.blob
+  const readError = fileQuery.error ?? rawQuery.error
   const mediaType = fileQuery.data?.media_type ?? ''
   const imagePreviewable = mediaType.startsWith('image/') && mediaType !== 'image/svg+xml'
   const stale =
@@ -159,7 +173,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
   }
 
   const requestSelection = (entry: WorkspaceEntryResponse) => {
-    if (entry.path === selectedEntry?.path) return
+    if (entry.type === 'directory' || entry.path === selectedEntry?.path) return
     if (dirty) {
       setPendingSelection(entry)
       return
@@ -278,127 +292,136 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-      <aside className="flex w-80 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
-        <WorkspaceExplorerTree
-          key={treeGeneration}
-          readOnly={readOnly || mutationPending}
-          selectedPath={selectedEntry?.path}
-          dirtyPath={dirty ? selectedEntry?.path : undefined}
-          loadDirectory={loadDirectory}
-          onSelect={requestSelection}
-          onCreateFile={(parentPath, name) =>
-            runMutation(() =>
-              mutations.writeFile.mutateAsync({
-                path: joinWorkspacePath(parentPath, name),
-                content: '',
-                create_only: true,
-              }),
-            )
-          }
-          onCreateDirectory={(parentPath, name) =>
-            runMutation(() =>
-              mutations.createDirectory.mutateAsync({ path: joinWorkspacePath(parentPath, name) }),
-            )
-          }
-          onRename={(entry, name) =>
-            runMutation(async () => {
-              const renamed = await mutations.rename.mutateAsync({
-                path: entry.path,
-                new_name: name,
-              })
-              await mutations.refreshAfterPathChange(entry.path, renamed.path)
-              if (selectedEntry?.path === entry.path) setSelectedEntry(renamed)
-              return renamed
-            })
-          }
-          onMove={(entry, parentPath) =>
-            runMutation(async () => {
-              const moved = await mutations.move.mutateAsync({
-                source: entry.path,
-                destination: joinWorkspacePath(parentPath, entry.name),
-              })
-              await mutations.refreshAfterPathChange(entry.path, moved.path)
-              if (selectedEntry?.path === entry.path) setSelectedEntry(moved)
-              return moved
-            })
-          }
-          onDelete={async (entry, recursive) => {
-            try {
-              if (entry.type === 'directory')
-                await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
-              else await mutations.deleteFile.mutateAsync(entry.path)
-              await mutations.refreshAfterPathChange(entry.path)
-              setTreeGeneration((generation) => generation + 1)
-              if (
-                selectedEntry?.path === entry.path ||
-                (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
+      {!sidebarCollapsed && (
+        <aside className="flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
+          <WorkspaceExplorerTree
+            readOnly={readOnly || mutationPending}
+            dirtyPath={dirty ? selectedEntry?.path : undefined}
+            refreshRequest={treeRefreshRequest}
+            loadDirectory={loadDirectory}
+            onSelect={requestSelection}
+            onCreateFile={(parentPath, name) =>
+              runMutation(() =>
+                mutations.writeFile.mutateAsync({
+                  path: joinWorkspacePath(parentPath, name),
+                  content: '',
+                  create_only: true,
+                }),
               )
-                applySelection()
-            } catch (error) {
-              const code = await errorCode(error)
-              if (
-                entry.type !== 'directory' ||
-                recursive ||
-                code !== 'workspace_directory_not_empty'
-              ) {
-                const key = await workspaceErrorMessageKey(error)
-                toast.error(t(($) => $[key]))
-              }
-              throw error
             }
-          }}
-          onUpload={uploadFiles}
-          onRefresh={async () => {
-            await mutations.refreshWorkspace()
-            setTreeGeneration((generation) => generation + 1)
-          }}
-        />
-      </aside>
+            onCreateDirectory={(parentPath, name) =>
+              runMutation(() =>
+                mutations.createDirectory.mutateAsync({
+                  path: joinWorkspacePath(parentPath, name),
+                }),
+              )
+            }
+            onRename={(entry, name) =>
+              runMutation(async () => {
+                const renamed = await mutations.rename.mutateAsync({
+                  path: entry.path,
+                  new_name: name,
+                })
+                await mutations.refreshAfterPathChange(entry.path, renamed.path)
+                if (selectedEntry?.path === entry.path) setSelectedEntry(renamed)
+                return renamed
+              })
+            }
+            onMove={(entry, parentPath) =>
+              runMutation(async () => {
+                const moved = await mutations.move.mutateAsync({
+                  source: entry.path,
+                  destination: joinWorkspacePath(parentPath, entry.name),
+                })
+                await mutations.refreshAfterPathChange(entry.path, moved.path)
+                if (selectedEntry?.path === entry.path) setSelectedEntry(moved)
+                return moved
+              })
+            }
+            onDelete={async (entry, recursive) => {
+              try {
+                if (entry.type === 'directory')
+                  await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
+                else await mutations.deleteFile.mutateAsync(entry.path)
+                await mutations.refreshAfterPathChange(entry.path)
+                if (
+                  selectedEntry?.path === entry.path ||
+                  (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
+                )
+                  applySelection()
+              } catch (error) {
+                const code = await errorCode(error)
+                if (code === 'workspace_entry_not_found') {
+                  toast.error(t(($) => $['agentDetail.configure.files.missing']))
+                  await mutations.refreshAfterPathChange(entry.path)
+                  if (
+                    selectedEntry?.path === entry.path ||
+                    (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
+                  )
+                    applySelection()
+                  return
+                }
+                if (
+                  entry.type !== 'directory' ||
+                  recursive ||
+                  code !== 'workspace_directory_not_empty'
+                ) {
+                  const key = await workspaceErrorMessageKey(error)
+                  toast.error(t(($) => $[key]))
+                }
+                throw error
+              }
+            }}
+            onUpload={uploadFiles}
+            onRefresh={mutations.refreshWorkspace}
+          />
+        </aside>
+      )}
       <main className="flex min-w-0 flex-1 flex-col bg-background-default">
-        <header className="flex h-12 items-center gap-2 border-b border-divider-subtle px-4">
-          <strong className="min-w-0 flex-1 truncate text-text-primary">
-            {selectedEntry?.name ?? t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
-          </strong>
-          {!readOnly && selectedEntry?.type === 'file' && (
-            <div
-              className="flex items-center gap-1.5 system-xs-regular text-text-tertiary"
-              role="status"
-            >
-              {saveState === 'saving' && (
-                <span
-                  aria-hidden
-                  className="i-ri-loader-4-line size-3.5 animate-spin text-text-accent"
-                />
-              )}
-              <span>
-                {t(
-                  ($) =>
-                    $[
-                      saveState === 'clean'
-                        ? 'agentDetail.configure.saveStatus.clean'
-                        : saveState === 'saving'
-                          ? 'agentDetail.configure.saveStatus.saving'
-                          : saveState === 'error'
-                            ? 'agentDetail.configure.saveStatus.error'
-                            : 'agentDetail.configure.saveStatus.dirty'
-                    ],
+        {selectedEntry && (
+          <header className="flex h-10 shrink-0 items-center gap-2 border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">
+            <span className="min-w-0 flex-1 truncate">{selectedEntry.name}</span>
+            {!readOnly && selectedEntry.type === 'file' && (
+              <div
+                className="flex items-center gap-1.5 system-xs-regular text-text-tertiary"
+                role="status"
+              >
+                {saveState === 'saving' && (
+                  <span
+                    aria-hidden
+                    className="i-ri-loader-4-line size-3.5 animate-spin text-text-accent"
+                  />
                 )}
-              </span>
-              {saveState === 'error' && (
-                <button
-                  type="button"
-                  className="text-text-accent"
-                  onClick={() => {
-                    setSavePhase('clean')
-                    void save().catch(() => undefined)
-                  }}
-                >
-                  {t(($) => $['agentDetail.configure.saveStatus.retry'])}
-                </button>
-              )}
-            </div>
-          )}
-        </header>
+                <span>
+                  {t(
+                    ($) =>
+                      $[
+                        saveState === 'clean'
+                          ? 'agentDetail.configure.saveStatus.clean'
+                          : saveState === 'saving'
+                            ? 'agentDetail.configure.saveStatus.saving'
+                            : saveState === 'error'
+                              ? 'agentDetail.configure.saveStatus.error'
+                              : 'agentDetail.configure.saveStatus.dirty'
+                      ],
+                  )}
+                </span>
+                {saveState === 'error' && (
+                  <button
+                    type="button"
+                    className="text-text-accent"
+                    onClick={() => {
+                      setSavePhase('clean')
+                      void save().catch(() => undefined)
+                    }}
+                  >
+                    {t(($) => $['agentDetail.configure.saveStatus.retry'])}
+                  </button>
+                )}
+              </div>
+            )}
+          </header>
+        )}
         <section className="relative min-h-0 flex-1">
           {pendingSelection && (
             <div className="flex items-center gap-3 border-b border-divider-subtle bg-background-section px-4 py-2 system-sm-regular text-text-secondary">
@@ -422,16 +445,56 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
             </div>
           )}
           {!selectedEntry && (
-            <p className="p-6 text-text-tertiary">
-              {t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
-            </p>
+            <div className="flex h-full items-center justify-center px-6 pb-10 text-center">
+              <div className="flex max-w-64 flex-col items-center gap-2 text-text-quaternary">
+                <span aria-hidden className="i-ri-file-text-line size-8" />
+                <p className="system-xs-regular text-text-tertiary">
+                  {t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
+                </p>
+              </div>
+            </div>
           )}
-          {(fileQuery.isPending || rawQuery.isPending) && selectedEntry?.type === 'file' && (
-            <p className="p-6 text-text-tertiary">
-              {t(($) => $['agentDetail.configure.workspaceFiles.loading'])}
-            </p>
+          {!readError &&
+            (fileQuery.isPending || rawQuery.isPending) &&
+            selectedEntry?.type === 'file' && (
+              <p className="p-6 text-text-tertiary">
+                {t(($) => $['agentDetail.configure.workspaceFiles.loading'])}
+              </p>
+            )}
+          {!!readError && (
+            <div className="flex h-full items-center justify-center px-6 pb-10 text-center">
+              <div className="flex max-w-72 flex-col items-center gap-2 text-text-quaternary">
+                <span aria-hidden className="i-ri-file-warning-line size-8" />
+                <p className="system-xs-regular text-text-tertiary">
+                  {t(
+                    ($) =>
+                      $[
+                        isWorkspaceEntryNotFound(readError)
+                          ? 'agentDetail.configure.files.missing'
+                          : 'agentDetail.configure.workspaceFiles.operationFailed'
+                      ],
+                  )}
+                </p>
+                <button
+                  type="button"
+                  className="system-xs-medium text-text-secondary hover:text-text-primary"
+                  onClick={() => {
+                    const parentPath = getWorkspaceParentPath(selectedEntry?.path ?? '')
+                    applySelection()
+                    void mutations.refreshWorkspace().then(() => {
+                      setTreeRefreshRequest((current) => ({
+                        parentPath,
+                        revision: (current?.revision ?? 0) + 1,
+                      }))
+                    })
+                  }}
+                >
+                  {t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}
+                </button>
+              </div>
+            </div>
           )}
-          {stale && (
+          {!readError && stale && (
             <div className="border-warning-200 bg-warning-50 flex items-center justify-between border-b px-4 py-2 text-text-warning">
               <span>{t(($) => $['agentDetail.configure.workspaceFiles.fileUpdated'])}</span>
               <button type="button" className="text-text-accent" onClick={() => void reload()}>
@@ -439,31 +502,34 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
               </button>
             </div>
           )}
-          {fileQuery.data?.truncated && (
+          {!readError && fileQuery.data?.truncated && (
             <p className="p-6 text-text-tertiary">
               {t(($) => $['agentDetail.configure.workspaceFiles.tooLargeToEdit'])}
             </p>
           )}
-          {imagePreviewable && rawBlob && selectedEntry && (
+          {!readError && imagePreviewable && rawBlob && selectedEntry && (
             <div className="flex h-full items-center justify-center overflow-auto p-6">
               <WorkspaceImagePreview blob={rawBlob} name={selectedEntry.name} />
             </div>
           )}
-          {fileQuery.data?.binary && !fileQuery.data.truncated && !imagePreviewable && (
-            <div className="p-6 text-text-tertiary">
-              <p>{t(($) => $['agentDetail.configure.workspaceFiles.binaryNotEditable'])}</p>
-              {rawBlob && selectedEntry && (
-                <button
-                  type="button"
-                  className="mt-3 text-text-accent"
-                  onClick={() => downloadBlob({ data: rawBlob, fileName: selectedEntry.name })}
-                >
-                  {t(($) => $['agentDetail.configure.workspaceFiles.download'])}
-                </button>
-              )}
-            </div>
-          )}
-          {fileQuery.data?.editable && baseline !== undefined && (
+          {!readError &&
+            fileQuery.data?.binary &&
+            !fileQuery.data.truncated &&
+            !imagePreviewable && (
+              <div className="p-6 text-text-tertiary">
+                <p>{t(($) => $['agentDetail.configure.workspaceFiles.binaryNotEditable'])}</p>
+                {rawBlob && selectedEntry && (
+                  <button
+                    type="button"
+                    className="mt-3 text-text-accent"
+                    onClick={() => downloadBlob({ data: rawBlob, fileName: selectedEntry.name })}
+                  >
+                    {t(($) => $['agentDetail.configure.workspaceFiles.download'])}
+                  </button>
+                )}
+              </div>
+            )}
+          {!readError && fileQuery.data?.editable && baseline !== undefined && (
             <Editor
               height="100%"
               language={languageFromPath(fileQuery.data.path)}

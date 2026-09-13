@@ -33,7 +33,7 @@ export function PublishedAgentSessionChat() {
 
   return (
     <AgentWorkspaceShell
-      conversation={
+      conversation={(sidebarCollapsed) => (
         <AgentSessionChat
           transport={sessionTransport}
           agentName={site?.title}
@@ -41,10 +41,13 @@ export function PublishedAgentSessionChat() {
           agentIconBackground={site?.icon_background}
           agentIconType={site?.icon_type}
           sessionId={sessionId}
+          sidebarCollapsed={sidebarCollapsed}
           onSessionIdChange={setSessionId}
         />
-      }
-      files={<WorkspaceFilesPanel transport={workspaceTransport} />}
+      )}
+      files={(sidebarCollapsed) => (
+        <WorkspaceFilesPanel transport={workspaceTransport} sidebarCollapsed={sidebarCollapsed} />
+      )}
     />
   )
 }
