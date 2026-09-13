@@ -91,7 +91,6 @@ export function WorkspaceExplorerTree({
 }: WorkspaceExplorerTreeProps) {
   const { t } = useTranslation('agentV2')
   const uploadInputRef = useRef<HTMLInputElement>(null)
-  const openedDirectoryPathsRef = useRef(new Set<string>())
   const [contextEntry, setContextEntry] = useState<WorkspaceEntryResponse>()
   const [focusedPath, setFocusedPath] = useState<string>()
   const [draftEntry, setDraftEntry] = useState<DraftEntry>()
@@ -268,20 +267,11 @@ export function WorkspaceExplorerTree({
   const focusedParentPath = parentPathForEntry(
     focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
   )
-  const refreshExpandedDirectories = async () => {
-    const expandedDirectories = tree
-      .getItems()
-      .filter((item) => item.isFolder() && item.isExpanded())
-    await onRefresh()
-    await Promise.all([
-      tree.getRootItem().invalidateChildrenIds(true),
-      ...expandedDirectories.map((item) => item.invalidateChildrenIds(true)),
-    ])
-  }
+  const reloadTree = () => onRefresh()
 
   const retryLoad = async () => {
     setLoadError(undefined)
-    await refreshExpandedDirectories().catch(async (error: unknown) => {
+    await reloadTree().catch(async (error: unknown) => {
       setLoadError(await workspaceLoadError(error))
     })
   }
@@ -340,7 +330,7 @@ export function WorkspaceExplorerTree({
           className="rounded p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
           aria-label={t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}
           onClick={() => {
-            void refreshExpandedDirectories()
+            void reloadTree()
           }}
         >
           <ExplorerActionIcon className="i-ri-refresh-line" />
@@ -434,7 +424,6 @@ export function WorkspaceExplorerTree({
           {tree.getItems().map((item) => {
             const entry = item.getItemData()
             const isPendingDelete = pendingDelete?.entry.path === entry.path
-            const itemProps = item.getProps()
             return (
               <div key={item.getId()}>
                 {item.isRenaming() ? (
@@ -446,21 +435,12 @@ export function WorkspaceExplorerTree({
                   />
                 ) : (
                   <button
-                    {...itemProps}
+                    {...item.getProps()}
                     type="button"
                     data-selected={focusedPath === entry.path || undefined}
                     data-drop-target={item.isUnorderedDragTarget() || undefined}
                     className="group/file-tree-row flex h-6 w-full min-w-0 items-center rounded-sm pe-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-1 focus-visible:inset-ring-state-accent-solid data-[drop-target]:bg-state-accent-hover data-[selected]:bg-state-base-active"
                     style={{ paddingInlineStart: item.getItemMeta().level * INDENT + 4 }}
-                    onClick={(event) => {
-                      const shouldRefresh =
-                        item.isFolder() &&
-                        !item.isExpanded() &&
-                        openedDirectoryPathsRef.current.has(entry.path)
-                      itemProps.onClick?.(event)
-                      if (item.isFolder()) openedDirectoryPathsRef.current.add(entry.path)
-                      if (shouldRefresh) void item.invalidateChildrenIds(true)
-                    }}
                     onContextMenu={() => {
                       setContextEntry(entry)
                       item.setFocused()

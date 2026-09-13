@@ -278,60 +278,24 @@ describe('WorkspaceFilesPanel', () => {
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
-  it('reloads a directory when it is reopened', async () => {
-    const user = userEvent.setup()
-    renderPanel()
-
-    const directory = await screen.findByRole('treeitem', { name: 'archive' })
-    await user.click(directory)
-    expect(await screen.findByRole('treeitem', { name: 'nested.md' })).toBeInTheDocument()
-    await user.click(directory)
-    const reopenedEntry = {
-      ...nestedEntry,
-      name: 'reopened.md',
-      path: 'archive/reopened.md',
-    }
-    vi.mocked(transport.listDirectory).mockClear()
-    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
-      entries: path === 'archive' ? [reopenedEntry] : path ? [] : entries,
-      next_cursor: null,
-      path,
-      truncated: false,
-    }))
-
-    await user.click(directory)
-
-    expect(await screen.findByRole('treeitem', { name: 'reopened.md' })).toBeInTheDocument()
-    expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
-    expect(transport.listDirectory).toHaveBeenCalledWith('archive', expect.anything())
-  })
-
-  it('refreshes files inside every expanded directory', async () => {
+  it('reloads the complete tree from its root', async () => {
     const user = userEvent.setup()
     renderPanel()
 
     await user.click(await screen.findByRole('treeitem', { name: 'archive' }))
     expect(await screen.findByRole('treeitem', { name: 'nested.md' })).toBeInTheDocument()
-    const refreshedEntry = {
-      ...nestedEntry,
-      name: 'refreshed.md',
-      path: 'archive/refreshed.md',
-    }
     vi.mocked(transport.listDirectory).mockClear()
-    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
-      entries: path === 'archive' ? [refreshedEntry] : path ? [] : entries,
-      next_cursor: null,
-      path,
-      truncated: false,
-    }))
-
     await user.click(
       screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.refresh' }),
     )
 
-    expect(await screen.findByRole('treeitem', { name: 'refreshed.md' })).toBeInTheDocument()
+    await waitFor(() => expect(transport.listDirectory).toHaveBeenCalledWith('', expect.anything()))
+    expect(screen.getByRole('treeitem', { name: 'archive' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
     expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
-    expect(transport.listDirectory).toHaveBeenCalledWith('archive', expect.anything())
+    expect(transport.listDirectory).not.toHaveBeenCalledWith('archive', expect.anything())
   })
 
   it('confirms a directory deletion before sending one recursive request', async () => {

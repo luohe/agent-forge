@@ -389,7 +389,7 @@
   "agentDetail.configure.workspaceFiles.operationFailed": "工作区操作失败，请重试。",
   "agentDetail.configure.workspaceFiles.previewTitle": "预览工作区",
   "agentDetail.configure.workspaceFiles.publishedTitle": "生产工作区",
-  "agentDetail.configure.workspaceFiles.refresh": "刷新工作区文件",
+  "agentDetail.configure.workspaceFiles.refresh": "重新加载文件树",
   "agentDetail.configure.workspaceFiles.rename": "重命名",
   "agentDetail.configure.workspaceFiles.root": "工作区",
   "agentDetail.configure.workspaceFiles.save": "保存",

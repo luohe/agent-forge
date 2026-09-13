@@ -390,7 +390,7 @@
   "agentDetail.configure.workspaceFiles.operationFailed": "The workspace operation failed. Try again.",
   "agentDetail.configure.workspaceFiles.previewTitle": "Preview workspace",
   "agentDetail.configure.workspaceFiles.publishedTitle": "Production workspace",
-  "agentDetail.configure.workspaceFiles.refresh": "Refresh workspace files",
+  "agentDetail.configure.workspaceFiles.refresh": "Reload file tree",
   "agentDetail.configure.workspaceFiles.rename": "Rename",
   "agentDetail.configure.workspaceFiles.root": "Workspace",
   "agentDetail.configure.workspaceFiles.save": "Save",

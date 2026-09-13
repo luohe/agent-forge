@@ -350,6 +350,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
           onUpload={uploadFiles}
           onRefresh={async () => {
             await mutations.refreshWorkspace()
+            setTreeGeneration((generation) => generation + 1)
           }}
         />
       </aside>
