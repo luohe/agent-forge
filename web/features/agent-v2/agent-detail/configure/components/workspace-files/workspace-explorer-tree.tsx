@@ -346,7 +346,7 @@ export function WorkspaceExplorerTree({
                         : 'agentDetail.configure.workspaceFiles.newDirectory'
                     ],
                 )}
-                className="h-6 w-full rounded border border-components-input-border-active bg-components-input-bg-normal px-2 text-text-primary outline-hidden"
+                className="h-6 w-full rounded border border-components-input-border-active bg-components-input-bg-normal px-2 system-xs-regular text-text-primary outline-hidden"
               />
               {draftError && (
                 <span className="block px-1 py-0.5 system-xs-regular text-text-destructive">
@@ -414,7 +414,7 @@ export function WorkspaceExplorerTree({
                               : 'agentDetail.configure.workspaceFiles.newDirectory'
                           ],
                       )}
-                      className="h-6 w-full rounded border border-components-input-border-active bg-components-input-bg-normal px-2 text-text-primary outline-hidden"
+                      className="h-6 w-full rounded border border-components-input-border-active bg-components-input-bg-normal px-2 system-xs-regular text-text-primary outline-hidden"
                     />
                     {draftError && (
                       <span className="block py-0.5 system-xs-regular text-text-destructive">
