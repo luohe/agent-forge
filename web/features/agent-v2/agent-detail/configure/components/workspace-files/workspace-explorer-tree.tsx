@@ -267,15 +267,25 @@ export function WorkspaceExplorerTree({
   const focusedParentPath = parentPathForEntry(
     focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
   )
+  const refreshExpandedDirectories = async () => {
+    const expandedDirectoryIds = tree
+      .getItems()
+      .filter((item) => item.isFolder() && item.isExpanded())
+      .map((item) => item.getId())
+    await onRefresh()
+    await tree.getRootItem().invalidateChildrenIds(true)
+    await Promise.all(
+      expandedDirectoryIds.map((itemId) =>
+        tree.getItemInstance(itemId).invalidateChildrenIds(true),
+      ),
+    )
+  }
+
   const retryLoad = async () => {
     setLoadError(undefined)
-    await onRefresh().catch(() => undefined)
-    await tree
-      .getRootItem()
-      .invalidateChildrenIds(true)
-      .catch(async (error: unknown) => {
-        setLoadError(await workspaceLoadError(error))
-      })
+    await refreshExpandedDirectories().catch(async (error: unknown) => {
+      setLoadError(await workspaceLoadError(error))
+    })
   }
 
   return (
@@ -332,7 +342,7 @@ export function WorkspaceExplorerTree({
           className="rounded p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
           aria-label={t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}
           onClick={() => {
-            void onRefresh().then(() => tree.getRootItem().invalidateChildrenIds(true))
+            void refreshExpandedDirectories()
           }}
         >
           <ExplorerActionIcon className="i-ri-refresh-line" />

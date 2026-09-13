@@ -278,6 +278,32 @@ describe('WorkspaceFilesPanel', () => {
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
+  it('refreshes files inside every expanded directory', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    await user.click(await screen.findByRole('treeitem', { name: 'archive' }))
+    expect(await screen.findByRole('treeitem', { name: 'nested.md' })).toBeInTheDocument()
+    const refreshedEntry = {
+      ...nestedEntry,
+      name: 'refreshed.md',
+      path: 'archive/refreshed.md',
+    }
+    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
+      entries: path === 'archive' ? [refreshedEntry] : path ? [] : entries,
+      next_cursor: null,
+      path,
+      truncated: false,
+    }))
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.refresh' }),
+    )
+
+    expect(await screen.findByRole('treeitem', { name: 'refreshed.md' })).toBeInTheDocument()
+    expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
+  })
+
   it('confirms a directory deletion before sending one recursive request', async () => {
     const user = userEvent.setup()
     renderPanel()
