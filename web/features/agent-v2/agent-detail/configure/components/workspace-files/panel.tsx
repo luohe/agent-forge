@@ -2,73 +2,25 @@
 
 import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
 import type { WorkspaceTransport } from './transport'
-import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
-import { FileTreeFile } from '@langgenius/dify-ui/file-tree'
 import { toast } from '@langgenius/dify-ui/toast'
 import Editor from '@monaco-editor/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
-import { getFileIconType } from '../orchestrate/files/file-icon'
-import { AgentFileTree } from '../orchestrate/files/tree'
 import {
-  WorkspaceConfirmDialog,
-  WorkspaceDirectorySelect,
-  WorkspaceInputDialog,
-} from './action-dialog'
-import { WorkspaceBreadcrumb } from './breadcrumb'
-import {
-  getWorkspaceParentPath,
-  isValidWorkspaceDirectoryPath,
-  isValidWorkspaceName,
   joinWorkspacePath,
-  useWorkspaceDirectories,
-  useWorkspaceDirectory,
   useWorkspaceFile,
   useWorkspaceFileRaw,
   useWorkspaceMutations,
 } from './hooks/use-workspace-files'
+import { WorkspaceExplorerTree } from './workspace-explorer-tree'
 
 type WorkspaceFilesPanelProps = {
   transport: WorkspaceTransport
   readOnly?: boolean
 }
 
-type InputAction = 'create-file' | 'create-directory' | 'rename' | 'move'
-type ConfirmAction = 'discard' | 'delete' | 'recursive-delete'
-
-type PendingTransition = { type: 'directory'; path: string } | { type: 'file'; path: string }
-
-function toFileNode(
-  entry: WorkspaceEntryResponse,
-  children?: WorkspaceEntryResponse[],
-): AgentFileNode {
-  return {
-    id: entry.path,
-    name: entry.name,
-    icon: entry.type === 'directory' ? 'folder' : getFileIconType(entry.name),
-    children:
-      entry.type === 'directory' ? (children?.map((child) => toFileNode(child)) ?? []) : undefined,
-    size: entry.size ?? undefined,
-  }
-}
-
-function buildFileTree(
-  entries: WorkspaceEntryResponse[],
-  expandedEntries: Map<string, WorkspaceEntryResponse[]>,
-): AgentFileNode[] {
-  return entries
-    .map((entry) =>
-      toFileNode(entry, entry.type === 'directory' ? expandedEntries.get(entry.path) : undefined),
-    )
-    .map((node) => ({
-      ...node,
-      children:
-        node.icon === 'folder'
-          ? buildFileTree(expandedEntries.get(node.id) ?? [], expandedEntries)
-          : undefined,
-    }))
-}
+type PendingSelection = WorkspaceEntryResponse
 
 function WorkspaceImagePreview({ blob, name }: { blob: Blob; name: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob])
@@ -107,9 +59,6 @@ async function errorCode(error: unknown) {
     : (error.headers.get('x-error-code') ?? undefined)
 }
 
-// Maps a workspace error code to a specific, actionable message key. Anything
-// unmapped (or a non-Response error) falls back to the generic failure message
-// so the user still gets feedback without leaking raw codes.
 const WORKSPACE_ERROR_MESSAGE_KEYS = {
   app_instance_initializing: 'agentDetail.configure.workspaceFiles.errorInitializing',
   app_instance_maintenance: 'agentDetail.configure.workspaceFiles.errorReadonly',
@@ -136,53 +85,17 @@ async function workspaceErrorMessageKey(error: unknown): Promise<WorkspaceErrorM
 
 export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFilesPanelProps) {
   const { t } = useTranslation('agentV2')
-  const [directory, setDirectory] = useState('')
   const [selectedEntry, setSelectedEntry] = useState<WorkspaceEntryResponse>()
+  const [pendingSelection, setPendingSelection] = useState<PendingSelection>()
   const [draft, setDraft] = useState<string | null>(null)
-  const [inputAction, setInputAction] = useState<InputAction>()
-  const [inputValue, setInputValue] = useState('')
-  const [inputError, setInputError] = useState<string>()
-  const [expandedDirectories, setExpandedDirectories] = useState<string[]>([])
-  const [confirmAction, setConfirmAction] = useState<ConfirmAction>()
-  const [pendingTransition, setPendingTransition] = useState<PendingTransition>()
-  const directoryQuery = useWorkspaceDirectory(transport, directory)
+  const [baseline, setBaseline] = useState<string>()
+  const [baselineRevision, setBaselineRevision] = useState<string>()
   const fileQuery = useWorkspaceFile(
     transport,
     selectedEntry?.type === 'file' ? selectedEntry.path : undefined,
   )
   const rawQuery = useWorkspaceFileRaw(transport, fileQuery.data?.path, fileQuery.data?.revision)
   const mutations = useWorkspaceMutations(transport)
-  const entries = directoryQuery.data?.entries
-  const expandedDirectoryQueries = useWorkspaceDirectories(transport, expandedDirectories)
-  const expandedEntries = useMemo(
-    () =>
-      new Map(
-        expandedDirectories.map((path, index) => [
-          path,
-          expandedDirectoryQueries[index]?.data?.entries ?? [],
-        ]),
-      ),
-    [expandedDirectories, expandedDirectoryQueries],
-  )
-  const files = useMemo(
-    () => buildFileTree(entries ?? [], expandedEntries),
-    [entries, expandedEntries],
-  )
-  const allEntries = useMemo(
-    () => [...(entries ?? []), ...[...expandedEntries.values()].flat()],
-    [entries, expandedEntries],
-  )
-  const directoryOptions = useMemo(
-    () => [
-      '.',
-      ...new Set(
-        allEntries.filter((entry) => entry.type === 'directory').map((entry) => entry.path),
-      ),
-    ],
-    [allEntries],
-  )
-  const [baseline, setBaseline] = useState<string>()
-  const [baselineRevision, setBaselineRevision] = useState<string>()
   const rawBlob = rawQuery.data?.blob
   const mediaType = fileQuery.data?.media_type ?? ''
   const imagePreviewable = mediaType.startsWith('image/') && mediaType !== 'image/svg+xml'
@@ -215,82 +128,53 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     return () => window.removeEventListener('beforeunload', preventUnload)
   }, [dirty])
 
-  const applyTransition = (transition: PendingTransition) => {
-    if (transition.type === 'directory') {
-      setDirectory(
-        transition.path === '.' || transition.path === '~'
-          ? ''
-          : transition.path.replace(/^~\//, ''),
-      )
-      setSelectedEntry(undefined)
-      setDraft(null)
-      setBaseline(undefined)
-      setBaselineRevision(undefined)
-    }
-    if (transition.type === 'file') {
-      setSelectedEntry(allEntries.find((entry) => entry.path === transition.path))
-      setDraft(null)
-      setBaseline(undefined)
-      setBaselineRevision(undefined)
-    }
+  const applySelection = (entry?: WorkspaceEntryResponse) => {
+    setSelectedEntry(entry)
+    setDraft(null)
+    setBaseline(undefined)
+    setBaselineRevision(undefined)
+    setPendingSelection(undefined)
   }
-  const requestTransition = (transition: PendingTransition) => {
-    if (!dirty) return applyTransition(transition)
-    setPendingTransition(transition)
-    setConfirmAction('discard')
-  }
-  const openInput = (action: InputAction, initial = '') => {
-    setInputAction(action)
-    setInputValue(initial)
-    setInputError(undefined)
-  }
-  const submitInput = async () => {
-    const value = inputValue.trim()
-    if (!inputAction) return
-    if (
-      inputAction === 'move' ? !isValidWorkspaceDirectoryPath(value) : !isValidWorkspaceName(value)
-    ) {
-      setInputError(
-        t(
-          ($) =>
-            $[
-              inputAction === 'move'
-                ? 'agentDetail.configure.workspaceFiles.invalidDestination'
-                : 'agentDetail.configure.workspaceFiles.invalidName'
-            ],
-        ),
-      )
+
+  const requestSelection = (entry: WorkspaceEntryResponse) => {
+    if (entry.path === selectedEntry?.path) return
+    if (dirty) {
+      setPendingSelection(entry)
       return
     }
-    setInputError(undefined)
+    applySelection(entry)
+  }
+
+  const loadDirectory = useCallback(
+    async (path: string) => {
+      const entries: WorkspaceEntryResponse[] = []
+      let cursor: string | undefined
+      let pageCount = 0
+      do {
+        const page = await transport.listDirectory(path, {
+          cursor,
+          limit: 200,
+          signal: new AbortController().signal,
+        })
+        entries.push(...page.entries)
+        cursor = page.next_cursor ?? undefined
+        pageCount += 1
+      } while (cursor && pageCount < 10)
+      return entries
+    },
+    [transport],
+  )
+
+  const runMutation = async <T,>(operation: () => Promise<T>) => {
     try {
-      if (inputAction === 'create-file') {
-        const path = joinWorkspacePath(directory, value)
-        await mutations.writeFile.mutateAsync({ path, content: '', create_only: true })
-        setSelectedEntry({ mtime: 0, name: value, path, revision: '', size: 0, type: 'file' })
-        setDraft(null)
-      }
-      if (inputAction === 'create-directory') {
-        await mutations.createDirectory.mutateAsync({ path: joinWorkspacePath(directory, value) })
-      }
-      if (inputAction === 'rename' && selectedEntry) {
-        const oldPath = selectedEntry.path
-        const entry = await mutations.rename.mutateAsync({ path: oldPath, new_name: value })
-        await mutations.refreshAfterPathChange(oldPath, entry.path)
-        setSelectedEntry(entry)
-      }
-      if (inputAction === 'move' && selectedEntry) {
-        const destination = joinWorkspacePath(value, selectedEntry.name)
-        const entry = await mutations.move.mutateAsync({ source: selectedEntry.path, destination })
-        await mutations.refreshAfterPathChange(selectedEntry.path, entry.path)
-        setSelectedEntry(entry)
-      }
-      setInputAction(undefined)
+      return await operation()
     } catch (error) {
       const key = await workspaceErrorMessageKey(error)
-      setInputError(t(($) => $[key]))
+      toast.error(t(($) => $[key]))
+      throw error
     }
   }
+
   const reload = async () => {
     const result = await rawQuery.refetch()
     const blob = result.data?.blob
@@ -299,152 +183,108 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     setBaselineRevision(fileQuery.data.revision)
     setDraft(null)
   }
+
   const save = async () => {
     if (!selectedEntry || !fileQuery.data?.editable || baseline === undefined) return
-    try {
-      const entry = await mutations.writeFile.mutateAsync({
+    const entry = await runMutation(() =>
+      mutations.writeFile.mutateAsync({
         path: selectedEntry.path,
         content: editorValue,
         expected_revision: baselineRevision,
-      })
-      setBaseline(editorValue)
-      setBaselineRevision(entry.revision)
-      setDraft(null)
-    } catch (error) {
-      const key = await workspaceErrorMessageKey(error)
-      toast.error(t(($) => $[key]))
-      return
-    }
+      }),
+    )
+    setBaseline(editorValue)
+    setBaselineRevision(entry.revision)
+    setDraft(null)
     await fileQuery.refetch()
     toast.success(t(($) => $['agentDetail.configure.workspaceFiles.saved']))
   }
-  const remove = () => selectedEntry && setConfirmAction('delete')
-  const confirmDelete = async (recursive: boolean) => {
-    if (!selectedEntry) return
-    try {
-      if (selectedEntry.type === 'directory') {
-        await mutations.deleteDirectory.mutateAsync({ path: selectedEntry.path, recursive })
-      } else {
-        await mutations.deleteFile.mutateAsync(selectedEntry.path)
-      }
-    } catch (error) {
-      if (
-        selectedEntry.type === 'directory' &&
-        !recursive &&
-        (await errorCode(error)) === 'workspace_directory_not_empty'
-      ) {
-        setConfirmAction('recursive-delete')
-        return
-      }
-      const key = await workspaceErrorMessageKey(error)
-      toast.error(t(($) => $[key]))
-      return
+
+  const uploadFiles = async (parentPath: string, files: File[]) => {
+    const results = await Promise.allSettled(
+      files.map((file) => mutations.uploadFile.mutateAsync({ file, parentPath })),
+    )
+    const failed = results.filter((result) => result.status === 'rejected').length
+    if (failed) {
+      toast.error(
+        t(($) => $['agentDetail.configure.workspaceFiles.uploadFailed'], {
+          failed,
+          total: files.length,
+        }),
+      )
+    } else {
+      toast.success(
+        t(($) => $['agentDetail.configure.workspaceFiles.uploaded'], { count: files.length }),
+      )
     }
-    await mutations.refreshAfterPathChange(selectedEntry.path)
-    setSelectedEntry(undefined)
-    setDraft(null)
-    setConfirmAction(undefined)
   }
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
       <aside className="flex w-80 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
-        <div className="flex items-center gap-1 px-3 py-3">
-          <div className="min-w-0 flex-1">
-            <strong className="block truncate system-md-semibold text-text-primary">
-              {t(($) => $['agentDetail.configure.workspaceFiles.title'])}
-            </strong>
-            <span className="block truncate system-2xs-regular-uppercase text-text-quaternary">
-              {t(
-                ($) =>
-                  $[
-                    transport.surface === 'preview'
-                      ? 'agentDetail.configure.workspaceFiles.previewTitle'
-                      : 'agentDetail.configure.workspaceFiles.publishedTitle'
-                  ],
-              )}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="rounded px-2 py-1 text-text-secondary hover:bg-state-base-hover"
-            onClick={() => void directoryQuery.refetch()}
-            aria-label={t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}
-          >
-            ↻
-          </button>
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={mutationPending}
-              aria-label={t(($) => $['agentDetail.configure.workspaceFiles.newFile'])}
-              className="rounded px-2 py-1 text-text-secondary hover:bg-state-base-hover"
-              onClick={() => openInput('create-file')}
-            >
-              +F
-            </button>
-          )}
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={mutationPending}
-              aria-label={t(($) => $['agentDetail.configure.workspaceFiles.newDirectory'])}
-              className="rounded px-2 py-1 text-text-secondary hover:bg-state-base-hover"
-              onClick={() => openInput('create-directory')}
-            >
-              +D
-            </button>
-          )}
-        </div>
-        <WorkspaceBreadcrumb
-          path={directory}
-          onPathChange={(path) => requestTransition({ type: 'directory', path })}
+        <WorkspaceExplorerTree
+          readOnly={readOnly || mutationPending}
+          selectedPath={selectedEntry?.path}
+          dirtyPath={dirty ? selectedEntry?.path : undefined}
+          loadDirectory={loadDirectory}
+          onSelect={requestSelection}
+          onCreateFile={(parentPath, name) =>
+            runMutation(() =>
+              mutations.writeFile.mutateAsync({
+                path: joinWorkspacePath(parentPath, name),
+                content: '',
+                create_only: true,
+              }),
+            )
+          }
+          onCreateDirectory={(parentPath, name) =>
+            runMutation(() =>
+              mutations.createDirectory.mutateAsync({ path: joinWorkspacePath(parentPath, name) }),
+            )
+          }
+          onRename={(entry, name) =>
+            runMutation(async () => {
+              const renamed = await mutations.rename.mutateAsync({
+                path: entry.path,
+                new_name: name,
+              })
+              await mutations.refreshAfterPathChange(entry.path, renamed.path)
+              if (selectedEntry?.path === entry.path) setSelectedEntry(renamed)
+              return renamed
+            })
+          }
+          onMove={(entry, parentPath) =>
+            runMutation(async () => {
+              const moved = await mutations.move.mutateAsync({
+                source: entry.path,
+                destination: joinWorkspacePath(parentPath, entry.name),
+              })
+              await mutations.refreshAfterPathChange(entry.path, moved.path)
+              if (selectedEntry?.path === entry.path) setSelectedEntry(moved)
+              return moved
+            })
+          }
+          onDelete={(entry, recursive) =>
+            runMutation(async () => {
+              if (entry.type === 'directory')
+                await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
+              else await mutations.deleteFile.mutateAsync(entry.path)
+              await mutations.refreshAfterPathChange(entry.path)
+              if (selectedEntry?.path === entry.path) applySelection()
+            })
+          }
+          onUpload={uploadFiles}
+          onRefresh={async () => {
+            await mutations.refreshWorkspace()
+          }}
         />
-        {directoryQuery.isPending ? (
-          <p className="p-4 text-text-tertiary">
-            {t(($) => $['agentDetail.configure.workspaceFiles.loading'])}
-          </p>
-        ) : (
-          <AgentFileTree
-            files={files}
-            selectedFileId={selectedEntry?.path}
-            className="flex-1"
-            treeLabel={t(($) => $['agentDetail.configure.workspaceFiles.treeLabel'])}
-            folderOpenState={({ file }) => expandedDirectories.includes(file.id)}
-            onFolderOpenChange={({ file, open }) =>
-              setExpandedDirectories((paths) =>
-                open
-                  ? paths.includes(file.id)
-                    ? paths
-                    : [...paths, file.id]
-                  : paths.filter((path) => path !== file.id),
-              )
-            }
-            onFolderOpen={(file) => {
-              const entry = allEntries.find((entry) => entry.path === file.id)
-              setSelectedEntry(entry)
-            }}
-            onFolderDoubleClick={({ file }) =>
-              requestTransition({ type: 'directory', path: file.id })
-            }
-            renderFile={({ depth, file, selected, children }) => (
-              <FileTreeFile
-                level={depth}
-                selected={selected}
-                onClick={() => requestTransition({ type: 'file', path: file.id })}
-              >
-                {children}
-              </FileTreeFile>
-            )}
-          />
-        )}
       </aside>
       <main className="flex min-w-0 flex-1 flex-col bg-background-default">
         <header className="flex h-12 items-center gap-2 border-b border-divider-subtle px-4">
           <strong className="min-w-0 flex-1 truncate text-text-primary">
             {selectedEntry?.name ?? t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
           </strong>
-          {!readOnly && (
+          {!readOnly && selectedEntry?.type === 'file' && (
             <button
               type="button"
               disabled={!dirty || mutationPending}
@@ -454,40 +294,29 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
               {t(($) => $['agentDetail.configure.workspaceFiles.save'])}
             </button>
           )}
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={!selectedEntry || mutationPending}
-              onClick={() => selectedEntry && openInput('rename', selectedEntry.name)}
-              className="rounded-md px-2 py-1.5 text-text-secondary disabled:opacity-40"
-            >
-              {t(($) => $['agentDetail.configure.workspaceFiles.rename'])}
-            </button>
-          )}
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={!selectedEntry || mutationPending}
-              onClick={() =>
-                selectedEntry && openInput('move', getWorkspaceParentPath(selectedEntry.path))
-              }
-              className="rounded-md px-2 py-1.5 text-text-secondary disabled:opacity-40"
-            >
-              {t(($) => $['agentDetail.configure.workspaceFiles.move'])}
-            </button>
-          )}
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={!selectedEntry || mutationPending}
-              onClick={remove}
-              className="rounded-md px-2 py-1.5 text-text-destructive disabled:opacity-40"
-            >
-              {t(($) => $['agentDetail.configure.workspaceFiles.delete'])}
-            </button>
-          )}
         </header>
-        <section className="min-h-0 flex-1">
+        <section className="relative min-h-0 flex-1">
+          {pendingSelection && (
+            <div className="flex items-center gap-3 border-b border-divider-subtle bg-background-section px-4 py-2 system-sm-regular text-text-secondary">
+              <span className="min-w-0 flex-1">
+                {t(($) => $['agentDetail.configure.workspaceFiles.discardChanges'])}
+              </span>
+              <button
+                type="button"
+                className="text-text-tertiary"
+                onClick={() => setPendingSelection(undefined)}
+              >
+                {t(($) => $['agentDetail.configure.workspaceFiles.cancel'])}
+              </button>
+              <button
+                type="button"
+                className="text-text-destructive"
+                onClick={() => applySelection(pendingSelection)}
+              >
+                {t(($) => $['agentDetail.configure.workspaceFiles.discard'])}
+              </button>
+            </div>
+          )}
           {!selectedEntry && (
             <p className="p-6 text-text-tertiary">
               {t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
@@ -541,82 +370,6 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
           )}
         </section>
       </main>
-      {inputAction !== 'move' && (
-        <WorkspaceInputDialog
-          open={!!inputAction}
-          error={inputError}
-          pending={mutationPending}
-          title={
-            inputAction
-              ? t(
-                  ($) =>
-                    $[
-                      `agentDetail.configure.workspaceFiles.${inputAction === 'create-file' ? 'newFile' : inputAction === 'create-directory' ? 'newDirectory' : inputAction === 'rename' ? 'rename' : 'moveDestination'}`
-                    ],
-                )
-              : ''
-          }
-          value={inputValue}
-          onValueChange={setInputValue}
-          onCancel={() => {
-            if (mutationPending) return
-            setInputAction(undefined)
-            setInputError(undefined)
-          }}
-          onConfirm={() => void submitInput()}
-        />
-      )}
-      <WorkspaceDirectorySelect
-        open={inputAction === 'move'}
-        directories={directoryOptions}
-        error={inputError}
-        pending={mutationPending}
-        title={t(($) => $['agentDetail.configure.workspaceFiles.moveDestination'])}
-        value={inputValue}
-        onValueChange={setInputValue}
-        onCancel={() => {
-          if (mutationPending) return
-          setInputAction(undefined)
-          setInputError(undefined)
-        }}
-        onConfirm={() => void submitInput()}
-      />
-      <WorkspaceConfirmDialog
-        open={!!confirmAction}
-        title={t(
-          ($) =>
-            $[
-              confirmAction === 'discard'
-                ? 'agentDetail.configure.workspaceFiles.discardTitle'
-                : 'agentDetail.configure.workspaceFiles.delete'
-            ],
-        )}
-        description={
-          confirmAction === 'discard'
-            ? t(($) => $['agentDetail.configure.workspaceFiles.discardChanges'])
-            : confirmAction === 'recursive-delete'
-              ? t(($) => $['agentDetail.configure.workspaceFiles.deleteRecursiveConfirm'], {
-                  path: selectedEntry?.path,
-                })
-              : t(($) => $['agentDetail.configure.workspaceFiles.deleteConfirm'], {
-                  path: selectedEntry?.path,
-                })
-        }
-        destructive={confirmAction !== 'discard'}
-        pending={mutationPending}
-        onCancel={() => {
-          if (mutationPending) return
-          setConfirmAction(undefined)
-          setPendingTransition(undefined)
-        }}
-        onConfirm={() => {
-          if (confirmAction === 'discard' && pendingTransition) {
-            applyTransition(pendingTransition)
-            setPendingTransition(undefined)
-            setConfirmAction(undefined)
-          } else void confirmDelete(confirmAction === 'recursive-delete')
-        }}
-      />
     </div>
   )
 }

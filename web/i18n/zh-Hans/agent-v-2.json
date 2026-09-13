@@ -546,5 +546,10 @@
   "roster.usageStatus.draft": "草稿",
   "agentDetail.configure.workspaceFiles.download": "下载",
   "agentDetail.configure.workspaceFiles.fileUpdated": "文件已在外部更新，当前草稿已保留。",
-  "agentDetail.configure.workspaceFiles.reload": "重新加载"
+  "agentDetail.configure.workspaceFiles.reload": "重新加载",
+  "agentDetail.configure.workspaceFiles.upload": "上传文件",
+  "agentDetail.configure.workspaceFiles.uploaded": "已上传 {{count}} 个文件",
+  "agentDetail.configure.workspaceFiles.uploadFailed": "{{total}} 个文件中有 {{failed}} 个上传失败",
+  "agentDetail.configure.workspaceFiles.cancel": "取消",
+  "agentDetail.configure.workspaceFiles.discard": "放弃更改"
 }

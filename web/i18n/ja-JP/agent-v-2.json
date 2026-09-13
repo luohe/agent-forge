@@ -546,5 +546,10 @@
   "roster.usageStatus.draft": "ドラフト",
   "agentDetail.configure.workspaceFiles.download": "Download",
   "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
-  "agentDetail.configure.workspaceFiles.reload": "Reload"
+  "agentDetail.configure.workspaceFiles.reload": "Reload",
+  "agentDetail.configure.workspaceFiles.upload": "Upload files",
+  "agentDetail.configure.workspaceFiles.uploaded": "{{count}} file(s) uploaded",
+  "agentDetail.configure.workspaceFiles.uploadFailed": "{{failed}} of {{total}} file(s) failed to upload",
+  "agentDetail.configure.workspaceFiles.cancel": "Cancel",
+  "agentDetail.configure.workspaceFiles.discard": "Discard"
 }
