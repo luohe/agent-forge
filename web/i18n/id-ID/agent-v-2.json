@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Opsi pengurutan",
   "roster.sort.recentlyCreated": "Baru dibuat",
   "roster.updateSuccess": "Agen diperbarui.",
-  "roster.usageStatus.draft": "Draf"
+  "roster.usageStatus.draft": "Draf",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

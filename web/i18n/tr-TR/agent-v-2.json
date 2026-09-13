@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Sıralama seçenekleri",
   "roster.sort.recentlyCreated": "Yeni oluşturulanlar",
   "roster.updateSuccess": "Ajan güncellendi.",
-  "roster.usageStatus.draft": "Taslak"
+  "roster.usageStatus.draft": "Taslak",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "क्रमबद्ध विकल्प",
   "roster.sort.recentlyCreated": "हाल ही में बनाए गए",
   "roster.updateSuccess": "एजेंट अपडेट हो गया।",
-  "roster.usageStatus.draft": "ड्राफ्ट"
+  "roster.usageStatus.draft": "ड्राफ्ट",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

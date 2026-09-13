@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "خيارات الفرز",
   "roster.sort.recentlyCreated": "الأحدث إنشاءً",
   "roster.updateSuccess": "تم تحديث الوكيل.",
-  "roster.usageStatus.draft": "مسودة"
+  "roster.usageStatus.draft": "مسودة",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

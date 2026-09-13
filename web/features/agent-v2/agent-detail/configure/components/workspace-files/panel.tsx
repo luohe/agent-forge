@@ -8,6 +8,7 @@ import { toast } from '@langgenius/dify-ui/toast'
 import Editor from '@monaco-editor/react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { downloadBlob } from '@/utils/download'
 import { getFileIconType } from '../orchestrate/files/file-icon'
 import { AgentFileTree } from '../orchestrate/files/tree'
 import {
@@ -24,6 +25,7 @@ import {
   useWorkspaceDirectories,
   useWorkspaceDirectory,
   useWorkspaceFile,
+  useWorkspaceFileRaw,
   useWorkspaceMutations,
 } from './hooks/use-workspace-files'
 
@@ -66,6 +68,12 @@ function buildFileTree(
           ? buildFileTree(expandedEntries.get(node.id) ?? [], expandedEntries)
           : undefined,
     }))
+}
+
+function WorkspaceImagePreview({ blob, name }: { blob: Blob; name: string }) {
+  const url = useMemo(() => URL.createObjectURL(blob), [blob])
+  useEffect(() => () => URL.revokeObjectURL(url), [url])
+  return <img src={url} alt={name} className="max-h-full max-w-full" />
 }
 
 function languageFromPath(path: string) {
@@ -142,6 +150,7 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     transport,
     selectedEntry?.type === 'file' ? selectedEntry.path : undefined,
   )
+  const rawQuery = useWorkspaceFileRaw(transport, fileQuery.data?.path, fileQuery.data?.revision)
   const mutations = useWorkspaceMutations(transport)
   const entries = directoryQuery.data?.entries
   const expandedDirectoryQueries = useWorkspaceDirectories(transport, expandedDirectories)
@@ -172,11 +181,32 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
     ],
     [allEntries],
   )
-  const editorValue = draft ?? fileQuery.data?.text ?? ''
-  const dirty = !!fileQuery.data && editorValue !== (fileQuery.data.text ?? '')
+  const [baseline, setBaseline] = useState<string>()
+  const [baselineRevision, setBaselineRevision] = useState<string>()
+  const rawBlob = rawQuery.data?.blob
+  const mediaType = fileQuery.data?.media_type ?? ''
+  const imagePreviewable = mediaType.startsWith('image/') && mediaType !== 'image/svg+xml'
+  const stale =
+    !!baselineRevision && !!fileQuery.data?.revision && baselineRevision !== fileQuery.data.revision
+  const editorValue = draft ?? baseline ?? ''
+  const dirty = baseline !== undefined && editorValue !== baseline
   const mutationPending = Object.values(mutations).some(
     (value) => typeof value === 'object' && value?.isPending,
   )
+
+  useEffect(() => {
+    if (!rawBlob || !fileQuery.data?.editable) return
+    let cancelled = false
+    void rawBlob.text().then((text) => {
+      if (cancelled || dirty) return
+      setBaseline(text)
+      setBaselineRevision(fileQuery.data?.revision)
+      setDraft(null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [dirty, fileQuery.data?.editable, fileQuery.data?.revision, rawBlob])
 
   useEffect(() => {
     if (!dirty) return
@@ -194,10 +224,14 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
       )
       setSelectedEntry(undefined)
       setDraft(null)
+      setBaseline(undefined)
+      setBaselineRevision(undefined)
     }
     if (transition.type === 'file') {
       setSelectedEntry(allEntries.find((entry) => entry.path === transition.path))
       setDraft(null)
+      setBaseline(undefined)
+      setBaselineRevision(undefined)
     }
   }
   const requestTransition = (transition: PendingTransition) => {
@@ -257,8 +291,16 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
       setInputError(t(($) => $[key]))
     }
   }
+  const reload = async () => {
+    const result = await rawQuery.refetch()
+    const blob = result.data?.blob
+    if (!blob || !fileQuery.data?.editable) return
+    setBaseline(await blob.text())
+    setBaselineRevision(fileQuery.data.revision)
+    setDraft(null)
+  }
   const save = async () => {
-    if (!selectedEntry || fileQuery.data?.binary || fileQuery.data?.truncated) return
+    if (!selectedEntry || !fileQuery.data?.editable || baseline === undefined) return
     try {
       await mutations.writeFile.mutateAsync({
         path: selectedEntry.path,
@@ -448,22 +490,44 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
               {t(($) => $['agentDetail.configure.workspaceFiles.noSelection'])}
             </p>
           )}
-          {fileQuery.isPending && selectedEntry?.type === 'file' && (
+          {(fileQuery.isPending || rawQuery.isPending) && selectedEntry?.type === 'file' && (
             <p className="p-6 text-text-tertiary">
               {t(($) => $['agentDetail.configure.workspaceFiles.loading'])}
             </p>
+          )}
+          {stale && (
+            <div className="border-warning-200 bg-warning-50 flex items-center justify-between border-b px-4 py-2 text-text-warning">
+              <span>{t(($) => $['agentDetail.configure.workspaceFiles.fileUpdated'])}</span>
+              <button type="button" className="text-text-accent" onClick={() => void reload()}>
+                {t(($) => $['agentDetail.configure.workspaceFiles.reload'])}
+              </button>
+            </div>
           )}
           {fileQuery.data?.truncated && (
             <p className="p-6 text-text-tertiary">
               {t(($) => $['agentDetail.configure.workspaceFiles.tooLargeToEdit'])}
             </p>
           )}
-          {fileQuery.data?.binary && !fileQuery.data.truncated && (
-            <p className="p-6 text-text-tertiary">
-              {t(($) => $['agentDetail.configure.workspaceFiles.binaryNotEditable'])}
-            </p>
+          {imagePreviewable && rawBlob && selectedEntry && (
+            <div className="flex h-full items-center justify-center overflow-auto p-6">
+              <WorkspaceImagePreview blob={rawBlob} name={selectedEntry.name} />
+            </div>
           )}
-          {fileQuery.data && !fileQuery.data.binary && !fileQuery.data.truncated && (
+          {fileQuery.data?.binary && !fileQuery.data.truncated && !imagePreviewable && (
+            <div className="p-6 text-text-tertiary">
+              <p>{t(($) => $['agentDetail.configure.workspaceFiles.binaryNotEditable'])}</p>
+              {rawBlob && selectedEntry && (
+                <button
+                  type="button"
+                  className="mt-3 text-text-accent"
+                  onClick={() => downloadBlob({ data: rawBlob, fileName: selectedEntry.name })}
+                >
+                  {t(($) => $['agentDetail.configure.workspaceFiles.download'])}
+                </button>
+              )}
+            </div>
+          )}
+          {fileQuery.data?.editable && baseline !== undefined && (
             <Editor
               height="100%"
               language={languageFromPath(fileQuery.data.path)}

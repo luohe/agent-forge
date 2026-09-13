@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Tùy chọn sắp xếp",
   "roster.sort.recentlyCreated": "Mới tạo gần đây",
   "roster.updateSuccess": "Đã cập nhật tác nhân.",
-  "roster.usageStatus.draft": "Bản nháp"
+  "roster.usageStatus.draft": "Bản nháp",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "ตัวเลือกการเรียง",
   "roster.sort.recentlyCreated": "สร้างล่าสุด",
   "roster.updateSuccess": "อัปเดตตัวแทนแล้ว",
-  "roster.usageStatus.draft": "ฉบับร่าง"
+  "roster.usageStatus.draft": "ฉบับร่าง",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

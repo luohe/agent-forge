@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Opções de ordenação",
   "roster.sort.recentlyCreated": "Criados recentemente",
   "roster.updateSuccess": "Agente atualizado.",
-  "roster.usageStatus.draft": "Rascunho"
+  "roster.usageStatus.draft": "Rascunho",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

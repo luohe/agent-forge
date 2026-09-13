@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   deleteFile: vi.fn(),
   directoryRefetch: vi.fn(),
   fileRefetch: vi.fn(),
+  rawRefetch: vi.fn(),
   move: vi.fn(),
   refreshAfterPathChange: vi.fn(),
   rename: vi.fn(),
@@ -62,6 +63,13 @@ vi.mock('../hooks/use-workspace-files', () => ({
     data: path ? fileResponses.get(path) : undefined,
     isPending: false,
     refetch: mocks.fileRefetch,
+  }),
+  useWorkspaceFileRaw: (_transport: WorkspaceTransport, path?: string) => ({
+    data: path
+      ? { blob: new Blob(['original'], { type: 'text/plain' }), notModified: false }
+      : undefined,
+    isPending: false,
+    refetch: mocks.rawRefetch,
   }),
   useWorkspaceMutations: () => ({
     createDirectory: { mutateAsync: mocks.createDirectory },
@@ -119,7 +127,8 @@ describe('WorkspaceFilesPanel', () => {
         fileResponses.set(entry.path, {
           ...entry,
           binary: false,
-          text: 'original',
+          editable: true,
+          media_type: 'text/markdown',
           truncated: false,
         })
       }

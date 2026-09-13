@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Sorteeropties",
   "roster.sort.recentlyCreated": "Recent aangemaakt",
   "roster.updateSuccess": "Agent bijgewerkt.",
-  "roster.usageStatus.draft": "Concept"
+  "roster.usageStatus.draft": "Concept",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

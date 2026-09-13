@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "排序選項",
   "roster.sort.recentlyCreated": "最近建立",
   "roster.updateSuccess": "Agent 已更新。",
-  "roster.usageStatus.draft": "草稿"
+  "roster.usageStatus.draft": "草稿",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

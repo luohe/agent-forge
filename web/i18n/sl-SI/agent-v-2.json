@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Možnosti razvrščanja",
   "roster.sort.recentlyCreated": "Nedavno ustvarjeno",
   "roster.updateSuccess": "Agent posodobljen.",
-  "roster.usageStatus.draft": "Osnutek"
+  "roster.usageStatus.draft": "Osnutek",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

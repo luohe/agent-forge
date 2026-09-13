@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "並び替えオプション",
   "roster.sort.recentlyCreated": "最近作成",
   "roster.updateSuccess": "エージェントを更新しました。",
-  "roster.usageStatus.draft": "ドラフト"
+  "roster.usageStatus.draft": "ドラフト",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

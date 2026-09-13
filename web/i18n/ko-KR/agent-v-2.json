@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "정렬 옵션",
   "roster.sort.recentlyCreated": "최근 생성",
   "roster.updateSuccess": "에이전트가 업데이트되었습니다.",
-  "roster.usageStatus.draft": "초안"
+  "roster.usageStatus.draft": "초안",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

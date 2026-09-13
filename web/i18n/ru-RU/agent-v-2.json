@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Параметры сортировки",
   "roster.sort.recentlyCreated": "Недавно созданные",
   "roster.updateSuccess": "Агент обновлён.",
-  "roster.usageStatus.draft": "Черновик"
+  "roster.usageStatus.draft": "Черновик",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "Opțiuni de sortare",
   "roster.sort.recentlyCreated": "Create recent",
   "roster.updateSuccess": "Agent actualizat.",
-  "roster.usageStatus.draft": "Ciornă"
+  "roster.usageStatus.draft": "Ciornă",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }

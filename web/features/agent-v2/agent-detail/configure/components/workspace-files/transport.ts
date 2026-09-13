@@ -9,6 +9,7 @@ import type {
   WorkspaceRenamePayload,
 } from '@dify/contracts/api/web/types.gen'
 import { consoleClient, webClient } from '@/service/client'
+// oxlint-disable-next-line no-restricted-imports
 import { base as fetchBase } from '@/service/fetch'
 
 export type WorkspaceSurface = 'preview' | 'published'
@@ -49,11 +50,7 @@ export type WorkspaceTransport = {
     options: { cursor?: string; limit: number; signal: AbortSignal },
   ) => Promise<WorkspaceEntriesResponse>
   readFileMetadata: (path: string, signal: AbortSignal) => Promise<WorkspaceFileResponse>
-  readFileRaw: (
-    path: string,
-    signal: AbortSignal,
-    revision?: string,
-  ) => Promise<WorkspaceRawFile>
+  readFileRaw: (path: string, signal: AbortSignal, revision?: string) => Promise<WorkspaceRawFile>
   writeFile: (body: WorkspaceFileWritePayload) => Promise<WorkspaceEntryResponse>
   createDirectory: (body: WorkspaceDirectoryCreatePayload) => Promise<WorkspaceEntryResponse>
   deleteFile: (path: string) => Promise<WorkspaceDeleteResponse>

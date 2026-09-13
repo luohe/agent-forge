@@ -543,5 +543,8 @@
   "roster.sort.optionsLabel": "گزینه‌های مرتب‌سازی",
   "roster.sort.recentlyCreated": "تازه‌ترین ایجاد",
   "roster.updateSuccess": "عامل به‌روزرسانی شد.",
-  "roster.usageStatus.draft": "پیش‌نویس"
+  "roster.usageStatus.draft": "پیش‌نویس",
+  "agentDetail.configure.workspaceFiles.download": "Download",
+  "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
+  "agentDetail.configure.workspaceFiles.reload": "Reload"
 }
