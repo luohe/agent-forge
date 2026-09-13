@@ -518,6 +518,8 @@ export function WorkspaceExplorerTree({
                         const parent = item.getParent()
                         void onDelete(entry, pendingDelete?.recursive ?? false)
                           .then(async () => {
+                            setFocusedPath(undefined)
+                            tree.setSelectedItems([])
                             await parent?.invalidateChildrenIds(true)
                             setPendingDelete(undefined)
                           })

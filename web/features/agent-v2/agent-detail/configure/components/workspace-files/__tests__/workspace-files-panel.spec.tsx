@@ -298,6 +298,8 @@ describe('WorkspaceFilesPanel', () => {
       expect(mocks.deleteDirectory).toHaveBeenCalledWith({ path: 'archive', recursive: true }),
     )
     expect(mocks.deleteDirectory).toHaveBeenCalledTimes(1)
+    expect(directory).toHaveAttribute('aria-selected', 'false')
+    expect(directory).not.toHaveAttribute('data-selected')
     expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
