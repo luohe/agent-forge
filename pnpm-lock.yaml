@@ -45,6 +45,12 @@ catalogs:
     '@formatjs/intl-localematcher':
       specifier: 0.8.13
       version: 0.8.13
+    '@headless-tree/core':
+      specifier: 1.7.0
+      version: 1.7.0
+    '@headless-tree/react':
+      specifier: 1.7.0
+      version: 1.7.0
     '@heroicons/react':
       specifier: 2.2.0
       version: 2.2.0
@@ -1176,6 +1182,12 @@ importers:
       '@formatjs/intl-localematcher':
         specifier: 'catalog:'
         version: 0.8.13
+      '@headless-tree/core':
+        specifier: 'catalog:'
+        version: 1.7.0
+      '@headless-tree/react':
+        specifier: 'catalog:'
+        version: 1.7.0(@headless-tree/core@1.7.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@heroicons/react':
         specifier: 'catalog:'
         version: 2.2.0(react@19.2.8)
@@ -2346,6 +2358,16 @@ packages:
 
   '@formatjs/intl-localematcher@0.8.13':
     resolution: {integrity: sha512-kHEAFOkeJSPNi7c5PaKaRjxcBrJwzzt81ifUu+8uve1EDW/VJl83KsxmqgqNZLzcFEhSliZGvx3+pk/RH0IOmg==}
+
+  '@headless-tree/core@1.7.0':
+    resolution: {integrity: sha512-LxcX7LNepwfOPrZcs4PNfDwCzbi326uCAX5jYBfw94jI+pZQA7ANaE/No3LW0XFgcBcQtK/G2bInbVEhLF1C/Q==}
+
+  '@headless-tree/react@1.7.0':
+    resolution: {integrity: sha512-hcnG4mpTP98KVWZYqKsXNOoiv7ZQqZVM2jWwzEWtF+VDSz+1O/juMI+/Q0G4lZM+ez07/tmBBWjvZub/mLAUXQ==}
+    peerDependencies:
+      '@headless-tree/core': '*'
+      react: '*'
+      react-dom: '*'
 
   '@heroicons/react@2.2.0':
     resolution: {integrity: sha512-LMcepvRaS9LYHJGsF0zzmgKCUim/X3N/DQKc4jepAXJ7l8QxJ1PmxJzqplF2Z3FE4PqBAIGyJAQ/w4B5dsqbtQ==}
@@ -11134,6 +11156,14 @@ snapshots:
     dependencies:
       '@formatjs/fast-memoize': 3.1.7
 
+  '@headless-tree/core@1.7.0': {}
+
+  '@headless-tree/react@1.7.0(@headless-tree/core@1.7.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+    dependencies:
+      '@headless-tree/core': 1.7.0
+      react: 19.2.8
+      react-dom: 19.2.8(react@19.2.8)
+
   '@heroicons/react@2.2.0(react@19.2.8)':
     dependencies:
       react: 19.2.8
@@ -19847,6 +19877,8 @@ time:
   '@eslint/markdown@8.0.3': '2026-07-01T13:28:44.339Z'
   '@floating-ui/react@0.27.20': '2026-07-11T08:41:33.223Z'
   '@formatjs/intl-localematcher@0.8.13': '2026-07-16T04:15:53.223Z'
+  '@headless-tree/core@1.7.0': '2026-05-17T22:06:14.612Z'
+  '@headless-tree/react@1.7.0': '2026-05-17T22:06:14.692Z'
   '@heroicons/react@2.2.0': '2024-11-18T15:33:27.317Z'
   '@hey-api/openapi-ts@0.98.2': '2026-06-08T05:37:17.524Z'
   '@hono/node-server@2.0.12': '2026-07-26T05:02:01.126Z'

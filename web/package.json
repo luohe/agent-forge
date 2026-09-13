@@ -45,6 +45,8 @@
     "@emoji-mart/data": "catalog:",
     "@floating-ui/react": "catalog:",
     "@formatjs/intl-localematcher": "catalog:",
+    "@headless-tree/core": "catalog:",
+    "@headless-tree/react": "catalog:",
     "@heroicons/react": "catalog:",
     "@lexical/code": "catalog:",
     "@lexical/link": "catalog:",

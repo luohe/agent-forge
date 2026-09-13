@@ -63,6 +63,8 @@ catalog:
   '@eslint/markdown': 8.0.3
   '@floating-ui/react': 0.27.20
   '@formatjs/intl-localematcher': 0.8.13
+  '@headless-tree/core': 1.7.0
+  '@headless-tree/react': 1.7.0
   '@heroicons/react': 2.2.0
   '@hey-api/openapi-ts': 0.98.2
   '@hono/node-server': 2.0.12
