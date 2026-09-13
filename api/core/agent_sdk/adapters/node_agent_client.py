@@ -264,6 +264,19 @@ class NodeAgentClient:
             {"source": source, "destination": destination, "overwrite": overwrite},
         )
 
+    def upload_workspace_file(
+        self,
+        key: RuntimeInstanceKey,
+        path: str,
+        filename: str,
+        content: bytes,
+        *,
+        instance_id: str,
+        generation: int,
+    ) -> dict[str, Any]:
+        query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
+        return self._transport.upload(self._url(key, f"/workspace/upload?{query}"), filename, content)
+
     def upload(
         self,
         key: RuntimeInstanceKey,

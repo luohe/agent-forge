@@ -8,6 +8,22 @@ from fields.base import ResponseModel
 
 WorkspaceEntryType = Literal["file", "directory", "symlink", "other"]
 
+WORKSPACE_UPLOAD_MAX_BYTES = 1024 * 1024
+WORKSPACE_UPLOAD_PARAMS = {
+    "file": {
+        "description": "File to upload (maximum 1 MiB)",
+        "in": "formData",
+        "type": "file",
+        "required": True,
+    },
+    "parent_path": {
+        "description": "Workspace directory receiving the file; empty means workspace root",
+        "in": "formData",
+        "type": "string",
+        "required": True,
+    },
+}
+
 
 class WorkspaceEntriesQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")

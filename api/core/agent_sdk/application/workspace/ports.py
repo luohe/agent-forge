@@ -41,6 +41,9 @@ class WorkspaceGateway(Protocol):
     def write_file(
         self, key: RuntimeInstanceKey, command: WriteFileCommand, *, instance_id: str, generation: int
     ) -> dict[str, Any]: ...
+    def upload_file(
+        self, key: RuntimeInstanceKey, command: WriteFileCommand, *, instance_id: str, generation: int
+    ) -> dict[str, Any]: ...
     def delete_file(
         self, key: RuntimeInstanceKey, path: str, *, instance_id: str, generation: int
     ) -> dict[str, Any]: ...

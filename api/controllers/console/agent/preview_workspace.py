@@ -6,9 +6,11 @@ from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.agent_workspace_wire import (
+    WORKSPACE_UPLOAD_MAX_BYTES,
+    WORKSPACE_UPLOAD_PARAMS,
     WorkspaceDeleteResponse,
     WorkspaceDirectoryCreatePayload,
     WorkspaceDirectoryDeleteQuery,
@@ -232,6 +234,34 @@ class PreviewWorkspaceRawApi(Resource):
             )
         )
         return workspace_raw_response(result)
+
+
+@console_ns.route("/agent/<uuid:agent_id>/preview/workspace/upload")
+class PreviewWorkspaceUploadApi(Resource):
+    @console_ns.doc(consumes=["multipart/form-data"], params=WORKSPACE_UPLOAD_PARAMS)
+    @console_ns.response(201, "Workspace file uploaded", console_ns.models[WorkspaceEntryResponse.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, agent_id: UUID):
+        file = request.files.get("file")
+        if file is None or not file.filename:
+            raise BadRequest("A file is required")
+        if "parent_path" not in request.form:
+            raise BadRequest("parent_path is required")
+        parent = _translate_workspace_fault(lambda: WorkspacePath.parse(request.form["parent_path"], allow_root=True))
+        path = _translate_workspace_fault(lambda: parent.child(file.filename))
+        content = file.stream.read(WORKSPACE_UPLOAD_MAX_BYTES + 1)
+        if len(content) > WORKSPACE_UPLOAD_MAX_BYTES:
+            raise WorkspaceOperationTooLargeHTTPError()
+        result = _translate_workspace_fault(
+            lambda: build_agent_workspace_facade().upload_file(
+                _runtime_request(current_user, agent_id),
+                WriteFileCommand(path=path, content=content, create_only=True),
+            )
+        )
+        return dump_response(WorkspaceEntryResponse, result), 201
 
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/workspace/directory")

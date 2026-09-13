@@ -690,9 +690,7 @@ def test_workspace_crud_routes_work_without_running_container(tmp_path) -> None:
             assert not_modified.status == 304
             assert await not_modified.read() == b""
 
-            renamed = await client.post(
-                f"{base}/rename?{identity}", json={"path": "src/main.py", "new_name": "app.py"}
-            )
+            renamed = await client.post(f"{base}/rename?{identity}", json={"path": "src/main.py", "new_name": "app.py"})
             assert (await renamed.json())["path"] == "src/app.py"
 
             await client.post(f"{base}/directory?{identity}", json={"path": "dst"})
@@ -720,9 +718,7 @@ def test_workspace_optional_mutation_contracts(tmp_path) -> None:
         base = "/nodes/apps/app-1/roles/preview/workspace"
         identity = "instance_id=instance-1&generation=3"
         try:
-            created = await client.put(
-                f"{base}/file?{identity}", json={"path": "note.txt", "content": "old"}
-            )
+            created = await client.put(f"{base}/file?{identity}", json={"path": "note.txt", "content": "old"})
             revision = (await created.json())["revision"]
             updated = await client.put(
                 f"{base}/file?{identity}",
@@ -738,9 +734,7 @@ def test_workspace_optional_mutation_contracts(tmp_path) -> None:
             assert await stale.json() == {"code": "workspace_revision_conflict"}
 
             unsupported_requests = [
-                await client.post(
-                    f"{base}/directory?{identity}", json={"path": "parent/child", "parents": True}
-                ),
+                await client.post(f"{base}/directory?{identity}", json={"path": "parent/child", "parents": True}),
                 await client.post(
                     f"{base}/rename?{identity}",
                     json={"path": "note.txt", "new_name": "renamed.txt", "overwrite": True},
@@ -758,9 +752,7 @@ def test_workspace_optional_mutation_contracts(tmp_path) -> None:
                 await client.put(
                     f"{base}/file?{identity}", json={"path": "note.txt", "content": "x", "create_only": "false"}
                 ),
-                await client.post(
-                    f"{base}/directory?{identity}", json={"path": "dir", "parents": 1}
-                ),
+                await client.post(f"{base}/directory?{identity}", json={"path": "dir", "parents": 1}),
                 await client.post(
                     f"{base}/rename?{identity}",
                     json={"path": "note.txt", "new_name": "renamed.txt", "overwrite": "true"},
@@ -773,6 +765,67 @@ def test_workspace_optional_mutation_contracts(tmp_path) -> None:
             for response in invalid_requests:
                 assert response.status == 400
                 assert await response.json() == {"code": "invalid_request"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_upload_writes_requested_path_without_overwrite(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        (tmp_path / "app-1" / "workspace" / "assets").mkdir()
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            form = FormData()
+            form.add_field("file", b"payload", filename="report.txt", content_type="text/plain")
+            url = (
+                "/nodes/apps/app-1/roles/preview/workspace/upload"
+                "?instance_id=instance-1&generation=3&path=assets/report.txt"
+            )
+            response = await client.post(url, data=form)
+            assert response.status == 200
+            assert (await response.json())["path"] == "assets/report.txt"
+            assert (tmp_path / "app-1" / "workspace" / "assets" / "report.txt").read_bytes() == b"payload"
+
+            duplicate = FormData()
+            duplicate.add_field("file", b"replacement", filename="report.txt", content_type="text/plain")
+            response = await client.post(url, data=duplicate)
+            assert response.status == 409
+            assert (await response.json())["code"] == "workspace_entry_exists"
+            assert (tmp_path / "app-1" / "workspace" / "assets" / "report.txt").read_bytes() == b"payload"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_upload_enforces_size_and_runtime_fence(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            oversized = FormData()
+            oversized.add_field("file", b"x" * (1024 * 1024 + 1), filename="large.bin")
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/workspace/upload?instance_id=instance-1&generation=3&path=large.bin",
+                data=oversized,
+            )
+            assert response.status == 413
+            assert (await response.json())["code"] == "workspace_file_too_large"
+
+            stale = FormData()
+            stale.add_field("file", b"x", filename="x.txt")
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/workspace/upload?instance_id=instance-1&generation=2&path=x.txt",
+                data=stale,
+            )
+            assert response.status == 409
+            assert (await response.json())["code"] == "stale_runtime_instance"
         finally:
             await client.close()
 

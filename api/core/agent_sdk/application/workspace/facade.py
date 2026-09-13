@@ -81,6 +81,12 @@ class AgentWorkspaceFacade:
             instance.key, command, instance_id=instance.instance_id, generation=instance.generation
         )
 
+    def upload_file(self, request: RuntimeRequest, command: WriteFileCommand) -> dict[str, Any]:
+        instance, gateway = self._resolve(request, allow_maintenance=False)
+        return gateway.upload_file(
+            instance.key, command, instance_id=instance.instance_id, generation=instance.generation
+        )
+
     def delete_file(self, request: RuntimeRequest, path: WorkspacePath) -> dict[str, Any]:
         instance, gateway = self._resolve(request, allow_maintenance=True)
         return gateway.delete_file(

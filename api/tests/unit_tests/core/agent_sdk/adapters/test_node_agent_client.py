@@ -223,9 +223,7 @@ def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
     client.list_workspace_entries(_key(), "目录/a #&", **identity)
     client.read_workspace_file(_key(), "目录/a #&.txt", **identity)
     client.read_workspace_file_raw(_key(), "目录/raw #&.bin", if_none_match='"rev-1"', **identity)
-    client.write_workspace_file(
-        _key(), "src/main.py", "hello", create_only=True, expected_revision="rev-1", **identity
-    )
+    client.write_workspace_file(_key(), "src/main.py", "hello", create_only=True, expected_revision="rev-1", **identity)
     client.create_workspace_directory(_key(), "src/lib", parents=True, **identity)
     client.delete_workspace_file(_key(), "src/main.py", **identity)
     client.delete_workspace_directory(_key(), "src", recursive=True, **identity)
@@ -239,8 +237,7 @@ def test_workspace_methods_include_runtime_identity_and_encode_paths() -> None:
     assert transport.get_raw_calls[0][1] == '"rev-1"'
     assert transport.put_calls == [
         (
-            "http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/file"
-            "?instance_id=instance-1&generation=3",
+            "http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/file?instance_id=instance-1&generation=3",
             {
                 "path": "src/main.py",
                 "content": "hello",
@@ -281,6 +278,22 @@ def test_workspace_optional_mutations_default_to_false() -> None:
         "destination": "src/renamed.txt",
         "overwrite": False,
     }
+
+
+def test_workspace_upload_includes_encoded_path_and_runtime_fence() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+
+    result = client.upload_workspace_file(
+        _key(), "目录/report #1.pdf", "report #1.pdf", b"bytes", instance_id="instance-1", generation=3
+    )
+
+    assert result["name"] == "report #1.pdf"
+    url, filename, content = transport.uploaded[0]
+    assert url.startswith("http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/upload?")
+    assert "instance_id=instance-1&generation=3" in url
+    assert "path=%E7%9B%AE%E5%BD%95%2Freport+%231.pdf" in url
+    assert (filename, content) == ("report #1.pdf", b"bytes")
 
 
 def test_upload_relays_file() -> None:

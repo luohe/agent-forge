@@ -39,6 +39,10 @@ class FakeClient:
         self.calls.append(("write", key, path, content, options))
         return {"path": path}
 
+    def upload_workspace_file(self, key, path, filename, content, **options):
+        self.calls.append(("upload", key, path, filename, content, options))
+        return {"path": path}
+
 
 def _key() -> RuntimeInstanceKey:
     return RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
@@ -72,9 +76,7 @@ def test_gateway_preserves_raw_bytes_and_headers() -> None:
     client = FakeClient()
     gateway = NodeWorkspaceGateway(client)
 
-    result = gateway.read_file_raw(
-        _key(), "asset.bin", instance_id="instance-1", generation=4, if_none_match='"old"'
-    )
+    result = gateway.read_file_raw(_key(), "asset.bin", instance_id="instance-1", generation=4, if_none_match='"old"')
 
     assert result.content == b"\x00raw"
     assert result.media_type == "application/octet-stream"
@@ -83,12 +85,22 @@ def test_gateway_preserves_raw_bytes_and_headers() -> None:
     assert client.calls[0][3]["if_none_match"] == '"old"'
 
 
+def test_gateway_uploads_bytes_with_runtime_fence() -> None:
+    client = FakeClient()
+    gateway = NodeWorkspaceGateway(client)
+    command = WriteFileCommand(path=WorkspacePath.parse("assets/image.png"), content=b"png", create_only=True)
+
+    gateway.upload_file(_key(), command, instance_id="instance-1", generation=4)
+
+    assert client.calls == [
+        ("upload", _key(), "assets/image.png", "image.png", b"png", {"instance_id": "instance-1", "generation": 4})
+    ]
+
+
 def test_gateway_decodes_write_content() -> None:
     client = FakeClient()
     gateway = NodeWorkspaceGateway(client)
-    command = WriteFileCommand(
-        path=WorkspacePath.parse("note.txt"), content="你好".encode(), expected_revision="rev-1"
-    )
+    command = WriteFileCommand(path=WorkspacePath.parse("note.txt"), content="你好".encode(), expected_revision="rev-1")
 
     gateway.write_file(_key(), command, instance_id="instance-1", generation=4)
 

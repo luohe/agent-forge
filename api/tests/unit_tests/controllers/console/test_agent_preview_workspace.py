@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from inspect import unwrap
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -39,6 +40,7 @@ from controllers.console.agent.preview_workspace import (
     PreviewWorkspaceMoveApi,
     PreviewWorkspaceRawApi,
     PreviewWorkspaceRenameApi,
+    PreviewWorkspaceUploadApi,
     _translate_workspace_fault,
 )
 from core.agent_sdk.application.session_runtime.errors import (
@@ -99,6 +101,7 @@ def test_preview_workspace_routes_are_registered() -> None:
     assert _urls_for(PreviewWorkspaceEntriesApi) == {"/agent/<uuid:agent_id>/preview/workspace/entries"}
     assert _urls_for(PreviewWorkspaceFileApi) == {"/agent/<uuid:agent_id>/preview/workspace/file"}
     assert _urls_for(PreviewWorkspaceRawApi) == {"/agent/<uuid:agent_id>/preview/workspace/raw"}
+    assert _urls_for(PreviewWorkspaceUploadApi) == {"/agent/<uuid:agent_id>/preview/workspace/upload"}
     assert _urls_for(PreviewWorkspaceDirectoryApi) == {"/agent/<uuid:agent_id>/preview/workspace/directory"}
     assert _urls_for(PreviewWorkspaceRenameApi) == {"/agent/<uuid:agent_id>/preview/workspace/rename"}
     assert _urls_for(PreviewWorkspaceMoveApi) == {"/agent/<uuid:agent_id>/preview/workspace/move"}
@@ -198,6 +201,43 @@ def test_file_write_builds_command_and_serializes_entry(app: Flask, monkeypatch:
     assert command.content == b"hello"
     assert command.create_only is True
     assert command.expected_revision == "rev-1"
+
+
+def test_upload_builds_create_only_workspace_command(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    facade.upload_file.return_value = {**ENTRY, "path": "assets/report.txt", "name": "report.txt"}
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/workspace/upload",
+        method="POST",
+        data={"parent_path": "assets", "file": (BytesIO(b"payload"), "report.txt")},
+    ):
+        body, status = unwrap(PreviewWorkspaceUploadApi().post)(
+            PreviewWorkspaceUploadApi(), current_user=_account(), agent_id=AGENT_ID
+        )
+
+    assert status == 201
+    assert body["path"] == "assets/report.txt"
+    runtime_request, command = facade.upload_file.call_args.args
+    assert runtime_request.role.value == "preview"
+    assert command.path.value == "assets/report.txt"
+    assert command.content == b"payload"
+    assert command.create_only is True
+
+
+def test_upload_rejects_unsafe_filename_and_oversized_content(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    for filename, content in (("../secret", b"x"), ("large.bin", b"x" * (1024 * 1024 + 1))):
+        with app.test_request_context(
+            f"/agent/{AGENT_ID}/preview/workspace/upload",
+            method="POST",
+            data={"parent_path": "assets", "file": (BytesIO(content), filename)},
+        ):
+            with pytest.raises((WorkspaceInvalidPathHTTPError, WorkspaceOperationTooLargeHTTPError)):
+                unwrap(PreviewWorkspaceUploadApi().post)(
+                    PreviewWorkspaceUploadApi(), current_user=_account(), agent_id=AGENT_ID
+                )
+    facade.upload_file.assert_not_called()
 
 
 def test_directory_create_delete_rename_and_move_build_commands(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

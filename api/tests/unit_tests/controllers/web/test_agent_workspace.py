@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -16,6 +17,7 @@ from controllers.web.agent_workspace import (
     PublishedWorkspaceMoveApi,
     PublishedWorkspaceRawApi,
     PublishedWorkspaceRenameApi,
+    PublishedWorkspaceUploadApi,
     _translate_workspace_fault,
 )
 from controllers.web.error import (
@@ -84,6 +86,7 @@ def test_published_workspace_routes_are_registered() -> None:
     assert _urls_for(PublishedWorkspaceEntriesApi) == {"/agent/workspace/entries"}
     assert _urls_for(PublishedWorkspaceFileApi) == {"/agent/workspace/file"}
     assert _urls_for(PublishedWorkspaceRawApi) == {"/agent/workspace/raw"}
+    assert _urls_for(PublishedWorkspaceUploadApi) == {"/agent/workspace/upload"}
     assert _urls_for(PublishedWorkspaceDirectoryApi) == {"/agent/workspace/directory"}
     assert _urls_for(PublishedWorkspaceRenameApi) == {"/agent/workspace/rename"}
     assert _urls_for(PublishedWorkspaceMoveApi) == {"/agent/workspace/move"}
@@ -112,9 +115,7 @@ def test_owner_mismatch_returns_hidden_404_before_facade(app: Flask, monkeypatch
 
     with app.test_request_context("/api/agent/workspace/entries"):
         with pytest.raises(NotFound) as exc_info:
-            PublishedWorkspaceEntriesApi().get(
-                _app(), SimpleNamespace(id="end-user-a", tenant_id="tenant-b")
-            )
+            PublishedWorkspaceEntriesApi().get(_app(), SimpleNamespace(id="end-user-a", tenant_id="tenant-b"))
 
     assert exc_info.value.description == "Agent not found"
     facade.list_dir.assert_not_called()
@@ -126,9 +127,7 @@ def test_raw_read_preserves_bytes_and_cache_headers(app: Flask, monkeypatch: pyt
         content=b"raw", media_type="application/octet-stream", revision="rev-1"
     )
 
-    with app.test_request_context(
-        "/api/agent/workspace/raw?path=asset.bin", headers={"If-None-Match": '"old"'}
-    ):
+    with app.test_request_context("/api/agent/workspace/raw?path=asset.bin", headers={"If-None-Match": '"old"'}):
         response = PublishedWorkspaceRawApi().get(_app(), _end_user())
 
     assert response.data == b"raw"
@@ -168,6 +167,30 @@ def test_write_builds_command_and_audits_without_content(app: Flask, monkeypatch
     assert "content" not in audit.call_args.kwargs
 
 
+def test_upload_uses_published_facade_and_audits_metadata_only(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    facade.upload_file.return_value = {**ENTRY, "path": "assets/report.txt", "name": "report.txt"}
+    audit = Mock()
+    monkeypatch.setattr("controllers.web.agent_workspace.emit_published_workspace_mutation", audit)
+
+    with app.test_request_context(
+        "/api/agent/workspace/upload",
+        method="POST",
+        data={"parent_path": "assets", "file": (BytesIO(b"secret"), "report.txt")},
+    ):
+        body, status = PublishedWorkspaceUploadApi().post(_app(), _end_user())
+
+    assert status == 201
+    assert body["path"] == "assets/report.txt"
+    runtime_request, command = facade.upload_file.call_args.args
+    assert runtime_request.role is RuntimeRole.PUBLISHED
+    assert command.path.value == "assets/report.txt"
+    assert command.content == b"secret"
+    assert command.create_only is True
+    audit.assert_called_once_with(app=_app(), end_user=_end_user(), operation="file.upload", path="assets/report.txt")
+    assert "content" not in audit.call_args.kwargs
+
+
 def test_directory_rename_move_and_delete_use_published_facade(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     facade = _facade(monkeypatch)
     facade.create_directory.return_value = {**ENTRY, "path": "src", "name": "src", "type": "directory", "size": None}
@@ -177,9 +200,7 @@ def test_directory_rename_move_and_delete_use_published_facade(app: Flask, monke
 
     with app.test_request_context("/api/agent/workspace/directory", method="POST", json={"path": "src"}):
         PublishedWorkspaceDirectoryApi().post(_app(), _end_user())
-    with app.test_request_context(
-        "/api/agent/workspace/directory?path=src&recursive=true", method="DELETE"
-    ):
+    with app.test_request_context("/api/agent/workspace/directory?path=src&recursive=true", method="DELETE"):
         PublishedWorkspaceDirectoryApi().delete(_app(), _end_user())
     with app.test_request_context(
         "/api/agent/workspace/rename",

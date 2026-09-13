@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from aiohttp import web
+from aiohttp.multipart import BodyPartReader
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.application.workspace.contracts import (
@@ -557,6 +558,38 @@ async def _workspace_file_write(request: web.Request) -> web.Response:
     return web.json_response(_entry_json(entry))
 
 
+async def _workspace_file_upload(request: web.Request) -> web.Response:
+    path = _workspace_path(request.query.get("path"))
+    try:
+        reader = await request.multipart()
+        field = await reader.next()
+    except (AssertionError, ValueError) as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
+        ) from error
+    if not isinstance(field, BodyPartReader) or field.name != "file" or not field.filename:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
+    if os.path.basename(field.filename) != path.parts[-1]:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+
+    content = bytearray()
+    while chunk := await field.read_chunk():
+        content.extend(chunk)
+        if len(content) > _TEXT_EDIT_MAX_BYTES:
+            raise web.HTTPRequestEntityTooLarge(
+                max_size=_TEXT_EDIT_MAX_BYTES,
+                actual_size=len(content),
+                text=json.dumps({"code": "workspace_file_too_large"}),
+                content_type="application/json",
+            )
+    if await reader.next() is not None:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+
+    command = WriteFileCommand(path=path, content=bytes(content), create_only=True)
+    entry = await _workspace_call(request, lambda store: store.write_file(command))
+    return web.json_response(_entry_json(entry))
+
+
 async def _workspace_directory_create(request: web.Request) -> web.Response:
     body = await _workspace_body(request)
     path = body.get("path")
@@ -709,6 +742,7 @@ def create_node_app(
     app.router.add_get(f"{prefix}/workspace/file", _workspace_file_read)
     app.router.add_get(f"{prefix}/workspace/raw", _workspace_file_raw)
     app.router.add_put(f"{prefix}/workspace/file", _workspace_file_write)
+    app.router.add_post(f"{prefix}/workspace/upload", _workspace_file_upload)
     app.router.add_post(f"{prefix}/workspace/directory", _workspace_directory_create)
     app.router.add_delete(f"{prefix}/workspace/file", _workspace_file_delete)
     app.router.add_delete(f"{prefix}/workspace/directory", _workspace_directory_delete)

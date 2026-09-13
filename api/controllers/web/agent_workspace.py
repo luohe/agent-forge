@@ -4,9 +4,11 @@ from collections.abc import Callable
 from typing import Any
 
 from flask import request
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.agent_workspace_wire import (
+    WORKSPACE_UPLOAD_MAX_BYTES,
+    WORKSPACE_UPLOAD_PARAMS,
     WorkspaceDeleteResponse,
     WorkspaceDirectoryCreatePayload,
     WorkspaceDirectoryDeleteQuery,
@@ -199,9 +201,7 @@ class PublishedWorkspaceFileApi(WebApiResource):
                 _runtime_request(app_model, end_user), WorkspacePath.parse(query.path)
             )
         )
-        emit_published_workspace_mutation(
-            app=app_model, end_user=end_user, operation="file.delete", path=query.path
-        )
+        emit_published_workspace_mutation(app=app_model, end_user=end_user, operation="file.delete", path=query.path)
         return dump_response(WorkspaceDeleteResponse, result), 200
 
 
@@ -219,6 +219,36 @@ class PublishedWorkspaceRawApi(WebApiResource):
             )
         )
         return workspace_raw_response(result)
+
+
+@web_ns.route("/agent/workspace/upload")
+class PublishedWorkspaceUploadApi(WebApiResource):
+    @web_ns.doc(consumes=["multipart/form-data"], params=WORKSPACE_UPLOAD_PARAMS)
+    @web_ns.response(201, "Workspace file uploaded", web_ns.models[WorkspaceEntryResponse.__name__])
+    def post(self, app_model: App, end_user: EndUser):
+        file = request.files.get("file")
+        if file is None or not file.filename:
+            raise BadRequest("A file is required")
+        if "parent_path" not in request.form:
+            raise BadRequest("parent_path is required")
+        parent = _translate_workspace_fault(lambda: WorkspacePath.parse(request.form["parent_path"], allow_root=True))
+        path = _translate_workspace_fault(lambda: parent.child(file.filename))
+        content = file.stream.read(WORKSPACE_UPLOAD_MAX_BYTES + 1)
+        if len(content) > WORKSPACE_UPLOAD_MAX_BYTES:
+            raise WorkspaceOperationTooLargeHTTPError()
+        result = _translate_workspace_fault(
+            lambda: build_agent_workspace_facade().upload_file(
+                _runtime_request(app_model, end_user),
+                WriteFileCommand(path=path, content=content, create_only=True),
+            )
+        )
+        emit_published_workspace_mutation(
+            app=app_model,
+            end_user=end_user,
+            operation="file.upload",
+            path=path.value,
+        )
+        return dump_response(WorkspaceEntryResponse, result), 201
 
 
 @web_ns.route("/agent/workspace/directory")

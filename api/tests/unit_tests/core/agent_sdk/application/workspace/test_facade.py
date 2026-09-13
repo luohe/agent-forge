@@ -71,6 +71,10 @@ class FakeGateway:
         self.calls.append(("write", key, command, instance_id, generation))
         return {"path": command.path.value}
 
+    def upload_file(self, key, command, *, instance_id, generation):
+        self.calls.append(("upload", key, command, instance_id, generation))
+        return {"path": command.path.value}
+
     def delete_file(self, key, path, *, instance_id, generation):
         self.calls.append(("delete_file", key, path, instance_id, generation))
         return {"deleted": True}
@@ -160,6 +164,19 @@ def test_write_forwards_runtime_fence() -> None:
     assert facade.write_file(_request(), command) == {"path": "note.txt"}
     assert gateway.calls[0][0] == "write"
     assert gateway.calls[0][3:] == ("instance-1", 7)
+
+
+def test_upload_forwards_runtime_fence_and_rejects_maintenance() -> None:
+    facade, gateway, _ = _facade("running")
+    command = WriteFileCommand(path=WorkspacePath.parse("assets/image.png"), content=b"png", create_only=True)
+
+    assert facade.upload_file(_request(), command) == {"path": "assets/image.png"}
+    assert gateway.calls[0][0] == "upload"
+    assert gateway.calls[0][3:] == ("instance-1", 7)
+
+    maintenance, _, _ = _facade("maintenance")
+    with pytest.raises(InstanceMaintenance):
+        maintenance.upload_file(_request(), command)
 
 
 def test_maintenance_allows_delete_but_rejects_write() -> None:

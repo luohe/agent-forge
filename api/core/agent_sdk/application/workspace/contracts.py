@@ -37,6 +37,12 @@ class WorkspacePath:
         path = PurePosixPath(raw)
         return cls(value=path.as_posix(), parts=tuple(path.parts))
 
+    def child(self, name: str) -> WorkspacePath:
+        child = self.parse(name)
+        if len(child.parts) != 1:
+            raise WorkspaceInvalidPath("workspace child name is invalid")
+        return self.parse("/".join((*self.parts, name)))
+
 
 @dataclass(frozen=True, slots=True)
 class WorkspaceEntry:

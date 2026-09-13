@@ -96,6 +96,18 @@ class NodeWorkspaceGateway:
             )
         )
 
+    def upload_file(self, key: RuntimeInstanceKey, command: WriteFileCommand, *, instance_id: str, generation: int):
+        return self._call(
+            lambda: self._client.upload_workspace_file(
+                key,
+                command.path.value,
+                command.path.parts[-1],
+                command.content,
+                instance_id=instance_id,
+                generation=generation,
+            )
+        )
+
     def create_directory(
         self, key: RuntimeInstanceKey, command: CreateDirectoryCommand, *, instance_id: str, generation: int
     ):
