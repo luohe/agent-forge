@@ -143,6 +143,12 @@ export function useWorkspaceMutations(transport: WorkspaceTransport) {
       ])
     },
   })
+  const uploadFile = useMutation({
+    mutationFn: ({ file, parentPath }: { file: File; parentPath: string }) =>
+      transport.uploadFile(file, parentPath),
+    onSuccess: (entry) =>
+      invalidateWorkspacePaths(queryClient, transport, [getWorkspaceParentPath(entry.path)]),
+  })
   const createDirectory = useMutation({
     mutationFn: transport.createDirectory,
     onSuccess: (entry) =>
@@ -162,6 +168,9 @@ export function useWorkspaceMutations(transport: WorkspaceTransport) {
       ...new Set(paths.map(getWorkspaceParentPath)),
     ])
   }
+  const refreshWorkspace = async () => {
+    await queryClient.invalidateQueries({ queryKey: workspaceRootKey(transport) })
+  }
 
   return {
     createDirectory,
@@ -169,7 +178,9 @@ export function useWorkspaceMutations(transport: WorkspaceTransport) {
     deleteFile,
     move,
     refreshAfterPathChange,
+    refreshWorkspace,
     rename,
+    uploadFile,
     writeFile,
   }
 }

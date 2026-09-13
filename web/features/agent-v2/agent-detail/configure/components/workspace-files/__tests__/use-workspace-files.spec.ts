@@ -1,15 +1,51 @@
-import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
+import type { PropsWithChildren } from 'react'
+import type { WorkspaceTransport } from '../transport'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { createElement } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import {
   clearWorkspaceSubtree,
   directoryKey,
   fileKey,
   fileRawKey,
+  useWorkspaceMutations,
   workspaceRootKey,
 } from '../hooks/use-workspace-files'
 
 const previewIdentity = { surface: 'preview' as const, cacheIdentity: 'agent-1' }
 const publishedIdentity = { surface: 'published' as const, cacheIdentity: 'share-code' }
+
+function createTransport(overrides: Partial<WorkspaceTransport> = {}): WorkspaceTransport {
+  return {
+    ...previewIdentity,
+    listDirectory: vi.fn(),
+    readFileMetadata: vi.fn(),
+    readFileRaw: vi.fn(),
+    writeFile: vi.fn(),
+    uploadFile: vi.fn(),
+    createDirectory: vi.fn(),
+    deleteFile: vi.fn(),
+    deleteDirectory: vi.fn(),
+    rename: vi.fn(),
+    move: vi.fn(),
+    ...overrides,
+  }
+}
+
+function renderWorkspaceMutations(transport: WorkspaceTransport) {
+  const queryClient = new QueryClient({
+    defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
+  })
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(QueryClientProvider, { client: queryClient }, children)
+
+  return {
+    ...renderHook(() => useWorkspaceMutations(transport), { wrapper }),
+    queryClient,
+  }
+}
 
 describe('workspace query cache', () => {
   it('isolates preview and published workspaces', () => {
@@ -52,6 +88,31 @@ describe('workspace query cache', () => {
     )
     expect(queryClient.getQueryData(fileKey(publishedIdentity, 'docs/readme.md'))).toBe(
       'published file',
+    )
+  })
+
+  it('uploads a file and refreshes its parent directory', async () => {
+    const uploadedEntry: WorkspaceEntryResponse = {
+      mtime: 1,
+      name: 'report.txt',
+      path: 'docs/report.txt',
+      revision: 'rev-1',
+      size: 6,
+      type: 'file',
+    }
+    const uploadFile = vi.fn(async () => uploadedEntry)
+    const transport = createTransport({ uploadFile })
+    const { queryClient, result } = renderWorkspaceMutations(transport)
+    queryClient.setQueryData(directoryKey(transport, 'docs'), { entries: [] })
+    const file = new File(['report'], 'report.txt', { type: 'text/plain' })
+
+    await act(async () => {
+      await result.current.uploadFile.mutateAsync({ file, parentPath: 'docs' })
+    })
+
+    expect(uploadFile).toHaveBeenCalledWith(file, 'docs')
+    await waitFor(() =>
+      expect(queryClient.getQueryState(directoryKey(transport, 'docs'))?.isInvalidated).toBe(true),
     )
   })
 })
