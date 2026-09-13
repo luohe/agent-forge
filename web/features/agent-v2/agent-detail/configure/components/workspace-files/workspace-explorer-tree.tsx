@@ -91,6 +91,7 @@ export function WorkspaceExplorerTree({
 }: WorkspaceExplorerTreeProps) {
   const { t } = useTranslation('agentV2')
   const uploadInputRef = useRef<HTMLInputElement>(null)
+  const openedDirectoryPathsRef = useRef(new Set<string>())
   const [contextEntry, setContextEntry] = useState<WorkspaceEntryResponse>()
   const [focusedPath, setFocusedPath] = useState<string>()
   const [draftEntry, setDraftEntry] = useState<DraftEntry>()
@@ -433,6 +434,7 @@ export function WorkspaceExplorerTree({
           {tree.getItems().map((item) => {
             const entry = item.getItemData()
             const isPendingDelete = pendingDelete?.entry.path === entry.path
+            const itemProps = item.getProps()
             return (
               <div key={item.getId()}>
                 {item.isRenaming() ? (
@@ -444,12 +446,21 @@ export function WorkspaceExplorerTree({
                   />
                 ) : (
                   <button
-                    {...item.getProps()}
+                    {...itemProps}
                     type="button"
                     data-selected={focusedPath === entry.path || undefined}
                     data-drop-target={item.isUnorderedDragTarget() || undefined}
                     className="group/file-tree-row flex h-6 w-full min-w-0 items-center rounded-sm pe-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-1 focus-visible:inset-ring-state-accent-solid data-[drop-target]:bg-state-accent-hover data-[selected]:bg-state-base-active"
                     style={{ paddingInlineStart: item.getItemMeta().level * INDENT + 4 }}
+                    onClick={(event) => {
+                      const shouldRefresh =
+                        item.isFolder() &&
+                        !item.isExpanded() &&
+                        openedDirectoryPathsRef.current.has(entry.path)
+                      itemProps.onClick?.(event)
+                      if (item.isFolder()) openedDirectoryPathsRef.current.add(entry.path)
+                      if (shouldRefresh) void item.invalidateChildrenIds(true)
+                    }}
                     onContextMenu={() => {
                       setContextEntry(entry)
                       item.setFocused()

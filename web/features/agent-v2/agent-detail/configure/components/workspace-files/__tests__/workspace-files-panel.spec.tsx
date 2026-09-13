@@ -278,6 +278,34 @@ describe('WorkspaceFilesPanel', () => {
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
   })
 
+  it('reloads a directory when it is reopened', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    const directory = await screen.findByRole('treeitem', { name: 'archive' })
+    await user.click(directory)
+    expect(await screen.findByRole('treeitem', { name: 'nested.md' })).toBeInTheDocument()
+    await user.click(directory)
+    const reopenedEntry = {
+      ...nestedEntry,
+      name: 'reopened.md',
+      path: 'archive/reopened.md',
+    }
+    vi.mocked(transport.listDirectory).mockClear()
+    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
+      entries: path === 'archive' ? [reopenedEntry] : path ? [] : entries,
+      next_cursor: null,
+      path,
+      truncated: false,
+    }))
+
+    await user.click(directory)
+
+    expect(await screen.findByRole('treeitem', { name: 'reopened.md' })).toBeInTheDocument()
+    expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
+    expect(transport.listDirectory).toHaveBeenCalledWith('archive', expect.anything())
+  })
+
   it('refreshes files inside every expanded directory', async () => {
     const user = userEvent.setup()
     renderPanel()
