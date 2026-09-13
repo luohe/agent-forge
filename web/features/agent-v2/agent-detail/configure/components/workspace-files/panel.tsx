@@ -99,6 +99,33 @@ async function errorCode(error: unknown) {
     : (error.headers.get('x-error-code') ?? undefined)
 }
 
+// Maps a workspace error code to a specific, actionable message key. Anything
+// unmapped (or a non-Response error) falls back to the generic failure message
+// so the user still gets feedback without leaking raw codes.
+const WORKSPACE_ERROR_MESSAGE_KEYS = {
+  app_instance_initializing: 'agentDetail.configure.workspaceFiles.errorInitializing',
+  app_instance_maintenance: 'agentDetail.configure.workspaceFiles.errorReadonly',
+  app_instance_unavailable: 'agentDetail.configure.workspaceFiles.errorUnavailable',
+  workspace_entry_exists: 'agentDetail.configure.workspaceFiles.errorEntryExists',
+  workspace_entry_type_conflict: 'agentDetail.configure.workspaceFiles.errorTypeConflict',
+  workspace_operation_too_large: 'agentDetail.configure.workspaceFiles.errorTooLarge',
+  workspace_operation_unsupported: 'agentDetail.configure.workspaceFiles.errorReadonly',
+  workspace_revision_conflict: 'agentDetail.configure.workspaceFiles.errorRevisionConflict',
+} as const
+
+type WorkspaceErrorMessageKey =
+  | (typeof WORKSPACE_ERROR_MESSAGE_KEYS)[keyof typeof WORKSPACE_ERROR_MESSAGE_KEYS]
+  | 'agentDetail.configure.workspaceFiles.operationFailed'
+
+async function workspaceErrorMessageKey(error: unknown): Promise<WorkspaceErrorMessageKey> {
+  const code = await errorCode(error)
+  return (
+    (code
+      ? WORKSPACE_ERROR_MESSAGE_KEYS[code as keyof typeof WORKSPACE_ERROR_MESSAGE_KEYS]
+      : undefined) ?? 'agentDetail.configure.workspaceFiles.operationFailed'
+  )
+}
+
 export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFilesPanelProps) {
   const { t } = useTranslation('agentV2')
   const [directory, setDirectory] = useState('')
@@ -225,17 +252,24 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
         setSelectedEntry(entry)
       }
       setInputAction(undefined)
-    } catch {
-      setInputError(t(($) => $['agentDetail.configure.workspaceFiles.operationFailed']))
+    } catch (error) {
+      const key = await workspaceErrorMessageKey(error)
+      setInputError(t(($) => $[key]))
     }
   }
   const save = async () => {
     if (!selectedEntry || fileQuery.data?.binary || fileQuery.data?.truncated) return
-    await mutations.writeFile.mutateAsync({
-      path: selectedEntry.path,
-      content: editorValue,
-      expected_revision: fileQuery.data?.revision,
-    })
+    try {
+      await mutations.writeFile.mutateAsync({
+        path: selectedEntry.path,
+        content: editorValue,
+        expected_revision: fileQuery.data?.revision,
+      })
+    } catch (error) {
+      const key = await workspaceErrorMessageKey(error)
+      toast.error(t(($) => $[key]))
+      return
+    }
     await fileQuery.refetch()
     toast.success(t(($) => $['agentDetail.configure.workspaceFiles.saved']))
   }
@@ -257,7 +291,8 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
         setConfirmAction('recursive-delete')
         return
       }
-      toast.error(t(($) => $['agentDetail.configure.workspaceFiles.operationFailed']))
+      const key = await workspaceErrorMessageKey(error)
+      toast.error(t(($) => $[key]))
       return
     }
     await mutations.refreshAfterPathChange(selectedEntry.path)
@@ -418,9 +453,14 @@ export function WorkspaceFilesPanel({ transport, readOnly = false }: WorkspaceFi
               {t(($) => $['agentDetail.configure.workspaceFiles.loading'])}
             </p>
           )}
-          {(fileQuery.data?.binary || fileQuery.data?.truncated) && (
+          {fileQuery.data?.truncated && (
             <p className="p-6 text-text-tertiary">
-              {t(($) => $['agentDetail.configure.workspaceFiles.notEditable'])}
+              {t(($) => $['agentDetail.configure.workspaceFiles.tooLargeToEdit'])}
+            </p>
+          )}
+          {fileQuery.data?.binary && !fileQuery.data.truncated && (
+            <p className="p-6 text-text-tertiary">
+              {t(($) => $['agentDetail.configure.workspaceFiles.binaryNotEditable'])}
             </p>
           )}
           {fileQuery.data && !fileQuery.data.binary && !fileQuery.data.truncated && (

@@ -277,4 +277,25 @@ describe('WorkspaceFilesPanel', () => {
       expect(mocks.deleteDirectory).toHaveBeenLastCalledWith({ path: 'archive', recursive: true })
     })
   })
+
+  it('shows a too-large notice instead of the editor for a truncated file', async () => {
+    fileResponses.set('report.md', {
+      ...entries[1],
+      binary: false,
+      text: 'partial',
+      truncated: true,
+    })
+    const user = userEvent.setup()
+    renderPanel()
+
+    await selectEntry(user, 'report.md')
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.workspaceFiles.tooLargeToEdit'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'workspace editor' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.save' }),
+    ).toBeDisabled()
+  })
 })
