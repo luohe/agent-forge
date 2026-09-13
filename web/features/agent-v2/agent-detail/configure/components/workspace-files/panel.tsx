@@ -2,6 +2,7 @@
 
 import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
 import type { WorkspaceTransport } from './transport'
+import type { WorkspaceExplorerTreeController } from './workspace-explorer-tree'
 import { toast } from '@langgenius/dify-ui/toast'
 import Editor from '@monaco-editor/react'
 import { debounce } from 'es-toolkit/compat'
@@ -9,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
 import {
-  getWorkspaceParentPath,
   joinWorkspacePath,
   useWorkspaceFile,
   useWorkspaceFileRaw,
@@ -105,10 +105,7 @@ export function WorkspaceFilesPanel({
   const [baseline, setBaseline] = useState<string>()
   const [baselineRevision, setBaselineRevision] = useState<string>()
   const [savePhase, setSavePhase] = useState<Exclude<WorkspaceSaveState, 'dirty'>>('clean')
-  const [treeRefreshRequest, setTreeRefreshRequest] = useState<{
-    parentPath: string
-    revision: number
-  }>()
+  const treeControllerRef = useRef<WorkspaceExplorerTreeController>(null)
   const saveInFlightRef = useRef(false)
   const selectedPathRef = useRef<string | undefined>(undefined)
   selectedPathRef.current = selectedEntry?.path
@@ -295,9 +292,9 @@ export function WorkspaceFilesPanel({
       {!sidebarCollapsed && (
         <aside className="flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
           <WorkspaceExplorerTree
+            controllerRef={treeControllerRef}
             readOnly={readOnly || mutationPending}
             dirtyPath={dirty ? selectedEntry?.path : undefined}
-            refreshRequest={treeRefreshRequest}
             loadDirectory={loadDirectory}
             onSelect={requestSelection}
             onCreateFile={(parentPath, name) =>
@@ -353,7 +350,7 @@ export function WorkspaceFilesPanel({
                 const code = await errorCode(error)
                 if (code === 'workspace_entry_not_found') {
                   toast.error(t(($) => $['agentDetail.configure.files.missing']))
-                  await mutations.refreshAfterPathChange(entry.path)
+                  await treeControllerRef.current?.reloadTree()
                   if (
                     selectedEntry?.path === entry.path ||
                     (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
@@ -479,14 +476,8 @@ export function WorkspaceFilesPanel({
                   type="button"
                   className="system-xs-medium text-text-secondary hover:text-text-primary"
                   onClick={() => {
-                    const parentPath = getWorkspaceParentPath(selectedEntry?.path ?? '')
                     applySelection()
-                    void mutations.refreshWorkspace().then(() => {
-                      setTreeRefreshRequest((current) => ({
-                        parentPath,
-                        revision: (current?.revision ?? 0) + 1,
-                      }))
-                    })
+                    void treeControllerRef.current?.reloadTree()
                   }}
                 >
                   {t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}

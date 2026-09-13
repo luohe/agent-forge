@@ -2,7 +2,7 @@
 
 import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
 import type { DragTarget } from '@headless-tree/core'
-import type { FormEvent } from 'react'
+import type { FormEvent, RefObject } from 'react'
 import {
   asyncDataLoaderFeature,
   dragAndDropFeature,
@@ -20,7 +20,7 @@ import {
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
 import { FileTreeIcon, FileTreeLabel } from '@langgenius/dify-ui/file-tree'
-import { useEffect, useRef, useState } from 'react'
+import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getFileIconType } from '../orchestrate/files/file-icon'
 import { getWorkspaceParentPath, isValidWorkspaceName } from './hooks/use-workspace-files'
@@ -46,15 +46,14 @@ async function workspaceLoadError(error: unknown): Promise<WorkspaceLoadError> {
   return 'generic'
 }
 
-type WorkspaceTreeRefreshRequest = {
-  parentPath: string
-  revision: number
+export type WorkspaceExplorerTreeController = {
+  reloadTree: () => Promise<void>
 }
 
 type WorkspaceExplorerTreeProps = {
+  controllerRef?: RefObject<WorkspaceExplorerTreeController | null>
   readOnly: boolean
   dirtyPath?: string
-  refreshRequest?: WorkspaceTreeRefreshRequest
   loadDirectory: (path: string) => Promise<WorkspaceEntryResponse[]>
   onSelect: (entry: WorkspaceEntryResponse) => void
   onCreateFile: (parentPath: string, name: string) => Promise<WorkspaceEntryResponse>
@@ -83,9 +82,9 @@ function ExplorerActionIcon({ className }: { className: string }) {
 }
 
 export function WorkspaceExplorerTree({
+  controllerRef,
   readOnly,
   dirtyPath,
-  refreshRequest,
   loadDirectory,
   onSelect,
   onCreateFile,
@@ -100,6 +99,8 @@ export function WorkspaceExplorerTree({
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const [contextEntry, setContextEntry] = useState<WorkspaceEntryResponse>()
   const [focusedPath, setFocusedPath] = useState<string>()
+  const focusedPathRef = useRef(focusedPath)
+  focusedPathRef.current = focusedPath
   const [draftEntry, setDraftEntry] = useState<DraftEntry>()
   const [draftName, setDraftName] = useState('')
   const [draftError, setDraftError] = useState<string>()
@@ -268,19 +269,6 @@ export function WorkspaceExplorerTree({
     await tree.getItemInstance(parentPath || ROOT_ID).invalidateChildrenIds(true)
   }
 
-  useEffect(() => {
-    if (!refreshRequest) return
-    const parent = tree.getItemInstance(refreshRequest.parentPath || ROOT_ID)
-    void parent.invalidateChildrenIds(true).then(() => {
-      const focusedStillExists =
-        focusedPath && tree.getItems().some((item) => item.getId() === focusedPath)
-      if (!focusedStillExists) {
-        setFocusedPath(undefined)
-        tree.setSelectedItems([])
-      }
-    })
-  }, [focusedPath, refreshRequest, tree])
-
   const parentPathForEntry = (entry?: WorkspaceEntryResponse) =>
     entry?.type === 'directory' ? entry.path : entry ? getWorkspaceParentPath(entry.path) : ''
   const contextParentPath = parentPathForEntry(contextEntry)
@@ -289,9 +277,31 @@ export function WorkspaceExplorerTree({
   )
   const reloadTree = async () => {
     setLoadError(undefined)
+    const loadedDirectoryIds = tree
+      .getItems()
+      .filter((item) => item.isFolder())
+      .map((item) => item.getId())
+      .sort((left, right) => left.split('/').length - right.split('/').length)
+
     await onRefresh()
     await tree.getRootItem().invalidateChildrenIds()
+
+    for (const itemId of loadedDirectoryIds) {
+      const itemStillExists = tree.getItems().some((item) => item.getId() === itemId)
+      if (!itemStillExists) continue
+      await tree.getItemInstance(itemId).invalidateChildrenIds()
+    }
+
+    const focusedPath = focusedPathRef.current
+    const focusedStillExists =
+      focusedPath && tree.getItems().some((item) => item.getId() === focusedPath)
+    if (!focusedStillExists) {
+      setFocusedPath(undefined)
+      tree.setSelectedItems([])
+    }
   }
+
+  useImperativeHandle(controllerRef, () => ({ reloadTree }))
 
   const retryLoad = async () => {
     await reloadTree().catch(async (error: unknown) => {
