@@ -29,6 +29,7 @@ import dataclasses
 import os
 import re
 import xml.etree.ElementTree as ET
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -543,24 +544,31 @@ class _ClaudeRuntimeSession:
         self._translator = SdkMessageTranslator()
         self._reader_started = False
         self._sdk_session_id: str | None = None
+        self._pending_user_uuids: deque[str] = deque()
 
     async def send(self, user_input: RuntimeUserInput | str) -> None:
+        before = await self._user_message_uuids()
         if isinstance(user_input, str):
             await self._client.query(user_input)
-            return
-        content = [self._attachment_block(item) for item in user_input.attachments]
-        if user_input.text:
-            content.append({"type": "text", "text": user_input.text})
-        envelope = {"type": "user", "message": {"role": "user", "content": content}}
-        await self._client.query(_RawUserMessage(envelope))
+        else:
+            content = [self._attachment_block(item) for item in user_input.attachments]
+            if user_input.text:
+                content.append({"type": "text", "text": user_input.text})
+            envelope = {"type": "user", "message": {"role": "user", "content": content}}
+            await self._client.query(_RawUserMessage(envelope))
+        after = await self._user_message_uuids()
+        message_uuid = next((item for item in reversed(after) if item not in before), None)
+        if message_uuid is not None:
+            self._pending_user_uuids.append(message_uuid)
 
     async def current_user_message_uuid(self) -> str | None:
+        return self._pending_user_uuids.popleft() if self._pending_user_uuids else None
+
+    async def _user_message_uuids(self) -> list[str]:
         if not self._sdk_session_id:
-            return None
-        messages = await asyncio.to_thread(
-            get_session_messages, self._sdk_session_id, directory=self._directory
-        )
-        return next((message.uuid for message in reversed(messages) if message.type == "user"), None)
+            return []
+        messages = await asyncio.to_thread(get_session_messages, self._sdk_session_id, directory=self._directory)
+        return [message.uuid for message in messages if message.type == "user"]
 
     @staticmethod
     def _attachment_block(attachment: RuntimeAttachment) -> dict[str, Any]:
