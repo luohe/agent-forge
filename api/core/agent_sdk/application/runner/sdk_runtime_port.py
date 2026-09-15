@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from core.agent_sdk.application.contracts import RuntimeUserInput
 from core.agent_sdk.permission_modes import SessionPermissionMode
 
 
@@ -165,8 +166,12 @@ class RuntimeSession(Protocol):
     the whole Session lifetime — it must be called exactly once per session.
     """
 
-    async def send(self, text: str) -> None:
-        """Deliver user input to the SDK (starts / continues a run)."""
+    async def send(self, user_input: RuntimeUserInput) -> None:
+        """Deliver backend-neutral user input to the SDK (starts a run)."""
+        ...
+
+    async def current_user_message_uuid(self) -> str | None:
+        """Resolve the newest SDK-generated user UUID from the current chain."""
         ...
 
     def messages(self) -> AsyncIterator[SdkMessage]:

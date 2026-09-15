@@ -134,12 +134,19 @@ class AgentSessionRuntimeFacade:
 
     def send(self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput) -> CommandAck:
         if runtime_input.attachments:
-            raise UnsupportedAttachment("message attachments are not supported yet")
+            raise UnsupportedAttachment("legacy message attachments are not supported")
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
         instance = self._require_instance(identity)
         try:
-            result = self._gateway(instance).send(instance.key, session_id, runtime_input)
+            result = self._gateway(instance).send(
+                instance.key,
+                session_id,
+                runtime_input,
+                instance_id=instance.instance_id,
+                generation=instance.generation,
+                tenant_id=identity.tenant_id,
+            )
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None

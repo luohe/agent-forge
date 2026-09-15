@@ -51,8 +51,9 @@ class ResolvedRuntimeIdentity(BaseModel):
 
 
 class AttachmentRef(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    """Legacy internal reference retained only for source compatibility."""
 
+    model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["workspace_file", "upload_file", "remote_url"]
     reference: str
     name: str | None = None
@@ -61,12 +62,15 @@ class AttachmentRef(BaseModel):
 
 
 class RuntimeInput(BaseModel):
+    """Untrusted public message input accepted by Preview and Published surfaces."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     client_message_id: str
     text: str = ""
-    attachments: list[AttachmentRef] = Field(default_factory=list)
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    upload_ids: list[str] = Field(default_factory=list)
+    attachments: list[AttachmentRef] = Field(default_factory=list, exclude=True)
+    metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
 
 class RuntimeEvent(BaseModel):
@@ -74,6 +78,7 @@ class RuntimeEvent(BaseModel):
 
     type: Literal[
         "accepted",
+        "committed",
         "text",
         "tool",
         "system",

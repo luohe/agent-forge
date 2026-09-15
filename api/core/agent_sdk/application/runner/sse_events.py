@@ -51,6 +51,32 @@ def message_accepted(
     )
 
 
+def message_committed(
+    *,
+    session_id: str,
+    run_id: str | None,
+    sequence: int,
+    client_message_id: str,
+    user_message_uuid: str,
+    claim_id: str | None,
+    upload_ids: list[str],
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    return SseEvent(
+        event="message_committed",
+        session_id=session_id,
+        sdk_session_id=sdk_session_id,
+        run_id=run_id,
+        sequence=sequence,
+        payload={
+            "client_message_id": client_message_id,
+            "user_message_uuid": user_message_uuid,
+            "claim_id": claim_id,
+            "upload_ids": upload_ids,
+        },
+    )
+
+
 def message_delta(
     *,
     session_id: str,

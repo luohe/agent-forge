@@ -24,6 +24,7 @@ from core.agent_sdk.permission_modes import SessionPermissionMode
 # not an SSE protocol ``event:`` line — transport stays Dify's single ``data: {json}``.
 SseEventName = Literal[
     "message_accepted",  # first event, message enqueued
+    "message_committed",  # SDK accepted user content and assigned its UUID
     "message",  # answer text delta (only from StreamEvent text_delta), incremental
     "agent_thought",  # tool call / result, correlated by tool_use_id
     "message_end",  # current Run finished (usage/model/stop_reason metadata); Session stays open
@@ -38,19 +39,41 @@ MessageRole = Literal["user", "assistant"]
 
 
 class FileRef(BaseModel):
-    """A workspace-relative file attached to a message (§3.1 ``files[]``).
-
-    ``path`` must resolve inside the App workspace; the Node Agent / Runner
-    re-validate containment. This contract only carries the reference.
-    """
+    """Deprecated workspace-file contract retained for compatible deserialization."""
 
     model_config = ConfigDict(extra="forbid")
-
     path: str
     name: str
 
 
-class SendMessageCommand(BaseModel):
+class RuntimeAttachment(BaseModel):
+    """Trusted attachment metadata reconstructed by the Node after an atomic claim."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    upload_id: str
+    relative_path: str
+    original_name: str
+    kind: Literal["image", "pdf", "text"]
+    media_type: str
+    size: int
+    sha256: str
+    width: int | None = None
+    height: int | None = None
+
+
+class RuntimeUserInput(BaseModel):
+    """Backend-neutral user input delivered to a runtime adapter."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    client_message_id: str
+    text: str = ""
+    attachments: list[RuntimeAttachment] = Field(default_factory=list)
+    claim_id: str | None = None
+
+
+class SendMessageCommand(RuntimeUserInput):
     """POST ``/preview/sessions/{session_id}/messages`` body (§3.1 / §5).
 
     ``client_message_id`` is a browser-minted UUID used for correlation and
@@ -59,8 +82,6 @@ class SendMessageCommand(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    client_message_id: str
-    text: str = ""
     files: list[FileRef] = Field(default_factory=list)
 
 

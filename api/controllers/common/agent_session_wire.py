@@ -20,6 +20,7 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent
 # resolved separately (success vs failure) because it depends on the payload.
 _EVENT_NAME: dict[str, str] = {
     "accepted": "message_accepted",
+    "committed": "message_committed",
     "text": "message",
     "tool": "agent_thought",
     "system": "system",

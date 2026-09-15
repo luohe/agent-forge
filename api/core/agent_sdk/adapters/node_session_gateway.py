@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from pathlib import PurePosixPath
 from typing import Any
 
 import httpx
@@ -28,6 +27,7 @@ from core.agent_sdk.permission_modes import SessionPermissionMode
 
 _EVENT_TYPES = {
     "message_accepted": "accepted",
+    "message_committed": "committed",
     "message": "text",
     "agent_thought": "tool",
     "message_end": "terminal",
@@ -66,13 +66,47 @@ class NodeSessionGateway:
     def __init__(self, client: NodeAgentClient) -> None:
         self._client = client
 
-    def send(self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput) -> dict[str, Any]:
+    def send(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        runtime_input: RuntimeInput,
+        *,
+        instance_id: str = "",
+        generation: int = 0,
+        tenant_id: str = "",
+    ) -> dict[str, Any]:
+        if runtime_input.attachments:
+            files: list[dict[str, str]] = []
+            for attachment in runtime_input.attachments:
+                if attachment.kind != "workspace_file":
+                    raise UnsupportedRuntimeCommand(f"attachment kind {attachment.kind!r} is not supported")
+                files.append(
+                    {
+                        "path": attachment.reference,
+                        "name": attachment.name or attachment.reference.rsplit("/", 1)[-1],
+                    }
+                )
+            body = {
+                "client_message_id": runtime_input.client_message_id,
+                "text": runtime_input.text,
+                "files": files,
+            }
+            return _call_node(lambda: self._client.inject_message(key, session_id, body))
+        if not instance_id and not runtime_input.upload_ids:
+            body = {"client_message_id": runtime_input.client_message_id, "text": runtime_input.text, "files": []}
+            return _call_node(lambda: self._client.inject_message(key, session_id, body))
         body = {
             "client_message_id": runtime_input.client_message_id,
             "text": runtime_input.text,
-            "files": self._workspace_files(runtime_input),
+            "upload_ids": runtime_input.upload_ids,
+            "tenant_id": tenant_id,
         }
-        return _call_node(lambda: self._client.inject_message(key, session_id, body))
+        return _call_node(
+            lambda: self._client.inject_message(
+                key, session_id, body, instance_id=instance_id, generation=generation
+            )
+        )
 
     def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> NodeEventSubscription:
         """Open the events SSE eagerly, then hand back a closeable subscription.
@@ -132,20 +166,6 @@ class NodeSessionGateway:
                 generation=generation,
             )
         )
-
-    @staticmethod
-    def _workspace_files(runtime_input: RuntimeInput) -> list[dict[str, str]]:
-        files: list[dict[str, str]] = []
-        for attachment in runtime_input.attachments:
-            if attachment.kind != "workspace_file":
-                raise UnsupportedRuntimeCommand(f"attachment kind {attachment.kind!r} is not supported")
-            files.append(
-                {
-                    "path": attachment.reference,
-                    "name": attachment.name or PurePosixPath(attachment.reference).name,
-                }
-            )
-        return files
 
 
 class NodeEventSubscription:

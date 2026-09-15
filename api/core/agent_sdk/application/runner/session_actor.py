@@ -138,6 +138,7 @@ class SessionActor:
         # ``_aborting_run_ids`` are Runs Stopped but not yet drained to their
         # aborted result (their output is dropped).
         self._pending_run_ids: deque[str] = deque()
+        self._pending_inputs: deque[SendMessageCommand] = deque()
         self._aborting_run_ids: set[str] = set()
         self._closed = False
 
@@ -343,6 +344,7 @@ class SessionActor:
         # right run. This is what lets a user send while a tool is still running.
         run_id = uuid.uuid4().hex
         self._pending_run_ids.append(run_id)
+        self._pending_inputs.append(command)
         self._idle_event.clear()  # a run is now in flight; drain must wait for it
         await self._emit(
             sse_events.message_accepted(
@@ -353,7 +355,17 @@ class SessionActor:
                 sdk_session_id=self._sdk_session_id,
             )
         )
-        await session.send(command.text)
+        try:
+            if hasattr(session, "current_user_message_uuid"):
+                await session.send(command)
+            else:
+                await session.send(command.text)  # compatibility for older runtime test doubles
+        except Exception:
+            self._pending_run_ids.pop()
+            self._pending_inputs.pop()
+            if not self._pending_run_ids:
+                self._idle_event.set()
+            raise
 
     async def _handle_stop(self, session: RuntimeSession) -> None:
         # Stop targets the run currently producing output (the FIFO head).
@@ -504,6 +516,25 @@ class SessionActor:
             consumes_pending_run = message.origin_kind in (None, "human")
             result_run_id = run_id if consumes_pending_run else None
             aborting = result_run_id in self._aborting_run_ids
+            if consumes_pending_run and self._pending_inputs:
+                user_input = self._pending_inputs[0]
+                if not aborting and message.status == "success":
+                    uuid_reader = getattr(self._session, "current_user_message_uuid", None)
+                    user_message_uuid = await uuid_reader() if uuid_reader is not None else None
+                    if user_message_uuid:
+                        await self._emit(
+                            sse_events.message_committed(
+                                session_id=self._session_id,
+                                run_id=result_run_id,
+                                sequence=self._next_seq(),
+                                client_message_id=user_input.client_message_id,
+                                user_message_uuid=user_message_uuid,
+                                claim_id=user_input.claim_id,
+                                upload_ids=[item.upload_id for item in user_input.attachments],
+                                sdk_session_id=self._sdk_session_id,
+                            )
+                        )
+                self._pending_inputs.popleft()
             await self._finish_run(message, result_run_id, aborting, consumes_pending_run)
             return
 

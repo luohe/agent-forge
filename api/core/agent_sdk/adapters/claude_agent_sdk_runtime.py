@@ -23,8 +23,10 @@ Two responsibilities live here:
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -54,6 +56,7 @@ from claude_agent_sdk import (
     list_sessions,
 )
 
+from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     InteractionKind,
     InteractionRequest,
@@ -504,6 +507,17 @@ def _result_metadata(message: ResultMessage) -> dict[str, Any]:
     return metadata
 
 
+class _RawUserMessage:
+    def __init__(self, message: dict[str, Any]) -> None:
+        self._message = message
+
+    def __aiter__(self):
+        async def iterate():
+            yield self._message
+
+        return iterate()
+
+
 class _ClaudeRuntimeSession:
     """One Session's live ``ClaudeSDKClient`` channel (implements RuntimeSession).
 
@@ -513,13 +527,50 @@ class _ClaudeRuntimeSession:
     to zero or more neutral :class:`SdkMessage` values.
     """
 
-    def __init__(self, client: ClaudeSDKClient) -> None:
+    def __init__(self, client: ClaudeSDKClient, *, directory: str | None = None) -> None:
         self._client = client
+        self._directory = directory
         self._translator = SdkMessageTranslator()
         self._reader_started = False
+        self._sdk_session_id: str | None = None
 
-    async def send(self, text: str) -> None:
-        await self._client.query(text)
+    async def send(self, user_input: RuntimeUserInput | str) -> None:
+        if isinstance(user_input, str):
+            await self._client.query(user_input)
+            return
+        content = [self._attachment_block(item) for item in user_input.attachments]
+        if user_input.text:
+            content.append({"type": "text", "text": user_input.text})
+        envelope = {"type": "user", "message": {"role": "user", "content": content}}
+        await self._client.query(_RawUserMessage(envelope))
+
+    async def current_user_message_uuid(self) -> str | None:
+        if not self._sdk_session_id:
+            return None
+        messages = await asyncio.to_thread(
+            get_session_messages, self._sdk_session_id, directory=self._directory
+        )
+        return next((message.uuid for message in reversed(messages) if message.type == "user"), None)
+
+    @staticmethod
+    def _attachment_block(attachment: RuntimeAttachment) -> dict[str, Any]:
+        path = Path("/app-data") / attachment.relative_path
+        data = path.read_bytes()
+        if attachment.kind == "text":
+            source = {"type": "text", "media_type": attachment.media_type, "data": data.decode("utf-8")}
+        else:
+            source = {
+                "type": "base64",
+                "media_type": attachment.media_type,
+                "data": base64.b64encode(data).decode("ascii"),
+            }
+        block: dict[str, Any] = {
+            "type": "image" if attachment.kind == "image" else "document",
+            "source": source,
+        }
+        if attachment.kind != "image":
+            block["title"] = attachment.original_name
+        return block
 
     def messages(self) -> AsyncIterator[SdkMessage]:
         if self._reader_started:
@@ -529,6 +580,9 @@ class _ClaudeRuntimeSession:
         async def _gen() -> AsyncIterator[SdkMessage]:
             try:
                 async for sdk_message in self._client.receive_messages():
+                    session_id = getattr(sdk_message, "session_id", None)
+                    if session_id:
+                        self._sdk_session_id = session_id
                     for neutral in self._translator.translate(sdk_message):
                         yield neutral
             except ResultError:
@@ -630,7 +684,7 @@ class ClaudeAgentSdkRuntime:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
         client = self._client_factory(resolved)
         await client.connect()
-        return _ClaudeRuntimeSession(client)
+        return _ClaudeRuntimeSession(client, directory=str(getattr(resolved, "cwd", "")) or None)
 
     async def _resolve_create_or_resume(self, session_id: str, options: Any) -> Any:
         """Pick create vs resume for this open, by whether the session already exists.
