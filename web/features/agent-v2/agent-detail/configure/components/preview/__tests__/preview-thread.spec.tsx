@@ -594,7 +594,9 @@ describe('PreviewThread composer', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: 'Attach files (coming soon)' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.preview.attachments.add' }),
+    ).toBeDisabled()
     expect(screen.getByText('Claude Sonnet 4.5')).toBeInTheDocument()
     expect(screen.getByText('High')).toBeInTheDocument()
     expect(screen.getByText('Accept edits')).toBeInTheDocument()
@@ -677,7 +679,9 @@ describe('PreviewThread composer', () => {
     render(<ThreadHarness messages={[]} threadProps={{ inputDisabled: true }} />)
 
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Attach files (coming soon)' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.preview.attachments.add' }),
+    ).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
     await user.tab()
     expect(screen.getByRole('textbox', { name: 'Message' })).not.toHaveFocus()

@@ -7,6 +7,8 @@
 // only renders the thread and composer.
 
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
+import type { DraftAttachment, MessageAttachment } from './attachments/types'
+import type { SessionTransport } from './session-transport'
 import type { PreviewTask } from './task-list-state'
 import {
   ComposerPrimitive,
@@ -18,12 +20,19 @@ import {
   useMessagePartText,
 } from '@assistant-ui/react'
 import { Dialog, DialogCloseButton, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { toast } from '@langgenius/dify-ui/toast'
 import copy from 'copy-to-clipboard'
-import { useState } from 'react'
+import { createContext, use, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
-import { PREVIEW_TASK_LIST_TOOL_NAME } from './preview-message-converter'
+import { downloadBlob } from '@/utils/download'
+import { AttachmentList } from './attachments/attachment-chip'
+import { AttachmentImageDialog } from './attachments/image-dialog'
+import {
+  PREVIEW_ATTACHMENT_TOOL_NAME,
+  PREVIEW_TASK_LIST_TOOL_NAME,
+} from './preview-message-converter'
 
 // Assistant text part → Dify Markdown. `useMessagePartText` yields the current
 // text part (empty during a tool-only fragment); we pipe its text into the
@@ -389,6 +398,28 @@ function TimelineTaskListPart({ artifact }: ToolCallMessagePartProps) {
   )
 }
 
+type AttachmentArtifact = {
+  kind?: string
+  attachment?: MessageAttachment
+  messageId?: string
+}
+
+const AttachmentOpenContext = createContext<
+  ((attachment: MessageAttachment, messageId: string) => void) | undefined
+>(undefined)
+
+function MessageAttachmentPart({ artifact }: ToolCallMessagePartProps) {
+  const data = artifact as AttachmentArtifact | undefined
+  const openAttachment = use(AttachmentOpenContext)
+  if (data?.kind !== 'preview-attachment' || !data.attachment || !data.messageId) return null
+  return (
+    <AttachmentList
+      attachments={[data.attachment]}
+      onOpen={() => openAttachment?.(data.attachment!, data.messageId!)}
+    />
+  )
+}
+
 function UserMessage() {
   return (
     <MessagePrimitive.Root
@@ -396,7 +427,11 @@ function UserMessage() {
       className="group/message flex w-full min-w-0 justify-end px-6 py-2"
     >
       <div className="w-full rounded-lg border border-divider-subtle bg-background-section px-3 py-1.5 text-[14px] leading-5 text-text-primary">
-        <MessagePrimitive.Parts />
+        <MessagePrimitive.Parts
+          components={{
+            tools: { by_name: { [PREVIEW_ATTACHMENT_TOOL_NAME]: MessageAttachmentPart } },
+          }}
+        />
       </div>
     </MessagePrimitive.Root>
   )
@@ -442,6 +477,13 @@ function ScrollToBottom() {
 export type PreviewThreadProps = {
   inputPlaceholder?: string
   inputDisabled?: boolean
+  submitDisabled?: boolean
+  attachments?: DraftAttachment[]
+  onAddAttachments?: (files: File[]) => void
+  onRemoveAttachment?: (attachment: DraftAttachment) => void
+  onRetryAttachment?: (attachment: DraftAttachment) => void
+  sessionId?: string | null
+  transport?: SessionTransport
   modelLabel?: string
   effortLabel?: string
   permissionLabel?: string
@@ -463,15 +505,19 @@ const primaryActionClass =
 
 function RuntimeSubmitButton({
   inputDisabled,
+  submitDisabled,
+  hasAttachments,
   onSubmit,
-}: Pick<PreviewThreadProps, 'inputDisabled' | 'onSubmit'>) {
+}: Pick<PreviewThreadProps, 'inputDisabled' | 'submitDisabled' | 'onSubmit'> & {
+  hasAttachments: boolean
+}) {
   const aui = useAui()
   // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
   const isComposerEmpty = useAuiState((state) => state.composer.isEmpty)
   const handleSubmit = async () => {
     const composer = aui.composer
     const text = composer.getState().text.trim()
-    if (!text || inputDisabled || !onSubmit) return
+    if ((!text && !hasAttachments) || inputDisabled || submitDisabled || !onSubmit) return
     try {
       await onSubmit(text)
       composer.setText('')
@@ -484,7 +530,7 @@ function RuntimeSubmitButton({
     <button
       type="button"
       aria-label="Send message"
-      disabled={inputDisabled || isComposerEmpty}
+      disabled={inputDisabled || submitDisabled || (isComposerEmpty && !hasAttachments)}
       onClick={() => void handleSubmit()}
       className={primaryActionClass}
     >
@@ -525,6 +571,13 @@ function ReadOnlyComposerMeta({
 export function PreviewThread({
   inputPlaceholder = DEFAULT_INPUT_PLACEHOLDER,
   inputDisabled,
+  submitDisabled = false,
+  attachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
+  onRetryAttachment,
+  sessionId,
+  transport,
   modelLabel,
   effortLabel,
   permissionLabel,
@@ -538,122 +591,229 @@ export function PreviewThread({
   composerHidden = false,
 }: PreviewThreadProps) {
   const aui = useAui()
+  const { t } = useTranslation('agentV2')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<{
+    attachment: MessageAttachment
+    messageId: string
+  } | null>(null)
+  const openAttachment = useCallback(
+    async (attachment: MessageAttachment, messageId: string) => {
+      if (attachment.kind === 'image' && attachment.previewable) {
+        setPreview({ attachment, messageId })
+        return
+      }
+      if (
+        !attachment.downloadable ||
+        !transport?.getAttachmentContent ||
+        !sessionId ||
+        attachment.blockIndex === undefined
+      )
+        return
+      const blob = await transport.getAttachmentContent(
+        { sessionId, messageId, blockIndex: attachment.blockIndex },
+        true,
+      )
+      downloadBlob({ data: blob, fileName: attachment.originalName || attachment.name })
+    },
+    [sessionId, transport],
+  )
   // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
   const isRunning = useAuiState((state) => state.thread.isRunning)
   // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
   const isComposerEmpty = useAuiState((state) => state.composer.isEmpty)
   return (
-    <ThreadPrimitive.Root className="flex h-full min-h-0 flex-col bg-background-default">
-      <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
-        {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
-        <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
-      </ThreadPrimitive.Viewport>
-      <div className="relative z-10 shrink-0 before:pointer-events-none before:absolute before:right-0 before:bottom-full before:left-0 before:h-12 before:bg-gradient-to-t before:from-background-default before:to-transparent before:content-['']">
-        <div className="relative mx-auto w-full max-w-3xl p-3 pt-0">
-          <ScrollToBottom />
-          {hitlBar}
-          {!composerHidden ? (
-            <ComposerPrimitive.Root className="overflow-hidden rounded-2xl border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
-              <div className="max-h-40 overflow-y-auto px-3 pt-2.5 pb-1">
-                <ComposerPrimitive.Input
-                  aria-label="Message"
-                  disabled={inputDisabled}
-                  placeholder={inputPlaceholder}
-                  submitMode={onSubmit ? 'none' : 'enter'}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
-                      return
-                    if (!onSubmit) return
-                    event.preventDefault()
-                    const text = event.currentTarget.value.trim()
-                    if (!text || inputDisabled) return
-                    void onSubmit(text)
-                      .then(() => aui.composer.setText(''))
-                      .catch(() => {
-                        // Keep the draft available for retry; the session hook owns transport errors.
-                      })
-                  }}
-                  maxRows={8}
-                  className="block min-h-5 w-full resize-none bg-transparent text-[15px] leading-5 text-text-primary outline-hidden placeholder:text-text-tertiary"
-                />
-              </div>
-              <div className="h-px bg-divider-subtle" />
-              <div className="flex min-w-0 items-center gap-1 p-1 pl-1.5">
-                <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap">
-                  <button
-                    type="button"
-                    disabled
-                    aria-label="Attach files (coming soon)"
-                    className={`${composerToolClass} disabled:cursor-not-allowed disabled:text-text-quaternary`}
-                  >
-                    <span aria-hidden className="i-ri-attachment-2 size-3" />
-                  </button>
-                  {composerFooter ?? (
-                    <ReadOnlyComposerMeta
-                      modelLabel={modelLabel}
-                      effortLabel={effortLabel}
-                      permissionLabel={permissionLabel}
-                    />
-                  )}
+    <AttachmentOpenContext value={openAttachment}>
+      <ThreadPrimitive.Root
+        className="flex h-full min-h-0 flex-col bg-background-default"
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+        }}
+        onDrop={(event) => {
+          if (!onAddAttachments || inputDisabled) return
+          event.preventDefault()
+          onAddAttachments(Array.from(event.dataTransfer.files))
+        }}
+      >
+        <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
+          {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
+          <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
+        </ThreadPrimitive.Viewport>
+        <div className="relative z-10 shrink-0 before:pointer-events-none before:absolute before:right-0 before:bottom-full before:left-0 before:h-12 before:bg-gradient-to-t before:from-background-default before:to-transparent before:content-['']">
+          <div className="relative mx-auto w-full max-w-3xl p-3 pt-0">
+            <ScrollToBottom />
+            {hitlBar}
+            {!composerHidden ? (
+              <ComposerPrimitive.Root className="overflow-hidden rounded-2xl border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
+                <div className="max-h-40 overflow-y-auto px-3 pt-2.5 pb-1">
+                  <AttachmentList
+                    attachments={attachments}
+                    onRemove={onRemoveAttachment}
+                    onRetry={onRetryAttachment}
+                    onOpen={(attachment) => {
+                      if (attachment.localUrl && attachment.kind === 'image')
+                        setPreview({ attachment, messageId: '' })
+                    }}
+                  />
+                  <ComposerPrimitive.Input
+                    aria-label="Message"
+                    disabled={inputDisabled}
+                    placeholder={inputPlaceholder}
+                    submitMode={onSubmit ? 'none' : 'enter'}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
+                        return
+                      if (!onSubmit) return
+                      event.preventDefault()
+                      const text = event.currentTarget.value.trim()
+                      if ((!text && attachments.length === 0) || inputDisabled || submitDisabled)
+                        return
+                      void onSubmit(text)
+                        .then(() => aui.composer.setText(''))
+                        .catch(() => {
+                          // Keep the draft available for retry; the session hook owns transport errors.
+                        })
+                    }}
+                    maxRows={8}
+                    className="block min-h-5 w-full resize-none bg-transparent text-[15px] leading-5 text-text-primary outline-hidden placeholder:text-text-tertiary"
+                  />
                 </div>
-                {runPending ? (
-                  <button
-                    type="button"
-                    disabled
-                    aria-label="Starting response"
-                    aria-busy="true"
-                    className={primaryActionClass}
-                  >
-                    <span aria-hidden className="i-ri-loader-4-line size-3 animate-spin" />
-                  </button>
-                ) : isRunning && isComposerEmpty ? (
-                  onStop ? (
+                <div className="h-px bg-divider-subtle" />
+                <div className="flex min-w-0 items-center gap-1 p-1 pl-1.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap">
+                    <input
+                      ref={inputRef}
+                      type="file"
+                      multiple
+                      hidden
+                      accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.txt,.md,.csv,.json,.log,.py,.js,.ts,.tsx,.jsx,.yaml,.yml,.xml,.html,.css"
+                      onChange={(event) => {
+                        onAddAttachments?.(Array.from(event.currentTarget.files ?? []))
+                        event.currentTarget.value = ''
+                      }}
+                    />
+                    <Popover>
+                      <PopoverTrigger
+                        disabled={inputDisabled || !onAddAttachments}
+                        aria-label={t(($) => $['agentDetail.configure.preview.attachments.add'])}
+                        className={`${composerToolClass} focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-quaternary`}
+                      >
+                        <span aria-hidden className="i-ri-add-line size-3" />
+                      </PopoverTrigger>
+                      <PopoverContent
+                        placement="top-start"
+                        sideOffset={6}
+                        popupClassName="w-48 rounded-lg bg-components-panel-bg p-1 shadow-lg"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => inputRef.current?.click()}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left body-sm-regular text-text-primary hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                        >
+                          <span aria-hidden className="i-ri-upload-2-line size-4" />
+                          {t(
+                            ($) =>
+                              $['agentDetail.configure.preview.attachments.uploadFromComputer'],
+                          )}
+                        </button>
+                      </PopoverContent>
+                    </Popover>
+                    {composerFooter ?? (
+                      <ReadOnlyComposerMeta
+                        modelLabel={modelLabel}
+                        effortLabel={effortLabel}
+                        permissionLabel={permissionLabel}
+                      />
+                    )}
+                  </div>
+                  {runPending ? (
                     <button
                       type="button"
-                      aria-label={stopPending ? 'Stopping response' : 'Stop response'}
-                      aria-busy={stopPending}
-                      disabled={inputDisabled || stopPending}
-                      onClick={() => void onStop()}
+                      disabled
+                      aria-label="Starting response"
+                      aria-busy="true"
                       className={primaryActionClass}
                     >
-                      <span
-                        aria-hidden
-                        className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
-                      />
+                      <span aria-hidden className="i-ri-loader-4-line size-3 animate-spin" />
                     </button>
+                  ) : isRunning && isComposerEmpty ? (
+                    onStop ? (
+                      <button
+                        type="button"
+                        aria-label={stopPending ? 'Stopping response' : 'Stop response'}
+                        aria-busy={stopPending}
+                        disabled={inputDisabled || stopPending}
+                        onClick={() => void onStop()}
+                        className={primaryActionClass}
+                      >
+                        <span
+                          aria-hidden
+                          className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
+                        />
+                      </button>
+                    ) : (
+                      <ComposerPrimitive.Cancel
+                        aria-label={stopPending ? 'Stopping response' : 'Stop response'}
+                        aria-busy={stopPending}
+                        disabled={inputDisabled || stopPending}
+                        className={primaryActionClass}
+                      >
+                        <span
+                          aria-hidden
+                          className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
+                        />
+                      </ComposerPrimitive.Cancel>
+                    )
+                  ) : onSubmit ? (
+                    <RuntimeSubmitButton
+                      inputDisabled={inputDisabled}
+                      submitDisabled={submitDisabled}
+                      hasAttachments={attachments.length > 0}
+                      onSubmit={onSubmit}
+                    />
                   ) : (
-                    <ComposerPrimitive.Cancel
-                      aria-label={stopPending ? 'Stopping response' : 'Stop response'}
-                      aria-busy={stopPending}
-                      disabled={inputDisabled || stopPending}
+                    <ComposerPrimitive.Send
+                      aria-label="Send message"
+                      disabled={inputDisabled}
                       className={primaryActionClass}
                     >
-                      <span
-                        aria-hidden
-                        className={`${stopPending ? 'i-ri-loader-4-line animate-spin' : 'i-ri-stop-fill'} size-3`}
-                      />
-                    </ComposerPrimitive.Cancel>
-                  )
-                ) : onSubmit ? (
-                  <RuntimeSubmitButton inputDisabled={inputDisabled} onSubmit={onSubmit} />
-                ) : (
-                  <ComposerPrimitive.Send
-                    aria-label="Send message"
-                    disabled={inputDisabled}
-                    className={primaryActionClass}
-                  >
-                    <span aria-hidden className="i-ri-arrow-up-line size-3" />
-                  </ComposerPrimitive.Send>
-                )}
+                      <span aria-hidden className="i-ri-arrow-up-line size-3" />
+                    </ComposerPrimitive.Send>
+                  )}
+                </div>
+              </ComposerPrimitive.Root>
+            ) : (
+              <div className="rounded-xl border border-divider-subtle bg-background-default p-1 shadow-sm">
+                {composerFooter}
               </div>
-            </ComposerPrimitive.Root>
-          ) : (
-            <div className="rounded-xl border border-divider-subtle bg-background-default p-1 shadow-sm">
-              {composerFooter}
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
-    </ThreadPrimitive.Root>
+        {preview ? (
+          <AttachmentImageDialog
+            open
+            name={preview.attachment.name}
+            onOpenChange={(open) => {
+              if (!open) setPreview(null)
+            }}
+            load={() => {
+              if (preview.attachment.localUrl)
+                return fetch(preview.attachment.localUrl).then((response) => response.blob())
+              if (
+                !transport?.getAttachmentContent ||
+                !sessionId ||
+                preview.attachment.blockIndex === undefined
+              )
+                return Promise.reject(new Error('attachment unavailable'))
+              return transport.getAttachmentContent({
+                sessionId,
+                messageId: preview.messageId,
+                blockIndex: preview.attachment.blockIndex,
+              })
+            }}
+          />
+        ) : null}
+      </ThreadPrimitive.Root>
+    </AttachmentOpenContext>
   )
 }

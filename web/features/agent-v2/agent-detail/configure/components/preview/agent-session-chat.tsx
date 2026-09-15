@@ -6,7 +6,6 @@ import type { Ref } from 'react'
 import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-agent-session'
 import type { AgentPreviewChatController } from './session-chat-controller'
 import type { SessionTransport } from './session-transport'
-import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type {
   DefaultModel,
   Model,
@@ -16,6 +15,7 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { useChatAttachments } from './attachments/use-chat-attachments'
 import { HitlInteractionPanel } from './hitl/hitl-interaction-panel'
 import { RuntimeControls } from './hitl/runtime-controls'
 import { useAgentSession } from './hooks/use-agent-session'
@@ -204,7 +204,9 @@ export function AgentSessionChat({
 }: AgentSessionChatProps) {
   const { t } = useTranslation('agentV2')
   const [isStopping, setIsStopping] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const isStoppingRef = useRef(false)
+  const attachments = useChatAttachments(transport, sessionId)
   // Ids of system notices already auto-dismissed from the header banner. The
   // underlying systemNotices array is append-only (never dropped, so init still
   // feeds the permission label); this set hides them from the banner after a
@@ -245,19 +247,40 @@ export function AgentSessionChat({
   }, [isRunning])
 
   const submitMessage = useCallback(
-    async (message: string, files?: FileEntity[]) => {
-      if (disabled || !canSend) return
-      await sendMessage({
-        text: message,
-        files: (files ?? []).map((f) => ({ path: f.id ?? '', name: f.name ?? '' })),
-      })
+    async (message: string) => {
+      if (disabled || !canSend || isSubmitting || !attachments.allUploaded) return
+      const uploaded = attachments.items.filter(
+        (item) => item.status === 'uploaded' && item.uploadId,
+      )
+      if (!message.trim() && uploaded.length === 0) return
+      setIsSubmitting(true)
+      try {
+        const sent = await sendMessage({
+          text: message,
+          uploadIds: uploaded.map((item) => item.uploadId!),
+          attachments: uploaded.map(
+            ({
+              file: _file,
+              clientAttachmentId: _id,
+              status: _status,
+              uploadId: _uploadId,
+              error: _error,
+              ...item
+            }) => item,
+          ),
+        })
+        if (sent !== false) attachments.clear()
+        else throw new Error('send_failed')
+      } finally {
+        setIsSubmitting(false)
+      }
     },
-    [disabled, canSend, sendMessage],
+    [disabled, canSend, isSubmitting, attachments, sendMessage],
   )
 
   const handleSend = useCallback(
-    (message: string, files?: FileEntity[]) => {
-      void submitMessage(message, files)
+    (message: string) => {
+      void submitMessage(message)
     },
     [submitMessage],
   )
@@ -328,7 +351,7 @@ export function AgentSessionChat({
   useImperativeHandle(
     controllerRef,
     () => ({
-      send: (message: string, files?: FileEntity[]) => handleSend(message, files),
+      send: (message: string) => handleSend(message),
       stop: () => void handleStop(),
       restart: () => void refresh(),
     }),
@@ -443,6 +466,11 @@ export function AgentSessionChat({
           <AssistantRuntimeProvider runtime={runtime}>
             <PreviewThread
               inputDisabled={disabled || !canSend}
+              submitDisabled={isSubmitting || !attachments.allUploaded}
+              attachments={attachments.items}
+              onAddAttachments={attachments.addFiles}
+              onRemoveAttachment={(attachment) => attachments.remove(attachment.clientAttachmentId)}
+              onRetryAttachment={(attachment) => attachments.retry(attachment.clientAttachmentId)}
               inputPlaceholder={isRunning ? RUNNING_INPUT_PLACEHOLDER : IDLE_INPUT_PLACEHOLDER}
               modelLabel={modelLabel}
               effortLabel={effortLabel}
@@ -450,6 +478,8 @@ export function AgentSessionChat({
               stopPending={isStopping}
               onSubmit={submitMessage}
               onStop={handleStop}
+              sessionId={sessionId}
+              transport={transport}
               composerHidden={pendingInteractions.length > 0}
               composerFooter={
                 <RuntimeControls

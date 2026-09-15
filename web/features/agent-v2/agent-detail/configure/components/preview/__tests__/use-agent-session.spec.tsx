@@ -23,6 +23,7 @@ function evt(
     code: overrides.code,
     answer: overrides.answer,
     clientMessageId: overrides.clientMessageId,
+    userMessageUuid: overrides.userMessageUuid,
     tool: overrides.tool,
     messageId: overrides.messageId ?? null,
     parentToolUseId: overrides.parentToolUseId ?? null,
@@ -88,7 +89,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', content: 'hi' })
 
@@ -98,6 +99,26 @@ describe('useAgentSession', () => {
     expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', content: 'hi' })
     expect(result.current.isRunning).toBe(true)
     expect(result.current.canSend).toBe(true)
+  })
+
+  it('replaces the optimistic client id with the committed SDK user UUID', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
+    })
+    const clientMessageId = result.current.messages[0]!.clientMessageId!
+
+    act(() =>
+      captured.onEvent(
+        evt({ event: 'message_committed', clientMessageId, userMessageUuid: 'sdk-user-uuid' }),
+      ),
+    )
+    expect(result.current.messages[0]).toMatchObject({
+      id: 'sdk-user-uuid',
+      clientMessageId,
+      status: 'done',
+    })
   })
 
   it('reconnects the events channel after an onError (cold-start 409 must not kill it)', () => {
@@ -213,7 +234,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'first', files: [] })
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -227,7 +248,7 @@ describe('useAgentSession', () => {
     ])
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'second', files: [] })
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
     })
     act(() => {
       // A fresh run resets the reducer's `answer`, but the固化 first turn must stand.
@@ -248,7 +269,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'first', files: [] })
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
     })
     const firstClientMessageId = result.current.messages[0]!.clientMessageId
     act(() => {
@@ -262,7 +283,7 @@ describe('useAgentSession', () => {
       )
     })
     await act(async () => {
-      await result.current.sendMessage({ text: 'second', files: [] })
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(
@@ -288,7 +309,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'start task', files: [] })
+      await result.current.sendMessage({ text: 'start task', attachments: [], uploadIds: [] })
     })
     const clientMessageId = result.current.messages[0]!.clientMessageId
     act(() => {
@@ -341,8 +362,8 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'first', files: [] })
-      await result.current.sendMessage({ text: 'second', files: [] })
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -400,7 +421,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'read a file', files: [] })
+      await result.current.sendMessage({ text: 'read a file', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -427,7 +448,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'go', files: [] })
+      await result.current.sendMessage({ text: 'go', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -462,7 +483,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -492,7 +513,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -539,7 +560,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => captured.onError('unavailable', 500))
 
@@ -553,7 +574,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -577,7 +598,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -606,7 +627,7 @@ describe('useAgentSession', () => {
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -705,7 +726,7 @@ describe('useAgentSession', () => {
     )
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     act(() => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -861,7 +882,7 @@ describe('useAgentSession', () => {
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
     await act(async () => {
-      await result.current.sendMessage({ text: 'hi', files: [] })
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
     })
     // Container-loss send → initializing, NOT unavailable.
     expect(result.current.instanceStatus).toBe('initializing')

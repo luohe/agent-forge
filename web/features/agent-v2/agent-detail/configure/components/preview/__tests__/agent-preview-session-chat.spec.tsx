@@ -65,7 +65,7 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
     systemNotices: [],
     pendingInteractions: [],
     runtimeState: null,
-    sendMessage: vi.fn(async () => {}),
+    sendMessage: vi.fn(async () => true),
     stop: vi.fn(),
     respondInteraction: vi.fn(async () => {}),
     setPermissionMode: vi.fn(async () => {}),
@@ -348,7 +348,7 @@ describe('AgentPreviewSessionChat', () => {
   })
 
   it('submits a running-turn message directly through the session transport', async () => {
-    const sendMessage = vi.fn(async () => {})
+    const sendMessage = vi.fn(async () => true)
     sessionState.current = makeSession({ isRunning: true, sendMessage })
     render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
 
@@ -357,7 +357,7 @@ describe('AgentPreviewSessionChat', () => {
     }
     await props.onSubmit?.('next turn')
 
-    expect(sendMessage).toHaveBeenCalledWith({ text: 'next turn', files: [] })
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'next turn', attachments: [], uploadIds: [] })
   })
 
   it('prevents duplicate stops and clears the pending state after stop settles', async () => {

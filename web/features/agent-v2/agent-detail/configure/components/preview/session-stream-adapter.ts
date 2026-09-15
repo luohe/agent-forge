@@ -13,6 +13,7 @@ export type SessionStreamEventName =
   | 'message'
   | 'agent_thought'
   | 'message_end'
+  | 'message_committed'
   | 'error'
   | 'system'
   | 'interaction_required'
@@ -49,6 +50,7 @@ export type SessionStreamEvent = {
   code?: string
   answer?: string
   clientMessageId?: string
+  userMessageUuid?: string
   // Structured tool activity, promoted from an `agent_thought` payload.
   tool?: SessionToolEvent
   // Anthropic message.id: groups a turn's fragments so the front-end can merge
@@ -168,6 +170,8 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     answer: typeof payload.answer === 'string' ? payload.answer : undefined,
     clientMessageId:
       typeof payload.client_message_id === 'string' ? payload.client_message_id : undefined,
+    userMessageUuid:
+      typeof payload.user_message_uuid === 'string' ? payload.user_message_uuid : undefined,
     tool: event === 'agent_thought' ? extractTool(payload) : undefined,
     messageId: normalizeId(payload.message_id),
     parentToolUseId: normalizeId(payload.parent_tool_use_id),

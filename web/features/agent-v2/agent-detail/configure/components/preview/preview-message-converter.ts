@@ -19,6 +19,7 @@ type MessagePart = Extract<ThreadMessageLike['content'], readonly unknown[]>[num
 type ToolCallArgs = Extract<MessagePart, { type: 'tool-call' }>['args']
 
 export const PREVIEW_TASK_LIST_TOOL_NAME = '__preview_task_list__'
+export const PREVIEW_ATTACHMENT_TOOL_NAME = '__preview_attachment__'
 
 type PreviewToolArtifact = {
   previewStatus: ToolInvocation['status']
@@ -68,7 +69,8 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
 
 export function toThreadMessageLike(message: PreviewChatMessage): ThreadMessageLike {
   const tools = message.toolInvocations ?? []
-  if (tools.length === 0 && !message.taskList?.length) {
+  const attachments = message.attachments ?? []
+  if (tools.length === 0 && !message.taskList?.length && attachments.length === 0) {
     return {
       id: message.id,
       role: message.role,
@@ -78,7 +80,15 @@ export function toThreadMessageLike(message: PreviewChatMessage): ThreadMessageL
   // Tools run to produce the answer, so their parts precede the answer text.
   // An empty answer (tool still running, no text yet) contributes no text part
   // so the message does not render a blank trailing line.
-  const parts: MessagePart[] = tools.map(toToolCallPart)
+  const parts: MessagePart[] = attachments.map((attachment, index) => ({
+    type: 'tool-call',
+    toolCallId: `attachment:${message.id}:${attachment.blockIndex ?? index}`,
+    toolName: PREVIEW_ATTACHMENT_TOOL_NAME,
+    args: {},
+    result: null,
+    artifact: { kind: 'preview-attachment', attachment, messageId: message.id },
+  }))
+  parts.push(...tools.map(toToolCallPart))
   if (message.taskList && message.taskList.length > 0) {
     parts.push({
       type: 'tool-call',

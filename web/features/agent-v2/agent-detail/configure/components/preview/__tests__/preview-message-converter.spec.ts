@@ -10,6 +10,7 @@ function msg(overrides: Partial<PreviewChatMessage> & { id: string }): PreviewCh
     status: overrides.status,
     toolInvocations: overrides.toolInvocations,
     taskList: overrides.taskList,
+    attachments: overrides.attachments,
   }
 }
 
@@ -19,6 +20,30 @@ describe('toThreadMessageLike', () => {
     expect(out.role).toBe('user')
     expect(out.id).toBe('u1')
     expect(out.content).toEqual([{ type: 'text', text: 'hello' }])
+  })
+
+  it('maps user attachments before text using the shared attachment part', () => {
+    const attachment = {
+      blockIndex: 2,
+      kind: 'image' as const,
+      name: 'photo.png',
+      mediaType: 'image/png',
+      size: 42,
+      width: 10,
+      height: 20,
+      previewable: true,
+      downloadable: true,
+    }
+    const out = toThreadMessageLike(
+      msg({ id: 'u1', role: 'user', content: 'look', attachments: [attachment] }),
+    )
+    expect(out.content).toEqual([
+      expect.objectContaining({
+        toolName: '__preview_attachment__',
+        artifact: { kind: 'preview-attachment', attachment, messageId: 'u1' },
+      }),
+      { type: 'text', text: 'look' },
+    ])
   })
 
   it('maps an assistant message to an assistant ThreadMessageLike with a text part', () => {

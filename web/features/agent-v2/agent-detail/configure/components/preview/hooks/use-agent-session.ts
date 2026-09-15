@@ -13,6 +13,7 @@
 // plus a per-message error status — the initial return is a valid empty state,
 // so the UI never white-screens.
 
+import type { MessageAttachment } from '../attachments/types'
 import type {
   PendingInteraction,
   RuntimeStateView,
@@ -21,7 +22,6 @@ import type {
 } from '../session-command-state'
 import type { SessionStreamEvent } from '../session-stream-adapter'
 import type {
-  PreviewFileRef,
   ProjectedMessage,
   ResolveInteractionBody,
   SessionTransport,
@@ -47,11 +47,13 @@ export type PreviewChatMessage = {
   status?: PreviewMessageStatus
   toolInvocations?: ToolInvocation[]
   taskList?: PreviewTask[]
+  attachments?: MessageAttachment[]
 }
 
 export type SendMessageInput = {
   text: string
-  files: PreviewFileRef[]
+  attachments: MessageAttachment[]
+  uploadIds: string[]
 }
 
 // A non-conversational SDK notice surfaced to the UI (init / task_* / rate_limit
@@ -86,7 +88,7 @@ export type UseAgentSessionResult = {
   // Current session model + permission mode (+ role-resolved menus), or null
   // until the first runtime_state arrives.
   runtimeState: RuntimeStateView | null
-  sendMessage: (input: SendMessageInput) => Promise<void>
+  sendMessage: (input: SendMessageInput) => Promise<boolean>
   stop: () => void
   // Answer a pending interaction (allow/deny + optional answers/plan decision).
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
@@ -144,12 +146,25 @@ function newId(): string {
 function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
   return messages.map((m) => {
     const toolInvocations = toolEventsToInvocations(m.tool_events)
+    const attachments: MessageAttachment[] = (m.attachments ?? []).map((attachment) => ({
+      blockIndex: attachment.block_index,
+      kind: attachment.kind,
+      name: attachment.name,
+      originalName: attachment.original_name,
+      mediaType: attachment.media_type,
+      size: attachment.size,
+      width: attachment.width ?? null,
+      height: attachment.height ?? null,
+      previewable: attachment.previewable,
+      downloadable: attachment.downloadable,
+    }))
     return {
       id: typeof m.id === 'string' ? m.id : newId(),
       role: m.role === 'user' ? 'user' : 'assistant',
       content: typeof m.content === 'string' ? m.content : '',
       status: 'done',
       ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
     }
   })
 }
@@ -289,6 +304,17 @@ export function useAgentSession({
         setError(null)
         setInstanceStatus((s) => (s === 'initializing' ? 'ready' : s))
         break
+      case 'message_committed':
+        if (event.clientMessageId && event.userMessageUuid) {
+          setHistory((items) =>
+            items.map((item) =>
+              item.clientMessageId === event.clientMessageId
+                ? { ...item, id: event.userMessageUuid!, status: 'done' }
+                : item,
+            ),
+          )
+        }
+        break
       case 'message_end':
         break
       case 'error':
@@ -362,20 +388,28 @@ export function useAgentSession({
   }, [transport, onSessionIdChange])
 
   const sendMessage = useCallback(
-    async ({ text, files }: SendMessageInput) => {
+    async ({ text, attachments, uploadIds }: SendMessageInput) => {
+      if (!text.trim() && uploadIds.length === 0) return false
       const clientMessageId = newId()
       // Local activity: a late history fetch must not clobber this optimistic turn.
       hasLocalActivityRef.current = true
       setHistory((items) => [
         ...items,
-        { id: clientMessageId, role: 'user', content: text, clientMessageId, status: 'sending' },
+        {
+          id: clientMessageId,
+          role: 'user',
+          content: text,
+          clientMessageId,
+          status: 'sending',
+          attachments,
+        },
       ])
       let activeSessionId: string
       try {
         activeSessionId = await ensureSession()
       } catch {
         setInstanceStatus('unavailable')
-        return
+        return false
       }
       // Inject the message (POST → ack). This works mid-turn: the backend
       // interleaves it as a new turn without interrupting a running one. The
@@ -384,14 +418,21 @@ export function useAgentSession({
       try {
         await transport.sendMessage({
           sessionId: activeSessionId,
-          body: { client_message_id: clientMessageId, text, files },
+          body: { client_message_id: clientMessageId, text, upload_ids: uploadIds },
         })
       } catch (error) {
         const code = error instanceof SendMessageError ? error.code : undefined
         const httpStatus = error instanceof SendMessageError ? error.httpStatus : undefined
         if (code) handleStreamError(code, httpStatus)
         else setInstanceStatus('unavailable')
+        setHistory((items) =>
+          items.map((item) =>
+            item.clientMessageId === clientMessageId ? { ...item, status: 'error' } : item,
+          ),
+        )
+        return false
       }
+      return true
     },
     [transport, ensureSession, handleStreamError],
   )

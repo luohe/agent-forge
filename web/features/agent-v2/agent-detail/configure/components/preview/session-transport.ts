@@ -16,6 +16,7 @@
 // list/get/stop/create/upload move to `consoleClient`; only `streamMessage`
 // (SSE) stays hand-written. The SSE reader mirrors `sseGeneratorPost`.
 
+import type { UploadedAttachment } from './attachments/types'
 import type { ProjectedToolEvent } from './session-command-state'
 import type { SessionStreamEvent } from './session-stream-adapter'
 import Cookies from 'js-cookie'
@@ -37,6 +38,12 @@ export type PreviewFileRef = {
   name: string
 }
 
+export type AttachmentContentRef = {
+  sessionId: string
+  messageId: string
+  blockIndex: number
+}
+
 export type SessionSummary = {
   session_id: string
   // Populated by the node's list projection: a human title (may be empty) and
@@ -53,6 +60,18 @@ export type ProjectedMessage = {
   role?: string
   content?: string
   tool_events?: ProjectedToolEvent[]
+  attachments?: Array<{
+    block_index: number
+    kind: 'image' | 'document'
+    name: string
+    original_name?: string | null
+    media_type: string
+    size: number
+    width?: number | null
+    height?: number | null
+    previewable: boolean
+    downloadable: boolean
+  }>
   run_id?: string | null
   [key: string]: unknown
 }
@@ -62,7 +81,7 @@ export type SendMessageArgs = {
   body: {
     client_message_id: string
     text: string
-    files: PreviewFileRef[]
+    upload_ids: string[]
   }
 }
 
@@ -109,6 +128,8 @@ export type SessionTransport = {
   setPermissionMode: (sessionId: string, mode: string, clientRequestId: string) => Promise<void>
   setModel: (sessionId: string, model: string | null, clientRequestId: string) => Promise<void>
   uploadFile: (file: File) => Promise<PreviewFileRef>
+  uploadAttachment?: (file: File, signal?: AbortSignal) => Promise<UploadedAttachment>
+  getAttachmentContent?: (ref: AttachmentContentRef, download?: boolean) => Promise<Blob>
 }
 
 export type ResolveInteractionBody = {
@@ -279,6 +300,43 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     })
   }
 
+  async function uploadAttachment(file: File, signal?: AbortSignal): Promise<UploadedAttachment> {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await globalThis.fetch(
+      `${API_PREFIX}/agent/${agentId}/preview/attachments/uploads`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: new Headers({ [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '' }),
+        body: form,
+        signal,
+      },
+    )
+    if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
+    const data = await res.json()
+    return {
+      uploadId: data.upload_id,
+      name: data.name,
+      mediaType: data.media_type,
+      size: data.size,
+      width: data.width ?? null,
+      height: data.height ?? null,
+      expiresAt: data.expires_at,
+    }
+  }
+
+  async function getAttachmentContent(ref: AttachmentContentRef, download = false): Promise<Blob> {
+    const query = download ? '?download=true' : ''
+    const url = `${API_PREFIX}/${basePath}/${ref.sessionId}/messages/${ref.messageId}/attachments/${ref.blockIndex}/content${query}`
+    const res = await globalThis.fetch(url, {
+      credentials: 'include',
+      headers: new Headers({ [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '' }),
+    })
+    if (!res.ok) throw new Error(`attachment download failed: ${res.status}`)
+    return res.blob()
+  }
+
   async function uploadFile(file: File): Promise<PreviewFileRef> {
     const form = new FormData()
     form.append('file', file)
@@ -308,6 +366,8 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     setPermissionMode,
     setModel,
     uploadFile,
+    uploadAttachment,
+    getAttachmentContent,
   }
 }
 
@@ -411,7 +471,11 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
       credentials: 'include',
       redirect: 'follow',
       headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ client_message_id: body.client_message_id, text: body.text }),
+      body: JSON.stringify({
+        client_message_id: body.client_message_id,
+        text: body.text,
+        upload_ids: body.upload_ids,
+      }),
     })
     if (/^[23]\d{2}$/.test(String(res.status))) return
     const data = (await res.json().catch(() => ({}))) as { code?: string }
@@ -553,11 +617,42 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     await assertPublishedCommandSucceeded(response)
   }
 
-  // Published attachments are unsupported (the backend rejects them with 422); a
-  // clear client-side error keeps the contract explicit rather than posting a
-  // request the runtime will refuse.
   async function uploadFile(): Promise<PreviewFileRef> {
-    throw new Error('file upload is not supported for published sessions')
+    throw new Error('workspace file upload is not supported for published sessions')
+  }
+
+  async function uploadAttachment(file: File, signal?: AbortSignal): Promise<UploadedAttachment> {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await globalThis.fetch(`${PUBLIC_API_PREFIX}/agent/attachments/uploads`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: publishedAuthHeaders(shareCode),
+      body: form,
+      signal,
+    })
+    if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
+    const data = await res.json()
+    return {
+      uploadId: data.upload_id,
+      name: data.name,
+      mediaType: data.media_type,
+      size: data.size,
+      width: data.width ?? null,
+      height: data.height ?? null,
+      expiresAt: data.expires_at,
+    }
+  }
+
+  async function getAttachmentContent(ref: AttachmentContentRef, download = false): Promise<Blob> {
+    const query = download ? '?download=true' : ''
+    const url = `${basePath}/${ref.sessionId}/messages/${ref.messageId}/attachments/${ref.blockIndex}/content${query}`
+    const res = await globalThis.fetch(url, {
+      credentials: 'include',
+      headers: publishedAuthHeaders(shareCode),
+    })
+    if (!res.ok) throw new Error(`attachment download failed: ${res.status}`)
+    return res.blob()
   }
 
   return {
@@ -571,5 +666,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     setPermissionMode,
     setModel,
     uploadFile,
+    uploadAttachment,
+    getAttachmentContent,
   }
 }
