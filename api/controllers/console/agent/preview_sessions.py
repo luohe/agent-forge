@@ -51,6 +51,14 @@ from libs.login import login_required
 from models import Account
 
 _MAX_TEXT_BYTES = 65536
+_MAX_ATTACHMENT_UPLOAD_BYTES = 15 * 1024 * 1024
+
+
+def _read_upload_with_limit(uploaded) -> bytes:
+    content = uploaded.stream.read(_MAX_ATTACHMENT_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_ATTACHMENT_UPLOAD_BYTES:
+        raise MessageTooLargeHTTPError()
+    return content
 
 
 class PreviewFileRef(BaseModel):
@@ -370,7 +378,7 @@ class PreviewAttachmentUploadApi(Resource):
                 _runtime_request(current_user, agent_id),
                 filename=uploaded.filename or "file",
                 media_type=uploaded.mimetype or "application/octet-stream",
-                content=uploaded.read(),
+                content=_read_upload_with_limit(uploaded),
             )
         )
         return metadata, 201

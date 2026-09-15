@@ -57,6 +57,17 @@ from core.agent_sdk.application.session_runtime.errors import (
 from core.agent_sdk.permission_modes import SessionPermissionMode
 from models import App, EndUser
 
+_MAX_ATTACHMENT_UPLOAD_BYTES = 15 * 1024 * 1024
+
+
+def _read_upload_with_limit(uploaded) -> bytes:
+    content = uploaded.stream.read(_MAX_ATTACHMENT_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_ATTACHMENT_UPLOAD_BYTES:
+        from controllers.web.error import WorkspaceOperationTooLargeHTTPError
+
+        raise WorkspaceOperationTooLargeHTTPError()
+    return content
+
 
 class PublishedAttachmentPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -196,7 +207,7 @@ class PublishedAttachmentUploadApi(WebApiResource):
                 _published_request(app_model, end_user),
                 filename=uploaded.filename or "file",
                 media_type=uploaded.mimetype or "application/octet-stream",
-                content=uploaded.read(),
+                content=_read_upload_with_limit(uploaded),
             )
         )
         return metadata, 201
