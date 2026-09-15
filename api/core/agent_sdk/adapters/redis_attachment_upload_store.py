@@ -78,7 +78,7 @@ end
 claim_id = prior_claim or claim_id
 for i, record in ipairs(records) do
   record.status, record.claim_id = 'claimed', claim_id
-  record.claim_until, record.client_message_id = now + lease, client_id
+  record.claim_until, record.client_message_id, record.completed_claim_id = now + lease, client_id, nil
   redis.call('SET', KEYS[i], cjson.encode(record), 'KEEPTTL')
 end
 local result = {'OK', claim_id}
@@ -87,27 +87,36 @@ return result
 """
 
 ROLLBACK_UPLOADS_LUA = """-- attachment-rollback-v1
+local duplicate = true
 for _, key in ipairs(KEYS) do
   local raw = redis.call('GET', key)
   if not raw then return {'ERR_NOT_FOUND'} end
   local ok, record = pcall(cjson.decode, raw)
-  if not ok or record.status ~= 'claimed' or record.claim_id ~= ARGV[1] then return {'ERR_NOT_READY'} end
+  if not ok then return {'ERR_NOT_READY'} end
+  if record.status == 'claimed' and record.claim_id == ARGV[1] then duplicate = false
+  elseif record.status ~= 'ready' or record.completed_claim_id ~= ARGV[1] then return {'ERR_NOT_READY'} end
 end
+if duplicate then return {'OK'} end
 for _, key in ipairs(KEYS) do
   local record = cjson.decode(redis.call('GET', key))
-  record.status, record.claim_id, record.claim_until, record.client_message_id = 'ready', nil, nil, nil
+  record.status, record.completed_claim_id = 'ready', record.claim_id
+  record.claim_id, record.claim_until, record.client_message_id = nil, nil, nil
   redis.call('SET', key, cjson.encode(record), 'KEEPTTL')
 end
 return {'OK'}
 """
 
 CONSUME_UPLOADS_LUA = """-- attachment-consume-v1
+local duplicate = true
 for _, key in ipairs(KEYS) do
   local raw = redis.call('GET', key)
   if not raw then return {'ERR_NOT_FOUND'} end
   local ok, record = pcall(cjson.decode, raw)
-  if not ok or record.status ~= 'claimed' or record.claim_id ~= ARGV[1] then return {'ERR_NOT_READY'} end
+  if not ok or record.claim_id ~= ARGV[1] then return {'ERR_NOT_READY'} end
+  if record.status == 'claimed' then duplicate = false
+  elseif record.status ~= 'consumed' then return {'ERR_NOT_READY'} end
 end
+if duplicate then return {'OK'} end
 for _, key in ipairs(KEYS) do
   local record = cjson.decode(redis.call('GET', key))
   local tombstone = {upload_id=record.upload_id, tenant_id=record.tenant_id,

@@ -181,6 +181,7 @@ def _make_app(
         file_store_factory=file_store_factory,
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=attachment_state_store,
+        completion_token="completion-secret",
         apps_root=str(tmp_root),
         container_cleaner=cleaner,
     )
@@ -196,6 +197,98 @@ def _bind(manager: FakeContainerManager, tmp_root, *, app_id: str = "app-1", rol
 def _file_query(scope: str = "workspace", path: str | None = None) -> str:
     query = f"instance_id=instance-1&generation=3&scope={scope}"
     return f"{query}&path={path}" if path else query
+
+
+class FakeCompletionStore:
+    def __init__(self) -> None:
+        self.consumed: list[tuple] = []
+        self.rolled_back: list[tuple] = []
+
+    def consume(self, scope, upload_ids, claim_id):
+        self.consumed.append((scope, tuple(upload_ids), claim_id))
+
+    def rollback(self, scope, upload_ids, claim_id):
+        self.rolled_back.append((scope, tuple(upload_ids), claim_id))
+
+
+# --- reliable internal completion -------------------------------------------
+
+
+def test_internal_completion_consumes_after_identity_and_token_validation(tmp_path) -> None:
+    async def run() -> None:
+        state = FakeCompletionStore()
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/completions",
+                headers={"Authorization": "Bearer completion-secret"},
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "tenant_id": "tenant-1",
+                    "claim_id": "claim-1",
+                    "upload_ids": ["upload-1"],
+                    "outcome": "committed",
+                },
+            )
+            assert response.status == 200
+            assert len(state.consumed) == 1
+            assert state.consumed[0][1:] == (("upload-1",), "claim-1")
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_internal_completion_rejects_stale_instance_without_touching_claim(tmp_path) -> None:
+    async def run() -> None:
+        state = FakeCompletionStore()
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/completions",
+                headers={"Authorization": "Bearer completion-secret"},
+                json={
+                    "instance_id": "old-instance",
+                    "generation": 2,
+                    "tenant_id": "tenant-1",
+                    "claim_id": "claim-1",
+                    "upload_ids": ["upload-1"],
+                    "outcome": "failed",
+                },
+            )
+            assert response.status == 409
+            assert state.consumed == []
+            assert state.rolled_back == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_internal_completion_rejects_missing_auth(tmp_path) -> None:
+    async def run() -> None:
+        state = FakeCompletionStore()
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/completions",
+                json={"instance_id": "instance-1", "generation": 3},
+            )
+            assert response.status == 401
+        finally:
+            await client.close()
+
+    asyncio.run(run())
 
 
 # --- startup cleanup (plan Step 1) -------------------------------------------

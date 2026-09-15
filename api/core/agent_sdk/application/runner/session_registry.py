@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
-from core.agent_sdk.application.runner.session_actor import SessionActor
+from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor
 
 
 class SessionRegistry:
@@ -25,9 +25,11 @@ class SessionRegistry:
         self,
         runtime_factory: Callable[[str], SdkRuntimePort],
         options_factory: Callable[[str], Any] | None = None,
+        completion_callback: CompletionCallback | None = None,
     ) -> None:
         self._runtime_factory = runtime_factory
         self._options_factory = options_factory or (lambda _session_id: None)
+        self._completion_callback = completion_callback
         self._actors: dict[str, SessionActor] = {}
         self._lock = asyncio.Lock()
 
@@ -41,6 +43,7 @@ class SessionRegistry:
                 session_id=session_id,
                 runtime=self._runtime_factory(session_id),
                 options=self._options_factory(session_id),
+                completion_callback=self._completion_callback,
             )
             await actor.start()
             self._actors[session_id] = actor

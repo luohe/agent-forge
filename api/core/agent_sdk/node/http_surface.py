@@ -54,6 +54,7 @@ _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _ATTACHMENT_CLAIMS_KEY = web.AppKey("attachment_claims", dict)
+_COMPLETION_TOKEN_KEY = web.AppKey("completion_token", str)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 
@@ -311,6 +312,52 @@ async def _messages(request: web.Request) -> web.Response:
             await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim.claim_id)
         raise
     return web.json_response(result)
+
+
+async def _completion(request: web.Request) -> web.Response:
+    """Finalize an attachment claim from the Runner's authenticated internal callback."""
+    import secrets
+
+    from core.agent_sdk.application.attachments.contracts import AttachmentScope
+    from core.agent_sdk.application.attachments.errors import AttachmentUploadNotFound, AttachmentUploadNotReady
+
+    provided = request.headers.get("Authorization", "")
+    if not secrets.compare_digest(provided, f"Bearer {request.app[_COMPLETION_TOKEN_KEY]}"):
+        raise web.HTTPUnauthorized(text=json.dumps({"code": "unauthorized"}), content_type="application/json")
+    key = _key(request)
+    body = await request.json()
+    instance_id, generation = body.get("instance_id"), body.get("generation")
+    tenant_id, claim_id, upload_ids, outcome = (
+        body.get("tenant_id"), body.get("claim_id"), body.get("upload_ids"), body.get("outcome")
+    )
+    if (
+        not isinstance(instance_id, str)
+        or not isinstance(generation, int)
+        or not isinstance(tenant_id, str)
+        or not isinstance(claim_id, str)
+        or not isinstance(upload_ids, list)
+        or not upload_ids
+        or any(not isinstance(upload_id, str) or not upload_id for upload_id in upload_ids)
+        or outcome not in {"committed", "failed"}
+    ):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_completion"}), content_type="application/json")
+    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    if await manager.data_path(key, instance_id=instance_id, generation=generation) is None:
+        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
+    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    if state_store is None:
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+        )
+    scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
+    operation = state_store.consume if outcome == "committed" else state_store.rollback
+    try:
+        await asyncio.to_thread(operation, scope, upload_ids, claim_id)
+    except (AttachmentUploadNotFound, AttachmentUploadNotReady) as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "attachment_claim_mismatch"}), content_type="application/json"
+        ) from error
+    return web.json_response({"completed": True})
 
 
 async def _consume_committed_attachments(app: web.Application, key: RuntimeInstanceKey, frame: bytes) -> None:
@@ -1041,6 +1088,7 @@ def create_node_app(
     container_cleaner: _ContainerCleaner | None = None,
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, object], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
+    completion_token: str | None = None,
 ) -> web.Application:
     app = web.Application()
     app[_NODE_ID_KEY] = node_id
@@ -1052,6 +1100,7 @@ def create_node_app(
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
     if attachment_state_store is not None:
         app[_ATTACHMENT_STATE_STORE_KEY] = attachment_state_store
+    app[_COMPLETION_TOKEN_KEY] = completion_token or ""
     app[_APPS_ROOT_KEY] = apps_root
 
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
@@ -1059,6 +1108,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/destroy", _destroy)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
+    app.router.add_post(f"{prefix}/internal/completions", _completion)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/interactions/{{request_id}}/resolve", _resolve_interaction)

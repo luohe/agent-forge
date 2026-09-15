@@ -71,6 +71,7 @@ class RuntimeUserInput(BaseModel):
     text: str = ""
     attachments: list[RuntimeAttachment] = Field(default_factory=list)
     claim_id: str | None = None
+    tenant_id: str | None = None
 
 
 class SendMessageCommand(RuntimeUserInput):

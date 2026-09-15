@@ -28,6 +28,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
     RuntimeLaunchRequest,
     build_options,
 )
+from core.agent_sdk.adapters.node_completion_reporter import NodeCompletionReporter
 from core.agent_sdk.application.runner.http_surface import create_runner_app
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
@@ -66,6 +67,7 @@ def build_registry(
     claude_config_dir: str,
     model: str | None,
     launch_config: dict[str, Any] | None = None,
+    completion_callback=None,
 ) -> SessionRegistry:
     """Wire a SessionRegistry whose actors open real SDK sessions for this App."""
     runtime = ClaudeAgentSdkRuntime()
@@ -89,7 +91,11 @@ def build_registry(
             )
         )
 
-    return SessionRegistry(runtime_factory=runtime_factory, options_factory=options_factory)
+    return SessionRegistry(
+        runtime_factory=runtime_factory,
+        options_factory=options_factory,
+        completion_callback=completion_callback,
+    )
 
 
 def build_app() -> web.Application:
@@ -105,9 +111,33 @@ def build_app() -> web.Application:
     # model reaches the Runner without plumbing a second env name end to end.
     model = os.environ.get("AGENT_RUNNER_MODEL") or os.environ.get("ANTHROPIC_MODEL") or None
     launch_config = load_launch_config(os.environ.get(_LAUNCH_CONFIG_ENV))
+    completion_callback = None
+    completion_env = {
+        name: os.environ.get(name)
+        for name in (
+            "AGENT_NODE_CALLBACK_URL",
+            "AGENT_RUNTIME_APP_ID",
+            "AGENT_RUNTIME_ROLE",
+            "AGENT_RUNTIME_INSTANCE_ID",
+            "AGENT_RUNTIME_GENERATION",
+        )
+    }
+    if all(completion_env.values()):
+        completion_callback = NodeCompletionReporter(
+            node_url=completion_env["AGENT_NODE_CALLBACK_URL"] or "",
+            app_id=completion_env["AGENT_RUNTIME_APP_ID"] or "",
+            runtime_role=completion_env["AGENT_RUNTIME_ROLE"] or "",
+            instance_id=completion_env["AGENT_RUNTIME_INSTANCE_ID"] or "",
+            generation=int(completion_env["AGENT_RUNTIME_GENERATION"] or "0"),
+            token=token,
+        )
 
     registry = build_registry(
-        workspace=workspace, claude_config_dir=claude_config_dir, model=model, launch_config=launch_config
+        workspace=workspace,
+        claude_config_dir=claude_config_dir,
+        model=model,
+        launch_config=launch_config,
+        completion_callback=completion_callback,
     )
     session_reader = ClaudeSdkSessionReader(directory=workspace)
     return create_runner_app(registry=registry, token=token, session_reader=session_reader)

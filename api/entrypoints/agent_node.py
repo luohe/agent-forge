@@ -70,6 +70,7 @@ def build_node_app(*, runner_token: str) -> web.Application:
         runner_token=runner_token,
         provider_env=_provider_env(),
         default_layer_size=layer_size,
+        node_callback_url=internal_url,
     )
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
     cleaner = DockerContainerCleaner(docker_client)
@@ -99,6 +100,7 @@ def build_node_app(*, runner_token: str) -> web.Application:
         file_store_factory=file_store_factory,
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=RedisAttachmentUploadStore(redis.from_url(_redis_url(dify_config))),
+        completion_token=runner_token,
         apps_root=apps_root,
         container_cleaner=cleaner,
     )

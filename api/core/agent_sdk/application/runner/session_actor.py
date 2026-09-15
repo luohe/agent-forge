@@ -27,9 +27,9 @@ import asyncio
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from core.agent_sdk.application.contracts import (
     ResolveInteractionCommand,
@@ -74,6 +74,21 @@ class RuntimeControlError(RuntimeError):
     """The live SDK client rejected a serialized runtime control command."""
 
 
+@dataclass(frozen=True)
+class MessageCompletion:
+    """Reliable attachment-claim outcome emitted independently of SSE subscribers."""
+
+    session_id: str
+    client_message_id: str
+    tenant_id: str
+    claim_id: str
+    upload_ids: tuple[str, ...]
+    outcome: Literal["committed", "failed"]
+
+
+CompletionCallback = Callable[[MessageCompletion], Awaitable[None]]
+
+
 _QueuedCommand = SendMessageCommand | StopCommand | _ControlCommand | _PendingControl
 
 
@@ -93,10 +108,17 @@ _PING = object()
 class SessionActor:
     """Owns one Session's writer/reader coroutines and its SSE event stream."""
 
-    def __init__(self, session_id: str, runtime: SdkRuntimePort, options: Any = None) -> None:
+    def __init__(
+        self,
+        session_id: str,
+        runtime: SdkRuntimePort,
+        options: Any = None,
+        completion_callback: CompletionCallback | None = None,
+    ) -> None:
         self._session_id = session_id
         self._runtime_port = runtime
         self._options = options
+        self._completion_callback = completion_callback
 
         self._commands: asyncio.Queue[_QueuedCommand] = asyncio.Queue()
         # Per-subscriber broadcast: each events() subscription gets its own queue,
@@ -363,6 +385,7 @@ class SessionActor:
         except Exception:
             self._pending_run_ids.pop()
             self._pending_inputs.pop()
+            await self._report_completion(command, committed=False)
             if not self._pending_run_ids:
                 self._idle_event.set()
             raise
@@ -518,7 +541,8 @@ class SessionActor:
             aborting = result_run_id in self._aborting_run_ids
             if consumes_pending_run and self._pending_inputs:
                 user_input = self._pending_inputs[0]
-                if not aborting and message.status == "success":
+                committed = not aborting and message.status == "success"
+                if committed:
                     uuid_reader = getattr(self._session, "current_user_message_uuid", None)
                     user_message_uuid = await uuid_reader() if uuid_reader is not None else None
                     if user_message_uuid:
@@ -534,6 +558,7 @@ class SessionActor:
                                 sdk_session_id=self._sdk_session_id,
                             )
                         )
+                await self._report_completion(user_input, committed=committed)
                 self._pending_inputs.popleft()
             await self._finish_run(message, result_run_id, aborting, consumes_pending_run)
             return
@@ -625,6 +650,29 @@ class SessionActor:
             self._idle_event.set()
 
     # -- helpers --------------------------------------------------------------
+
+    async def _report_completion(self, user_input: SendMessageCommand, *, committed: bool) -> None:
+        if (
+            self._completion_callback is None
+            or not user_input.tenant_id
+            or not user_input.claim_id
+            or not user_input.attachments
+        ):
+            return
+        completion = MessageCompletion(
+            session_id=self._session_id,
+            client_message_id=user_input.client_message_id,
+            tenant_id=user_input.tenant_id,
+            claim_id=user_input.claim_id,
+            upload_ids=tuple(item.upload_id for item in user_input.attachments),
+            outcome="committed" if committed else "failed",
+        )
+        try:
+            await self._completion_callback(completion)
+        except Exception:
+            # Completion reporting must not kill the actor's sole SDK reader. The
+            # reporter owns bounded retries and logs only opaque identifiers.
+            return
 
     async def _emit(self, event: SseEvent) -> None:
         # Fan out to every current subscriber (broadcast). Iterate a snapshot so

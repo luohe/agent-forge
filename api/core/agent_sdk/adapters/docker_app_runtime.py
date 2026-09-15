@@ -70,12 +70,14 @@ class DockerAppRuntime:
         runner_token: str,
         provider_env: dict[str, str] | None = None,
         default_layer_size: str = _DEFAULT_LAYER_SIZE,
+        node_callback_url: str | None = None,
     ) -> None:
         self.client = client
         self._image = image
         self._runner_token = runner_token
         self._provider_env = dict(provider_env or {})
         self._default_layer_size = default_layer_size
+        self._node_callback_url = node_callback_url
 
     async def ensure_instance(
         self,
@@ -170,7 +172,7 @@ class DockerAppRuntime:
             "storage_opt": {"size": self._default_layer_size},
             "mounts": self._mounts(data_path),
             "ports": {_RUNNER_PORT: ("127.0.0.1", None)},  # random loopback host port
-            "environment": self._environment(runtime_env),
+            "environment": self._environment(key, instance_id, generation, runtime_env),
             "labels": {
                 _APP_LABEL: key.app_id,
                 _ROLE_LABEL: key.role.value,
@@ -190,13 +192,19 @@ class DockerAppRuntime:
             Mount(target=_ATTACHMENTS_MOUNT, source=f"{base}/attachments", type="bind", read_only=True),
         ]
 
-    def _environment(self, runtime_env: dict[str, str]) -> dict[str, str]:
+    def _environment(
+        self, key: RuntimeInstanceKey, instance_id: str, generation: int, runtime_env: dict[str, str]
+    ) -> dict[str, str]:
         # Platform-owned container control vars: the Runner boot contract and the
         # hardened paths. Laid down LAST so neither the node-level provider_env nor
         # a tenant's per-agent runtime_env can overwrite them.
         platform_env = {
             "MODE": "agent_runner",  # entrypoint.sh dispatches this to the in-container Runner
             "AGENT_RUNNER_TOKEN": self._runner_token,
+            "AGENT_RUNTIME_APP_ID": key.app_id,
+            "AGENT_RUNTIME_ROLE": key.role.value,
+            "AGENT_RUNTIME_INSTANCE_ID": instance_id,
+            "AGENT_RUNTIME_GENERATION": str(generation),
             "AGENT_RUNNER_WORKSPACE": _WORKSPACE_MOUNT,
             "CLAUDE_CONFIG_DIR": _CLAUDE_MOUNT,
             "HOME": f"{_RUNTIME_DIR}/home",
@@ -206,6 +214,8 @@ class DockerAppRuntime:
             "NPM_CONFIG_CACHE": f"{_RUNTIME_DIR}/cache/npm",
             "PATH": f"{_RUNTIME_DIR}/bin:{_VENV_BIN}:/usr/local/bin:/usr/bin:/bin",
         }
+        if self._node_callback_url:
+            platform_env["AGENT_NODE_CALLBACK_URL"] = self._node_callback_url
         env: dict[str, str] = {}
         # Node-level provider credentials (fallback), then the per-agent increment
         # (tenant key/model/declared vars) which overrides the shared node key,
