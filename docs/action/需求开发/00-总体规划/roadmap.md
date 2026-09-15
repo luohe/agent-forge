@@ -59,6 +59,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 | 需求 | 状态 | 优先级 | 依赖 / 说明 |
 |---|---|---|---|
 | [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | Preview 功能主体已实现；目标环境真实 E2E、容器规格、storage-opt 配额、节点不可用场景均待执行，未通过前不得宣称发布完成 |
+| [agent-service-api](../01-需求池/agent-service-api.md) | 已确认 | **P0** | 复用 Dify App API Key 外壳，接入 Published Claude Agent Runtime；同一 Run 同时支持 blocking JSON 与 streaming SSE，blocking 使用 `dontAsk` |
 | [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 2026-09-03、commit `8bca5a5f` 删除旧全局 Worker + Redis 队列 + CLI subprocess + 三个旧 chat 端点；**主聊天切 app-runtime 与 release gate 均未完成**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
 | [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
 
@@ -71,6 +72,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 | [agent-edit-publish-frontend](../01-需求池/agent-edit-publish-frontend.md) | 草稿 | 中 | edit/publish 前端界面（母需求，assistant-ui 是其实现选型）|
 | [agent-preview-claude-native-ui](../01-需求池/agent-preview-claude-native-ui.md) | 进行中 | **P0** | 通用 Preview UI 与 TaskCreate/TaskUpdate/TaskGet/TaskList 聚合卡片均已完成代码、自动化测试和真实 Preview 验收；整体需求仍按 PRD 的其他完成条件保持进行中 |
 | [agent-workspace-files](../01-需求池/agent-workspace-files.md) | 进行中 | 中 | Node Agent 宿主机文件/目录 CRUD、递归删除、重命名和移动；安全 POSIX active store，后续 OpenDAL S3 快照/物化 |
+| [agent-chat-attachments](../01-需求池/agent-chat-attachments.md) | 已确认 | 中 | Preview/Published 聊天直接上传附件；逐文件临时上传，上传完成后发送，Claude transcript 为事实源，历史严格复用 SDK 当前链 |
 | [contracts-regeneration-fix](../01-需求池/contracts-regeneration-fix.md) | 草稿 | P1 | 契约生成体系修复（重新生成即删活接口，前端 session-transport 待迁 consoleClient）|
 | [agent-detail-observability](../01-需求池/agent-detail-observability.md) | 草稿 | 中 | 详情页 logs/monitoring 面板 + ServiceApi/api-keys 卡（卡2）；三者均接老 Dify 数据源/引擎（Conversation/Message 表、`/chat-messages` service API），需基于 Claude runtime 重建数据源与 API-Key 入口（待 ADR 定 A1/A2）；同批仅卡1 WebApp 分享卡先做 |
 | [agent-webapp-site-branding](../01-需求池/agent-webapp-site-branding.md) | 草稿 | 中 | agent 运行页（Claude 原生 UI）只渲染 site 的 title+图标，品牌设置里的描述/主题色/输入框提示/版权等填了不展示（数据已通，UI 未接）；实现后恢复详情页"品牌设置"按钮 |
