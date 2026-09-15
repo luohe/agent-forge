@@ -313,7 +313,7 @@ async def _messages(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
-async def _consume_committed_attachments(request: web.Request, key: RuntimeInstanceKey, frame: bytes) -> None:
+async def _consume_committed_attachments(app: web.Application, key: RuntimeInstanceKey, frame: bytes) -> None:
     """Commit a claimed batch when the Runner confirms the SDK user message UUID."""
     if not frame.startswith(b"data:"):
         return
@@ -326,11 +326,11 @@ async def _consume_committed_attachments(request: web.Request, key: RuntimeInsta
     event_name = payload.get("event")
     if event_name == "error":
         client_message_id = payload.get("client_message_id")
-        claim = request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
+        claim = app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
         if claim is not None:
             scope, upload_ids, _data_path, _attachments, claim_id = claim
-            request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
-            state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+            app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
+            state_store = app.get(_ATTACHMENT_STATE_STORE_KEY)
             if state_store is not None:
                 try:
                     await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim_id)
@@ -342,24 +342,24 @@ async def _consume_committed_attachments(request: web.Request, key: RuntimeInsta
     claim_id, upload_ids = payload.get("claim_id"), payload.get("upload_ids")
     if not isinstance(claim_id, str) or not isinstance(upload_ids, list) or not upload_ids:
         return
-    claim = request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
+    claim = app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
     if claim is None:
         logger.warning("message_committed referenced an unknown attachment claim %s", claim_id)
         return
     scope, claimed_upload_ids, data_path, attachments = claim
     client_message_id = payload.get("client_message_id")
     if isinstance(client_message_id, str):
-        request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
+        app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
     if tuple(upload_ids) != claimed_upload_ids:
         logger.error("message_committed upload ids do not match claim %s", claim_id)
         return
-    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    state_store = app.get(_ATTACHMENT_STATE_STORE_KEY)
     if state_store is None:
         logger.error("message_committed cannot consume attachments: state store unavailable")
         return
     try:
         await asyncio.to_thread(state_store.consume, scope, upload_ids, claim_id)
-        store = request.app[_ATTACHMENT_STORE_FACTORY_KEY](key, data_path, scope)
+        store = app[_ATTACHMENT_STORE_FACTORY_KEY](key, data_path, scope)
         with store:
             for attachment in attachments:
                 try:
@@ -388,10 +388,10 @@ async def _events(request: web.Request) -> web.StreamResponse:
             frames = buffer.split(b"\n\n")
             buffer = frames.pop()
             for frame in frames:
-                await _consume_committed_attachments(request, key, frame)
+                await _consume_committed_attachments(request.app, key, frame)
                 await response.write(frame + b"\n\n")
         if buffer:
-            await _consume_committed_attachments(request, key, buffer)
+            await _consume_committed_attachments(request.app, key, buffer)
             await response.write(buffer)
         await response.write_eof()
     finally:
