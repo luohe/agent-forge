@@ -1,6 +1,6 @@
 # Agent 聊天直接上传附件 — 任务拆解与排期
 
-> 状态: 进行中（Phase 0 已完成） | 日期: 2026-09-15
+> 状态: 已完成（真实长服务 E2E 待具备运行环境后执行） | 日期: 2026-09-16
 
 ## 关联文档
 
@@ -542,31 +542,32 @@ E2E 一次只运行一个进程。需要启动 API/Web/Agent runtime 等长服�
 
 ### Phase 1
 
-- [ ] 流式临时上传、文件校验和原子 rename。
-- [ ] Redis Lua/CAS 原子 claim、幂等、lease、TTL、tombstone。
-- [ ] generation fencing、路径安全、只读 mount、孤儿清理。
+- [x] 流式临时上传、文件校验和原子 rename。
+- [x] Redis Lua/CAS 原子 claim、幂等、lease、TTL、tombstone。
+- [x] generation fencing、路径安全、只读 mount、孤儿清理。
 
 ### Phase 2
 
-- [ ] Preview/Published 只提交 upload IDs。
-- [ ] Node/Runner 可信 DTO 与完成协议。
-- [ ] Claude Adapter image/PDF/text blocks 和 UUID envelope。
-- [ ] 成功 consume、失败回 ready，无部分发送。
+- [x] Preview/Published 只提交 upload IDs（旧字段仅保留内部兼容，不用于新 UI）。
+- [x] Node/Runner 可信 DTO 与独立于浏览器 SSE 的完成回调协议。
+- [x] Claude Adapter image/PDF/text blocks，UUID 由 SDK 生成。
+- [x] 成功 consume、失败回 ready，无部分发送。
 
 ### Phase 3
 
-- [ ] SDK 当前链 mixed-content 历史摘要。
-- [ ] DTO 无内容数据，图片尺寸缺失为 null。
-- [ ] current-chain 内容读取、inline/download 安全和授权负向测试。
+- [x] SDK 当前链 mixed-content 历史摘要。
+- [x] DTO 无内容数据，图片尺寸缺失为 null。
+- [x] current-chain 内容读取、inline/download 安全和授权负向测试。
 
 ### Phase 4
 
-- [ ] `+` 菜单、拖放、最多 5 个、最多 3 并发。
-- [ ] 24px AttachmentChip、取消/移除/重试、发送门禁。
-- [ ] 上传完成不自动发送，失败恢复草稿。
+- [x] `+` 菜单、拖放、最多 5 个、最多 3 并发。
+- [x] 24px AttachmentChip、取消/移除/重试、发送门禁。
+- [x] 上传完成不自动发送，失败恢复草稿。
 
 ### Phase 5
 
-- [ ] 刷新前后同款 Chip。
-- [ ] 图片真实大图和下载；PDF/文本只下载。
-- [ ] Preview/Published E2E 和最终文档/验收同步。
+- [x] 刷新前后同款 Chip。
+- [x] 图片真实大图和下载；PDF/文本只下载。
+- [x] Preview/Published E2E 场景与步骤已落地，静态检查通过。
+- [ ] 真实长服务 E2E 尚未执行：需要显式启动 API/Web/Agent Node/Runner。
