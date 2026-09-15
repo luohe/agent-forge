@@ -1,16 +1,17 @@
 """DockerAppRuntime — the sole ``docker`` integration point (Task 7, §5).
 
 Implements the Task 2 :class:`AppRuntime` port against a Docker daemon: one
-container per App, its two persistent directories bind-mounted, hardened per the
+container per App, its persistent directories bind-mounted, hardened per the
 Global Constraints, and its Runner (:8080) bound to a random ``127.0.0.1`` host
 port. This adapter is the *only* module permitted to ``import docker`` — the
 business layers depend on the ``AppRuntime`` Protocol, never on docker-py.
 
 Container spec (Global Constraints, hardening):
 
-- mounts: only ``{data_path}/workspace`` → ``/app-data/workspace`` and
-  ``{data_path}/claude`` → ``/app-data/claude``, both ``rw``; ``runtime/`` and
-  pip/npm caches live on the default writable layer (rebuilt each start).
+- mounts: ``{data_path}/workspace`` → ``/app-data/workspace`` and
+  ``{data_path}/claude`` → ``/app-data/claude`` are ``rw``;
+  ``{data_path}/attachments`` → ``/app-data/attachments`` is ``ro``. ``runtime/``
+  and pip/npm caches live on the default writable layer (rebuilt each start).
 - security: non-root fixed UID 1001, ``cap_drop=["ALL"]``,
   ``security_opt=["no-new-privileges:true"]``, non-read-only rootfs, no
   ``docker.sock`` mount.
@@ -34,6 +35,7 @@ from core.agent_sdk.node.container_manager import IndexedContainer
 # Container-internal fixed paths (Task 0 freeze / G-11 / G-9).
 _WORKSPACE_MOUNT = "/app-data/workspace"
 _CLAUDE_MOUNT = "/app-data/claude"
+_ATTACHMENTS_MOUNT = "/app-data/attachments"
 _RUNTIME_DIR = "/app-data/runtime"
 _CONTAINER_UID = 1001
 _RUNNER_PORT = "8080/tcp"
@@ -127,18 +129,18 @@ class DockerAppRuntime:
     def _ensure_mount_sources(self, data_path: str) -> None:
         """Create the bind-mount source dirs before ``create`` (docker requires them).
 
-        A bind mount fails if its host source path does not exist, so the two
+        A bind mount fails if its host source path does not exist, so the three
         persistent App dirs must exist before container creation. This is a
         docker-bind concern (other backends have no such rule), so it lives here.
         The dirs are chowned to the container UID (G-9) so the non-root Runner can
-        write them; chown is best-effort — an unprivileged Node Agent host (e.g.
+        access them; chown is best-effort — an unprivileged Node Agent host (e.g.
         local dev) cannot chown to another uid, and there the ambient owner already
         matches, so a failure is tolerated.
         """
         import os
 
         base = data_path.rstrip("/")
-        for sub in ("workspace", "claude"):
+        for sub in ("workspace", "claude", "attachments"):
             path = f"{base}/{sub}"
             os.makedirs(path, exist_ok=True)
             try:
@@ -185,6 +187,7 @@ class DockerAppRuntime:
         return [
             Mount(target=_WORKSPACE_MOUNT, source=f"{base}/workspace", type="bind", read_only=False),
             Mount(target=_CLAUDE_MOUNT, source=f"{base}/claude", type="bind", read_only=False),
+            Mount(target=_ATTACHMENTS_MOUNT, source=f"{base}/attachments", type="bind", read_only=True),
         ]
 
     def _environment(self, runtime_env: dict[str, str]) -> dict[str, str]:

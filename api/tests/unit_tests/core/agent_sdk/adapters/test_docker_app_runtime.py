@@ -105,6 +105,7 @@ def test_ensure_instance_mounts_only_persisted_dirs(tmp_path) -> None:
         assert mounts == [
             (f"{data_path}/workspace", "/app-data/workspace", "rw"),
             (f"{data_path}/claude", "/app-data/claude", "rw"),
+            (f"{data_path}/attachments", "/app-data/attachments", "ro"),
         ]
 
     asyncio.run(run())
@@ -204,13 +205,14 @@ def test_ensure_instance_starts_the_container(tmp_path) -> None:
 
 def test_ensure_instance_creates_bind_mount_source_dirs(tmp_path) -> None:
     # A bind mount fails if its host source dir does not exist; ensure must create
-    # {data_path}/workspace and {data_path}/claude before creating the container.
+    # workspace, claude, and attachments before creating the container.
     async def run() -> None:
         rt = _runtime()
         data_path = str(tmp_path / "app-1")
         await rt.ensure_instance(_key(), "instance-1", "node-a", data_path, 3)
         assert (tmp_path / "app-1" / "workspace").is_dir()
         assert (tmp_path / "app-1" / "claude").is_dir()
+        assert (tmp_path / "app-1" / "attachments").is_dir()
 
     asyncio.run(run())
 
