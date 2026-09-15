@@ -53,6 +53,7 @@ _PROXY_KEY = web.AppKey("runner_proxy", object)
 _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
+_ATTACHMENT_CLAIMS_KEY = web.AppKey("attachment_claims", dict)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 
@@ -122,6 +123,8 @@ class _AttachmentStoreLike(Protocol):
         declared_media_type: str,
         chunks: Iterable[bytes],
     ) -> _AttachmentMetadataLike: ...
+    def read(self, attachment: object) -> bytes: ...
+    def delete(self, attachment: object) -> None: ...
 
 
 def _container_gone_response() -> web.Response:
@@ -235,13 +238,136 @@ async def _recreate(request: web.Request) -> web.Response:
 
 
 async def _messages(request: web.Request) -> web.Response:
+    """Fence the instance, atomically claim uploads, and send only trusted metadata."""
+    from core.agent_sdk.application.attachments.contracts import AttachmentScope
+
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json()
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    # Preserve the pre-attachment internal contract for callers that do not send
+    # upload_ids. Production Facade traffic always carries the trusted fence.
+    if "upload_ids" not in body and "tenant_id" not in body:
+        try:
+            result = await request.app[_PROXY_KEY].inject_message(key, session_id, body)
+        except RunnerNotReachableError:
+            return _container_gone_response()
+        return web.json_response(result)
+    data_path = await _runtime_data_path(request, key)
+    tenant_id = body.get("tenant_id")
+    upload_ids = body.get("upload_ids", [])
+    client_message_id = body.get("client_message_id")
+    if (
+        not isinstance(tenant_id, str)
+        or not isinstance(client_message_id, str)
+        or not isinstance(upload_ids, list)
+        or not all(isinstance(item, str) for item in upload_ids)
+    ):
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
+        )
+
+    scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
+    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    store_factory = request.app.get(_ATTACHMENT_STORE_FACTORY_KEY)
+    claim = None
+    attachments: list[dict[str, Any]] = []
+    if upload_ids:
+        if state_store is None or store_factory is None:
+            raise web.HTTPServiceUnavailable(
+                text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+            )
+        claim = await asyncio.to_thread(state_store.claim, scope, upload_ids, client_message_id)
+        attachments = [
+            {
+                "upload_id": item.upload_id,
+                "relative_path": item.relative_path,
+                "original_name": item.original_name,
+                "kind": item.kind.value,
+                "media_type": item.media_type,
+                "size": item.size,
+                "sha256": item.sha256,
+                "width": item.width,
+                "height": item.height,
+            }
+            for item in claim.attachments
+        ]
+    if claim is not None:
+        claim_state = (scope, tuple(upload_ids), data_path, claim.attachments)
+        request.app[_ATTACHMENT_CLAIMS_KEY][claim.claim_id] = claim_state
+        request.app[_ATTACHMENT_CLAIMS_KEY][client_message_id] = claim_state + (claim.claim_id,)
+    runner_body = {
+        "client_message_id": client_message_id,
+        "text": body.get("text", ""),
+        "attachments": attachments,
+        "claim_id": claim.claim_id if claim else None,
+    }
     try:
-        result = await request.app[_PROXY_KEY].inject_message(key, session_id, body)
-    except RunnerNotReachableError:
-        return _container_gone_response()
+        result = await request.app[_PROXY_KEY].inject_message(key, session_id, runner_body)
+    except Exception:
+        if claim is not None:
+            request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim.claim_id, None)
+            request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
+            await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim.claim_id)
+        raise
     return web.json_response(result)
+
+
+async def _consume_committed_attachments(request: web.Request, key: RuntimeInstanceKey, frame: bytes) -> None:
+    """Commit a claimed batch when the Runner confirms the SDK user message UUID."""
+    if not frame.startswith(b"data:"):
+        return
+    try:
+        payload = json.loads(frame[len(b"data:") :].strip())
+    except (TypeError, ValueError):
+        return
+    if not isinstance(payload, dict):
+        return
+    event_name = payload.get("event")
+    if event_name == "error":
+        client_message_id = payload.get("client_message_id")
+        claim = request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
+        if claim is not None:
+            scope, upload_ids, _data_path, _attachments, claim_id = claim
+            request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
+            state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+            if state_store is not None:
+                try:
+                    await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim_id)
+                except Exception:
+                    logger.warning("failed to rollback attachment claim %s", claim_id, exc_info=True)
+        return
+    if event_name != "message_committed":
+        return
+    claim_id, upload_ids = payload.get("claim_id"), payload.get("upload_ids")
+    if not isinstance(claim_id, str) or not isinstance(upload_ids, list) or not upload_ids:
+        return
+    claim = request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
+    if claim is None:
+        logger.warning("message_committed referenced an unknown attachment claim %s", claim_id)
+        return
+    scope, claimed_upload_ids, data_path, attachments = claim
+    client_message_id = payload.get("client_message_id")
+    if isinstance(client_message_id, str):
+        request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
+    if tuple(upload_ids) != claimed_upload_ids:
+        logger.error("message_committed upload ids do not match claim %s", claim_id)
+        return
+    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    if state_store is None:
+        logger.error("message_committed cannot consume attachments: state store unavailable")
+        return
+    try:
+        await asyncio.to_thread(state_store.consume, scope, upload_ids, claim_id)
+        store = request.app[_ATTACHMENT_STORE_FACTORY_KEY](key, data_path, scope)
+        with store:
+            for attachment in attachments:
+                try:
+                    store.delete(attachment)
+                except Exception:
+                    logger.warning("failed to delete consumed attachment %s", attachment.upload_id, exc_info=True)
+    except Exception:
+        logger.warning("failed to consume committed attachment claim %s", claim_id, exc_info=True)
 
 
 async def _events(request: web.Request) -> web.StreamResponse:
@@ -256,8 +382,17 @@ async def _events(request: web.Request) -> web.StreamResponse:
     )
     try:
         await response.prepare(request)
+        buffer = b""
         async for chunk in stream:
-            await response.write(chunk)
+            buffer += chunk
+            frames = buffer.split(b"\n\n")
+            buffer = frames.pop()
+            for frame in frames:
+                await _consume_committed_attachments(request, key, frame)
+                await response.write(frame + b"\n\n")
+        if buffer:
+            await _consume_committed_attachments(request, key, buffer)
+            await response.write(buffer)
         await response.write_eof()
     finally:
         await stream.close()
@@ -912,6 +1047,7 @@ def create_node_app(
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
+    app[_ATTACHMENT_CLAIMS_KEY] = {}
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
     if attachment_state_store is not None:

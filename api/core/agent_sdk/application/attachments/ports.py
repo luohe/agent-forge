@@ -17,6 +17,10 @@ class AttachmentFileStore(Protocol):
         chunks: Iterable[bytes],
     ) -> ValidatedAttachment: ...
 
+    def read(self, attachment: ValidatedAttachment) -> bytes: ...
+
+    def delete(self, attachment: ValidatedAttachment) -> None: ...
+
     def cleanup_orphans(
         self,
         *,

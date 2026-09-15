@@ -128,6 +128,28 @@ class NodeAttachmentStore:
                 self._remove_upload_directory(tmp_fd, upload_id)
                 raise
 
+    def read(self, attachment: ValidatedAttachment) -> bytes:
+        self._validate_scope_and_id(attachment.scope, attachment.upload_id)
+        with self._tmp_fd(create=False) as tmp_fd:
+            upload_fd = os.open(attachment.upload_id, _OPEN_DIRECTORY_FLAGS, dir_fd=tmp_fd)
+            try:
+                file_fd = os.open("payload", os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=upload_fd)
+                try:
+                    data = self._read_all(file_fd)
+                finally:
+                    os.close(file_fd)
+            finally:
+                os.close(upload_fd)
+        if len(data) != attachment.size or hashlib.sha256(data).hexdigest() != attachment.sha256:
+            raise AttachmentInvalid("attachment payload no longer matches validated metadata")
+        return data
+
+    def delete(self, attachment: ValidatedAttachment) -> None:
+        self._validate_scope_and_id(attachment.scope, attachment.upload_id)
+        with self._tmp_fd(create=False) as tmp_fd:
+            self._remove_upload_directory(tmp_fd, attachment.upload_id)
+            self._sync_directory(tmp_fd)
+
     def cleanup_orphans(
         self,
         *,
