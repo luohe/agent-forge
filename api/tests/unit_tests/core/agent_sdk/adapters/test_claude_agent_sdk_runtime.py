@@ -777,6 +777,146 @@ def _read_messages(monkeypatch, messages: list) -> list[dict]:
     return asyncio.run(run())
 
 
+def test_session_reader_projects_mixed_user_content_without_source_data(monkeypatch) -> None:
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _FakeSessionMessage(
+                "user",
+                "550e8400-e29b-41d4-a716-446655440000",
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "分析"},
+                        {
+                            "type": "image",
+                            "source": {"type": "base64", "media_type": "image/png", "data": "aGVsbG8="},
+                        },
+                        {"type": "text", "text": "这些文件"},
+                        {
+                            "type": "document",
+                            "title": "../../report\r\n.pdf",
+                            "source": {"type": "base64", "media_type": "application/pdf", "data": "cGRm"},
+                        },
+                        {
+                            "type": "document",
+                            "title": "notes.txt",
+                            "source": {"type": "text", "media_type": "text/plain", "data": "你好"},
+                        },
+                    ],
+                },
+            )
+        ],
+    )
+
+    assert rows == [
+        {
+            "id": "550e8400-e29b-41d4-a716-446655440000",
+            "role": "user",
+            "content": "分析这些文件",
+            "created_at": 0,
+            "attachments": [
+                {
+                    "block_index": 1,
+                    "kind": "image",
+                    "name": "550e8400-e29b-41d4-a716-446655440000-1.png",
+                    "original_name": None,
+                    "media_type": "image/png",
+                    "size": 5,
+                    "width": None,
+                    "height": None,
+                    "previewable": True,
+                    "downloadable": True,
+                },
+                {
+                    "block_index": 3,
+                    "kind": "document",
+                    "name": "report.pdf",
+                    "original_name": "report.pdf",
+                    "media_type": "application/pdf",
+                    "size": 3,
+                    "width": None,
+                    "height": None,
+                    "previewable": False,
+                    "downloadable": True,
+                },
+                {
+                    "block_index": 4,
+                    "kind": "document",
+                    "name": "notes.txt",
+                    "original_name": "notes.txt",
+                    "media_type": "text/plain",
+                    "size": 6,
+                    "width": None,
+                    "height": None,
+                    "previewable": False,
+                    "downloadable": True,
+                },
+            ],
+        }
+    ]
+    assert "data" not in repr(rows)
+
+
+def test_session_reader_reads_attachment_by_exact_current_chain_uuid_and_block(monkeypatch) -> None:
+    messages = [
+        _FakeSessionMessage(
+            "user",
+            "u-current",
+            {
+                "content": [
+                    {"type": "text", "text": "read"},
+                    {
+                        "type": "document",
+                        "title": "../notes.txt",
+                        "source": {"type": "text", "media_type": "text/plain", "data": "你好"},
+                    },
+                ]
+            },
+        )
+    ]
+
+    async def run():
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: messages)
+        return await car.ClaudeSdkSessionReader().get_attachment_content("s-1", "u-current", 1)
+
+    content = asyncio.run(run())
+    assert content.content == "你好".encode()
+    assert content.media_type == "text/plain"
+    assert content.name == "notes.txt"
+    assert content.previewable is False
+
+
+def test_session_reader_rejects_wrong_uuid_index_and_invalid_base64(monkeypatch) -> None:
+    messages = [
+        _FakeSessionMessage(
+            "user",
+            "u-current",
+            {
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": "image/png", "data": "not base64"},
+                    }
+                ]
+            },
+        )
+    ]
+
+    async def read(message_uuid: str, block_index: int):
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: messages)
+        return await car.ClaudeSdkSessionReader().get_attachment_content("s-1", message_uuid, block_index)
+
+    import pytest
+
+    with pytest.raises(car.AttachmentContentNotFoundError):
+        asyncio.run(read("u-old", 0))
+    with pytest.raises(car.AttachmentContentNotFoundError):
+        asyncio.run(read("u-current", 1))
+    with pytest.raises(car.AttachmentContentInvalidError):
+        asyncio.run(read("u-current", 0))
+
+
 def test_session_reader_projects_plain_text_turn(monkeypatch) -> None:
     """A user question + a text-only assistant reply project to two clean rows.
 

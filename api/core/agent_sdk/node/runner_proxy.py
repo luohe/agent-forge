@@ -33,6 +33,7 @@ class _RunnerClient(Protocol):
     def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
     async def open_sse_get(self, base_url: str, path: str) -> _RunnerEventStream: ...
     def stream_sse_get(self, base_url: str, path: str) -> AsyncIterator[bytes]: ...
+    async def request_bytes(self, base_url: str, path: str) -> tuple[bytes, dict[str, str]]: ...
     async def request_json(
         self,
         method: str,
@@ -118,6 +119,14 @@ class RunnerProxy:
         """POST a message to the Runner for injection; returns the JSON ack."""
         base_url = await self._base_url(key)
         return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/messages", body)
+
+    async def get_attachment_content(
+        self, key: RuntimeInstanceKey, session_id: str, message_uuid: str, block_index: int, *, download: bool
+    ) -> tuple[bytes, dict[str, str]]:
+        base_url = await self._base_url(key)
+        query = "?download=true" if download else ""
+        path = f"/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content{query}"
+        return await self._client.request_bytes(base_url, path)
 
     async def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]:
         """Ask the Runner to stop the session's active run (contract §5)."""

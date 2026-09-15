@@ -39,6 +39,13 @@ from typing import Any, Protocol, runtime_checkable
 from aiohttp import web
 from pydantic import ValidationError
 
+from core.agent_sdk.application.attachments.content import (
+    AttachmentContent,
+    AttachmentContentInvalidError,
+    AttachmentContentNotFoundError,
+    AttachmentContentTooLargeError,
+    AttachmentContentUnsupportedError,
+)
 from core.agent_sdk.application.contracts import (
     ResolveInteractionCommand,
     SendMessageCommand,
@@ -81,6 +88,10 @@ class SessionReader(Protocol):
 
     async def get_session_messages(self, session_id: str) -> list[dict[str, Any]]:
         """Raw message rows for ``GET /sessions/{id}/messages``."""
+        ...
+
+    async def get_attachment_content(self, session_id: str, message_uuid: str, block_index: int) -> AttachmentContent:
+        """Read one validated attachment block from the SDK current chain."""
         ...
 
 
@@ -301,6 +312,43 @@ async def _get_session_messages(request: web.Request) -> web.Response:
     return web.json_response(views)
 
 
+async def _get_attachment_content(request: web.Request) -> web.Response:
+    reader: SessionReader = request.app[_READER_KEY]
+    try:
+        block_index = int(request.match_info["block_index"])
+        if block_index < 0:
+            raise ValueError
+    except ValueError as error:
+        raise web.HTTPNotFound(
+            text=json.dumps({"code": "attachment_not_found"}), content_type="application/json"
+        ) from error
+    try:
+        attachment = await reader.get_attachment_content(
+            request.match_info["session_id"], request.match_info["message_uuid"], block_index
+        )
+    except AttachmentContentNotFoundError as error:
+        raise web.HTTPNotFound(
+            text=json.dumps({"code": "attachment_not_found"}), content_type="application/json"
+        ) from error
+    except AttachmentContentUnsupportedError as error:
+        raise web.HTTPUnsupportedMediaType(
+            text=json.dumps({"code": "attachment_unsupported"}), content_type="application/json"
+        ) from error
+    except AttachmentContentInvalidError as error:
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "attachment_invalid"}), content_type="application/json"
+        ) from error
+    except AttachmentContentTooLargeError as error:
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=0,
+            actual_size=0,
+            text=json.dumps({"code": "attachment_too_large"}),
+            content_type="application/json",
+        ) from error
+    headers = attachment.headers(download=request.query.get("download", "false").lower() == "true")
+    return web.Response(body=attachment.content, content_type=attachment.media_type, headers=headers)
+
+
 def create_runner_app(
     *,
     registry: _RegistryLike,
@@ -326,4 +374,8 @@ def create_runner_app(
     app.router.add_post("/sessions/{session_id}/close", _post_close)
     app.router.add_get("/sessions", _get_sessions)
     app.router.add_get("/sessions/{session_id}/messages", _get_session_messages)
+    app.router.add_get(
+        "/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content",
+        _get_attachment_content,
+    )
     return app

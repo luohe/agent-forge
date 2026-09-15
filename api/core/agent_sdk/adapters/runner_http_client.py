@@ -121,6 +121,13 @@ class RunnerHttpClient:
                 except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError):
                     logger.debug("Runner closed the events stream mid-body (GET %s); ending cleanly", path)
 
+    async def request_bytes(self, base_url: str, path: str) -> tuple[bytes, dict[str, str]]:
+        """Issue a bounded GET and preserve the Runner's validated content headers."""
+        async with aiohttp.ClientSession(headers=self._headers, timeout=_JSON_TIMEOUT) as session:
+            async with session.get(f"{base_url}{path}") as response:
+                response.raise_for_status()
+                return await response.read(), dict(response.headers)
+
     async def request_json(
         self,
         method: str,

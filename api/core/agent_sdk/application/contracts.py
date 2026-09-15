@@ -198,6 +198,7 @@ class SessionMessageView(BaseModel):
     created_at: int
     run_id: str | None = None
     tool_events: list[dict[str, Any]] = Field(default_factory=list)
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RuntimeRef(BaseModel):

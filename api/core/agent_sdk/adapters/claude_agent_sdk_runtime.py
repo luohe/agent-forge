@@ -24,11 +24,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import dataclasses
+import os
+import re
 import xml.etree.ElementTree as ET
-from pathlib import Path
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import (
@@ -56,6 +59,13 @@ from claude_agent_sdk import (
     list_sessions,
 )
 
+from core.agent_sdk.application.attachments.content import (
+    AttachmentContent,
+    AttachmentContentInvalidError,
+    AttachmentContentNotFoundError,
+    AttachmentContentTooLargeError,
+    AttachmentContentUnsupportedError,
+)
 from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     InteractionKind,
@@ -738,6 +748,10 @@ class ClaudeSdkSessionReader:
         messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
         return _project_transcript(messages)
 
+    async def get_attachment_content(self, session_id: str, message_uuid: str, block_index: int) -> AttachmentContent:
+        messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
+        return _read_attachment_content(messages, message_uuid, block_index)
+
 
 def _session_info_to_row(info: Any) -> dict[str, Any]:
     """Project one ``SDKSessionInfo`` to a ``{session_id, title, updated_at}`` row."""
@@ -827,6 +841,132 @@ def _known_tool_use_ids(messages: list[Any]) -> set[str]:
     return ids
 
 
+_IMAGE_EXTENSIONS = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+_SAFE_FILENAME_CHARS = re.compile(r"[^\w .()\[\]-]+", re.UNICODE)
+_MAX_ATTACHMENT_RESPONSE_BYTES = 15 * 1024 * 1024
+
+
+def _safe_attachment_name(value: object, *, fallback: str) -> str:
+    raw = os.path.basename(str(value or "").replace("\\", "/")).replace("\r", "").replace("\n", "")
+    cleaned = _SAFE_FILENAME_CHARS.sub("_", raw).strip(" .")
+    return cleaned[:255] or fallback
+
+
+def _base64_size(value: object) -> int | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return len(base64.b64decode(value, validate=True))
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _attachment_summary(message_uuid: str, block_index: int, block: dict[str, Any]) -> dict[str, Any] | None:
+    block_type = block.get("type")
+    source = block.get("source")
+    if block_type not in {"image", "document"} or not isinstance(source, dict):
+        return None
+    source_type = source.get("type")
+    media_type = source.get("media_type")
+    if not isinstance(media_type, str):
+        return None
+    if source_type == "base64":
+        size = _base64_size(source.get("data"))
+    elif block_type == "document" and source_type == "text" and isinstance(source.get("data"), str):
+        size = len(source["data"].encode("utf-8"))
+    else:
+        return None
+    if size is None:
+        return None
+    if block_type == "image":
+        extension = _IMAGE_EXTENSIONS.get(media_type)
+        if extension is None:
+            return None
+        name = f"{message_uuid}-{block_index}{extension}"
+        original_name = None
+    else:
+        name = _safe_attachment_name(block.get("title"), fallback=f"document-{block_index}")
+        original_name = name
+    return {
+        "block_index": block_index,
+        "kind": block_type,
+        "name": name,
+        "original_name": original_name,
+        "media_type": media_type,
+        "size": size,
+        "width": None,
+        "height": None,
+        "previewable": block_type == "image",
+        "downloadable": True,
+    }
+
+
+def _read_attachment_content(messages: list[Any], message_uuid: str, block_index: int) -> AttachmentContent:
+    message = next((item for item in messages if item.type == "user" and item.uuid == message_uuid), None)
+    if message is None:
+        raise AttachmentContentNotFoundError
+    raw = message.message
+    blocks = raw.get("content") if isinstance(raw, dict) else None
+    if not isinstance(blocks, list) or block_index < 0 or block_index >= len(blocks):
+        raise AttachmentContentNotFoundError
+    block = blocks[block_index]
+    if not isinstance(block, dict) or block.get("type") not in {"image", "document"}:
+        raise AttachmentContentNotFoundError
+    source = block.get("source")
+    media_type = source.get("media_type") if isinstance(source, dict) else None
+    if not isinstance(source, dict) or not isinstance(media_type, str):
+        raise AttachmentContentUnsupportedError
+    if block["type"] == "image":
+        extension = _IMAGE_EXTENSIONS.get(media_type)
+        if source.get("type") != "base64" or extension is None:
+            raise AttachmentContentUnsupportedError
+        name = f"{message_uuid}-{block_index}{extension}"
+        previewable = True
+    else:
+        name = _safe_attachment_name(block.get("title"), fallback=f"document-{block_index}")
+        previewable = False
+    if source.get("type") == "base64":
+        try:
+            content = base64.b64decode(source.get("data"), validate=True)
+        except (binascii.Error, ValueError, TypeError) as error:
+            raise AttachmentContentInvalidError from error
+    elif block["type"] == "document" and source.get("type") == "text" and isinstance(source.get("data"), str):
+        content = source["data"].encode("utf-8")
+    else:
+        raise AttachmentContentUnsupportedError
+    if len(content) > _MAX_ATTACHMENT_RESPONSE_BYTES:
+        raise AttachmentContentTooLargeError
+    return AttachmentContent(content=content, media_type=media_type, name=name, previewable=previewable)
+
+
+def _project_user_content(message_uuid: str, content: list[Any]) -> dict[str, Any] | None:
+    text_parts: list[str] = []
+    attachments: list[dict[str, Any]] = []
+    has_tool_result = False
+    for block_index, block in enumerate(content):
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_result":
+            has_tool_result = True
+        elif block.get("type") == "text" and isinstance(block.get("text"), str):
+            text_parts.append(block["text"])
+        else:
+            summary = _attachment_summary(message_uuid, block_index, block)
+            if summary is not None:
+                attachments.append(summary)
+    if has_tool_result and not text_parts and not attachments:
+        return None
+    row: dict[str, Any] = {"id": message_uuid, "role": "user", "content": "".join(text_parts), "created_at": 0}
+    if attachments:
+        row["attachments"] = attachments
+    return row
+
+
 def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
     """Aggregate SDK ``SessionMessage`` objects into projection rows by turn.
 
@@ -870,6 +1010,9 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
                             block.get("content"),
                             False if is_error is None else bool(is_error),
                         )
+                user_row = _project_user_content(message.uuid, content)
+                if user_row is not None:
+                    ordered.append(user_row)
             continue
 
         # assistant: merge fragments by message.id (falls back to uuid).

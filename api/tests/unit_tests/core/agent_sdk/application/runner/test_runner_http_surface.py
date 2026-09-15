@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from core.agent_sdk.application.attachments.content import AttachmentContent
 from core.agent_sdk.application.contracts import SseEvent
 from core.agent_sdk.application.runner.http_surface import SessionReader, create_runner_app
 
@@ -139,6 +140,15 @@ class FakeSessionReader:
 
     async def get_session_messages(self, session_id: str) -> list[dict]:
         return self.messages.get(session_id, [])
+
+    async def get_attachment_content(self, session_id: str, message_uuid: str, block_index: int) -> AttachmentContent:
+        assert (session_id, message_uuid, block_index) == ("s1", "u-1", 2)
+        return AttachmentContent(
+            content=b"image-bytes",
+            media_type="image/png",
+            name="safe image.png",
+            previewable=True,
+        )
 
 
 def _make_client(loop: asyncio.AbstractEventLoop, *, registry=None, reader=None) -> tuple[TestClient, FakeRegistry]:
@@ -354,6 +364,33 @@ def test_get_session_messages_projects_to_message_views() -> None:
             views = await r.json()
             assert views[0]["id"] == "u-1"
             assert views[0]["role"] == "user"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_get_attachment_content_uses_message_uuid_and_original_block_index() -> None:
+    async def run() -> None:
+        client, _ = _make_client(asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.get(
+                "/sessions/s1/messages/u-1/attachments/2/content",
+                headers=_auth(),
+            )
+            assert response.status == 200
+            assert await response.read() == b"image-bytes"
+            assert response.headers["Content-Type"] == "image/png"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
+            assert response.headers["Content-Disposition"].startswith("inline;")
+
+            download = await client.get(
+                "/sessions/s1/messages/u-1/attachments/2/content?download=true",
+                headers=_auth(),
+            )
+            assert download.headers["Content-Disposition"].startswith("attachment;")
+            assert "filename*=UTF-8''safe%20image.png" in download.headers["Content-Disposition"]
         finally:
             await client.close()
 

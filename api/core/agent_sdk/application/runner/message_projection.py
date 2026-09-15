@@ -39,6 +39,7 @@ def project_messages(rows: list[dict[str, Any]]) -> list[SessionMessageView]:
                 created_at=row.get("created_at", 0),
                 run_id=row.get("run_id"),
                 tool_events=row.get("tool_events", []),
+                attachments=row.get("attachments", []),
             )
         )
     return views

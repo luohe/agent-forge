@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from core.agent_sdk.application.attachments.content import AttachmentContent
 from core.agent_sdk.application.session_runtime.contracts import (
     CommandAck,
     InstanceBinding,
@@ -131,6 +132,32 @@ class AgentSessionRuntimeFacade:
             messages=messages,
             config_identity=identity.config_identity,
         )
+
+    def get_attachment_content(
+        self,
+        request: RuntimeRequest,
+        session_id: str,
+        message_uuid: str,
+        block_index: int,
+        *,
+        download: bool = False,
+    ) -> AttachmentContent:
+        identity = self._resolver.resolve(request)
+        self._ownership.require(identity, request.principal, session_id)
+        instance = self._require_instance(identity)
+        try:
+            return self._gateway(instance).attachment_content(
+                instance.key,
+                session_id,
+                message_uuid,
+                block_index,
+                instance_id=instance.instance_id,
+                generation=instance.generation,
+                download=download,
+            )
+        except RuntimeContainerGone:
+            self._heal_container(identity, instance)
+            raise InstanceInitializing("runtime container is being rebuilt") from None
 
     def send(self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput) -> CommandAck:
         if runtime_input.attachments:
