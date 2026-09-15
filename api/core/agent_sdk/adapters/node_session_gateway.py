@@ -148,6 +148,41 @@ class NodeSessionGateway:
     def history(self, key: RuntimeInstanceKey, session_id: str) -> list[dict[str, Any]]:
         return _call_node(lambda: self._client.get_messages(key, session_id))
 
+    def attachment_content(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        message_uuid: str,
+        block_index: int,
+        *,
+        instance_id: str,
+        generation: int,
+        download: bool,
+    ) -> AttachmentContent:
+        response = _call_node(
+            lambda: self._client.get_attachment_content(
+                key,
+                session_id,
+                message_uuid,
+                block_index,
+                instance_id=instance_id,
+                generation=generation,
+                download=download,
+            )
+        )
+        disposition = response.headers.get("Content-Disposition", "")
+        name = "attachment"
+        if "filename*=UTF-8''" in disposition:
+            from urllib.parse import unquote
+
+            name = unquote(disposition.split("filename*=UTF-8''", 1)[1].split(";", 1)[0])
+        return AttachmentContent(
+            content=response.content,
+            media_type=response.headers.get("Content-Type", "application/octet-stream").split(";", 1)[0],
+            name=name,
+            previewable=disposition.startswith("inline"),
+        )
+
     def upload(
         self,
         key: RuntimeInstanceKey,

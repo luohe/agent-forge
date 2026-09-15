@@ -162,6 +162,24 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise RuntimeControlRejectedHTTPError() from exc
 
 
+@web_ns.route("/agent/sessions/<uuid:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content")
+class PublishedAttachmentContentApi(WebApiResource):
+    def get(self, app_model: App, end_user: EndUser, session_id: UUID, message_uuid: UUID, block_index: int):
+        download = request.args.get("download", "false").lower() == "true"
+        attachment = _translate_runtime_fault(
+            lambda: build_runtime_facade().get_attachment_content(
+                _published_request(app_model, end_user),
+                str(session_id),
+                str(message_uuid),
+                block_index,
+                download=download,
+            )
+        )
+        response = Response(attachment.content, mimetype=attachment.media_type)
+        response.headers.update(attachment.headers(download=download))
+        return response
+
+
 @web_ns.route("/agent/attachments/uploads")
 class PublishedAttachmentUploadApi(WebApiResource):
     def post(self, app_model: App, end_user: EndUser):

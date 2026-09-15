@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any, Protocol
 
+from core.agent_sdk.application.attachments.content import AttachmentContent
 from core.agent_sdk.application.session_runtime.contracts import (
     CommandAck,
     InstanceBinding,
@@ -52,14 +53,7 @@ class EventSubscription(Protocol):
 
 class SessionGateway(Protocol):
     def send(
-        self,
-        key: RuntimeInstanceKey,
-        session_id: str,
-        runtime_input: RuntimeInput,
-        *,
-        instance_id: str,
-        generation: int,
-        tenant_id: str,
+        self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput
     ) -> CommandAck | dict[str, Any]: ...
     def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> EventSubscription: ...
     def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> CommandAck | dict[str, Any]: ...
@@ -74,6 +68,17 @@ class SessionGateway(Protocol):
     ) -> dict[str, Any]: ...
     def list_sessions(self, key: RuntimeInstanceKey) -> list[SessionSummary | dict[str, Any]]: ...
     def history(self, key: RuntimeInstanceKey, session_id: str) -> list[dict[str, Any]]: ...
+    def attachment_content(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        message_uuid: str,
+        block_index: int,
+        *,
+        instance_id: str,
+        generation: int,
+        download: bool,
+    ) -> AttachmentContent: ...
     def upload(
         self,
         key: RuntimeInstanceKey,

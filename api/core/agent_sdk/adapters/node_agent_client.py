@@ -145,6 +145,22 @@ class NodeAgentClient:
     def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any:
         return self._transport.get(self._url(key, f"/sessions/{session_id}/messages"))
 
+    def get_attachment_content(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        message_uuid: str,
+        block_index: int,
+        *,
+        instance_id: str,
+        generation: int,
+        download: bool,
+    ) -> Any:
+        query = self._workspace_query(instance_id=instance_id, generation=generation, download=str(download).lower())
+        return self._transport.get_raw(
+            self._url(key, f"/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content?{query}")
+        )
+
     @staticmethod
     def _workspace_query(*, instance_id: str, generation: int, **values: str | int | bool) -> str:
         return urlencode({"instance_id": instance_id, "generation": generation, **values})

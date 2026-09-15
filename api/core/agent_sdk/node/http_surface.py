@@ -349,6 +349,37 @@ async def _session_messages(request: web.Request) -> web.Response:
         return _container_gone_response()
 
 
+async def _attachment_content(request: web.Request) -> web.Response:
+    key, session_id = _key(request), request.match_info["session_id"]
+    await _runtime_data_path(request, key)
+    try:
+        block_index = int(request.match_info["block_index"])
+        if block_index < 0:
+            raise ValueError
+    except ValueError as error:
+        raise web.HTTPNotFound(
+            text=json.dumps({"code": "attachment_not_found"}), content_type="application/json"
+        ) from error
+    try:
+        content, upstream_headers = await request.app[_PROXY_KEY].get_attachment_content(
+            key,
+            session_id,
+            request.match_info["message_uuid"],
+            block_index,
+            download=request.query.get("download", "false").lower() == "true",
+        )
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    headers = {
+        name: upstream_headers[name]
+        for name in ("Content-Disposition", "X-Content-Type-Options", "Cache-Control")
+        if name in upstream_headers
+    }
+    return web.Response(
+        body=content, content_type=upstream_headers.get("Content-Type", "application/octet-stream"), headers=headers
+    )
+
+
 async def _runtime_data_path(request: web.Request, key: RuntimeInstanceKey) -> str:
     instance_id = request.query.get("instance_id")
     generation = request.query.get("generation")
@@ -897,6 +928,10 @@ def create_node_app(
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/interactions/{{request_id}}/resolve", _resolve_interaction)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runtime/permission-mode", _set_permission_mode)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runtime/model", _set_model)
+    app.router.add_get(
+        f"{prefix}/sessions/{{session_id}}/messages/{{message_uuid}}/attachments/{{block_index}}/content",
+        _attachment_content,
+    )
     app.router.add_get(f"{prefix}/sessions", _sessions_list)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/messages", _session_messages)
     app.router.add_get(f"{prefix}/files", _files_list)

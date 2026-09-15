@@ -328,6 +328,29 @@ class PreviewSessionDetailApi(Resource):
         }, 200
 
 
+@console_ns.route(
+    "/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content"
+)
+class PreviewAttachmentContentApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, agent_id: UUID, session_id: UUID, message_uuid: UUID, block_index: int):
+        attachment = _translate_runtime_fault(
+            lambda: build_runtime_facade().get_attachment_content(
+                _runtime_request(current_user, agent_id),
+                str(session_id),
+                str(message_uuid),
+                block_index,
+                download=request.args.get("download", "false").lower() == "true",
+            )
+        )
+        response = Response(attachment.content, mimetype=attachment.media_type)
+        response.headers.update(attachment.headers(download=request.args.get("download", "false").lower() == "true"))
+        return response
+
+
 @console_ns.route("/agent/<uuid:agent_id>/preview/attachments/uploads")
 class PreviewAttachmentUploadApi(Resource):
     @setup_required

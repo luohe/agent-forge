@@ -148,7 +148,8 @@ def test_session_message_view_fields_and_json_round_trip():
         tool_events=[{"tool_use_id": "t-1", "name": "Read"}],
     )
     dumped = view.model_dump()
-    assert set(dumped) == {"id", "role", "content", "created_at", "run_id", "tool_events"}
+    assert set(dumped) == {"id", "role", "content", "created_at", "run_id", "tool_events", "attachments"}
+    assert dumped["attachments"] == []
     restored = json.loads(json.dumps(dumped))
     assert restored["role"] == "assistant"
     assert restored["tool_events"][0]["tool_use_id"] == "t-1"
