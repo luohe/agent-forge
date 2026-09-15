@@ -1,6 +1,6 @@
 # Agent 聊天直接上传附件 — 任务拆解与排期
 
-> 状态: 评审中 | 日期: 2026-09-15
+> 状态: 进行中（Phase 0 已完成） | 日期: 2026-09-15
 
 ## 关联文档
 
@@ -43,7 +43,7 @@
 - 外部消息请求只提交 `client_message_id + text + upload_ids`；浏览器不提交可信路径、MIME、大小、尺寸、hash、instance 或 generation。
 - Published 附件授权边界为 `tenant + app + runtime_role`；Session 仅用于消息关联、来源追踪和当前链定位。
 - 上传中或失败时禁用发送；上传完成不自动发送；不建立 pending message 或后续消息队列。
-- `client_message_id == user_message_uuid`；该契约必须先通过 Phase 0 实证。
+- `client_message_id != user_message_uuid`：前者用于幂等/乐观关联，后者由 SDK 生成并从本轮完成后的当前链解析。
 
 ## 2. 总体实施顺序与提交边界
 
@@ -80,13 +80,9 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 
 ### 目标与硬门禁
 
-在任何业务代码实现前，用仓库锁定的 `claude-agent-sdk==0.2.152` 和其 bundled CLI 验证 raw async iterable user envelope 的真实行为。指定 UUID 必须在以下三处完全一致：
+用仓库锁定的 `claude-agent-sdk==0.2.152` 和 bundled CLI 验证 raw async iterable user envelope 的真实行为。实测结果：调用方指定 UUID 只出现在首次历史，resume 后不再位于 SDK 当前链；SDK 自行生成的用户消息 UUID 跨 resume 稳定。image、PDF document、text document、正文 block 的 shape、title 和顺序可进入首次历史。SDK 不会把应用主动提交的用户消息回显为 live `UserMessage`。
 
-1. live `UserMessage.uuid`；
-2. `get_session_messages()` 的 `SessionMessage.uuid`；
-3. disconnect/reopen 并 resume 后的 `SessionMessage.uuid`。
-
-若任一项失败，立即停止后续 Phase：先修订 ADR-9、接口契约、前后端 TRD、交互流程、测试验收和本计划，不得按 `client_message_id == user_message_uuid` 原方案继续实现。
+因此硬门禁触发并已修订 ADR-9：`client_message_id` 与 `user_message_uuid` 分离，Adapter 不指定顶层 UUID，Runner 在本轮 Result 后从 SDK 当前链解析真实 UUID。后续 SDK 升级若改变该行为，必须重新运行 probe 并复核契约。
 
 ### 修改范围和目标文件
 
@@ -106,8 +102,8 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 
 ### TDD
 
-- **RED**：先增加针对指定 UUID、多模态 block、resume 的 probe 断言，确认旧字符串调用不能满足契约。
-- **GREEN**：只调整 probe 的 raw async iterable 输入，得到真实 SDK 证据。
+- **RED**：增加针对指定 UUID、多模态 block、resume 和 live 输出行为的 probe 断言；原 live `UserMessage` 断言按真实行为失败。
+- **GREEN**：固定“无 live 用户消息回显、调用方 UUID 跨 resume 不稳定、SDK UUID 跨 resume 稳定”的真实契约，并修订设计。
 - **REFACTOR**：抽取脱敏断言助手；失败输出只包含类型、UUID、block 索引和结构，不输出附件正文或 Base64。
 
 ### 安全与租户边界
@@ -118,10 +114,10 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 
 ### 验收标准
 
-- UUID 三点一致性有可重复的真实 probe 证据。
-- image/base64、PDF document/base64、text document/text 被 0.2.152 接受并在当前链保留预期 shape、title 和顺序。
-- resume 后 UUID 和 block 契约不漂移。
-- 明确记录 SDK 接受/持久化判据，消除“Runner enqueue ACK 即成功”的错误假设。
+- [x] 明确 SDK 不回显应用主动提交的 live `UserMessage`，实时链路不等待该事件。
+- [x] 调用方指定 UUID 跨 resume 不稳定；SDK 生成 UUID 跨 resume 稳定。
+- [x] image/base64、PDF document/base64、text document/text 被 0.2.152 接受并在当前链保留预期 shape、title 和顺序。
+- [x] 明确 Runner enqueue ACK 不是 transcript 完成证据；Phase 2 需以 Result/历史确认驱动完成协议。
 
 ### 验证命令
 
@@ -254,7 +250,7 @@ make type-check
 - 应用层使用 vendor-neutral `RuntimeUserInput`/可信附件 DTO；Claude raw dict 只存在于 Adapter。
 - Node 重新验证 `instance_id + generation` 和 claim scope，再把受控 Runner 相对路径、MIME、大小、hash/title 传给 Runner；不传绝对 host path。
 - Adapter 发送顺序以 Phase 0 probe 为准，并保持 `upload_ids` 选择顺序。
-- ACK 返回 `accepted/session_id/client_message_id/user_message_uuid/run_id`，同时明确只代表进入 Runner 队列。
+- ACK 返回 `accepted/session_id/client_message_id/user_message_uuid=null/run_id=null`，只代表进入 Runner 队列；完成事件再返回 SDK `user_message_uuid`。
 
 ### claim 完成协议
 
@@ -290,7 +286,7 @@ make type-check
 ### 验收标准
 
 - Preview/Published 都能发送 text-only、attachment-only 和 text+attachments。
-- `client_message_id == user_message_uuid` 在 ACK、live 和历史链保持一致。
+- `client_message_id` 与 SDK `user_message_uuid` 分离；完成事件可将乐观消息映射到首次历史和 resume 后稳定的 SDK UUID。
 - Claude Adapter 生成正确 image、PDF document、text document blocks；多附件顺序稳定。
 - SDK 失败可重试，成功后临时文件清理；无部分 claim/部分发送。
 - Runner 不提供上传接口，Node 消息链路实施 generation fencing。
@@ -418,7 +414,7 @@ make type-check
 - 文件选择器和拖放进入同一验证与上传队列；最多 5 个，最多 3 个同时 uploading。
 - 上传队列保持选择顺序；取消只影响对应请求；重试复用本地 item 但使用服务端允许的新 upload。
 - Composer 状态不复用 Workspace 文件模型，不创建 pending message，不保存自动发送意图。
-- 发送前冻结 `text + upload_ids` 和 UUID v4；成功转为正式乐观消息，失败恢复草稿。
+- 发送前冻结 `text + upload_ids` 和 `client_message_id` UUID v4；先以 client ID 创建乐观消息，收到完成事件后替换为 SDK `user_message_uuid`，失败恢复草稿。
 - Preview/Published 共用状态与展示组件，各自 transport 负责认证。
 
 ### TDD
@@ -479,7 +475,7 @@ pnpm --dir web lint:tss
 ### 设计与依赖关系
 
 - 依赖 Phase 3 内容接口和 Phase 4 统一附件展示模型。
-- 乐观消息与刷新历史都转换为同一 `MessageAttachment` 视图模型和 AttachmentChip。
+- 乐观消息与刷新历史都转换为同一 `MessageAttachment` 视图模型和 AttachmentChip；client ID 到 SDK UUID 的替换不改变视觉或附件顺序。
 - 图片内容仅在点击后加载真实大图；缺失 width/height 不触发列表阶段下载/解码。
 - 图片下载显式使用 download 模式；PDF/文本点击即下载，绝不在线预览或预取正文。
 - object URL 在 Dialog 关闭、消息替换、Session 切换和卸载时释放。
@@ -540,9 +536,9 @@ E2E 一次只运行一个进程。需要启动 API/Web/Agent runtime 等长服�
 
 ### Phase 0
 
-- [ ] UUID live/history/resume 三点一致。
-- [ ] image/PDF/text block shape、title、顺序和完成边界有真实证据。
-- [ ] 若失败，已停止后续实现并修订契约文档。
+- [x] 已确认无 live `UserMessage` 回显，并完成相关契约修订。
+- [x] SDK 生成 UUID 在首次 history/resume 当前链一致，调用方 UUID 不再进入生产 envelope。
+- [x] image/PDF/text block shape、title、顺序和完成边界有真实证据。
 
 ### Phase 1
 
