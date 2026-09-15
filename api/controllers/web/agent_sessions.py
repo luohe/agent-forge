@@ -74,6 +74,7 @@ class PublishedMessagePayload(BaseModel):
     client_message_id: str
     text: str = ""
     attachments: list[PublishedAttachmentPayload] = Field(default_factory=list)
+    upload_ids: list[str] = Field(default_factory=list)
     metadata: dict = Field(default_factory=dict)
 
 
@@ -233,6 +234,7 @@ class PublishedSessionMessagesApi(WebApiResource):
             client_message_id=payload.client_message_id,
             text=payload.text,
             attachments=[AttachmentRef.model_validate(item.model_dump()) for item in payload.attachments],
+            upload_ids=payload.upload_ids,
             metadata=payload.metadata,
         )
         ack = _translate_runtime_fault(

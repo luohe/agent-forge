@@ -66,6 +66,7 @@ class PreviewMessagePayload(BaseModel):
     client_message_id: str
     text: str = ""
     files: list[PreviewFileRef] = Field(default_factory=list)
+    upload_ids: list[str] = Field(default_factory=list)
 
 
 class PreviewStopPayload(BaseModel):
@@ -120,7 +121,7 @@ def _runtime_request(current_user: Account, agent_id: UUID) -> RuntimeRequest:
 def _validate_message(payload: PreviewMessagePayload) -> None:
     if len(payload.text.encode("utf-8")) > _MAX_TEXT_BYTES:
         raise MessageTooLargeHTTPError()
-    if not payload.text.strip() and not payload.files:
+    if not payload.text.strip() and not payload.files and not payload.upload_ids:
         raise EmptyMessageHTTPError()
 
 
@@ -131,6 +132,7 @@ def _runtime_input(payload: PreviewMessagePayload) -> RuntimeInput:
         attachments=[
             AttachmentRef(kind="workspace_file", reference=file.path, name=file.name) for file in payload.files
         ],
+        upload_ids=payload.upload_ids,
     )
 
 
