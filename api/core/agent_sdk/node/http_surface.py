@@ -7,8 +7,10 @@ import json
 import logging
 import os
 import shutil
-from collections.abc import AsyncIterator, Awaitable, Callable
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
+from secrets import token_urlsafe
 from typing import Any, Protocol
 
 from aiohttp import web
@@ -49,6 +51,8 @@ _NODE_ID_KEY = web.AppKey("node_id", str)
 _MANAGER_KEY = web.AppKey("container_manager", object)
 _PROXY_KEY = web.AppKey("runner_proxy", object)
 _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
+_ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
+_ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 
@@ -95,6 +99,29 @@ class _RunnerProxyLike(Protocol):
 
 class _ContainerCleaner(Protocol):
     async def remove_labelled(self) -> list[str]: ...
+
+
+class _AttachmentMetadataLike(Protocol):
+    upload_id: str
+    original_name: str
+    media_type: str
+    size: int
+    width: int | None
+    height: int | None
+
+
+class _AttachmentStoreLike(Protocol):
+    def __enter__(self) -> _AttachmentStoreLike: ...
+    def __exit__(self, *_args: object) -> None: ...
+    def save(
+        self,
+        *,
+        scope: object,
+        upload_id: str,
+        original_name: str,
+        declared_media_type: str,
+        chunks: Iterable[bytes],
+    ) -> _AttachmentMetadataLike: ...
 
 
 def _container_gone_response() -> web.Response:
@@ -322,7 +349,7 @@ async def _session_messages(request: web.Request) -> web.Response:
         return _container_gone_response()
 
 
-async def _file_store(request: web.Request, key: RuntimeInstanceKey):
+async def _runtime_data_path(request: web.Request, key: RuntimeInstanceKey) -> str:
     instance_id = request.query.get("instance_id")
     generation = request.query.get("generation")
     if not instance_id or generation is None:
@@ -339,7 +366,11 @@ async def _file_store(request: web.Request, key: RuntimeInstanceKey):
     data_path = await manager.data_path(key, instance_id=instance_id, generation=generation_value)
     if data_path is None:
         raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
-    return request.app[_FILE_STORE_FACTORY_KEY](key, data_path)
+    return data_path
+
+
+async def _file_store(request: web.Request, key: RuntimeInstanceKey):
+    return request.app[_FILE_STORE_FACTORY_KEY](key, await _runtime_data_path(request, key))
 
 
 def _entry_json(entry: WorkspaceEntry) -> dict[str, object]:
@@ -699,6 +730,133 @@ async def _files_delete(request: web.Request) -> web.Response:
     return web.json_response({"deleted": True})
 
 
+async def _attachment_upload(request: web.Request) -> web.Response:
+    """Persist one role-scoped temporary attachment after fencing the runtime generation."""
+    from core.agent_sdk.application.attachments.contracts import AttachmentScope
+    from core.agent_sdk.application.attachments.errors import (
+        AttachmentConflict,
+        AttachmentInvalid,
+        AttachmentIOError,
+        AttachmentTooLarge,
+    )
+
+    key = _key(request)
+    tenant_id = request.query.get("tenant_id")
+    if not tenant_id:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "attachment_invalid"}), content_type="application/json")
+    store_factory = request.app.get(_ATTACHMENT_STORE_FACTORY_KEY)
+    if store_factory is None:
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+        )
+    data_path = await _runtime_data_path(request, key)
+
+    try:
+        reader = await request.multipart()
+        field = await reader.next()
+    except (AssertionError, ValueError) as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "attachment_invalid"}), content_type="application/json"
+        ) from error
+    if not isinstance(field, BodyPartReader) or field.name != "file" or not field.filename:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "attachment_invalid"}), content_type="application/json")
+
+    upload_id = token_urlsafe(32)
+    media_type = field.headers.get("Content-Type", "application/octet-stream").split(";", 1)[0].strip().lower()
+    filename = os.path.basename(field.filename) or "file"
+    chunks: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=2)
+
+    async def read_multipart() -> None:
+        try:
+            while chunk := await field.read_chunk():
+                await chunks.put(chunk)
+            if await reader.next() is not None:
+                raise web.HTTPBadRequest(
+                    text=json.dumps({"code": "attachment_invalid"}), content_type="application/json"
+                )
+        finally:
+            await chunks.put(None)
+
+    def chunk_iterator():
+        while True:
+            future = asyncio.run_coroutine_threadsafe(chunks.get(), loop)
+            chunk = future.result()
+            if chunk is None:
+                return
+            yield chunk
+
+    def save_attachment():
+        store: _AttachmentStoreLike = store_factory(key, data_path, scope)
+        with store:
+            return store.save(
+                scope=scope,
+                upload_id=upload_id,
+                original_name=filename,
+                declared_media_type=media_type,
+                chunks=chunk_iterator(),
+            )
+
+    scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
+    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    if state_store is None:
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+        )
+    try:
+        await asyncio.to_thread(state_store.create_upload, scope, upload_id)
+    except Exception as error:
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+        ) from error
+
+    loop = asyncio.get_running_loop()
+    reader_task = asyncio.create_task(read_multipart())
+    save_task = asyncio.create_task(asyncio.to_thread(save_attachment))
+    try:
+        metadata = await save_task
+        await reader_task
+        await asyncio.to_thread(state_store.mark_ready, metadata)
+    except AttachmentTooLarge as error:
+        reader_task.cancel()
+        await asyncio.gather(reader_task, return_exceptions=True)
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=0,
+            actual_size=0,
+            text=json.dumps({"code": "attachment_too_large"}),
+            content_type="application/json",
+        ) from error
+    except AttachmentConflict as error:
+        reader_task.cancel()
+        await asyncio.gather(reader_task, return_exceptions=True)
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "attachment_conflict"}), content_type="application/json"
+        ) from error
+    except AttachmentInvalid as error:
+        reader_task.cancel()
+        await asyncio.gather(reader_task, return_exceptions=True)
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "attachment_invalid"}), content_type="application/json"
+        ) from error
+    except AttachmentIOError as error:
+        reader_task.cancel()
+        await asyncio.gather(reader_task, return_exceptions=True)
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+        ) from error
+
+    return web.json_response(
+        {
+            "upload_id": metadata.upload_id,
+            "name": metadata.original_name,
+            "media_type": metadata.media_type,
+            "size": metadata.size,
+            "width": metadata.width,
+            "height": metadata.height,
+            "expires_at": int(time.time()) + 3600,
+        }
+    )
+
+
 def _make_startup_cleanup(cleaner: _ContainerCleaner | None) -> Callable[[web.Application], Awaitable[None]]:
     async def _on_startup(_app: web.Application) -> None:
         if cleaner is not None:
@@ -715,12 +873,18 @@ def create_node_app(
     file_store_factory: Callable[[RuntimeInstanceKey, str | None], Any],
     apps_root: str,
     container_cleaner: _ContainerCleaner | None = None,
+    attachment_store_factory: Callable[[RuntimeInstanceKey, str, object], _AttachmentStoreLike] | None = None,
+    attachment_state_store: object | None = None,
 ) -> web.Application:
     app = web.Application()
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
+    if attachment_store_factory is not None:
+        app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
+    if attachment_state_store is not None:
+        app[_ATTACHMENT_STATE_STORE_KEY] = attachment_state_store
     app[_APPS_ROOT_KEY] = apps_root
 
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
@@ -737,6 +901,7 @@ def create_node_app(
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/messages", _session_messages)
     app.router.add_get(f"{prefix}/files", _files_list)
     app.router.add_post(f"{prefix}/files", _files_upload)
+    app.router.add_post(f"{prefix}/attachments/uploads", _attachment_upload)
     app.router.add_delete(f"{prefix}/files", _files_delete)
     app.router.add_get(f"{prefix}/workspace/entries", _workspace_entries)
     app.router.add_get(f"{prefix}/workspace/file", _workspace_file_read)

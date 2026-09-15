@@ -25,7 +25,9 @@ class _Transport(Protocol):
     def get_raw(self, url: str, *, if_none_match: str | None = None) -> Any: ...
     def put(self, url: str, json: dict[str, Any]) -> Any: ...
     def delete(self, url: str) -> Any: ...
-    def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]: ...
+    def upload(
+        self, url: str, filename: str, content: bytes, *, media_type: str | None = None
+    ) -> dict[str, Any]: ...
 
 
 class NodeAgentClient:
@@ -276,6 +278,31 @@ class NodeAgentClient:
     ) -> dict[str, Any]:
         query = self._workspace_query(instance_id=instance_id, generation=generation, path=path)
         return self._transport.upload(self._url(key, f"/workspace/upload?{query}"), filename, content)
+
+    def upload_attachment(
+        self,
+        key: RuntimeInstanceKey,
+        filename: str,
+        media_type: str,
+        content: bytes,
+        *,
+        tenant_id: str,
+        instance_id: str,
+        generation: int,
+    ) -> dict[str, Any]:
+        query = urlencode(
+            {
+                "tenant_id": tenant_id,
+                "instance_id": instance_id,
+                "generation": generation,
+            }
+        )
+        return self._transport.upload(
+            self._url(key, f"/attachments/uploads?{query}"),
+            filename,
+            content,
+            media_type=media_type,
+        )
 
     def upload(
         self,

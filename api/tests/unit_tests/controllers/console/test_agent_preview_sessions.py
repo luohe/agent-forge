@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from inspect import unwrap
+from io import BytesIO
 from unittest.mock import Mock
 
 import pytest
@@ -19,6 +20,7 @@ from controllers.console.agent.error import (
     UnsupportedAttachmentHTTPError,
 )
 from controllers.console.agent.preview_sessions import (
+    PreviewAttachmentUploadApi,
     PreviewSessionDetailApi,
     PreviewSessionEventsApi,
     PreviewSessionListApi,
@@ -81,6 +83,7 @@ def _facade(monkeypatch) -> Mock:
 
 
 def test_preview_routes_registered() -> None:
+    assert _urls_for(PreviewAttachmentUploadApi) == {"/agent/<uuid:agent_id>/preview/attachments/uploads"}
     assert _urls_for(PreviewSessionListApi) == {"/agent/<uuid:agent_id>/preview/sessions"}
     assert _urls_for(PreviewSessionMessagesApi) == {
         "/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/messages"
@@ -88,6 +91,31 @@ def test_preview_routes_registered() -> None:
     assert _urls_for(PreviewSessionEventsApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/events"}
     assert _urls_for(PreviewSessionStopApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/stop"}
     assert _urls_for(PreviewSessionDetailApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>"}
+
+
+def test_preview_attachment_upload_uses_authenticated_tenant_and_agent(app: Flask, monkeypatch) -> None:
+    upload = Mock(return_value={"upload_id": "upload-a", "name": "note.txt", "media_type": "text/plain", "size": 5})
+    monkeypatch.setattr("services.agent_runtime_composition.upload_agent_attachment", upload)
+    api = PreviewAttachmentUploadApi()
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/attachments/uploads",
+        method="POST",
+        data={"file": (BytesIO(b"hello"), "note.txt")},
+    ):
+        body, status = unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID)
+
+    assert status == 201
+    assert body["upload_id"] == "upload-a"
+    runtime_request = upload.call_args.args[0]
+    assert runtime_request.role is RuntimeRole.PREVIEW
+    assert runtime_request.principal.tenant_id == "tenant-a"
+    assert runtime_request.requested_agent_id == AGENT_ID
+    assert upload.call_args.kwargs == {
+        "filename": "note.txt",
+        "media_type": "text/plain",
+        "content": b"hello",
+    }
 
 
 def test_create_passes_trusted_preview_identity_to_shared_facade(app: Flask, monkeypatch) -> None:

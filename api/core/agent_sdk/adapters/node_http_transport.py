@@ -170,8 +170,11 @@ class NodeHttpTransport:
         response.raise_for_status()
         return response.json()
 
-    def upload(self, url: str, filename: str, content: bytes) -> dict[str, Any]:
-        response = self._client.post(url, files={"file": (filename, content)})
+    def upload(
+        self, url: str, filename: str, content: bytes, *, media_type: str | None = None
+    ) -> dict[str, Any]:
+        file_value = (filename, content, media_type) if media_type else (filename, content)
+        response = self._client.post(url, files={"file": file_value})
         _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()

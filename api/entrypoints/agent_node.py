@@ -79,6 +79,17 @@ def build_node_app(*, runner_token: str) -> web.Application:
             raise ValueError("local_data_path is required")
         return SecurePosixWorkspaceStore(root=Path(data_path) / "workspace")
 
+    def attachment_store_factory(key: RuntimeInstanceKey, data_path: str, scope: object):
+        # Imported here so the HTTP wiring remains mergeable while the attachment
+        # domain/store lands independently on the main branch.
+        from core.agent_sdk.node.attachment_store import NodeAttachmentStore
+
+        return NodeAttachmentStore(root=Path(data_path), scope=scope)
+
+    import redis
+
+    from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
+
     app = create_node_app(
         node_id=node_id,
         container_manager=manager,
@@ -86,6 +97,8 @@ def build_node_app(*, runner_token: str) -> web.Application:
             locator=manager, node_id=node_id, apps_root=apps_root, runner_token=runner_token
         ),
         file_store_factory=file_store_factory,
+        attachment_store_factory=attachment_store_factory,
+        attachment_state_store=RedisAttachmentUploadStore(redis.from_url(_redis_url(dify_config))),
         apps_root=apps_root,
         container_cleaner=cleaner,
     )

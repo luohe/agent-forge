@@ -55,8 +55,8 @@ class FakeTransport:
         self.delete_calls.append(url)
         return {"deleted": True}
 
-    def upload(self, url: str, filename: str, content: bytes) -> dict:
-        self.uploaded.append((url, filename, content))
+    def upload(self, url: str, filename: str, content: bytes, *, media_type: str | None = None) -> dict:
+        self.uploaded.append((url, filename, content, media_type))
         return {"path": f"uploads/{filename}", "name": filename, "size": len(content)}
 
 
@@ -289,11 +289,33 @@ def test_workspace_upload_includes_encoded_path_and_runtime_fence() -> None:
     )
 
     assert result["name"] == "report #1.pdf"
-    url, filename, content = transport.uploaded[0]
+    url, filename, content, media_type = transport.uploaded[0]
     assert url.startswith("http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/workspace/upload?")
     assert "instance_id=instance-1&generation=3" in url
     assert "path=%E7%9B%AE%E5%BD%95%2Freport+%231.pdf" in url
-    assert (filename, content) == ("report #1.pdf", b"bytes")
+    assert (filename, content, media_type) == ("report #1.pdf", b"bytes", None)
+
+
+def test_attachment_upload_uses_dedicated_route_and_trusted_scope() -> None:
+    transport = FakeTransport()
+    client = _client(transport)
+
+    result = client.upload_attachment(
+        _key(RuntimeRole.PUBLISHED),
+        "report.pdf",
+        "application/pdf",
+        b"bytes",
+        tenant_id="tenant-1",
+        instance_id="instance-1",
+        generation=3,
+    )
+
+    assert result["name"] == "report.pdf"
+    url, filename, content, media_type = transport.uploaded[0]
+    assert url.endswith(
+        "/nodes/apps/app-1/roles/published/attachments/uploads?tenant_id=tenant-1&instance_id=instance-1&generation=3"
+    )
+    assert (filename, content, media_type) == ("report.pdf", b"bytes", "application/pdf")
 
 
 def test_upload_relays_file() -> None:

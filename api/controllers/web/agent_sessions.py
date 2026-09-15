@@ -162,6 +162,27 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise RuntimeControlRejectedHTTPError() from exc
 
 
+@web_ns.route("/agent/attachments/uploads")
+class PublishedAttachmentUploadApi(WebApiResource):
+    def post(self, app_model: App, end_user: EndUser):
+        uploaded = request.files.get("file")
+        if uploaded is None or not uploaded.filename:
+            from werkzeug.exceptions import BadRequest
+
+            raise BadRequest("A single file is required")
+        from services.agent_runtime_composition import upload_agent_attachment
+
+        metadata = _translate_runtime_fault(
+            lambda: upload_agent_attachment(
+                _published_request(app_model, end_user),
+                filename=uploaded.filename or "file",
+                media_type=uploaded.mimetype or "application/octet-stream",
+                content=uploaded.read(),
+            )
+        )
+        return metadata, 201
+
+
 @web_ns.route("/agent/sessions")
 class PublishedSessionListApi(WebApiResource):
     def post(self, app_model: App, end_user: EndUser):

@@ -328,6 +328,29 @@ class PreviewSessionDetailApi(Resource):
         }, 200
 
 
+@console_ns.route("/agent/<uuid:agent_id>/preview/attachments/uploads")
+class PreviewAttachmentUploadApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, agent_id: UUID):
+        uploaded = request.files.get("file")
+        if uploaded is None or not uploaded.filename:
+            raise EmptyMessageHTTPError()
+        from services.agent_runtime_composition import upload_agent_attachment
+
+        metadata = _translate_runtime_fault(
+            lambda: upload_agent_attachment(
+                _runtime_request(current_user, agent_id),
+                filename=uploaded.filename or "file",
+                media_type=uploaded.mimetype or "application/octet-stream",
+                content=uploaded.read(),
+            )
+        )
+        return metadata, 201
+
+
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/files")
 class PreviewSessionFilesApi(Resource):
     @setup_required

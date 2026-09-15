@@ -162,7 +162,9 @@ class FakeContainerCleaner:
         return self.removed
 
 
-def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
+def _make_app(
+    tmp_root, *, cleaner=None, order_log=None, proxy=None, attachment_store_factory=None, attachment_state_store=None
+):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
     manager = FakeContainerManager(order_log=order_log)
@@ -177,6 +179,8 @@ def _make_app(tmp_root, *, cleaner=None, order_log=None, proxy=None):
         container_manager=manager,
         runner_proxy=proxy,
         file_store_factory=file_store_factory,
+        attachment_store_factory=attachment_store_factory,
+        attachment_state_store=attachment_state_store,
         apps_root=str(tmp_root),
         container_cleaner=cleaner,
     )
@@ -626,6 +630,90 @@ def test_events_streams_sse_passthrough(tmp_path) -> None:
 
 
 # --- file upload + delete ----------------------------------------------------
+
+
+def test_attachment_upload_fences_runtime_and_returns_validated_metadata(tmp_path) -> None:
+    async def run() -> None:
+        from types import SimpleNamespace
+
+        calls: list[dict] = []
+
+        class FakeAttachmentStateStore:
+            def create_upload(self, scope, upload_id):
+                calls.append({"created_scope": scope, "created_upload_id": upload_id})
+
+            def mark_ready(self, metadata):
+                calls.append({"ready": metadata})
+
+        class FakeAttachmentStore:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                pass
+
+            def save(self, **kwargs):
+                calls.append(kwargs)
+                return SimpleNamespace(
+                    upload_id=kwargs["upload_id"],
+                    original_name=kwargs["original_name"],
+                    media_type=kwargs["declared_media_type"],
+                    size=sum(len(chunk) for chunk in kwargs["chunks"]),
+                    width=None,
+                    height=None,
+                )
+
+        def factory(key, data_path, scope):
+            assert key == RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+            assert data_path == str(tmp_path / "app-1")
+            assert (scope.tenant_id, scope.app_id, scope.runtime_role) == (
+                "tenant-1",
+                "app-1",
+                RuntimeRole.PREVIEW,
+            )
+            return FakeAttachmentStore()
+
+        app, manager, _ = _make_app(
+            tmp_path,
+            attachment_store_factory=factory,
+            attachment_state_store=FakeAttachmentStateStore(),
+        )
+        _bind(manager, tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            form = FormData()
+            form.add_field("file", b"hello", filename="note.txt", content_type="text/plain")
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/attachments/uploads"
+                "?tenant_id=tenant-1&instance_id=instance-1&generation=3",
+                data=form,
+            )
+            assert response.status == 200
+            body = await response.json()
+            assert body["name"] == "note.txt"
+            assert body["media_type"] == "text/plain"
+            assert body["size"] == 5
+            assert len(body["upload_id"]) >= 32
+            assert body["expires_at"] > 0
+            assert calls[0]["created_scope"].tenant_id == "tenant-1"
+            assert calls[1]["scope"].tenant_id == "tenant-1"
+            assert calls[2]["ready"].upload_id == body["upload_id"]
+
+            stale = FormData()
+            stale.add_field("file", b"hello", filename="note.txt", content_type="text/plain")
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/attachments/uploads"
+                "?tenant_id=tenant-1&instance_id=instance-1&generation=2",
+                data=stale,
+            )
+            assert response.status == 409
+            assert (await response.json())["code"] == "stale_runtime_instance"
+            assert len(calls) == 3
+        finally:
+            await client.close()
+
+    asyncio.run(run())
 
 
 def test_file_upload_writes_under_uploads(tmp_path) -> None:

@@ -173,6 +173,17 @@ def test_upload_sends_multipart_file_field() -> None:
     assert result["name"] == "doc.txt"
 
 
+def test_upload_forwards_declared_media_type() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert b"Content-Type: application/pdf" in request.content
+        return httpx.Response(200, json={"name": "report.pdf"})
+
+    transport = NodeHttpTransport(client=_client(handler))
+    result = transport.upload("http://node/attachments/uploads", "report.pdf", b"%PDF", media_type="application/pdf")
+
+    assert result["name"] == "report.pdf"
+
+
 def test_open_get_stream_reads_streaming_409_body_and_closes_context() -> None:
     from core.agent_sdk.exceptions import RunnerContainerGone
 

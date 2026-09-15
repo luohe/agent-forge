@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -9,6 +10,7 @@ from pydantic import ValidationError
 
 from controllers.web import web_ns
 from controllers.web.agent_sessions import (
+    PublishedAttachmentUploadApi,
     PublishedSessionDetailApi,
     PublishedSessionEventsApi,
     PublishedSessionListApi,
@@ -49,11 +51,35 @@ def test_published_transport_is_registered_on_expected_paths() -> None:
     # Phase 2 attaches the published transport. Each API class must be reachable at
     # its canonical /agent/sessions path (no collision with conversation/message).
     routes = _routes_by_resource()
+    assert routes[PublishedAttachmentUploadApi] == ("/agent/attachments/uploads",)
     assert routes[PublishedSessionListApi] == ("/agent/sessions",)
     assert routes[PublishedSessionDetailApi] == ("/agent/sessions/<uuid:session_id>",)
     assert routes[PublishedSessionMessagesApi] == ("/agent/sessions/<uuid:session_id>/messages",)
     assert routes[PublishedSessionEventsApi] == ("/agent/sessions/<uuid:session_id>/events",)
     assert routes[PublishedSessionStopApi] == ("/agent/sessions/<uuid:session_id>/stop",)
+
+
+def test_published_attachment_upload_uses_authenticated_app_scope(app: Flask, monkeypatch) -> None:
+    upload = Mock(return_value={"upload_id": "upload-a", "name": "note.txt", "media_type": "text/plain", "size": 5})
+    monkeypatch.setattr("services.agent_runtime_composition.upload_agent_attachment", upload)
+
+    with app.test_request_context(
+        "/api/agent/attachments/uploads",
+        method="POST",
+        data={"file": (BytesIO(b"hello"), "note.txt")},
+    ):
+        body, status = PublishedAttachmentUploadApi().post(_app(), _end_user())
+
+    assert status == 201
+    assert body["upload_id"] == "upload-a"
+    runtime_request = upload.call_args.args[0]
+    assert runtime_request.role is RuntimeRole.PUBLISHED
+    assert runtime_request.principal.authenticated_app_id == "app-a"
+    assert upload.call_args.kwargs == {
+        "filename": "note.txt",
+        "media_type": "text/plain",
+        "content": b"hello",
+    }
 
 
 def test_create_uses_authenticated_app_identity_and_published_role(app: Flask, monkeypatch) -> None:

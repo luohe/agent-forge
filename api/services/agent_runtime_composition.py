@@ -7,8 +7,12 @@ import logging
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
-from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
-from core.agent_sdk.application.session_runtime.errors import InstanceUnavailable
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRequest, RuntimeRole
+from core.agent_sdk.application.session_runtime.errors import (
+    InstanceInitializing,
+    InstanceMaintenance,
+    InstanceUnavailable,
+)
 from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
@@ -50,6 +54,30 @@ class NodeWorkspaceGatewayFactory:
         return NodeWorkspaceGateway(
             NodeAgentClient(transport=NodeHttpTransport(), node_url=_node_internal_url(trusted_node_id))
         )
+
+
+def upload_agent_attachment(request: RuntimeRequest, *, filename: str, media_type: str, content: bytes) -> dict:
+    """Resolve trusted runtime ownership and relay one attachment to its bound Node."""
+    identity = _build_resolver().resolve(request)
+    instance = _build_instances().resolve(identity)
+    if instance is None:
+        raise InstanceInitializing("runtime instance is being provisioned")
+    if instance.status == "maintenance":
+        raise InstanceMaintenance("runtime instance is in maintenance mode")
+    if instance.status not in {"ready", "running", "stopped"}:
+        raise InstanceUnavailable("runtime instance is not serviceable")
+    if not instance.node_id:
+        raise InstanceUnavailable("runtime node is unavailable")
+    client = NodeAgentClient(transport=NodeHttpTransport(), node_url=_node_internal_url(instance.node_id))
+    return client.upload_attachment(
+        instance.key,
+        filename,
+        media_type,
+        content,
+        tenant_id=identity.tenant_id,
+        instance_id=instance.instance_id,
+        generation=instance.generation,
+    )
 
 
 def _build_resolver() -> RoleAwareRuntimeResolver:
