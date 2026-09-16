@@ -47,6 +47,7 @@ from core.agent_sdk.application.attachments.content import (
     AttachmentContentUnsupportedError,
 )
 from core.agent_sdk.application.contracts import (
+    ExecuteRunCommand,
     ResolveInteractionCommand,
     RunExecution,
     SendMessageCommand,
@@ -166,7 +167,7 @@ async def _post_messages(request: web.Request) -> web.StreamResponse:
 async def _post_run(request: web.Request) -> web.StreamResponse:
     """Atomically start one Service Run and stream only that Run to terminal."""
     session_id = request.match_info["session_id"]
-    command = SendMessageCommand.model_validate(await request.json())
+    command = ExecuteRunCommand.model_validate(await request.json())
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = await registry.get_or_create(session_id)
     try:

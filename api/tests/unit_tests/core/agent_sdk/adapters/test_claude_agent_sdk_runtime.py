@@ -1120,6 +1120,30 @@ def test_build_options_bypass_keeps_dangerous_tools_out_of_static_allow_rules() 
     assert "Bash" not in o.allowed_tools
 
 
+def test_dynamic_tool_gate_denies_only_current_policy_tools() -> None:
+    async def run() -> None:
+        captured: dict[str, object] = {}
+
+        def factory(options):
+            captured["options"] = options
+            return FakeClaudeSDKClient()
+
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        options = build_options(RuntimeLaunchRequest(session_id="s1"))
+        session = await runtime.open("s1", options)
+        gate = captured["options"].hooks["PreToolUse"][0].hooks[0]
+
+        assert await gate({"tool_name": "AskUserQuestion"}, None, None) == {}
+        await session.set_disallowed_tools(frozenset({"AskUserQuestion"}))
+        denied = await gate({"tool_name": "AskUserQuestion"}, None, None)
+        assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert await gate({"tool_name": "Read"}, None, None) == {}
+        await session.set_disallowed_tools(frozenset())
+        assert await gate({"tool_name": "AskUserQuestion"}, None, None) == {}
+
+    asyncio.run(run())
+
+
 def test_build_options_keeps_callback_across_initial_modes() -> None:
     handler = object()
     for mode in ("default", "acceptEdits", "plan", "auto", "bypassPermissions"):

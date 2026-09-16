@@ -71,6 +71,7 @@ class RuntimeInput(BaseModel):
     upload_ids: list[str] = Field(default_factory=list)
     attachments: list[AttachmentRef] = Field(default_factory=list, exclude=True)
     metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
+    response_mode: Literal["streaming", "blocking"] = "streaming"
 
 
 class RuntimeEvent(BaseModel):

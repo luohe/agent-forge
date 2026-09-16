@@ -13,7 +13,14 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
+from core.agent_sdk.application.contracts import (
+    ExecuteRunCommand,
+    RunExecutionPolicy,
+    SendMessageCommand,
+    SetPermissionModeCommand,
+    SseEvent,
+    StopCommand,
+)
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkMessage,
@@ -43,6 +50,7 @@ class FakeRuntimeSession:
         self.disconnect_calls = 0
         self.permission_mode_calls: list[str] = []
         self.permission_mode_error: Exception | None = None
+        self.disallowed_tool_calls: list[frozenset[str]] = []
         self.model_calls: list[str | None] = []
 
     async def send(self, text: str) -> None:
@@ -68,6 +76,9 @@ class FakeRuntimeSession:
         self.permission_mode_calls.append(mode)
         if self.permission_mode_error is not None:
             raise self.permission_mode_error
+
+    async def set_disallowed_tools(self, tools: frozenset[str]) -> None:
+        self.disallowed_tool_calls.append(tools)
 
     async def set_model(self, model: str | None) -> None:
         self.model_calls.append(model)
@@ -430,6 +441,89 @@ def test_start_run_registers_before_enqueue_and_streams_only_its_run() -> None:
         assert terminal_codes(events) == ["completed"]
         assert h.actor.run_subscriber_count == 0
         assert h.actor.has_active_service_run is False
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_blocking_run_applies_and_restores_internal_execution_policy() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        command = ExecuteRunCommand(
+            client_message_id="c1",
+            text="blocking",
+            execution_policy=RunExecutionPolicy.blocking(),
+        )
+
+        execution = await h.actor.start_run(command)
+        await h.drain()
+        assert execution.response_mode == "blocking"
+        assert h.runtime.permission_mode_calls == ["dontAsk"]
+        assert {
+            "AskUserQuestion",
+            "EnterPlanMode",
+            "ExitPlanMode",
+            "Agent",
+            "TaskCreate",
+            "TaskUpdate",
+            "TaskGet",
+            "TaskList",
+            "Monitor",
+            "TaskOutput",
+            "TaskStop",
+        } <= h.runtime.disallowed_tool_calls[-1]
+
+        await h.runtime.emit_success_result("done")
+        await h.drain()
+        assert h.runtime.permission_mode_calls == ["dontAsk", "bypassPermissions"]
+        assert h.runtime.disallowed_tool_calls[-1] == frozenset()
+        assert [event async for event in execution.events][-1].event == "message_end"
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_blocking_run_rejects_runtime_control_until_policy_restores() -> None:
+    from core.agent_sdk.application.runner.session_actor import SessionBusyError
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        execution = await h.actor.start_run(
+            ExecuteRunCommand(
+                client_message_id="c1",
+                text="blocking",
+                execution_policy=RunExecutionPolicy.blocking(),
+            )
+        )
+        await h.drain()
+
+        with pytest.raises(SessionBusyError):
+            await h.actor.execute_control(SetPermissionModeCommand(client_request_id="mode-1", mode="default"))
+
+        await h.runtime.emit_success_result("done")
+        await h.drain()
+        assert [event async for event in execution.events][-1].event == "message_end"
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_blocking_run_rejects_ordinary_active_run_and_interaction() -> None:
+    from core.agent_sdk.application.runner.session_actor import SessionBusyError
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("ordinary"))
+        await h.drain()
+        with pytest.raises(SessionBusyError):
+            await h.actor.start_run(
+                ExecuteRunCommand(
+                    client_message_id="c2", text="blocking", execution_policy=RunExecutionPolicy.blocking()
+                )
+            )
         await h.actor.close()
 
     asyncio.run(run())
@@ -1070,11 +1164,7 @@ def test_project_messages_maps_to_session_message_view() -> None:
 
 # --- HITL: interaction broker + control commands -----------------------------
 
-from core.agent_sdk.application.contracts import (
-    ResolveInteractionCommand,
-    SetModelCommand,
-    SetPermissionModeCommand,
-)
+from core.agent_sdk.application.contracts import ResolveInteractionCommand, SetModelCommand
 from core.agent_sdk.application.runner.sdk_runtime_port import InteractionRequest
 from core.agent_sdk.permission_modes import AVAILABLE_PERMISSION_MODES
 

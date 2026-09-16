@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from typing import Final, Literal, TypeGuard, get_args
 
-PermissionMode = Literal["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
+# Complete SDK-recognized mode universe. ``dontAsk`` is intentionally internal:
+# blocking Service API runs use it temporarily, but users cannot select it.
+SdkPermissionMode = Literal["default", "acceptEdits", "plan", "dontAsk", "auto", "bypassPermissions"]
+PermissionMode = SdkPermissionMode
 
 # Runtime-advertised modes are capability-based, not the SDK type universe.
 SessionPermissionMode = Literal["default", "acceptEdits", "plan", "auto", "bypassPermissions"]

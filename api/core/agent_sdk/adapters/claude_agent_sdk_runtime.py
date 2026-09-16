@@ -33,7 +33,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from claude_agent_sdk import (
     AssistantMessage,
@@ -41,6 +41,7 @@ from claude_agent_sdk import (
     ClaudeSDKClient,
     ConversationResetMessage,
     HookEventMessage,
+    HookMatcher,
     MirrorErrorMessage,
     PermissionResultAllow,
     PermissionResultDeny,
@@ -59,6 +60,7 @@ from claude_agent_sdk import (
     get_session_messages,
     list_sessions,
 )
+from claude_agent_sdk.types import HookCallback
 
 from core.agent_sdk.application.attachments.content import (
     AttachmentContent,
@@ -80,7 +82,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkTextDelta,
     SdkToolEvent,
 )
-from core.agent_sdk.permission_modes import SessionPermissionMode, is_available_permission_mode
+from core.agent_sdk.permission_modes import SdkPermissionMode, SessionPermissionMode, is_available_permission_mode
 
 # Container-fixed paths (Global Constraints / Task 0 freeze): the session cwd and
 # the Claude config dir are the two persisted mounts; nothing else is writable.
@@ -244,7 +246,7 @@ class RuntimeLaunchRequest:
     system_prompt_append: str | None = None
     allowed_tools: list[str] | None = None
     max_turns: int | None = None
-    effort: str | None = None
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     permission_mode: SessionPermissionMode | None = None
 
 
@@ -267,6 +269,25 @@ def _auto_approved_subset(tools: list[str]) -> list[str]:
     return [tool for tool in tools if tool not in _DANGEROUS_TOOLS]
 
 
+class _DynamicToolGate:
+    """Mutable per-session deny policy consulted by every SDK tool call."""
+
+    def __init__(self) -> None:
+        self.disallowed_tools: frozenset[str] = frozenset()
+
+    async def __call__(self, input_data: Any, _tool_use_id: str | None, _context: Any) -> dict[str, Any]:
+        tool_name = input_data.get("tool_name") if isinstance(input_data, dict) else None
+        if tool_name in self.disallowed_tools:
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": "Tool disabled by the current run execution policy",
+                }
+            }
+        return {}
+
+
 def build_options(
     request: RuntimeLaunchRequest,
     *,
@@ -284,8 +305,9 @@ def build_options(
     tools = _expand_tools(requested)
     mode = _resolve_permission_mode(request.permission_mode)
     allowed = _auto_approved_subset(tools)
+    dynamic_tool_gate = _DynamicToolGate()
     system_prompt = _append_system_prompt(request.system_prompt_append)
-    return ClaudeAgentOptions(
+    options = ClaudeAgentOptions(
         tools=tools,
         allowed_tools=allowed,
         setting_sources=["project", "local", "user"],
@@ -301,8 +323,13 @@ def build_options(
         system_prompt=system_prompt,
         max_turns=request.max_turns,
         effort=request.effort,
+        hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[cast(HookCallback, dynamic_tool_gate)])]},
         extra_args={"allow-dangerously-skip-permissions": None},
     )
+    # Private adapter state shared with ``_ClaudeRuntimeSession``; this never
+    # crosses the application contract or wire boundary.
+    object.__setattr__(options, "_agentforge_dynamic_tool_gate", dynamic_tool_gate)
+    return options
 
 
 def _append_system_prompt(append: str | None) -> Any:
@@ -538,9 +565,16 @@ class _ClaudeRuntimeSession:
     to zero or more neutral :class:`SdkMessage` values.
     """
 
-    def __init__(self, client: ClaudeSDKClient, *, directory: str | None = None) -> None:
+    def __init__(
+        self,
+        client: ClaudeSDKClient,
+        *,
+        directory: str | None = None,
+        dynamic_tool_gate: _DynamicToolGate | None = None,
+    ) -> None:
         self._client = client
         self._directory = directory
+        self._dynamic_tool_gate = dynamic_tool_gate
         self._translator = SdkMessageTranslator()
         self._reader_started = False
         self._sdk_session_id: str | None = None
@@ -614,8 +648,13 @@ class _ClaudeRuntimeSession:
     async def interrupt(self) -> None:
         await self._client.interrupt()
 
-    async def set_permission_mode(self, mode: SessionPermissionMode) -> None:
+    async def set_permission_mode(self, mode: SdkPermissionMode) -> None:
         await self._client.set_permission_mode(mode)
+
+    async def set_disallowed_tools(self, tools: frozenset[str]) -> None:
+        if self._dynamic_tool_gate is None:
+            raise RuntimeError("dynamic tool gate is unavailable")
+        self._dynamic_tool_gate.disallowed_tools = tools
 
     async def set_model(self, model: str | None) -> None:
         await self._client.set_model(model)
@@ -697,12 +736,17 @@ class ClaudeAgentSdkRuntime:
         options: Any,
         permission_handler: PermissionHandler | None = None,
     ) -> RuntimeSession:
+        dynamic_tool_gate = getattr(options, "_agentforge_dynamic_tool_gate", None)
         resolved = await self._resolve_create_or_resume(session_id, options)
         if permission_handler is not None:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
         client = self._client_factory(resolved)
         await client.connect()
-        return _ClaudeRuntimeSession(client, directory=str(getattr(resolved, "cwd", "")) or None)
+        return _ClaudeRuntimeSession(
+            client,
+            directory=str(getattr(resolved, "cwd", "")) or None,
+            dynamic_tool_gate=dynamic_tool_gate,
+        )
 
     async def _resolve_create_or_resume(self, session_id: str, options: Any) -> Any:
         """Pick create vs resume for this open, by whether the session already exists.
@@ -939,8 +983,11 @@ def _read_attachment_content(messages: list[Any], message_uuid: str, block_index
         name = _safe_attachment_name(block.get("title"), fallback=f"document-{block_index}")
         previewable = False
     if source.get("type") == "base64":
+        encoded = source.get("data")
+        if not isinstance(encoded, str):
+            raise AttachmentContentInvalidError
         try:
-            content = base64.b64decode(source.get("data"), validate=True)
+            content = base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError, TypeError) as error:
             raise AttachmentContentInvalidError from error
     elif block["type"] == "document" and source.get("type") == "text" and isinstance(source.get("data"), str):

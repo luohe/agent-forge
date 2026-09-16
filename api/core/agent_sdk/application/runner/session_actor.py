@@ -24,16 +24,19 @@ serving later messages.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from core.agent_sdk.application.contracts import (
+    ExecuteRunCommand,
     ResolveInteractionCommand,
     RunExecution,
+    RunExecutionPolicy,
     SendMessageCommand,
     SetModelCommand,
     SetPermissionModeCommand,
@@ -57,6 +60,8 @@ from core.agent_sdk.permission_modes import (
     SessionPermissionMode,
     is_available_permission_mode,
 )
+
+logger = logging.getLogger(__name__)
 
 # Commands the writer loop applies in arrival order (control plane). The HITL
 # answer (ResolveInteractionCommand) is NOT in this union: it resolves a pending
@@ -90,7 +95,7 @@ class _RunSubscription:
 
 @dataclass(frozen=True)
 class _StartRun:
-    command: SendMessageCommand
+    command: ExecuteRunCommand
     run_id: str
 
 
@@ -153,6 +158,8 @@ class SessionActor:
         self._run_queue_size = run_queue_size
         self._run_subscriptions: dict[str, _RunSubscription] = {}
         self._active_service_run_id: str | None = None
+        self._active_execution_policy: RunExecutionPolicy | None = None
+        self._previous_permission_mode: SessionPermissionMode | None = None
         self._run_start_lock = asyncio.Lock()
 
         self._session: RuntimeSession | None = None
@@ -215,30 +222,43 @@ class SessionActor:
     ) -> None:
         """Append a fire-and-forget command to the arrival-ordered queue."""
         self._ensure_writer_running()
+        if self._active_execution_policy is not None and not isinstance(command, StopCommand):
+            raise SessionBusyError("blocking execution policy owns this session")
         self._touch()
         await self._commands.put(command)
 
-    async def start_run(self, command: SendMessageCommand) -> RunExecution:
+    async def start_run(self, command: ExecuteRunCommand | SendMessageCommand) -> RunExecution:
         """Atomically acquire the Service lease, subscribe, then enqueue the Run."""
         self._ensure_writer_running()
+        if not isinstance(command, ExecuteRunCommand):
+            command = ExecuteRunCommand.model_validate(command.model_dump())
+        policy = command.execution_policy
         async with self._run_start_lock:
-            if self._active_service_run_id is not None:
-                raise SessionBusyError("session already has an active service run")
+            if self._active_service_run_id is not None or self.has_active_run or self.has_pending_interactions:
+                raise SessionBusyError("session already has an active run or interaction")
             run_id = uuid.uuid4().hex
             subscription = _RunSubscription(asyncio.Queue(maxsize=self._run_queue_size))
             self._run_subscriptions[run_id] = subscription
             self._active_service_run_id = run_id
+            if policy.response_mode == "blocking":
+                self._active_execution_policy = policy
             try:
                 await self._commands.put(_StartRun(command=command, run_id=run_id))
             except BaseException:
                 self._release_run(run_id, release_lease=True)
                 raise
         self._touch()
-        return RunExecution(run_id=run_id, events=self._run_events(run_id, subscription))
+        return RunExecution(
+            run_id=run_id,
+            events=self._run_events(run_id, subscription),
+            response_mode=policy.response_mode,
+        )
 
     async def execute_control(self, command: _ControlCommand) -> None:
         """Apply a control command in queue order and report its real outcome."""
         self._ensure_writer_running()
+        if self._active_execution_policy is not None:
+            raise SessionBusyError("blocking execution policy owns this session")
         completed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._pending_control_futures.add(completed)
         self._touch()
@@ -406,7 +426,7 @@ class SessionActor:
             elif isinstance(command, (SetPermissionModeCommand, SetModelCommand)):
                 await self._handle_control(session, command)
             elif isinstance(command, _StartRun):
-                await self._handle_message(session, command.command, run_id=command.run_id)
+                await self._handle_start_run(session, command)
             else:
                 await self._handle_message(session, command)
 
@@ -415,6 +435,19 @@ class SessionActor:
             await self._handle_set_permission_mode(session, command)
         else:
             await self._handle_set_model(session, command)
+
+    async def _handle_start_run(self, session: RuntimeSession, start: _StartRun) -> None:
+        policy = start.command.execution_policy
+        if policy.response_mode == "blocking":
+            try:
+                self._previous_permission_mode = self._permission_mode or "bypassPermissions"
+                await session.set_disallowed_tools(policy.disallowed_tools)
+                await session.set_permission_mode("dontAsk")
+            except Exception as error:
+                await self._emit_run_error(start.run_id, code="runtime_error", message=str(error))
+                await self._poison()
+                return
+        await self._handle_message(session, start.command, run_id=start.run_id)
 
     async def _handle_message(
         self, session: RuntimeSession, command: SendMessageCommand, *, run_id: str | None = None
@@ -441,11 +474,21 @@ class SessionActor:
             if hasattr(session, "current_user_message_uuid"):
                 await session.send(command)
             else:
-                await session.send(command.text)  # compatibility for older runtime test doubles
+                # Older test doubles predate RuntimeUserInput and intentionally
+                # expose a text-only send contract.
+                await cast(Any, session).send(command.text)
         except Exception as error:
             self._pending_run_ids.pop()
             self._pending_inputs.pop()
             await self._report_completion(command, committed=False)
+            if run_id == self._active_service_run_id and self._active_execution_policy is not None:
+                try:
+                    await self._restore_execution_policy()
+                except Exception as restore_error:
+                    error = RuntimeControlError(f"{error}; execution policy restore failed: {restore_error}")
+                    await self._emit_run_error(run_id, code="runtime_error", message=str(error))
+                    await self._poison()
+                    return
             await self._emit_run_error(run_id, code="runtime_error", message=str(error))
             if not self._pending_run_ids:
                 self._idle_event.set()
@@ -498,6 +541,12 @@ class SessionActor:
         the future with a deny, so this coroutine always returns and never wedges
         the SDK callback.
         """
+        if self._active_execution_policy is not None:
+            return InteractionDecision(
+                behavior="deny",
+                message="Interactive approval is unavailable for blocking runs",
+                interrupt=True,
+            )
         run_id = self._pending_run_ids[0] if self._pending_run_ids else None
         registered = self._interactions.register(request, run_id=run_id)
         await self._emit(
@@ -673,7 +722,18 @@ class SessionActor:
     async def _finish_run(
         self, result: SdkResult, run_id: str | None, aborting: bool, consumes_pending_run: bool
     ) -> None:
-        """Emit a terminal and clear FIFO state only when it belongs to a user Run."""
+        """Restore run-scoped policy, emit terminal, then clear FIFO state."""
+        if run_id is not None and run_id == self._active_service_run_id and self._active_execution_policy is not None:
+            try:
+                await self._restore_execution_policy()
+            except Exception as error:
+                await self._emit_run_error(
+                    run_id,
+                    code="runtime_error",
+                    message=f"execution policy restore failed: {error}",
+                )
+                await self._poison()
+                return
         if aborting or result.status == "aborted":
             if run_id is not None:
                 self._aborting_run_ids.discard(run_id)
@@ -719,6 +779,34 @@ class SessionActor:
             self._idle_event.set()
 
     # -- helpers --------------------------------------------------------------
+
+    async def _restore_execution_policy(self) -> None:
+        session = self._session
+        previous_mode = self._previous_permission_mode
+        if session is None or previous_mode is None:
+            raise RuntimeControlError("execution policy has no restorable session state")
+        # Restore the permission mode first. If that fails the restrictive tool gate
+        # remains in place until the client is disconnected by ``_poison``.
+        await session.set_permission_mode(previous_mode)
+        await session.set_disallowed_tools(frozenset())
+        self._active_execution_policy = None
+        self._previous_permission_mode = None
+
+    async def _poison(self) -> None:
+        """Fail closed: make this actor permanently unavailable and disconnect it."""
+        self._closed = True
+        self._active_execution_policy = None
+        self._previous_permission_mode = None
+        self._active_service_run_id = None
+        if self._session is not None:
+            try:
+                await self._session.disconnect()
+            except Exception:
+                logger.exception("Failed to disconnect poisoned Agent session %s", self._session_id)
+        if self._writer_task is not None and self._writer_task is not asyncio.current_task():
+            self._writer_task.cancel()
+        if self._reader_task is not None and self._reader_task is not asyncio.current_task():
+            self._reader_task.cancel()
 
     async def _report_completion(self, user_input: SendMessageCommand, *, committed: bool) -> None:
         if (

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from core.agent_sdk.application.contracts import RuntimeUserInput
-from core.agent_sdk.permission_modes import SessionPermissionMode
+from core.agent_sdk.permission_modes import SdkPermissionMode
 
 
 @dataclass(frozen=True)
@@ -182,12 +182,16 @@ class RuntimeSession(Protocol):
         """Interrupt the in-flight run; the SDK drains to an aborted result."""
         ...
 
-    async def set_permission_mode(self, mode: SessionPermissionMode) -> None:
-        """Change the session's permission mode mid-conversation (control command).
+    async def set_permission_mode(self, mode: SdkPermissionMode) -> None:
+        """Change the SDK permission mode, including internal run-scoped modes.
 
         Applies to tool requests produced after it takes effect; it does not
         retroactively resolve an already-pending interaction (决策 6).
         """
+        ...
+
+    async def set_disallowed_tools(self, tools: frozenset[str]) -> None:
+        """Atomically replace the actor-owned dynamic tool deny set."""
         ...
 
     async def set_model(self, model: str | None) -> None:

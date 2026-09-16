@@ -123,7 +123,7 @@ def test_send_rejects_non_workspace_attachments(kind: str) -> None:
 def test_execute_run_exposes_run_id_and_validated_runtime_items() -> None:
     client = FakeNodeClient(
         [
-            b': ping\n\n',
+            b": ping\n\n",
             b'data: {"event":"message_accepted","session_id":"session-a","run_id":"run-a","sequence":0}\n\n',
             b'data: {"event":"message_end","session_id":"session-a","run_id":"run-a","sequence":1}\n\n',
         ]
@@ -136,7 +136,18 @@ def test_execute_run_exposes_run_id_and_validated_runtime_items() -> None:
     assert execution.run_id == "run-a"
     assert [item.kind for item in execution] == ["heartbeat", "event", "event"]
     client.open_run.assert_called_once_with(
-        _key(), "session-a", {"client_message_id": "message-a", "text": "hello", "files": []}
+        _key(),
+        "session-a",
+        {
+            "client_message_id": "message-a",
+            "text": "hello",
+            "files": [],
+            "execution_policy": {
+                "response_mode": "streaming",
+                "permission_mode": None,
+                "disallowed_tools": [],
+            },
+        },
     )
     assert client.event_stream.closed is True
 
@@ -157,9 +168,7 @@ def test_execute_run_rejects_missing_header_run_id_and_closes_stream() -> None:
     ("event_session_id", "event_run_id"),
     [("other-session", "run-a"), ("session-a", "other-run"), ("session-a", None)],
 )
-def test_execute_run_fails_closed_on_event_identity_mismatch(
-    event_session_id: str, event_run_id: str | None
-) -> None:
+def test_execute_run_fails_closed_on_event_identity_mismatch(event_session_id: str, event_run_id: str | None) -> None:
     run_fragment = "null" if event_run_id is None else f'"{event_run_id}"'
     client = FakeNodeClient(
         [
@@ -379,7 +388,9 @@ def test_runtime_control_rejection_is_mapped_to_domain_fault() -> None:
     from core.agent_sdk.application.session_runtime.errors import RuntimeControlRejected
 
     client = FakeNodeClient()
-    response = httpx.Response(409, json={"code": "runtime_control_rejected"}, request=httpx.Request("POST", "http://node"))
+    response = httpx.Response(
+        409, json={"code": "runtime_control_rejected"}, request=httpx.Request("POST", "http://node")
+    )
     client.set_permission_mode.side_effect = httpx.HTTPStatusError(
         "rejected", request=response.request, response=response
     )

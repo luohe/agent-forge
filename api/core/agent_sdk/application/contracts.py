@@ -22,6 +22,41 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.agent_sdk.permission_modes import SessionPermissionMode
 
+RunResponseMode = Literal["streaming", "blocking"]
+
+
+class RunExecutionPolicy(BaseModel):
+    """Internal per-Run policy; never exposed as mutable Session state."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    response_mode: RunResponseMode = "streaming"
+    permission_mode: Literal["dontAsk"] | None = None
+    disallowed_tools: frozenset[str] = Field(default_factory=frozenset)
+
+    @classmethod
+    def blocking(cls) -> RunExecutionPolicy:
+        return cls(
+            response_mode="blocking",
+            permission_mode="dontAsk",
+            disallowed_tools=frozenset(
+                {
+                    "AskUserQuestion",
+                    "EnterPlanMode",
+                    "ExitPlanMode",
+                    "Agent",
+                    "TaskCreate",
+                    "TaskUpdate",
+                    "TaskGet",
+                    "TaskList",
+                    "Monitor",
+                    "TaskOutput",
+                    "TaskStop",
+                }
+            ),
+        )
+
+
 # The SSE event names (§3.4). ``event`` is a field *inside* the JSON payload,
 # not an SSE protocol ``event:`` line — transport stays Dify's single ``data: {json}``.
 SseEventName = Literal[
@@ -88,6 +123,12 @@ class SendMessageCommand(RuntimeUserInput):
     files: list[FileRef] = Field(default_factory=list)
 
 
+class ExecuteRunCommand(SendMessageCommand):
+    """Internal atomic Run request carrying its response and execution policy."""
+
+    execution_policy: RunExecutionPolicy = Field(default_factory=RunExecutionPolicy)
+
+
 class StopCommand(BaseModel):
     """POST ``/preview/sessions/{session_id}/stop`` body (§3.2).
 
@@ -107,6 +148,7 @@ class RunExecution:
 
     run_id: str
     events: AsyncIterator[SseEvent]
+    response_mode: RunResponseMode = "streaming"
 
 
 InteractionKind = Literal["tool_permission", "ask_question", "exit_plan"]

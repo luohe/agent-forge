@@ -10,6 +10,7 @@ import httpx
 
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.application.attachments.content import AttachmentContent
+from core.agent_sdk.application.contracts import RunExecutionPolicy
 from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeEvent,
     RuntimeInput,
@@ -41,9 +42,7 @@ _EVENT_TYPES: dict[str, Any] = {
     "interaction_resolved": "interaction_resolved",
     "runtime_state": "runtime_state",
 }
-_ENVELOPE_KEYS = frozenset(
-    {"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"}
-)
+_ENVELOPE_KEYS = frozenset({"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"})
 
 
 def _call_node[Result](operation: Callable[[], Result]) -> Result:
@@ -111,18 +110,16 @@ class NodeSessionGateway:
             "tenant_id": tenant_id,
         }
         return _call_node(
-            lambda: self._client.inject_message(
-                key, session_id, body, instance_id=instance_id, generation=generation
-            )
+            lambda: self._client.inject_message(key, session_id, body, instance_id=instance_id, generation=generation)
         )
 
-    def execute_run(
-        self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput
-    ) -> NodeRunExecution:
+    def execute_run(self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput) -> NodeRunExecution:
+        policy = RunExecutionPolicy.blocking() if runtime_input.response_mode == "blocking" else RunExecutionPolicy()
         body = {
             "client_message_id": runtime_input.client_message_id,
             "text": runtime_input.text,
             "files": self._workspace_files(runtime_input),
+            "execution_policy": policy.model_dump(mode="json"),
         }
         stream = _call_node(lambda: self._client.open_run(key, session_id, body))
         run_id = stream.run_id
@@ -175,9 +172,7 @@ class NodeSessionGateway:
     def set_model(
         self, key: RuntimeInstanceKey, session_id: str, model: str | None, *, client_request_id: str
     ) -> dict[str, Any]:
-        return _call_node(
-            lambda: self._client.set_model(key, session_id, model, client_request_id=client_request_id)
-        )
+        return _call_node(lambda: self._client.set_model(key, session_id, model, client_request_id=client_request_id))
 
     def list_sessions(self, key: RuntimeInstanceKey) -> list[dict[str, Any]]:
         return _call_node(lambda: self._client.list_sessions(key))
