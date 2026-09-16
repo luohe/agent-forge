@@ -9,6 +9,11 @@
 - Runtime 架构: [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
 - Session 契约基线: [Claude Agent Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
 - 权限与 HITL: [agent-permission-hitl](./agent-permission-hitl.md)
+- 后端 TRD: [Agent Service API 后端](../03-TRD/agent-service-api-backend.md)
+- 基础设施 TRD: [Agent Service API 基础设施](../03-TRD/agent-service-api-infra.md)
+- 接口契约: [Agent Service API 接口契约](../05-接口与数据契约/agent-service-api.md)
+- 交互流程: [Agent Service API 交互流程](../06-交互与流程/agent-service-api.md)
+- 测试验收: [Agent Service API 测试验收](../08-测试验收/agent-service-api.md)
 - 关键决策: [Agent Service API 决策](../10-决策记录/agent-service-api-decisions.md)
 - 后续观测能力: [agent-detail-observability](../01-需求池/agent-detail-observability.md)
 
@@ -184,8 +189,9 @@ Service API 不直接拼接当前“先 send、后订阅 Session SSE”的链路
 
 - 后端类型、校验、配置构建和测试均识别 `dontAsk`；
 - 无需在 Preview/Published 前端权限菜单中展示；
-- blocking Run 执行前切换到 `dontAsk`，终态后恢复 Session 的发布配置权限模式；
-- 同 Session Run 串行，避免临时模式覆盖影响并发执行；
+- blocking Run 由 SessionActor 内部原子 execution policy 应用 `dontAsk` 和非交互工具 gate，不由 controller/facade 通过多次 RPC 临时切换；
+- policy 在 terminal、timeout 和 error 路径执行受保护的清理；清理失败时关闭并重建 SDK Client，不继续复用状态不明的 Session；
+- 同 Session Run 串行，避免内部执行策略影响并发执行；
 - 禁止以 `bypassPermissions` 替代 `dontAsk`。
 
 ## 9. 错误与状态

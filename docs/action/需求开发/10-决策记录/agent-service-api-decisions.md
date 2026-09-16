@@ -41,7 +41,8 @@
 - 未预批准工具自动拒绝，不等待人工确认；
 - `AskUserQuestion`、`EnterPlanMode`、`ExitPlanMode` 等主动交互工具在 blocking Run 中禁用；
 - blocking Run 总执行超时沿用 `APP_MAX_EXECUTION_TIME`，默认 1200 秒（20 分钟），且部署链路超时不得更短；
-- 同一 Session 的 Service API Run 首期串行，避免运行中权限模式切换影响并发 Run。
+- 同一 Session 的 Service API Run 首期串行，避免内部执行策略影响并发 Run；
+- `dontAsk` 与非交互工具 gate 由 SessionActor 的原子 run-scoped execution policy 管理，不允许 controller/facade 通过多次 RPC 切换；清理失败时关闭 SDK Client。
 
 本决策仅扩展此前 HITL ADR 中“`dontAsk` 不属于首批产品候选”的范围：它仍不作为通用前端菜单候选，但可作为 blocking Service API 的服务端内部策略。
 

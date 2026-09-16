@@ -8,6 +8,11 @@
 - PRD: [Agent Service API](../02-PRD/agent-service-api.md)
 - 架构基线: [App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
 - Session 契约基线: [Claude Agent Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
+- 后端 TRD: [Agent Service API 后端](../03-TRD/agent-service-api-backend.md)
+- 基础设施 TRD: [Agent Service API 基础设施](../03-TRD/agent-service-api-infra.md)
+- 接口契约: [Agent Service API 接口契约](../05-接口与数据契约/agent-service-api.md)
+- 交互流程: [Agent Service API 交互流程](../06-交互与流程/agent-service-api.md)
+- 测试验收: [Agent Service API 测试验收](../08-测试验收/agent-service-api.md)
 - 决策记录: [Agent Service API 决策](../10-决策记录/agent-service-api-decisions.md)
 - 相关需求: [Agent 详情页可观测面板](./agent-detail-observability.md)
 
