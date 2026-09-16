@@ -484,6 +484,59 @@ def test_blocking_run_applies_and_restores_internal_execution_policy() -> None:
     asyncio.run(run())
 
 
+def test_blocking_restore_updates_snapshot_and_dontask_notice_stays_private_before_streaming_run() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        options = type("Options", (), {"permission_mode": "plan", "model": None})()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=options)
+        await actor.start()
+        persistent_events: list[SseEvent] = []
+
+        async def consume_persistent_view() -> None:
+            async for event in actor.events():
+                persistent_events.append(event)
+
+        consumer = asyncio.create_task(consume_persistent_view())
+        await asyncio.sleep(0)
+
+        blocking = await actor.start_run(
+            ExecuteRunCommand(
+                client_message_id="c1",
+                text="blocking",
+                execution_policy=RunExecutionPolicy.blocking(),
+            )
+        )
+        for _ in range(10):
+            await asyncio.sleep(0)
+        await port.session.emit_system("status", {"permissionMode": "dontAsk"})
+        await port.session.emit_success_result("done")
+        await blocking.events.aclose()
+        for _ in range(10):
+            await asyncio.sleep(0)
+        system_notice = next(event for event in persistent_events if event.event == "system")
+        assert "permissionMode" not in system_notice.payload["data"]
+
+        snapshot_stream = actor.events()
+        snapshot = await snapshot_stream.__anext__()
+        assert snapshot.payload["permission_mode"] == "plan"
+        await snapshot_stream.aclose()
+
+        streaming = await actor.start_run(
+            ExecuteRunCommand(
+                client_message_id="c2",
+                text="streaming",
+                execution_policy=RunExecutionPolicy(),
+            )
+        )
+        await port.session.emit_success_result("done")
+        assert [event async for event in streaming.events][-1].event == "message_end"
+        assert port.session.permission_mode_calls == ["dontAsk", "plan"]
+        await actor.close()
+        await consumer
+
+    asyncio.run(run())
+
+
 def test_blocking_run_rejects_runtime_control_until_policy_restores() -> None:
     from core.agent_sdk.application.runner.session_actor import SessionBusyError
 

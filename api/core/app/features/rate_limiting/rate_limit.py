@@ -13,6 +13,28 @@ logger = logging.getLogger(__name__)
 
 
 class RateLimit:
+    _ENTER_SCRIPT = """
+local key = KEYS[1]
+local request_id = ARGV[1]
+local now = tonumber(ARGV[2])
+local oldest_alive = now - tonumber(ARGV[3])
+local max_active = tonumber(ARGV[4])
+
+local entries = redis.call('HGETALL', key)
+for index = 1, #entries, 2 do
+    if tonumber(entries[index + 1]) < oldest_alive then
+        redis.call('HDEL', key, entries[index])
+    end
+end
+
+if redis.call('HLEN', key) >= max_active then
+    return 0
+end
+
+redis.call('HSET', key, request_id, now)
+redis.call('EXPIRE', key, tonumber(ARGV[5]))
+return 1
+"""
     _MAX_ACTIVE_REQUESTS_KEY = "dify:rate_limit:{}:max_active_requests"
     _ACTIVE_REQUESTS_KEY = "dify:rate_limit:{}:active_requests"
     _UNLIMITED_REQUEST_ID = "unlimited_request_id"
@@ -78,13 +100,21 @@ class RateLimit:
         if not request_id:
             request_id = RateLimit.gen_request_key()
 
-        active_requests_count = redis_client.hlen(self.active_requests_key)
-        if active_requests_count >= self.max_active_requests:
+        admitted = redis_client.eval(
+            self._ENTER_SCRIPT,
+            1,
+            self.active_requests_key,
+            request_id,
+            str(time.time()),
+            str(self._REQUEST_MAX_ALIVE_TIME),
+            str(self.max_active_requests),
+            str(int(timedelta(days=1).total_seconds())),
+        )
+        if not admitted:
             raise AppInvokeQuotaExceededError(
                 f"Too many requests. Please try again later. The current maximum concurrent requests allowed "
                 f"for {self.client_id} is {self.max_active_requests}."
             )
-        redis_client.hset(self.active_requests_key, request_id, str(time.time()))
         return request_id
 
     def touch(self, request_id: str) -> None:

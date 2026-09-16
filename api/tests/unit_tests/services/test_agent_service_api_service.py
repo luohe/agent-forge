@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent, RuntimeStreamItem
-from services.agent_service_api_service import AgentServiceApiService, AgentServiceRunTimeoutError
+from services.agent_service_api_service import AgentServiceApiService, AgentServiceRunError, AgentServiceRunTimeoutError
 
 
 class Execution:
@@ -90,6 +90,54 @@ def test_blocking_timeout_preserves_timeout_when_targeted_stop_fails():
         )
 
     assert execution.closed is True
+
+
+def test_blocking_redacts_terminal_failure_message():
+    secret = "provider rejected sk-secret-value"
+    execution = Execution([event("terminal", {"code": "provider_error", "status": 502, "message": secret})])
+    facade = Mock()
+    facade.execute_run.return_value = execution
+
+    with pytest.raises(AgentServiceRunError) as exc_info:
+        AgentServiceApiService(facade=facade).run_blocking(
+            request_data(), "session-1", "hello", timeout=10
+        )
+
+    assert exc_info.value.code == "provider_error"
+    assert exc_info.value.status == 502
+    assert str(exc_info.value) == "Agent run failed."
+    assert secret not in str(exc_info.value)
+
+
+def test_streaming_redacts_terminal_and_unexpected_error_messages():
+    secret = "credential=secret"
+    terminal_execution = Execution(
+        [event("terminal", {"code": "provider_error", "status": 502, "message": secret})]
+    )
+    facade = Mock()
+    facade.execute_run.return_value = terminal_execution
+    service = AgentServiceApiService(facade=facade)
+
+    terminal_payload = json.loads(
+        list(service.run_streaming(request_data(), "session-1", "hello"))[0].removeprefix("data: ")
+    )
+    assert terminal_payload["message"] == "Agent run failed."
+    assert secret not in str(terminal_payload)
+
+    failing_execution = Execution([])
+
+    def fail():
+        raise RuntimeError(secret)
+        yield
+
+    failing_execution.events = fail()
+    facade.execute_run.return_value = failing_execution
+    error_payload = json.loads(
+        list(service.run_streaming(request_data(), "session-1", "hello"))[0].removeprefix("data: ")
+    )
+    assert error_payload["code"] == "agent_run_error"
+    assert error_payload["message"] == "Agent run failed."
+    assert secret not in str(error_payload)
 
 
 def test_streaming_closes_execution_and_releases_lease():

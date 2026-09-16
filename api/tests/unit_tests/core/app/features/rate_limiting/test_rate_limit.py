@@ -194,8 +194,7 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 2,
-                "hset.return_value": True,
+                "eval.return_value": 1,
             }
         )
 
@@ -203,7 +202,10 @@ class TestRateLimitEnterExit:
         request_id = rate_limit.enter()
 
         assert request_id != RateLimit._UNLIMITED_REQUEST_ID
-        redis_patch.hset.assert_called_once()
+        redis_patch.eval.assert_called_once()
+        args = redis_patch.eval.call_args.args
+        assert args[1:4] == (1, rate_limit.active_requests_key, request_id)
+        assert args[5:] == (str(RateLimit._REQUEST_MAX_ALIVE_TIME), "5", "86400")
 
     def test_should_generate_request_id_if_not_provided(self, redis_patch):
         """Test auto-generation of request ID."""
@@ -211,8 +213,7 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 0,
-                "hset.return_value": True,
+                "eval.return_value": 1,
             }
         )
 
@@ -227,8 +228,7 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 0,
-                "hset.return_value": True,
+                "eval.return_value": 1,
             }
         )
 
@@ -257,7 +257,7 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 5,  # At limit
+                "eval.return_value": 0,
             }
         )
 
@@ -275,8 +275,7 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 4,  # Under limit after exit
-                "hset.return_value": True,
+                "eval.return_value": 1,
                 "hdel.return_value": 1,
             }
         )
@@ -296,7 +295,7 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 0,
+                "eval.return_value": 1,
             }
         )
 
@@ -485,24 +484,22 @@ class TestRateLimitConcurrency:
 
     def test_should_handle_concurrent_enter_requests(self, redis_patch):
         """Test concurrent enter requests handling."""
-        # Setup mock to simulate realistic Redis behavior
         request_count = 0
+        lock = threading.Lock()
 
-        def mock_hlen(key):
+        def mock_eval(_script, _numkeys, _key, _request_id, _now, _max_age, limit, _ttl):
             nonlocal request_count
-            return request_count
-
-        def mock_hset(key, field, value):
-            nonlocal request_count
-            request_count += 1
-            return True
+            with lock:
+                if request_count >= int(limit):
+                    return 0
+                request_count += 1
+                return 1
 
         redis_patch.configure_mock(
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.side_effect": mock_hlen,
-                "hset.side_effect": mock_hset,
+                "eval.side_effect": mock_eval,
             }
         )
 

@@ -53,7 +53,7 @@ def test_open_sse_get_preserves_connection_error_and_closes_session(monkeypatch)
     monkeypatch.setattr(aiohttp.ClientSession, "close", tracked_close)
 
     async def run() -> None:
-        client = RunnerHttpClient(runner_token=TOKEN)
+        client = RunnerHttpClient(runner_token=TOKEN, stream_read_timeout_seconds=1200)
         with pytest.raises(aiohttp.ClientConnectorError):
             await client.open_sse_get("http://127.0.0.1:1", "/sessions/s1/events")
 
@@ -68,7 +68,7 @@ def test_stream_sse_get_ends_cleanly_on_connection_drop() -> None:
         server = TestServer(app)
         await server.start_server()
         try:
-            client = RunnerHttpClient(runner_token=TOKEN)
+            client = RunnerHttpClient(runner_token=TOKEN, stream_read_timeout_seconds=1200)
             base, path = _server_url(server, "/sessions/s1/events")
             # Must not raise: the mid-stream connection drop is a clean EOF.
             chunks = [c async for c in client.stream_sse_get(base, path)]
@@ -88,7 +88,7 @@ def test_stream_sse_ends_cleanly_on_connection_drop() -> None:
         server = TestServer(app)
         await server.start_server()
         try:
-            client = RunnerHttpClient(runner_token=TOKEN)
+            client = RunnerHttpClient(runner_token=TOKEN, stream_read_timeout_seconds=1200)
             base, path = _server_url(server, "/sessions/s1/messages")
             chunks = [c async for c in client.stream_sse(base, path, {"text": "hi"})]
             assert b'"answer":"partial"' in b"".join(chunks)
@@ -142,7 +142,7 @@ def test_open_sse_post_raises_before_returning_stream() -> None:
         server = TestServer(app)
         await server.start_server()
         try:
-            client = RunnerHttpClient(runner_token=TOKEN)
+            client = RunnerHttpClient(runner_token=TOKEN, stream_read_timeout_seconds=1200)
             base, path = _server_url(server, "/sessions/s1/runs")
             with pytest.raises(aiohttp.ClientResponseError) as excinfo:
                 await client.open_sse_post(base, path, {"text": "hi"})

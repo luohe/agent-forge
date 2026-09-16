@@ -32,6 +32,13 @@ class AgentServiceRunTimeoutError(AgentServiceRunError):
 
 
 _ITERATION_DONE = object()
+_PUBLIC_FAILURE_MESSAGES = {
+    "agent_stopped": "Agent run was stopped.",
+    "permission_denied": "Agent run was denied by its permission policy.",
+    "run_timeout": "Agent run exceeded its execution deadline.",
+    "runtime_unavailable": "Agent runtime is unavailable.",
+}
+_DEFAULT_PUBLIC_FAILURE_MESSAGE = "Agent run failed."
 
 
 class AgentServiceApiService:
@@ -108,7 +115,20 @@ class AgentServiceApiService:
                         continue
                     if item.event is not None:
                         terminal_seen = terminal_seen or item.event.type == "terminal"
-                        yield self._sse_frame(encode_session_event(item.event))
+                        payload = encode_session_event(item.event)
+                        if item.event.type == "terminal" and item.event.payload.get("code") != "completed":
+                            code = str(item.event.payload.get("code", ""))
+                            logger.warning(
+                                "Agent streaming run reached failure terminal "
+                                "session_id=%s run_id=%s code=%s status=%s",
+                                session_id,
+                                execution.run_id,
+                                code,
+                                item.event.payload.get("status", 500),
+                                extra={"terminal_payload": item.event.payload},
+                            )
+                            payload["message"] = self._public_failure_message(code)
+                        yield self._sse_frame(payload)
                 if not terminal_seen:
                     yield self._sse_frame(
                         {
@@ -121,14 +141,24 @@ class AgentServiceApiService:
                         }
                     )
             except Exception as exc:
+                known_error = isinstance(exc, AgentServiceRunError)
+                code = exc.code if known_error else "agent_run_error"
+                status = exc.status if known_error else 500
+                logger.exception(
+                    "Agent streaming run failed session_id=%s run_id=%s code=%s status=%s",
+                    session_id,
+                    execution.run_id,
+                    code,
+                    status,
+                )
                 yield self._sse_frame(
                     {
                         "event": "error",
                         "session_id": session_id,
                         "run_id": execution.run_id,
-                        "code": getattr(exc, "code", "agent_run_error"),
-                        "status": getattr(exc, "status", 500),
-                        "message": str(exc),
+                        "code": code,
+                        "status": status,
+                        "message": self._public_failure_message(code),
                     }
                 )
             finally:
@@ -167,9 +197,17 @@ class AgentServiceApiService:
                 elif event.type == "terminal":
                     code = str(event.payload.get("code", "runtime_error"))
                     if code != "completed":
+                        logger.warning(
+                            "Agent blocking run reached failure terminal session_id=%s run_id=%s code=%s status=%s",
+                            session_id,
+                            execution.run_id,
+                            code,
+                            event.payload.get("status", 500),
+                            extra={"terminal_payload": event.payload},
+                        )
                         raise AgentServiceRunError(
                             code,
-                            str(event.payload.get("message", "Agent run failed.")),
+                            self._public_failure_message(code),
                             int(event.payload.get("status", 500)),
                         )
                     metadata = {key: value for key, value in event.payload.items() if key != "code"}
@@ -242,6 +280,10 @@ class AgentServiceApiService:
             worker.join(timeout=1.0)
             if worker.is_alive():
                 logger.warning("Agent run consumer did not stop promptly run_id=%s", execution.run_id)
+
+    @staticmethod
+    def _public_failure_message(code: str) -> str:
+        return _PUBLIC_FAILURE_MESSAGES.get(code, _DEFAULT_PUBLIC_FAILURE_MESSAGE)
 
     @staticmethod
     def _sse_frame(payload: Mapping[str, Any]) -> str:

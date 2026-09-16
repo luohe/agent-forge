@@ -12,11 +12,15 @@ import json
 import httpx
 import pytest
 
-from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport, stream_read_timeout_seconds
 
 
 def _client(handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_stream_read_timeout_is_derived_from_execution_deadline() -> None:
+    assert stream_read_timeout_seconds(37) == 97.0
 
 
 def test_stream_post_yields_bytes_verbatim() -> None:

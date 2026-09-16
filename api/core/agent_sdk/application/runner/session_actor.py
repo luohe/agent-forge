@@ -631,7 +631,14 @@ class SessionActor:
         # runtime snapshot before forwarding the raw notice.
         if isinstance(message, SdkSystemNotice):
             permission_mode = _permission_mode_from_notice(message)
-            if permission_mode is not None and permission_mode != self._permission_mode:
+            notice_data = message.data
+            if self._active_execution_policy is not None and _raw_permission_mode_from_notice(message) == "dontAsk":
+                # dontAsk is a run-scoped blocking policy, not durable session state.
+                # Keep unrelated notice data while hiding the temporary mode from views.
+                notice_data = dict(message.data)
+                notice_data.pop("permissionMode", None)
+                notice_data.pop("current_permission_mode", None)
+            elif permission_mode is not None and permission_mode != self._permission_mode:
                 self._permission_mode = permission_mode
                 await self._emit_runtime_state()
             await self._emit(
@@ -639,7 +646,7 @@ class SessionActor:
                     session_id=self._session_id,
                     sequence=self._next_seq(),
                     system_type=message.system_type,
-                    data=message.data,
+                    data=notice_data,
                     sdk_session_id=self._sdk_session_id or message.sdk_session_id,
                     sdk_uuid=message.uuid,
                     parent_tool_use_id=message.parent_tool_use_id,
@@ -789,6 +796,7 @@ class SessionActor:
         # remains in place until the client is disconnected by ``_poison``.
         await session.set_permission_mode(previous_mode)
         await session.set_disallowed_tools(frozenset())
+        self._permission_mode = previous_mode
         self._active_execution_policy = None
         self._previous_permission_mode = None
 
@@ -942,13 +950,17 @@ class SessionActor:
 _SAFE_TOOL_INPUT_KEYS = frozenset({"command", "description", "path", "file_path", "url", "pattern", "query", "plan"})
 
 
-def _permission_mode_from_notice(message: SdkSystemNotice) -> SessionPermissionMode | None:
-    """Extract a validated Claude Code permission-mode update from a system notice."""
-    candidate: object | None = None
+def _raw_permission_mode_from_notice(message: SdkSystemNotice) -> object | None:
     if message.system_type == "status":
-        candidate = message.data.get("permissionMode")
-    elif message.system_type == "init":
-        candidate = message.data.get("current_permission_mode")
+        return message.data.get("permissionMode")
+    if message.system_type == "init":
+        return message.data.get("current_permission_mode")
+    return None
+
+
+def _permission_mode_from_notice(message: SdkSystemNotice) -> SessionPermissionMode | None:
+    """Extract a validated durable permission-mode update from a system notice."""
+    candidate = _raw_permission_mode_from_notice(message)
     return candidate if is_available_permission_mode(candidate) else None
 
 

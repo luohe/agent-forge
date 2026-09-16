@@ -27,22 +27,25 @@ from core.helper.http_client_pooling import get_pooled_http_client
 logger = logging.getLogger(__name__)
 
 # A message turn can idle between SSE deltas while the model thinks, so the read
-# timeout is generous; connect/write stay short to fail fast on a dead node.
-# Keep the transport timeout above the default 20-minute Run deadline so the
-# application timeout can issue a targeted Stop and return the stable 504.
-_STREAM_READ_TIMEOUT_SECONDS = 1260.0
+# timeout is derived from the application Run deadline plus a shutdown buffer.
+_STREAM_READ_TIMEOUT_BUFFER_SECONDS = 60.0
 _CONNECT_TIMEOUT_SECONDS = 10.0
 _WRITE_TIMEOUT_SECONDS = 30.0
 _POOL_TIMEOUT_SECONDS = 10.0
 _MAX_PREFLIGHT_ERROR_BODY_BYTES = 64 * 1024
 
 
-def _build_client() -> httpx.Client:
+def stream_read_timeout_seconds(app_max_execution_time: float) -> float:
+    """Keep transport reads alive until the application deadline can stop the Run."""
+    return float(app_max_execution_time) + _STREAM_READ_TIMEOUT_BUFFER_SECONDS
+
+
+def _build_client(read_timeout_seconds: float) -> httpx.Client:
     return httpx.Client(
         trust_env=False,
         timeout=httpx.Timeout(
             connect=_CONNECT_TIMEOUT_SECONDS,
-            read=_STREAM_READ_TIMEOUT_SECONDS,
+            read=read_timeout_seconds,
             write=_WRITE_TIMEOUT_SECONDS,
             pool=_POOL_TIMEOUT_SECONDS,
         ),
@@ -80,21 +83,23 @@ class NodeHttpStream:
 class NodeHttpTransport:
     """Synchronous gevent-friendly transport that talks to a Node Agent over HTTP."""
 
-    def __init__(self, *, client: httpx.Client | None = None, stream_read_timeout_seconds: float | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        client: httpx.Client | None = None,
+        app_max_execution_time: float | None = None,
+    ) -> None:
         if client is not None:
             self._client = client
-        elif stream_read_timeout_seconds is None:
-            self._client = get_pooled_http_client("agent_node", _build_client)
         else:
-            self._client = httpx.Client(
-                trust_env=False,
-                timeout=httpx.Timeout(
-                    connect=_CONNECT_TIMEOUT_SECONDS,
-                    read=stream_read_timeout_seconds,
-                    write=_WRITE_TIMEOUT_SECONDS,
-                    pool=_POOL_TIMEOUT_SECONDS,
-                ),
-                limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
+            if app_max_execution_time is None:
+                from configs import dify_config
+
+                app_max_execution_time = float(dify_config.APP_MAX_EXECUTION_TIME)
+            read_timeout = stream_read_timeout_seconds(app_max_execution_time)
+            self._client = get_pooled_http_client(
+                f"agent_node:{read_timeout}",
+                lambda: _build_client(read_timeout),
             )
 
     def open_post_stream(self, url: str, json: dict[str, Any]) -> NodeHttpStream:
