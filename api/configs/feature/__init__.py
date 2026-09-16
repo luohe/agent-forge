@@ -1618,6 +1618,10 @@ class AgentNodeConfig(BaseSettings):
         description="Internal URL the control plane reaches this Node Agent at; not public",
         default=None,
     )
+    AGENT_NODE_CONTROL_TOKEN: str = Field(
+        description="Shared Bearer token authenticating control-plane and Runner callback requests to the Node",
+        default="",
+    )
     AGENT_NODE_BIND_HOST: str = Field(
         description="Host the Node Agent HTTP surface binds to (control-plane network only)",
         default="0.0.0.0",

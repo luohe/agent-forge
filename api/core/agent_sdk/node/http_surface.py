@@ -10,7 +10,7 @@ import shutil
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
-from secrets import token_urlsafe
+from secrets import compare_digest, token_urlsafe
 from typing import Any, Protocol
 
 from aiohttp import web
@@ -54,7 +54,7 @@ _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _ATTACHMENT_CLAIMS_KEY = web.AppKey("attachment_claims", dict)
-_COMPLETION_TOKEN_KEY = web.AppKey("completion_token", str)
+_CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 
@@ -133,6 +133,26 @@ class _AttachmentStoreLike(Protocol):
 
 def _container_gone_response() -> web.Response:
     return web.json_response({"code": "runner_container_gone"}, status=409)
+
+
+@web.middleware
+async def _authenticate_control_plane(request: web.Request, handler):
+    """Authenticate before route handlers parse tenant-owned resource identifiers."""
+    if request.path == "/health":
+        return await handler(request)
+    provided = request.headers.get("Authorization", "")
+    expected = f"Bearer {request.app[_CONTROL_TOKEN_KEY]}"
+    if not compare_digest(provided.encode(), expected.encode()):
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"code": "unauthorized"}),
+            content_type="application/json",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await handler(request)
+
+
+async def _health(_request: web.Request) -> web.Response:
+    return web.json_response({"status": "ok"})
 
 
 def _key(request: web.Request) -> RuntimeInstanceKey:
@@ -316,15 +336,10 @@ async def _messages(request: web.Request) -> web.Response:
 
 
 async def _completion(request: web.Request) -> web.Response:
-    """Finalize an attachment claim from the Runner's authenticated internal callback."""
-    import secrets
-
+    """Finalize an attachment claim after the shared Node middleware authenticates it."""
     from core.agent_sdk.application.attachments.contracts import AttachmentScope
     from core.agent_sdk.application.attachments.errors import AttachmentUploadNotFound, AttachmentUploadNotReady
 
-    provided = request.headers.get("Authorization", "")
-    if not secrets.compare_digest(provided, f"Bearer {request.app[_COMPLETION_TOKEN_KEY]}"):
-        raise web.HTTPUnauthorized(text=json.dumps({"code": "unauthorized"}), content_type="application/json")
     key = _key(request)
     body = await request.json()
     instance_id, generation = body.get("instance_id"), body.get("generation")
@@ -1125,9 +1140,11 @@ def create_node_app(
     container_cleaner: _ContainerCleaner | None = None,
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, object], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
-    completion_token: str | None = None,
+    control_token: str,
 ) -> web.Application:
-    app = web.Application()
+    if not control_token:
+        raise ValueError("control_token is required")
+    app = web.Application(middlewares=[_authenticate_control_plane])
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
@@ -1137,9 +1154,10 @@ def create_node_app(
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
     if attachment_state_store is not None:
         app[_ATTACHMENT_STATE_STORE_KEY] = attachment_state_store
-    app[_COMPLETION_TOKEN_KEY] = completion_token or ""
+    app[_CONTROL_TOKEN_KEY] = control_token
     app[_APPS_ROOT_KEY] = apps_root
 
+    app.router.add_get("/health", _health)
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
     app.router.add_post(f"{prefix}/ensure", _ensure)
     app.router.add_post(f"{prefix}/destroy", _destroy)

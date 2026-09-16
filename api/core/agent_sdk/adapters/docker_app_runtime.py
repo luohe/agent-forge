@@ -71,6 +71,7 @@ class DockerAppRuntime:
         provider_env: dict[str, str] | None = None,
         default_layer_size: str = _DEFAULT_LAYER_SIZE,
         node_callback_url: str | None = None,
+        node_control_token: str | None = None,
     ) -> None:
         self.client = client
         self._image = image
@@ -78,6 +79,7 @@ class DockerAppRuntime:
         self._provider_env = dict(provider_env or {})
         self._default_layer_size = default_layer_size
         self._node_callback_url = node_callback_url
+        self._node_control_token = node_control_token
 
     async def ensure_instance(
         self,
@@ -216,6 +218,8 @@ class DockerAppRuntime:
         }
         if self._node_callback_url:
             platform_env["AGENT_NODE_CALLBACK_URL"] = self._node_callback_url
+        if self._node_control_token:
+            platform_env["AGENT_NODE_CONTROL_TOKEN"] = self._node_control_token
         env: dict[str, str] = {}
         # Node-level provider credentials (fallback), then the per-agent increment
         # (tenant key/model/declared vars) which overrides the shared node key,
@@ -307,11 +311,7 @@ class DockerContainerIndex:
 
 def _container_data_path(container: Any) -> str:
     mounts = (getattr(container, "attrs", {}) or {}).get("Mounts") or []
-    sources = {
-        mount.get("Destination"): mount.get("Source")
-        for mount in mounts
-        if isinstance(mount, dict)
-    }
+    sources = {mount.get("Destination"): mount.get("Source") for mount in mounts if isinstance(mount, dict)}
     workspace = sources.get(_WORKSPACE_MOUNT)
     claude = sources.get(_CLAUDE_MOUNT)
     if not isinstance(workspace, str) or not isinstance(claude, str):

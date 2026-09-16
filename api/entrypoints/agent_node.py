@@ -47,9 +47,13 @@ def sample_resources(apps_root: str) -> dict[str, float | int]:
     }
 
 
-def build_node_app(*, runner_token: str) -> web.Application:
+def build_node_app(*, runner_token: str, control_token: str | None = None) -> web.Application:
     """Assemble the Node Agent app from configuration and the Docker runtime."""
     from configs import dify_config
+
+    control_token = control_token or dify_config.AGENT_NODE_CONTROL_TOKEN
+    if not control_token:
+        raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
 
     node_id = os.environ.get("AGENT_NODE_ID") or getattr(dify_config, "AGENT_NODE_ID", None)
     if not node_id:
@@ -71,6 +75,7 @@ def build_node_app(*, runner_token: str) -> web.Application:
         provider_env=_provider_env(),
         default_layer_size=layer_size,
         node_callback_url=internal_url,
+        node_control_token=control_token,
     )
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
     cleaner = DockerContainerCleaner(docker_client)
@@ -100,7 +105,7 @@ def build_node_app(*, runner_token: str) -> web.Application:
         file_store_factory=file_store_factory,
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=RedisAttachmentUploadStore(redis.from_url(_redis_url(dify_config))),
-        completion_token=runner_token,
+        control_token=control_token,
         apps_root=apps_root,
         container_cleaner=cleaner,
     )
@@ -176,10 +181,13 @@ def main() -> None:
     runner_token = os.environ.get("AGENT_RUNNER_TOKEN")
     if not runner_token:
         raise SystemExit("AGENT_RUNNER_TOKEN is required (per-container Bearer token)")
+    control_token = os.environ.get("AGENT_NODE_CONTROL_TOKEN") or dify_config.AGENT_NODE_CONTROL_TOKEN
+    if not control_token:
+        raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
 
     host = getattr(dify_config, "AGENT_NODE_BIND_HOST", "0.0.0.0")
     port = int(getattr(dify_config, "AGENT_NODE_BIND_PORT", 8100))
-    web.run_app(build_node_app(runner_token=runner_token), host=host, port=port)
+    web.run_app(build_node_app(runner_token=runner_token, control_token=control_token), host=host, port=port)
 
 
 if __name__ == "__main__":

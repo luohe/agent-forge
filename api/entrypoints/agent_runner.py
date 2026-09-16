@@ -120,6 +120,7 @@ def build_app() -> web.Application:
             "AGENT_RUNTIME_ROLE",
             "AGENT_RUNTIME_INSTANCE_ID",
             "AGENT_RUNTIME_GENERATION",
+            "AGENT_NODE_CONTROL_TOKEN",
         )
     }
     if all(completion_env.values()):
@@ -129,7 +130,7 @@ def build_app() -> web.Application:
             runtime_role=completion_env["AGENT_RUNTIME_ROLE"] or "",
             instance_id=completion_env["AGENT_RUNTIME_INSTANCE_ID"] or "",
             generation=int(completion_env["AGENT_RUNTIME_GENERATION"] or "0"),
-            token=token,
+            token=completion_env["AGENT_NODE_CONTROL_TOKEN"] or "",
         )
 
     registry = build_registry(

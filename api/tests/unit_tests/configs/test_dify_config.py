@@ -40,6 +40,18 @@ def test_dify_config_keeps_secret_key_empty_when_missing(
     assert not (tmp_path / ".dify_secret_key").exists()
 
 
+def test_agent_node_control_token_is_secure_by_default_and_reads_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_basic_config_env(monkeypatch)
+    config = DifyConfig(_env_file=None)
+    assert config.AGENT_NODE_CONTROL_TOKEN == ""
+
+    monkeypatch.setenv("AGENT_NODE_CONTROL_TOKEN", "node-control-secret")
+    config = DifyConfig(_env_file=None)
+    assert config.AGENT_NODE_CONTROL_TOKEN == "node-control-secret"
+
+
 def test_dify_config_preserves_explicit_secret_key(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,

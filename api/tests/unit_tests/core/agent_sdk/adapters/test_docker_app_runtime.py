@@ -163,6 +163,19 @@ def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_ensure_instance_injects_node_control_token_for_callbacks(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime(node_callback_url="http://node:8100", node_control_token="node-secret")
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
+
+        env = rt.client.containers.created_spec["environment"]
+        assert env["AGENT_NODE_CALLBACK_URL"] == "http://node:8100"
+        assert env["AGENT_NODE_CONTROL_TOKEN"] == "node-secret"
+        assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
+
+    asyncio.run(run())
+
+
 def test_ensure_instance_injects_runtime_env_over_provider_env(tmp_path) -> None:
     # Per-agent runtime env (resolved model/key/url/declared vars) must reach the
     # container and win over the node-level provider_env fallback — that is how a

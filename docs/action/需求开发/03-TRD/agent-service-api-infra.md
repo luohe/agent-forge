@@ -19,6 +19,12 @@
 - API Server、Nginx/Ingress、负载均衡：超时不得短于业务 deadline 和清理缓冲时间。
 - 外部调用方：文档提示其客户端 timeout 必须与所选模式匹配。
 
+## Node 控制面鉴权
+
+- Node HTTP 除 `GET /health` 外统一要求 `Authorization: Bearer <AGENT_NODE_CONTROL_TOKEN>`，并在路由处理、资源标识解析和请求体读取之前完成常量时间校验。
+- `AGENT_NODE_CONTROL_TOKEN` 与容器内 Runner 使用的 `AGENT_RUNNER_TOKEN` 独立；前者由 Control Plane、Node 和 Runner completion callback 共享，后者只用于 Node 到 Runner。
+- 配置不提供可用默认值：Node 启动时为空则立即失败，Control Plane 首次构造 Node transport 时为空也立即失败。开发脚本可显式注入固定测试/本地令牌，生产环境必须注入独立强随机值。
+
 ## 资源与容量
 
 - Run subscription 使用有界队列。

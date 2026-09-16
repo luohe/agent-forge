@@ -23,6 +23,33 @@ def test_stream_read_timeout_is_derived_from_execution_deadline() -> None:
     assert stream_read_timeout_seconds(37) == 97.0
 
 
+def test_control_token_is_required_when_config_has_no_safe_default(monkeypatch) -> None:
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_TOKEN", "")
+    with pytest.raises(ValueError, match="AGENT_NODE_CONTROL_TOKEN"):
+        NodeHttpTransport(client=_client(lambda _request: httpx.Response(200)))
+
+
+def test_all_transport_methods_send_control_plane_bearer() -> None:
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("Authorization"))
+        if request.url.path.endswith("/stream"):
+            return httpx.Response(200, stream=httpx.ByteStream(b""))
+        return httpx.Response(200, json={})
+
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
+    list(transport.stream_get("http://node/stream"))
+    list(transport.stream_post("http://node/stream", {}))
+    transport.post("http://node/post", {})
+    transport.get("http://node/get")
+    transport.put("http://node/put", {})
+    transport.delete("http://node/delete")
+    transport.upload("http://node/upload", "x.txt", b"x")
+
+    assert seen == ["Bearer control-secret"] * 7
+
+
 def test_stream_post_yields_bytes_verbatim() -> None:
     frames = [
         b'data: {"event":"message_accepted","sequence":0}\n\n',
@@ -34,7 +61,7 @@ def test_stream_post_yields_bytes_verbatim() -> None:
         assert json.loads(request.content) == {"text": "hi"}
         return httpx.Response(200, stream=httpx.ByteStream(b"".join(frames)))
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     chunks = list(transport.stream_post("http://node/nodes/apps/a/sessions/s/messages", {"text": "hi"}))
 
     # Bytes are forwarded unaltered — no decoding, no data: stripping, no re-framing.
@@ -47,7 +74,7 @@ def test_open_post_stream_eagerly_checks_status_and_preserves_run_id() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, headers={"X-Run-ID": "run-1"}, stream=httpx.ByteStream(frames))
 
-    stream = NodeHttpTransport(client=_client(handler), stream_read_timeout_seconds=1200).open_post_stream(
+    stream = NodeHttpTransport(control_token="control-secret", client=_client(handler)).open_post_stream(
         "http://node/runs", {"text": "hi"}
     )
     assert stream.run_id == "run-1"
@@ -65,7 +92,9 @@ def test_open_post_stream_closes_upstream_when_consumer_disconnects() -> None:
         def close(self) -> None:
             closed.append(True)
 
-    transport = NodeHttpTransport(client=_client(lambda _request: httpx.Response(200, stream=_TrackedStream())))
+    transport = NodeHttpTransport(
+        control_token="control-secret", client=_client(lambda _request: httpx.Response(200, stream=_TrackedStream()))
+    )
     stream = transport.open_post_stream("http://node/runs", {})
     assert next(iter(stream)) == b"first"
     stream.close()
@@ -76,7 +105,7 @@ def test_stream_post_raises_on_non_2xx() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"code": "app_instance_unavailable"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     with pytest.raises(httpx.HTTPStatusError) as excinfo:
         list(transport.stream_post("http://node/x", {}))
     assert excinfo.value.response.status_code == 503
@@ -88,7 +117,7 @@ def test_post_returns_json() -> None:
         assert json.loads(request.content) == {}
         return httpx.Response(200, json={"accepted": True})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     assert transport.post("http://node/nodes/apps/a/sessions/s/stop", {}) == {"accepted": True}
 
 
@@ -103,7 +132,7 @@ def test_post_raises_container_gone_on_409_runner_container_gone() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={"code": "runner_container_gone"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     with pytest.raises(RunnerContainerGone):
         transport.post("http://node/nodes/apps/a/sessions/s/messages", {"text": "hi"})
 
@@ -116,7 +145,7 @@ def test_get_raises_container_gone_on_409_runner_container_gone() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={"code": "runner_container_gone"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     with pytest.raises(RunnerContainerGone):
         transport.get("http://node/nodes/apps/a/sessions/s/messages")
 
@@ -127,7 +156,7 @@ def test_post_other_409_still_raises_httpx_status_error() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={"code": "app_instance_unavailable"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     with pytest.raises(httpx.HTTPStatusError) as excinfo:
         transport.post("http://node/x", {})
     assert excinfo.value.response.status_code == 409
@@ -138,7 +167,7 @@ def test_get_returns_json() -> None:
         assert request.method == "GET"
         return httpx.Response(200, json=[{"session_id": "s1"}])
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     assert transport.get("http://node/nodes/apps/a/sessions") == [{"session_id": "s1"}]
 
 
@@ -148,7 +177,7 @@ def test_get_raw_preserves_bytes_headers_and_not_modified() -> None:
             return httpx.Response(304, headers={"ETag": '"rev-1"'})
         return httpx.Response(200, content=b"\x00raw", headers={"Content-Type": "application/octet-stream"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     response = transport.get_raw("http://node/workspace/raw")
     not_modified = transport.get_raw("http://node/workspace/raw", if_none_match='"rev-1"')
 
@@ -163,7 +192,7 @@ def test_put_sends_json_and_returns_json() -> None:
         assert json.loads(request.content) == {"path": "src/main.py", "content": "hello"}
         return httpx.Response(200, json={"path": "src/main.py"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     assert transport.put("http://node/workspace/file", {"path": "src/main.py", "content": "hello"}) == {
         "path": "src/main.py"
     }
@@ -174,7 +203,7 @@ def test_delete_returns_json() -> None:
         assert request.method == "DELETE"
         return httpx.Response(200, json={"deleted": True})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     assert transport.delete("http://node/workspace/file?path=src%2Fmain.py") == {"deleted": True}
 
 
@@ -184,7 +213,7 @@ def test_put_and_delete_translate_container_gone() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={"code": "runner_container_gone"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     with pytest.raises(RunnerContainerGone):
         transport.put("http://node/workspace/file", {})
     with pytest.raises(RunnerContainerGone):
@@ -201,7 +230,7 @@ def test_upload_sends_multipart_file_field() -> None:
         seen["has_content"] = b"payload-bytes" in request.content
         return httpx.Response(200, json={"path": "workspace/uploads/doc.txt", "name": "doc.txt"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     result = transport.upload("http://node/nodes/apps/a/files", "doc.txt", b"payload-bytes")
 
     assert seen == {"multipart": True, "has_filename": True, "has_content": True}
@@ -213,7 +242,7 @@ def test_upload_forwards_declared_media_type() -> None:
         assert b"Content-Type: application/pdf" in request.content
         return httpx.Response(200, json={"name": "report.pdf"})
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     result = transport.upload("http://node/attachments/uploads", "report.pdf", b"%PDF", media_type="application/pdf")
 
     assert result["name"] == "report.pdf"
@@ -236,7 +265,7 @@ def test_open_get_stream_reads_streaming_409_body_and_closes_context() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, stream=_UnreadErrorStream())
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
 
     with pytest.raises(RunnerContainerGone):
         transport.open_get_stream("http://node/nodes/apps/a/sessions/s/events")
@@ -261,7 +290,7 @@ def test_open_get_stream_preserves_first_frame_and_close_propagates() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, stream=_TrackedStream())
 
-    subscription = NodeHttpTransport(client=_client(handler)).open_get_stream(
+    subscription = NodeHttpTransport(control_token="control-secret", client=_client(handler)).open_get_stream(
         "http://node/nodes/apps/a/sessions/s/events"
     )
     assert iterated == []
@@ -297,7 +326,7 @@ def test_stream_get_ends_cleanly_when_upstream_closes_mid_stream() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, stream=_CutStream())
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     # The generator must yield the frames received before the cut and then STOP,
     # without propagating RemoteProtocolError.
     chunks = list(transport.stream_get("http://node/nodes/apps/a/sessions/s/events"))
@@ -310,6 +339,6 @@ def test_stream_post_closes_response_after_consumption() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, stream=httpx.ByteStream(b"data: {}\n\n"))
 
-    transport = NodeHttpTransport(client=_client(handler))
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     assert b"".join(transport.stream_post("http://node/x", {})) == b"data: {}\n\n"
     assert b"".join(transport.stream_post("http://node/y", {})) == b"data: {}\n\n"

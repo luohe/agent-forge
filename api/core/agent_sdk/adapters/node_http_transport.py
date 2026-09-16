@@ -86,9 +86,17 @@ class NodeHttpTransport:
     def __init__(
         self,
         *,
+        control_token: str | None = None,
         client: httpx.Client | None = None,
         app_max_execution_time: float | None = None,
     ) -> None:
+        if control_token is None:
+            from configs import dify_config
+
+            control_token = dify_config.AGENT_NODE_CONTROL_TOKEN
+        if not control_token:
+            raise ValueError("AGENT_NODE_CONTROL_TOKEN is required for Node control-plane requests")
+        self._headers = {"Authorization": f"Bearer {control_token}"}
         if client is not None:
             self._client = client
         else:
@@ -104,7 +112,7 @@ class NodeHttpTransport:
 
     def open_post_stream(self, url: str, json: dict[str, Any]) -> NodeHttpStream:
         """Open a POST SSE connection and validate status before body iteration."""
-        context = self._client.stream("POST", url, json=json)
+        context = self._client.stream("POST", url, json=json, headers=self._headers)
         response = context.__enter__()
         try:
             _raise_streaming_container_gone_if_signalled(response)
@@ -126,7 +134,7 @@ class NodeHttpTransport:
         end-of-stream for an SSE proxy, not a fault: yield what arrived and stop,
         so the Console does not turn it into a 500.
         """
-        with self._client.stream("POST", url, json=json) as response:
+        with self._client.stream("POST", url, json=json, headers=self._headers) as response:
             response.raise_for_status()
             try:
                 yield from response.iter_bytes()
@@ -146,7 +154,7 @@ class NodeHttpTransport:
         browser's events channel see onDone and reconnect, rather than surfacing a
         500 Internal Server Error.
         """
-        with self._client.stream("GET", url) as response:
+        with self._client.stream("GET", url, headers=self._headers) as response:
             response.raise_for_status()
             try:
                 yield from response.iter_bytes()
@@ -165,7 +173,7 @@ class NodeHttpTransport:
         frame intact) and releases the connection on close/exhaustion. The context
         is closed here if the pre-flight check fails, so a rejected open leaks nothing.
         """
-        context = self._client.stream("GET", url)
+        context = self._client.stream("GET", url, headers=self._headers)
         response = context.__enter__()
         try:
             _raise_streaming_container_gone_if_signalled(response)
@@ -176,19 +184,21 @@ class NodeHttpTransport:
         return NodeHttpStream(context, response)
 
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]:
-        response = self._client.post(url, json=json)
+        response = self._client.post(url, json=json, headers=self._headers)
         _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()
 
     def get(self, url: str) -> Any:
-        response = self._client.get(url)
+        response = self._client.get(url, headers=self._headers)
         _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()
 
     def get_raw(self, url: str, *, if_none_match: str | None = None) -> httpx.Response:
-        headers = {"If-None-Match": if_none_match} if if_none_match else None
+        headers = dict(self._headers)
+        if if_none_match:
+            headers["If-None-Match"] = if_none_match
         response = self._client.get(url, headers=headers)
         _raise_container_gone_if_signalled(response)
         if response.status_code != 304:
@@ -196,20 +206,20 @@ class NodeHttpTransport:
         return response
 
     def put(self, url: str, json: dict[str, Any]) -> Any:
-        response = self._client.put(url, json=json)
+        response = self._client.put(url, json=json, headers=self._headers)
         _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()
 
     def delete(self, url: str) -> Any:
-        response = self._client.delete(url)
+        response = self._client.delete(url, headers=self._headers)
         _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()
 
     def upload(self, url: str, filename: str, content: bytes, *, media_type: str | None = None) -> dict[str, Any]:
         file_value = (filename, content, media_type) if media_type else (filename, content)
-        response = self._client.post(url, files={"file": file_value})
+        response = self._client.post(url, files={"file": file_value}, headers=self._headers)
         _raise_container_gone_if_signalled(response)
         response.raise_for_status()
         return response.json()

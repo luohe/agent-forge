@@ -194,7 +194,7 @@ def _make_app(
         file_store_factory=file_store_factory,
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=attachment_state_store,
-        completion_token="completion-secret",
+        control_token="control-secret",
         apps_root=str(tmp_root),
         container_cleaner=cleaner,
     )
@@ -232,12 +232,16 @@ def test_internal_completion_consumes_after_identity_and_token_validation(tmp_pa
         state = FakeCompletionStore()
         app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post(
                 "/nodes/apps/app-1/roles/preview/internal/completions",
-                headers={"Authorization": "Bearer completion-secret"},
+                headers={"Authorization": "Bearer control-secret"},
                 json={
                     "instance_id": "instance-1",
                     "generation": 3,
@@ -261,12 +265,16 @@ def test_internal_completion_rejects_stale_instance_without_touching_claim(tmp_p
         state = FakeCompletionStore()
         app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post(
                 "/nodes/apps/app-1/roles/preview/internal/completions",
-                headers={"Authorization": "Bearer completion-secret"},
+                headers={"Authorization": "Bearer control-secret"},
                 json={
                     "instance_id": "old-instance",
                     "generation": 2,
@@ -319,11 +327,44 @@ def test_startup_removes_labeled_containers(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_health_is_public_but_node_resources_require_bearer_before_routing(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            health = await client.get("/health")
+            assert health.status == 200
+            assert await health.json() == {"status": "ok"}
+
+            missing = await client.post(
+                "/nodes/apps/app-1/roles/admin/ensure",
+                json={"instance_id": "instance-1", "generation": 1, "local_data_path": str(tmp_path / "app-1")},
+            )
+            invalid = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                headers={"Authorization": "Bearer wrong"},
+                json={"instance_id": "instance-1", "generation": 1, "local_data_path": str(tmp_path / "app-1")},
+            )
+            assert missing.status == 401
+            assert invalid.status == 401
+            assert missing.headers["WWW-Authenticate"] == "Bearer"
+            assert manager.ensured == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_app_only_node_path_is_not_registered(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post("/nodes/apps/app-1/ensure", json={})
@@ -337,7 +378,11 @@ def test_app_only_node_path_is_not_registered(tmp_path) -> None:
 def test_invalid_runtime_role_is_rejected(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post(
@@ -362,7 +407,11 @@ def test_files_work_without_running_container(tmp_path) -> None:
 
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}")
@@ -382,7 +431,11 @@ def test_destroy_cannot_remove_another_apps_bound_path(tmp_path) -> None:
         (victim / "keep.txt").write_text("safe")
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path, app_id="attacker")
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post(
@@ -407,7 +460,11 @@ def test_file_query_cannot_select_another_apps_path(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.get(
@@ -429,7 +486,11 @@ def test_ensure_conflicting_instance_returns_409(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post(
@@ -451,7 +512,11 @@ def test_ensure_conflicting_instance_returns_409(tmp_path) -> None:
 def test_ensure_rejects_data_path_outside_configured_root(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post(
@@ -473,7 +538,11 @@ def test_ensure_rejects_data_path_outside_configured_root(tmp_path) -> None:
 def test_ensure_triggers_container_manager(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -500,7 +569,11 @@ def test_ensure_triggers_container_manager(tmp_path) -> None:
 def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
@@ -526,7 +599,11 @@ def test_ensure_tolerates_empty_or_missing_body(tmp_path) -> None:
     # env, never 500 — provisioning and lazy cold-start both post a bare ensure.
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -551,7 +628,11 @@ def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
         (app_dir / "claude").mkdir(parents=True)
         (app_dir / "claude" / "session.jsonl").write_text("history")
 
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -582,7 +663,11 @@ def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
         (app_dir / "claude").mkdir(parents=True)
         (app_dir / "claude" / "session.jsonl").write_text("history")
 
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -608,7 +693,11 @@ def test_recreate_drains_active_runs_before_destroying(tmp_path) -> None:
         order: list[str] = []
         app, manager, proxy = _make_app(tmp_path, order_log=order)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -637,7 +726,11 @@ def test_recreate_destroys_even_if_drain_raises(tmp_path) -> None:
         app, manager, proxy = _make_app(tmp_path)
         _bind(manager, tmp_path)
         proxy.drain_raises = RuntimeError("drain blew up")
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -658,7 +751,11 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path, app_id="ghost-app")
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -681,7 +778,11 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
 def test_messages_injects_and_returns_ack(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/messages", json={"text": "hi"})
@@ -699,7 +800,11 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
 def test_runs_eagerly_opens_and_relays_run_id_and_first_frame(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post("/nodes/apps/app-1/roles/published/sessions/s1/runs", json={"text": "hi"})
@@ -726,7 +831,11 @@ def test_runs_returns_runner_preflight_conflict_before_committing_sse(tmp_path) 
 
     async def run() -> None:
         app, _, _ = _make_app(tmp_path, proxy=_BusyRunnerProxy())
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.post("/nodes/apps/app-1/roles/published/sessions/s1/runs", json={"text": "hi"})
@@ -745,7 +854,11 @@ def test_events_returns_container_gone_before_committing_sse_response(tmp_path) 
 
     async def run() -> None:
         app, _, _ = _make_app(tmp_path, proxy=_UnavailableRunnerProxy())
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
@@ -760,7 +873,11 @@ def test_events_returns_container_gone_before_committing_sse_response(tmp_path) 
 def test_events_streams_sse_passthrough(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
@@ -827,7 +944,11 @@ def test_attachment_upload_fences_runtime_and_returns_validated_metadata(tmp_pat
             attachment_state_store=FakeAttachmentStateStore(),
         )
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             form = FormData()
@@ -869,7 +990,11 @@ def test_file_upload_writes_under_uploads(tmp_path) -> None:
         (tmp_path / "app-1" / "workspace" / "uploads").mkdir(parents=True)
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             form = FormData()
@@ -889,7 +1014,11 @@ def test_workspace_crud_routes_work_without_running_container(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         base = "/nodes/apps/app-1/roles/preview/workspace"
         identity = "instance_id=instance-1&generation=3"
@@ -949,7 +1078,11 @@ def test_workspace_optional_mutation_contracts(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         base = "/nodes/apps/app-1/roles/preview/workspace"
         identity = "instance_id=instance-1&generation=3"
@@ -1012,7 +1145,11 @@ def test_workspace_upload_writes_requested_path_without_overwrite(tmp_path) -> N
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
         (tmp_path / "app-1" / "workspace" / "assets").mkdir()
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             form = FormData()
@@ -1042,7 +1179,11 @@ def test_workspace_upload_enforces_size_and_runtime_fence(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             oversized = FormData()
@@ -1072,7 +1213,11 @@ def test_workspace_routes_require_runtime_identity(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.get("/nodes/apps/app-1/roles/preview/workspace/entries")
@@ -1088,7 +1233,11 @@ def test_workspace_routes_reject_stale_generation(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             response = await client.get(
@@ -1109,7 +1258,11 @@ def test_file_delete_removes_file(tmp_path) -> None:
         (wdir / "x.txt").write_text("x")
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.delete(f"/nodes/apps/app-1/roles/preview/files?{_file_query('workspace', 'x.txt')}")
@@ -1127,7 +1280,11 @@ def test_file_delete_removes_file(tmp_path) -> None:
 def test_stop_calls_runner_stop(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"run_id": "run-1"})
@@ -1146,7 +1303,11 @@ def test_stop_calls_runner_stop(tmp_path) -> None:
 def test_list_sessions_proxies_to_runner(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions")
@@ -1162,7 +1323,11 @@ def test_list_sessions_proxies_to_runner(tmp_path) -> None:
 def test_get_session_messages_proxies_to_runner(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
@@ -1198,9 +1363,14 @@ def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None
             container_manager=FakeContainerManager(),
             runner_proxy=NotReachableProxy(),
             file_store_factory=file_store_factory,
+            control_token="control-secret",
             apps_root=str(tmp_path),
         )
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions")
@@ -1240,9 +1410,14 @@ def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) ->
             container_manager=FakeContainerManager(),
             runner_proxy=NotReachableProxy(),
             file_store_factory=file_store_factory,
+            control_token="control-secret",
             apps_root=str(tmp_path),
         )
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
@@ -1282,6 +1457,7 @@ def _not_reachable_app(tmp_path, method_name: str):
         container_manager=FakeContainerManager(),
         runner_proxy=NotReachableProxy(),
         file_store_factory=file_store_factory,
+        control_token="control-secret",
         apps_root=str(tmp_path),
     )
 
@@ -1294,7 +1470,11 @@ def _assert_container_gone_409(response_status: int, body: dict) -> None:
 def test_messages_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
     async def run() -> None:
         app = _not_reachable_app(tmp_path, "inject_message")
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/messages", json={"text": "hi"})
@@ -1308,7 +1488,11 @@ def test_messages_returns_409_container_gone_when_not_reachable(tmp_path) -> Non
 def test_stop_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
     async def run() -> None:
         app = _not_reachable_app(tmp_path, "stop")
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
@@ -1328,7 +1512,11 @@ def test_session_messages_returns_409_container_gone_when_serviceable_probe(tmp_
     # by whether the Console row is serviceable — decided Console-side.)
     async def run() -> None:
         app = _not_reachable_app(tmp_path, "get_messages")
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
@@ -1342,6 +1530,16 @@ def test_session_messages_returns_409_container_gone_when_serviceable_probe(tmp_
 # --- entrypoint composition (agent_node) -------------------------------------
 
 
+def test_entrypoint_requires_independent_node_control_token(monkeypatch) -> None:
+    import pytest
+
+    from entrypoints import agent_node
+
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_TOKEN", "", raising=False)
+    with pytest.raises(SystemExit, match="AGENT_NODE_CONTROL_TOKEN"):
+        agent_node.build_node_app(runner_token="runner-secret")
+
+
 def test_entrypoint_requires_node_id(monkeypatch) -> None:
     import pytest
 
@@ -1350,7 +1548,7 @@ def test_entrypoint_requires_node_id(monkeypatch) -> None:
     monkeypatch.delenv("AGENT_NODE_ID", raising=False)
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_ID", None, raising=False)
     with pytest.raises(SystemExit):
-        agent_node.build_node_app(runner_token="tok")
+        agent_node.build_node_app(runner_token="tok", control_token="control-secret")
 
 
 def test_entrypoint_requires_internal_url(monkeypatch) -> None:
@@ -1364,7 +1562,7 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
     monkeypatch.delenv("AGENT_NODE_INTERNAL_URL", raising=False)
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_INTERNAL_URL", None, raising=False)
     with pytest.raises(SystemExit):
-        agent_node.build_node_app(runner_token="tok")
+        agent_node.build_node_app(runner_token="tok", control_token="control-secret")
 
 
 def test_entrypoint_sample_resources_shape(tmp_path) -> None:
@@ -1382,7 +1580,11 @@ def test_resolve_interaction_forwards_to_proxy(tmp_path) -> None:
     async def scenario() -> None:
         proxy = FakeRunnerProxy()
         app, _, _ = _make_app(tmp_path, proxy=proxy)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -1412,7 +1614,11 @@ def test_resolve_interaction_passes_through_runner_409(tmp_path) -> None:
             request_info=None, history=(), status=409, message="already resolved"
         )
         app, _, _ = _make_app(tmp_path, proxy=proxy)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -1433,7 +1639,11 @@ def test_set_permission_mode_forwards_to_proxy(tmp_path) -> None:
     async def scenario() -> None:
         proxy = FakeRunnerProxy()
         app, _, _ = _make_app(tmp_path, proxy=proxy)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
@@ -1453,7 +1663,11 @@ def test_set_model_forwards_to_proxy(tmp_path) -> None:
     async def scenario() -> None:
         proxy = FakeRunnerProxy()
         app, _, _ = _make_app(tmp_path, proxy=proxy)
-        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
         await client.start_server()
         try:
             r = await client.post(
