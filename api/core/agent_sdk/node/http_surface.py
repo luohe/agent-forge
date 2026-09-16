@@ -81,14 +81,17 @@ class _ContainerManagerLike(Protocol):
 
 
 class _RunnerEventStream(Protocol):
+    run_id: str | None
+
     def __aiter__(self) -> AsyncIterator[bytes]: ...
     async def close(self) -> None: ...
 
 
 class _RunnerProxyLike(Protocol):
+    async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> _RunnerEventStream: ...
     async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> _RunnerEventStream: ...
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
-    async def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]: ...
+    async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]: ...
     async def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
     ) -> Any: ...
@@ -264,9 +267,7 @@ async def _messages(request: web.Request) -> web.Response:
         or not isinstance(upload_ids, list)
         or not all(isinstance(item, str) for item in upload_ids)
     ):
-        raise web.HTTPUnprocessableEntity(
-            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
-        )
+        raise web.HTTPUnprocessableEntity(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
 
     scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
     state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
@@ -328,7 +329,10 @@ async def _completion(request: web.Request) -> web.Response:
     body = await request.json()
     instance_id, generation = body.get("instance_id"), body.get("generation")
     tenant_id, claim_id, upload_ids, outcome = (
-        body.get("tenant_id"), body.get("claim_id"), body.get("upload_ids"), body.get("outcome")
+        body.get("tenant_id"),
+        body.get("claim_id"),
+        body.get("upload_ids"),
+        body.get("outcome"),
     )
     if (
         not isinstance(instance_id, str)
@@ -417,6 +421,36 @@ async def _consume_committed_attachments(app: web.Application, key: RuntimeInsta
         logger.warning("failed to consume committed attachment claim %s", claim_id, exc_info=True)
 
 
+async def _runs(request: web.Request) -> web.StreamResponse:
+    """Eagerly open and relay one finite Runner Run stream."""
+    key, session_id = _key(request), request.match_info["session_id"]
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    try:
+        stream = await request.app[_PROXY_KEY].open_run(key, session_id, body)
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    except Exception as error:
+        import aiohttp
+
+        if isinstance(error, aiohttp.ClientResponseError) and error.status == 409:
+            return web.json_response({"code": "session_busy"}, status=409)
+        raise
+    headers = {"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    if stream.run_id is not None:
+        headers["X-Run-ID"] = stream.run_id
+    response = web.StreamResponse(status=200, headers=headers)
+    try:
+        await response.prepare(request)
+        async for chunk in stream:
+            await response.write(chunk)
+        await response.write_eof()
+    finally:
+        await stream.close()
+    return response
+
+
 async def _events(request: web.Request) -> web.StreamResponse:
     key, session_id = _key(request), request.match_info["session_id"]
     try:
@@ -448,8 +482,11 @@ async def _events(request: web.Request) -> web.StreamResponse:
 
 async def _stop(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
+    body = await request.json() if request.can_read_body else {}
+    if not isinstance(body, dict) or (body.get("run_id") is not None and not isinstance(body["run_id"], str)):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     try:
-        result = await request.app[_PROXY_KEY].stop(key, session_id)
+        result = await request.app[_PROXY_KEY].stop(key, session_id, run_id=body.get("run_id"))
     except RunnerNotReachableError:
         return _container_gone_response()
     return web.json_response(result)
@@ -1108,6 +1145,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/destroy", _destroy)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
+    app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)
     app.router.add_post(f"{prefix}/internal/completions", _completion)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)

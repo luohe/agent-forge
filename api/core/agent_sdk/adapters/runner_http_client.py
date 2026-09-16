@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # A run can idle between SSE deltas; bound the connect and per-read waits rather
 # than the whole stream, so a healthy long turn is not cut off but a dead socket is.
-_STREAM_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=300.0)
+_STREAM_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=1200.0)
 _JSON_TIMEOUT = aiohttp.ClientTimeout(total=30.0)
 # The pre-teardown drain (POST /drain) waits server-side up to its own budget
 # (5s) for in-flight runs to reach their terminal; give the client a slightly
@@ -42,6 +42,10 @@ class RunnerHttpStream:
         self._context = context
         self._response = response
         self._closed = False
+
+    @property
+    def run_id(self) -> str | None:
+        return self._response.headers.get("X-Run-ID")
 
     def __aiter__(self) -> AsyncIterator[bytes]:
         return self._iterate()
@@ -66,8 +70,29 @@ class RunnerHttpStream:
 class RunnerHttpClient:
     """Thin aiohttp client to a container Runner, authenticated by a Bearer token."""
 
-    def __init__(self, *, runner_token: str) -> None:
+    def __init__(self, *, runner_token: str, stream_read_timeout_seconds: float = 1200.0) -> None:
         self._headers = {"Authorization": f"Bearer {runner_token}"}
+        self._stream_timeout = aiohttp.ClientTimeout(
+            total=None,
+            sock_connect=_STREAM_TIMEOUT.sock_connect,
+            sock_read=stream_read_timeout_seconds,
+        )
+
+    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]) -> RunnerHttpStream:
+        """Open and validate a finite POST SSE response before returning it."""
+        session = aiohttp.ClientSession(headers=self._headers, timeout=self._stream_timeout)
+        context = session.post(f"{base_url}{path}", json=body)
+        entered = False
+        try:
+            response = await context.__aenter__()
+            entered = True
+            response.raise_for_status()
+        except BaseException:
+            if entered:
+                await context.__aexit__(None, None, None)
+            await session.close()
+            raise
+        return RunnerHttpStream(session=session, context=context, response=response)
 
     async def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]:
         """POST to the Runner and yield the SSE body chunk-by-chunk, unmodified.
@@ -77,7 +102,7 @@ class RunnerHttpClient:
         normal end-of-stream for an SSE relay, not a fault: yield what arrived and
         stop, so it does not bubble up as an unhandled error in the Node handler.
         """
-        async with aiohttp.ClientSession(headers=self._headers, timeout=_STREAM_TIMEOUT) as session:
+        async with aiohttp.ClientSession(headers=self._headers, timeout=self._stream_timeout) as session:
             async with session.post(f"{base_url}{path}", json=body) as response:
                 response.raise_for_status()
                 try:
@@ -88,7 +113,7 @@ class RunnerHttpClient:
 
     async def open_sse_get(self, base_url: str, path: str) -> RunnerHttpStream:
         """Open and validate the Runner events stream before returning its handle."""
-        session = aiohttp.ClientSession(headers=self._headers, timeout=_STREAM_TIMEOUT)
+        session = aiohttp.ClientSession(headers=self._headers, timeout=self._stream_timeout)
         context = session.get(f"{base_url}{path}")
         entered = False
         try:
@@ -112,7 +137,7 @@ class RunnerHttpClient:
         cleanly rather than surfacing as an unhandled error in the Node handler
         (mirrors the Console→Node hop's RemoteProtocolError handling).
         """
-        async with aiohttp.ClientSession(headers=self._headers, timeout=_STREAM_TIMEOUT) as session:
+        async with aiohttp.ClientSession(headers=self._headers, timeout=self._stream_timeout) as session:
             async with session.get(f"{base_url}{path}") as response:
                 response.raise_for_status()
                 try:

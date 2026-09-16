@@ -25,12 +25,15 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeInstance
 
 
 class _RunnerEventStream(Protocol):
+    run_id: str | None
+
     def __aiter__(self) -> AsyncIterator[bytes]: ...
     async def close(self) -> None: ...
 
 
 class _RunnerClient(Protocol):
     def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
+    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]) -> _RunnerEventStream: ...
     async def open_sse_get(self, base_url: str, path: str) -> _RunnerEventStream: ...
     def stream_sse_get(self, base_url: str, path: str) -> AsyncIterator[bytes]: ...
     async def request_bytes(self, base_url: str, path: str) -> tuple[bytes, dict[str, str]]: ...
@@ -94,6 +97,18 @@ class RunnerProxy:
         async for chunk in self._client.stream_sse(base_url, path, body):
             yield chunk
 
+    async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> _RunnerEventStream:
+        """Open the finite Runner Run stream before the Node commits HTTP 200."""
+        base_url = await self._base_url(key)
+        try:
+            return await self._client.open_sse_post(base_url, f"/sessions/{session_id}/runs", body)
+        except Exception as exc:
+            import aiohttp
+
+            if isinstance(exc, aiohttp.ClientConnectionError):
+                raise RunnerNotReachableError(key.app_id) from exc
+            raise
+
     async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> _RunnerEventStream:
         """Resolve and open the Runner events stream before the Node commits HTTP 200."""
         base_url = await self._base_url(key)
@@ -128,10 +143,11 @@ class RunnerProxy:
         path = f"/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content{query}"
         return await self._client.request_bytes(base_url, path)
 
-    async def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]:
-        """Ask the Runner to stop the session's active run (contract §5)."""
+    async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]:
+        """Ask the Runner to stop the optionally identified active run."""
         base_url = await self._base_url(key)
-        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop")
+        body = {"run_id": run_id} if run_id is not None else {}
+        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
 
     async def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]

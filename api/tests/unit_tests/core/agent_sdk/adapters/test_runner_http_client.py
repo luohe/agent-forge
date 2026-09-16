@@ -96,3 +96,58 @@ def test_stream_sse_ends_cleanly_on_connection_drop() -> None:
             await server.close()
 
     asyncio.run(run())
+
+
+def test_open_sse_post_eagerly_checks_status_preserves_run_id_and_first_frame() -> None:
+    async def run() -> None:
+        opened: list[bool] = []
+
+        async def handler(request: web.Request) -> web.StreamResponse:
+            assert await request.json() == {"text": "hi"}
+            opened.append(True)
+            response = web.StreamResponse(
+                status=200,
+                headers={"Content-Type": "text/event-stream", "X-Run-ID": "run-1"},
+            )
+            await response.prepare(request)
+            await response.write(b'data: {"event":"message_accepted","run_id":"run-1"}\n\n')
+            await response.write_eof()
+            return response
+
+        app = web.Application()
+        app.router.add_post("/sessions/s1/runs", handler)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            client = RunnerHttpClient(runner_token=TOKEN, stream_read_timeout_seconds=1200)
+            base, path = _server_url(server, "/sessions/s1/runs")
+            stream = await client.open_sse_post(base, path, {"text": "hi"})
+            assert opened == [True]
+            assert stream.run_id == "run-1"
+            chunks = [chunk async for chunk in stream]
+            assert b"message_accepted" in b"".join(chunks)
+        finally:
+            await server.close()
+
+    asyncio.run(run())
+
+
+def test_open_sse_post_raises_before_returning_stream() -> None:
+    async def run() -> None:
+        async def handler(_request: web.Request) -> web.Response:
+            return web.json_response({"code": "session_busy"}, status=409)
+
+        app = web.Application()
+        app.router.add_post("/sessions/s1/runs", handler)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            client = RunnerHttpClient(runner_token=TOKEN)
+            base, path = _server_url(server, "/sessions/s1/runs")
+            with pytest.raises(aiohttp.ClientResponseError) as excinfo:
+                await client.open_sse_post(base, path, {"text": "hi"})
+            assert excinfo.value.status == 409
+        finally:
+            await server.close()
+
+    asyncio.run(run())

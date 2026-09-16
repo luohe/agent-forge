@@ -12,12 +12,15 @@ from core.agent_sdk.permission_modes import SessionPermissionMode
 
 
 class _EventStream(Protocol):
+    run_id: str | None
+
     def __iter__(self) -> Iterator[bytes]: ...
     def close(self) -> None: ...
 
 
 class _Transport(Protocol):
     def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]: ...
+    def open_post_stream(self, url: str, json: dict[str, Any]) -> _EventStream: ...
     def stream_get(self, url: str) -> Iterator[bytes]: ...
     def open_get_stream(self, url: str) -> _EventStream: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
@@ -25,9 +28,7 @@ class _Transport(Protocol):
     def get_raw(self, url: str, *, if_none_match: str | None = None) -> Any: ...
     def put(self, url: str, json: dict[str, Any]) -> Any: ...
     def delete(self, url: str) -> Any: ...
-    def upload(
-        self, url: str, filename: str, content: bytes, *, media_type: str | None = None
-    ) -> dict[str, Any]: ...
+    def upload(self, url: str, filename: str, content: bytes, *, media_type: str | None = None) -> dict[str, Any]: ...
 
 
 class NodeAgentClient:
@@ -40,6 +41,9 @@ class NodeAgentClient:
 
     def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return self._transport.post(self._url(key, f"/sessions/{session_id}/messages"), body)
+
+    def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> _EventStream:
+        return self._transport.open_post_stream(self._url(key, f"/sessions/{session_id}/runs"), body)
 
     def stream_events(
         self,
@@ -113,8 +117,9 @@ class NodeAgentClient:
             {"instance_id": instance_id, "generation": generation},
         )
 
-    def stop(self, key: RuntimeInstanceKey, session_id: str) -> dict[str, Any]:
-        return self._transport.post(self._url(key, f"/sessions/{session_id}/stop"), {})
+    def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]:
+        body = {"run_id": run_id} if run_id is not None else {}
+        return self._transport.post(self._url(key, f"/sessions/{session_id}/stop"), body)
 
     def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]

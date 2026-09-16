@@ -12,6 +12,19 @@ from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 
 
+class _RunStream:
+    def __init__(self, chunks: list[bytes], run_id: str) -> None:
+        self._chunks = chunks
+        self.run_id = run_id
+        self.closed = False
+
+    def __iter__(self):
+        yield from self._chunks
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class FakeTransport:
     """Fake HTTP transport: canned SSE stream + recorded non-stream calls."""
 
@@ -28,6 +41,10 @@ class FakeTransport:
     def stream_post(self, url: str, json: dict):
         self.posted.append((url, json))
         yield from self._sse_lines
+
+    def open_post_stream(self, url: str, json: dict):
+        self.posted.append((url, json))
+        return _RunStream(self._sse_lines, "run-1")
 
     def stream_get(self, url: str):
         self.get_stream_calls.append(url)
@@ -91,6 +108,18 @@ def test_open_event_stream_opens_transport_before_iteration_and_propagates_close
     assert calls[-1] == "close"
 
 
+def test_open_run_eagerly_opens_post_stream_and_preserves_run_id() -> None:
+    frames = [b'data: {"event":"message_accepted","run_id":"run-1"}\n\n']
+    transport = FakeTransport(sse_lines=frames)
+    stream = _client(transport).open_run(_key(), "s1", {"text": "hi"})
+
+    assert stream.run_id == "run-1"
+    assert list(stream) == frames
+    assert transport.posted == [
+        ("http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/sessions/s1/runs", {"text": "hi"})
+    ]
+
+
 def test_stream_events_forwards_sse_verbatim() -> None:
     lines = [
         b'data: {"event":"message_accepted","sdk_session_id":"sdk-xyz","run_id":"r1","sequence":0}\n\n',
@@ -143,9 +172,10 @@ def test_inject_message_posts_and_returns_ack() -> None:
 def test_stop_posts_control_call() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.stop(_key(), "s1")
+    result = client.stop(_key(), "s1", run_id="run-1")
     assert result == {"accepted": True}
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
+    assert transport.posted[0][1] == {"run_id": "run-1"}
 
 
 def test_ensure_posts_to_ensure_endpoint() -> None:

@@ -33,8 +33,9 @@ class FakeLocator:
 
 
 class _FakeEventStream:
-    def __init__(self) -> None:
+    def __init__(self, *, run_id: str | None = None) -> None:
         self.closed = False
+        self.run_id = run_id
 
     async def __aiter__(self):
         yield b"data: {}\n\n"
@@ -48,12 +49,18 @@ class FakeClient:
         self.stream_args: tuple[str, str, dict[str, Any]] | None = None
         self.get_stream_args: tuple[str, str] | None = None
         self.event_stream: _FakeEventStream | None = None
+        self.post_stream_args: tuple[str, str, dict[str, Any]] | None = None
         self.json_calls: list[tuple[str, str, str, dict[str, Any] | None]] = []
         self.json_timeouts: list[float | None] = []
 
     async def stream_sse(self, base_url: str, path: str, body: dict[str, Any]):
         self.stream_args = (base_url, path, body)
         yield b"data: {}\n\n"
+
+    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]):
+        self.post_stream_args = (base_url, path, body)
+        self.event_stream = _FakeEventStream(run_id="run-1")
+        return self.event_stream
 
     async def open_sse_get(self, base_url: str, path: str):
         self.get_stream_args = (base_url, path)
@@ -98,6 +105,23 @@ def test_stream_resolves_via_self_check_without_ensuring() -> None:
             {"text": "hi"},
         )
         assert chunks == [b"data: {}\n\n"]
+
+    asyncio.run(run())
+
+
+def test_open_run_eagerly_opens_runner_post_stream() -> None:
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49205")
+        stream = await proxy.open_run(_key(), "s1", {"text": "hi"})
+        assert stream.run_id == "run-1"
+        assert client.post_stream_args == (
+            "http://127.0.0.1:49205",
+            "/sessions/s1/runs",
+            {"text": "hi"},
+        )
+        assert [chunk async for chunk in stream] == [b"data: {}\n\n"]
+        await stream.close()
+        assert stream.closed is True
 
     asyncio.run(run())
 
@@ -151,9 +175,9 @@ def test_inject_message_posts_to_messages_endpoint() -> None:
 def test_stop_calls_runner_stop_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49202")
-        result = await proxy.stop(_key(), "s1")
+        result = await proxy.stop(_key(), "s1", run_id="run-1")
         assert result == {"ok": True}
-        assert client.json_calls == [("POST", "http://127.0.0.1:49202", "/sessions/s1/stop", None)]
+        assert client.json_calls == [("POST", "http://127.0.0.1:49202", "/sessions/s1/stop", {"run_id": "run-1"})]
 
     asyncio.run(run())
 

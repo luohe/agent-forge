@@ -37,6 +37,37 @@ def test_stream_post_yields_bytes_verbatim() -> None:
     assert b"".join(chunks) == b"".join(frames)
 
 
+def test_open_post_stream_eagerly_checks_status_and_preserves_run_id() -> None:
+    frames = b'data: {"event":"message_accepted","run_id":"run-1"}\n\n'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"X-Run-ID": "run-1"}, stream=httpx.ByteStream(frames))
+
+    stream = NodeHttpTransport(client=_client(handler), stream_read_timeout_seconds=1200).open_post_stream(
+        "http://node/runs", {"text": "hi"}
+    )
+    assert stream.run_id == "run-1"
+    assert b"".join(stream) == frames
+
+
+def test_open_post_stream_closes_upstream_when_consumer_disconnects() -> None:
+    closed: list[bool] = []
+
+    class _TrackedStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b"first"
+            yield b"second"
+
+        def close(self) -> None:
+            closed.append(True)
+
+    transport = NodeHttpTransport(client=_client(lambda _request: httpx.Response(200, stream=_TrackedStream())))
+    stream = transport.open_post_stream("http://node/runs", {})
+    assert next(iter(stream)) == b"first"
+    stream.close()
+    assert closed == [True]
+
+
 def test_stream_post_raises_on_non_2xx() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"code": "app_instance_unavailable"})

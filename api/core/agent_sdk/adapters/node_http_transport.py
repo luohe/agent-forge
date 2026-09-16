@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 # A message turn can idle between SSE deltas while the model thinks, so the read
 # timeout is generous; connect/write stay short to fail fast on a dead node.
-_STREAM_READ_TIMEOUT_SECONDS = 300.0
+_STREAM_READ_TIMEOUT_SECONDS = 1200.0
 _CONNECT_TIMEOUT_SECONDS = 10.0
 _WRITE_TIMEOUT_SECONDS = 30.0
 _POOL_TIMEOUT_SECONDS = 10.0
@@ -56,6 +56,10 @@ class NodeHttpStream:
         self._response = response
         self._closed = False
 
+    @property
+    def run_id(self) -> str | None:
+        return self._response.headers.get("X-Run-ID")
+
     def __iter__(self) -> Iterator[bytes]:
         try:
             yield from self._response.iter_bytes()
@@ -74,8 +78,34 @@ class NodeHttpStream:
 class NodeHttpTransport:
     """Synchronous gevent-friendly transport that talks to a Node Agent over HTTP."""
 
-    def __init__(self, *, client: httpx.Client | None = None) -> None:
-        self._client = client or get_pooled_http_client("agent_node", _build_client)
+    def __init__(self, *, client: httpx.Client | None = None, stream_read_timeout_seconds: float | None = None) -> None:
+        if client is not None:
+            self._client = client
+        elif stream_read_timeout_seconds is None:
+            self._client = get_pooled_http_client("agent_node", _build_client)
+        else:
+            self._client = httpx.Client(
+                trust_env=False,
+                timeout=httpx.Timeout(
+                    connect=_CONNECT_TIMEOUT_SECONDS,
+                    read=stream_read_timeout_seconds,
+                    write=_WRITE_TIMEOUT_SECONDS,
+                    pool=_POOL_TIMEOUT_SECONDS,
+                ),
+                limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
+            )
+
+    def open_post_stream(self, url: str, json: dict[str, Any]) -> NodeHttpStream:
+        """Open a POST SSE connection and validate status before body iteration."""
+        context = self._client.stream("POST", url, json=json)
+        response = context.__enter__()
+        try:
+            _raise_streaming_container_gone_if_signalled(response)
+            response.raise_for_status()
+        except BaseException:
+            context.__exit__(None, None, None)
+            raise
+        return NodeHttpStream(context, response)
 
     def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]:
         """POST and yield the response body chunk-by-chunk, unmodified.
@@ -170,9 +200,7 @@ class NodeHttpTransport:
         response.raise_for_status()
         return response.json()
 
-    def upload(
-        self, url: str, filename: str, content: bytes, *, media_type: str | None = None
-    ) -> dict[str, Any]:
+    def upload(self, url: str, filename: str, content: bytes, *, media_type: str | None = None) -> dict[str, Any]:
         file_value = (filename, content, media_type) if media_type else (filename, content)
         response = self._client.post(url, files={"file": file_value})
         _raise_container_gone_if_signalled(response)

@@ -78,7 +78,9 @@ class _FakeEventStream:
 
 class FakeRunnerProxy:
     def __init__(self, order_log: list[str] | None = None) -> None:
-        self.stop_calls: list[tuple[str, str]] = []
+        self.stop_calls: list[tuple[object, str, str | None]] = []
+        self.run_calls: list[tuple[object, str, dict]] = []
+        self.run_stream: _FakeEventStream | None = None
         self.list_calls: list[str] = []
         self.messages_calls: list[tuple[str, str]] = []
         self.inject_calls: list[tuple[str, str, dict]] = []
@@ -115,8 +117,19 @@ class FakeRunnerProxy:
         self.inject_calls.append((key, session_id, body))
         return {"accepted": True}
 
-    async def stop(self, key, session_id):
-        self.stop_calls.append((key, session_id))
+    async def open_run(self, key, session_id, body):
+        self.run_calls.append((key, session_id, body))
+        self.run_stream = _FakeEventStream(
+            [
+                b'data: {"event":"message_accepted","run_id":"run-1"}\n\n',
+                b'data: {"event":"message_end","run_id":"run-1"}\n\n',
+            ]
+        )
+        self.run_stream.run_id = "run-1"
+        return self.run_stream
+
+    async def stop(self, key, session_id, run_id=None):
+        self.stop_calls.append((key, session_id, run_id))
         return {"accepted": True}
 
     async def resolve_interaction(self, key, session_id, request_id, decision):
@@ -683,6 +696,48 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_runs_eagerly_opens_and_relays_run_id_and_first_frame(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post("/nodes/apps/app-1/roles/published/sessions/s1/runs", json={"text": "hi"})
+            assert response.status == 200
+            assert response.headers["X-Run-ID"] == "run-1"
+            assert "message_accepted" in await response.text()
+            assert proxy.run_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PUBLISHED), "s1", {"text": "hi"})
+            ]
+            assert proxy.run_stream is not None
+            assert proxy.run_stream.closed is True
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_runs_returns_runner_preflight_conflict_before_committing_sse(tmp_path) -> None:
+    import aiohttp
+
+    class _BusyRunnerProxy(FakeRunnerProxy):
+        async def open_run(self, key, session_id, body):
+            raise aiohttp.ClientResponseError(request_info=None, history=(), status=409)  # type: ignore[arg-type]
+
+    async def run() -> None:
+        app, _, _ = _make_app(tmp_path, proxy=_BusyRunnerProxy())
+        client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post("/nodes/apps/app-1/roles/published/sessions/s1/runs", json={"text": "hi"})
+            assert response.status == 409
+            assert await response.json() == {"code": "session_busy"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_events_returns_container_gone_before_committing_sse_response(tmp_path) -> None:
     class _UnavailableRunnerProxy(FakeRunnerProxy):
         async def open_events(self, key, session_id):
@@ -1075,10 +1130,10 @@ def test_stop_calls_runner_stop(tmp_path) -> None:
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"run_id": "run-1"})
             assert r.status == 200
             assert await r.json() == {"accepted": True}
-            assert proxy.stop_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
+            assert proxy.stop_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", "run-1")]
         finally:
             await client.close()
 
