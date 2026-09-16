@@ -29,9 +29,10 @@ from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntim
 
 
 class _FakeSubscription:
-    def __init__(self, items: list, *, iter_error: Exception | None = None) -> None:
+    def __init__(self, items: list, *, iter_error: Exception | None = None, run_id: str = "run-a") -> None:
         self._items = items
         self._iter_error = iter_error
+        self.run_id = run_id
         self.closed = False
 
     def __iter__(self):
@@ -352,14 +353,62 @@ def test_events_close_propagates_to_gateway_subscription() -> None:
     assert source.closed is True
 
 
+def test_execute_run_uses_published_runtime_and_records_takeover_after_start() -> None:
+    facade, takeover, gateway = _facade_with_takeover()
+    request = _request(RuntimeRole.PUBLISHED)
+    identity = _identity(RuntimeRole.PUBLISHED)
+    facade._resolver.resolve.return_value = identity
+    published_instance = _instance().model_copy(update={"role": RuntimeRole.PUBLISHED})
+    facade._instances.resolve.return_value = published_instance
+    source = _FakeSubscription([])
+    gateway.execute_run.return_value = source
+    runtime_input = RuntimeInput(client_message_id="message-a", text="hello")
+
+    execution = facade.execute_run(request, "session-a", runtime_input)
+
+    assert execution.run_id == "run-a"
+    gateway.execute_run.assert_called_once_with(published_instance.key, "session-a", runtime_input)
+    takeover.record.assert_called_once_with(identity, request.principal, "session-a")
+
+
+def test_execute_run_container_gone_heals_before_stream_starts() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.execute_run.side_effect = RuntimeContainerGone("app-a")
+    instances.mark_unavailable.return_value = True
+
+    with pytest.raises(InstanceInitializing):
+        facade.execute_run(_request(), "session-a", RuntimeInput(client_message_id="message-a", text="hello"))
+
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_execute_run_mid_body_container_gone_heals_and_closes() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    source = _FakeSubscription([], iter_error=RuntimeContainerGone("app-a"))
+    gateway.execute_run.return_value = source
+    instances.mark_unavailable.return_value = True
+
+    execution = facade.execute_run(
+        _request(), "session-a", RuntimeInput(client_message_id="message-a", text="hello")
+    )
+    assert list(execution) == []
+
+    assert source.closed is True
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
 def test_stop_targets_current_session_run() -> None:
     facade, _, _, _, _, gateway = _facade(instance=_instance())
     gateway.stop.return_value = {"accepted": True}
 
-    result = facade.stop(_request(), StopTarget(session_id="session-a"), client_message_id="message-a")
+    target = StopTarget(session_id="session-a", run_id="run-a")
+    result = facade.stop(_request(), target, client_message_id="message-a")
 
     assert result.accepted is True
-    gateway.stop.assert_called_once_with(_instance().key, StopTarget(session_id="session-a"))
+    assert result.run_id == "run-a"
+    gateway.stop.assert_called_once_with(_instance().key, target)
 
 
 # --- C6 端2: transparent config-drift refresh -------------------------------

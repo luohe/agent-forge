@@ -16,7 +16,10 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceUnavailable,
+    RunNotActive,
     RuntimeContainerGone,
+    RuntimeProtocolViolation,
+    SessionBusy,
     UnsupportedRuntimeCommand,
 )
 from core.agent_sdk.exceptions import RunnerContainerGone
@@ -47,6 +50,8 @@ class FakeNodeClient:
     ) -> None:
         self._open_error = open_error
         self.event_stream = _FakeEventStream(sse_chunks or [], on_iter_error=iter_error)
+        self.event_stream.run_id = "run-a"
+        self.open_run = Mock(side_effect=self._open_run)
         self.inject_message = Mock(return_value={"accepted": True, "run_id": "run-a"})
         self.stop = Mock(return_value={"accepted": True})
         self.resolve_interaction = Mock(return_value={"accepted": True, "request_id": "ir-1"})
@@ -54,6 +59,11 @@ class FakeNodeClient:
         self.set_model = Mock(return_value={"accepted": True})
         self.list_sessions = Mock(return_value=[{"session_id": "session-a"}])
         self.get_messages = Mock(return_value=[{"role": "user", "content": "hello"}])
+
+    def _open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict) -> _FakeEventStream:
+        if self._open_error is not None:
+            raise self._open_error
+        return self.event_stream
 
     def open_event_stream(self, key: RuntimeInstanceKey, session_id: str) -> _FakeEventStream:
         if self._open_error is not None:
@@ -108,6 +118,78 @@ def test_send_rejects_non_workspace_attachments(kind: str) -> None:
         gateway.send(_key(), "session-a", runtime_input)
 
     client.inject_message.assert_not_called()
+
+
+def test_execute_run_exposes_run_id_and_validated_runtime_items() -> None:
+    client = FakeNodeClient(
+        [
+            b': ping\n\n',
+            b'data: {"event":"message_accepted","session_id":"session-a","run_id":"run-a","sequence":0}\n\n',
+            b'data: {"event":"message_end","session_id":"session-a","run_id":"run-a","sequence":1}\n\n',
+        ]
+    )
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(client_message_id="message-a", text="hello")
+
+    execution = gateway.execute_run(_key(), "session-a", runtime_input)
+
+    assert execution.run_id == "run-a"
+    assert [item.kind for item in execution] == ["heartbeat", "event", "event"]
+    client.open_run.assert_called_once_with(
+        _key(), "session-a", {"client_message_id": "message-a", "text": "hello", "files": []}
+    )
+    assert client.event_stream.closed is True
+
+
+def test_execute_run_rejects_missing_header_run_id_and_closes_stream() -> None:
+    client = FakeNodeClient([])
+    client.event_stream.run_id = None
+
+    with pytest.raises(RuntimeProtocolViolation):
+        NodeSessionGateway(client).execute_run(
+            _key(), "session-a", RuntimeInput(client_message_id="message-a", text="hello")
+        )
+
+    assert client.event_stream.closed is True
+
+
+@pytest.mark.parametrize(
+    ("event_session_id", "event_run_id"),
+    [("other-session", "run-a"), ("session-a", "other-run"), ("session-a", None)],
+)
+def test_execute_run_fails_closed_on_event_identity_mismatch(
+    event_session_id: str, event_run_id: str | None
+) -> None:
+    run_fragment = "null" if event_run_id is None else f'"{event_run_id}"'
+    client = FakeNodeClient(
+        [
+            (
+                f'data: {{"event":"message","session_id":"{event_session_id}",'
+                f'"run_id":{run_fragment},"sequence":1,"answer":"nope"}}\n\n'
+            ).encode()
+        ]
+    )
+    execution = NodeSessionGateway(client).execute_run(
+        _key(), "session-a", RuntimeInput(client_message_id="message-a", text="hello")
+    )
+
+    with pytest.raises(RuntimeProtocolViolation):
+        list(execution)
+
+    assert client.event_stream.closed is True
+
+
+def test_execute_run_close_is_idempotent() -> None:
+    client = FakeNodeClient([])
+    client.event_stream.close = Mock()
+    execution = NodeSessionGateway(client).execute_run(
+        _key(), "session-a", RuntimeInput(client_message_id="message-a", text="hello")
+    )
+
+    execution.close()
+    execution.close()
+
+    client.event_stream.close.assert_called_once_with()
 
 
 def test_subscribe_parses_node_sse_and_ignores_comments_and_empty_lines() -> None:
@@ -165,7 +247,7 @@ def test_stop_uses_target_session_id_and_other_reads_delegate() -> None:
     assert gateway.stop(_key(), StopTarget(session_id="session-target", run_id="run-a")) == {"accepted": True}
     assert gateway.list_sessions(_key()) == [{"session_id": "session-a"}]
     assert gateway.history(_key(), "session-a") == [{"role": "user", "content": "hello"}]
-    client.stop.assert_called_once_with(_key(), "session-target")
+    client.stop.assert_called_once_with(_key(), "session-target", run_id="run-a")
     client.list_sessions.assert_called_once_with(_key())
     client.get_messages.assert_called_once_with(_key(), "session-a")
 
@@ -276,6 +358,21 @@ def test_set_permission_mode_delegates_with_client_request_id() -> None:
     gateway = NodeSessionGateway(client)
     gateway.set_permission_mode(_key(), "session-a", "acceptEdits", client_request_id="c1")
     client.set_permission_mode.assert_called_once_with(_key(), "session-a", "acceptEdits", client_request_id="c1")
+
+
+@pytest.mark.parametrize(
+    ("code", "error_type"),
+    [("session_busy", SessionBusy), ("run_not_active", RunNotActive)],
+)
+def test_run_conflicts_are_mapped_to_domain_faults(code: str, error_type: type[Exception]) -> None:
+    client = FakeNodeClient()
+    response = httpx.Response(409, json={"code": code}, request=httpx.Request("POST", "http://node"))
+    client.open_run.side_effect = httpx.HTTPStatusError("conflict", request=response.request, response=response)
+
+    with pytest.raises(error_type):
+        NodeSessionGateway(client).execute_run(
+            _key(), "session-a", RuntimeInput(client_message_id="message-a", text="hello")
+        )
 
 
 def test_runtime_control_rejection_is_mapped_to_domain_fault() -> None:

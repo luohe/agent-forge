@@ -29,6 +29,7 @@ from core.agent_sdk.application.session_runtime.errors import (
 )
 from core.agent_sdk.application.session_runtime.ports import (
     InstanceRuntimePort,
+    RunExecution,
     RuntimeIdentityConfigResolver,
     SessionGateway,
     SessionGatewayFactory,
@@ -69,6 +70,34 @@ class RuntimeSubscription:
         closer = getattr(self._source, "close", None)
         if closer is not None:
             closer()
+
+
+class RuntimeRunExecution:
+    """Finite Run stream with container-gone self-heal and idempotent cleanup."""
+
+    def __init__(self, source: RunExecution, *, on_container_gone: Callable[[], None]) -> None:
+        self._source = source
+        self._on_container_gone = on_container_gone
+        self._closed = False
+
+    @property
+    def run_id(self) -> str:
+        return self._source.run_id
+
+    def __iter__(self) -> Iterator[RuntimeStreamItem]:
+        try:
+            yield from self._source
+        except RuntimeContainerGone:
+            self._on_container_gone()
+            return
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._source.close()
 
 
 class AgentSessionRuntimeFacade:
@@ -191,6 +220,24 @@ class AgentSessionRuntimeFacade:
             run_id=result.get("run_id"),
         )
 
+    def execute_run(
+        self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput
+    ) -> RuntimeRunExecution:
+        """Atomically start a finite Run after resolving the trusted runtime boundary."""
+        if runtime_input.attachments:
+            raise UnsupportedAttachment("legacy message attachments are not supported")
+        identity = self._resolver.resolve(request)
+        self._ownership.require(identity, request.principal, session_id)
+        instance = self._require_instance(identity)
+        try:
+            source = self._gateway(instance).execute_run(instance.key, session_id, runtime_input)
+        except RuntimeContainerGone:
+            self._heal_container(identity, instance)
+            raise InstanceInitializing("runtime container is being rebuilt") from None
+        if self._takeover is not None:
+            self._takeover.record(identity, request.principal, session_id)
+        return RuntimeRunExecution(source, on_container_gone=lambda: self._heal_container(identity, instance))
+
     def subscribe_events(self, request: RuntimeRequest, session_id: str) -> RuntimeSubscription:
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
@@ -217,7 +264,7 @@ class AgentSessionRuntimeFacade:
             accepted=bool(result.get("accepted")),
             session_id=target.session_id,
             client_message_id=client_message_id,
-            run_id=result.get("run_id"),
+            run_id=result.get("run_id") or target.run_id,
         )
 
     def resolve_interaction(

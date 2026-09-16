@@ -61,3 +61,15 @@ class InteractionAlreadyResolved(SessionRuntimeError):  # noqa: N818
 
 class RuntimeControlRejected(SessionRuntimeError):  # noqa: N818
     """A model / permission-mode switch was rejected (not in the role's allowed set)."""
+
+
+class SessionBusy(SessionRuntimeError):  # noqa: N818
+    """The session already has an active atomic Run."""
+
+
+class RunNotActive(SessionRuntimeError):  # noqa: N818
+    """The targeted Run is no longer active for the session."""
+
+
+class RuntimeProtocolViolation(SessionRuntimeError):  # noqa: N818
+    """The runtime transport returned inconsistent Run or Session identity."""

@@ -51,9 +51,26 @@ class EventSubscription(Protocol):
     def close(self) -> None: ...
 
 
+class RunExecution(EventSubscription, Protocol):
+    """An atomic Run with its synchronously assigned identity and finite event stream."""
+
+    @property
+    def run_id(self) -> str: ...
+
+
 class SessionGateway(Protocol):
-    def send(
+    def execute_run(
         self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput
+    ) -> RunExecution: ...
+    def send(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        runtime_input: RuntimeInput,
+        *,
+        instance_id: str = "",
+        generation: int = 0,
+        tenant_id: str = "",
     ) -> CommandAck | dict[str, Any]: ...
     def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> EventSubscription: ...
     def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> CommandAck | dict[str, Any]: ...

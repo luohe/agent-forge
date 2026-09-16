@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+from core.agent_sdk.application.attachments.content import AttachmentContent
 from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeEvent,
     RuntimeInput,
@@ -18,14 +19,17 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceUnavailable,
+    RunNotActive,
     RuntimeContainerGone,
     RuntimeControlRejected,
+    RuntimeProtocolViolation,
+    SessionBusy,
     UnsupportedRuntimeCommand,
 )
 from core.agent_sdk.exceptions import RunnerContainerGone
 from core.agent_sdk.permission_modes import SessionPermissionMode
 
-_EVENT_TYPES = {
+_EVENT_TYPES: dict[str, Any] = {
     "message_accepted": "accepted",
     "message_committed": "committed",
     "message": "text",
@@ -55,6 +59,10 @@ def _call_node[Result](operation: Callable[[], Result]) -> Result:
                 code = None
             if code == "runtime_control_rejected":
                 raise RuntimeControlRejected("runtime rejected control command") from error
+            if code == "session_busy":
+                raise SessionBusy("session already has an active run") from error
+            if code == "run_not_active":
+                raise RunNotActive("target run is not active") from error
         raise
     except httpx.RequestError as error:
         raise InstanceUnavailable("runtime node is unreachable") from error
@@ -108,6 +116,35 @@ class NodeSessionGateway:
             )
         )
 
+    def execute_run(
+        self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput
+    ) -> NodeRunExecution:
+        body = {
+            "client_message_id": runtime_input.client_message_id,
+            "text": runtime_input.text,
+            "files": self._workspace_files(runtime_input),
+        }
+        stream = _call_node(lambda: self._client.open_run(key, session_id, body))
+        run_id = stream.run_id
+        if not isinstance(run_id, str) or not run_id:
+            stream.close()
+            raise RuntimeProtocolViolation("atomic Run response omitted X-Run-ID")
+        return NodeRunExecution(stream, session_id=session_id, run_id=run_id)
+
+    @staticmethod
+    def _workspace_files(runtime_input: RuntimeInput) -> list[dict[str, str]]:
+        files: list[dict[str, str]] = []
+        for attachment in runtime_input.attachments:
+            if attachment.kind != "workspace_file":
+                raise UnsupportedRuntimeCommand(f"attachment kind {attachment.kind!r} is not supported")
+            files.append(
+                {
+                    "path": attachment.reference,
+                    "name": attachment.name or attachment.reference.rsplit("/", 1)[-1],
+                }
+            )
+        return files
+
     def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> NodeEventSubscription:
         """Open the events SSE eagerly, then hand back a closeable subscription.
 
@@ -121,7 +158,7 @@ class NodeSessionGateway:
         return NodeEventSubscription(stream)
 
     def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> dict[str, Any]:
-        return _call_node(lambda: self._client.stop(key, target.session_id))
+        return _call_node(lambda: self._client.stop(key, target.session_id, run_id=target.run_id))
 
     def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
@@ -203,6 +240,32 @@ class NodeSessionGateway:
         )
 
 
+class NodeRunExecution:
+    """Validate a finite atomic Run stream against its trusted request identity."""
+
+    def __init__(self, stream: Any, *, session_id: str, run_id: str) -> None:
+        self._subscription = NodeEventSubscription(stream)
+        self._session_id = session_id
+        self.run_id = run_id
+        self._closed = False
+
+    def __iter__(self) -> Iterator[RuntimeStreamItem]:
+        try:
+            for item in self._subscription:
+                event = item.event
+                if event is not None and (event.session_id != self._session_id or event.run_id != self.run_id):
+                    raise RuntimeProtocolViolation("atomic Run event identity does not match request and X-Run-ID")
+                yield item
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._subscription.close()
+
+
 class NodeEventSubscription:
     """An already-open Node events stream re-framed to neutral stream items.
 
@@ -238,6 +301,9 @@ class NodeEventSubscription:
             self.close()
 
     def close(self) -> None:
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         self._stream.close()
 
 
