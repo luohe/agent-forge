@@ -14,7 +14,7 @@ runtime reference/status.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -147,7 +147,7 @@ class RunExecution:
     """An atomically started Run and its finite, run-scoped event stream."""
 
     run_id: str
-    events: AsyncIterator[SseEvent]
+    events: AsyncGenerator[SseEvent, None]
     response_mode: RunResponseMode = "streaming"
 
 

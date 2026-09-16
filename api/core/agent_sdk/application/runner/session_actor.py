@@ -28,7 +28,7 @@ import logging
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -855,8 +855,8 @@ class SessionActor:
         if event.event in ("message_end", "error"):
             self._finish_run_stream(event.run_id, subscription, release_lease=True)
 
-    def _run_events(self, run_id: str, subscription: _RunSubscription) -> AsyncIterator[SseEvent]:
-        async def _gen() -> AsyncIterator[SseEvent]:
+    def _run_events(self, run_id: str, subscription: _RunSubscription) -> AsyncGenerator[SseEvent, None]:
+        async def _gen() -> AsyncGenerator[SseEvent, None]:
             try:
                 while True:
                     item = await subscription.queue.get()
