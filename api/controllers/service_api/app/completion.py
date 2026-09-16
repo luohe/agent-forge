@@ -42,6 +42,7 @@ from controllers.service_api.schema import (
     InputFileList,
     expect_user_json,
     expect_with_user,
+    expect_with_user_one_of,
     json_or_event_stream_response,
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
@@ -267,7 +268,7 @@ class ChatRequestPayload(BaseModel):
             raise ValueError("conversation_id must be a valid UUID") from exc
 
 
-register_schema_models(service_api_ns, CompletionRequestPayload, ChatRequestPayload)
+register_schema_models(service_api_ns, CompletionRequestPayload, ChatRequestPayload, AgentChatRequestPayload)
 register_response_schema_models(service_api_ns, SimpleResultResponse)
 
 
@@ -449,7 +450,12 @@ class ChatApi(Resource):
             500: "`internal_server_error` : Internal server error.",
         },
     )
-    @expect_with_user(service_api_ns, ChatRequestPayload)
+    @expect_with_user_one_of(
+        service_api_ns,
+        "ChatOrAgentRequestPayloadWithUser",
+        ChatRequestPayload,
+        AgentChatRequestPayload,
+    )
     @json_or_event_stream_response(service_api_ns)
     @service_api_ns.doc("create_chat_message")
     @service_api_ns.doc(description="Send a message in a chat conversation")

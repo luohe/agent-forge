@@ -18,7 +18,6 @@ from inspect import unwrap
 from unittest.mock import Mock, patch
 
 import pytest
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -35,12 +34,13 @@ from controllers.service_api.app.completion import (
     CompletionStopApi,
 )
 from controllers.service_api.app.error import (
-    AgentNotPublishedError,
+    AgentNotFoundError,
     AppUnavailableError,
     ConversationCompletedError,
     NotChatAppError,
     WorkflowVersionExecutionNotAllowedError,
 )
+from core.agent_sdk.application.session_runtime.errors import AgentNotPublished
 from core.errors.error import QuotaExceededError
 from enums.cloud_plan import CloudPlan
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -668,18 +668,17 @@ class TestChatApiController:
     def test_agent_not_published_error_mapped(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session
     ) -> None:
-        monkeypatch.setattr(
-            AppGenerateService,
-            "generate",
-            lambda *_args, **_kwargs: (_ for _ in ()).throw(AgentAppNotPublishedError("Agent has not been published")),
-        )
+        service = Mock()
+        service.create_session.side_effect = AgentNotPublished("Agent has not been published")
+        completion_module = sys.modules["controllers.service_api.app.completion"]
+        monkeypatch.setattr(completion_module, "build_agent_service", Mock(return_value=service))
 
         api = ChatApi()
         handler = unwrap(api.post)
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.AGENT)
 
-        with app.test_request_context("/chat-messages", method="POST", json={"inputs": {}, "query": "hi"}):
-            with pytest.raises(AgentNotPublishedError):
+        with app.test_request_context("/chat-messages", method="POST", json={"query": "hi", "user": "caller"}):
+            with pytest.raises(AgentNotFoundError):
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
     def test_invalid_conversation_id_fails_fast_as_not_found(

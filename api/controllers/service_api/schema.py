@@ -89,6 +89,24 @@ def expect_with_user(namespace: Namespace, model: type[BaseModel]):
     return decorator
 
 
+def expect_with_user_one_of(namespace: Namespace, name: str, *models: type[BaseModel]):
+    """Document mode-dependent JSON payloads as a user-scoped ``oneOf`` schema."""
+
+    def decorator(view_func):
+        required = _json_user_required(view_func)
+        variants: list[dict[str, object]] = []
+        for model in models:
+            source_model = namespace.models[model.__name__]
+            schema = cast(dict[str, object], deepcopy(source_model.__schema__))
+            _add_user_property(schema, required=required)
+            variants.append(schema)
+        if name not in namespace.models:
+            namespace.schema_model(name, {"oneOf": variants})
+        return namespace.expect(namespace.models[name], validate=False)(view_func)
+
+    return decorator
+
+
 def expect_user_json(namespace: Namespace):
     """Document a JSON request body that only carries the Service API ``user``."""
 
