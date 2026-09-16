@@ -20,6 +20,8 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceUnavailable,
+    InteractionAlreadyResolved,
+    InteractionNotFound,
     RunNotActive,
     RuntimeContainerGone,
     RuntimeControlRejected,
@@ -51,17 +53,21 @@ def _call_node[Result](operation: Callable[[], Result]) -> Result:
     except RunnerContainerGone as error:
         raise RuntimeContainerGone(str(error)) from error
     except httpx.HTTPStatusError as error:
+        try:
+            code = error.response.json().get("code")
+        except (TypeError, ValueError):
+            code = None
+        if error.response.status_code == 404 and code == "interaction_not_found":
+            raise InteractionNotFound("interaction does not exist") from error
         if error.response.status_code == 409:
-            try:
-                code = error.response.json().get("code")
-            except (TypeError, ValueError):
-                code = None
             if code == "runtime_control_rejected":
                 raise RuntimeControlRejected("runtime rejected control command") from error
             if code == "session_busy":
                 raise SessionBusy("session already has an active run") from error
             if code == "run_not_active":
                 raise RunNotActive("target run is not active") from error
+            if code == "interaction_already_resolved":
+                raise InteractionAlreadyResolved("interaction has already been resolved") from error
         raise
     except httpx.RequestError as error:
         raise InstanceUnavailable("runtime node is unreachable") from error

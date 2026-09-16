@@ -16,6 +16,8 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceUnavailable,
+    InteractionAlreadyResolved,
+    InteractionNotFound,
     RunNotActive,
     RuntimeContainerGone,
     RuntimeProtocolViolation,
@@ -360,6 +362,26 @@ def test_resolve_interaction_delegates_to_node_client() -> None:
     result = gateway.resolve_interaction(_key(), "session-a", "ir-1", decision)
     assert result == {"accepted": True, "request_id": "ir-1"}
     client.resolve_interaction.assert_called_once_with(_key(), "session-a", "ir-1", decision)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error_type"),
+    [
+        (404, "interaction_not_found", InteractionNotFound),
+        (409, "interaction_already_resolved", InteractionAlreadyResolved),
+    ],
+)
+def test_interaction_faults_are_mapped_to_domain_errors(status: int, code: str, error_type: type[Exception]) -> None:
+    client = FakeNodeClient()
+    response = httpx.Response(status, json={"code": code}, request=httpx.Request("POST", "http://node"))
+    client.resolve_interaction.side_effect = httpx.HTTPStatusError(
+        "interaction failed", request=response.request, response=response
+    )
+
+    with pytest.raises(error_type):
+        NodeSessionGateway(client).resolve_interaction(
+            _key(), "session-a", "ir-1", {"kind": "tool_permission", "behavior": "allow"}
+        )
 
 
 def test_set_permission_mode_delegates_with_client_request_id() -> None:

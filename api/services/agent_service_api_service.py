@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import threading
 import time
@@ -14,6 +15,8 @@ from controllers.common.agent_session_wire import encode_session_event
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInput, RuntimeRequest, StopTarget
 from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade, RuntimeRunExecution
 from services.app_invocation_guardrail import AppInvocationLease
+
+logger = logging.getLogger(__name__)
 
 
 class AgentServiceRunError(Exception):
@@ -29,6 +32,7 @@ class AgentServiceRunTimeoutError(AgentServiceRunError):
 
 
 _ITERATION_DONE = object()
+_LEASE_REFRESH_INTERVAL_SECONDS = 60.0
 
 
 class AgentServiceApiService:
@@ -65,7 +69,6 @@ class AgentServiceApiService:
         runtime_request: RuntimeRequest,
         session_id: str,
         query: str,
-        inputs: Mapping[str, Any],
         *,
         response_mode: Literal["blocking", "streaming"],
     ) -> RuntimeRunExecution:
@@ -75,7 +78,6 @@ class AgentServiceApiService:
             RuntimeInput(
                 client_message_id=str(uuid4()),
                 text=query,
-                metadata={"inputs": dict(inputs)},
                 response_mode=response_mode,
             ),
         )
@@ -85,12 +87,11 @@ class AgentServiceApiService:
         runtime_request: RuntimeRequest,
         session_id: str,
         query: str,
-        inputs: Mapping[str, Any],
         *,
         lease: AppInvocationLease | None = None,
     ) -> Iterator[str]:
         try:
-            execution = self.execute(runtime_request, session_id, query, inputs, response_mode="streaming")
+            execution = self.execute(runtime_request, session_id, query, response_mode="streaming")
         except Exception:
             if lease is not None:
                 lease.release()
@@ -98,8 +99,12 @@ class AgentServiceApiService:
 
         def stream() -> Iterator[str]:
             terminal_seen = False
+            next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS if lease is not None else float("inf")
             try:
                 for item in execution:
+                    if lease is not None and self._clock() >= next_refresh:
+                        lease.refresh()
+                        next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS
                     if item.kind == "heartbeat":
                         if item.data:
                             yield item.data
@@ -141,21 +146,24 @@ class AgentServiceApiService:
         runtime_request: RuntimeRequest,
         session_id: str,
         query: str,
-        inputs: Mapping[str, Any],
         *,
         timeout: float,
         lease: AppInvocationLease | None = None,
     ) -> dict[str, Any]:
         deadline = self._clock() + timeout
         try:
-            execution = self.execute(runtime_request, session_id, query, inputs, response_mode="blocking")
+            execution = self.execute(runtime_request, session_id, query, response_mode="blocking")
         except Exception:
             if lease is not None:
                 lease.release()
             raise
         answer: list[str] = []
+        next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS if lease is not None else float("inf")
         try:
             for item in self._iterate_until(execution, deadline):
+                if lease is not None and self._clock() >= next_refresh:
+                    lease.refresh()
+                    next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS
                 event = item.event
                 if event is None:
                     continue
@@ -179,7 +187,14 @@ class AgentServiceApiService:
                     }
             raise AgentServiceRunError("runtime_unavailable", "Agent run ended without a terminal event.", 409)
         except AgentServiceRunTimeoutError:
-            self._stop_timed_out_run(runtime_request, session_id, execution.run_id)
+            try:
+                self._stop_timed_out_run(runtime_request, session_id, execution.run_id)
+            except Exception:
+                logger.exception(
+                    "Failed to stop timed-out Agent run session_id=%s run_id=%s",
+                    session_id,
+                    execution.run_id,
+                )
             raise
         finally:
             execution.close()
@@ -189,30 +204,49 @@ class AgentServiceApiService:
     def _iterate_until(self, execution: RuntimeRunExecution, deadline: float) -> Iterator[Any]:
         """Read a synchronous control-plane stream under an absolute wall-clock deadline."""
         results: queue.Queue[object] = queue.Queue(maxsize=1)
+        cancelled = threading.Event()
+
+        def publish(item: object) -> bool:
+            while not cancelled.is_set():
+                try:
+                    results.put(item, timeout=0.1)
+                    return True
+                except queue.Full:
+                    continue
+            return False
 
         def consume() -> None:
             try:
                 for item in execution:
-                    results.put(item)
+                    if not publish(item):
+                        return
             except BaseException as exc:
-                results.put(exc)
+                publish(exc)
             finally:
-                results.put(_ITERATION_DONE)
+                publish(_ITERATION_DONE)
 
-        threading.Thread(target=consume, name=f"agent-service-run-{execution.run_id}", daemon=True).start()
-        while True:
-            remaining = deadline - self._clock()
-            if remaining <= 0:
-                raise AgentServiceRunTimeoutError()
-            try:
-                item = results.get(timeout=remaining)
-            except queue.Empty as exc:
-                raise AgentServiceRunTimeoutError() from exc
-            if item is _ITERATION_DONE:
-                return
-            if isinstance(item, BaseException):
-                raise item
-            yield item
+        worker = threading.Thread(target=consume, name=f"agent-service-run-{execution.run_id}", daemon=True)
+        worker.start()
+        try:
+            while True:
+                remaining = deadline - self._clock()
+                if remaining <= 0:
+                    raise AgentServiceRunTimeoutError()
+                try:
+                    item = results.get(timeout=remaining)
+                except queue.Empty as exc:
+                    raise AgentServiceRunTimeoutError() from exc
+                if item is _ITERATION_DONE:
+                    return
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
+        finally:
+            cancelled.set()
+            execution.close()
+            worker.join(timeout=1.0)
+            if worker.is_alive():
+                logger.warning("Agent run consumer did not stop promptly run_id=%s", execution.run_id)
 
     @staticmethod
     def _sse_frame(payload: Mapping[str, Any]) -> str:

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 
 from configs import dify_config
 from core.app.features.rate_limiting import RateLimit
+from enums.quota_type import QuotaType
 from models.model import App
+from services.errors.app import QuotaExceededError
+from services.errors.llm import InvokeRateLimitError
+from services.quota_service import QuotaCharge, QuotaService, unlimited
 
 
 @dataclass
@@ -15,13 +20,22 @@ class AppInvocationLease:
 
     rate_limit: RateLimit
     request_id: str
+    quota_charge: QuotaCharge
     _released: bool = False
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
+        with self._lock:
+            if self._released:
+                return
+            self._released = True
         self.rate_limit.exit(self.request_id)
+
+    def refresh(self) -> None:
+        with self._lock:
+            if self._released or self.request_id == RateLimit._UNLIMITED_REQUEST_ID:
+                return
+            self.rate_limit.touch(self.request_id)
 
 
 class AppInvocationGuardrail:
@@ -29,9 +43,21 @@ class AppInvocationGuardrail:
 
     @classmethod
     def acquire(cls, app: App) -> AppInvocationLease:
-        rate_limit = RateLimit(str(app.id), cls.max_active_requests(app))
-        request_id = rate_limit.enter(RateLimit.gen_request_key())
-        return AppInvocationLease(rate_limit=rate_limit, request_id=request_id)
+        quota_charge = unlimited()
+        if dify_config.BILLING_ENABLED:
+            try:
+                quota_charge = QuotaService.reserve(QuotaType.WORKFLOW, app.tenant_id)
+            except QuotaExceededError as error:
+                raise InvokeRateLimitError(f"Agent execution quota limit reached for tenant {app.tenant_id}") from error
+
+        rate_limit = RateLimit(app.id, cls.max_active_requests(app))
+        try:
+            request_id = rate_limit.enter(RateLimit.gen_request_key())
+            quota_charge.commit()
+        except Exception:
+            quota_charge.refund()
+            raise
+        return AppInvocationLease(rate_limit=rate_limit, request_id=request_id, quota_charge=quota_charge)
 
     @staticmethod
     def max_active_requests(app: App) -> int:

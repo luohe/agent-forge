@@ -87,6 +87,12 @@ class RateLimit:
         redis_client.hset(self.active_requests_key, request_id, str(time.time()))
         return request_id
 
+    def touch(self, request_id: str) -> None:
+        """Refresh one active request so legitimate long Runs retain their slot."""
+        if request_id == RateLimit._UNLIMITED_REQUEST_ID:
+            return
+        redis_client.hset(self.active_requests_key, request_id, str(time.time()))
+
     def exit(self, request_id: str):
         if request_id == RateLimit._UNLIMITED_REQUEST_ID:
             return

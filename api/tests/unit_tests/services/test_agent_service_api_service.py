@@ -21,6 +21,9 @@ class Execution:
 
     def close(self):
         self.closed = True
+        closer = getattr(self.events, "close", None)
+        if closer is not None:
+            closer()
 
 
 def event(kind: str, payload: dict):
@@ -45,7 +48,7 @@ def test_blocking_aggregates_text_and_terminal_metadata():
     facade.execute_run.return_value = execution
 
     result = AgentServiceApiService(facade=facade, clock=Mock(return_value=0)).run_blocking(
-        request_data(), "session-1", "hello", {}, timeout=10
+        request_data(), "session-1", "hello", timeout=10
     )
 
     assert result == {
@@ -66,11 +69,26 @@ def test_blocking_timeout_stops_only_target_run():
 
     with pytest.raises(AgentServiceRunTimeoutError):
         AgentServiceApiService(facade=facade, clock=clock).run_blocking(
-            request_data(), "session-1", "hello", {}, timeout=10
+            request_data(), "session-1", "hello", timeout=10
         )
 
     target = facade.stop.call_args.args[1]
     assert (target.session_id, target.run_id) == ("session-1", "run-1")
+    assert execution.closed is True
+
+
+def test_blocking_timeout_preserves_timeout_when_targeted_stop_fails():
+    execution = Execution([RuntimeStreamItem.heartbeat("keepalive")])
+    facade = Mock()
+    facade.execute_run.return_value = execution
+    facade.stop.side_effect = RuntimeError("node unavailable")
+    clock = Mock(side_effect=[0, 11])
+
+    with pytest.raises(AgentServiceRunTimeoutError):
+        AgentServiceApiService(facade=facade, clock=clock).run_blocking(
+            request_data(), "session-1", "hello", timeout=10
+        )
+
     assert execution.closed is True
 
 
@@ -79,7 +97,7 @@ def test_streaming_closes_execution_and_releases_lease():
     facade = Mock()
     facade.execute_run.return_value = execution
     lease = Mock()
-    stream = AgentServiceApiService(facade=facade).run_streaming(request_data(), "session-1", "hello", {}, lease=lease)
+    stream = AgentServiceApiService(facade=facade).run_streaming(request_data(), "session-1", "hello", lease=lease)
 
     frames = list(stream)
 

@@ -176,7 +176,6 @@ class CompletionRequestPayload(BaseModel):
 class AgentChatRequestPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    inputs: dict[str, Any] = Field(default_factory=dict)
     query: str
     user: str
     session_id: UUID | None = None
@@ -496,7 +495,6 @@ class ChatApi(Resource):
                             runtime_request,
                             session_id,
                             payload.query,
-                            payload.inputs,
                             lease=lease,
                         )
                     )
@@ -512,7 +510,6 @@ class ChatApi(Resource):
                     runtime_request,
                     session_id,
                     payload.query,
-                    payload.inputs,
                     timeout=float(dify_config.APP_MAX_EXECUTION_TIME),
                     lease=lease,
                 )
@@ -649,7 +646,7 @@ class ChatStopApi(Resource):
     def post(self, app_model: App, end_user: EndUser, task_id: str):
         """Stop a running chat message generation."""
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT}:
             raise NotChatAppError()
 
         AppTaskService.stop_task(
