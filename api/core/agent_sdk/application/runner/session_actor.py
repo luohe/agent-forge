@@ -578,7 +578,7 @@ class SessionActor:
             message=command.message,
             interrupt=command.interrupt,
         )
-        pending = self._interactions.resolve(command.request_id, decision)
+        pending = self._interactions.resolve(command.request_id, decision, run_id=command.run_id)
         await self._emit(
             sse_events.interaction_resolved(
                 session_id=self._session_id,

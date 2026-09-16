@@ -169,6 +169,7 @@ class ResolveInteractionCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: str
+    run_id: str | None = None
     kind: InteractionKind
     behavior: Literal["allow", "deny"]
     updated_input: dict[str, Any] | None = None

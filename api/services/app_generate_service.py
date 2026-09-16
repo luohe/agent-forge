@@ -14,6 +14,7 @@ from enums.quota_type import QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from models.model import Account, App, EndUser
 from models.workflow import Workflow, WorkflowRun
+from services.app_invocation_guardrail import AppInvocationGuardrail
 from services.errors.app import QuotaExceededError
 from services.errors.llm import InvokeRateLimitError
 from services.quota_service import QuotaService, unlimited
@@ -125,7 +126,7 @@ class AppGenerateService:
                 raise InvokeRateLimitError(f"Workflow execution quota limit reached for tenant {app_model.tenant_id}")
 
         # app level rate limiter
-        max_active_request = cls._get_max_active_requests(app_model)
+        max_active_request = AppInvocationGuardrail.max_active_requests(app_model)
         rate_limit = RateLimit(app_model.id, max_active_request)
         request_id = RateLimit.gen_request_key()
         try:
@@ -157,26 +158,7 @@ class AppGenerateService:
     ):
         raise NotImplementedError("Workflow engine removed")
 
-    @staticmethod
-    def _get_max_active_requests(app: App) -> int:
-        """
-        Get the maximum number of active requests allowed for an app.
-
-        Returns the smaller value between app's custom limit and global config limit.
-        A value of 0 means infinite (no limit).
-
-        Args:
-            app: The App model instance
-
-        Returns:
-            The maximum number of active requests allowed
-        """
-        app_limit = app.max_active_requests or dify_config.APP_DEFAULT_ACTIVE_REQUESTS
-        config_limit = dify_config.APP_MAX_ACTIVE_REQUESTS
-
-        # Filter out infinite (0) values and return the minimum, or 0 if both are infinite
-        limits = [limit for limit in [app_limit, config_limit] if limit > 0]
-        return min(limits) if limits else 0
+    _get_max_active_requests = staticmethod(AppInvocationGuardrail.max_active_requests)
 
     @classmethod
     def generate_single_iteration(

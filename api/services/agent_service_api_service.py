@@ -1,0 +1,226 @@
+"""Orchestration for invoking Published Agents through the Service API."""
+
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any, Literal
+from uuid import uuid4
+
+from controllers.common.agent_session_wire import encode_session_event
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInput, RuntimeRequest, StopTarget
+from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade, RuntimeRunExecution
+from services.app_invocation_guardrail import AppInvocationLease
+
+
+class AgentServiceRunError(Exception):
+    def __init__(self, code: str, message: str, status: int = 500) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+class AgentServiceRunTimeoutError(AgentServiceRunError):
+    def __init__(self) -> None:
+        super().__init__("run_timeout", "Agent run exceeded its execution deadline.", 504)
+
+
+_ITERATION_DONE = object()
+
+
+class AgentServiceApiService:
+    def __init__(
+        self,
+        *,
+        facade: AgentSessionRuntimeFacade,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._facade = facade
+        self._clock = clock
+
+    def create_session(self, runtime_request: RuntimeRequest) -> str:
+        return self._facade.create_session(runtime_request).session_id
+
+    def stop_run(self, runtime_request: RuntimeRequest, session_id: str, run_id: str, *, client_message_id: str) -> Any:
+        return self._facade.stop(
+            runtime_request,
+            StopTarget(session_id=session_id, run_id=run_id),
+            client_message_id=client_message_id,
+        )
+
+    def resolve_interaction(
+        self,
+        runtime_request: RuntimeRequest,
+        session_id: str,
+        request_id: str,
+        decision: dict[str, Any],
+    ) -> dict[str, Any]:
+        return self._facade.resolve_interaction(runtime_request, session_id, request_id, decision)
+
+    def execute(
+        self,
+        runtime_request: RuntimeRequest,
+        session_id: str,
+        query: str,
+        inputs: Mapping[str, Any],
+        *,
+        response_mode: Literal["blocking", "streaming"],
+    ) -> RuntimeRunExecution:
+        return self._facade.execute_run(
+            runtime_request,
+            session_id,
+            RuntimeInput(
+                client_message_id=str(uuid4()),
+                text=query,
+                metadata={"inputs": dict(inputs)},
+                response_mode=response_mode,
+            ),
+        )
+
+    def run_streaming(
+        self,
+        runtime_request: RuntimeRequest,
+        session_id: str,
+        query: str,
+        inputs: Mapping[str, Any],
+        *,
+        lease: AppInvocationLease | None = None,
+    ) -> Iterator[str]:
+        try:
+            execution = self.execute(runtime_request, session_id, query, inputs, response_mode="streaming")
+        except Exception:
+            if lease is not None:
+                lease.release()
+            raise
+
+        def stream() -> Iterator[str]:
+            terminal_seen = False
+            try:
+                for item in execution:
+                    if item.kind == "heartbeat":
+                        if item.data:
+                            yield item.data
+                        continue
+                    if item.event is not None:
+                        terminal_seen = terminal_seen or item.event.type == "terminal"
+                        yield self._sse_frame(encode_session_event(item.event))
+                if not terminal_seen:
+                    yield self._sse_frame(
+                        {
+                            "event": "error",
+                            "session_id": session_id,
+                            "run_id": execution.run_id,
+                            "code": "runtime_unavailable",
+                            "status": 409,
+                            "message": "Agent runtime stream ended before a terminal event.",
+                        }
+                    )
+            except Exception as exc:
+                yield self._sse_frame(
+                    {
+                        "event": "error",
+                        "session_id": session_id,
+                        "run_id": execution.run_id,
+                        "code": getattr(exc, "code", "agent_run_error"),
+                        "status": getattr(exc, "status", 500),
+                        "message": str(exc),
+                    }
+                )
+            finally:
+                execution.close()
+                if lease is not None:
+                    lease.release()
+
+        return stream()
+
+    def run_blocking(
+        self,
+        runtime_request: RuntimeRequest,
+        session_id: str,
+        query: str,
+        inputs: Mapping[str, Any],
+        *,
+        timeout: float,
+        lease: AppInvocationLease | None = None,
+    ) -> dict[str, Any]:
+        deadline = self._clock() + timeout
+        try:
+            execution = self.execute(runtime_request, session_id, query, inputs, response_mode="blocking")
+        except Exception:
+            if lease is not None:
+                lease.release()
+            raise
+        answer: list[str] = []
+        try:
+            for item in self._iterate_until(execution, deadline):
+                event = item.event
+                if event is None:
+                    continue
+                if event.type == "text":
+                    answer.append(str(event.payload.get("answer", "")))
+                elif event.type == "terminal":
+                    code = str(event.payload.get("code", "runtime_error"))
+                    if code != "completed":
+                        raise AgentServiceRunError(
+                            code,
+                            str(event.payload.get("message", "Agent run failed.")),
+                            int(event.payload.get("status", 500)),
+                        )
+                    metadata = {key: value for key, value in event.payload.items() if key != "code"}
+                    return {
+                        "event": "message_end",
+                        "session_id": session_id,
+                        "run_id": execution.run_id,
+                        "answer": "".join(answer),
+                        "metadata": metadata,
+                    }
+            raise AgentServiceRunError("runtime_unavailable", "Agent run ended without a terminal event.", 409)
+        except AgentServiceRunTimeoutError:
+            self._stop_timed_out_run(runtime_request, session_id, execution.run_id)
+            raise
+        finally:
+            execution.close()
+            if lease is not None:
+                lease.release()
+
+    def _iterate_until(self, execution: RuntimeRunExecution, deadline: float) -> Iterator[Any]:
+        """Read a synchronous control-plane stream under an absolute wall-clock deadline."""
+        results: queue.Queue[object] = queue.Queue(maxsize=1)
+
+        def consume() -> None:
+            try:
+                for item in execution:
+                    results.put(item)
+            except BaseException as exc:
+                results.put(exc)
+            finally:
+                results.put(_ITERATION_DONE)
+
+        threading.Thread(target=consume, name=f"agent-service-run-{execution.run_id}", daemon=True).start()
+        while True:
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                raise AgentServiceRunTimeoutError()
+            try:
+                item = results.get(timeout=remaining)
+            except queue.Empty as exc:
+                raise AgentServiceRunTimeoutError() from exc
+            if item is _ITERATION_DONE:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+
+    @staticmethod
+    def _sse_frame(payload: Mapping[str, Any]) -> str:
+        return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
+
+    def _stop_timed_out_run(self, request: RuntimeRequest, session_id: str, run_id: str) -> None:
+        self._facade.stop(
+            request,
+            StopTarget(session_id=session_id, run_id=run_id),
+            client_message_id=str(uuid4()),
+        )

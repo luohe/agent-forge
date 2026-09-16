@@ -13,6 +13,78 @@ class AgentNotPublishedError(BaseHTTPException):
     code = 400
 
 
+class AgentNotFoundError(BaseHTTPException):
+    error_code = "agent_not_found"
+    description = "Agent not found."
+    code = 404
+
+
+class AppInstanceInitializingError(BaseHTTPException):
+    error_code = "app_instance_initializing"
+    description = "The App instance is being provisioned; wait and retry."
+    code = 409
+
+
+class AppInstanceMaintenanceError(BaseHTTPException):
+    error_code = "app_instance_maintenance"
+    description = "The App instance is in maintenance mode."
+    code = 409
+
+
+class AppInstanceUnavailableError(BaseHTTPException):
+    error_code = "app_instance_unavailable"
+    description = "The App runtime is unavailable; retry later."
+    code = 409
+
+
+class SessionBusyError(BaseHTTPException):
+    error_code = "session_busy"
+    description = "The session already has an active run."
+    code = 409
+
+
+class RunNotActiveError(BaseHTTPException):
+    error_code = "run_not_active"
+    description = "The targeted run is not active."
+    code = 409
+
+
+class RunTimeoutError(BaseHTTPException):
+    error_code = "run_timeout"
+    description = "Agent run exceeded its execution deadline."
+    code = 504
+
+
+class PermissionDeniedError(BaseHTTPException):
+    error_code = "permission_denied"
+    description = "The Agent run was denied permission."
+    code = 403
+
+
+class InteractionNotFoundError(BaseHTTPException):
+    error_code = "interaction_not_found"
+    description = "The interaction does not exist or has expired."
+    code = 404
+
+
+class InteractionAlreadyResolvedError(BaseHTTPException):
+    error_code = "interaction_already_resolved"
+    description = "The interaction has already been resolved."
+    code = 409
+
+
+class ApprovalAuthorityTransferredError(BaseHTTPException):
+    error_code = "approval_authority_transferred"
+    description = "Approval authority has transferred to another caller."
+    code = 409
+
+
+class AgentRunError(BaseHTTPException):
+    error_code = "agent_run_error"
+    description = "Agent run failed."
+    code = 500
+
+
 class NotCompletionAppError(BaseHTTPException):
     error_code = "not_completion_app"
     description = "Please check if your Completion app mode matches the right API route."

@@ -102,7 +102,9 @@ class InteractionBroker:
         self._pending[request_id] = pending
         return RegisteredInteraction(request_id=request_id, pending=pending)
 
-    def resolve(self, request_id: str, decision: InteractionDecision) -> PendingInteraction:
+    def resolve(
+        self, request_id: str, decision: InteractionDecision, *, run_id: str | None = None
+    ) -> PendingInteraction:
         """Settle a pending interaction with the user's decision (idempotent-guarded).
 
         Raises :class:`InteractionNotFoundError` for an unknown id and
@@ -111,6 +113,8 @@ class InteractionBroker:
         request_id cannot be answered twice.
         """
         pending = self._pending.get(request_id)
+        if pending is not None and run_id is not None and pending.run_id != run_id:
+            raise InteractionNotFoundError(request_id)
         if pending is None:
             if request_id in self._settled:
                 raise InteractionAlreadyResolvedError(request_id)

@@ -51,6 +51,20 @@ def test_resolve_unknown_request_raises_not_found() -> None:
     raise AssertionError("expected InteractionNotFoundError")
 
 
+def test_resolve_rejects_mismatched_run() -> None:
+    async def run() -> None:
+        broker = InteractionBroker()
+        reg = broker.register(_request(), run_id="r1")
+        try:
+            broker.resolve(reg.request_id, InteractionDecision(behavior="allow"), run_id="r2")
+        except InteractionNotFoundError:
+            assert not reg.pending.future.done()
+            return
+        raise AssertionError("expected InteractionNotFoundError")
+
+    asyncio.run(run())
+
+
 def test_double_resolve_raises_already_resolved() -> None:
     async def run() -> None:
         broker = InteractionBroker()

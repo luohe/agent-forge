@@ -1,10 +1,11 @@
 import logging
+from collections.abc import Callable
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from flask import request
+from flask import Response, request, stream_with_context
 from flask_restx import Resource
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
@@ -16,13 +17,25 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.console.app.wraps import with_session
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
+    AgentNotFoundError,
+    AgentRunError,
+    AppInstanceInitializingError,
+    AppInstanceMaintenanceError,
+    AppInstanceUnavailableError,
+    ApprovalAuthorityTransferredError,
     AppUnavailableError,
     CompletionRequestError,
     ConversationCompletedError,
+    InteractionAlreadyResolvedError,
+    InteractionNotFoundError,
     NotChatAppError,
+    PermissionDeniedError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
+    RunNotActiveError,
+    RunTimeoutError,
+    SessionBusyError,
     WorkflowVersionExecutionNotAllowedError,
 )
 from controllers.service_api.schema import (
@@ -33,6 +46,19 @@ from controllers.service_api.schema import (
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.agent_sdk.application.session_runtime.contracts import RuntimePrincipal, RuntimeRequest, RuntimeRole
+from core.agent_sdk.application.session_runtime.errors import (
+    AgentNotPublished,
+    ApprovalAuthorityTransferred,
+    InstanceInitializing,
+    InstanceMaintenance,
+    InstanceUnavailable,
+    InteractionAlreadyResolved,
+    InteractionNotFound,
+    RunNotActive,
+    RuntimeTargetNotFound,
+    SessionBusy,
+)
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
@@ -45,7 +71,9 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.helper import UUIDStrOrEmpty
 from models.model import App, AppMode, EndUser
+from services.agent_service_api_service import AgentServiceApiService, AgentServiceRunError, AgentServiceRunTimeoutError
 from services.app_generate_service import AppGenerateService
+from services.app_invocation_guardrail import AppInvocationGuardrail
 from services.app_task_service import AppTaskService
 from services.billing_service import BillingService
 from services.conversation_service import ConversationService
@@ -56,12 +84,63 @@ logger = logging.getLogger(__name__)
 
 
 def _resolve_agent_app_streaming(*, app_mode: AppMode, response_mode: str | None) -> bool:
-    """Agent App runtime is SSE-only until backend blocking runs are supported."""
-    if app_mode != AppMode.AGENT:
-        return response_mode == "streaming"
-    if response_mode == "blocking":
-        raise BadRequest("Agent App only supports streaming response mode.")
-    return True
+    if app_mode == AppMode.AGENT:
+        return response_mode != "blocking"
+    return response_mode == "streaming"
+
+
+def build_agent_service() -> AgentServiceApiService:
+    from services.agent_runtime_composition import build_agent_session_runtime_facade
+
+    return AgentServiceApiService(facade=build_agent_session_runtime_facade())
+
+
+def _service_runtime_request(app_model: App, end_user: EndUser) -> RuntimeRequest:
+    if str(app_model.tenant_id) != str(end_user.tenant_id):
+        raise RuntimeTargetNotFound("service principal owner chain mismatch")
+    return RuntimeRequest(
+        principal=RuntimePrincipal(
+            tenant_id=str(app_model.tenant_id),
+            actor_type="service_end_user",
+            actor_id=str(end_user.id),
+            authenticated_app_id=str(app_model.id),
+        ),
+        role=RuntimeRole.PUBLISHED,
+    )
+
+
+def _translate_agent_runtime_fault(call: Callable[[], Any]) -> Any:
+    try:
+        return call()
+    except (RuntimeTargetNotFound, AgentNotPublished) as exc:
+        raise AgentNotFoundError() from exc
+    except InstanceInitializing as exc:
+        raise AppInstanceInitializingError() from exc
+    except InstanceMaintenance as exc:
+        raise AppInstanceMaintenanceError() from exc
+    except InstanceUnavailable as exc:
+        raise AppInstanceUnavailableError() from exc
+    except SessionBusy as exc:
+        raise SessionBusyError() from exc
+    except RunNotActive as exc:
+        raise RunNotActiveError() from exc
+    except InteractionNotFound as exc:
+        raise InteractionNotFoundError() from exc
+    except InteractionAlreadyResolved as exc:
+        raise InteractionAlreadyResolvedError() from exc
+    except ApprovalAuthorityTransferred as exc:
+        raise ApprovalAuthorityTransferredError() from exc
+    except AgentServiceRunTimeoutError as exc:
+        raise RunTimeoutError() from exc
+    except AgentServiceRunError as exc:
+        if exc.code == "permission_denied":
+            raise PermissionDeniedError(str(exc)) from exc
+        error = AgentRunError(str(exc))
+        error.error_code = exc.code
+        error.code = exc.status
+        if error.data is not None:
+            error.data.update(code=exc.code, status=exc.status, message=str(exc))
+        raise error from exc
 
 
 class CompletionRequestPayload(BaseModel):
@@ -92,6 +171,35 @@ class CompletionRequestPayload(BaseModel):
     trace_session_id: SkipJsonSchema[str | None] = Field(
         default=None, description="Trace session ID for observability grouping"
     )
+
+
+class AgentChatRequestPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    query: str
+    user: str
+    session_id: UUID | None = None
+    response_mode: Literal["blocking", "streaming"] = "streaming"
+
+
+class AgentStopPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user: str
+    client_message_id: str | None = None
+
+
+class AgentResolveInteractionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user: str
+    kind: Literal["tool_permission", "ask_question", "exit_plan"]
+    behavior: Literal["allow", "deny"]
+    updated_input: dict[str, Any] | None = None
+    permission_mode: Literal["default", "acceptEdits"] | None = None
+    message: str = ""
+    interrupt: bool = False
 
 
 class ChatRequestPayload(BaseModel):
@@ -370,7 +478,47 @@ class ChatApi(Resource):
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()
 
-        payload = ChatRequestPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
+        raw_payload = omit_trace_session_id_from_payload(service_api_ns.payload) or {}
+        if app_mode == AppMode.AGENT:
+            payload = AgentChatRequestPayload.model_validate(raw_payload)
+            runtime_request = _service_runtime_request(app_model, end_user)
+            service = build_agent_service()
+            session_id = (
+                str(payload.session_id)
+                if payload.session_id
+                else str(_translate_agent_runtime_fault(lambda: service.create_session(runtime_request)))
+            )
+            lease = AppInvocationGuardrail.acquire(app_model)
+            if payload.response_mode == "streaming":
+                try:
+                    stream = _translate_agent_runtime_fault(
+                        lambda: service.run_streaming(
+                            runtime_request,
+                            session_id,
+                            payload.query,
+                            payload.inputs,
+                            lease=lease,
+                        )
+                    )
+                except Exception:
+                    lease.release()
+                    raise
+                response = Response(stream_with_context(stream), mimetype="text/event-stream")
+                response.headers["Cache-Control"] = "no-cache"
+                response.headers["X-Accel-Buffering"] = "no"
+                return response
+            return _translate_agent_runtime_fault(
+                lambda: service.run_blocking(
+                    runtime_request,
+                    session_id,
+                    payload.query,
+                    payload.inputs,
+                    timeout=float(dify_config.APP_MAX_EXECUTION_TIME),
+                    lease=lease,
+                )
+            )
+
+        payload = ChatRequestPayload.model_validate(raw_payload)
 
         if app_mode == AppMode.ADVANCED_CHAT and payload.workflow_id and dify_config.BILLING_ENABLED:
             billing_info = BillingService.get_info(app_model.tenant_id, exclude_vector_space=True)
@@ -436,6 +584,41 @@ class ChatApi(Resource):
         except Exception:
             logger.exception("internal server error.")
             raise InternalServerError()
+
+
+@service_api_ns.route("/chat-messages/<uuid:session_id>/runs/<string:run_id>/stop")
+class AgentChatRunStopApi(Resource):
+    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
+    def post(self, app_model: App, end_user: EndUser, session_id: UUID, run_id: str):
+        if AppMode.value_of(app_model.mode) != AppMode.AGENT:
+            raise NotChatAppError()
+        payload = AgentStopPayload.model_validate(request.get_json() or {})
+        ack = _translate_agent_runtime_fault(
+            lambda: build_agent_service().stop_run(
+                _service_runtime_request(app_model, end_user),
+                str(session_id),
+                run_id,
+                client_message_id=payload.client_message_id or str(uuid4()),
+            )
+        )
+        return ack.model_dump(mode="json"), 200
+
+
+@service_api_ns.route("/chat-messages/<uuid:session_id>/runs/<string:run_id>/interactions/<string:request_id>/resolve")
+class AgentChatInteractionResolveApi(Resource):
+    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
+    def post(self, app_model: App, end_user: EndUser, session_id: UUID, run_id: str, request_id: str):
+        if AppMode.value_of(app_model.mode) != AppMode.AGENT:
+            raise NotChatAppError()
+        payload = AgentResolveInteractionPayload.model_validate(request.get_json() or {})
+        decision = payload.model_dump(exclude={"user"})
+        decision["run_id"] = run_id
+        result = _translate_agent_runtime_fault(
+            lambda: build_agent_service().resolve_interaction(
+                _service_runtime_request(app_model, end_user), str(session_id), request_id, decision
+            )
+        )
+        return result, 200
 
 
 @service_api_ns.route("/chat-messages/<string:task_id>/stop")
