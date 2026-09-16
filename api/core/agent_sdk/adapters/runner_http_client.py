@@ -25,7 +25,9 @@ logger = logging.getLogger(__name__)
 
 # A run can idle between SSE deltas; bound the connect and per-read waits rather
 # than the whole stream, so a healthy long turn is not cut off but a dead socket is.
-_STREAM_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=1200.0)
+# Keep the transport timeout above the default 20-minute Run deadline so the
+# control plane can issue a targeted Stop before the socket times out.
+_STREAM_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10.0, sock_read=1260.0)
 _JSON_TIMEOUT = aiohttp.ClientTimeout(total=30.0)
 # The pre-teardown drain (POST /drain) waits server-side up to its own budget
 # (5s) for in-flight runs to reach their terminal; give the client a slightly
@@ -70,7 +72,7 @@ class RunnerHttpStream:
 class RunnerHttpClient:
     """Thin aiohttp client to a container Runner, authenticated by a Bearer token."""
 
-    def __init__(self, *, runner_token: str, stream_read_timeout_seconds: float = 1200.0) -> None:
+    def __init__(self, *, runner_token: str, stream_read_timeout_seconds: float = 1260.0) -> None:
         self._headers = {"Authorization": f"Bearer {runner_token}"}
         self._stream_timeout = aiohttp.ClientTimeout(
             total=None,

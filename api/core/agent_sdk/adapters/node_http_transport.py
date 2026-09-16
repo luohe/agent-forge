@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 
 # A message turn can idle between SSE deltas while the model thinks, so the read
 # timeout is generous; connect/write stay short to fail fast on a dead node.
-_STREAM_READ_TIMEOUT_SECONDS = 1200.0
+# Keep the transport timeout above the default 20-minute Run deadline so the
+# application timeout can issue a targeted Stop and return the stable 504.
+_STREAM_READ_TIMEOUT_SECONDS = 1260.0
 _CONNECT_TIMEOUT_SECONDS = 10.0
 _WRITE_TIMEOUT_SECONDS = 30.0
 _POOL_TIMEOUT_SECONDS = 10.0
