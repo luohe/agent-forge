@@ -104,4 +104,5 @@ def test_streaming_closes_execution_and_releases_lease():
     assert json.loads(frames[0].removeprefix("data: "))["event"] == "message"
     assert json.loads(frames[1].removeprefix("data: "))["event"] == "message_end"
     assert execution.closed is True
+    lease.start_refresh.assert_called_once_with()
     lease.release.assert_called_once_with()

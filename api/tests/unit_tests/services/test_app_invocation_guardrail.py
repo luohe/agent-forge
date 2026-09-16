@@ -1,3 +1,4 @@
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -69,3 +70,21 @@ def test_lease_refresh_and_release_are_idempotent(monkeypatch):
 
     rate_limit.touch.assert_called_once_with("request-1")
     rate_limit.exit.assert_called_once_with("request-1")
+
+
+def test_refresh_thread_keeps_long_running_lease_alive(monkeypatch):
+    rate_limit = Mock()
+    rate_limit.enter.return_value = "request-1"
+    monkeypatch.setattr(guardrail_module.dify_config, "BILLING_ENABLED", False)
+    monkeypatch.setattr(guardrail_module, "RateLimit", Mock(return_value=rate_limit))
+
+    lease = AppInvocationGuardrail.acquire(_app())
+    lease.start_refresh(interval_seconds=0.01)
+    deadline = time.monotonic() + 1
+    while rate_limit.touch.call_count == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    lease.release()
+
+    assert rate_limit.touch.call_count >= 1
+    assert lease._refresh_thread is not None
+    assert not lease._refresh_thread.is_alive()

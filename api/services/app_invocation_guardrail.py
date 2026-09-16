@@ -23,12 +23,32 @@ class AppInvocationLease:
     quota_charge: QuotaCharge
     _released: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _refresh_stop: threading.Event = field(default_factory=threading.Event, repr=False)
+    _refresh_thread: threading.Thread | None = field(default=None, repr=False)
+
+    def start_refresh(self, interval_seconds: float = 60.0) -> None:
+        if self.request_id == RateLimit._UNLIMITED_REQUEST_ID:
+            return
+        with self._lock:
+            if self._released or self._refresh_thread is not None:
+                return
+            self._refresh_thread = threading.Thread(
+                target=self._refresh_loop,
+                args=(interval_seconds,),
+                name=f"app-invocation-lease-{self.request_id}",
+                daemon=True,
+            )
+            self._refresh_thread.start()
 
     def release(self) -> None:
         with self._lock:
             if self._released:
                 return
             self._released = True
+            refresh_thread = self._refresh_thread
+            self._refresh_stop.set()
+        if refresh_thread is not None and refresh_thread is not threading.current_thread():
+            refresh_thread.join(timeout=1.0)
         self.rate_limit.exit(self.request_id)
 
     def refresh(self) -> None:
@@ -36,6 +56,10 @@ class AppInvocationLease:
             if self._released or self.request_id == RateLimit._UNLIMITED_REQUEST_ID:
                 return
             self.rate_limit.touch(self.request_id)
+
+    def _refresh_loop(self, interval_seconds: float) -> None:
+        while not self._refresh_stop.wait(interval_seconds):
+            self.refresh()
 
 
 class AppInvocationGuardrail:

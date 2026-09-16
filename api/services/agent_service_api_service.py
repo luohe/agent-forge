@@ -32,7 +32,6 @@ class AgentServiceRunTimeoutError(AgentServiceRunError):
 
 
 _ITERATION_DONE = object()
-_LEASE_REFRESH_INTERVAL_SECONDS = 60.0
 
 
 class AgentServiceApiService:
@@ -99,12 +98,10 @@ class AgentServiceApiService:
 
         def stream() -> Iterator[str]:
             terminal_seen = False
-            next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS if lease is not None else float("inf")
+            if lease is not None:
+                lease.start_refresh()
             try:
                 for item in execution:
-                    if lease is not None and self._clock() >= next_refresh:
-                        lease.refresh()
-                        next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS
                     if item.kind == "heartbeat":
                         if item.data:
                             yield item.data
@@ -158,12 +155,10 @@ class AgentServiceApiService:
                 lease.release()
             raise
         answer: list[str] = []
-        next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS if lease is not None else float("inf")
+        if lease is not None:
+            lease.start_refresh()
         try:
             for item in self._iterate_until(execution, deadline):
-                if lease is not None and self._clock() >= next_refresh:
-                    lease.refresh()
-                    next_refresh = self._clock() + _LEASE_REFRESH_INTERVAL_SECONDS
                 event = item.event
                 if event is None:
                     continue
