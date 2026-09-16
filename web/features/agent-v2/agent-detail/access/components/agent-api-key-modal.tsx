@@ -1,6 +1,6 @@
 'use client'
 
-import type { ApiKeyItem } from '@dify/contracts/api/console/agent/types.gen'
+import type { ApiKeyItem } from '@dify/contracts/api/console/apps/types.gen'
 import {
   AlertDialog,
   AlertDialogActions,
@@ -26,25 +26,23 @@ import CopyFeedback from '@/app/components/base/copy-feedback'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/client'
 
-export function AgentApiKeyModal({
-  agentId,
-  open,
-  onOpenChange,
-}: {
-  agentId: string
+type AgentApiKeyModalProps = {
+  appId: string
   open: boolean
   onOpenChange: (open: boolean) => void
-}) {
+}
+
+export function AgentApiKeyModal({ appId, open, onOpenChange }: AgentApiKeyModalProps) {
   const { t } = useTranslation('appApi')
   const { t: tCommon } = useTranslation('common')
   const { formatTime } = useTimestamp()
   const queryClient = useQueryClient()
   const [newKey, setNewKey] = useState<ApiKeyItem | null>(null)
   const [apiKeyToDelete, setApiKeyToDelete] = useState<ApiKeyItem | null>(null)
-  const apiKeysQueryOptions = consoleQuery.agent.byAgentId.apiKeys.get.queryOptions({
+  const apiKeysQueryOptions = consoleQuery.apps.byResourceId.apiKeys.get.queryOptions({
     input: {
       params: {
-        agent_id: agentId,
+        resource_id: appId,
       },
     },
   })
@@ -53,19 +51,10 @@ export function AgentApiKeyModal({
     enabled: open,
   })
   const createApiKeyMutation = useMutation(
-    consoleQuery.agent.byAgentId.apiKeys.post.mutationOptions({
+    consoleQuery.apps.byResourceId.apiKeys.post.mutationOptions({
       onSuccess: (createdKey) => {
         setNewKey(createdKey)
         queryClient.invalidateQueries({ queryKey: apiKeysQueryOptions.queryKey })
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.apiAccess.get.queryKey({
-            input: {
-              params: {
-                agent_id: agentId,
-              },
-            },
-          }),
-        })
         toast.success(tCommon(($) => $['actionMsg.modifiedSuccessfully']))
       },
       onError: () => {
@@ -74,19 +63,10 @@ export function AgentApiKeyModal({
     }),
   )
   const deleteApiKeyMutation = useMutation(
-    consoleQuery.agent.byAgentId.apiKeys.byApiKeyId.delete.mutationOptions({
+    consoleQuery.apps.byResourceId.apiKeys.byApiKeyId.delete.mutationOptions({
       onSuccess: () => {
         setApiKeyToDelete(null)
         queryClient.invalidateQueries({ queryKey: apiKeysQueryOptions.queryKey })
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.apiAccess.get.queryKey({
-            input: {
-              params: {
-                agent_id: agentId,
-              },
-            },
-          }),
-        })
         toast.success(tCommon(($) => $['actionMsg.modifiedSuccessfully']))
       },
       onError: () => {
@@ -101,7 +81,7 @@ export function AgentApiKeyModal({
   function handleCreateApiKey() {
     createApiKeyMutation.mutate({
       params: {
-        agent_id: agentId,
+        resource_id: appId,
       },
     })
   }
@@ -111,7 +91,7 @@ export function AgentApiKeyModal({
 
     deleteApiKeyMutation.mutate({
       params: {
-        agent_id: agentId,
+        resource_id: appId,
         api_key_id: apiKeyToDelete.id,
       },
     })

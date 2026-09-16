@@ -197,6 +197,8 @@ def _agent_detail_payload(
     payload["permission_keys"] = permission_keys or []
 
     app = _backing_app(agent, session=session)
+    payload["enable_api"] = bool(app and app.enable_api)
+    payload["api_base_url"] = app.api_base_url if app is not None else None
     payload["site"] = _agent_site_payload(app, session=session)
     payload["maintainer"] = app.maintainer if app is not None else None
     return payload

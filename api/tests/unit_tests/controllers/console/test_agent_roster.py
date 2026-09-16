@@ -19,6 +19,7 @@ from controllers.console.agent.roster import (
     RosterAgentPublishApi,
 )
 from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentStatus
+from models.model import App
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
     RosterAgentNotFoundError,
@@ -210,6 +211,26 @@ def test_get_agent_detail_serializes_real_agent(app: Flask, monkeypatch: pytest.
     assert body["app_id"] == "00000000-0000-0000-0000-0000000000aa"
     assert isinstance(body["created_at"], int)
     assert isinstance(body["updated_at"], int)
+
+
+def test_agent_detail_payload_uses_backing_app_api_access() -> None:
+    from controllers.console.agent.roster import _agent_detail_payload
+
+    agent = _make_roster_agent()
+    backing_app = SimpleNamespace(
+        api_base_url="https://service.example.test/v1",
+        enable_api=False,
+        maintainer="acc-1",
+        site_with_session=Mock(return_value=None),
+    )
+    session = Mock()
+    session.get.return_value = backing_app
+
+    payload = _agent_detail_payload(agent, session=session)
+
+    assert payload["enable_api"] is False
+    assert payload["api_base_url"] == "https://service.example.test/v1"
+    session.get.assert_called_once_with(App, agent.app_id)
 
 
 def test_agent_site_payload_serializes_backing_site() -> None:

@@ -5,10 +5,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
+import { ServiceApiAccessCard } from '../service-api-access-card'
 import { WebAppAccessCard } from '../web-app-access-card'
 
 const mocks = vi.hoisted(() => ({
-  apiAccessQueryFn: vi.fn(),
   apiKeysQueryFn: vi.fn(),
   siteEnableMutation: vi.fn(),
   siteMutation: vi.fn(),
@@ -134,6 +134,14 @@ vi.mock('@/service/client', () => ({
     },
     apps: {
       byAppId: {
+        apiEnable: {
+          post: {
+            mutationOptions: (options = {}) => ({
+              mutationFn: mocks.apiEnableMutation,
+              ...options,
+            }),
+          },
+        },
         siteEnable: {
           post: {
             mutationOptions: (options = {}) => ({
@@ -159,39 +167,11 @@ vi.mock('@/service/client', () => ({
           },
         },
       },
-    },
-    agent: {
-      byAgentId: {
-        get: {
-          queryKey: ({ input }: { input: { params: { agent_id: string } } }) => [
-            'agent-detail',
-            input.params.agent_id,
-          ],
-        },
-        apiAccess: {
-          get: {
-            queryKey: ({ input }: { input: { params: { agent_id: string } } }) => [
-              'agent-api-access',
-              input.params.agent_id,
-            ],
-            queryOptions: ({ input }: { input: { params: { agent_id: string } } }) => ({
-              queryKey: ['agent-api-access', input.params.agent_id],
-              queryFn: () => mocks.apiAccessQueryFn(input),
-            }),
-          },
-        },
-        apiEnable: {
-          post: {
-            mutationOptions: (options = {}) => ({
-              mutationFn: mocks.apiEnableMutation,
-              ...options,
-            }),
-          },
-        },
+      byResourceId: {
         apiKeys: {
           get: {
-            queryOptions: ({ input }: { input: { params: { agent_id: string } } }) => ({
-              queryKey: ['agent-api-keys', input.params.agent_id],
+            queryOptions: ({ input }: { input: { params: { resource_id: string } } }) => ({
+              queryKey: ['app-api-keys', input.params.resource_id],
               queryFn: () => mocks.apiKeysQueryFn(input),
             }),
           },
@@ -209,6 +189,16 @@ vi.mock('@/service/client', () => ({
               }),
             },
           },
+        },
+      },
+    },
+    agent: {
+      byAgentId: {
+        get: {
+          queryKey: ({ input }: { input: { params: { agent_id: string } } }) => [
+            'agent-detail',
+            input.params.agent_id,
+          ],
         },
       },
     },
@@ -573,12 +563,135 @@ describe('Agent access surface cards', () => {
     })
   })
 
-  // Service API access card is hidden for now: its backend
-  // (agent.apiAccess/apiEnable/apiKeys) targets the legacy Dify service API,
-  // not the Claude Agent runtime. Its tests move with the card in
-  // agent-detail-observability (card 2), once a runtime-native API-key entry
-  // exists. The ServiceApiAccessCard/agent-api-key-modal source stays in tree
-  // until then, but is no longer rendered or imported here.
+  describe('Service API access', () => {
+    it('should render the chat messages endpoint and toggle API status through the backing app id', async () => {
+      const user = userEvent.setup()
+      mocks.apiKeysQueryFn.mockResolvedValueOnce({ data: [] })
+      mocks.apiEnableMutation.mockResolvedValueOnce({
+        api_base_url: 'https://api.example.test/v1',
+        enable_api: false,
+      })
+      const agent = createAgent()
+      const queryClient = renderWithQueryClient(
+        <ServiceApiAccessCard agent={agent} agentId="agent-1" isLoading={false} />,
+      )
+      queryClient.setQueryData(['agent-detail', 'agent-1'], agent)
+
+      expect(screen.getByText('https://api.example.test/v1/chat-messages')).toBeInTheDocument()
+      await user.click(
+        screen.getByRole('switch', {
+          name: 'agentV2.agentDetail.access.toggleSurface:{"name":"agentV2.agentDetail.access.serviceApi.title"}',
+        }),
+      )
+
+      await waitFor(() => {
+        expect(mocks.apiEnableMutation).toHaveBeenCalledWith(
+          {
+            params: { app_id: 'app-1' },
+            body: { enable_api: false },
+          },
+          expect.anything(),
+        )
+      })
+      expect(
+        queryClient.getQueryData<AgentAppDetailResponse>(['agent-detail', 'agent-1']),
+      ).toMatchObject({ enable_api: false })
+    })
+
+    it('should load and create App API keys with the backing app id', async () => {
+      const user = userEvent.setup()
+      mocks.apiKeysQueryFn.mockResolvedValue({
+        data: [
+          {
+            id: 'key-1',
+            token: 'app-secret-key-12345678901234567890',
+            type: 'app',
+            created_at: 1781660000,
+            last_used_at: null,
+          },
+        ],
+      })
+      mocks.createApiKeyMutation.mockResolvedValueOnce({
+        id: 'key-2',
+        token: 'app-new-secret-key',
+        type: 'app',
+        created_at: 1781660001,
+        last_used_at: null,
+      })
+
+      renderWithQueryClient(
+        <ServiceApiAccessCard agent={createAgent()} agentId="agent-1" isLoading={false} />,
+      )
+
+      await waitFor(() => {
+        expect(mocks.apiKeysQueryFn).toHaveBeenCalledWith({ params: { resource_id: 'app-1' } })
+      })
+      await user.click(
+        screen.getByRole('button', {
+          name: /agentV2\.agentDetail\.access\.serviceApi\.actions\.apiKey/,
+        }),
+      )
+      const dialog = await screen.findByRole('dialog', { name: 'appApi.apiKeyModal.apiSecretKey' })
+      expect(within(dialog).getByText('app...12345678901234567890')).toBeInTheDocument()
+
+      await user.click(
+        within(dialog).getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' }),
+      )
+
+      await waitFor(() => {
+        expect(mocks.createApiKeyMutation).toHaveBeenCalledWith(
+          {
+            params: { resource_id: 'app-1' },
+          },
+          expect.anything(),
+        )
+      })
+      expect(await screen.findByText('app-new-secret-key')).toBeInTheDocument()
+    })
+
+    it('should delete an App API key with the backing app id', async () => {
+      const user = userEvent.setup()
+      mocks.apiKeysQueryFn.mockResolvedValue({
+        data: [
+          {
+            id: 'key-1',
+            token: 'app-secret-key-12345678901234567890',
+            type: 'app',
+            created_at: 1781660000,
+            last_used_at: null,
+          },
+        ],
+      })
+      mocks.deleteApiKeyMutation.mockResolvedValueOnce(undefined)
+
+      renderWithQueryClient(
+        <ServiceApiAccessCard agent={createAgent()} agentId="agent-1" isLoading={false} />,
+      )
+      await user.click(
+        await screen.findByRole('button', {
+          name: /agentV2\.agentDetail\.access\.serviceApi\.actions\.apiKey/,
+        }),
+      )
+      const dialog = await screen.findByRole('dialog', { name: 'appApi.apiKeyModal.apiSecretKey' })
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.delete' }))
+      const confirmation = await screen.findByRole('alertdialog')
+      await user.click(
+        within(confirmation).getByRole('button', { name: 'common.operation.confirm' }),
+      )
+
+      await waitFor(() => {
+        expect(mocks.deleteApiKeyMutation).toHaveBeenCalledWith(
+          {
+            params: {
+              resource_id: 'app-1',
+              api_key_id: 'key-1',
+            },
+          },
+          expect.anything(),
+        )
+      })
+    })
+  })
 
   describe('Web app access control', () => {
     const accessControlAgent = () =>

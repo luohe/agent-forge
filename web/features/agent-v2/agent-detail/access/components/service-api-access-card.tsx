@@ -1,6 +1,6 @@
 'use client'
 
-import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { toast } from '@langgenius/dify-ui/toast'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -11,34 +11,42 @@ import { consoleQuery } from '@/service/client'
 import { accessSurfaceActionClassName, AccessSurfaceCard } from './access-surface-card'
 import { AgentApiKeyModal } from './agent-api-key-modal'
 
-export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
+type ServiceApiAccessCardProps = {
+  agent: AgentAppDetailResponse | undefined
+  agentId: string
+  isLoading: boolean
+}
+
+export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAccessCardProps) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
   const docLink = useDocLink()
   const queryClient = useQueryClient()
   const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
-  const apiAccessQueryOptions = consoleQuery.agent.byAgentId.apiAccess.get.queryOptions({
+  const appId = agent?.app_id ?? null
+  const apiKeysQueryOptions = consoleQuery.apps.byResourceId.apiKeys.get.queryOptions({
     input: {
       params: {
-        agent_id: agentId,
+        resource_id: appId ?? '',
       },
     },
   })
-  const apiAccessQuery = useQuery(apiAccessQueryOptions)
-  const apiAccess = apiAccessQuery.data
+  const apiKeysQuery = useQuery({
+    ...apiKeysQueryOptions,
+    enabled: Boolean(appId),
+  })
   const toggleServiceApiMutation = useMutation(
-    consoleQuery.agent.byAgentId.apiEnable.post.mutationOptions({
-      onSuccess: (updatedApiAccess, variables) => {
-        queryClient.setQueryData(apiAccessQueryOptions.queryKey, updatedApiAccess)
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
+    consoleQuery.apps.byAppId.apiEnable.post.mutationOptions({
+      onSuccess: (updatedApp) => {
+        queryClient.setQueryData<AgentAppDetailResponse | undefined>(
           consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: agentId } } }),
-          (agentDetail) =>
-            agentDetail
+          (currentAgent) =>
+            currentAgent
               ? {
-                  ...agentDetail,
-                  enable_api: variables.body.enable_api,
+                  ...currentAgent,
+                  enable_api: updatedApp.enable_api,
                 }
-              : agentDetail,
+              : currentAgent,
         )
         toast.success(tCommon(($) => $['actionMsg.modifiedSuccessfully']))
       },
@@ -47,12 +55,17 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
       },
     }),
   )
-  const isBusy = apiAccessQuery.isPending || toggleServiceApiMutation.isPending
+  const isBusy = isLoading || apiKeysQuery.isPending || toggleServiceApiMutation.isPending
+  const endpoint = agent?.api_base_url
+    ? `${agent.api_base_url.replace(/\/$/, '')}/chat-messages`
+    : ''
 
   function handleEnabledChange(enabled: boolean) {
+    if (!appId) return
+
     toggleServiceApiMutation.mutate({
       params: {
-        agent_id: agentId,
+        app_id: appId,
       },
       body: {
         enable_api: enabled,
@@ -67,24 +80,24 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
         icon="i-ri-node-tree"
         iconClassName="bg-state-accent-solid text-text-primary-on-surface"
         endpointLabel={t(($) => $['agentDetail.access.serviceApi.endpoint'])}
-        endpoint={apiAccess?.service_api_base_url ?? ''}
-        enabled={Boolean(apiAccess?.enabled)}
+        endpoint={endpoint}
+        enabled={Boolean(agent?.enable_api)}
         onEnabledChange={handleEnabledChange}
         copyLabel={t(($) => $['agentDetail.access.copyServiceEndpoint'])}
-        disabled={apiAccessQuery.isPending || apiAccessQuery.isError}
+        disabled={isLoading || !appId}
         busy={toggleServiceApiMutation.isPending}
       >
         <Button
           variant="secondary"
           size="medium"
           className="gap-1.5 px-3"
-          disabled={isBusy || apiAccessQuery.isError}
+          disabled={isBusy || !appId || apiKeysQuery.isError}
           onClick={() => setApiKeyModalOpen(true)}
         >
           <span aria-hidden className="i-ri-key-2-line size-4" />
           {t(($) => $['agentDetail.access.serviceApi.actions.apiKey'])}
           <span className="rounded-md bg-components-badge-bg-gray-soft px-1.5 code-xs-regular text-text-tertiary">
-            {apiAccess?.api_key_count ?? 0}
+            {apiKeysQuery.data?.data.length ?? 0}
           </span>
         </Button>
         <a
@@ -97,13 +110,13 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
           <span aria-hidden className="i-ri-book-open-line size-4" />
           {t(($) => $['agentDetail.access.serviceApi.actions.apiReference'])}
         </a>
-        {apiAccessQuery.isError && (
+        {apiKeysQuery.isError && (
           <Button
             variant="secondary"
             size="medium"
             className="gap-1.5 px-3"
             onClick={() => {
-              void apiAccessQuery.refetch()
+              void apiKeysQuery.refetch()
             }}
           >
             <span aria-hidden className="i-ri-refresh-line size-4" />
@@ -112,11 +125,9 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
         )}
       </AccessSurfaceCard>
 
-      <AgentApiKeyModal
-        agentId={agentId}
-        open={apiKeyModalOpen}
-        onOpenChange={setApiKeyModalOpen}
-      />
+      {appId && (
+        <AgentApiKeyModal appId={appId} open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen} />
+      )}
     </>
   )
 }
