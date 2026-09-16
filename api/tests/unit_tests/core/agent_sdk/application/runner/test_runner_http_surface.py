@@ -76,6 +76,12 @@ class FakeActor:
     async def enqueue(self, command: object) -> None:
         self.enqueued.append(command)
 
+    async def start_run(self, command: object):
+        from core.agent_sdk.application.contracts import RunExecution
+
+        self.enqueued.append(command)
+        return RunExecution(run_id=self._run_id, events=self.events())
+
     async def execute_control(self, command: object) -> None:
         self.enqueued.append(command)
         if self.control_error is not None:
@@ -93,8 +99,9 @@ class FakeActor:
 
         return _gen()
 
-    async def stop(self) -> None:
+    async def stop(self, run_id: str | None = None) -> None:
         self.stop_calls += 1
+        self.stop_run_id = run_id
 
     async def close(self) -> None:
         self.close_calls += 1
@@ -228,6 +235,52 @@ def _msg() -> dict:
     return {"client_message_id": "cmid", "text": "hi", "files": []}
 
 
+def test_runs_endpoint_streams_only_started_run_and_exposes_run_id() -> None:
+    async def run() -> None:
+        client, registry = _make_client(asyncio.get_running_loop())
+        actor = await registry.get_or_create("s1")
+        actor.script_run(run_id="service-run", texts=["Hel", "lo"])
+        await client.start_server()
+        try:
+            response = await client.post("/sessions/s1/runs", json=_msg(), headers=_auth())
+            assert response.status == 200
+            assert response.headers["X-Run-ID"] == "service-run"
+            events = await _read_sse_events(response, limit=4)
+            assert [event["event"] for event in events] == [
+                "message_accepted",
+                "message",
+                "message",
+                "message_end",
+            ]
+            assert all(event["run_id"] == "service-run" for event in events)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_runs_endpoint_maps_busy_to_stable_conflict() -> None:
+    from core.agent_sdk.application.runner.session_actor import SessionBusyError
+
+    class BusyActor(FakeActor):
+        async def start_run(self, command: object):
+            raise SessionBusyError("session already has an active service run")
+
+    async def run() -> None:
+        registry = FakeRegistry()
+        registry.actors["s1"] = BusyActor("s1")
+        client, _ = _make_client(asyncio.get_running_loop(), registry=registry)
+        await client.start_server()
+        try:
+            response = await client.post("/sessions/s1/runs", json=_msg(), headers=_auth())
+            assert response.status == 409
+            assert (await response.json())["code"] == "session_busy"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_drain_requires_token_and_returns_count() -> None:
     async def run() -> None:
         loop = asyncio.get_running_loop()
@@ -313,6 +366,27 @@ def test_stop_requires_token_and_enqueues_stop() -> None:
             actor = registry.get("s1")
             assert actor is not None
             assert actor.stop_calls == 1
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_targeted_stop_passes_run_id_to_actor() -> None:
+    async def run() -> None:
+        client, registry = _make_client(asyncio.get_running_loop())
+        await registry.get_or_create("s1")
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/sessions/s1/stop",
+                json={"client_message_id": "c", "run_id": "run-target"},
+                headers=_auth(),
+            )
+            assert response.status == 200
+            actor = registry.get("s1")
+            assert actor is not None
+            assert actor.stop_run_id == "run-target"
         finally:
             await client.close()
 

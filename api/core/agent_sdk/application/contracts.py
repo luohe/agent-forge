@@ -14,6 +14,8 @@ runtime reference/status.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -96,6 +98,15 @@ class StopCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_message_id: str
+    run_id: str | None = None
+
+
+@dataclass(frozen=True)
+class RunExecution:
+    """An atomically started Run and its finite, run-scoped event stream."""
+
+    run_id: str
+    events: AsyncIterator[SseEvent]
 
 
 InteractionKind = Literal["tool_permission", "ask_question", "exit_plan"]

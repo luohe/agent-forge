@@ -413,6 +413,171 @@ def test_single_output_reader_across_multiple_runs() -> None:
     asyncio.run(run())
 
 
+def test_start_run_registers_before_enqueue_and_streams_only_its_run() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        execution = await h.actor.start_run(user_msg("service", client_message_id="service-cmid"))
+        await h.drain()
+        await h.runtime.emit_text("service answer")
+        await h.runtime.emit_success_result("service answer")
+
+        events = [event async for event in execution.events]
+        assert events[0].event == "message_accepted"
+        assert all(event.run_id == execution.run_id for event in events)
+        assert text_of(events) == "service answer"
+        assert terminal_codes(events) == ["completed"]
+        assert h.actor.run_subscriber_count == 0
+        assert h.actor.has_active_service_run is False
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_second_service_run_is_rejected_until_first_terminal() -> None:
+    from core.agent_sdk.application.runner.session_actor import SessionBusyError
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        first = await h.actor.start_run(user_msg("first", client_message_id="c1"))
+        with pytest.raises(SessionBusyError):
+            await h.actor.start_run(user_msg("second", client_message_id="c2"))
+
+        await h.runtime.emit_success_result("done")
+        await h.drain()
+        assert [event async for event in first.events][-1].event == "message_end"
+
+        second = await h.actor.start_run(user_msg("second", client_message_id="c2"))
+        assert second.run_id != first.run_id
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_regular_enqueue_remains_midturn_while_service_run_is_active() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        execution = await h.actor.start_run(user_msg("service", client_message_id="c1"))
+        await h.enqueue(user_msg("ordinary", client_message_id="c2"))
+        await h.drain()
+
+        assert h.runtime.send_calls == ["service", "ordinary"]
+        assert h.actor.has_active_service_run is True
+        await execution.events.aclose()
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_targeted_stop_rejects_wrong_run_without_interrupting() -> None:
+    from core.agent_sdk.application.runner.session_actor import RunNotActiveError
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        execution = await h.actor.start_run(user_msg("service"))
+        await h.drain()
+
+        with pytest.raises(RunNotActiveError):
+            await h.actor.stop(run_id="different-run")
+        assert h.runtime.interrupt_calls == 0
+
+        stop_task = asyncio.create_task(h.actor.stop(run_id=execution.run_id))
+        await h.drain()
+        await stop_task
+        assert h.runtime.interrupt_calls == 1
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_stale_queued_targeted_stop_does_not_interrupt_newer_run() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        first = await h.actor.start_run(user_msg("first"))
+        await h.drain()
+        await h.runtime.emit_success_result("first done")
+        await h.drain()
+        await h.actor.enqueue(StopCommand(client_message_id="stop", run_id=first.run_id))
+        second = await h.actor.start_run(user_msg("second"))
+        await h.drain()
+        assert second.run_id != first.run_id
+        assert h.runtime.interrupt_calls == 0
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_disconnecting_run_stream_keeps_lease_until_terminal() -> None:
+    from core.agent_sdk.application.runner.session_actor import SessionBusyError
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        execution = await h.actor.start_run(user_msg("service"))
+        await h.drain()
+        first_event = await execution.events.__anext__()
+        assert first_event.event == "message_accepted"
+        await execution.events.aclose()
+
+        assert h.actor.run_subscriber_count == 0
+        assert h.actor.has_active_service_run is True
+        with pytest.raises(SessionBusyError):
+            await h.actor.start_run(user_msg("second"))
+
+        await h.runtime.emit_success_result("done")
+        await h.drain()
+        assert h.actor.has_active_service_run is False
+        await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_close_terminates_run_stream_and_releases_service_lease() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        execution = await h.actor.start_run(user_msg("service"))
+        await h.drain()
+
+        await h.actor.close()
+        events = [event async for event in execution.events]
+        assert events[-1].event == "error"
+        assert events[-1].payload["code"] == "runtime_lost"
+        assert h.actor.run_subscriber_count == 0
+        assert h.actor.has_active_service_run is False
+
+    asyncio.run(run())
+
+
+def test_run_stream_overflow_emits_error_instead_of_silently_dropping_text() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, run_queue_size=2)
+        await actor.start()
+        execution = await actor.start_run(user_msg("service"))
+        await asyncio.sleep(0)
+
+        await port.session.emit_text("one")
+        await port.session.emit_text("two")
+        await port.session.emit_text("three")
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        events = [event async for event in execution.events]
+        assert events[-1].event == "error"
+        assert events[-1].payload["code"] == "run_stream_overflow"
+        await actor.close()
+
+    asyncio.run(run())
+
+
 def test_first_event_is_message_accepted() -> None:
     async def run() -> None:
         h = ActorHarness()

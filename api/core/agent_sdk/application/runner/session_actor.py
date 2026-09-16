@@ -33,6 +33,7 @@ from typing import Any, Literal
 
 from core.agent_sdk.application.contracts import (
     ResolveInteractionCommand,
+    RunExecution,
     SendMessageCommand,
     SetModelCommand,
     SetPermissionModeCommand,
@@ -74,6 +75,25 @@ class RuntimeControlError(RuntimeError):
     """The live SDK client rejected a serialized runtime control command."""
 
 
+class SessionBusyError(RuntimeError):
+    """A Service API Run already owns this Session's run lease."""
+
+
+class RunNotActiveError(RuntimeError):
+    """The requested Run is not the active Service API Run."""
+
+
+@dataclass(frozen=True)
+class _RunSubscription:
+    queue: asyncio.Queue[SseEvent | object]
+
+
+@dataclass(frozen=True)
+class _StartRun:
+    command: SendMessageCommand
+    run_id: str
+
+
 @dataclass(frozen=True)
 class MessageCompletion:
     """Reliable attachment-claim outcome emitted independently of SSE subscribers."""
@@ -89,7 +109,7 @@ class MessageCompletion:
 CompletionCallback = Callable[[MessageCompletion], Awaitable[None]]
 
 
-_QueuedCommand = SendMessageCommand | StopCommand | _ControlCommand | _PendingControl
+_QueuedCommand = SendMessageCommand | StopCommand | _ControlCommand | _PendingControl | _StartRun
 
 
 # Sentinel pushed on the output queue to end ``events()`` cleanly on close.
@@ -114,6 +134,7 @@ class SessionActor:
         runtime: SdkRuntimePort,
         options: Any = None,
         completion_callback: CompletionCallback | None = None,
+        run_queue_size: int = 256,
     ) -> None:
         self._session_id = session_id
         self._runtime_port = runtime
@@ -129,6 +150,10 @@ class SessionActor:
         # registry; close() and _emit iterate a snapshot so mutation during
         # iteration is safe.
         self._subscribers: set[asyncio.Queue[SseEvent | object]] = set()
+        self._run_queue_size = run_queue_size
+        self._run_subscriptions: dict[str, _RunSubscription] = {}
+        self._active_service_run_id: str | None = None
+        self._run_start_lock = asyncio.Lock()
 
         self._session: RuntimeSession | None = None
         self._writer_task: asyncio.Task[None] | None = None
@@ -193,6 +218,24 @@ class SessionActor:
         self._touch()
         await self._commands.put(command)
 
+    async def start_run(self, command: SendMessageCommand) -> RunExecution:
+        """Atomically acquire the Service lease, subscribe, then enqueue the Run."""
+        self._ensure_writer_running()
+        async with self._run_start_lock:
+            if self._active_service_run_id is not None:
+                raise SessionBusyError("session already has an active service run")
+            run_id = uuid.uuid4().hex
+            subscription = _RunSubscription(asyncio.Queue(maxsize=self._run_queue_size))
+            self._run_subscriptions[run_id] = subscription
+            self._active_service_run_id = run_id
+            try:
+                await self._commands.put(_StartRun(command=command, run_id=run_id))
+            except BaseException:
+                self._release_run(run_id, release_lease=True)
+                raise
+        self._touch()
+        return RunExecution(run_id=run_id, events=self._run_events(run_id, subscription))
+
     async def execute_control(self, command: _ControlCommand) -> None:
         """Apply a control command in queue order and report its real outcome."""
         self._ensure_writer_running()
@@ -251,9 +294,13 @@ class SessionActor:
 
         return _gen()
 
-    async def stop(self) -> None:
-        """Convenience: enqueue a Stop for the active Run."""
-        await self.enqueue(StopCommand(client_message_id="internal-stop"))
+    async def stop(self, run_id: str | None = None) -> None:
+        """Enqueue a Stop, optionally only when the target Run is active."""
+        if run_id is not None:
+            active_run_id = self._pending_run_ids[0] if self._pending_run_ids else None
+            if active_run_id != run_id:
+                raise RunNotActiveError("target run is not active")
+        await self.enqueue(StopCommand(client_message_id="internal-stop", run_id=run_id))
 
     async def drain(self, timeout: float) -> bool:
         """Gracefully interrupt the in-flight Run and wait for its terminal.
@@ -307,10 +354,19 @@ class SessionActor:
         self._fail_pending_controls(RuntimeControlError("runtime session closed before applying control"))
         if self._reader_task is not None:
             self._reader_task.cancel()
+        await self._fail_run_streams(code="runtime_lost", message="Runtime session closed")
         if self._session is not None:
             await self._session.disconnect()
         for queue in list(self._subscribers):
             await queue.put(_EVENTS_DONE)
+
+    @property
+    def run_subscriber_count(self) -> int:
+        return len(self._run_subscriptions)
+
+    @property
+    def has_active_service_run(self) -> bool:
+        return self._active_service_run_id is not None
 
     @property
     def idle_seconds(self) -> float:
@@ -346,9 +402,11 @@ class SessionActor:
                         command.completed.set_result(None)
                 continue
             if isinstance(command, StopCommand):
-                await self._handle_stop(session)
+                await self._handle_stop(session, command.run_id)
             elif isinstance(command, (SetPermissionModeCommand, SetModelCommand)):
                 await self._handle_control(session, command)
+            elif isinstance(command, _StartRun):
+                await self._handle_message(session, command.command, run_id=command.run_id)
             else:
                 await self._handle_message(session, command)
 
@@ -358,13 +416,15 @@ class SessionActor:
         else:
             await self._handle_set_model(session, command)
 
-    async def _handle_message(self, session: RuntimeSession, command: SendMessageCommand) -> None:
+    async def _handle_message(
+        self, session: RuntimeSession, command: SendMessageCommand, *, run_id: str | None = None
+    ) -> None:
         # Mid-turn: do NOT wait for the previous run's terminal. Append this run
         # to the pending FIFO and inject the message to the SDK right away — the
         # CLI interleaves it as a new turn and processes turns in order, so the
         # reader (which reads the FIFO head) still attributes each event to the
         # right run. This is what lets a user send while a tool is still running.
-        run_id = uuid.uuid4().hex
+        run_id = run_id or uuid.uuid4().hex
         self._pending_run_ids.append(run_id)
         self._pending_inputs.append(command)
         self._idle_event.clear()  # a run is now in flight; drain must wait for it
@@ -382,19 +442,23 @@ class SessionActor:
                 await session.send(command)
             else:
                 await session.send(command.text)  # compatibility for older runtime test doubles
-        except Exception:
+        except Exception as error:
             self._pending_run_ids.pop()
             self._pending_inputs.pop()
             await self._report_completion(command, committed=False)
+            await self._emit_run_error(run_id, code="runtime_error", message=str(error))
             if not self._pending_run_ids:
                 self._idle_event.set()
-            raise
 
-    async def _handle_stop(self, session: RuntimeSession) -> None:
+    async def _handle_stop(self, session: RuntimeSession, target_run_id: str | None = None) -> None:
         # Stop targets the run currently producing output (the FIFO head).
         run_id = self._pending_run_ids[0] if self._pending_run_ids else None
         if run_id is None:
-            return  # nothing in flight; a Stop with no active Run is a no-op
+            if target_run_id is not None:
+                raise RunNotActiveError("target run is not active")
+            return
+        if target_run_id is not None and target_run_id != run_id:
+            return  # stale queued Stop must never interrupt a newer Run
         self._aborting_run_ids.add(run_id)
         # Cancel that run's pending interactions first: their awaiting callbacks
         # get a deny(interrupt) so the SDK is not left blocked inside can_use_tool
@@ -499,11 +563,16 @@ class SessionActor:
 
     async def _reader_loop(self, session: RuntimeSession) -> None:
         """The single output reader: project SDK messages to SSE for the whole Session."""
-        async for message in session.messages():
-            self._touch()
-            if self._sdk_session_id is None and message.sdk_session_id:
-                self._sdk_session_id = message.sdk_session_id
-            await self._project(message)
+        try:
+            async for message in session.messages():
+                self._touch()
+                if self._sdk_session_id is None and message.sdk_session_id:
+                    self._sdk_session_id = message.sdk_session_id
+                await self._project(message)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            await self._fail_run_streams(code="runtime_error", message=str(error))
 
     async def _project(self, message: SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice) -> None:
         # System notices are not tied to a run (init / task_* / rate_limit / ...):
@@ -675,10 +744,84 @@ class SessionActor:
             return
 
     async def _emit(self, event: SseEvent) -> None:
-        # Fan out to every current subscriber (broadcast). Iterate a snapshot so
-        # a subscriber unregistering mid-emit does not disturb the loop.
+        # Session subscribers retain their existing unbounded, lossless semantics.
         for queue in list(self._subscribers):
             await queue.put(event)
+        if event.run_id is None:
+            return
+        subscription = self._run_subscriptions.get(event.run_id)
+        if subscription is not None:
+            try:
+                subscription.queue.put_nowait(event)
+            except asyncio.QueueFull:
+                await self._overflow_run(event.run_id, subscription)
+                return
+        if event.event in ("message_end", "error"):
+            self._finish_run_stream(event.run_id, subscription, release_lease=True)
+
+    def _run_events(self, run_id: str, subscription: _RunSubscription) -> AsyncIterator[SseEvent]:
+        async def _gen() -> AsyncIterator[SseEvent]:
+            try:
+                while True:
+                    item = await subscription.queue.get()
+                    if item is _EVENTS_DONE:
+                        return
+                    assert isinstance(item, SseEvent)
+                    yield item
+            finally:
+                if self._run_subscriptions.get(run_id) is subscription:
+                    self._release_run(run_id, release_lease=False)
+
+        return _gen()
+
+    async def _overflow_run(self, run_id: str, subscription: _RunSubscription) -> None:
+        while not subscription.queue.empty():
+            subscription.queue.get_nowait()
+        overflow = sse_events.error(
+            session_id=self._session_id,
+            run_id=run_id,
+            sequence=self._next_seq(),
+            code="run_stream_overflow",
+            status=503,
+            message="Run event consumer is too slow",
+            sdk_session_id=self._sdk_session_id,
+        )
+        subscription.queue.put_nowait(overflow)
+        self._finish_run_stream(run_id, subscription, release_lease=False)
+
+    async def _emit_run_error(self, run_id: str, *, code: str, message: str) -> None:
+        await self._emit(
+            sse_events.error(
+                session_id=self._session_id,
+                run_id=run_id,
+                sequence=self._next_seq(),
+                code=code,
+                status=503,
+                message=message or "Runtime request failed",
+                sdk_session_id=self._sdk_session_id,
+            )
+        )
+
+    async def _fail_run_streams(self, *, code: str, message: str) -> None:
+        for run_id in list(self._run_subscriptions):
+            await self._emit_run_error(run_id, code=code, message=message)
+        self._active_service_run_id = None
+
+    def _finish_run_stream(self, run_id: str, subscription: _RunSubscription | None, *, release_lease: bool) -> None:
+        if subscription is not None and self._run_subscriptions.get(run_id) is subscription:
+            subscription.queue.put_nowait(_EVENTS_DONE)
+        if release_lease and self._active_service_run_id == run_id:
+            self._active_service_run_id = None
+
+    def _release_run(self, run_id: str, *, release_lease: bool) -> None:
+        subscription = self._run_subscriptions.pop(run_id, None)
+        if subscription is not None:
+            try:
+                subscription.queue.put_nowait(_EVENTS_DONE)
+            except asyncio.QueueFull:
+                pass
+        if release_lease and self._active_service_run_id == run_id:
+            self._active_service_run_id = None
 
     def _writer_finished(self, task: asyncio.Task[None]) -> None:
         if task.cancelled():
@@ -686,6 +829,8 @@ class SessionActor:
         else:
             cause = task.exception()
             error = RuntimeControlError(str(cause) if cause is not None else "runtime command writer stopped")
+            if self._run_subscriptions:
+                asyncio.create_task(self._fail_run_streams(code="runtime_error", message=str(error)))
         self._fail_pending_controls(error)
 
     def _fail_pending_controls(self, error: RuntimeControlError) -> None:

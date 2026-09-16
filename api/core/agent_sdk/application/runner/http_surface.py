@@ -48,6 +48,7 @@ from core.agent_sdk.application.attachments.content import (
 )
 from core.agent_sdk.application.contracts import (
     ResolveInteractionCommand,
+    RunExecution,
     SendMessageCommand,
     SetModelCommand,
     SetPermissionModeCommand,
@@ -59,7 +60,12 @@ from core.agent_sdk.application.runner.interaction_broker import (
     InteractionNotFoundError,
 )
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
-from core.agent_sdk.application.runner.session_actor import _PING, RuntimeControlError
+from core.agent_sdk.application.runner.session_actor import (
+    _PING,
+    RunNotActiveError,
+    RuntimeControlError,
+    SessionBusyError,
+)
 
 _TOKEN_KEY = web.AppKey("runner_token", str)
 _REGISTRY_KEY = web.AppKey("session_registry", object)
@@ -99,10 +105,11 @@ class _ActorLike(Protocol):
     async def enqueue(
         self, command: SendMessageCommand | StopCommand | SetPermissionModeCommand | SetModelCommand
     ) -> None: ...
+    async def start_run(self, command: SendMessageCommand) -> RunExecution: ...
     async def execute_control(self, command: SetPermissionModeCommand | SetModelCommand) -> None: ...
     async def resolve_interaction(self, command: ResolveInteractionCommand) -> None: ...
     def events(self, ping_interval: float | None = None) -> AsyncIterator[object]: ...
-    async def stop(self) -> None: ...
+    async def stop(self, run_id: str | None = None) -> None: ...
     async def close(self) -> None: ...
 
 
@@ -154,6 +161,36 @@ async def _post_messages(request: web.Request) -> web.StreamResponse:
     actor = await registry.get_or_create(session_id)
     await actor.enqueue(command)
     return web.json_response({"accepted": True})
+
+
+async def _post_run(request: web.Request) -> web.StreamResponse:
+    """Atomically start one Service Run and stream only that Run to terminal."""
+    session_id = request.match_info["session_id"]
+    command = SendMessageCommand.model_validate(await request.json())
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    actor = await registry.get_or_create(session_id)
+    try:
+        execution = await actor.start_run(command)
+    except SessionBusyError as error:
+        return web.json_response({"code": "session_busy", "message": str(error)}, status=409)
+
+    response = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Run-ID": execution.run_id,
+        },
+    )
+    await response.prepare(request)
+    try:
+        async for event in execution.events:
+            await _write_event(response, event)
+    finally:
+        await execution.events.aclose()
+    await response.write_eof()
+    return response
 
 
 async def _get_events(request: web.Request) -> web.StreamResponse:
@@ -210,7 +247,11 @@ async def _post_stop(request: web.Request) -> web.Response:
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = registry.get(session_id)
     if actor is not None:
-        await actor.stop()
+        command = StopCommand.model_validate(await request.json())
+        try:
+            await actor.stop(run_id=command.run_id)
+        except RunNotActiveError as error:
+            return web.json_response({"code": "run_not_active", "message": str(error)}, status=409)
     return web.json_response({"accepted": True})
 
 
@@ -365,6 +406,7 @@ def create_runner_app(
 
     app.router.add_get("/health", _health)
     app.router.add_post("/sessions/{session_id}/messages", _post_messages)
+    app.router.add_post("/sessions/{session_id}/runs", _post_run)
     app.router.add_get("/sessions/{session_id}/events", _get_events)
     app.router.add_post("/sessions/{session_id}/stop", _post_stop)
     app.router.add_post("/sessions/{session_id}/interactions/{request_id}/resolve", _post_resolve_interaction)
