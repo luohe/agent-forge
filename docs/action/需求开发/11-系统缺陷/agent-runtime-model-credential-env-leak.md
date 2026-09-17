@@ -5,6 +5,9 @@
 ## 关联
 
 - 发现于需求: [agent-config-injection](../01-需求池/agent-config-injection.md)（per-agent 模型/key 通过 runtime_env 注入容器）
+- 修复需求: [agent-model-gateway](../01-需求池/agent-model-gateway.md)
+- 方案决策: [agent-model-gateway-decisions](../10-决策记录/agent-model-gateway-decisions.md)
+- 测试验收: [agent-model-gateway](../08-测试验收/agent-model-gateway.md)
 - 相关背景: commit `edf91340`（Agent 接入任意 Anthropic 兼容插件模型）——每 agent 的 base_url/key 就是从这里进入 runtime_env
 - 代码位置:
   - 凭证注入点: `api/core/agent_sdk/adapters/docker_app_runtime.py:164-196`（`_environment`：`env.update(self._provider_env)` + `env.update(runtime_env)`）
@@ -37,3 +40,7 @@ Agent Runner 容器内运行的 agent 拥有 bash 工具，执行 `env`（或读
 - 不把模型凭证以环境变量交给容器，改由容器内 Runner 通过受控通道（platform token 换取、代理转发到模型端点）取用，凭证不落到 agent 可读的进程环境。
 - 或在 Runner 启动读取凭证后从环境中擦除（unset），使 agent 会话开始时 `env` 已无凭证——需确认 SDK/CLI 不再二次读取。
 - 明确 `provider_env` 是否含共享凭证；若含，优先收敛为 per-agent 独立凭证，避免一次泄露波及整节点。
+
+## 已立项方向（2026-09-17）
+
+已通过 [agent-model-gateway](../01-需求池/agent-model-gateway.md) 立项：引入 AgentForge Model Gateway + LiteLLM 共享模型数据面，Agent 容器只持短期 scoped token，Provider 长期凭据留在受信服务端。缺陷保持未关闭，直到真实容器负向测试证明 `env`、`/proc/self/environ`、Bash、MCP、插件、workspace、inspect 和日志均无法取得长期凭据。

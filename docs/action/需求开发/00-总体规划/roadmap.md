@@ -60,6 +60,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 |---|---|---|---|
 | [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | Preview 功能主体已实现；目标环境真实 E2E、容器规格、storage-opt 配额、节点不可用场景均待执行，未通过前不得宣称发布完成 |
 | [agent-service-api](../01-需求池/agent-service-api.md) | 已确认 | **P0** | 复用 Dify App API Key 外壳，接入 Published Claude Agent Runtime；同一 Run 同时支持 blocking JSON 与 streaming SSE，blocking 使用 `dontAsk` |
+| [agent-model-gateway](../01-需求池/agent-model-gateway.md) | 草稿 | **P0** | Dify Model 控制面 + AgentForge 业务网关 + LiteLLM 数据面；Claude/Codex 使用原生协议，容器仅持短期 scoped token，不再注入 Provider 长期凭据 |
 | [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 2026-09-03、commit `8bca5a5f` 删除旧全局 Worker + Redis 队列 + CLI subprocess + 三个旧 chat 端点；**主聊天切 app-runtime 与 release gate 均未完成**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
 | [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
 
@@ -120,7 +121,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 | 知识 | Skills（可复用知识单元）、Rules（路径敏感指令）、Memory（跨会话记忆）|
 | 能力 | LSP、Hooks |
 | 编排 | Agent Teams（多代理协作）、Dynamic Workflows（JS 脚本并行）、Ultracode |
-| 通用 | Commands（编排入口）、Agents 编辑器（专职子代理）、Claude 兼容模型代理（Anthropic-compatible proxy）|
+| 通用 | Commands（编排入口）、Agents 编辑器（专职子代理）；多 Agent 模型网关已从远期愿景转入 [agent-model-gateway](../01-需求池/agent-model-gateway.md) 正式需求 |
 | 分发 | Plugins、Marketplace |
 
 ---

@@ -6,7 +6,7 @@
 
 - 需求来源: [agent-config-injection](./agent-config-injection.md)（第一刀「独立后续工程」之一）
 - 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（决策 16 — env.secret_refs）
-- 相关需求: [agent-tool-bridge](./agent-tool-bridge.md)（同批规划）、[agent-permission-hitl](./agent-permission-hitl.md)（凭证与权限边界）
+- 相关需求: [agent-tool-bridge](./agent-tool-bridge.md)（同批规划）、[agent-permission-hitl](./agent-permission-hitl.md)（凭证与权限边界）、[agent-model-gateway](./agent-model-gateway.md)（模型 Provider 长期凭据隔离）
 
 ---
 
@@ -28,6 +28,12 @@
 
 - **做**：密钥的声明（配置期）、存储（加密方案）、运行时注入（容器 env / resolver）、多租户隔离。
 - **待定**：存储形态——明文 value / 加密 value / 只存对外部密钥服务的加密引用。
+
+## 与模型网关的边界
+
+- 本需求管理 Agent 工具和脚本使用的 `env.secret_refs`。
+- [agent-model-gateway](./agent-model-gateway.md) 管理模型 Provider 长期凭据的消费边界，要求该凭据不进入 Agent 容器。
+- 两者可以共享 KMS、Secret Manager 或短期令牌设施，但不能把“加密存储”误当成“运行时不泄露”，也不能默认复用明文容器 env 注入。
 
 ## 待澄清问题（启动时）
 
