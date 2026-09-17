@@ -38,6 +38,17 @@
 
 完成证据（2026-09-17）：核心策略、JWT adapter 与配置测试共 56 项通过；定向 Ruff、Pyrefly 和 `git diff --check` 通过。PyJWT 仅存在于 adapter，核心策略不依赖 JWT、Flask、DB、LiteLLM 或网络。
 
+## 阶段 1.5：中央 Claude transport 与 LiteLLM HTTP adapter
+
+- [x] 新增独立 aiohttp Gateway entrypoint、`GET /health` 与 `POST /v1/messages`。
+- [x] 使用阶段 1 token codec、可信当前身份快照和模型 ACL，失配 fail-closed。
+- [x] 使用预配置 LiteLLM alias/token，完成 header 清洗、有界请求体、授权后仅重写 JSON `model` 字段，并原样流式返回下游 JSON/SSE 响应字节。
+- [x] 保留 input no-op Guardrail hook；输出 SSE 不解析、不缓冲，output hook 后移到 Guardrail 阶段。
+- [x] 增加 auth、ACL/stale identity、header、body limit、SSE/ping、断连、错误与日志脱敏单测。
+- [x] 增加独立进程配置与 `MODE=agent_model_gateway`；Docker Compose 编排后移到 Infra 阶段。
+
+完成边界（2026-09-17）：仅 Claude Anthropic Messages transport 和预配置 LiteLLM HTTP adapter；P0 为单逻辑模型到单下游 alias 映射，请求 JSON 会安全重编码而非逐字节透传；未实现 Node Proxy、Runtime 注入、Codex、UI、Dify credential/projection 或 Docker Compose 服务。
+
 ## 阶段 2：LiteLLM 基础设施与配置投影
 
 - [ ] 添加精确锁版的 LiteLLM 部署。
