@@ -68,10 +68,6 @@ elif [[ "${MODE}" == "agent_runner" ]]; then
   # App, bound to 127.0.0.1:${AGENT_RUNNER_PORT:-8080} inside the container.
   exec python -m entrypoints.agent_runner
 
-elif [[ "${MODE}" == "agent_model_gateway" ]]; then
-  # Dedicated Claude Messages gateway process. LiteLLM remains a separate data plane.
-  exec python -m entrypoints.agent_model_gateway
-
 elif [[ "${MODE}" == "agent_node" ]]; then
   # App node agent (contract §4): host-side process that manages App containers
   # and proxies the Runner SSE. Normally run under systemd on the node host, but

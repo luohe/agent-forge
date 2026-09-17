@@ -1,141 +1,55 @@
-# Agent 多模型统一网关 — 基础设施 TRD
+# Agent Node 内嵌模型代理 — 基础设施 TRD
 
-> 状态: 草稿 | 日期: 2026-09-17
+> 状态: 进行中 | 日期: 2026-09-17
 
 ## 关联文档
 
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 后端 TRD: [模型网关后端](./agent-model-gateway-backend.md)
-- Integration TRD: [模型协议集成](./agent-model-gateway-integration.md)
-- Data TRD: [模型网关数据](./agent-model-gateway-data.md)
-- 发布运维: [Agent 多模型统一网关发布运维](../09-发布运维/agent-model-gateway.md)
-
-## 概述
-
-本文定义 AgentForge Model Gateway 与 LiteLLM 的部署、安全、容量和高可用要求。两者均部署在受信服务区，不进入 App 容器。
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 架构设计: [Node 内嵌模型代理架构](../04-架构设计/agent-model-gateway-architecture.md)
+- 发布运维: [模型代理发布运维](../09-发布运维/agent-model-gateway.md)
+- 决策记录: [模型代理决策](../10-决策记录/agent-model-gateway-decisions.md)
 
 ## 部署拓扑
 
-```text
-App Nodes / Agent Containers
-  → internal inference endpoint
-  → AgentForge Model Gateway replicas
-  → LiteLLM proxy replicas
-  → provider egress
+只部署现有 Agent Node 进程。该进程启动两个 aiohttp listener：control listener 绑定配置的 Node 地址；model listener 仅绑定专用 Docker internal bridge 的 gateway IP。LiteLLM 是 Node Python 依赖，不是服务、容器或 sidecar。
 
-Control Plane
-  → Gateway policy/config API
-  → LiteLLM restricted admin API
-  → PostgreSQL / Redis / Secret Manager
-```
+## Internal Bridge
 
-管理入口不得从 Agent 节点或公网直接访问。
-
-## 服务职责
-
-### AgentForge Model Gateway
-
-- 无状态推理代理；
--短期 token 验证；
--模型 ACL 和逻辑模型解析；
--业务审计 metadata；
--转发 Anthropic/Responses 流。
-
-### LiteLLM
-
--协议转换；
-- Provider deployment；
--路由、重试、fallback、cooldown；
--技术用量和成本；
-- virtual key/下游服务认证。
-
-## Secret 管理
-
-- Provider key 与 LiteLLM master key 存入 Secret Manager 或等价受控密钥系统。
-- 不写入 Git、普通 Compose env 文件、App workspace 或 Agent container env。
-- 若 LiteLLM 使用数据库加密凭据，固定并备份其 salt/encryption key；轮换须有独立迁移流程。
-- 生产禁止自动读取本地 `.env`。
-- 审计、健康检查和错误页面不得回显 secret。
-
-## 网络边界
-
-- App 容器只能访问 Model Gateway 推理入口，不直接访问 LiteLLM 管理面或 Provider endpoint。
-- Model Gateway 只能访问 LiteLLM 推理面和必要的策略/审计存储。
-- 仅配置同步组件可访问 LiteLLM admin API。
-- LiteLLM 对 Provider 的出站纳入统一 egress 规则。
-- Runtime token 在管理入口必须被拒绝。
-- 内部链路生产环境采用 TLS；跨主机时优先 mTLS 或服务身份认证。
-
-本需求应与 `agent-runtime-network-quota-hardening` 协同：容器 deny-by-default 后明确放行 Model Gateway，不放行任意 Provider endpoint。
-
-## 高可用
-
-- Model Gateway 与 LiteLLM 均至少双副本。
-- LiteLLM 多副本共享 PostgreSQL 和 Redis，用于 key、预算、路由、限流和 affinity。
-- Serving Pod 不执行重复 schema migration；migration 由独立 Job 完成。
-- readiness 必须验证依赖可用性，但不得把单个 Provider 故障等价为整个 Gateway 不健康。
-- 配置投影使用幂等 upsert，并可从 Dify 控制面重建。
-
-## 流式连接
-
-- Nginx/Ingress/Service Mesh 关闭响应缓冲。
-- read timeout 大于 Agent Run 业务 deadline，并允许长 thinking 期间 ping。
--客户端断开及时关闭下游连接和审计上下文。
-- 所有中间层保持 event 顺序与 `Content-Type`。
-
-## 容量与限流
-
-- 分别设置 tenant、app、runtime token、逻辑模型和 deployment 维度的并发/RPM/TPM/预算。
-- Gateway 只做业务级门禁；高频 token 计数和 Provider routing 由 LiteLLM/Redis 负责。
-- 限流为 fail-closed；Redis/DB 故障时不得在公网或多租户生产环境绕过授权。
-- 压测覆盖长流、长 thinking、并行子 Agent、大量短请求和 Provider 429。
+- 网络必须是 `driver=bridge` 且 `internal=true`，不符合即启动失败。
+- Agent 容器创建时直接加入该网络；模型 listener 不发布到宿主公网端口。
+- shared bridge 只提供可达性，不提供租户信任。模型授权仍依据 peer IP → 唯一 running container → 标签 → DB owner chain。
+- 验收必须证明容器 A 不能伪造容器 B 的身份；不得把可互相连通误判为已隔离。
 
 ## 配置项
 
-建议新增，名称实施时按现有 DifyConfig 规范确认：
+`AGENT_NODE_MODEL_PROXY_ENABLED`、bind port、network、logical model、request body limit、stream timeout、global/identity/DB concurrency 均属于 Node 配置。生产必须开启代理；关闭时容器 provision fail closed，不回退 Provider env。
 
-```text
-AGENT_MODEL_GATEWAY_URL
-AGENT_MODEL_GATEWAY_ISSUER
-AGENT_MODEL_GATEWAY_AUDIENCE
-AGENT_MODEL_GATEWAY_TOKEN_TTL_SECONDS
-AGENT_MODEL_GATEWAY_POLICY_VERSION
-LITELLM_PROXY_URL
-LITELLM_ADMIN_CREDENTIAL_REF
-LITELLM_INFERENCE_CREDENTIAL_REF
-LITELLM_VERSION
-```
+## 数据库与 Redis
 
-App 容器只接收 Gateway URL、短期 token 和逻辑模型。
+Node 当前复用 SQLAlchemy/Redis 配置。生产方案要求：
 
-## 发布要求
+- 优选模型代理只读 DB role，与 heartbeat/注册的读写连接拆分；
+- 若暂时共用，则 role 仅授予明确表和操作，禁止 schema owner/superuser；
+- Redis 只允许 heartbeat、运行态和现有 tenant private-key 短缓存所需 keyspace/命令；
+- 凭据明文不写 Redis、不写磁盘、不写日志。
 
-- LiteLLM 镜像使用 digest 或精确 tag，禁止 `latest`。
-- 固定 Claude Agent SDK/CLI 和 Codex CLI 版本组合。
-- 部署前执行配置校验、双协议 smoke test 和 migration dry-run。
-- 灰度期间新旧调用链不可共享同一长期 credential 注入 fallback。
+## Tenant Private Key Storage
 
-## 可观测性
+- `STORAGE_TYPE=local`：将 `privkeys/` 以只读方式挂载给 Node，API 仍负责生成/写入；Agent 容器无该 mount。
+- 远程 storage：Node 配置同一 bucket/prefix，并使用节点受控身份或只读凭据；Agent 容器无对象存储凭据。
+- key rotation、备份恢复与 Node 扩容需验证各节点能解密同一租户现存 credential。
 
-指标：
+## Token 部署边界
 
-- 请求量、成功率、TTFT、总耗时；
--活跃流和流中断；
--各 Provider/deployment 429、5xx、timeout；
--retry/fallback/cooldown；
-- token 与成本；
--授权拒绝和 token 过期；
--配置投影延迟与失败。
+- `AGENT_NODE_CONTROL_TOKEN` 只配置在控制面与 Node。
+- Runner token 不与 control token 相同；目标按 instance/generation 签发并仅给目标 Runner。
+- 模型代理不新增 Gateway token；容器的 Anthropic auth 值是固定非秘密占位值。
+- completion callback 在专用 per-instance credential 上线前关闭。
 
-日志只记录 key hash/JTI hash，不记录 token 或 Provider key。
+## 容量与保护
 
-## 风险与缓解
+请求体、并发和 DB semaphore 已有配置。上线前还需落地/验证：响应大小、单 SSE 事件大小、累计流字节数、真实 idle timeout、客户端断连回收、identity limiter 淘汰策略与 file descriptor 上限。
 
-| 风险 | 影响 | 缓解 |
-|---|---|---|
-| Gateway 成为公共故障点 | 所有 Runtime 无法调用模型 | 多副本、就近部署、容量和故障演练 |
-| LiteLLM 升级破坏协议 | Agent 工具或会话异常 | 精确锁版、影子验证、兼容矩阵、快速回滚 |
-| 数据库/Redis 故障 | ACL、路由或限流失效 | 生产 fail-closed、明确降级和告警 |
-| 管理面暴露 | 可读取或篡改 Provider 配置 | 网络隔离、独立凭据、最小权限 |
-| 双层重试放大流量 | 成本和雪崩 | 统一总 retry budget，避免客户端与网关无界叠加 |
+## 当前状态
+
+compose/systemd 配置已出现 model proxy 参数，独立 Gateway 环境文件和启动面正在移除。生产最小权限 role、两类 storage 验证和容量压测尚未完成，本文保持“进行中”。

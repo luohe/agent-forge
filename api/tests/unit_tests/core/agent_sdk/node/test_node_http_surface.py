@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from unittest.mock import Mock
 
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
@@ -576,7 +577,7 @@ def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
+            env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "AGENT_RUNNER_LAUNCH_CONFIG": "{}"}
             r = await client.post(
                 "/nodes/apps/app-1/roles/preview/ensure",
                 json={
@@ -590,6 +591,32 @@ def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
             assert manager.ensured_env == [env]
         finally:
             await client.close()
+
+    asyncio.run(run())
+
+
+def test_ensure_rejects_any_unapproved_or_secret_runtime_env(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        async with TestClient(TestServer(app), headers={"Authorization": "Bearer control-secret"}) as client:
+            for name in (
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_AUTH_TOKEN",
+                "ANTHROPIC_BASE_URL",
+                "AGENT_NODE_CONTROL_TOKEN",
+                "MY_SECRET",
+            ):
+                response = await client.post(
+                    "/nodes/apps/app-1/roles/preview/ensure",
+                    json={
+                        "instance_id": "instance-1",
+                        "generation": 3,
+                        "local_data_path": str(tmp_path / "app-1"),
+                        "runtime_env": {name: "forbidden"},
+                    },
+                )
+                assert response.status == 400
+            assert manager.ensured_env == []
 
     asyncio.run(run())
 
@@ -1563,6 +1590,24 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_INTERNAL_URL", None, raising=False)
     with pytest.raises(SystemExit):
         agent_node.build_node_app(runner_token="tok", control_token="control-secret")
+
+
+def test_entrypoint_initializes_storage_and_redis_extensions(monkeypatch) -> None:
+    from entrypoints import agent_node
+
+    app = object()
+    create_app = Mock(return_value=app)
+    redis_init = Mock()
+    storage_init = Mock()
+    monkeypatch.setattr("app_factory.create_flask_app_with_configs", create_app)
+    monkeypatch.setattr("extensions.ext_redis.init_app", redis_init)
+    monkeypatch.setattr("extensions.ext_storage.init_app", storage_init)
+
+    agent_node._initialize_node_extensions()
+
+    create_app.assert_called_once_with()
+    redis_init.assert_called_once_with(app)
+    storage_init.assert_called_once_with(app)
 
 
 def test_entrypoint_sample_resources_shape(tmp_path) -> None:

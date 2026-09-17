@@ -75,13 +75,7 @@ class LaunchOptionsConfig:
     permission_mode: SessionPermissionMode | None = None
 
 
-def build_runtime_env(
-    *,
-    config: AgentSoulConfig,
-    api_key: str | None = None,
-    api_url: str | None = None,
-    auth_token: str | None = None,
-) -> dict[str, str]:
+def build_runtime_env(*, config: AgentSoulConfig) -> dict[str, str]:
     """Build the container env increment for one Agent's run.
 
     Auth is mutually exclusive: an ``auth_token`` (compatible gateway, bearer) is
@@ -109,12 +103,6 @@ def build_runtime_env(
     model_config = config.model
     if model_config is not None and model_config.model:
         env[RUNTIME_ENV_MODEL] = model_config.model
-    if auth_token:
-        env[_ENV_AUTH_TOKEN] = auth_token
-    elif api_key:
-        env[_ENV_API_KEY] = api_key
-    if api_url:
-        env[_ENV_BASE_URL] = api_url
     launch = build_launch_options_config(config)
     env[RUNTIME_ENV_LAUNCH_CONFIG] = json.dumps(dataclasses.asdict(launch))
     return env

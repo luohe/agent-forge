@@ -1,263 +1,83 @@
-# Agent 多模型统一网关架构设计
+# Agent Node 内嵌模型代理架构
 
-> 状态: 草稿 | 日期: 2026-09-17
+> 状态: 进行中 | 日期: 2026-09-17
 
 ## 关联文档
 
-- 需求来源: [Agent 多模型统一网关](../01-需求池/agent-model-gateway.md)
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 决策记录: [Agent 多模型统一网关决策](../10-决策记录/agent-model-gateway-decisions.md)
-- App Runtime 基线: [App 容器运行时架构](./claude-agent-sdk-client-migration-app-runtime-architecture.md)
-- 接口契约: [Agent 多模型统一网关 API](../05-接口与数据契约/agent-model-gateway-api.md)
+- 需求: [Agent Node 内嵌模型代理](../01-需求池/agent-model-gateway.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 后端 TRD: [模型代理后端](../03-TRD/agent-model-gateway-backend.md)
+- 基础设施 TRD: [模型代理基础设施](../03-TRD/agent-model-gateway-infra.md)
+- 决策记录: [模型代理决策](../10-决策记录/agent-model-gateway-decisions.md)
 
-## 1. 架构结论
+## 架构结论
 
-```text
-┌──────────────────────────────────────────────────┐
-│ AgentForge Control Plane                         │
-│ App/Agent/Tenant、发布、Dify Model、凭据、策略    │
-│ Runtime Token Issuer、配置投影、兼容性目录         │
-└──────────────────────┬───────────────────────────┘
-                       │ trusted management channel
-┌──────────────────────▼───────────────────────────┐
-│ AgentForge Model Gateway                         │
-│ token validation、owner binding、model ACL、audit│
-│ logical model resolution                         │
-└───────────────┬───────────────────┬──────────────┘
-                │ Anthropic         │ OpenAI Responses
-┌───────────────▼──────┐   ┌────────▼──────────────┐
-│ Claude Agent Runtime │   │ Codex Runtime          │
-│ App containers       │   │ App containers         │
-└───────────────┬──────┘   └────────┬──────────────┘
-                └──────────┬─────────┘
-                           │ inference only
-                    ┌──────▼──────┐
-                    │ LiteLLM     │
-                    │ data plane  │
-                    └──────┬──────┘
-                           ▼
-             Anthropic/OpenAI/Gemini/DeepSeek/...
-```
-
-图中请求方向应理解为 Runtime 调用 Gateway，再由 Gateway 转发 LiteLLM。控制面只配置和授权，不承载长流正文。
-
-## 2. 边界与职责
-
-### 2.1 Dify Model 控制面
-
-负责：
-
-- Provider 插件安装、声明和生命周期；
-- 租户 Provider/Model 凭据；
--模型目录、启停和默认值；
-- RBAC 与 credential visibility；
--逻辑模型候选来源。
-
-不负责：
-
-- Claude/Codex Agent loop；
-- Runtime 协议事件状态机；
-- 将任意 LLM Provider 自动认定为 Agent 兼容。
-
-### 2.2 Runtime Token Issuer
-
-控制面根据可信 owner chain 签发短期 token。它读取 App、Tenant、已发布配置和模型授权，不接受容器自报 tenant、credential 或 endpoint。
-
-建议 token claims：
+模型代理是 Agent Node 的一个 runtime-facing adapter，不是平台独立服务。它与 Node control surface 同进程但使用不同 listener、不同网络可达面和不同认证方式。LiteLLM 只位于最外层 Provider adapter。
 
 ```text
-sub        runtime instance identity
-jti        unique token id
-tenant_id
-app_id
-agent_id
-runtime    claude | codex
-role       preview | published
-models     allowed logical model ids
-instance_id / generation
-policy_version
-exp / iat / nbf
+Control/API ── control token ──> Node control listener
+                                      │ 管理容器/Runner
+                                      │
+Agent container ─ internal bridge ─> Node model listener
+  (placeholder auth)                   │ peer IP → Docker labels
+                                       │ owner-chain + snapshot JOIN
+                                       │ exact credential_ref lookup
+                                       │ tenant RSA decrypt
+                                       v
+                              LiteLLM Python adapter
+                                       │ Provider secret only here
+                                       v
+                                Official Anthropic
 ```
 
-token 只能调用推理面。撤销可通过短 TTL、策略版本和可选 denylist 完成。
+## 模块边界与依赖
 
-### 2.3 AgentForge Model Gateway
+- HTTP surface 只处理传输、限制、错误映射。
+- identity adapter 依赖 Docker detail，输出中性 physical identity。
+- runtime model resolver 依赖数据库，输出当前授权模型，不接收客户端 tenant/app 参数。
+- credential repository 由运行时模型中的 tenant/provider/ref 精确解析。
+- Provider adapter 依赖 LiteLLM SDK，内层 contract 不依赖 LiteLLM 类型。
+- 容器运行时 adapter 只注入代理连接信息并阻止 Provider secret fallback。
 
-内层 use case：
+依赖方向是 HTTP/DB/Docker/LiteLLM 细节指向 model-proxy contract；业务授权不进入容器或 Provider SDK。
 
-```text
-AuthorizeInference
-ResolveLogicalModel
-RecordInferenceUsage
-RevokeRuntimeCredential
-```
+## 信任边界
 
-外层 adapters：
+### 控制面
 
-```text
-Anthropic Messages transport
-OpenAI Responses transport
-LiteLLM transport
-Dify model catalog adapter
-Audit/metrics adapter
-```
+control token 允许控制面操作 Node，权限高，不可进入容器。Node 注册/heartbeat 与容器生命周期属于该边界。
 
-Gateway 不应把 Flask request、LiteLLM schema 或 ORM row 泄漏进授权策略。协议 body 由 transport adapter 透明流转，业务核心只处理身份、模型和策略 metadata。
+### Runner 面
 
-### 2.4 LiteLLM
+Runner token 允许 Node 调用某个容器内 Runner。目标应为 per-instance、generation-bound；当前共享构造仍是待收敛项。completion callback 不得借用 control token。
 
-承担：
+### 模型面
 
-- 协议到 Provider 的转换；
-- deployment routing；
-- retry、cooldown、fallback；
--流式事件；
-- Provider token/cost；
-- virtual key 或下游服务认证。
+没有第二套 token。internal bridge 只缩小可达面，授权由真实 peer IP、唯一 running container、标签和当前数据库状态共同完成。伪造转发 header无效。
 
-AgentForge 不依赖 LiteLLM 数据库作为 Tenant/App 主事实源。LiteLLM 中的 key/team/deployment 是控制面投影，可重建。
+### 凭据面
 
-### 2.5 Agent Runtime
+Provider secret 只在 Node 解密后的短生命周期内存与上游调用参数中出现。tenant RSA private key 由 Node storage 访问，本地只读挂载或远程受控配置；永不挂载进 Agent 容器。
 
-Runtime 环境仅包含：
+## 多租户与 Shared Bridge
 
-```text
-MODEL_GATEWAY_BASE_URL
-MODEL_GATEWAY_TOKEN
-AGENT_RUNNER_MODEL
-```
+shared bridge 不等于每实例网络隔离。容器可能看到同网段其他地址，因此服务端必须拒绝任何 self-asserted tenant/app/instance，并基于连接源 IP反查。缓存命中时重新校验 endpoint/container 状态；销毁实例时清理 identity cache。未来可评估 per-instance network，但不是替代数据库授权的理由。
 
-Claude adapter 映射到 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`；Codex adapter 映射到其自定义 Provider base URL 与环境密钥。不得存在 Provider 长期 key。
+## 一致性模型
 
-## 3. 数据与控制流
+active snapshot 是模型选择事实源，instance applied source/fingerprint 证明容器已应用该配置。两者不一致时拒绝请求并由 provision/reconcile 重建，而不是让旧容器继续调用。Published 使用最新 active config 的既定语义，但必须已发布。
 
-### 3.1 配置发布
+## 可用性与资源治理
 
-```text
-编辑者选择 Provider/Model
-→ 控制面校验 Runtime 兼容等级
-→ 保存逻辑模型引用
-→ 发布时再次校验 Provider、凭据、ACL 和兼容性
-→ 生成/刷新 Runtime policy
-→ 创建或刷新短期 token
-→ ensure/recreate 只注入 Gateway 地址、token 和逻辑模型
-```
+全局与物理 identity 并发限制覆盖完整响应生命周期。DB 查询有独立 semaphore。请求、响应、idle 和断连均需有界。代理故障只影响本 Node 上实例；避免了中央独立 Gateway 的全局故障域，但要求每 Node 都具备 DB、storage 和 Provider 出站能力。
 
-### 3.2 Claude 调用
+## 被否决架构
 
-```text
-Claude SDK POST /v1/messages
-→ Gateway 验证 token
-→ 校验 role/app/model/policy
-→ 将逻辑模型解析为 LiteLLM alias
-→ 透明转发 Anthropic body/header
-→ LiteLLM 选择 deployment 并调用 Provider
-→ SSE 原路透传
-→ Gateway 记录不含正文的使用与审计 metadata
-```
+- 独立 AgentForge Gateway + 独立 LiteLLM 数据面：部署和故障域过重。
+- Runtime/Gateway 短 token：形成第二认证体系且仍需 owner-chain 校验。
+- Provider secret 注入容器后 unset：无法覆盖进程、inspect、子进程和工具泄漏面。
+- 自动选择租户默认 credential：破坏 snapshot 可审计性。
 
-### 3.3 Codex 调用
+## 演进
 
-```text
-Codex POST /v1/responses
-→ 同一授权核心
-→ Responses adapter
-→ LiteLLM Responses endpoint
-→ Provider
-→ Responses SSE 原路透传
-```
-
-### 3.4 凭据轮换
-
-```text
-Workspace 更新 Provider credential
-→ Dify credential store 保存新密文
-→ 配置投影更新 LiteLLM deployment 或受信 credential resolver
-→ 旧 deployment 排空/禁用
-→ 新请求使用新凭据
-→ Agent 容器 token 不变或按策略刷新
-```
-
-## 4. Provider 配置投影
-
-候选方案：
-
-1. **同步投影**：控制面将 Dify Provider 配置同步为 LiteLLM deployment。
-2. **请求期动态解析**：Gateway 每次或按短缓存解析 Dify credential，再传给 LiteLLM。
-
-推荐 P0 采用同步投影：LiteLLM 使用其标准路由、凭据和高可用能力；投影记录持有 Dify credential identity 和版本，不把明文写入业务日志。动态解析保留为后续 adapter，不让每个请求穿透 Dify Plugin 管理链。
-
-同步必须是单向：Dify → LiteLLM。禁止在 LiteLLM 管理面直接修改后再反写 Dify。
-
-## 5. 信任边界
-
-| 边界 | 可持有长期 Provider key | 可决定租户授权 |
-|---|---:|---:|
-| Agent 容器 | 否 | 否 |
-| Node Agent | 否 | 否 |
-| AgentForge Model Gateway | 原则上否；只持有到 LiteLLM 的服务凭证 | 是 |
-| LiteLLM/Secret Manager | 是 | 否，只执行投影后的 ACL |
-| Dify Control Plane credential resolver | 可短暂解密 | 是 |
-
-Gateway 与 LiteLLM 管理面应位于受信网络。推理入口和管理入口分离；Runtime token 访问管理端点必须失败。
-
-## 6. 多租户隔离
-
-- 可信身份来自控制面签发 token，不来自请求 body/header 中任意自定义 tenant 值。
-- 逻辑模型解析必须同时限定 tenant、app、runtime、role 和配置版本。
-- LiteLLM virtual key/deployment ACL 作为第二道防线，不能取代 Gateway 授权。
-- fallback、模型发现、token count、response retrieval 均执行同一 ACL。
-- 日志中的 key 只允许不可逆 hash 或内部 ID。
-
-## 7. 高可用与失败域
-
-- Gateway 无状态横向扩展；token 验证密钥和策略版本可共享。
-- LiteLLM 多副本共享 PostgreSQL/Redis；路由、限流和 affinity 不依赖 Pod 内存。
-- Provider 故障只影响相应 deployment；Gateway 故障不得回退到容器原始凭据。
-- 长流所有中间代理关闭缓冲并配置大于业务 deadline 的 read timeout。
-- 配置投影失败时保留最后一个已验证版本并告警，不发布半配置状态。
-
-## 8. 兼容性边界
-
-### Claude
-
-Gateway/LiteLLM 必须保持 Anthropic header/body 开放式透传、SSE ping、thinking signature、tool block、prompt caching 和错误体。非 Claude 模型是否可用由兼容矩阵决定。
-
-### Codex
-
-必须验证 Responses SSE、function call、reasoning item 和状态连续性。Chat Completions 成功不能替代 Responses 验收。
-
-## 9. 辅助模型与 Guardrail 边界
-
-Embedding、Rerank、STT、TTS 当前继续走独立 capability ports 和 PluginModelRuntime。原因：
-
-- 它们不参与 Claude/Codex Agent loop；
-- 现有 Dify 插件协议已覆盖；
-- 当前真正缺口是旧 `ModelManager` 已删除，消费者需要迁移到窄端口。
-
-Moderation 不作为主模型或普通辅助模型塞入 Gateway use case，而是在请求/响应边界预留独立 Guardrail：
-
-```text
-调用方
-  → Input Guardrail (ContentSafetyPort)
-  → Agent Runtime → Model Gateway
-  → Output Guardrail (ContentSafetyPort)
-  → 调用方
-
-可选：Tool Input/Output Guardrail
-```
-
-`ContentSafetyPort` 由内层策略拥有，中性返回 `allow/block/redact/replace + reason/rule_id/audit_id`；Dify Moderation 插件、LiteLLM Guardrails、第三方服务和企业规则均为外层 adapter。本期不实现这些 adapter 和策略执行。
-
-流式 transport 必须允许未来插入逐块、句段缓冲或完整响应审核，不得将“收到上游 chunk 即永久不可拦截地发送”定义为领域不变量。
-
-后续辅助能力是否迁入 LiteLLM，应按覆盖、迁移成本和供应商支持单独决策。
-
-## 10. 架构守护规则
-
-- Agent Runtime 不得 import Dify ORM、credential resolver 或 LiteLLM admin client。
-- Gateway use case 不得依赖 Flask、Docker、Provider SDK schema。
-- Provider key 不得进入 Runtime DTO。
-- 所有协议入口复用同一授权和逻辑模型解析 use case。
-- 新 Runtime 通过新增 transport adapter 接入，不复制凭据和授权逻辑。
-- Agent use case 不直接依赖具体 Moderation/Guardrail 产品；内容安全通过策略拥有的 `ContentSafetyPort` 接入。
+官方 Anthropic P0 完成后，再以新 adapter 支持 Codex/OpenAI Responses；新增协议必须复用 physical identity、current snapshot、credential repository 和资源限制，不改变容器零 secret 原则。

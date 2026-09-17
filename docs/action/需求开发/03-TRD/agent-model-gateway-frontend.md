@@ -1,82 +1,48 @@
-# Agent 多模型统一网关 — 前端 TRD
+# Agent Node 内嵌模型代理 — 前端 TRD
 
 > 状态: 草稿 | 日期: 2026-09-17
 
 ## 关联文档
 
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 后端 TRD: [模型网关后端](./agent-model-gateway-backend.md)
-- 接口契约: [Agent 多模型统一网关 API](../05-接口与数据契约/agent-model-gateway-api.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 数据 TRD: [数据与凭据解析](./agent-model-gateway-data.md)
+- 流程: [模型访问与凭据切换流程](../06-交互与流程/agent-model-gateway.md)
+- 决策记录: [模型代理决策](../10-决策记录/agent-model-gateway-decisions.md)
 
-## 概述
+## 范围
 
-前端复用现有 Model Provider 管理页与 Agent ModelSelector，只增加 Runtime 兼容性、逻辑模型状态和明确错误反馈，不在浏览器处理 Gateway token 或 Provider 凭据。
+前端不直接调用 Node 模型 listener，也不接触 Provider secret。其职责是让模型凭据选择成为显式、可保存、可切换、可阻断发布的配置状态，并对旧 snapshot 给出可行动提示。
 
-## 产品界面
+## 编辑态
 
-### Model Provider 页面
+- 模型选择组件同时提交 `plugin_id`、`model_provider`、`model` 和 `credential_ref {type,id,provider}`。
+- 不显示或回传密钥明文；凭据列表只展示名称、类型和可用状态。
+- 已选择凭据被删除或不可达时显示失效状态，不自动切换租户默认凭据。
+- 修改 provider/model 时清空不兼容的 ref，要求用户重新选择。
+- 修改 credential_ref 后显示“保存后将重建运行实例/使当前会话中断”的明确提示。
 
-在已有 Provider/Model 项上展示：
+## 旧 Snapshot 体验
 
-- 可用于 Claude Agent SDK；
-- 可用于 Codex；
--兼容等级：Full/Standard/Basic/Unsupported；
--验证版本和最近验证时间；
--配置投影状态；
--不可用原因。
+旧配置含模型但无显式 ref 时：
 
-Provider 配置、凭据创建/切换/删除仍沿用现有界面。
+1. 页面正常打开并保留模型信息；
+2. 凭据字段显示“需要重新选择”；
+3. 保存和发布按钮进入阻断态并说明原因；
+4. 用户选择有效凭据后才允许保存；
+5. 保存创建新 snapshot，不改写历史 snapshot。
 
-### Agent 模型选择器
+## 发布体验
 
-- 根据当前 Agent Runtime 过滤模型。
-- 默认只展示达到生产门禁的模型。
-- Preview 可在明确警告下选择实验组合；Published 不允许绕过门禁。
-- 不展示 LiteLLM deployment、Provider credential ID 或 endpoint。
-- Claude 与 Codex 使用不同能力说明，不假定参数完全一致。
+发布前沿用后端权威校验。前端预检缺失 ref 以减少失败，但不得取代后端门禁。后端返回 ref missing、provider mismatch、credential unavailable 时映射为模型配置区错误，不显示内部表名、ref 原值或 secret 细节。
 
-### 错误反馈
+## P0 Provider 范围
 
-至少展示：
+界面仅把官方 Anthropic 标为 Agent Runtime 可用。其他 Provider 和 Codex 不应出现“已兼容”承诺；可显示“后续支持”但不可提交到 P0 Published。
 
-- 模型不兼容；
--模型未授权；
-- Provider 凭据失效；
--配置尚未投影；
--网关不可用；
--预算或限流；
--模型已禁用或卸载。
+## API 依赖
 
-不得展示上游 secret、内部 URL 或原始管理错误正文。
+继续复用 composer save/publish 与模型凭据枚举 API；运行聊天仍走现有 Preview/Published Session API。浏览器不得访问 internal listener 地址。
 
-## 状态与 API
+## 验证状态
 
-- 使用生成的 Console Query/Client 调用模型兼容性和逻辑模型 API。
-- query key 至少包含 tenant scope、runtime type 和环境门禁。
-- Provider credential mutation 成功后只刷新对应 Provider、投影和兼容状态。
-- 不在浏览器获取或缓存 Runtime token；Token 仅由控制面下发给受信运行链。
-
-## 修改范围
-
-| 区域 | 变更 |
-|---|---|
-| Model Provider 页面 | 增加 Runtime compatibility 和 projection status |
-| Agent ModelSelector | 按 runtime/compatibility 过滤，显示实验状态 |
-| 发布校验 UI | 显示阻塞原因并链接 Provider 配置 |
-| 类型/API hooks | 使用生成契约，不新增手写并行客户端 |
-
-## 非目标
-
-- 不提供 LiteLLM admin UI 镜像。
-- 不允许用户配置任意 Gateway URL。
-- 不在前端生成、展示或复制 Runtime token。
-- 不在本需求重做 Provider 凭据表单。
-
-## 验证方式
-
-- 不同 Runtime 得到不同候选模型集合。
-- Published 无法选择未达门禁模型。
-- Provider 凭据切换后状态正确刷新。
-- 所有错误文案不包含 secret 或内部 endpoint。
-- 现有 Provider 安装、配置、默认模型和搜索行为无回归。
+后端 `credential_ref` 门禁已有实现事实；本轮未完成前端真实交互验收。需补组件测试与浏览器 E2E：旧配置阻断、ref 切换、凭据删除、provider 切换、发布错误定位。故本文保持“草稿”。

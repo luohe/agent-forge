@@ -1,124 +1,61 @@
-# Agent 多模型统一网关测试验收
+# Agent Node 内嵌模型代理测试验收
 
-> 状态: 草稿 | 日期: 2026-09-17
+> 状态: 进行中 | 日期: 2026-09-17
 
 ## 关联文档
 
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 接口契约: [Agent 多模型统一网关 API](../05-接口与数据契约/agent-model-gateway-api.md)
-- 任务拆解: [Agent 多模型统一网关任务拆解](../07-任务拆解与排期/agent-model-gateway.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 接口契约: [模型代理接口与数据契约](../05-接口与数据契约/agent-model-gateway-api.md)
+- 流程: [模型访问与凭据切换流程](../06-交互与流程/agent-model-gateway.md)
+- 发布运维: [模型代理发布运维](../09-发布运维/agent-model-gateway.md)
+- 已知缺陷: [模型凭据环境变量泄漏](../11-系统缺陷/agent-runtime-model-credential-env-leak.md)
 
-## 1. P0 自动化验收
+## 自动化覆盖目标
 
-### 身份与授权
+### 单元测试
 
-- token 签名、issuer、audience、时效、JTI 和 policy version 校验。
-- Tenant A token 无法调用 Tenant B 模型。
-- App A token 无法用于 App B。
-- Claude token 无法调用仅授权给 Codex 的模型，反之亦然。
-- 空模型集合不等于全部模型。
-- Runtime token 无法访问管理 API。
--模型禁用、App 删除、generation 过期和发布撤销后请求拒绝。
+- physical identity：唯一 running container、network/endpoint 变化、标签缺失、旧 generation、伪造 forwarded headers。
+- runtime resolver：Node/instance/App/Agent/snapshot 状态、Preview/Published 分支、applied id/fingerprint、缺失/错配 ref。
+- credential repository：provider/model credential、tenant/provider/model/type 隔离、固定字段解密、非法 api_base、无 fallback。
+- adapter：字段 allowlist、服务端覆盖 model/api key/base、stream/non-stream、并发生命周期、错误映射。
+- Docker runtime：代理关闭 fail closed、Provider env 拒绝、control token 不进容器、internal bridge 属性。
+- composer/publish：旧 snapshot 阻断、ref 切换创建新 snapshot、发布再次校验并触发重建。
 
-### 凭据隔离
+### 集成与真实验收
 
-在真实 Agent 容器内验证以下位置均不存在长期 Provider key：
+| 场景 | 预期 | 当前证据 |
+|---|---|---|
+| 官方 Anthropic 非流式 | 返回兼容 JSON | 未完成真实验收 |
+| 官方 Anthropic 流式工具任务 | SSE 完整、工具链可用 | 未完成真实验收 |
+| 容器查 env/`/proc`/inspect/log/workspace | 无 Provider secret/真实上游 URL | 未完成真实容器验收 |
+| 容器 A 冒充 B（shared bridge） | 401/403 类稳定拒绝 | 未完成真实网络验收 |
+| 跨租户 credential_ref | 不存在/拒绝且不泄露 | 需 DB 集成测试 |
+| 旧 snapshot 无 ref | 保存/发布/运行阻断 | 单元逻辑已有，UI/E2E 未完成 |
+| 切换 ref | 新 snapshot，实例重建，新凭据生效 | 未完成端到端验收 |
+| 客户端中途断连 | upstream 关闭，slot 释放 | 未完成 |
+| stream idle timeout | 在 idle 阈值中止 | 配置存在，行为未证明 |
+| 超大响应/SSE event | 有界中止 | 尚未实现/验证 |
+| 本地 private-key mount | Node 可解密、容器不可读 | 未完成 |
+| 远程 storage private key | 多 Node 可解密且最小权限 | 未完成 |
+| 生产 DB role | 允许必要读/写，其他拒绝 | 未完成 |
+| per-instance Runner token | 跨 instance/generation 拒绝 | 尚未完成 |
 
-- `env`、`printenv`；
-- `/proc/self/environ`；
-- Bash 子进程；
-- MCP/插件子进程；
-- workspace 与 Claude 配置目录；
--容器 inspect；
-- Node/Runner/Gateway 日志和异常；
-- ensure/recreate HTTP payload；
-- config fingerprint、labels、metrics 和 traces。
+## 安全验收命令原则
 
-容器中仅允许出现短期 scoped token。
+在真实 Agent 容器内执行 `env`、读取 `/proc/1/environ` 与自身 environ、扫描 workspace/`.claude`、检查 Docker inspect 和日志。搜索真实 key 的 canary 值以及 `ANTHROPIC_API_KEY`、真实 `ANTHROPIC_AUTH_TOKEN`、上游 base URL。固定占位 auth 可出现，但必须证明其对 Provider 无权限。
 
-### 配置投影
+## 资源测试
 
-- Provider 级和 Model 级 credential 均能正确投影。
--凭据切换/轮换后新请求使用新版本，不重建 Agent 容器。
--投影失败不会产生半配置 deployment。
--投影可从 Dify 控制面幂等重建。
--删除或禁用 Provider 后新请求拒绝。
+- 请求体超过配置上限。
+- 非流式响应、单 SSE event、累计流超过限制。
+- 同一 identity 超并发、全局超并发、DB 查询并发饱和。
+- 100 次连接取消/超时后无 semaphore、socket、task 泄漏。
+- 长流持续有数据时不被 idle timeout 误杀；无数据时按阈值停止。
 
-## 2. Claude Agent SDK 真实链路
+## 验收判定
 
-- `/v1/messages` 非流式与 SSE 流式成功。
--多轮消息和基础 tool use/tool result 成功。
--并行/流式工具调用按候选模型能力验证。
--thinking/reasoning block 和 signature 跨轮保持。
-- `system`、tools、message block 未被重排。
-- prompt cache read/write token 可观察。
-- context management、structured output 按兼容矩阵执行。
--模拟长 thinking，ping 不被吞掉且流不被代理超时中止。
--注入未知 `anthropic-beta` 时 Gateway 不因固定 allowlist 删除。
--能力拒绝错误体保持 Runtime 可识别格式。
-- P1：`count_tokens` 精确；模型发现只返回授权模型且 3 秒内完成。
+P0 发布必须全部满足：官方 Anthropic真实任务、零 secret 负向测试、shared bridge 隔离、ref 迁移/发布门禁、断连/idle/响应限制、最小 DB 权限、private-key storage。Codex 不属于本期阻断项。
 
-## 3. Codex 真实链路
+## 当前结论
 
-- 使用 `wire_api="responses"` 完成基础任务。
-- SSE text delta、tool/function arguments 和终态顺序正确。
--完成读取文件、修改文件和运行测试的 Agent 闭环。
-- 429/5xx/timeout 时 retry/fallback 符合总预算。
-- P1：`previous_response_id` 固定到原 deployment。
-- P1：跨 credential reasoning item 不出现 encrypted content affinity 错误。
-- Response ID 不能跨 tenant/app/runtime 读取、继续或删除。
-
-## 4. 路由与故障
-
-- 同逻辑模型多个 deployment 正常分流。
--首选 deployment 故障后按 order 切换。
-- fallback 不访问 token ACL 外模型。
--跨模型 fallback 默认关闭。
-- Gateway/LiteLLM/Redis/DB/Provider 各类故障均产生稳定、可观测且不泄密的错误。
--双层 retry 总次数有界，不造成请求风暴。
-
-## 5. 可观测性
-
-- 可按 tenant/app/session/run/runtime 关联一次请求。
--同时记录 requested model 与 served model。
-- token、成本、TTFT、总耗时、retry/fallback 可查询。
--默认日志不保存完整 prompt、response、tool 参数和文件内容。
--所有 credential/token 字段均脱敏或只保存 hash。
-
-## 6. Guardrail 扩展边界验收
-
-本期只验证扩展性，不执行真实 Moderation：
-
-- `ContentSafetyPort` 可用 no-op adapter 替换，不影响 Agent 主链。
-- input/output/tool stage 和 `allow/block/redact/replace` 中性决策可序列化。
--流式 transport 能容纳未来安全事件和有限缓冲，不把未知事件视为协议错误。
--业务核心不 import Dify Moderation、LiteLLM Guardrails 或第三方安全 SDK。
--现有实时流行为在 no-op adapter 下无回归。
-
-## 7. 性能与高可用
-
--多副本共享限流和 affinity，无明显超发或状态漂移。
--单 Gateway/LiteLLM 实例退出后新请求由其他副本接管。
--流式响应不被 Nginx/Ingress 缓冲。
--长流断开后连接、订阅和并发额度释放。
--压测覆盖长流、长 thinking、并行子 Agent、大量短请求。
-
-## 8. 升级门禁
-
-以下任一版本变化都必须重跑兼容矩阵：
-
-- LiteLLM；
-- Claude Agent SDK/CLI；
-- Codex CLI；
-- Provider API 或目标模型版本。
-
-未验证组合保持 `UNSUPPORTED` 或 Preview，不进入默认生产路由。
-
-## 9. 发布退出标准
-
-- P0 自动化测试通过。
-- Claude 与 Codex 至少各一个生产候选模型完成真实链路。
--安全测试证明长期 Provider key 不进入 Agent 容器。
--双副本、故障、流式超时和回滚演练通过。
--兼容矩阵、配置版本和验证证据可追溯。
+当前只能确认代码与部分单元测试已存在，不能确认真实验收完成。需求状态保持“进行中”，凭据泄漏缺陷不得关闭。

@@ -15,6 +15,7 @@ runtime — never persisted here.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 from pathlib import Path
@@ -25,11 +26,17 @@ from core.agent_sdk.adapters.docker_app_runtime import (
     DockerAppRuntime,
     DockerContainerCleaner,
     DockerContainerIndex,
+    RunnerTokenStore,
     create_docker_client,
+    detect_container_network,
+    ensure_internal_network,
 )
+from core.agent_sdk.application.attachments.contracts import AttachmentScope
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app
+
+_MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
 
@@ -47,7 +54,24 @@ def sample_resources(apps_root: str) -> dict[str, float | int]:
     }
 
 
-def build_node_app(*, runner_token: str, control_token: str | None = None) -> web.Application:
+def _initialize_node_extensions() -> None:
+    """Initialize process-global storage and Redis adapters required by Node services."""
+    from app_factory import create_flask_app_with_configs
+    from extensions import ext_redis, ext_storage
+
+    flask_app = create_flask_app_with_configs()
+    ext_redis.init_app(flask_app)
+    ext_storage.init_app(flask_app)
+
+
+def build_node_app(
+    *,
+    runner_token: str | None = None,
+    control_token: str | None = None,
+    docker_client=None,
+    model_proxy_gateway: str | None = None,
+    identity_forget=None,
+) -> web.Application:
     """Assemble the Node Agent app from configuration and the Docker runtime."""
     from configs import dify_config
 
@@ -67,25 +91,38 @@ def build_node_app(*, runner_token: str, control_token: str | None = None) -> we
     image = getattr(dify_config, "AGENT_APP_IMAGE", "agentforge-app:latest")
     layer_size = getattr(dify_config, "AGENT_APP_DEFAULT_LAYER_SIZE", "2G")
 
-    docker_client = create_docker_client()
+    docker_client = docker_client or create_docker_client()
+    proxy_enabled = dify_config.AGENT_NODE_MODEL_PROXY_ENABLED
+    if proxy_enabled and model_proxy_gateway is None:
+        gateway = ensure_internal_network(docker_client, dify_config.AGENT_NODE_MODEL_PROXY_NETWORK)
+        model_proxy_gateway = f"http://{gateway}:{dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT}"
+    runner_tokens = RunnerTokenStore()
+    runner_network = detect_container_network(
+        docker_client, excluded_network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK
+    )
     runtime = DockerAppRuntime(
         client=docker_client,
         image=image,
         runner_token=runner_token,
-        provider_env=_provider_env(),
         default_layer_size=layer_size,
         node_callback_url=internal_url,
-        node_control_token=control_token,
+        model_proxy_network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK if proxy_enabled else None,
+        runner_network=runner_network,
+        model_proxy_url=model_proxy_gateway if proxy_enabled else None,
+        model_proxy_default_model=dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL if proxy_enabled else None,
+        node_id=node_id,
+        identity_forget=identity_forget,
+        runner_tokens=runner_tokens,
     )
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
-    cleaner = DockerContainerCleaner(docker_client)
+    cleaner = DockerContainerCleaner(docker_client, identity_forget=identity_forget, node_id=node_id)
 
     def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> SecurePosixWorkspaceStore:
         if not data_path:
             raise ValueError("local_data_path is required")
         return SecurePosixWorkspaceStore(root=Path(data_path) / "workspace")
 
-    def attachment_store_factory(key: RuntimeInstanceKey, data_path: str, scope: object):
+    def attachment_store_factory(key: RuntimeInstanceKey, data_path: str, scope: AttachmentScope):
         # Imported here so the HTTP wiring remains mergeable while the attachment
         # domain/store lands independently on the main branch.
         from core.agent_sdk.node.attachment_store import NodeAttachmentStore
@@ -100,7 +137,7 @@ def build_node_app(*, runner_token: str, control_token: str | None = None) -> we
         node_id=node_id,
         container_manager=manager,
         runner_proxy=_build_runner_proxy(
-            locator=manager, node_id=node_id, apps_root=apps_root, runner_token=runner_token
+            locator=manager, node_id=node_id, apps_root=apps_root, runner_tokens=runner_tokens
         ),
         file_store_factory=file_store_factory,
         attachment_store_factory=attachment_store_factory,
@@ -156,38 +193,115 @@ def _redis_url(config: object) -> str:
     return build_redis_url(config)
 
 
-def _provider_env() -> dict[str, str]:
-    """Provider credentials forwarded into each container (runtime-injected only)."""
-    keys = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL")
-    return {key: os.environ[key] for key in keys if os.environ.get(key)}
-
-
-def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_token: str):
-    """Wire the real aiohttp Runner client behind the topology-aware RunnerProxy."""
+def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_tokens: RunnerTokenStore):
+    """Select a generation-bound Runner credential for every target runtime."""
     from core.agent_sdk.adapters.runner_http_client import RunnerHttpClient
     from core.agent_sdk.node.runner_proxy import RunnerProxy
 
+    def client_for_runtime(key, instance_id: str, generation: int):
+        return RunnerHttpClient(runner_token=runner_tokens.get(key, instance_id, generation))
+
     return RunnerProxy(
-        client=RunnerHttpClient(runner_token=runner_token),
+        client=None,
         locator=locator,
         node_id=node_id,
         apps_root=apps_root,
+        client_for_runtime=client_for_runtime,
     )
+
+
+def build_model_proxy_app(*, docker_client=None) -> web.Application:
+    """Build the Node-local runtime-facing listener using the existing Node DB connection."""
+    from configs import dify_config
+    from core.agent_sdk.node.model_proxy.credentials import SqlCredentialRepository
+    from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
+    from core.agent_sdk.node.model_proxy.identity import DockerContainerIdentityResolver
+    from core.agent_sdk.node.model_proxy.litellm_adapter import LiteLLMAnthropicAdapter
+    from core.agent_sdk.node.model_proxy.runtime_model import CurrentRuntimeModelResolver
+    from core.db.session_factory import SessionFactory
+
+    node_id = dify_config.AGENT_NODE_ID
+    if not node_id:
+        raise SystemExit("AGENT_NODE_ID is required for the Node model proxy")
+    resolver = DockerContainerIdentityResolver(
+        client=docker_client or create_docker_client(),
+        network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
+        node_id=node_id,
+    )
+    app = create_model_proxy_app(
+        identity_resolver=resolver,
+        model_resolver=CurrentRuntimeModelResolver(
+            session_factory=SessionFactory.create_session,
+            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
+        ),
+        credential_repository=SqlCredentialRepository(
+            session_factory=SessionFactory.create_session,
+            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
+        ),
+        adapter=LiteLLMAnthropicAdapter(
+            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY,
+            max_identity_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY,
+            first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
+        ),
+        request_body_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES,
+        stream_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS,
+        response_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES,
+        stream_event_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES,
+    )
+    app[_MODEL_IDENTITY_FORGET] = resolver.forget
+    return app
+
+
+async def _serve_apps(*, control_token: str) -> None:
+    from configs import dify_config
+
+    docker_client = create_docker_client()
+    proxy_runner: web.AppRunner | None = None
+    proxy_gateway: str | None = None
+    gateway_ip: str | None = None
+    identity_forget = None
+    if dify_config.AGENT_NODE_MODEL_PROXY_ENABLED:
+        gateway_ip = ensure_internal_network(docker_client, dify_config.AGENT_NODE_MODEL_PROXY_NETWORK)
+        proxy_gateway = dify_config.AGENT_NODE_MODEL_PROXY_URL or (
+            f"http://{gateway_ip}:{dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT}"
+        )
+        proxy_app = build_model_proxy_app(docker_client=docker_client)
+        identity_forget = proxy_app[_MODEL_IDENTITY_FORGET]
+        proxy_runner = web.AppRunner(proxy_app)
+    control_runner = web.AppRunner(
+        build_node_app(
+            control_token=control_token,
+            docker_client=docker_client,
+            model_proxy_gateway=proxy_gateway,
+            identity_forget=identity_forget,
+        )
+    )
+    try:
+        await control_runner.setup()
+        if proxy_runner is not None:
+            if gateway_ip is None:
+                raise RuntimeError("model proxy gateway address is unavailable")
+            bind_host = dify_config.AGENT_NODE_MODEL_PROXY_BIND_HOST or gateway_ip
+            await proxy_runner.setup()
+            await web.TCPSite(proxy_runner, bind_host, dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT).start()
+        await web.TCPSite(control_runner, dify_config.AGENT_NODE_BIND_HOST, dify_config.AGENT_NODE_BIND_PORT).start()
+        await asyncio.Event().wait()
+    finally:
+        try:
+            if proxy_runner is not None:
+                await proxy_runner.cleanup()
+        finally:
+            await control_runner.cleanup()
 
 
 def main() -> None:
     from configs import dify_config
 
-    runner_token = os.environ.get("AGENT_RUNNER_TOKEN")
-    if not runner_token:
-        raise SystemExit("AGENT_RUNNER_TOKEN is required (per-container Bearer token)")
     control_token = os.environ.get("AGENT_NODE_CONTROL_TOKEN") or dify_config.AGENT_NODE_CONTROL_TOKEN
     if not control_token:
         raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
-
-    host = getattr(dify_config, "AGENT_NODE_BIND_HOST", "0.0.0.0")
-    port = int(getattr(dify_config, "AGENT_NODE_BIND_PORT", 8100))
-    web.run_app(build_node_app(runner_token=runner_token, control_token=control_token), host=host, port=port)
+    _initialize_node_extensions()
+    asyncio.run(_serve_apps(control_token=control_token))
 
 
 if __name__ == "__main__":

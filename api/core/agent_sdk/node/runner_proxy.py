@@ -5,10 +5,11 @@ Runner (:8080) without interpreting it: SSE chunks are forwarded verbatim (Dify'
 ``data: {json}\\n\\n`` frames plus ``: ping`` comments). Message bodies are never
 parsed here — the Node Agent is a transport hop (contract §4).
 
-One Node hosts many App containers, each on its own random loopback port, so the
-proxy owns the topology: it resolves ``app_id → 127.0.0.1:{port}`` through the
-injected ``ContainerManager`` (ensuring the container exists first), then hands the
-resolved base URL to the injected HTTP ``client``. The client stays thin — it only
+One Node hosts many App containers. A host-mode Node uses each container's random
+loopback port, while a containerized Node uses the Runner's Docker-network
+``container_ip:8080`` endpoint. The proxy owns neither topology: it receives the
+resolved endpoint from the injected ``ContainerManager`` and hands the base URL to
+the injected HTTP ``client``. The client stays thin — it only
 speaks HTTP + Bearer against a base URL it is given, with no knowledge of apps or
 containers.
 
@@ -17,15 +18,16 @@ Backend-neutral: no ``claude_agent_sdk`` / ``docker`` import.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any, Protocol
 
 from core.agent_sdk.application.contracts import RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 
 
-class _RunnerEventStream(Protocol):
-    run_id: str | None
+class RunnerEventStream(Protocol):
+    @property
+    def run_id(self) -> str | None: ...
 
     def __aiter__(self) -> AsyncIterator[bytes]: ...
     async def close(self) -> None: ...
@@ -33,8 +35,8 @@ class _RunnerEventStream(Protocol):
 
 class _RunnerClient(Protocol):
     def stream_sse(self, base_url: str, path: str, body: dict[str, Any]) -> AsyncIterator[bytes]: ...
-    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]) -> _RunnerEventStream: ...
-    async def open_sse_get(self, base_url: str, path: str) -> _RunnerEventStream: ...
+    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]) -> RunnerEventStream: ...
+    async def open_sse_get(self, base_url: str, path: str) -> RunnerEventStream: ...
     def stream_sse_get(self, base_url: str, path: str) -> AsyncIterator[bytes]: ...
     async def request_bytes(self, base_url: str, path: str) -> tuple[bytes, dict[str, str]]: ...
     async def request_json(
@@ -48,9 +50,10 @@ class _RunnerClient(Protocol):
 
 
 class _ContainerLocator(Protocol):
-    """Resolves an App's container endpoint (read-only; never creates one)."""
+    """Resolves an App's container endpoint and physical generation."""
 
     async def self_check(self, key: RuntimeInstanceKey) -> RuntimeStatus | None: ...
+    def runtime_identity(self, key: RuntimeInstanceKey) -> tuple[str, int] | None: ...
 
 
 class RunnerNotReachableError(RuntimeError):
@@ -63,18 +66,30 @@ class RunnerProxy:
     def __init__(
         self,
         *,
-        client: _RunnerClient,
+        client: _RunnerClient | None,
         locator: _ContainerLocator,
         node_id: str,
         apps_root: str,
+        client_for_runtime: Callable[[RuntimeInstanceKey, str, int], _RunnerClient] | None = None,
     ) -> None:
         self._client = client
+        self._client_for_runtime = client_for_runtime
         self._locator = locator
         self._node_id = node_id
         self._apps_root = apps_root.rstrip("/")
 
+    def _runtime_client(self, key: RuntimeInstanceKey) -> _RunnerClient:
+        if self._client_for_runtime is None:
+            if self._client is None:
+                raise RunnerNotReachableError(key.app_id)
+            return self._client
+        identity = self._locator.runtime_identity(key)
+        if identity is None:
+            raise RunnerNotReachableError(key.app_id)
+        return self._client_for_runtime(key, *identity)
+
     async def _base_url(self, key: RuntimeInstanceKey) -> str:
-        """Resolve ``app_id`` to its Runner base URL (``http://127.0.0.1:{port}``).
+        """Resolve ``app_id`` to its host-loopback or Docker-network Runner URL.
 
         Resolves the endpoint via ``self_check`` ONLY — the proxy never creates a
         container. Container creation happens exclusively on the credentialed
@@ -94,14 +109,14 @@ class RunnerProxy:
         """Forward the Runner's message SSE stream chunk-by-chunk, unmodified."""
         base_url = await self._base_url(key)
         path = f"/sessions/{session_id}/messages"
-        async for chunk in self._client.stream_sse(base_url, path, body):
+        async for chunk in self._runtime_client(key).stream_sse(base_url, path, body):
             yield chunk
 
-    async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> _RunnerEventStream:
+    async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> RunnerEventStream:
         """Open the finite Runner Run stream before the Node commits HTTP 200."""
         base_url = await self._base_url(key)
         try:
-            return await self._client.open_sse_post(base_url, f"/sessions/{session_id}/runs", body)
+            return await self._runtime_client(key).open_sse_post(base_url, f"/sessions/{session_id}/runs", body)
         except Exception as exc:
             import aiohttp
 
@@ -109,11 +124,11 @@ class RunnerProxy:
                 raise RunnerNotReachableError(key.app_id) from exc
             raise
 
-    async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> _RunnerEventStream:
+    async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> RunnerEventStream:
         """Resolve and open the Runner events stream before the Node commits HTTP 200."""
         base_url = await self._base_url(key)
         try:
-            return await self._client.open_sse_get(base_url, f"/sessions/{session_id}/events")
+            return await self._runtime_client(key).open_sse_get(base_url, f"/sessions/{session_id}/events")
         except Exception as exc:
             import aiohttp
 
@@ -133,7 +148,7 @@ class RunnerProxy:
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
         """POST a message to the Runner for injection; returns the JSON ack."""
         base_url = await self._base_url(key)
-        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/messages", body)
+        return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/messages", body)
 
     async def get_attachment_content(
         self, key: RuntimeInstanceKey, session_id: str, message_uuid: str, block_index: int, *, download: bool
@@ -141,13 +156,13 @@ class RunnerProxy:
         base_url = await self._base_url(key)
         query = "?download=true" if download else ""
         path = f"/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content{query}"
-        return await self._client.request_bytes(base_url, path)
+        return await self._runtime_client(key).request_bytes(base_url, path)
 
     async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]:
         """Ask the Runner to stop the optionally identified active run."""
         base_url = await self._base_url(key)
         body = {"run_id": run_id} if run_id is not None else {}
-        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
+        return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
 
     async def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
@@ -159,21 +174,23 @@ class RunnerProxy:
         control plane can translate it — it is NOT folded into not-reachable.
         """
         base_url = await self._base_url(key)
-        return await self._client.request_json(
+        return await self._runtime_client(key).request_json(
             "POST", base_url, f"/sessions/{session_id}/interactions/{request_id}/resolve", decision
         )
 
     async def set_permission_mode(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
         """Forward a permission-mode switch control command to the Runner (§4.2)."""
         base_url = await self._base_url(key)
-        return await self._client.request_json(
+        return await self._runtime_client(key).request_json(
             "POST", base_url, f"/sessions/{session_id}/runtime/permission-mode", body
         )
 
     async def set_model(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
         """Forward a model switch control command to the Runner (§4.3)."""
         base_url = await self._base_url(key)
-        return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/runtime/model", body)
+        return await self._runtime_client(key).request_json(
+            "POST", base_url, f"/sessions/{session_id}/runtime/model", body
+        )
 
     async def drain(self, key: RuntimeInstanceKey, timeout: float) -> dict[str, Any]:
         """Gracefully drain the app's in-flight runs just before container teardown.
@@ -201,7 +218,7 @@ class RunnerProxy:
         # out first (Release It!: client timeout > server work budget).
         client_timeout = aiohttp.ClientTimeout(total=timeout + 1.0)
         try:
-            return await self._client.request_json(
+            return await self._runtime_client(key).request_json(
                 "POST", base_url, "/drain", {"timeout": timeout}, timeout=client_timeout
             )
         except aiohttp.ClientConnectionError:
@@ -221,7 +238,7 @@ class RunnerProxy:
 
         base_url = await self._base_url(key)
         try:
-            return await self._client.request_json("GET", base_url, "/sessions")
+            return await self._runtime_client(key).request_json("GET", base_url, "/sessions")
         except aiohttp.ClientConnectionError as exc:
             raise RunnerNotReachableError(key.app_id) from exc
 
@@ -239,6 +256,6 @@ class RunnerProxy:
 
         base_url = await self._base_url(key)
         try:
-            return await self._client.request_json("GET", base_url, f"/sessions/{session_id}/messages")
+            return await self._runtime_client(key).request_json("GET", base_url, f"/sessions/{session_id}/messages")
         except aiohttp.ClientConnectionError as exc:
             raise RunnerNotReachableError(key.app_id) from exc

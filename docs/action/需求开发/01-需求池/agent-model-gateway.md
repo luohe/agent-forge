@@ -1,70 +1,60 @@
-# Agent 多模型统一网关
+# Agent Node 内嵌模型代理
 
-> 状态: 草稿 | 优先级: P0（对外开放前必做） | 日期: 2026-09-17
+> 状态: 进行中 | 优先级: P0 | 日期: 2026-09-17
 
 ## 关联文档
 
 - 总体规划: [AgentForge 开发路线图](../00-总体规划/roadmap.md)
-- 配置运行时路线: [Agent 完整配置接入运行时](../00-总体规划/agent-config-runtime-roadmap.md)
-- 前置需求: [Agent 配置注入](./agent-config-injection.md)
-- 相邻需求: [Agent 密钥库](./agent-secret-store.md)、[Agent Runtime 网络出口隔离](./agent-runtime-network-quota-hardening.md)、[Agent 发布数据层](./agent-publish-data-layer.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 架构设计: [Node 内嵌模型代理架构](../04-架构设计/agent-model-gateway-architecture.md)
+- 测试验收: [模型代理测试验收](../08-测试验收/agent-model-gateway.md)
+- 决策记录: [模型代理决策](../10-决策记录/agent-model-gateway-decisions.md)
 - 已知缺陷: [模型凭据环境变量泄漏](../11-系统缺陷/agent-runtime-model-credential-env-leak.md)
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 决策记录: [Agent 多模型统一网关决策](../10-决策记录/agent-model-gateway-decisions.md)
 
-## 一句话
+## 一句话需求
 
-在所有 Agent Runtime 与模型 Provider 之间建设共享模型数据面：Agent 容器只持有短期、最小权限的平台令牌，通过各自原生协议访问 AgentForge Model Gateway；长期 Provider 凭据留在受信服务端，并由 LiteLLM 完成多 Provider 协议适配与路由。
+在 Agent Node 进程内增加仅面向本机 Agent 容器的模型代理 listener，由 Node 按容器物理身份、租户、当前配置快照和显式 `credential_ref` 解析 Provider 凭据并调用模型，使 Agent 容器保持零 Provider secret。
 
-## 背景
+## 背景与问题
 
-当前 Claude Agent 容器会收到 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN`。容器同时开放 Bash、MCP 和插件能力，因而 Agent 或提示词注入可以读取并外带长期 Provider 凭据。这是已确认的高严重度运行时边界缺陷。
+现有配置注入曾把 `ANTHROPIC_API_KEY`、真实 auth token 和上游 endpoint 放进 Agent 容器。容器内 Bash、插件或被提示词注入的 Agent 可直接读取并外带，突破租户模型凭据边界。旧设计提出独立 Gateway、独立 LiteLLM 服务和 Runtime 短 token，但增加部署面、第二套认证和集中故障域，现已否决。
 
-同时，平台后续需要接入 Codex 等其他 Agent Runtime。若继续为每个 Runtime 单独注入 Provider 凭据并实现 Provider 适配，将重复建设认证、协议转换、路由、限流、成本和审计能力。
+## P0 范围
 
-## 目标
-
-- Provider 长期凭据不进入 Agent 容器环境、命令行、文件系统或工具上下文。
-- Claude Agent SDK 使用 Anthropic Messages API，Codex 使用 OpenAI Responses API。
-- 多种 Runtime 共享统一的逻辑模型、模型授权、路由、预算、限流和审计数据面。
-- 复用 Dify Model 的 Provider 目录、凭据管理、租户隔离和模型配置能力。
-- 通过兼容等级和回归矩阵管理非原生模型，不把“协议可转换”宣传为“能力完全等价”。
-
-## 范围
-
-### P0
-
-- 独立部署 LiteLLM 模型数据面。
-- 建立 AgentForge Model Gateway 业务边界。
-- Claude `/v1/messages` 与 Codex `/v1/responses` 双原生协议入口。
-- Runtime 短期令牌和 tenant/app/runtime/model ACL。
-- Provider 长期凭据服务端托管，不再注入 Agent 容器。
-- 流式响应、工具调用、错误透传、基础用量与审计。
-- 精确版本锁定和双协议回归门禁。
-
-### P1
-
-- `/v1/messages/count_tokens` 和授权范围内的 `/v1/models`。
-- 同模型多部署、重试、冷却和 fallback。
-- 预算、RPM、TPM、并发限制。
-- Provider/模型兼容矩阵自动化。
-- Codex Responses 状态与部署亲和性。
+- Agent Node 同进程、独立 internal listener 提供 Anthropic Messages `/v1/messages`。
+- LiteLLM 仅作为 Node 内 Python SDK adapter，不运行独立服务。
+- 以真实 socket peer IP 和 Docker 标签识别 instance、role、generation；拒绝转发身份头。
+- 从当前 active snapshot 读取模型与显式 `credential_ref`，精确按 tenant/provider/ref 查询并解密。
+- 官方 Anthropic `langgenius/anthropic/anthropic` 为 P0；`anthropic` 仅作历史 canonical alias。
+- 容器只得到代理地址、逻辑模型名和非秘密占位认证值，不得到 Provider secret 或上游 URL。
+- 保存、切换、发布均以显式 `credential_ref` 为门禁；旧 snapshot 不猜测默认凭据。
+- 专用 internal Docker bridge、请求体上限、全局/实例并发限制、流式 idle timeout 与断连清理。
 
 ## 非目标
 
-- 首期不承诺所有非 Claude 模型完整驱动 Claude Agent SDK。
-- 不在 AgentForge 自研全部 Provider 协议转换器。
-- 不让 LiteLLM接管 AgentForge 的租户、App、发布和 RBAC 规则。
-- 不在本需求中把 Embedding、Rerank、STT、TTS 强制迁入 LiteLLM。
-- 本期不接入 Moderation/内容安全执行逻辑，但必须保留独立 Guardrail 扩展边界：输入进入 Agent 前、输出返回调用方前，以及可选的工具调用前后均可挂接中性 `ContentSafetyPort`；不得把“模型流必须无条件直接返回”固化为不可扩展契约。
-- 不与 `env.secret_refs` 密钥库合并；二者只可复用基础安全设施。
+- 不建设独立 Agent Model Gateway 或 LiteLLM 服务。
+- 不签发第二套 Gateway/Runtime token；身份来自受限网络和容器物理绑定。
+- P0 不支持 Codex/OpenAI Responses，也不承诺任意 Provider 兼容；Codex 后移。
+- 不在本需求建设通用 secret store、预算计费或自动 fallback。
 
-## 退出条件
+## 安全硬约束
 
-- Agent 容器中无法通过 `env`、`/proc/self/environ`、Bash、MCP、插件、workspace、日志或容器 inspect 获取长期 Provider 凭据。
-- Claude Agent SDK 和 Codex 分别通过原生协议完成真实流式工具任务。
-- Runtime token 只能访问绑定的 tenant/app/runtime/model，过期、撤销和越权均拒绝。
-- Provider 凭据轮换无需重建容器或重新注入明文长期凭据。
-- fallback 不得越过模型 ACL。
-- 未通过兼容矩阵的 Runtime/Provider/Model 组合不能进入默认生产路由。
+1. Agent 容器及其 inspect、日志、workspace 中不得出现 Provider secret。
+2. `AGENT_NODE_CONTROL_TOKEN` 仅用于控制面到 Node，禁止注入容器。
+3. Runner Bearer token 仅用于 Node 到容器 Runner；目标是 per-instance、generation-bound，不能充当 control token 或模型凭据。
+4. shared bridge 上不同容器即使可互访，也不能仅凭网络位置冒充他人；每次模型请求必须绑定 peer IP、容器标签和数据库当前 owner chain。
+5. Node 解密 tenant 凭据所需 RSA private key：本地存储部署只读挂载 `privkeys/`；远程对象存储部署通过受控 storage 配置读取，不复制进 Agent 容器。
+6. 生产数据库使用 Node 专用最小权限 role；如职责无法安全合并，则拆分控制面连接与模型代理只读连接。
+
+## 当前实施事实
+
+代码已包含 Node 内嵌 listener、internal bridge、Docker peer identity、当前快照 JOIN 校验、精确凭据仓储、LiteLLM Anthropic adapter、容器 Provider env 拒绝和保存/发布 `credential_ref` 门禁。独立 Gateway 代码与启动面正在移除。
+
+## 未完成退出条件
+
+- [ ] 真实官方 Anthropic 流式工具任务通过。
+- [ ] 真实容器负向验证 env、`/proc`、inspect、日志和 workspace 均无 Provider secret。
+- [ ] shared bridge 跨容器冒充、旧 generation、跨租户 credential_ref 均被拒绝。
+- [ ] stream idle timeout、客户端断连、响应字节限制和并发释放完成实测；当前仅请求体限制明确落地，响应限制仍需实现/确认。
+- [ ] Node 专用数据库权限与 tenant RSA private key 部署方式完成生产验证。
+- [ ] Runner token 收敛为 per-instance/generation，completion callback 安全恢复；当前 callback 关闭。

@@ -4,7 +4,7 @@
 >
 > 已交付（分支 `feat/agent-config-injection`，后端 297 测试通过，commit `c423f095`）：设计一 3-管道（模型名/凭证/endpoint 接线）、设计二 L1/L2 结构化注入、设计四 env.variables、第二刀 refresh_config 重建闭环。
 > 未做 / 已拆出（不计入本 TRD 完成度）：设计三 HITL 双向通道（含 permission 语义拆分与 AskUserQuestion / ExitPlanMode 解禁）→ [agent-permission-hitl](../01-需求池/agent-permission-hitl.md)；E-3 Publish + role-aware resolver + C-4 provider 校验 → [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md)；L3 文件能力 → [agent-workspace-files](../01-需求池/agent-workspace-files.md)。System/rate-limit notice 后端已有部分实现，前端/E2E 闭环不计入第一刀。
-> 实现偏差（与本 TRD 初稿不同，已按实际落地）：SDK 启动参数用单一 JSON env `AGENT_RUNNER_LAUNCH_CONFIG`（非分键）；config→env 解析在 `create_agent_app_instance_task.py` 而非独立 resolver；配置变更用 destroy+rebuild（`/recreate` 端点，保留数据目录）而非 fingerprint 智能判断。
+> 实现偏差（与本 TRD 初稿不同，已按实际落地）：SDK 启动参数用单一 JSON env `AGENT_RUNNER_LAUNCH_CONFIG`（非分键）；配置变更用 destroy+rebuild（`/recreate` 端点，保留数据目录）而非 fingerprint 智能判断。最重要的后续替代：本 TRD 早期描述的 Provider key/真实 endpoint 经 `runtime_env` 注入容器已被 [Agent Node 内嵌模型代理](./agent-model-gateway-backend.md) 取代；当前目标态禁止 Provider secret 进入容器，模型凭据由 Node 按显式 `credential_ref` 解析。
 
 > **代码基线**：本 TRD 的所有落点在 2026-08-31 对当前代码查实（含本会话已改的 `agent_runner.py` model 兜底、`container_manager.ensure` 缓存校验）。**文档不等同代码事实**——实现前仍需回查文件与当前锁定的 SDK 0.2.152。
 
@@ -54,7 +54,7 @@ HITL/permission、Publish/role-aware resolver 与 L3 文件能力是独立需求
 
 ### 设计一：3-管道（配置解析 + ensure 参数化）
 
-**目标**：容器启动时带的是"这个 App 按其租户+配置解析出的 model/key/endpoint"，而非"节点 host env 冻结值"。
+**历史目标（已被后续架构替代）**：第一刀曾让容器启动时携带这个 App 的 model/key/endpoint，而非节点 host env 冻结值。**当前有效目标**是 snapshot 只保存模型与 `credential_ref`，Agent 容器只携带 Node 代理地址、逻辑模型名和无权限占位 auth；Node 在请求时解析真实 model/key/endpoint。下列旧 3-管道细节仅用于解释 `c423f095` 的历史实现，不得作为新实现指导。
 
 **新增：容器配置解析器（控制面，容器外）**。在 provision 入口按 owner chain 解析出一份 per-App 运行配置。放在 service 层（`agent_app_instance_service` 附近或新建 `agent_runtime_config_resolver`），职责：
 
@@ -260,8 +260,9 @@ Node Agent（容器外，节点进程）
 
 ## 配置变更
 
-- **新增容器 env 键（per-App，provision 注入）**：`AGENT_RUNNER_SYSTEM_PROMPT` / `AGENT_RUNNER_PERMISSION_MODE` / `AGENT_RUNNER_ALLOWED_TOOLS` / `AGENT_RUNNER_MAX_TURNS` / `AGENT_RUNNER_EFFORT`（L1/L2 注入来源方案 a）；`ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`（per-App 覆盖 node 级）；App 声明的 env.variables。
-- **移除/降级**：生产 `agent_node.py:_provider_env` 不再从 host env 取真 `ANTHROPIC_API_KEY`（保留平台托管 fallback 路径）。**这是行为变更**——部署侧需确认租户凭证解析已就绪再切，否则容器起来无 key。分阶段：先让 per-App 注入生效并验证，再摘 node 级 key。
+- **结构化配置 env**：`AGENT_RUNNER_LAUNCH_CONFIG` 与 App 声明的普通 `env.variables` 继续属于配置注入；平台保留键不可被覆盖。
+- **模型代理 env**：容器仅可获得 Node internal listener 的 `ANTHROPIC_BASE_URL`、非秘密占位 `ANTHROPIC_AUTH_TOKEN` 和逻辑 `ANTHROPIC_MODEL`。`ANTHROPIC_API_KEY`、真实 Provider token 和真实上游 URL 全部禁止。
+- **无 fallback**：Node model proxy 关闭或不可达时容器创建/模型调用 fail closed，不回退 node host env、tenant secret 或平台托管 secret。
 - 无 DB migration（`AgentConfigSnapshot`/`active_config_*` 列已存在；publish 只是首次写 True）。
 
 ## 验证方式
@@ -288,7 +289,7 @@ Node Agent（容器外，节点进程）
 | **HITL 必须与去 bypass 同批**，否则非 bypass 会话卡死 | 会话挂起无人接 | 设计二"去 bypass"与设计三绑定上线；审批超时按 deny 兜底 |
 | **can_use_tool 挂起期间新消息/回答的队列语义** | 死锁或回答被 `_run_done` 挡住 | `AnswerPermissionCommand` 不走 `_run_done` 门；future 跨 reader/writer 单线程安全；加超时 |
 | system_prompt 过长塞 env 的长度限制 | env 注入失败 | 评估长度；过长回退容器内配置文件（方案 b） |
-| provision_config 明文含 api_key 入内存/日志 | 凭证泄漏 | fingerprint 用 key 的 hash 不用明文；DTO 不进 log；沿用旧链"api_key 只在内存"纪律 |
+| 历史 provision_config/runtime_env 含 api_key | 凭证泄漏 | 当前由 Node 内嵌模型代理消除该通道；Docker runtime 拒绝 Provider key/auth/base URL，凭据只在 Node 解密和上游调用的短生命周期内存中出现 |
 | 路径甲：edit/published 共用容器 + transcript | 编辑污染"发布版行为"、L3 上线即污染 | 一期内部可忍（记账）；留 role 钩子；L3 上线时同步做双实例 |
 | 缩小 ALL_TOOLS 破坏依赖全量工具的现有 preview | 现有会话工具不可用 | 空配置兜底语义待 PRD 确认（默认全量 vs 最严）；灰度 |
 

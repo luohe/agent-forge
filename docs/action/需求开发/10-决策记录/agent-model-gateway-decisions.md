@@ -1,147 +1,84 @@
-# Agent 多模型统一网关决策
+> 状态: 进行中 | 日期: 2026-09-17
 
-> 状态: 草稿 | 日期: 2026-09-17
+# Agent Node 内嵌模型代理决策记录
 
 ## 关联文档
 
-- 需求来源: [Agent 多模型统一网关](../01-需求池/agent-model-gateway.md)
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 前序决策: [Agent 配置注入决策](./agent-config-injection-decisions.md)、[App 容器运行时决策](./claude-agent-sdk-client-migration-app-runtime-decisions.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 架构设计: [Node 内嵌模型代理架构](../04-架构设计/agent-model-gateway-architecture.md)
+- 接口契约: [模型代理接口与数据契约](../05-接口与数据契约/agent-model-gateway-api.md)
+- 发布运维: [模型代理发布运维](../09-发布运维/agent-model-gateway.md)
 
-## 背景
+## ADR-1：模型代理内嵌 Agent Node
 
-现有实现将 Provider 长期凭据注入可执行 Bash/MCP/插件的 Agent 容器。与此同时，未来 Claude Agent SDK、Codex 等 Runtime 需要共享多 Provider 模型能力。本 ADR 选择新的模型访问边界。
+**背景**：独立 Gateway 增加部署、发现、认证和集中故障域，而每个运行容器已归属唯一 Node。
 
-## ADR-1：采用共享 LiteLLM 数据面
+**决策**：模型代理与 Node control surface 同进程、不同 listener。model listener 只绑定 internal bridge gateway IP。
 
-### 决策
+**后果**：减少服务数并把故障域限制到 Node；每个 Node 必须具备 DB、storage、Docker 与 Provider 出站能力。
 
-LiteLLM 作为独立共享服务部署在所有 Agent Runtime 之下、模型 Provider 之上。不得嵌入每个 Agent 容器，也不得绑定到单一 Runtime adapter。
+## ADR-2：LiteLLM 作为 SDK，不部署服务
 
-### 原因
+**决策**：P0 通过 `litellm.anthropic_messages` adapter 调 Provider，不运行 LiteLLM Proxy Server。
 
-- 已提供 Anthropic Messages、OpenAI Responses 和多 Provider adapter。
-- 避免平台重复实现协议转换、路由、fallback 和成本统计。
-- 独立服务便于版本锁定、容量治理和多 Runtime 复用。
+**后果**：租户、snapshot、credential_ref 和授权始终由 AgentForge 掌握；LiteLLM 类型不得渗入内层 contract。
 
-### 后果
+## ADR-3：不引入 Gateway/Runtime 第二套 token
 
-新增关键基础设施依赖，需配置高可用、版本回归和故障隔离。LiteLLM 文档中的“支持”不替代 AgentForge 的真实兼容验证。
+**决策**：model listener 用真实 socket peer IP、Docker endpoint/labels 和数据库 owner chain授权。拒绝 forwarded identity headers。
 
-## ADR-2：AgentForge 保留独立业务 Gateway
+**后果**：没有 token 签发/轮换系统；shared bridge 不是信任边界，必须持续验证跨容器冒充。占位 Anthropic auth 是非秘密值。
 
-### 决策
+## ADR-4：三类 token/凭据严格分界
 
-Runtime 不直接持有 LiteLLM master key，也不直接访问管理面。AgentForge Model Gateway 位于 Runtime 与 LiteLLM 之间，负责短期令牌、tenant/app/runtime/model 授权、逻辑模型映射和审计归属。
+**决策**：control token 只用于控制面→Node；Runner token 只用于 Node→Runner并应 per-instance/generation；Provider secret 只在 Node→Provider。completion callback 不得复用 control token，安全凭据就绪前关闭。
 
-### 原因
+**后果**：需要后续完成 Runner token 收敛，但不能用它阻塞零 Provider secret 主链。
 
-LiteLLM 的 team/key 模型不能替代 AgentForge 的 App owner chain、发布状态、runtime role 和产品权限。把业务规则写进 LiteLLM 配置会造成领域边界倒置和供应商锁定。
+## ADR-5：P0 只支持官方 Anthropic
 
-### 后果
+**决策**：仅接受官方 provider canonical name及历史 alias；Codex/OpenAI Responses 后移。
 
-Gateway 必须保持轻量，不自行重写复杂模型协议；协议 body 和 stream 原则上透明转发给 LiteLLM。
+**后果**：先以一个协议建立安全边界和真实验收；后续 Codex 通过独立 adapter/契约扩展，不伪装成 Anthropic兼容。
 
-## ADR-3：不同 Agent Runtime 保持原生 wire protocol
+## ADR-6：显式 credential_ref 是保存、发布、运行硬门禁
 
-### 决策
+**决策**：snapshot 必须保存 ref type/id/provider；按 tenant/provider/ref 精确查询，不枚举、不默认、不 fallback。
 
-- Claude Agent SDK 使用 Anthropic Messages。
-- Codex 使用 OpenAI Responses。
-- 后续 Runtime 优先使用其正式原生协议。
+**后果**：凭据切换产生新 snapshot并触发实例漂移重建；凭据删除会 fail closed。
 
-### 原因
+## ADR-7：旧 snapshot 不自动迁移
 
-Agent Runtime 对 thinking、tool event、cache、session 和 streaming 语义有不同依赖。强制统一成 Anthropic 或 Chat Completions 会损失能力并扩大平台翻译责任。
+**决策**：缺少 ref 的旧 snapshot 由管理员重新选择并保存，历史 snapshot 不改写。
 
-### 后果
+**后果**：迁移期部分 Agent 暂不可运行/发布，但避免多凭据场景下不可审计的自动授权。
 
-Gateway 对外存在多个协议入口，但共享统一鉴权、逻辑模型、路由和审计核心。
+## ADR-8：复用 tenant RSA 加密，Node 获得受控 private-key storage
 
-## ADR-4：长期 Provider 凭据不进入 Agent 执行环境
+**决策**：本地 storage 将 `privkeys/` 只读挂载给 Node；远程 storage 通过受控配置/工作负载身份读取。Agent 容器永不获得 private key或 storage credential。
 
-### 决策
+**后果**：Node 成为受信解密边界；必须做备份恢复、扩容、轮换和 Redis 短缓存安全验证。
 
-Agent 容器仅持有短期 scoped token 和 Gateway 地址。Provider 长期 key 只存在于 Dify 凭据库、Secret Manager 或受信 Gateway/LiteLLM 侧。
+## ADR-9：数据库权限最小化
 
-此决策显式取代 App Runtime ADR-6 中“第一期接受 API Key 注入容器”的临时安全例外；App 绑定 Node、每 App 容器和 AppRuntime 抽象继续有效。
+**决策**：优先拆分 model proxy 只读连接与 Node control/heartbeat 写连接；若暂不能拆，使用明确表级最小读写 role，禁止全库 owner。
 
-### 禁止
+**后果**：生产权限是发布门禁，不以“同进程”作为放宽理由。
 
-长期 key 不得进入：
+## ADR-10：Shared bridge 只解决可达性
 
-- 容器环境变量；
-- 命令行；
-- workspace 或 Claude 配置目录；
-- Agent prompt/tool context；
-- Runtime 请求 payload；
-- 日志、trace、异常、容器 label 或 fingerprint。
+**决策**：P0 可共享 internal bridge，但每请求必须按 peer IP定位唯一容器并校验 generation、owner chain、active/applied snapshot。
 
-### 后果
+**后果**：需要跨容器攻击测试和 identity cache 失效；未来 per-instance network只能加强，不能替代授权。
 
-凭据轮换不再要求重建 Agent 容器；Gateway 不可用时必须 fail-closed，禁止回退旧 key 注入路径。
+## ADR-11：所有输入输出与生命周期必须有界
 
-## ADR-5：Dify Model 是控制面，不是 Agent 主推理循环
+**决策**：请求体、字段、全局/实例/DB 并发、stream idle、非流式响应、单事件、累计流量和断连清理均为硬约束。
 
-### 决策
+**后果**：当前请求体/并发已有实现，idle实际应用与响应限制尚未完成，因此 ADR 与整体状态保持“进行中”。
 
-复用 Dify Model 的 Provider 目录、凭据、模型配置、Tenant/RBAC 和插件生命周期。Claude/Codex 的主模型请求进入 Model Gateway/LiteLLM，不再由 Dify `ModelManager` 或 Plugin LLM invocation 驱动 Agent loop。
+## ADR-12：禁止不安全回滚
 
-Embedding、Rerank、STT、TTS 暂时保留独立 PluginModelRuntime 路径，后续按能力端口迁移。Moderation 本期不接入执行链，但保留独立 Guardrail/`ContentSafetyPort` 边界，不归入 Agent 主模型协议。
+**决策**：代理不可用时 fail closed，不回退 Provider env；发布回滚也不能恢复独立 Gateway 双 token 或容器 secret 注入。
 
-### 后果
-
-需要建立 Dify Model 配置到逻辑模型和 LiteLLM deployment 的受控投影，不能让 LiteLLM 反向成为产品事实源。
-
-## ADR-6：兼容性按组合分级，而非按 Provider 类型推断
-
-### 决策
-
-兼容记录的最小键为：
-
-```text
-runtime type/version + gateway version + provider + model
-```
-
-等级为 `FULL / STANDARD / BASIC / UNSUPPORTED`。未验证组合默认不支持生产发布。
-
-### 原因
-
-协议可转换不代表模型能正确支持 Claude/Codex 的工具、reasoning、缓存和上下文行为；网关和 Runtime 升级也会改变兼容性。
-
-## ADR-7：Fallback 优先保持模型语义
-
-### 决策
-
-优先同模型跨渠道或跨 deployment fallback。跨模型家族 fallback 默认关闭，仅在目标模型达到相应兼容等级且产品策略显式允许时启用。
-
-所有 fallback 都必须重新执行模型 ACL，并启用 LiteLLM 的 fallback access enforcement。
-
-## ADR-8：内容安全作为独立 Guardrail 扩展
-
-### 决策
-
-本期不实现 Moderation 调用和内容安全策略，但在输入、输出及可选工具调用边界保留中性 `ContentSafetyPort`。Agent use case 不依赖 Dify Moderation、LiteLLM Guardrails 或第三方安全 SDK；这些只作为外层 adapter。
-
-中性审核结果至少支持 `allow / block / redact / replace`，并携带原因、规则 ID 和审计 ID。流式契约不得写死为永久无条件透传，以允许后续逐块、句段缓冲或完整响应审核。
-
-### 后果
-
-本期模型网关不因 Moderation 增加延迟或范围，但后续接入无需重构 Agent Runtime、Gateway 授权核心或客户端终态模型。
-
-## ADR-9：与 Agent Secret Store 分离
-
-### 决策
-
-本需求只治理模型 Provider 凭据的消费边界；`agent-secret-store` 继续治理 Agent 工具和脚本使用的 `env.secret_refs`。
-
-两者可共享 KMS、Secret Manager 或 token 基础设施，但不共享“把明文 secret 注入 Agent 容器”的默认行为。
-
-## 待验证而非已确认事项
-
-- LiteLLM 具体版本及许可证、Enterprise 功能边界。
-- Codex Responses 状态端点和 `previous_response_id` 是否纳入首期。
-- Provider 凭据采用同步到 LiteLLM，还是 Gateway 请求期动态解析。
-- Gateway 独立进程还是 API 内部独立部署单元。
-- 非 Claude 模型驱动 Claude Agent SDK 的首批白名单。
+**后果**：故障时宁可暂停受影响 Agent，也不扩大凭据泄漏面。

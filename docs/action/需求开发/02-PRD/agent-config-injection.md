@@ -2,7 +2,7 @@
 
 > 状态: 已完成 | 日期: 2026-09-01
 >
-> 交付范围：C-1~C-3 / I-1 / I-3 / I-4 / I-5 / I-8 / E-1 / M-1 已实现并测试通过（分支 `feat/agent-config-injection`）。独立 HITL/permission（含 AskUserQuestion / ExitPlanMode 解禁）与 Publish/role-aware resolver 明确不属于第一刀；M-2 的后端 system/rate-limit notice 已有部分实现，前端与 E2E 闭环仍归后续需求；C-4 provider 校验归 Publish 数据层需求。
+> 交付范围：C-1~C-3 / I-1 / I-3 / I-4 / I-5 / I-8 / E-1 / M-1 曾按第一刀实现并测试（分支 `feat/agent-config-injection`）；其中 C-2/C-3 的 Provider 凭据/endpoint 注入容器现已被 [Agent Node 内嵌模型代理](../01-需求池/agent-model-gateway.md) 取代，目标态是容器零 Provider secret。独立 HITL/permission（含 AskUserQuestion / ExitPlanMode 解禁）与 Publish/role-aware resolver 明确不属于第一刀。
 
 > **范围说明**：本 PRD 只覆盖决策记录定的**第一刀边界**（让 preview 从"裸 Claude Code 运行时"变成"真正按 `AgentSoulConfig` 运行的 agent"，作为删旧全局 Worker 链的前置）。24 项配置的完整取舍见[决策记录](../10-决策记录/agent-config-injection-decisions.md)；标注"独立后续工程 / 对外开放前必做 / 明确不做"的项不在本期。
 
@@ -36,7 +36,7 @@
 
 ### 目标（一句话）
 
-让编辑者在 preview 里配置的 Agent 身份与第一刀运行参数（人设、模型、租户凭证、工具选择、max_turns、effort、明文 env）**真正穿过 `ensure` 注入容器并生效**。非 bypass permission、危险工具审批、AskUserQuestion / ExitPlanMode 与 Publish 是独立需求，不属于本 PRD 的完成口径。
+让编辑者在 preview 里配置的 Agent 身份与第一刀运行参数（人设、模型选择、工具选择、max_turns、effort、普通明文 env）穿过 `ensure` 并生效。Provider 凭据与真实 endpoint 不再进入容器，而由 Node 内嵌模型代理按 snapshot 的显式 `credential_ref` 解析。非 bypass permission、危险工具审批、AskUserQuestion / ExitPlanMode 与 Publish 是独立需求。
 
 ### 两个必须先说清的安全洞（本需求要堵的）
 
@@ -74,10 +74,10 @@
 
 | 编号 | 功能 | 验收标准 |
 |---|---|---|
-| C-1 | 模型名按 Agent 配置注入 | 从 `AgentSoulModelConfig.model` 解析模型名，穿过 `ensure` 注入容器；同节点上不同 Agent 可跑不同模型（不再全节点一个模型） |
-| C-2 | 凭证按租户注入 | 按 `tenant_id` 经 `get_anthropic_runtime_credentials` 解析真 key，穿过 `ensure` 按 App 注入容器 env；**禁用节点级共享 key**；key 不落 snapshot/log/git |
-| C-3 | 自定义 endpoint 透传 | 租户配的 `anthropic_api_url` 透传注入容器 `ANTHROPIC_BASE_URL`；未配则用平台默认。**第一刀不做 egress 白名单硬强制**（内部可信阶段，软约定） |
-| C-4 | 模型 provider 校验 | `model_provider != anthropic` 在配置校验/发布期拒绝（只认 Anthropic 官方模型；兼容模型代理是后续项） |
+| C-1 | 模型选择按 Agent 配置生效 | snapshot 保存实际模型；容器只得到代理逻辑模型名，Node 在每次请求按当前 snapshot 覆盖真实 model；同节点不同 Agent 可使用不同模型 |
+| C-2 | 凭据按租户解析 | **现目标态**：不注入容器。Node 按物理实例身份、tenant 与显式 `credential_ref` 精确解析；禁用节点级共享 key，secret 不落 snapshot/log/git/env |
+| C-3 | 自定义 endpoint | **现目标态**：不透传到容器。Node 从目标 credential 读取并校验 `anthropic_api_url`，作为 LiteLLM SDK 上游参数 |
+| C-4 | 模型 provider 校验 | P0 只允许官方 Anthropic canonical provider；保存、发布和运行均 fail closed，Codex/其他 Provider 后移 |
 
 > **本会话已改动、需在 TRD 反映的现状**：`agent_runner.py` 已加 `ANTHROPIC_MODEL` 作为 model 兜底来源；`container_manager.ensure` 已加"缓存 ref 校验 + stale 重建"，但**重建仍不重注 per-App 配置**——C-1~C-3 需把 per-App 配置真正参数化进 `ensure` 链，不能只靠这两处兜底。
 

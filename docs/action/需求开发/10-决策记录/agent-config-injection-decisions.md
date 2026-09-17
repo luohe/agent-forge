@@ -174,9 +174,11 @@ Claude 读两处目录（都是 bind-mount 持久化）：
 
 **理由**：与"基于 Claude Agent SDK"定位一致，注入逻辑简单（透传+校验，不转换）。兼容模型代理是 roadmap 独立后续项，不混入主线。
 
-### 3-管道 — 模型配置接线进容器（第一刀硬前置，与 3a 同一条管道）
+### 3-管道 — 模型配置接线（历史决策，Provider secret 入容器部分已废止）
 
-**决策**：把租户在「模型供应商」页配的 **模型名 + key + 自定义 endpoint** 真正接进容器，让 SDK 按该租户的配置调通。这是第一刀能跑通的**硬前置**——不做它，容器只跑 node 级固定配置，租户页面上配的一切不生效。与 3a 合并为一次 `ensure` 参数化改造。
+> **后续决策覆盖（2026-09-17）**：第一刀曾把模型名、key、自定义 endpoint 经 `ensure` 注入容器；该做法会让 Bash/`/proc`/inspect 读取 Provider secret，现由 [Agent Node 内嵌模型代理](./agent-model-gateway-decisions.md) 覆盖。当前只把代理地址、逻辑模型名和无权限占位 auth 放入容器；真实 model/key/endpoint 由 Node 按 active snapshot 的显式 `credential_ref` 解析。以下内容保留为历史落地记录，不再是目标架构。
+
+**历史决策**：把租户在「模型供应商」页配的模型名、key、自定义 endpoint 接进容器，让 SDK 按该租户配置调通。
 
 **接线链**：
 ```
@@ -202,9 +204,9 @@ provision（create_agent_app_instance_task → create_instance → node ensure�
 
 **改动点**：`NodeAgentClient.ensure` 加 model/凭证参数；`ContainerManager.ensure`/`DockerAppRuntime.ensure_instance` 收 per-app 参数；`provider_env` 不再启动冻死，改为 per-app 解析注入。
 
-### 3a — 凭证按 app/租户注入（必做地基，见 3-管道）
+### 3a — 凭证按 app/租户注入（历史过渡，已废止）
 
-**决策**：租户自配凭证（设置→模型供应商，per-tenant 加密存 `Provider`/`ProviderCredential`）在发起时按 `tenant_id` 解析真 key，经 Node Agent **按 app 注入容器 env**，替掉 node 级共享 key。来源顺序：租户自配 → 平台托管 fallback → env（生产弃用）。**接线管道见上「3-管道」，与模型名/endpoint 一次性穿过 ensure。**
+**当前决策**：租户凭据继续按 tenant 隔离存储，但不再注入 Agent 容器。Node 模型代理依据 physical instance 与 active snapshot 的显式 `credential_ref` 精确查询并解密；不得 fallback 到平台托管/default/env。第一刀的按 App env 注入只保留作历史说明。
 
 **理由**：现状是 node 级共享一把 key（`agent_node.py:135`），多租户安全洞。凭证纪律：`credential_ref` 存引用不存明文，运行时从租户凭证库解析，不信 payload，不落 snapshot/log/git。
 
@@ -234,7 +236,7 @@ provision（create_agent_app_instance_task → create_instance → node ensure�
 
 **决策**：编辑者在 preview 定义 publish 下终端用户可选的 permission 参数集（**含 bypass**），终端用户在菜单内选；preview 下编辑者可直接用任意模式含 bypass。理由 = 编辑者对自己容器风险自担。
 
-**安全前提（按爆炸半径分层，见下）**：bypass + Bash 会暴露凭证/跨用户数据/网络出口。内部可信用户阶段，单容器半径的风险（跨用户、网络出口）推到对外开放前；整租户半径的风险（共享 key 明文可读）走 3a 轻量版并入，几乎 0 增量。
+**安全前提（按爆炸半径分层，见下）**：bypass + Bash 仍会放大跨用户数据与网络出口风险；Provider secret 暴露不能以“内部可信”接受，现由 Node 内嵌模型代理强制容器零 Provider secret。
 
 **HITL**：工具审批 UI 进待办，后续实现。
 
@@ -380,7 +382,7 @@ CLAUDE.md（config_note + 文本记忆）走路线二文件编辑器；`memory.a
 
 | 风险 | 爆炸半径 | 处置 |
 |---|---|---|
-| 共享 key 明文可读（bypass+Bash 可 echo） | **整租户/平台** | 走 3a "甲轻量版"：强制按 app 注入、禁 node 级共享 key（≈0 增量，本就是 3a 要做）；有 `ANTHROPIC_AUTH_TOKEN` 短期 token 就用（可能仅配置切换）。出口代理等重活推后 |
+| 共享 key 明文可读（bypass+Bash 可 echo） | **整租户/平台** | 历史 3a 的 per-app 明文注入仅是过渡实现，现由 [Agent Node 内嵌模型代理](./agent-model-gateway-decisions.md) 取代：容器零 Provider secret，不使用所谓短期 Provider token；Node 按物理容器身份与显式 `credential_ref` 解密并代理请求 |
 | 跨用户数据（共用容器 workspace 互读） | 单容器 | 推到对外开放前 |
 | 网络出口（Bash 自由发请求探内网） | 单容器 | 推到对外开放前 |
 | 无 HITL 审批 UI | — | 待办，后续实现 |

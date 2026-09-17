@@ -1,221 +1,70 @@
-# Agent 多模型统一网关接口与数据契约
+# Agent Node 模型代理接口与数据契约
 
 > 状态: 草稿 | 日期: 2026-09-17
 
 ## 关联文档
 
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 后端 TRD: [模型网关后端](../03-TRD/agent-model-gateway-backend.md)
-- Integration TRD: [模型协议集成](../03-TRD/agent-model-gateway-integration.md)
-- 决策记录: [Agent 多模型统一网关决策](../10-决策记录/agent-model-gateway-decisions.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 后端 TRD: [模型代理后端](../03-TRD/agent-model-gateway-backend.md)
+- 数据 TRD: [数据与凭据解析](../03-TRD/agent-model-gateway-data.md)
+- 流程: [模型访问与凭据切换流程](../06-交互与流程/agent-model-gateway.md)
+- 决策记录: [模型代理决策](../10-决策记录/agent-model-gateway-decisions.md)
 
-## 1. 入口约定
+## 可达性
 
-所有 Runtime 请求使用：
+该接口仅存在于 Agent Node 的专用 Docker internal bridge listener，不是 Console、Service API 或公网接口。浏览器和控制面不得把它作为普通业务 API 调用。
 
-```http
-Authorization: Bearer <runtime-short-token>
+## `POST /v1/messages`
+
+请求采用 Anthropic Messages JSON。P0 必填 `messages: array`、`max_tokens: integer`；允许字段为 `system`、`stream`、`metadata`、`stop_sequences`、`temperature`、`thinking`、`tool_choice`、`tools`、`top_k`、`top_p`。`model` 可由客户端库携带但被 Node 权威值覆盖。其他字段拒绝。
+
+认证不使用请求 bearer token。`Authorization`/`x-api-key` 中的固定占位值仅满足客户端启动契约，不参与授权。禁止 `Forwarded`、`X-Forwarded-For`、`X-Real-IP`。
+
+## 服务端授权上下文
+
+服务端从连接和存储构造，不接受 body 传入：
+
+```text
+RuntimePhysicalIdentity(node_id, app_id, runtime_role, instance_id, generation)
+RuntimeModel(tenant_id, app_id, agent_id, role, instance_id, generation,
+             snapshot_id, snapshot_fingerprint, provider, model,
+             credential_type, credential_ref)
 ```
 
-客户端不得提交 tenant ID、Provider credential ID 或上游 endpoint 来改变 token 绑定身份。协议 body 中的 `model` 是逻辑模型 ID。
-
-## 2. Anthropic Messages
-
-### 消息
-
-```http
-POST /v1/messages
-Authorization: Bearer <runtime-short-token>
-anthropic-version: 2023-06-01
-anthropic-beta: <open capability list>
-Content-Type: application/json
-```
-
-请求与响应遵循 Anthropic Messages API。Gateway 只校验身份和逻辑模型，不修改 system/messages/tools 的结构和顺序。
-
-### Token count（P1）
-
-```http
-POST /v1/messages/count_tokens
-```
-
-使用同一 token、模型 ACL 和审计上下文。
-
-### 模型发现（P1）
-
-```http
-GET /v1/models?limit=1000
-```
-
-响应仅包含 token 可访问且满足 Runtime 环境门禁的模型：
+`credential_ref` 契约：
 
 ```json
-{
-  "data": [
-    {
-      "id": "agentforge-claude-default",
-      "display_name": "Default Claude Runtime Model",
-      "description": "Production verified"
-    }
-  ]
-}
+{"type":"provider|provider_credential|model|provider_model|model_credential","id":"...","provider":"langgenius/anthropic/anthropic"}
 ```
 
-不得重定向；目标响应时间小于 3 秒。
+其中 id/provider 均是定位信息，不得返回给模型响应或错误消息。
 
-## 3. OpenAI Responses
+## 响应
 
-### 创建 Response
+- `stream=false`：Anthropic-compatible JSON，需施加最大响应字节数。
+- `stream=true`：`Content-Type: text/event-stream`，每个事件以 `data:`/`event:` framing 输出；必须有单事件、累计流量和 idle timeout 限制。
+- 客户端取消：Node 关闭 upstream iterator，不继续计费式读取，并释放并发槽。
 
-```http
-POST /v1/responses
-Authorization: Bearer <runtime-short-token>
-Content-Type: application/json
-```
+当前代码已有请求体限制和 SSE framing；响应限制与真实 idle timeout 仍是待完成契约，不能视为已交付。
 
-请求与响应遵循 OpenAI Responses API。支持非流式和 SSE 流式返回。`model` 使用逻辑模型 ID。
+## 错误契约
 
-### 状态接口（P1，启用服务端状态后）
-
-```http
-GET    /v1/responses/{response_id}
-DELETE /v1/responses/{response_id}
-```
-
-`response_id` 必须绑定原 tenant/app/runtime/token identity。跨身份访问按防枚举策略返回 404。
-
-## 4. Runtime Token Claims
-
-建议 JWT/JWS payload：
+统一结构：
 
 ```json
-{
-  "iss": "agentforge-control-plane",
-  "aud": "agentforge-model-gateway",
-  "sub": "runtime-instance-id",
-  "jti": "unique-id",
-  "tenant_id": "tenant-id",
-  "app_id": "app-id",
-  "agent_id": "agent-id",
-  "runtime": "claude",
-  "role": "published",
-  "models": ["agentforge-claude-default"],
-  "instance_id": "instance-id",
-  "generation": 7,
-  "policy_version": 12,
-  "iat": 0,
-  "nbf": 0,
-  "exp": 0
-}
+{"type":"error","error":{"type":"stable_code","message":"stable_code"}}
 ```
 
-规则：
+建议稳定码：`invalid_request`、`untrusted_identity_header`、`runtime_identity_unavailable`、`runtime_model_unavailable`、`credential_unavailable`、`provider_unsupported`、`provider_timeout`、`provider_failure`。错误不得包含 tenant id、credential id、密钥、上游 URL、SQL 或 Provider 原始 body。
 
-- `runtime`: `claude | codex | <future-runtime>`。
-- `models` 不能为空；空集合不得解释为全部模型。
-- 不包含 Provider key、credential ID、endpoint 或 LiteLLM master key。
-- claims 只用于授权，正文协议字段不能覆盖 claims。
+## 保存与发布契约
 
-## 5. 逻辑模型契约
+Composer 保存 payload 中 `model.credential_ref` 必须显式存在。保存后返回新/current snapshot id、version、runtime readiness。发布读取 active snapshot 再次校验 ref；缺失、provider mismatch 或 credential 不可用均阻断。旧 snapshot 不接受隐式 default credential。
 
-```json
-{
-  "id": "agentforge-claude-default",
-  "display_name": "Default Claude Runtime Model",
-  "enabled": true,
-  "runtime_compatibility": {
-    "claude": {
-      "level": "FULL",
-      "verified_runtime_version": "pinned-version",
-      "verified_gateway_version": "pinned-version",
-      "verified_at": "2026-09-17T00:00:00Z"
-    },
-    "codex": {
-      "level": "UNSUPPORTED"
-    }
-  }
-}
-```
+## Token 契约边界
 
-兼容等级：`FULL | STANDARD | BASIC | UNSUPPORTED`。
+- control listener：`AGENT_NODE_CONTROL_TOKEN`。
+- Runner listener：Runner bearer token，目标 per-instance/generation。
+- model listener：无 Gateway token，以物理身份授权。
 
-## 6. 配置投影契约
-
-Dify 控制面到 LiteLLM 的投影对象概念上包含：
-
-```json
-{
-  "source_identity": "tenant/provider/model/credential",
-  "source_version": "opaque-version",
-  "logical_model_id": "agentforge-claude-default",
-  "deployment_id": "internal-deployment-id",
-  "provider": "anthropic",
-  "provider_model": "provider-model-id",
-  "credential_ref": "secret-manager-reference",
-  "enabled": true
-}
-```
-
-此对象属于受信管理面，不得发送到 Agent 容器。`credential_ref` 只能是引用，不得是明文 secret。
-
-## 7. 错误契约
-
-Gateway 自身拒绝使用稳定 envelope：
-
-```json
-{
-  "error": {
-    "type": "model_not_allowed",
-    "message": "The runtime is not allowed to use the requested model.",
-    "request_id": "request-id"
-  }
-}
-```
-
-| 错误类型 | HTTP |
-|---|---:|
-| `gateway_token_invalid` | 401 |
-| `gateway_token_expired` | 401 |
-| `model_not_allowed` | 403 |
-| `runtime_identity_stale` | 409 |
-| `model_not_compatible` | 409 |
-| `model_not_configured` | 409 |
-| `budget_exceeded` | 429 |
-| `rate_limit_exceeded` | 429 |
-| `gateway_unavailable` | 503 |
-| `provider_unavailable` | 502/503 |
-
-已经进入模型协议后的上游错误应尽量保持原协议响应，避免破坏 Runtime 自动恢复逻辑；Gateway 业务拒绝发生在转发前。
-
-## 8. 审计上下文
-
-Gateway 可消费但不信任为身份来源的协议 header 包括：
-
-- `x-claude-code-session-id`；
-- `x-claude-code-agent-id`；
-- `x-claude-code-parent-agent-id`。
-
-可信 tenant/app/runtime 仍来自 token。审计中只保存 token JTI hash，不保存令牌明文。
-
-## 9. Guardrail 扩展事件预留
-
-本期不执行内容安全审核，也不要求客户端处理新事件；但事件模型保留后续增加以下语义的兼容空间：
-
-- `content_blocked`：内容被阻断；
-- `content_redacted`：内容被脱敏后继续；
-- `content_replaced`：返回策略预设内容；
-- `safety_error`：审核服务失败，按策略 fail-open/fail-closed。
-
-事件应携带 `stage`、`reason`、`rule_id`、`audit_id`，不得包含安全服务密钥。现有客户端必须按开放事件集合处理未知事件，而不是因新增 Guardrail 事件崩溃。
-
-流式响应不承诺每个上游 chunk 永远立即到达客户端；未来策略可引入有限缓冲审核，但必须维持明确终态和连接心跳。
-
-## 10. 明确禁止字段
-
-Runtime 请求、响应和日志不得包含：
-
-- Provider API key/auth token；
-- LiteLLM master key；
-- Dify credential encrypted/plain config；
--任意可用于访问 LiteLLM admin API 的凭据。
+三者不得互换；占位 Anthropic auth 不属于以上任何安全凭据。

@@ -1,148 +1,74 @@
-# Agent 多模型统一网关 — 数据 TRD
+# Agent Node 内嵌模型代理 — 数据 TRD
 
-> 状态: 草稿 | 日期: 2026-09-17
+> 状态: 进行中 | 日期: 2026-09-17
 
 ## 关联文档
 
-- PRD: [Agent 多模型统一网关](../02-PRD/agent-model-gateway.md)
-- 架构设计: [Agent 多模型统一网关架构](../04-架构设计/agent-model-gateway-architecture.md)
-- 后端 TRD: [模型网关后端](./agent-model-gateway-backend.md)
-- 接口契约: [Agent 多模型统一网关 API](../05-接口与数据契约/agent-model-gateway-api.md)
+- PRD: [Agent Node 内嵌模型代理](../02-PRD/agent-model-gateway.md)
+- 后端 TRD: [模型代理后端](./agent-model-gateway-backend.md)
+- 接口契约: [模型代理接口与数据契约](../05-接口与数据契约/agent-model-gateway-api.md)
+- 决策记录: [模型代理决策](../10-决策记录/agent-model-gateway-decisions.md)
 
-## 概述
+## 数据目标
 
-本方案以 Dify 现有 Provider、ProviderModel、Credential 和 Agent 配置为业务事实源，仅新增 Agent Runtime 所需的逻辑模型、兼容结果和配置投影状态。LiteLLM 自身数据是运行数据面状态，不成为 AgentForge 产品事实源。
+不新建 Gateway token、route 或 secret 表。复用 Agent immutable snapshot、instance applied state、Dify Provider credential 表和 tenant RSA 加密体系，以最少数据面完成当前配置授权。
 
-## 1. 复用数据
+## Snapshot 契约
 
-- Provider/ProviderModel：租户模型配置。
-- ProviderCredential/ProviderModelCredential：加密 Provider 凭据。
-- ProviderModelSetting：启停与现有负载均衡设置。
-- AgentSoulModelConfig：Agent 选择的 Provider/模型和 credential ref，不保存 secret。
-- Agent/App/Runtime Instance：可信 owner chain、role、instance 和 generation。
-
-## 2. 建议新增实体
-
-### LogicalModel
+`AgentSoulModelConfig` 保存：
 
 ```text
-id
-logical_model_id          unique within tenant or platform scope
-tenant_id                  nullable for platform-managed model
-display_name
-enabled
-routing_policy             JSON/versioned reference
-created_at / updated_at
-```
-
-逻辑模型是 Runtime 的稳定标识，不直接暴露 LiteLLM deployment ID。
-
-### RuntimeModelCompatibility
-
-```text
-id
-logical_model_id
-runtime_type
-runtime_version
+plugin_id
 model_provider
-model_name
-gateway_version
-litellm_version
-level                      FULL/STANDARD/BASIC/UNSUPPORTED
-capabilities               JSON
-verified_at
-verification_evidence_ref
+model
+credential_ref: { type, id, provider }
+model_settings
 ```
 
-唯一性应覆盖完整版本组合，避免新版本覆盖旧验证结果。
+`credential_ref` 只保存定位信息，不含 secret。保存和发布均要求 `type`、`id` 非空；`provider` 若存在必须等于 `model_provider`。切换 ref 创建新 snapshot，不原地修改旧 snapshot。
 
-### ModelDeploymentProjection
+## 运行时一致性
 
-```text
-id
-tenant_id
-source_provider
-source_model
-source_credential_type
-source_credential_id
-source_version_hash
-logical_model_id
-litellm_deployment_id
-status                     pending/ready/failed/disabled
-last_error_code
-created_at / updated_at
-```
+模型请求必须同时满足：
 
-只保存 credential identity 和版本摘要，不保存明文 secret。
+- instance 的 tenant/app/node/role/generation 与 Docker 物理身份一致；
+- instance 状态为 READY/RUNNING，Node ONLINE；
+- App 为 NORMAL/AGENT；roster agent 为 APP_BACKED/ACTIVE；
+- snapshot 是 agent 当前 active snapshot；
+- instance `applied_config_source_id` 与 snapshot id 相同；
+- `applied_config_fingerprint` 等于 snapshot 当前稳定指纹；
+- Published role 额外要求 active config 已发布。
 
-### RuntimeModelPolicy
+任何不一致均视为 stale/unavailable，不做降级。
 
-```text
-id
-tenant_id
-app_id
-runtime_type
-runtime_role
-allowed_logical_models
-policy_version
-status
-created_at / updated_at
-```
+## 凭据查询
 
-是否单独建表由实现阶段根据现有发布快照和查询性能决定；也可先从发布配置派生，但必须有稳定 `policy_version`。
+- provider credential：按 `id + tenant_id + provider_name` 精确查 `ProviderCredential`。
+- model credential：额外按 `model_name + ModelType.LLM` 精确查 `ProviderModelCredential`。
+- P0 provider 仅官方 Anthropic canonical name，兼容历史 `anthropic` alias。
+- 只解密固定字段 `anthropic_api_key`；可读取并严格校验 `anthropic_api_url`。
+- 禁止枚举租户全部凭据、按名称猜测、读取默认凭据或跨 provider fallback。
 
-## 3. LiteLLM 数据
+## 旧 Snapshot 迁移
 
-LiteLLM PostgreSQL 可保存：
+旧 snapshot 缺少 `credential_ref` 时不自动推导，因为租户可能有多个 provider/model credential，自动选择会造成不可审计的权限变化。迁移流程是：配置页加载旧模型 → 标记“需重新选择凭据” → 保存阻断 → 用户选择 → 新 snapshot → Preview 重建 → 再发布。批量自动迁移不在 P0。
 
-- virtual/service keys；
-- teams/users；
-- budgets/spend；
-- deployments；
-- Responses 状态。
+## Tenant RSA Private Key
 
-这些对象应通过 AgentForge 内部 ID/metadata 与业务实体关联，但不允许 LiteLLM 主键进入公开 Agent 配置。
+现有加密调用最终读取 `privkeys/{tenant_id}/private.pem`，并可能在 Redis 短缓存。Node 解密凭据必须具备同一 storage 视图：
 
-## 4. Redis 数据
+- 本地 storage：只读挂载 private-key 根目录到 Node；禁止挂载到 Agent 容器。
+- 远程 storage：Node 使用受控 storage 配置/工作负载身份读取；禁止将对象存储密钥注入 Agent 容器。
+- Redis 如用于现有 120 秒 key cache，需最小 ACL、传输保护和日志脱敏；不得另建 Provider 明文缓存。
 
-用于：
+## 数据库权限
 
-- token denylist 或高优先级撤销状态；
-- policy/version cache；
--共享限流；
--路由/cooldown；
-- response/deployment affinity；
--短期配置投影状态缓存。
+建议拆分 `node_control` 与 `node_model_proxy_ro` 两个连接。后者仅 SELECT owner chain、snapshot、ProviderCredential/ProviderModelCredential。若当前同进程连接暂不能拆分，生产 role 只能包含 heartbeat/注册必需写表与上述读取表，禁止全库 owner 权限，并把拆连接列为发布门禁债务。
 
-所有 key 必须包含 tenant 或不可伪造的 runtime identity 范围，并设置 TTL。
+## Migration
 
-## 5. 一致性
+当前模型结构已支持 `credential_ref`，P0 不新增 schema migration。需要的是数据兼容门禁和管理员显式重存，不是隐式数据回填。
 
-- Dify → LiteLLM 单向投影。
-- Projection 使用 source version/hash 幂等更新。
-- 只有 LiteLLM deployment ready 后，逻辑模型才可进入发布门禁。
-- credential 更新时创建或更新新版本，成功后再排空旧 deployment。
-- projection 删除不得反向删除 Dify credential。
-- 对账任务可从 Dify 事实源重建 LiteLLM 状态。
+## 验证
 
-## 6. 迁移
-
-1. 为现有 Anthropic Agent 配置创建逻辑模型映射。
-2. 从当前 credential identity 建立 deployment projection。
-3. 先不改 Agent snapshot 的旧字段，通过 resolver 映射到逻辑模型。
-4. 灰度验证后再决定是否在 AgentSoulModelConfig 增加显式 `logical_model_id`/`runtime_protocol`。
-5. 不在首期批量重写历史 snapshot，避免破坏已发布配置。
-
-## 7. 安全
-
-- 数据库 schema 不新增明文 Provider key 列。
-- version/hash 使用单向摘要，不可恢复 secret。
--兼容测试证据不得含真实 prompt、源码或 credential。
-- LiteLLM key 与业务 key 分库存储或至少分表、分权限访问。
-
-## 8. 待决策
-
-- LogicalModel 是 tenant-scoped、platform-scoped，还是两层覆盖。
-- RuntimeModelPolicy 独立持久化还是由发布 snapshot 派生。
-- LiteLLM deployment 配置采用数据库还是受控配置文件。
-- Responses 状态是否由 LiteLLM 持久化，以及保留期和删除策略。
+覆盖跨租户 ref、删除 ref、model/provider/type 不匹配、旧 snapshot、stale fingerprint、Published 未发布，以及本地/远程 private-key storage 两种部署。

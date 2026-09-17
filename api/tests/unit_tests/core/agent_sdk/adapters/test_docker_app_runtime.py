@@ -10,10 +10,19 @@ from __future__ import annotations
 
 import asyncio
 
-from core.agent_sdk.adapters.docker_app_runtime import DockerAppRuntime
+import pytest
+
+from core.agent_sdk.adapters.docker_app_runtime import (
+    DockerAppRuntime,
+    RunnerTokenStore,
+    detect_container_network,
+    ensure_internal_network,
+)
 from core.agent_sdk.application.app_runtime import AppRuntime
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
+from core.agent_sdk.node.model_proxy.contracts import RuntimeRole as GatewayRuntimeRole
 
 
 class FakeContainer:
@@ -27,7 +36,10 @@ class FakeContainer:
         # host port binding as docker-py exposes it via attrs
         self.attrs = {
             "State": {"Status": status, "Health": {"Status": health} if health else {}},
-            "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "49xxx"}]}},
+            "NetworkSettings": {
+                "Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "49xxx"}]},
+                "Networks": {},
+            },
             "Mounts": [
                 {"Destination": "/app-data/workspace", "Source": "/data/preview/app-1/workspace"},
                 {"Destination": "/app-data/claude", "Source": "/data/preview/app-1/claude"},
@@ -58,6 +70,7 @@ class FakeContainersApi:
         self.create_calls += 1
         self.created_spec = kwargs
         container = FakeContainer(f"cid-{self.create_calls}")
+        container.labels = kwargs.get("labels", {})
         self.created[container.id] = container
         return container
 
@@ -68,9 +81,35 @@ class FakeContainersApi:
         return list(self.created.values())
 
 
+class FakeNetwork:
+    def __init__(self, name: str, *, internal: bool = False) -> None:
+        self.name = name
+        self.attrs = {"Internal": internal}
+        self.connected: list[FakeContainer] = []
+
+    def reload(self) -> None:
+        pass
+
+    def connect(self, container: FakeContainer) -> None:
+        self.connected.append(container)
+        container.attrs["NetworkSettings"]["Networks"][self.name] = {
+            "IPAddress": "172.28.0.3",
+            "EndpointID": "endpoint",
+        }
+
+
+class FakeNetworksApi:
+    def __init__(self) -> None:
+        self.items: dict[str, FakeNetwork] = {}
+
+    def get(self, name: str) -> FakeNetwork:
+        return self.items.setdefault(name, FakeNetwork(name))
+
+
 class FakeDockerClient:
     def __init__(self) -> None:
         self.containers = FakeContainersApi()
+        self.networks = FakeNetworksApi()
 
 
 def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
@@ -79,14 +118,36 @@ def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
 
 def _runtime(**overrides) -> DockerAppRuntime:
     client = FakeDockerClient()
-    rt = DockerAppRuntime(
-        client=client,
-        image="agentforge-app:latest",
-        runner_token="tok-123",
-        provider_env={"ANTHROPIC_BASE_URL": "https://x", "ANTHROPIC_AUTH_TOKEN": "secret"},
-        **overrides,
-    )
+    settings = {
+        "model_proxy_network": "agent-model",
+        "model_proxy_url": "http://172.22.0.1:8110",
+        "model_proxy_default_model": "agentforge-model",
+    }
+    settings.update(overrides)
+    rt = DockerAppRuntime(client=client, image="agentforge-app:latest", runner_token="tok-123", **settings)
     return rt
+
+
+def test_runner_tokens_are_scoped_to_role_instance_and_generation_and_revocable() -> None:
+    store = RunnerTokenStore()
+    preview = _key(RuntimeRole.PREVIEW)
+    published = _key(RuntimeRole.PUBLISHED)
+
+    preview_one = store.issue(preview, "instance-1", 1)
+    preview_two = store.issue(preview, "instance-2", 1)
+    published_one = store.issue(published, "instance-1", 1)
+    next_generation = store.issue(preview, "instance-1", 2)
+
+    assert len({preview_one, preview_two, published_one, next_generation}) == 4
+    assert store.get(preview, "instance-2", 1) == preview_two
+    assert store.get(published, "instance-1", 1) == published_one
+    assert store.get(preview, "instance-1", 2) == next_generation
+    with pytest.raises(RuntimeError):
+        store.get(preview, "instance-1", 1)
+
+    store.revoke(RuntimePhysicalIdentity("node-a", "app-1", GatewayRuntimeRole.PREVIEW, "instance-1", 2))
+    with pytest.raises(RuntimeError):
+        store.get(preview, "instance-1", 2)
 
 
 # --- ensure_instance spec assertions (plan Step 1, verbatim semantics) -------
@@ -137,6 +198,42 @@ def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_ensure_instance_keeps_default_egress_and_connects_proxy_network(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime(
+            model_proxy_network="agent-model",
+            model_proxy_url="http://model-proxy:8110",
+            model_proxy_default_model="logical-claude",
+        )
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
+        spec = rt.client.containers.created_spec
+        assert "network" not in spec
+        container = next(iter(rt.client.containers.created.values()))
+        assert rt.client.networks.get("agent-model").connected == [container]
+        env = spec["environment"]
+        assert env["ANTHROPIC_BASE_URL"] == "http://model-proxy:8110"
+        assert env["ANTHROPIC_AUTH_TOKEN"] == "agentforge-node-proxy"
+        assert env["ANTHROPIC_MODEL"] == "logical-claude"
+        assert "access-token" not in repr(env)
+
+    asyncio.run(run())
+
+
+def test_inspect_prefers_container_network_endpoint_for_containerized_node(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime(runner_network="dify_default")
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
+        container = rt.client.containers.get(ref.runtime_id)
+        container.attrs["NetworkSettings"]["Networks"]["dify_default"] = {"IPAddress": "172.30.0.9"}
+
+        status = await rt.inspect(ref.runtime_id)
+
+        assert rt.client.containers.created_spec["network"] == "dify_default"
+        assert status.endpoint == "172.30.0.9:8080"
+
+    asyncio.run(run())
+
+
 def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
@@ -150,8 +247,9 @@ def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
 
         env = spec["environment"]
         assert env["MODE"] == "agent_runner"
-        assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
-        assert env["ANTHROPIC_AUTH_TOKEN"] == "secret"
+        assert env["AGENT_RUNNER_TOKEN"]
+        assert env["AGENT_RUNNER_TOKEN"] != "tok-123"
+        assert env["ANTHROPIC_AUTH_TOKEN"] == "agentforge-node-proxy"
         assert env["CLAUDE_CONFIG_DIR"] == "/app-data/claude"
         assert env["HOME"].startswith("/app-data/runtime")
         assert env["TMPDIR"].startswith("/app-data/runtime")
@@ -165,42 +263,34 @@ def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
 
 def test_ensure_instance_injects_node_control_token_for_callbacks(tmp_path) -> None:
     async def run() -> None:
-        rt = _runtime(node_callback_url="http://node:8100", node_control_token="node-secret")
+        rt = _runtime(node_callback_url="http://node:8100")
         await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
 
         env = rt.client.containers.created_spec["environment"]
-        assert env["AGENT_NODE_CALLBACK_URL"] == "http://node:8100"
-        assert env["AGENT_NODE_CONTROL_TOKEN"] == "node-secret"
-        assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
+        assert "AGENT_NODE_CONTROL_TOKEN" not in env
+        assert "AGENT_NODE_CALLBACK_URL" not in env
+        assert env["AGENT_RUNNER_TOKEN"]
+        assert env["AGENT_RUNNER_TOKEN"] != "tok-123"
 
     asyncio.run(run())
 
 
-def test_ensure_instance_injects_runtime_env_over_provider_env(tmp_path) -> None:
-    # Per-agent runtime env (resolved model/key/url/declared vars) must reach the
-    # container and win over the node-level provider_env fallback — that is how a
-    # tenant's own key replaces the shared node key (决策 3a).
+def test_ensure_instance_rejects_provider_secrets_in_runtime_env(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime()
-        runtime_env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_AUTH_TOKEN": "per-agent", "FOO": "bar"}
-        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3, runtime_env=runtime_env)
-        env = rt.client.containers.created_spec["environment"]
-        assert env["AGENT_RUNNER_MODEL"] == "claude-opus-4-5"
-        assert env["ANTHROPIC_AUTH_TOKEN"] == "per-agent"  # overrides node-level "secret"
-        assert env["FOO"] == "bar"
-        # platform-owned container vars are still protected from override
-        assert env["MODE"] == "agent_runner"
-        assert env["AGENT_RUNNER_TOKEN"] == "tok-123"
-
-    asyncio.run(run())
-
-
-def test_ensure_instance_without_runtime_env_keeps_provider_env(tmp_path) -> None:
-    async def run() -> None:
-        rt = _runtime()
-        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
-        env = rt.client.containers.created_spec["environment"]
-        assert env["ANTHROPIC_AUTH_TOKEN"] == "secret"  # node-level fallback unchanged
+        try:
+            await rt.ensure_instance(
+                _key(),
+                "instance-1",
+                "node-a",
+                str(tmp_path / "app-1"),
+                3,
+                runtime_env={"ANTHROPIC_API_KEY": "must-not-leak"},
+            )
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("provider secret must not enter the container")
 
     asyncio.run(run())
 
@@ -241,6 +331,25 @@ def test_ensure_instance_runs_non_root_uid(tmp_path) -> None:
 
 
 # --- lifecycle ---------------------------------------------------------------
+
+
+def test_destroy_forgets_complete_runtime_identity(tmp_path) -> None:
+    async def run() -> None:
+        forgotten = []
+        rt = _runtime(node_id="node-a", identity_forget=forgotten.append)
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
+        await rt.destroy(ref.runtime_id)
+        assert forgotten == [
+            RuntimePhysicalIdentity(
+                node_id="node-a",
+                app_id="app-1",
+                runtime_role=GatewayRuntimeRole.PREVIEW,
+                instance_id="instance-1",
+                generation=3,
+            )
+        ]
+
+    asyncio.run(run())
 
 
 def test_start_stop_destroy_delegate_to_container(tmp_path) -> None:
@@ -368,6 +477,40 @@ def test_container_cleaner_removes_all_labelled() -> None:
         assert all(c.removed for c in containers)
 
     asyncio.run(run())
+
+
+def test_detect_container_network_excludes_proxy_network(monkeypatch) -> None:
+    container = FakeContainer("agent-node")
+    container.attrs["NetworkSettings"]["Networks"] = {
+        "agent-model": {"IPAddress": "172.28.0.2"},
+        "dify_default": {"IPAddress": "172.30.0.2"},
+    }
+    client = FakeDockerClient()
+    client.containers.created["agent-node"] = container
+    client.networks.items["agent-model"] = FakeNetwork("agent-model", internal=True)
+    client.networks.items["dify_default"] = FakeNetwork("dify_default")
+    monkeypatch.setattr("socket.gethostname", lambda: "agent-node")
+
+    assert detect_container_network(client, excluded_network="agent-model") == "dify_default"
+
+
+def test_internal_network_returns_bridge_gateway() -> None:
+    class Network:
+        attrs = {
+            "Internal": True,
+            "Driver": "bridge",
+            "IPAM": {"Config": [{"Gateway": "172.28.0.1", "Subnet": "172.28.0.0/16"}]},
+        }
+
+        def reload(self) -> None:
+            pass
+
+    class Networks:
+        def get(self, _name):
+            return Network()
+
+    client = type("Client", (), {"networks": Networks()})()
+    assert ensure_internal_network(client, "agent-model") == "172.28.0.1"
 
 
 # --- helpers -----------------------------------------------------------------

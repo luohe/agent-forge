@@ -60,7 +60,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 |---|---|---|---|
 | [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | Preview 功能主体已实现；目标环境真实 E2E、容器规格、storage-opt 配额、节点不可用场景均待执行，未通过前不得宣称发布完成 |
 | [agent-service-api](../01-需求池/agent-service-api.md) | 已确认 | **P0** | 复用 Dify App API Key 外壳，接入 Published Claude Agent Runtime；同一 Run 同时支持 blocking JSON 与 streaming SSE，blocking 使用 `dontAsk` |
-| [agent-model-gateway](../01-需求池/agent-model-gateway.md) | 草稿 | **P0** | Dify Model 控制面 + AgentForge 业务网关 + LiteLLM 数据面；Claude/Codex 使用原生协议，容器仅持短期 scoped token，不再注入 Provider 长期凭据 |
+| [agent-model-gateway](../01-需求池/agent-model-gateway.md) | 进行中 | **P0** | Agent Node 同进程独立 internal listener + LiteLLM Python SDK；容器零 Provider secret，以物理容器身份和显式 `credential_ref` 授权；官方 Anthropic 优先，Codex 后移 |
 | [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 2026-09-03、commit `8bca5a5f` 删除旧全局 Worker + Redis 队列 + CLI subprocess + 三个旧 chat 端点；**主聊天切 app-runtime 与 release gate 均未完成**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
 | [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
 

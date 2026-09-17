@@ -117,73 +117,29 @@ def _agent_config(**sdk_kwargs):
     )
 
 
-def test_resolve_runtime_env_builds_env_from_config_and_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_runtime_env_contains_no_provider_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     import tasks.create_agent_app_instance_task as task_module
     from core.agent_sdk.config_injection import RUNTIME_ENV_MODEL
-    from core.agent_sdk.credentials import AnthropicRuntimeCredentials
 
-    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
-    monkeypatch.setattr(
-        task_module,
-        "_resolve_credentials",
-        lambda tenant_id, model_config: AnthropicRuntimeCredentials(
-            api_key="sk-tenant", api_url="https://proxy.internal"
-        ),
-    )
-
-    env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9")
-
+    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: _snapshot())
+    env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-1")
     assert env is not None
     assert env[RUNTIME_ENV_MODEL] == "claude-opus-4-5"
-    assert env["ANTHROPIC_API_KEY"] == "sk-tenant"
-    assert env["ANTHROPIC_BASE_URL"] == "https://proxy.internal"
-
-
-def test_resolve_runtime_env_builds_bearer_env_for_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A compatible-gateway credential (auth_token) injects ANTHROPIC_AUTH_TOKEN, not API_KEY."""
-    import tasks.create_agent_app_instance_task as task_module
-    from core.agent_sdk.credentials import AnthropicRuntimeCredentials
-
-    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
-    monkeypatch.setattr(
-        task_module,
-        "_resolve_credentials",
-        lambda tenant_id, model_config: AnthropicRuntimeCredentials(
-            auth_token="gw-token", api_url="http://llm-gw.jd.local/anthropic"
-        ),
-    )
-
-    env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9")
-
-    assert env is not None
-    assert env["ANTHROPIC_AUTH_TOKEN"] == "gw-token"
     assert "ANTHROPIC_API_KEY" not in env
-    assert env["ANTHROPIC_BASE_URL"] == "http://llm-gw.jd.local/anthropic"
+    assert "ANTHROPIC_AUTH_TOKEN" not in env
+    assert "ANTHROPIC_BASE_URL" not in env
 
 
-def test_resolve_runtime_env_returns_none_when_no_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    # An app with no runnable active snapshot must not block provisioning: fall
-    # back to a bare ensure (first-phase behavior) rather than raising.
-    import tasks.create_agent_app_instance_task as task_module
+def _snapshot(agent_id="agent-1", snapshot_id="snap-1", version=7):
+    from types import SimpleNamespace
 
-    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: None)
-
-    assert task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9") is None
-
-
-def test_resolve_runtime_env_returns_none_when_credentials_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
-    import tasks.create_agent_app_instance_task as task_module
-    from core.agent_sdk.exceptions import CredentialNotFoundError
-
-    def _raise(tenant_id, model_config):
-        raise CredentialNotFoundError("no key")
-
-    monkeypatch.setattr(task_module, "_load_agent_config", lambda app_id, tenant_id: _agent_config())
-    monkeypatch.setattr(task_module, "_resolve_credentials", _raise)
-
-    # A missing credential must not crash provisioning; container cold-starts with
-    # its node-level fallback env, and the readiness gate surfaces the config gap.
-    assert task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-9") is None
+    return SimpleNamespace(
+        id=snapshot_id,
+        agent_id=agent_id,
+        version=version,
+        config_snapshot=_agent_config(),
+        config_snapshot_dict=_agent_config().model_dump(mode="json"),
+    )
 
 
 def _operation(*, is_current=lambda: True) -> RuntimeLifecycleOperation:
@@ -198,88 +154,6 @@ def _operation(*, is_current=lambda: True) -> RuntimeLifecycleOperation:
     )
 
 
-def test_node_ensure_forwards_resolved_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The provisioning node_ensure closure must pass the resolved per-agent env to
-    # NodeAgentClient.ensure, so config actually reaches container create time.
-    import tasks.create_agent_app_instance_task as task_module
-
-    captured: dict[str, object] = {}
-
-    class _FakeClient:
-        def ensure(self, key, **kwargs):
-            captured["key"] = key
-            captured.update(kwargs)
-
-    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
-    monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: {"AGENT_RUNNER_MODEL": "m"})
-
-    node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
-    node_ensure(_operation())
-
-    assert captured == {
-        "key": RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW),
-        "instance_id": "instance-1",
-        "generation": 1,
-        "local_data_path": "/data/agent-apps/app-1",
-        "runtime_env": {"AGENT_RUNNER_MODEL": "m"},
-    }
-
-
-def test_node_ensure_skips_stale_operation_before_client_side_effect(monkeypatch: pytest.MonkeyPatch) -> None:
-    import tasks.create_agent_app_instance_task as task_module
-
-    client_factory = Mock()
-    node_ensure = task_module._make_node_ensure(client_factory=client_factory)
-
-    node_ensure(_operation(is_current=lambda: False))
-
-    client_factory.assert_not_called()
-
-
-def test_node_recreate_skips_stale_operation_before_client_side_effect() -> None:
-    import tasks.create_agent_app_instance_task as task_module
-
-    client_factory = Mock()
-    node_recreate = task_module._make_node_recreate(client_factory=client_factory)
-
-    node_recreate(_operation(is_current=lambda: False))
-
-    client_factory.assert_not_called()
-
-
-def test_node_ensure_bare_when_tenant_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
-    # App deleted between provision enqueue and ensure: no tenant → bare ensure,
-    # never a crash (the row/app is gone, provisioning should degrade quietly).
-    import tasks.create_agent_app_instance_task as task_module
-
-    captured: dict[str, object] = {}
-
-    class _FakeClient:
-        def ensure(self, key, **kwargs):
-            captured["runtime_env"] = kwargs["runtime_env"]
-
-    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: None)
-
-    node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
-    node_ensure(_operation())
-
-    assert captured["runtime_env"] is None
-
-
-# --- C6 端1b: resolve_applied_config + node_ensure returns the applied identity ---
-
-
-def _snapshot(agent_id="agent-1", snapshot_id="snap-1", version=7):
-    from types import SimpleNamespace
-
-    return SimpleNamespace(
-        id=snapshot_id,
-        agent_id=agent_id,
-        version=version,
-        config_snapshot_dict=_agent_config().model_dump(mode="json"),
-    )
-
-
 def test_resolve_applied_config_fingerprints_the_active_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     # The applied config identity must fingerprint the SAME dict the resolver
     # fingerprints (snapshot.config_snapshot_dict) with the SAME shared function,
@@ -289,6 +163,7 @@ def test_resolve_applied_config_fingerprints_the_active_snapshot(monkeypatch: py
 
     snapshot = _snapshot()
     monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: snapshot)
+    snapshot.config_snapshot = _agent_config()
 
     applied = task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9")
 
@@ -306,6 +181,7 @@ def test_resolve_applied_config_is_independent_of_credentials(monkeypatch: pytes
 
     snapshot = _snapshot()
     monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: snapshot)
+    snapshot.config_snapshot = _agent_config()
 
     applied = task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9")
 
@@ -334,8 +210,11 @@ def test_node_ensure_returns_applied_config_identity(monkeypatch: pytest.MonkeyP
             pass
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
-    monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: None)
-    monkeypatch.setattr(task_module, "resolve_applied_config", lambda *, app_id, tenant_id: identity)
+    monkeypatch.setattr(
+        task_module,
+        "resolve_provisioning_config",
+        lambda *, app_id, tenant_id: task_module.ResolvedProvisioningConfig(None, identity),
+    )
 
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
     result = node_ensure(_operation())
@@ -351,8 +230,11 @@ def test_node_ensure_returns_none_when_no_config(monkeypatch: pytest.MonkeyPatch
             pass
 
     monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
-    monkeypatch.setattr(task_module, "resolve_runtime_env", lambda *, app_id, tenant_id: None)
-    monkeypatch.setattr(task_module, "resolve_applied_config", lambda *, app_id, tenant_id: None)
+    monkeypatch.setattr(
+        task_module,
+        "resolve_provisioning_config",
+        lambda *, app_id, tenant_id: task_module.ResolvedProvisioningConfig(None, None),
+    )
 
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
     result = node_ensure(_operation())

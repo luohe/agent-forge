@@ -16,8 +16,15 @@ Tenant boundary (api-tenant-boundary): the ``tenant_id`` is re-derived from the
 trusted ``apps`` row by ``app_id``, never taken from the task payload.
 """
 
+from __future__ import annotations
+
 import logging
 import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from services.agent_app_instance_service import AppliedConfigIdentity, RuntimeLifecycleOperation
 
 import click
 from celery import shared_task
@@ -83,18 +90,6 @@ def _resolve_tenant_id(app_id: str) -> str | None:
         return session.scalar(select(App.tenant_id).where(App.id == app_id))
 
 
-def _load_agent_config(app_id: str, tenant_id: str):
-    """Load the bound Agent's active config snapshot for an app, or None.
-
-    Runs the same owner chain as the readiness gate: app (tenant-scoped) → bound
-    agent → active config snapshot. Returns the persisted ``AgentSoulConfig`` or
-    ``None`` when the app has no bound agent / no active snapshot (nothing to
-    inject — provisioning falls back to a bare ensure).
-    """
-    snapshot = _load_active_snapshot(app_id, tenant_id)
-    return snapshot.config_snapshot if snapshot is not None else None
-
-
 def _load_active_snapshot(app_id: str, tenant_id: str):
     """Load the bound Agent's active ``AgentConfigSnapshot`` row for an app, or None.
 
@@ -119,79 +114,47 @@ def _load_active_snapshot(app_id: str, tenant_id: str):
         return session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
 
 
-def _resolve_credentials(tenant_id: str, model_config):
-    """Resolve the tenant's Anthropic-compatible credentials for this model.
+@dataclass(frozen=True, slots=True)
+class ResolvedProvisioningConfig:
+    """Runtime env and applied identity derived from one immutable snapshot read."""
 
-    Uses the tenant-scoped credential store (same path the legacy worker used),
-    so the container runs on the tenant's own credential rather than the shared
-    node-level key (决策 3a). Returns the resolved
-    :class:`AnthropicRuntimeCredentials` (carrying either an ``api_key`` for the
-    official Anthropic provider or an ``auth_token`` for a compatible gateway).
-    Raises ``CredentialNotFoundError`` when unresolved.
-    """
-    from core.agent_sdk.credentials import get_anthropic_runtime_credentials
-
-    return get_anthropic_runtime_credentials(
-        tenant_id=tenant_id,
-        provider=model_config.model_provider,
-        model=model_config.model,
-    )
+    runtime_env: dict[str, str] | None
+    applied_config: AppliedConfigIdentity | None
 
 
-def resolve_runtime_env(*, app_id: str, tenant_id: str) -> dict[str, str] | None:
-    """Resolve the per-agent container env increment for provisioning, or None.
-
-    Best-effort: an app with no runnable config, or a tenant with no resolvable
-    Anthropic credential, yields ``None`` so the container cold-starts on its
-    node-level fallback env (first-phase behavior) rather than failing to
-    provision. The readiness gate on the send path still surfaces the config gap
-    to the user; provisioning must not be the thing that breaks.
-    """
-    from core.agent_sdk.config_injection import build_runtime_env
-    from core.agent_sdk.exceptions import CredentialNotFoundError
-
-    config = _load_agent_config(app_id, tenant_id)
-    if config is None or config.model is None or not config.model.model:
-        logger.info("resolve_runtime_env: app %s has no runnable config, bare ensure", app_id)
-        return None
-    try:
-        credentials = _resolve_credentials(tenant_id, config.model)
-    except CredentialNotFoundError:
-        logger.info("resolve_runtime_env: no Anthropic credential for app %s, bare ensure", app_id)
-        return None
-    return build_runtime_env(
-        config=config,
-        api_key=credentials.api_key,
-        api_url=credentials.api_url,
-        auth_token=credentials.auth_token,
-    )
-
-
-def resolve_applied_config(*, app_id: str, tenant_id: str):
-    """Resolve the config identity actually injected into the container, or None.
-
-    Deliberately independent of :func:`resolve_runtime_env`: it fingerprints the
-    active snapshot's config body (the SAME dict, via the SAME shared function the
-    request resolver uses), so ``applied == desired`` for an unchanged config —
-    *regardless of whether credentials resolved*. A missing credential degrades
-    env injection to a bare ensure, but the config still exists and its
-    fingerprint must still be recorded; otherwise ``applied(None) != desired``
-    would rebuild the container on every request forever (the drift loop trap).
-
-    Returns ``None`` only when there is genuinely no config to apply (no bound
-    agent / no active snapshot) — a bare ensure with no fingerprint to write.
-    """
+def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvisioningConfig:
+    """Resolve env and applied identity atomically from the same snapshot object."""
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
+    from core.agent_sdk.config_injection import build_runtime_env
     from services.agent_app_instance_service import AppliedConfigIdentity
 
     snapshot = _load_active_snapshot(app_id, tenant_id)
     if snapshot is None:
-        return None
-    return AppliedConfigIdentity(
-        source_kind="active_snapshot",
-        source_id=str(snapshot.id),
-        fingerprint=config_fingerprint(snapshot.config_snapshot_dict),
+        return ResolvedProvisioningConfig(runtime_env=None, applied_config=None)
+    config = snapshot.config_snapshot
+    runtime_env = None
+    if config.model is not None and config.model.model:
+        runtime_env = build_runtime_env(config=config)
+    else:
+        logger.info("resolve_provisioning_config: app %s has no runnable config, bare ensure", app_id)
+    return ResolvedProvisioningConfig(
+        runtime_env=runtime_env,
+        applied_config=AppliedConfigIdentity(
+            source_kind="active_snapshot",
+            source_id=snapshot.id,
+            fingerprint=config_fingerprint(snapshot.config_snapshot_dict),
+        ),
     )
+
+
+def resolve_runtime_env(*, app_id: str, tenant_id: str) -> dict[str, str] | None:
+    """Compatibility query backed by the atomic provisioning resolver."""
+    return resolve_provisioning_config(app_id=app_id, tenant_id=tenant_id).runtime_env
+
+
+def resolve_applied_config(*, app_id: str, tenant_id: str):
+    """Compatibility query backed by the atomic provisioning resolver."""
+    return resolve_provisioning_config(app_id=app_id, tenant_id=tenant_id).applied_config
 
 
 def _make_node_ensure(*, client_factory):
@@ -211,12 +174,15 @@ def _make_node_ensure(*, client_factory):
     :func:`resolve_applied_config`).
     """
 
-    def node_ensure(operation):
+    def node_ensure(operation: RuntimeLifecycleOperation) -> AppliedConfigIdentity | None:
         if not operation.is_current():
             return None
         tenant_id = _resolve_tenant_id(operation.key.app_id)
-        runtime_env = resolve_runtime_env(app_id=operation.key.app_id, tenant_id=tenant_id) if tenant_id else None
-        applied_config = resolve_applied_config(app_id=operation.key.app_id, tenant_id=tenant_id) if tenant_id else None
+        resolved = (
+            resolve_provisioning_config(app_id=operation.key.app_id, tenant_id=tenant_id)
+            if tenant_id
+            else ResolvedProvisioningConfig(runtime_env=None, applied_config=None)
+        )
         if not operation.is_current():
             return None
         client = client_factory(operation.node_id)
@@ -225,9 +191,9 @@ def _make_node_ensure(*, client_factory):
             instance_id=operation.instance_id,
             generation=operation.generation,
             local_data_path=operation.local_data_path,
-            runtime_env=runtime_env,
+            runtime_env=resolved.runtime_env,
         )
-        return applied_config
+        return resolved.applied_config
 
     return node_ensure
 

@@ -8,6 +8,7 @@ is bound by the full tenant owner chain; callers never pass an app id in.
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -15,8 +16,9 @@ from models.agent import (
     AgentScope,
     AgentStatus,
 )
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentSoulConfig, AgentSoulModelCredentialRef
 from models.model import App, AppMode, InstalledApp
+from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential
 
 
 class AgentConfigNotReadyError(Exception):
@@ -104,6 +106,83 @@ def resolve_runtime_app(*, session: Session, tenant_id: str, agent_id: str) -> A
     ).one_or_none()
 
 
+_PROVIDER_CREDENTIAL_TYPES = frozenset({"provider", "provider_credential", "provider-credential"})
+_MODEL_CREDENTIAL_TYPES = frozenset({"model", "provider_model", "model_credential", "model-credential"})
+_SUPPORTED_MODEL_PROVIDERS = frozenset({"anthropic", "langgenius/anthropic/anthropic"})
+_UNSUPPORTED_MODEL_PROVIDER_MESSAGE = "model provider is not supported by the Agent runtime"
+
+
+def _validate_supported_model_provider(config: AgentSoulConfig) -> None:
+    model = config.model
+    if model is None or model.model_provider.strip() not in _SUPPORTED_MODEL_PROVIDERS:
+        raise AgentConfigNotReadyError(_UNSUPPORTED_MODEL_PROVIDER_MESSAGE)
+
+
+def _freeze_current_credential_ref(*, session: Session, tenant_id: str, config: AgentSoulConfig) -> None:
+    """Resolve an omitted ref from the model's explicit current credential pointer."""
+    model = config.model
+    if model is None or "credential_ref" in model.model_fields_set:
+        return
+    provider = model.model_provider.strip()
+    model_pointer = session.scalar(
+        select(ProviderModel.credential_id).where(
+            ProviderModel.tenant_id == tenant_id,
+            ProviderModel.provider_name == provider,
+            ProviderModel.model_name == model.model,
+            ProviderModel.model_type == ModelType.LLM,
+            ProviderModel.is_valid.is_(True),
+        )
+    )
+    if model_pointer:
+        model.credential_ref = AgentSoulModelCredentialRef(type="model", id=model_pointer, provider=provider)
+        return
+    provider_pointer = session.scalar(
+        select(Provider.credential_id).where(
+            Provider.tenant_id == tenant_id,
+            Provider.provider_name == provider,
+            Provider.is_valid.is_(True),
+        )
+    )
+    if provider_pointer:
+        model.credential_ref = AgentSoulModelCredentialRef(type="provider", id=provider_pointer, provider=provider)
+        return
+    raise AgentConfigNotReadyError("an explicit current model credential is required")
+
+
+def _validate_credential_ref(*, session: Session, tenant_id: str, config: AgentSoulConfig) -> None:
+    model = config.model
+    if model is None or model.credential_ref is None:
+        raise AgentConfigNotReadyError("an explicit model credential_ref is required")
+    ref = model.credential_ref
+    provider = (ref.provider or "").strip()
+    if not ref.id or not ref.type or not provider:
+        raise AgentConfigNotReadyError("credential_ref type, id, and provider are required")
+    if provider != model.model_provider.strip():
+        raise AgentConfigNotReadyError("model credential_ref provider must match model_provider")
+    if ref.type in _PROVIDER_CREDENTIAL_TYPES:
+        exists = session.scalar(
+            select(ProviderCredential.id).where(
+                ProviderCredential.id == ref.id,
+                ProviderCredential.tenant_id == tenant_id,
+                ProviderCredential.provider_name == provider,
+            )
+        )
+    elif ref.type in _MODEL_CREDENTIAL_TYPES:
+        exists = session.scalar(
+            select(ProviderModelCredential.id).where(
+                ProviderModelCredential.id == ref.id,
+                ProviderModelCredential.tenant_id == tenant_id,
+                ProviderModelCredential.provider_name == provider,
+                ProviderModelCredential.model_name == model.model,
+                ProviderModelCredential.model_type == ModelType.LLM,
+            )
+        )
+    else:
+        raise AgentConfigNotReadyError("unsupported model credential_ref type")
+    if exists is None:
+        raise AgentConfigNotReadyError("model credential_ref is not valid for tenant/provider/model")
+
+
 def _validate_ready_soul(soul: dict) -> AgentSoulConfig:
     """Structurally validate the soul and enforce P0 runtime readiness.
 
@@ -118,6 +197,12 @@ def _validate_ready_soul(soul: dict) -> AgentSoulConfig:
 
     if config.model is None or not config.model.model:
         raise AgentConfigNotReadyError("model provider and model are required")
+    credential_ref = config.model.credential_ref
+    if credential_ref is not None:
+        if not credential_ref.id or not credential_ref.type or not credential_ref.provider:
+            raise AgentConfigNotReadyError("credential_ref type, id, and provider are required")
+        if credential_ref.provider != config.model.model_provider:
+            raise AgentConfigNotReadyError("model credential_ref provider must match model_provider")
     if not config.prompt.system_prompt.strip():
         raise AgentConfigNotReadyError("system_prompt must not be empty")
     return config
@@ -134,7 +219,7 @@ def get_composer(*, session: Session, tenant_id: str, agent_id: str) -> dict | N
     return {
         "agent_soul": snapshot.config_snapshot_dict if snapshot else {},
         "active_config_snapshot": ({"id": snapshot.id, "version": snapshot.version} if snapshot else None),
-        "runtime_ready": bool(agent.active_config_has_model),
+        "runtime_ready": agent.active_config_has_model,
     }
 
 
@@ -162,6 +247,9 @@ def save_composer(
         raise RosterAgentNotFoundError("agent not found")
 
     config = _validate_ready_soul(soul)
+    _validate_supported_model_provider(config)
+    _freeze_current_credential_ref(session=session, tenant_id=tenant_id, config=config)
+    _validate_credential_ref(session=session, tenant_id=tenant_id, config=config)
 
     current = (
         session.get(AgentConfigSnapshot, agent.active_config_snapshot_id) if agent.active_config_snapshot_id else None
@@ -251,8 +339,14 @@ def publish_agent(
         raise AgentConfigNotReadyError("a runnable active configuration is required before publishing")
 
     snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
-    if snapshot is None or snapshot.tenant_id != tenant_id or snapshot.agent_id != str(agent.id):
+    if snapshot is None or snapshot.tenant_id != tenant_id or snapshot.agent_id != agent.id:
         raise AgentConfigNotReadyError("active configuration snapshot not found")
+    _validate_supported_model_provider(snapshot.config_snapshot)
+    model = snapshot.config_snapshot.model
+    credential_ref = model.credential_ref if model is not None else None
+    if credential_ref is None or not credential_ref.id or not credential_ref.type or not credential_ref.provider:
+        raise AgentConfigNotReadyError("active configuration requires a complete model credential_ref")
+    _validate_credential_ref(session=session, tenant_id=tenant_id, config=snapshot.config_snapshot)
 
     created = not agent.active_config_is_published
     agent.active_config_is_published = True

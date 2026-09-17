@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from urllib.parse import urlencode
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
@@ -20,9 +20,9 @@ class _EventStream(Protocol):
 
 class _Transport(Protocol):
     def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]: ...
-    def open_post_stream(self, url: str, json: dict[str, Any]) -> _EventStream: ...
+    def open_post_stream(self, url: str, json: dict[str, Any]) -> object: ...
     def stream_get(self, url: str) -> Iterator[bytes]: ...
-    def open_get_stream(self, url: str) -> _EventStream: ...
+    def open_get_stream(self, url: str) -> object: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
     def get(self, url: str) -> Any: ...
     def get_raw(self, url: str, *, if_none_match: str | None = None) -> Any: ...
@@ -53,7 +53,8 @@ class NodeAgentClient:
         return self._transport.post(self._url(key, f"/sessions/{session_id}/messages"), body)
 
     def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> _EventStream:
-        return self._transport.open_post_stream(self._url(key, f"/sessions/{session_id}/runs"), body)
+        stream = self._transport.open_post_stream(self._url(key, f"/sessions/{session_id}/runs"), body)
+        return cast(_EventStream, stream)
 
     def stream_events(
         self,
@@ -70,7 +71,7 @@ class NodeAgentClient:
             yield chunk
 
     def open_event_stream(self, key: RuntimeInstanceKey, session_id: str) -> _EventStream:
-        return self._transport.open_get_stream(self._url(key, f"/sessions/{session_id}/events"))
+        return cast(_EventStream, self._transport.open_get_stream(self._url(key, f"/sessions/{session_id}/events")))
 
     @staticmethod
     def _maybe_sniff(chunk: bytes, on_sdk_session_id: Callable[[str], None]) -> bool:

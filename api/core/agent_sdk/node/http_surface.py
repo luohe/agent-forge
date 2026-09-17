@@ -8,14 +8,15 @@ import logging
 import os
 import shutil
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from aiohttp import web
 from aiohttp.multipart import BodyPartReader
 
+from core.agent_sdk.application.attachments.contracts import AttachmentScope, ValidatedAttachment
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.application.workspace.contracts import (
     CreateDirectoryCommand,
@@ -43,7 +44,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceRootOperationForbidden,
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
-from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
+from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError
 
 logger = logging.getLogger(__name__)
 
@@ -80,16 +81,9 @@ class _ContainerManagerLike(Protocol):
     async def data_path(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> str | None: ...
 
 
-class _RunnerEventStream(Protocol):
-    run_id: str | None
-
-    def __aiter__(self) -> AsyncIterator[bytes]: ...
-    async def close(self) -> None: ...
-
-
 class _RunnerProxyLike(Protocol):
-    async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> _RunnerEventStream: ...
-    async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> _RunnerEventStream: ...
+    async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> RunnerEventStream: ...
+    async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> RunnerEventStream: ...
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
     async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]: ...
     async def resolve_interaction(
@@ -100,19 +94,19 @@ class _RunnerProxyLike(Protocol):
     async def drain(self, key: RuntimeInstanceKey, timeout: float) -> dict[str, Any]: ...
     async def list_sessions(self, key: RuntimeInstanceKey) -> Any: ...
     async def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any: ...
+    async def get_attachment_content(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        message_uuid: str,
+        block_index: int,
+        *,
+        download: bool,
+    ) -> tuple[bytes, dict[str, str]]: ...
 
 
 class _ContainerCleaner(Protocol):
     async def remove_labelled(self) -> list[str]: ...
-
-
-class _AttachmentMetadataLike(Protocol):
-    upload_id: str
-    original_name: str
-    media_type: str
-    size: int
-    width: int | None
-    height: int | None
 
 
 class _AttachmentStoreLike(Protocol):
@@ -121,14 +115,45 @@ class _AttachmentStoreLike(Protocol):
     def save(
         self,
         *,
-        scope: object,
+        scope: AttachmentScope,
         upload_id: str,
         original_name: str,
         declared_media_type: str,
         chunks: Iterable[bytes],
-    ) -> _AttachmentMetadataLike: ...
-    def read(self, attachment: object) -> bytes: ...
-    def delete(self, attachment: object) -> None: ...
+    ) -> ValidatedAttachment: ...
+    def read(self, attachment: ValidatedAttachment) -> bytes: ...
+    def delete(self, attachment: ValidatedAttachment) -> None: ...
+
+
+class _AttachmentClaimLike(Protocol):
+    claim_id: str
+    attachments: tuple[ValidatedAttachment, ...]
+
+
+class _AttachmentStateStoreLike(Protocol):
+    def create_upload(self, scope: AttachmentScope, upload_id: str) -> None: ...
+    def mark_ready(self, attachment: ValidatedAttachment) -> None: ...
+    def claim(
+        self, scope: AttachmentScope, upload_ids: list[str], client_message_id: str
+    ) -> _AttachmentClaimLike: ...
+    def rollback(self, scope: AttachmentScope, upload_ids: Sequence[str], claim_id: str) -> None: ...
+    def consume(self, scope: AttachmentScope, upload_ids: Sequence[str], claim_id: str) -> None: ...
+
+
+_FileStoreFactory = Callable[[RuntimeInstanceKey, str | None], Any]
+_AttachmentStoreFactory = Callable[[RuntimeInstanceKey, str, AttachmentScope], _AttachmentStoreLike]
+
+
+def _manager(app: web.Application) -> _ContainerManagerLike:
+    return cast(_ContainerManagerLike, app[_MANAGER_KEY])
+
+
+def _proxy(app: web.Application) -> _RunnerProxyLike:
+    return cast(_RunnerProxyLike, app[_PROXY_KEY])
+
+
+def _attachment_state_store(app: web.Application) -> _AttachmentStateStoreLike | None:
+    return cast(_AttachmentStateStoreLike | None, app.get(_ATTACHMENT_STATE_STORE_KEY))
 
 
 def _container_gone_response() -> web.Response:
@@ -165,6 +190,16 @@ def _key(request: web.Request) -> RuntimeInstanceKey:
     return RuntimeInstanceKey(app_id=request.match_info["app_id"], role=role)
 
 
+_ALLOWED_RUNTIME_ENV = frozenset({"AGENT_RUNNER_MODEL", "AGENT_RUNNER_LAUNCH_CONFIG"})
+
+
+def _is_forbidden_runtime_env(name: str) -> bool:
+    normalized = name.upper()
+    if name in _ALLOWED_RUNTIME_ENV:
+        return False
+    return normalized not in _ALLOWED_RUNTIME_ENV
+
+
 async def _lifecycle_body(
     request: web.Request, *, require_path: bool
 ) -> tuple[str, int, str | None, dict[str, str] | None]:
@@ -184,9 +219,14 @@ async def _lifecycle_body(
     if require_path and (not isinstance(path, str) or not path):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
     runtime_env = body.get("runtime_env")
-    if runtime_env is not None and not isinstance(runtime_env, dict):
+    if runtime_env is not None and (
+        not isinstance(runtime_env, dict)
+        or not all(isinstance(key, str) and isinstance(value, str) for key, value in runtime_env.items())
+    ):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
-    normalized_env = {str(k): str(v) for k, v in runtime_env.items()} if runtime_env else None
+    normalized_env = dict(runtime_env) if runtime_env else None
+    if normalized_env and any(_is_forbidden_runtime_env(name) for name in normalized_env):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "forbidden_runtime_env"}), content_type="application/json")
     return body["instance_id"], body["generation"], _trusted_data_path(request, path), normalized_env
 
 
@@ -205,7 +245,9 @@ def _trusted_data_path(request: web.Request, value: object) -> str | None:
 async def _ensure(request: web.Request) -> web.Response:
     key = _key(request)
     instance_id, generation, data_path, runtime_env = await _lifecycle_body(request, require_path=True)
-    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    if data_path is None:
+        raise AssertionError("required lifecycle data path was not validated")
+    manager = _manager(request.app)
     try:
         await manager.ensure(
             key,
@@ -225,7 +267,7 @@ async def _ensure(request: web.Request) -> web.Response:
 async def _destroy(request: web.Request) -> web.Response:
     key = _key(request)
     instance_id, generation, data_path, _ = await _lifecycle_body(request, require_path=True)
-    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    manager = _manager(request.app)
     try:
         trusted_data_path = await manager.destroy(
             key,
@@ -249,8 +291,8 @@ async def _destroy(request: web.Request) -> web.Response:
 async def _recreate(request: web.Request) -> web.Response:
     key = _key(request)
     instance_id, generation, _, _ = await _lifecycle_body(request, require_path=False)
-    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
-    proxy: _RunnerProxyLike = request.app[_PROXY_KEY]
+    manager = _manager(request.app)
+    proxy = _proxy(request.app)
     try:
         await proxy.drain(key, _RECREATE_DRAIN_TIMEOUT_SECONDS)
     except Exception:
@@ -273,7 +315,7 @@ async def _messages(request: web.Request) -> web.Response:
     # upload_ids. Production Facade traffic always carries the trusted fence.
     if "upload_ids" not in body and "tenant_id" not in body:
         try:
-            result = await request.app[_PROXY_KEY].inject_message(key, session_id, body)
+            result = await _proxy(request.app).inject_message(key, session_id, body)
         except RunnerNotReachableError:
             return _container_gone_response()
         return web.json_response(result)
@@ -290,8 +332,8 @@ async def _messages(request: web.Request) -> web.Response:
         raise web.HTTPUnprocessableEntity(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
 
     scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
-    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
-    store_factory = request.app.get(_ATTACHMENT_STORE_FACTORY_KEY)
+    state_store = _attachment_state_store(request.app)
+    store_factory = cast(_AttachmentStoreFactory | None, request.app.get(_ATTACHMENT_STORE_FACTORY_KEY))
     claim = None
     attachments: list[dict[str, Any]] = []
     if upload_ids:
@@ -325,9 +367,9 @@ async def _messages(request: web.Request) -> web.Response:
         "claim_id": claim.claim_id if claim else None,
     }
     try:
-        result = await request.app[_PROXY_KEY].inject_message(key, session_id, runner_body)
+        result = await _proxy(request.app).inject_message(key, session_id, runner_body)
     except Exception:
-        if claim is not None:
+        if claim is not None and state_store is not None:
             request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim.claim_id, None)
             request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
             await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim.claim_id)
@@ -360,10 +402,10 @@ async def _completion(request: web.Request) -> web.Response:
         or outcome not in {"committed", "failed"}
     ):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_completion"}), content_type="application/json")
-    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    manager = _manager(request.app)
     if await manager.data_path(key, instance_id=instance_id, generation=generation) is None:
         raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
-    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    state_store = _attachment_state_store(request.app)
     if state_store is None:
         raise web.HTTPServiceUnavailable(
             text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
@@ -396,7 +438,7 @@ async def _consume_committed_attachments(app: web.Application, key: RuntimeInsta
         if claim is not None:
             scope, upload_ids, _data_path, _attachments, claim_id = claim
             app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
-            state_store = app.get(_ATTACHMENT_STATE_STORE_KEY)
+            state_store = _attachment_state_store(app)
             if state_store is not None:
                 try:
                     await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim_id)
@@ -419,13 +461,14 @@ async def _consume_committed_attachments(app: web.Application, key: RuntimeInsta
     if tuple(upload_ids) != claimed_upload_ids:
         logger.error("message_committed upload ids do not match claim %s", claim_id)
         return
-    state_store = app.get(_ATTACHMENT_STATE_STORE_KEY)
+    state_store = _attachment_state_store(app)
     if state_store is None:
         logger.error("message_committed cannot consume attachments: state store unavailable")
         return
     try:
         await asyncio.to_thread(state_store.consume, scope, upload_ids, claim_id)
-        store = app[_ATTACHMENT_STORE_FACTORY_KEY](key, data_path, scope)
+        store_factory = cast(_AttachmentStoreFactory, app[_ATTACHMENT_STORE_FACTORY_KEY])
+        store = store_factory(key, data_path, scope)
         with store:
             for attachment in attachments:
                 try:
@@ -443,7 +486,7 @@ async def _runs(request: web.Request) -> web.StreamResponse:
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     try:
-        stream = await request.app[_PROXY_KEY].open_run(key, session_id, body)
+        stream = await _proxy(request.app).open_run(key, session_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
     except Exception as error:
@@ -469,7 +512,7 @@ async def _runs(request: web.Request) -> web.StreamResponse:
 async def _events(request: web.Request) -> web.StreamResponse:
     key, session_id = _key(request), request.match_info["session_id"]
     try:
-        stream = await request.app[_PROXY_KEY].open_events(key, session_id)
+        stream = await _proxy(request.app).open_events(key, session_id)
     except RunnerNotReachableError:
         return _container_gone_response()
     response = web.StreamResponse(
@@ -501,7 +544,7 @@ async def _stop(request: web.Request) -> web.Response:
     if not isinstance(body, dict) or (body.get("run_id") is not None and not isinstance(body["run_id"], str)):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     try:
-        result = await request.app[_PROXY_KEY].stop(key, session_id, run_id=body.get("run_id"))
+        result = await _proxy(request.app).stop(key, session_id, run_id=body.get("run_id"))
     except RunnerNotReachableError:
         return _container_gone_response()
     return web.json_response(result)
@@ -521,7 +564,7 @@ async def _resolve_interaction(request: web.Request) -> web.Response:
     request_id = request.match_info["request_id"]
     body = await request.json()
     try:
-        result = await request.app[_PROXY_KEY].resolve_interaction(key, session_id, request_id, body)
+        result = await _proxy(request.app).resolve_interaction(key, session_id, request_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -541,7 +584,7 @@ async def _set_permission_mode(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json()
     try:
-        result = await request.app[_PROXY_KEY].set_permission_mode(key, session_id, body)
+        result = await _proxy(request.app).set_permission_mode(key, session_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -557,7 +600,7 @@ async def _set_model(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json()
     try:
-        result = await request.app[_PROXY_KEY].set_model(key, session_id, body)
+        result = await _proxy(request.app).set_model(key, session_id, body)
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -570,7 +613,7 @@ async def _set_model(request: web.Request) -> web.Response:
 async def _sessions_list(request: web.Request) -> web.Response:
     key = _key(request)
     try:
-        return web.json_response(await request.app[_PROXY_KEY].list_sessions(key))
+        return web.json_response(await _proxy(request.app).list_sessions(key))
     except RunnerNotReachableError:
         return web.json_response([])
 
@@ -578,7 +621,7 @@ async def _sessions_list(request: web.Request) -> web.Response:
 async def _session_messages(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
     try:
-        return web.json_response(await request.app[_PROXY_KEY].get_messages(key, session_id))
+        return web.json_response(await _proxy(request.app).get_messages(key, session_id))
     except RunnerNotReachableError:
         return _container_gone_response()
 
@@ -595,7 +638,7 @@ async def _attachment_content(request: web.Request) -> web.Response:
             text=json.dumps({"code": "attachment_not_found"}), content_type="application/json"
         ) from error
     try:
-        content, upstream_headers = await request.app[_PROXY_KEY].get_attachment_content(
+        content, upstream_headers = await _proxy(request.app).get_attachment_content(
             key,
             session_id,
             request.match_info["message_uuid"],
@@ -627,7 +670,7 @@ async def _runtime_data_path(request: web.Request, key: RuntimeInstanceKey) -> s
         raise web.HTTPBadRequest(
             text=json.dumps({"code": "runtime_identity_required"}), content_type="application/json"
         ) from error
-    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    manager = _manager(request.app)
     data_path = await manager.data_path(key, instance_id=instance_id, generation=generation_value)
     if data_path is None:
         raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
@@ -635,7 +678,8 @@ async def _runtime_data_path(request: web.Request, key: RuntimeInstanceKey) -> s
 
 
 async def _file_store(request: web.Request, key: RuntimeInstanceKey):
-    return request.app[_FILE_STORE_FACTORY_KEY](key, await _runtime_data_path(request, key))
+    factory = cast(_FileStoreFactory, request.app[_FILE_STORE_FACTORY_KEY])
+    return factory(key, await _runtime_data_path(request, key))
 
 
 def _entry_json(entry: WorkspaceEntry) -> dict[str, object]:
@@ -950,7 +994,7 @@ async def _files_list(request: web.Request) -> web.Response:
 async def _files_upload(request: web.Request) -> web.Response:
     reader = await request.multipart()
     field = await reader.next()
-    if field is None:
+    if not isinstance(field, BodyPartReader):
         raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
     filename = os.path.basename(field.filename or "file") or "file"
     content = bytearray()
@@ -1009,7 +1053,7 @@ async def _attachment_upload(request: web.Request) -> web.Response:
     tenant_id = request.query.get("tenant_id")
     if not tenant_id:
         raise web.HTTPBadRequest(text=json.dumps({"code": "attachment_invalid"}), content_type="application/json")
-    store_factory = request.app.get(_ATTACHMENT_STORE_FACTORY_KEY)
+    store_factory = cast(_AttachmentStoreFactory | None, request.app.get(_ATTACHMENT_STORE_FACTORY_KEY))
     if store_factory is None:
         raise web.HTTPServiceUnavailable(
             text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
@@ -1025,15 +1069,16 @@ async def _attachment_upload(request: web.Request) -> web.Response:
         ) from error
     if not isinstance(field, BodyPartReader) or field.name != "file" or not field.filename:
         raise web.HTTPBadRequest(text=json.dumps({"code": "attachment_invalid"}), content_type="application/json")
+    file_field = field
 
     upload_id = token_urlsafe(32)
-    media_type = field.headers.get("Content-Type", "application/octet-stream").split(";", 1)[0].strip().lower()
-    filename = os.path.basename(field.filename) or "file"
+    media_type = file_field.headers.get("Content-Type", "application/octet-stream").split(";", 1)[0].strip().lower()
+    filename = os.path.basename(file_field.filename or "file") or "file"
     chunks: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=2)
 
     async def read_multipart() -> None:
         try:
-            while chunk := await field.read_chunk():
+            while chunk := await file_field.read_chunk():
                 await chunks.put(chunk)
             if await reader.next() is not None:
                 raise web.HTTPBadRequest(
@@ -1062,7 +1107,7 @@ async def _attachment_upload(request: web.Request) -> web.Response:
             )
 
     scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
-    state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
+    state_store = _attachment_state_store(request.app)
     if state_store is None:
         raise web.HTTPServiceUnavailable(
             text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
@@ -1138,7 +1183,7 @@ def create_node_app(
     file_store_factory: Callable[[RuntimeInstanceKey, str | None], Any],
     apps_root: str,
     container_cleaner: _ContainerCleaner | None = None,
-    attachment_store_factory: Callable[[RuntimeInstanceKey, str, object], _AttachmentStoreLike] | None = None,
+    attachment_store_factory: Callable[[RuntimeInstanceKey, str, AttachmentScope], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
     control_token: str,
 ) -> web.Application:

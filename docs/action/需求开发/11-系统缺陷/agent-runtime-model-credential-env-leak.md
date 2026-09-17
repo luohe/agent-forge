@@ -43,4 +43,4 @@ Agent Runner 容器内运行的 agent 拥有 bash 工具，执行 `env`（或读
 
 ## 已立项方向（2026-09-17）
 
-已通过 [agent-model-gateway](../01-需求池/agent-model-gateway.md) 立项：引入 AgentForge Model Gateway + LiteLLM 共享模型数据面，Agent 容器只持短期 scoped token，Provider 长期凭据留在受信服务端。缺陷保持未关闭，直到真实容器负向测试证明 `env`、`/proc/self/environ`、Bash、MCP、插件、workspace、inspect 和日志均无法取得长期凭据。
+已通过 [agent-model-gateway](../01-需求池/agent-model-gateway.md) 立项并进入实现：Agent Node 同进程启动仅面向专用 internal bridge 的模型 listener，使用 LiteLLM Python SDK 调用 Provider；容器仅持代理地址、逻辑模型名和无权限占位认证值，不持有 Provider secret，也不引入第二套 Gateway token。缺陷保持未关闭，直到真实容器负向测试证明 `env`、`/proc/self/environ`、Bash、MCP、插件、workspace、inspect 和日志均无法取得长期凭据，并完成 shared bridge 跨容器隔离验证。

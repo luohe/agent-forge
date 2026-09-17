@@ -326,20 +326,40 @@ services:
       AGENT_NODE_APPS_ROOT: ${AGENT_NODE_APPS_ROOT:-/data/agent-apps}
       AGENT_APP_IMAGE: ${AGENT_APP_IMAGE:-langgenius/dify-api:${DIFY_VERSION:-1.16.0}}
       AGENT_APP_DEFAULT_LAYER_SIZE: ${AGENT_APP_DEFAULT_LAYER_SIZE:-2G}
-      AGENT_RUNNER_TOKEN: ${AGENT_RUNNER_TOKEN:-}
-      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
-      ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AGENT_RUNNER_MODEL: ${AGENT_RUNNER_MODEL:-}
+      AGENT_NODE_MODEL_PROXY_ENABLED: ${AGENT_NODE_MODEL_PROXY_ENABLED:-true}
+      AGENT_NODE_MODEL_PROXY_BIND_HOST: ${AGENT_NODE_MODEL_PROXY_BIND_HOST:-0.0.0.0}
+      AGENT_NODE_MODEL_PROXY_BIND_PORT: ${AGENT_NODE_MODEL_PROXY_BIND_PORT:-8110}
+      AGENT_NODE_MODEL_PROXY_NETWORK: ${AGENT_NODE_MODEL_PROXY_NETWORK:-agent-model-proxy}
+      AGENT_NODE_MODEL_PROXY_URL: ${AGENT_NODE_MODEL_PROXY_URL:-http://agent_node:8110}
+      AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL: ${AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL:-agentforge-model}
+      AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES: ${AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES:-10485760}
+      AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES: ${AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES:-33554432}
+      AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES: ${AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES:-1048576}
+      AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS: ${AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS:-30}
+      AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS: ${AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS:-1200}
+      AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY: ${AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY:-32}
+      AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY: ${AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY:-4}
+      AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY: ${AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY:-16}
+      STORAGE_TYPE: ${STORAGE_TYPE:-opendal}
+      STORAGE_LOCAL_PATH: ${STORAGE_LOCAL_PATH:-storage}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ADDRESS_STYLE: ${S3_ADDRESS_STYLE:-auto}
     depends_on:
       redis:
         condition: service_started
     volumes:
       - ${AGENT_NODE_APPS_ROOT:-./volumes/agent-apps}:/data/agent-apps
+      # Node decrypts tenant credentials with the same control-plane storage keys.
+      - ./volumes/app/storage:/app/api/storage:ro
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - ssrf_proxy_network
       - default
+      - agent_model_proxy
 
   # worker_beat service
   # Celery beat for scheduling periodic tasks.
@@ -1163,6 +1183,11 @@ services:
       - ./volumes/unstructured:/app/data
 
 networks:
+  # Fixed runtime-only bridge shared by the Compose Node and managed App containers.
+  agent_model_proxy:
+    name: ${AGENT_NODE_MODEL_PROXY_NETWORK:-agent-model-proxy}
+    driver: bridge
+    internal: true
   # create a network between api and ssrf_proxy, not accessible from outside.
   ssrf_proxy_network:
     driver: bridge

@@ -541,6 +541,13 @@ const toDraftModel = (config?: AgentSoulConfig): AgentComposerModel | undefined 
   }
 }
 
+const hasModelSelectionChanged = (
+  model: AgentComposerModel,
+  baseModel?: AgentSoulConfig['model'],
+) =>
+  baseModel != null &&
+  (baseModel.model_provider !== model.provider || baseModel.model !== model.model)
+
 const getModelProviderPluginId = (
   model: AgentComposerModel,
   baseModel?: AgentSoulConfig['model'],
@@ -594,6 +601,9 @@ export const formStateToAgentSoulConfig = ({
           model: currentModel.model,
           plugin_id: getModelProviderPluginId(currentModel, baseConfig?.model),
           model_settings: currentModel.model_settings,
+          ...(hasModelSelectionChanged(currentModel, baseConfig?.model)
+            ? { credential_ref: undefined }
+            : {}),
         }
       : baseConfig?.model,
     tools: {

@@ -5,8 +5,8 @@ URL (``http://127.0.0.1:{port}``); the client only speaks HTTP + Bearer against 
 knowing nothing about apps or containers. The Node Agent runs on aiohttp, so this
 is asyncio (not the gevent Console→Node transport).
 
-The Bearer token is the node-wide ``AGENT_RUNNER_TOKEN`` injected into every App
-container at create time, so one token authenticates the whole node's Runners.
+The Bearer token is generated per runtime instance and generation, injected only
+into that App container, and selected by ``RunnerProxy`` for the target runtime.
 
 Timeouts (Release It!): a message SSE turn can idle between deltas while the model
 thinks, so the streaming socket-read window is generous while connect stays short;
@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, override
 
 import aiohttp
+
+from core.agent_sdk.node.runner_proxy import RunnerEventStream
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,7 @@ _JSON_TIMEOUT = aiohttp.ClientTimeout(total=30.0)
 _DRAIN_TIMEOUT = aiohttp.ClientTimeout(total=6.0)
 
 
-class RunnerHttpStream:
+class RunnerHttpStream(RunnerEventStream):
     """Already-open Runner response whose status was checked before iteration."""
 
     def __init__(self, *, session: aiohttp.ClientSession, context: Any, response: aiohttp.ClientResponse) -> None:
@@ -45,9 +47,11 @@ class RunnerHttpStream:
         self._closed = False
 
     @property
+    @override
     def run_id(self) -> str | None:
         return self._response.headers.get("X-Run-ID")
 
+    @override
     def __aiter__(self) -> AsyncIterator[bytes]:
         return self._iterate()
 
@@ -60,6 +64,7 @@ class RunnerHttpStream:
         finally:
             await self.close()
 
+    @override
     async def close(self) -> None:
         if self._closed:
             return
@@ -69,7 +74,7 @@ class RunnerHttpStream:
 
 
 class RunnerHttpClient:
-    """Thin aiohttp client to a container Runner, authenticated by a Bearer token."""
+    """Thin aiohttp client to one Runner credential selected by the caller."""
 
     def __init__(self, *, runner_token: str, stream_read_timeout_seconds: float | None = None) -> None:
         if stream_read_timeout_seconds is None:
@@ -84,7 +89,7 @@ class RunnerHttpClient:
             sock_read=stream_read_timeout_seconds,
         )
 
-    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]) -> RunnerHttpStream:
+    async def open_sse_post(self, base_url: str, path: str, body: dict[str, Any]) -> RunnerEventStream:
         """Open and validate a finite POST SSE response before returning it."""
         session = aiohttp.ClientSession(headers=self._headers, timeout=self._stream_timeout)
         context = session.post(f"{base_url}{path}", json=body)
@@ -117,7 +122,7 @@ class RunnerHttpClient:
                 except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError):
                     logger.debug("Runner closed the SSE stream mid-body (POST %s); ending cleanly", path)
 
-    async def open_sse_get(self, base_url: str, path: str) -> RunnerHttpStream:
+    async def open_sse_get(self, base_url: str, path: str) -> RunnerEventStream:
         """Open and validate the Runner events stream before returning its handle."""
         session = aiohttp.ClientSession(headers=self._headers, timeout=self._stream_timeout)
         context = session.get(f"{base_url}{path}")
