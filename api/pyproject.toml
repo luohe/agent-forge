@@ -43,6 +43,7 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy==0.62b1",
     "opentelemetry-propagator-b3>=1.41.1,<2.0.0",
     "pillow>=12.3.0,<13.0.0",
+    "pyjwt>=2.13.0,<3.0.0",
     "pypdfium2>=5.6.0,<6.0.0",
     "readabilipy==0.3.0",
     "resend>=2.27.0,<3.0.0",

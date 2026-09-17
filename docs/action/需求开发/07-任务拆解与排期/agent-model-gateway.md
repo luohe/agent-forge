@@ -28,13 +28,15 @@
 
 ## 阶段 1：领域模型与 Gateway 核心
 
-- [ ] 定义 RuntimeIdentity、LogicalModel、CompatibilityResult。
-- [ ] 定义 token issuer/verifier ports。
-- [ ] 实现 `AuthorizeInference` 与 `ResolveLogicalModel`。
-- [ ] 定义稳定错误和审计上下文。
-- [ ] 先写跨租户、跨 App、跨 Runtime 和模型越权失败测试。
+- [x] 定义 RuntimeIdentity、LogicalModel、CompatibilityResult。
+- [x] 定义 token issuer/verifier ports。
+- [x] 实现 `AuthorizeInference` 与 `ResolveLogicalModel`。
+- [x] 定义稳定错误和审计上下文。
+- [x] 先写跨租户、跨 App、跨 Runtime 和模型越权失败测试。
 
 退出标准：核心业务规则不依赖 Flask、DB、LiteLLM 或网络即可测试。
+
+完成证据（2026-09-17）：核心策略、JWT adapter 与配置测试共 56 项通过；定向 Ruff、Pyrefly 和 `git diff --check` 通过。PyJWT 仅存在于 adapter，核心策略不依赖 JWT、Flask、DB、LiteLLM 或网络。
 
 ## 阶段 2：LiteLLM 基础设施与配置投影
 
