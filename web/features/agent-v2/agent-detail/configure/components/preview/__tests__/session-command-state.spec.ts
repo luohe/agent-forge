@@ -668,6 +668,20 @@ describe('toolEventsToInvocations', () => {
   })
 
   it('returns an empty array for no events', () => {
+    expect(
+      toolEventsToInvocations([
+        {
+          tool_use_id: 'tu-edit',
+          name: 'Edit',
+          args: { file_path: '/workspace/a.ts' },
+          result: 'ok',
+          structured_result: { kind: 'edit_patch', version: 1 },
+        },
+      ])[0],
+    ).toMatchObject({
+      structuredResult: { kind: 'edit_patch', version: 1 },
+      status: 'done',
+    })
     expect(toolEventsToInvocations([])).toEqual([])
     expect(toolEventsToInvocations(undefined)).toEqual([])
   })

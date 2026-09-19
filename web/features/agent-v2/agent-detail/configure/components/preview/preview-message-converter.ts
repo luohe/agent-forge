@@ -23,6 +23,7 @@ export const PREVIEW_ATTACHMENT_DATA_NAME = 'preview-attachment'
 
 type PreviewToolArtifact = {
   previewStatus: ToolInvocation['status']
+  structuredResult?: unknown
 }
 
 // A tool invocation becomes assistant-ui's native `tool-call` part. toolCallId
@@ -61,7 +62,10 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
     // args originate from JSON tool input, so they are JSON-safe at runtime; the
     // cast bridges our Record<string, unknown> to the part's JSON-object type.
     args: (inv.args ?? {}) as ToolCallArgs,
-    artifact: { previewStatus: inv.status } satisfies PreviewToolArtifact,
+    artifact: {
+      previewStatus: inv.status,
+      ...(inv.structuredResult !== undefined ? { structuredResult: inv.structuredResult } : {}),
+    } satisfies PreviewToolArtifact,
     ...(result !== undefined ? { result } : {}),
     ...(inv.isError !== undefined ? { isError: inv.isError } : {}),
   }

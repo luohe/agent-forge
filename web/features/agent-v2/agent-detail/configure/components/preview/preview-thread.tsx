@@ -29,6 +29,8 @@ import { Markdown } from '@/app/components/base/markdown'
 import { downloadBlob } from '@/utils/download'
 import { AttachmentList } from './attachments/attachment-chip'
 import { AttachmentImageDialog } from './attachments/image-dialog'
+import { buildFileDiffFromArtifact, buildFileDiffResult } from './file-diff'
+import { FileDiffCard } from './file-diff-view'
 import {
   PREVIEW_ATTACHMENT_DATA_NAME,
   PREVIEW_TASK_LIST_TOOL_NAME,
@@ -146,6 +148,7 @@ function ToolPane({
 
 type PreviewToolArtifact = {
   previewStatus?: TimelineDot
+  structuredResult?: unknown
 }
 
 type ToolPresentation = {
@@ -263,20 +266,74 @@ function TimelineTextPart() {
   )
 }
 
-function TimelineToolCallPart(props: ToolCallMessagePartProps) {
+function ToolStatusAnnouncement({ toolName, status }: { toolName: string; status: TimelineDot }) {
   const { t } = useTranslation(['agentV2', 'workflow', 'dataset'] as const)
-  const status = getTimelineDot(props)
   const statusLabel =
     status === 'running'
       ? t(($) => $['common.running'], { ns: 'workflow' })
       : status === 'error'
         ? t(($) => $['newKnowledge.processingTaskState.failed'], { ns: 'dataset' })
         : t(($) => $['newKnowledge.processingTaskState.succeeded'], { ns: 'dataset' })
+  return <span className="sr-only">{`${toolName}: ${statusLabel}`}</span>
+}
 
+function TimelineToolCallPart(props: ToolCallMessagePartProps) {
+  const status = getTimelineDot(props)
   return (
     <TimelineRow dot={status}>
-      <span className="sr-only">{`${props.toolName}: ${statusLabel}`}</span>
+      <ToolStatusAnnouncement toolName={props.toolName} status={status} />
       <ToolCallPart {...props} />
+    </TimelineRow>
+  )
+}
+
+function TimelineEditToolCallPart(props: ToolCallMessagePartProps) {
+  const { t } = useTranslation('agentV2')
+  const status = getTimelineDot(props)
+  const structuredResult = (props.artifact as PreviewToolArtifact | undefined)?.structuredResult
+  const artifactModel =
+    status === 'done' && props.isError !== true ? buildFileDiffFromArtifact(structuredResult) : null
+  const result =
+    artifactModel !== null
+      ? { kind: 'diff' as const, model: artifactModel, showGutter: true }
+      : status === 'done' && props.isError !== true
+        ? (() => {
+            const fallback = buildFileDiffResult(props.args)
+            return fallback.kind === 'diff' ? { ...fallback, showGutter: false } : fallback
+          })()
+        : { kind: 'invalid' as const }
+  if (result.kind === 'invalid') return <TimelineToolCallPart {...props} />
+  return (
+    <TimelineRow dot={status}>
+      <ToolStatusAnnouncement toolName={props.toolName} status={status} />
+      {result.kind === 'diff' ? (
+        <FileDiffCard model={result.model} showGutter={result.showGutter} />
+      ) : (
+        <div className="min-w-0 body-xs-regular text-text-tertiary">
+          <div className="flex min-w-0 items-baseline gap-1.5 body-sm-medium text-text-primary">
+            <span className="shrink-0">Edit</span>
+            <span className="truncate body-sm-regular text-text-tertiary">
+              {result.args.file_path}
+            </span>
+          </div>
+          <div
+            role="status"
+            className="mt-1 rounded-md border border-divider-subtle bg-background-section px-2 py-1.5"
+          >
+            <p>{t(($) => $['agentDetail.configure.preview.editDiff.tooLarge'])}</p>
+            <p className="mt-1 font-mono text-[11px]">
+              {t(($) => $['agentDetail.configure.preview.editDiff.sizes'], {
+                oldSize: result.args.old_string.length,
+                newSize: result.args.new_string.length,
+              })}
+            </p>
+            <ToolPane label="IN" text={prettyValue(props.args)} maxHeightClass="max-h-64" />
+            {props.result !== undefined ? (
+              <ToolPane label="OUT" text={prettyValue(props.result)} maxHeightClass="max-h-64" />
+            ) : null}
+          </div>
+        </div>
+      )}
     </TimelineRow>
   )
 }
@@ -452,7 +509,10 @@ function AssistantMessage() {
           components={{
             Text: TimelineTextPart,
             tools: {
-              by_name: { [PREVIEW_TASK_LIST_TOOL_NAME]: TimelineTaskListPart },
+              by_name: {
+                Edit: TimelineEditToolCallPart,
+                [PREVIEW_TASK_LIST_TOOL_NAME]: TimelineTaskListPart,
+              },
               Fallback: TimelineToolCallPart,
             },
           }}

@@ -26,6 +26,7 @@ import asyncio
 import base64
 import binascii
 import dataclasses
+import json
 import logging
 import os
 import re
@@ -94,6 +95,20 @@ logger = logging.getLogger(__name__)
 # Transcript writes lag behind query()/ResultMessage delivery. Keep correlation
 # bounded so a slow filesystem cannot stall the actor's sole output reader for long.
 _USER_UUID_RETRY_DELAYS = (0.0, 0.01, 0.02, 0.04, 0.08)
+
+# The CLI's structuredPatch is private/unversioned input. This adapter exposes a
+# small platform-owned artifact only after validating every retained field.
+_EDIT_PATCH_MAX_HUNKS = 128
+_EDIT_PATCH_MAX_LINES = 4_000
+_EDIT_PATCH_MAX_LINE_BYTES = 16 * 1024
+_EDIT_PATCH_MAX_BYTES = 512 * 1024
+_EDIT_PATCH_MAX_SAFE_INTEGER = (1 << 53) - 1
+_PENDING_EDIT_ARGS_MAX = 256
+_TRANSCRIPT_MAX_SCAN_BYTES = 8 * 1024 * 1024
+_TRANSCRIPT_MAX_LINE_BYTES = 1024 * 1024
+_TRANSCRIPT_MAX_LINES = 20_000
+_TRANSCRIPT_MAX_CANDIDATES = 256
+_SESSION_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 # Tool policy authoritative set. MUST stay aligned (entry-by-entry) with the
 # frontend BUILTIN_TOOLS at web/features/agent-v2/agent-composer/builtin-tools.ts
@@ -341,6 +356,10 @@ class SdkMessageTranslator:
         # events (which do not repeat the id). Lets the front-end merge partial
         # deltas with the complete AssistantMessage by message_id.
         self._stream_message_id: str | None = None
+        self._pending_edit_args: dict[str, dict[str, Any]] = {}
+        self._seen_edit_ids: set[str] = set()
+        self._ambiguous_edit_ids: set[str] = set()
+        self._edit_tracking_saturated = False
 
     def translate(self, message: Any) -> list[SdkMessage]:
         if isinstance(message, StreamEvent):
@@ -420,6 +439,17 @@ class SdkMessageTranslator:
         out: list[SdkMessage] = []
         for block in message.content:
             if isinstance(block, ToolUseBlock):
+                if block.name == "Edit" and isinstance(block.input, dict):
+                    if block.id in self._seen_edit_ids:
+                        self._pending_edit_args.pop(block.id, None)
+                        self._ambiguous_edit_ids.add(block.id)
+                    elif not self._edit_tracking_saturated:
+                        if len(self._seen_edit_ids) >= _PENDING_EDIT_ARGS_MAX:
+                            self._pending_edit_args.clear()
+                            self._edit_tracking_saturated = True
+                        else:
+                            self._seen_edit_ids.add(block.id)
+                            self._pending_edit_args[block.id] = dict(block.input)
                 out.append(
                     SdkToolEvent(
                         kind="tool_use",
@@ -451,7 +481,23 @@ class SdkMessageTranslator:
         if not isinstance(message.content, list):
             return []
         tool_results = [block for block in message.content if isinstance(block, ToolResultBlock)]
-        structured_result = message.tool_use_result if len(tool_results) == 1 else None
+        structured_result = None
+        if len(tool_results) == 1:
+            [only_result] = tool_results
+            tool_id = only_result.tool_use_id
+            tool_args = (
+                None
+                if self._edit_tracking_saturated or tool_id in self._ambiguous_edit_ids
+                else self._pending_edit_args.pop(tool_id, None)
+            )
+            structured_result = _normalize_edit_tool_result(
+                message.tool_use_result,
+                tool_args,
+                succeeded=only_result.is_error is not True,
+            )
+        else:
+            for block in tool_results:
+                self._pending_edit_args.pop(block.tool_use_id, None)
         return [
             SdkToolEvent(
                 kind="tool_result",
@@ -464,8 +510,15 @@ class SdkMessageTranslator:
             for block in tool_results
         ]
 
+    def clear_pending_edit_args(self) -> None:
+        self._pending_edit_args.clear()
+        self._seen_edit_ids.clear()
+        self._ambiguous_edit_ids.clear()
+        self._edit_tracking_saturated = False
+
     def _translate_result(self, message: ResultMessage) -> list[SdkMessage]:
         self._saw_partial_text = False  # close the run; reset for the next one
+        self.clear_pending_edit_args()
         aborted = message.terminal_reason in _ABORTED_TERMINAL_REASONS
         failed = message.is_error or message.subtype != "success"
         status = "aborted" if aborted else "failed" if failed else "success"
@@ -490,6 +543,92 @@ def _extract_text_delta(event: dict[str, Any]) -> str | None:
         return None
     text = delta.get("text")
     return text if isinstance(text, str) and text else None
+
+
+def _aliased(value: dict[str, Any], snake: str, camel: str) -> Any:
+    snake_present = snake in value
+    camel_present = camel in value
+    if snake_present and camel_present and value[snake] != value[camel]:
+        return None
+    return value[snake] if snake_present else value.get(camel)
+
+
+def _bounded_int(value: Any, *, positive: bool) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < (1 if positive else 0) or value > _EDIT_PATCH_MAX_SAFE_INTEGER:
+        return None
+    return value
+
+
+def _utf8_size(value: str) -> int | None:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        return None
+
+
+def _normalize_edit_patch(value: Any, file_path: Any) -> dict[str, Any] | None:
+    """Validate private Claude structuredPatch input into the bounded v1 artifact."""
+    if not isinstance(value, dict) or not isinstance(file_path, str) or not file_path:
+        return None
+    raw_patch = _aliased(value, "structured_patch", "structuredPatch")
+    if raw_patch is None and ("hunks" in value or "oldStart" in value or "old_start" in value):
+        raw_patch = value
+    if not isinstance(raw_patch, list):
+        return None
+    if not raw_patch or len(raw_patch) > _EDIT_PATCH_MAX_HUNKS:
+        return None
+
+    hunks: list[dict[str, Any]] = []
+    total_lines = 0
+    total_bytes = _utf8_size(file_path)
+    if total_bytes is None:
+        return None
+    for raw_hunk in raw_patch:
+        if not isinstance(raw_hunk, dict):
+            return None
+        old_start = _bounded_int(_aliased(raw_hunk, "old_start", "oldStart"), positive=True)
+        old_lines = _bounded_int(_aliased(raw_hunk, "old_lines", "oldLines"), positive=False)
+        new_start = _bounded_int(_aliased(raw_hunk, "new_start", "newStart"), positive=True)
+        new_lines = _bounded_int(_aliased(raw_hunk, "new_lines", "newLines"), positive=False)
+        lines = raw_hunk.get("lines")
+        if None in (old_start, old_lines, new_start, new_lines) or not isinstance(lines, list):
+            return None
+        if not all(isinstance(line, str) and line[:1] in {" ", "+", "-"} for line in lines):
+            return None
+        old_count = sum(line[:1] in {" ", "-"} for line in lines)
+        new_count = sum(line[:1] in {" ", "+"} for line in lines)
+        if old_count != old_lines or new_count != new_lines:
+            return None
+        line_bytes = [_utf8_size(line) for line in lines]
+        if any(size is None or size > _EDIT_PATCH_MAX_LINE_BYTES for size in line_bytes):
+            return None
+        total_lines += len(lines)
+        total_bytes += sum(size for size in line_bytes if size is not None)
+        if total_lines > _EDIT_PATCH_MAX_LINES or total_bytes > _EDIT_PATCH_MAX_BYTES:
+            return None
+        hunks.append(
+            {
+                "old_start": old_start,
+                "old_lines": old_lines,
+                "new_start": new_start,
+                "new_lines": new_lines,
+                "lines": list(lines),
+            }
+        )
+    artifact = {"kind": "edit_patch", "version": 1, "file_path": file_path, "hunks": hunks, "truncated": False}
+    try:
+        serialized = json.dumps(artifact, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    return artifact if len(serialized) <= _EDIT_PATCH_MAX_BYTES else None
+
+
+def _normalize_edit_tool_result(value: Any, tool_args: Any, *, succeeded: bool) -> dict[str, Any] | None:
+    if not succeeded or not isinstance(value, dict) or not isinstance(tool_args, dict):
+        return None
+    return _normalize_edit_patch(value, tool_args.get("file_path"))
 
 
 def _tool_result_payload(
@@ -695,6 +834,8 @@ class _ClaudeRuntimeSession:
                 # ResultMessage. The translator already emitted that result, so
                 # ending the reader here avoids a duplicate terminal event.
                 return
+            finally:
+                self._translator.clear_pending_edit_args()
 
         return _gen()
 
@@ -844,8 +985,11 @@ class ClaudeSdkSessionReader:
         return [_session_info_to_row(info) for info in infos]
 
     async def get_session_messages(self, session_id: str) -> list[dict[str, Any]]:
-        messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
-        return _project_transcript(messages)
+        messages, structured_results = await asyncio.gather(
+            asyncio.to_thread(get_session_messages, session_id, directory=self._directory),
+            asyncio.to_thread(_read_transcript_tool_results, session_id, self._directory),
+        )
+        return _project_transcript(messages, structured_results=structured_results)
 
     async def get_attachment_content(self, session_id: str, message_uuid: str, block_index: int) -> AttachmentContent:
         messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
@@ -871,11 +1015,14 @@ class _ToolEvent:
     result: Any = None
     is_error: bool = False
     has_result: bool = False
+    structured_result: dict[str, Any] | None = None
 
     def to_row(self) -> dict[str, Any]:
         row: dict[str, Any] = {"tool_use_id": self.tool_use_id, "name": self.name, "args": self.args}
         if self.has_result:
             row["result"] = self.result
+        if self.structured_result is not None:
+            row["structured_result"] = self.structured_result
         row["is_error"] = self.is_error
         return row
 
@@ -1066,7 +1213,82 @@ def _project_user_content(message_uuid: str, content: list[Any]) -> dict[str, An
     return row
 
 
-def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
+def _resolve_session_file_path(session_id: str, directory: str | None) -> Path | None:
+    from claude_agent_sdk._internal.sessions import _resolve_session_file_path as sdk_resolve_session_file_path
+
+    return sdk_resolve_session_file_path(session_id, directory)
+
+
+def _read_transcript_tool_results(session_id: str, directory: str | None) -> dict[str, Any]:
+    """Best-effort recovery of bounded private tool results from a transcript."""
+    if not _SESSION_ID_RE.fullmatch(session_id):
+        return {}
+    try:
+        # The private SDK dependency is invoked inside the fail-closed boundary.
+        # SDK upgrades may remove or change it without breaking history.
+        transcript_path = _resolve_session_file_path(session_id, directory)
+        if transcript_path is None:
+            return {}
+        results: dict[str, Any] = {}
+        ambiguous_ids: set[str] = set()
+        scanned_bytes = 0
+        scanned_lines = 0
+        scanned_candidates = 0
+        with transcript_path.open("rb") as transcript:
+            while scanned_lines < _TRANSCRIPT_MAX_LINES and scanned_bytes < _TRANSCRIPT_MAX_SCAN_BYTES:
+                if scanned_candidates >= _TRANSCRIPT_MAX_CANDIDATES:
+                    break
+                remaining = _TRANSCRIPT_MAX_SCAN_BYTES - scanned_bytes
+                line = transcript.readline(min(_TRANSCRIPT_MAX_LINE_BYTES + 1, remaining + 1))
+                if not line:
+                    break
+                scanned_bytes += len(line)
+                if scanned_bytes > _TRANSCRIPT_MAX_SCAN_BYTES:
+                    break
+                scanned_lines += 1
+                if len(line) > _TRANSCRIPT_MAX_LINE_BYTES:
+                    # An oversized physical line is never decoded or parsed. Drain
+                    # it in bounded chunks while charging the total scan budget.
+                    while line and not line.endswith(b"\n") and scanned_bytes < _TRANSCRIPT_MAX_SCAN_BYTES:
+                        remaining = _TRANSCRIPT_MAX_SCAN_BYTES - scanned_bytes
+                        line = transcript.readline(min(_TRANSCRIPT_MAX_LINE_BYTES + 1, remaining + 1))
+                        scanned_bytes += len(line)
+                    continue
+                try:
+                    entry = json.loads(line.decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeError, ValueError):
+                    continue
+                if not isinstance(entry, dict) or entry.get("type") != "user":
+                    continue
+                message = entry.get("message")
+                blocks = message.get("content") if isinstance(message, dict) else None
+                if not isinstance(blocks, list):
+                    continue
+                tool_ids = [
+                    block.get("tool_use_id")
+                    for block in blocks
+                    if isinstance(block, dict)
+                    and block.get("type") == "tool_result"
+                    and isinstance(block.get("tool_use_id"), str)
+                ]
+                if len(tool_ids) == 1 and "toolUseResult" in entry:
+                    scanned_candidates += 1
+                    tool_id = tool_ids[0]
+                    if tool_id in results or tool_id in ambiguous_ids:
+                        results.pop(tool_id, None)
+                        ambiguous_ids.add(tool_id)
+                    else:
+                        results[tool_id] = entry["toolUseResult"]
+        return results
+    except Exception:
+        # RuntimeError and private-SDK drift are data-availability failures, not
+        # history failures. Control-flow exceptions inherit BaseException.
+        return {}
+
+
+def _project_transcript(
+    messages: list[Any], *, structured_results: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
     """Aggregate SDK ``SessionMessage`` objects into projection rows by turn.
 
     The SDK filters most transcript noise (``_is_visible_message`` keeps only
@@ -1088,6 +1310,7 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
     transcript's top-level timestamp.
     """
     tool_results: dict[str, tuple[Any, bool]] = {}
+    structured_results = structured_results or {}
     known_tool_use_ids = _known_tool_use_ids(messages)
     turns: dict[str, _AssistantTurn] = {}
     # Rows in emission order; assistant entries are the mutable _AssistantTurn,
@@ -1151,6 +1374,12 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
             if paired is not None:
                 event.result, event.is_error = paired
                 event.has_result = True
+                if event.name == "Edit":
+                    event.structured_result = _normalize_edit_tool_result(
+                        structured_results.get(event.tool_use_id),
+                        event.args,
+                        succeeded=not event.is_error,
+                    )
 
     return [entry.to_row() if isinstance(entry, _AssistantTurn) else entry for entry in ordered]
 

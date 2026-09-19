@@ -353,20 +353,157 @@ def test_tool_result_block_maps_to_tool_event() -> None:
     assert events[0].tool_use_id == "tu-1"
 
 
-def test_single_tool_result_carries_user_message_structured_result() -> None:
+def test_single_edit_result_normalizes_camel_case_structured_patch() -> None:
     t = SdkMessageTranslator()
+    t.translate(_assistant_tool_use("tu-1", name="Edit"))
     out = t.translate(
         _user_tool_result(
             "tu-1",
-            tool_use_result={"task": {"id": "1", "subject": "Add task list"}},
+            tool_use_result={
+                "structuredPatch": [
+                    {
+                        "oldStart": 79,
+                        "oldLines": 2,
+                        "newStart": 82,
+                        "newLines": 2,
+                        "lines": [" context", "-old", "+new"],
+                    }
+                ],
+                "originalFile": "secret source must not cross the boundary",
+            },
         )
     )
 
     event = next(m for m in out if isinstance(m, SdkToolEvent))
     assert event.payload == {
         "content": "ok",
-        "structured_result": {"task": {"id": "1", "subject": "Add task list"}},
+        "structured_result": {
+            "kind": "edit_patch",
+            "version": 1,
+            "file_path": "/x",
+            "hunks": [
+                {
+                    "old_start": 79,
+                    "old_lines": 2,
+                    "new_start": 82,
+                    "new_lines": 2,
+                    "lines": [" context", "-old", "+new"],
+                }
+            ],
+            "truncated": False,
+        },
     }
+    assert "originalFile" not in repr(event.payload)
+
+
+def test_edit_patch_normalizer_accepts_snake_case_and_rejects_invalid_or_oversize() -> None:
+    valid = {
+        "structured_patch": [{"old_start": 1, "old_lines": 1, "new_start": 1, "new_lines": 1, "lines": ["-a", "+b"]}]
+    }
+    assert car._normalize_edit_tool_result(valid, {"file_path": "/x"}, succeeded=True) is not None
+    assert car._normalize_edit_tool_result({"structuredPatch": "bad"}, {"file_path": "/x"}, succeeded=True) is None
+    assert (
+        car._normalize_edit_tool_result(
+            {"structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]},
+            {"file_path": "/x"},
+            succeeded=True,
+        )
+        is None
+    )
+    assert (
+        car._normalize_edit_tool_result(
+            {"structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["a", "+b"]}]},
+            {"file_path": "/x"},
+            succeeded=True,
+        )
+        is None
+    )
+    assert (
+        car._normalize_edit_tool_result(
+            {
+                "structuredPatch": [
+                    {
+                        "oldStart": 1,
+                        "oldLines": 1,
+                        "newStart": 1,
+                        "newLines": 0,
+                        "lines": [f"-{('x' * (car._EDIT_PATCH_MAX_LINE_BYTES + 1))}"],
+                    }
+                ]
+            },
+            {"file_path": "/x"},
+            succeeded=True,
+        )
+        is None
+    )
+
+
+def test_edit_patch_rejects_unpaired_surrogates_in_path_and_lines() -> None:
+    valid_patch = {
+        "structuredPatch": [
+            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
+        ]
+    }
+    surrogate_line_patch = {
+        "structuredPatch": [
+            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-\ud800"]}
+        ]
+    }
+
+    assert car._normalize_edit_tool_result(valid_patch, {"file_path": "/\ud800"}, succeeded=True) is None
+    assert car._normalize_edit_tool_result(surrogate_line_patch, {"file_path": "/x"}, succeeded=True) is None
+
+
+def test_edit_patch_rejects_unsafe_integer_and_final_serialized_oversize(monkeypatch) -> None:
+    unsafe = {
+        "structuredPatch": [
+            {"oldStart": 10**3000, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-a"]}
+        ]
+    }
+    assert car._normalize_edit_tool_result(unsafe, {"file_path": "/x"}, succeeded=True) is None
+
+    monkeypatch.setattr(car, "_EDIT_PATCH_MAX_BYTES", 150)
+    structurally_small = {
+        "structuredPatch": [
+            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
+        ]
+    }
+    assert car._normalize_edit_tool_result(structurally_small, {"file_path": "/x"}, succeeded=True) is None
+
+
+def test_realtime_duplicate_edit_tool_use_id_never_generates_artifact() -> None:
+    translator = SdkMessageTranslator()
+    translator.translate(_assistant_tool_use("tu-duplicate", name="Edit"))
+    translator.translate(_assistant_tool_use("tu-duplicate", name="Edit"))
+
+    events = translator.translate(
+        _user_tool_result(
+            "tu-duplicate",
+            tool_use_result={
+                "structuredPatch": [
+                    {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
+                ]
+            },
+        )
+    )
+
+    assert "structured_result" not in events[0].payload
+    assert "tu-duplicate" in translator._ambiguous_edit_ids
+
+
+def test_pending_edit_args_are_cleared_on_result_and_bounded() -> None:
+    translator = SdkMessageTranslator()
+    for index in range(car._PENDING_EDIT_ARGS_MAX + 1):
+        translator.translate(_assistant_tool_use(f"tu-{index}", name="Edit"))
+    assert translator._pending_edit_args == {}
+    assert len(translator._seen_edit_ids) == car._PENDING_EDIT_ARGS_MAX
+    assert translator._edit_tracking_saturated is True
+
+    translator.translate(_success_result())
+    assert translator._pending_edit_args == {}
+    assert translator._seen_edit_ids == set()
+    assert translator._ambiguous_edit_ids == set()
+    assert translator._edit_tracking_saturated is False
 
 
 def test_structured_result_is_not_duplicated_across_multiple_tool_results() -> None:
@@ -1182,6 +1319,158 @@ def test_session_reader_projects_plain_text_turn(monkeypatch) -> None:
         "run_id": "msg-A",
         "tool_events": [],
     }
+
+
+def test_session_reader_recovers_normalized_edit_patch_from_current_transcript(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(
+        "not json\n"
+        + '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu-edit","content":"ok"}]},'
+        + '"toolUseResult":{"structuredPatch":[{"oldStart":79,"oldLines":1,"newStart":82,"newLines":1,'
+        + '"lines":["-before","+after"]}],"originalFile":"private"}}\n',
+        encoding="utf-8",
+    )
+    messages = [
+        _hist_assistant(
+            "a-1", "msg-A", [_tool_use_block("tu-edit", "Edit", {"file_path": "/workspace/a.ts", "replace_all": True})]
+        ),
+        _hist_tool_result("u-1", "tu-edit", "ok"),
+    ]
+    monkeypatch.setattr(car, "get_session_messages", lambda requested, directory=None: messages)
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    async def read():
+        return await car.ClaudeSdkSessionReader(directory="/workspace").get_session_messages(session_id)
+
+    rows = asyncio.run(read())
+    artifact = rows[0]["tool_events"][0]["structured_result"]
+    assert artifact["file_path"] == "/workspace/a.ts"
+    assert artifact["hunks"][0]["old_start"] == 79
+    assert artifact["hunks"][0]["new_start"] == 82
+    assert "originalFile" not in repr(rows)
+
+
+def test_session_reader_ignores_surrogate_patch_without_failing_history(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(
+        '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu-edit"}]},'
+        '"toolUseResult":{"structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":0,'
+        '"lines":["-\\ud800"]}]}}\n',
+        encoding="utf-8",
+    )
+    messages = [
+        _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-edit", "Edit", {"file_path": "/workspace/a.ts"})]),
+        _hist_tool_result("u-1", "tu-edit", "ok"),
+    ]
+    monkeypatch.setattr(car, "get_session_messages", lambda requested, directory=None: messages)
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    async def read():
+        return await car.ClaudeSdkSessionReader(directory="/workspace").get_session_messages(session_id)
+
+    rows = asyncio.run(read())
+    assert rows[0]["tool_events"][0]["result"] == "ok"
+    assert "structured_result" not in rows[0]["tool_events"][0]
+
+
+def test_transcript_patch_reader_bounds_lines_bytes_and_candidates(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "bounded.jsonl"
+    oversized = b"{" + (b"x" * 1_000) + b"}\n"
+    candidate = (
+        b'{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu-ok"}]},'
+        b'"toolUseResult":{"structuredPatch":[]}}\n'
+    )
+    transcript.write_bytes(oversized + candidate)
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_LINE_BYTES", 256)
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_SCAN_BYTES", len(oversized) + len(candidate))
+
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {"tu-ok": {"structuredPatch": []}}
+
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_SCAN_BYTES", len(oversized))
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_skips_bad_utf8_and_bad_json(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "malformed.jsonl"
+    transcript.write_bytes(b"\xff\xfe\nnot-json\n")
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_stops_before_parsing_line_after_candidate_budget(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "candidates.jsonl"
+    transcript.write_text(
+        "".join(
+            f'{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"tu-{index}"}}]}},'
+            '"toolUseResult":{"structuredPatch":[]}}\n'
+            for index in range(3)
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_CANDIDATES", 2)
+    real_loads = car.json.loads
+    parse_calls = 0
+
+    def bounded_loads(value):
+        nonlocal parse_calls
+        parse_calls += 1
+        if parse_calls > 2:
+            raise AssertionError("line after candidate budget must not be parsed")
+        return real_loads(value)
+
+    monkeypatch.setattr(car.json, "loads", bounded_loads)
+
+    results = car._read_transcript_tool_results(session_id, "/workspace")
+    assert list(results) == ["tu-0", "tu-1"]
+    assert parse_calls == 2
+
+
+def test_transcript_patch_reader_rejects_duplicate_tool_use_ids(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "duplicates.jsonl"
+    candidate = (
+        '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"tu-duplicate"}}]}},'
+        '"toolUseResult":{result}}}\n'
+    )
+    transcript.write_text(
+        candidate.format(result='{"structuredPatch":[]}')
+        + candidate.format(result='{"structuredPatch":[]}')
+        + candidate.format(result='{"structuredPatch":[{"conflict":true}]}'),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_fails_closed_for_private_helper_runtime_error(monkeypatch) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+
+    def fail(*args):
+        raise RuntimeError("private SDK drift")
+
+    monkeypatch.setattr(car, "_resolve_session_file_path", fail)
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_rejects_path_like_session_id(monkeypatch) -> None:
+    called = False
+
+    def resolve(*args):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(car, "_resolve_session_file_path", resolve)
+    assert car._read_transcript_tool_results("../../escape", "/workspace") == {}
+    assert called is False
 
 
 def test_session_reader_pairs_single_tool_into_tool_events(monkeypatch) -> None:

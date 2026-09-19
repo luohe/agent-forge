@@ -392,6 +392,314 @@ describe('PreviewThread tool-call rendering', () => {
   })
 })
 
+describe('PreviewThread Edit diff rendering', () => {
+  const originalMatchMedia = window.matchMedia
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(min-width: 1000px)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    })
+  })
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: originalMatchMedia })
+  })
+
+  const editInvocation = {
+    toolUseId: 'edit-1',
+    name: 'Edit',
+    args: {
+      file_path: '/app-data/workspace/src/example.ts',
+      old_string: 'const answer = 41\n',
+      new_string: 'const answer = 42\nconsole.log(answer)\n',
+    },
+    result: 'updated',
+    isError: false,
+    status: 'done' as const,
+  }
+
+  it('renders a dedicated Edit preview with path and change statistics', () => {
+    render(
+      <ThreadHarness
+        messages={[{ id: 'a1', role: 'assistant', content: '', toolInvocations: [editInvocation] }]}
+      />,
+    )
+
+    const diff = screen.getByTestId('preview-edit-diff')
+    expect(diff).toHaveTextContent('/app-data/workspace/src/example.ts')
+    expect(diff).toHaveTextContent('+2')
+    expect(diff).toHaveTextContent('-1')
+    expect(screen.queryByText('IN')).not.toBeInTheDocument()
+  })
+
+  it.each(['Enter', ' '])(
+    'opens the complete diff with %s and restores focus on close',
+    async (key) => {
+      const user = userEvent.setup()
+      render(
+        <ThreadHarness
+          messages={[
+            { id: 'a1', role: 'assistant', content: '', toolInvocations: [editInvocation] },
+          ]}
+        />,
+      )
+      const trigger = screen.getByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.editDiff.open:{"path":"/app-data/workspace/src/example.ts"}',
+      })
+      trigger.focus()
+      await user.keyboard(key === ' ' ? '{Space}' : `{${key}}`)
+
+      expect(screen.getByRole('dialog')).toHaveTextContent('console.log(answer)')
+      expect(screen.getAllByTestId('edit-diff-content')).toHaveLength(1)
+      await user.keyboard('{Escape}')
+      expect(trigger).toHaveFocus()
+    },
+  )
+
+  it('opens from a click but not while code text is selected', async () => {
+    const user = userEvent.setup()
+    const selection = vi.spyOn(globalThis, 'getSelection')
+    render(
+      <ThreadHarness
+        messages={[{ id: 'a1', role: 'assistant', content: '', toolInvocations: [editInvocation] }]}
+      />,
+    )
+    const trigger = screen.getByRole('button', {
+      name: 'agentV2.agentDetail.configure.preview.editDiff.open:{"path":"/app-data/workspace/src/example.ts"}',
+    })
+
+    selection.mockReturnValue({ isCollapsed: false } as Selection)
+    await user.click(trigger)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    selection.mockReturnValue({ isCollapsed: true } as Selection)
+    await user.click(trigger)
+    expect(screen.getByRole('dialog')).toHaveTextContent('const answer = 41')
+    selection.mockRestore()
+  })
+
+  it.each([
+    ['running', undefined, false],
+    ['error', 'replacement text not found', true],
+  ] as const)('keeps %s Edit calls on the existing tool card', (status, result, isError) => {
+    const { container } = render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [{ ...editInvocation, status, result, isError }],
+          },
+        ]}
+      />,
+    )
+
+    expect(container.querySelector(`[data-timeline-dot="${status}"]`)).not.toBeNull()
+    expect(screen.queryByTestId('preview-edit-diff')).not.toBeInTheDocument()
+    expect(screen.getByTestId('preview-tool-call')).toHaveTextContent('Edit')
+  })
+
+  it('renders a deletion diff for an exact completed Edit', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                ...editInvocation,
+                args: {
+                  file_path: '/app-data/workspace/src/example.ts',
+                  old_string: 'const obsolete = true\n',
+                  new_string: '',
+                },
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    const diff = screen.getByTestId('preview-edit-diff')
+    expect(diff).toHaveTextContent('+0')
+    expect(diff).toHaveTextContent('-1')
+  })
+
+  it('shows a truthful large-edit fallback with sizes and original tool content', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                ...editInvocation,
+                args: {
+                  file_path: '/app-data/workspace/src/large.ts',
+                  old_string: 'old\n'.repeat(10_001),
+                  new_string: 'new\n'.repeat(10_001),
+                },
+                result: 'large file updated',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'agentV2.agentDetail.configure.preview.editDiff.tooLarge',
+    )
+    expect(screen.getByText('/app-data/workspace/src/large.ts')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('large file updated')
+    expect(screen.queryByTestId('edit-diff-content')).not.toBeInTheDocument()
+  })
+
+  it('falls back to the existing tool card for invalid arguments', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                ...editInvocation,
+                args: { file_path: '/app-data/workspace/src/example.ts' },
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    expect(screen.queryByTestId('preview-edit-diff')).not.toBeInTheDocument()
+    expect(screen.getByTestId('preview-tool-call')).toHaveTextContent('Edit')
+  })
+
+  it('falls back for replace_all without presenting a misleading exact diff', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                ...editInvocation,
+                args: { ...editInvocation.args, replace_all: true },
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    expect(screen.queryByTestId('preview-edit-diff')).not.toBeInTheDocument()
+    expect(screen.getByTestId('preview-tool-call')).toHaveTextContent('replace_all')
+  })
+
+  it('renders replace_all from a valid structured patch with real line numbers', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                ...editInvocation,
+                args: { ...editInvocation.args, replace_all: true },
+                structuredResult: {
+                  kind: 'edit_patch',
+                  version: 1,
+                  file_path: '/app-data/workspace/src/example.ts',
+                  hunks: [
+                    {
+                      old_start: 79,
+                      old_lines: 1,
+                      new_start: 82,
+                      new_lines: 1,
+                      lines: ['-before', '+after'],
+                    },
+                  ],
+                  truncated: false,
+                },
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    expect(screen.getByTestId('preview-edit-diff')).toBeInTheDocument()
+    expect(screen.getByTestId('edit-diff-content')).toHaveTextContent('79')
+    expect(screen.getByTestId('edit-diff-content')).toHaveTextContent('82')
+  })
+
+  it('falls back when isError is true even if preview status is done', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            toolInvocations: [
+              {
+                toolUseId: 'edit-error',
+                name: 'Edit',
+                args: editInvocation.args,
+                result: 'replacement text not found',
+                isError: true,
+                status: 'done',
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    expect(screen.queryByTestId('preview-edit-diff')).not.toBeInTheDocument()
+    expect(screen.getByTestId('preview-tool-call')).toHaveAttribute('data-error', 'true')
+    expect(screen.getByText('replacement text not found')).toBeInTheDocument()
+  })
+
+  it.each(['Write', 'NotebookEdit', 'mcp__server__Edit'])(
+    'does not route %s through the dedicated Edit renderer',
+    (name) => {
+      render(
+        <ThreadHarness
+          messages={[
+            {
+              id: 'a1',
+              role: 'assistant',
+              content: '',
+              toolInvocations: [{ ...editInvocation, toolUseId: name, name }],
+            },
+          ]}
+        />,
+      )
+
+      expect(screen.queryByTestId('preview-edit-diff')).not.toBeInTheDocument()
+      expect(screen.getByTestId('preview-tool-call')).toHaveTextContent(name)
+    },
+  )
+})
+
 describe('PreviewThread tool-call IN/OUT panes', () => {
   beforeEach(() => copyMock.mockClear())
 

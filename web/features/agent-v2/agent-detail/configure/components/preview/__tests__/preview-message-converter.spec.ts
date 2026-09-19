@@ -217,6 +217,35 @@ describe('toThreadMessageLike', () => {
     ])
   })
 
+  it('passes a normalized edit patch to the assistant-ui artifact', () => {
+    const patch = {
+      kind: 'edit_patch',
+      version: 1,
+      file_path: '/workspace/a.ts',
+      hunks: [],
+      truncated: false,
+    }
+    const out = toThreadMessageLike(
+      msg({
+        id: 'a-edit',
+        content: '',
+        toolInvocations: [
+          {
+            toolUseId: 'tu-edit',
+            name: 'Edit',
+            args: { file_path: '/workspace/a.ts' },
+            result: 'ok',
+            structuredResult: patch,
+            status: 'done',
+          },
+        ],
+      }),
+    )
+    expect(out.content).toEqual([
+      expect.objectContaining({ artifact: { previewStatus: 'done', structuredResult: patch } }),
+    ])
+  })
+
   it('keeps a plain text part when there are no tool invocations', () => {
     const out = toThreadMessageLike(msg({ id: 'a1', content: 'just text' }))
     expect(out.content).toEqual([{ type: 'text', text: 'just text' }])
