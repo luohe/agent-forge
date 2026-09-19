@@ -57,10 +57,10 @@
 |-----------|---------|
 | 写 PRD | roadmap → 需求池条目 → 已有相关 ADR |
 | 写 TRD | PRD → 架构设计（如有）→ PRD 引用的 ADR |
-| 写接口契约 | TRD → PRD 验收标准 → TRD 引用的 ADR |
+| 写接口契约 | TRD → PRD 验收标准 → TRD 引用的 ADR → `api/controllers/API_SCHEMA_GUIDE.md`；若为 `/openapi/v1` 再读 `api/controllers/openapi/AGENTS.md` |
 | 写任务拆解 | TRD → 接口契约 → 交互流程 → 相关 ADR |
 | 做架构决策 | PRD → 现有架构快照 → 目标形态 → 已有 ADR（避免重复决策） |
-| 实现代码 | TRD → 接口契约 → 场景文档中链接的所有 ADR → 当前代码 |
+| 实现代码 | TRD → 接口契约 → 场景文档中链接的所有 ADR → 当前代码；涉及 API 时按 surface 读取代码邻近规范 |
 
 ### 关联写法
 
@@ -166,6 +166,9 @@ agent-sdk-mvp          ← 需求简称（全局唯一）
 3. **新增 ADR** → 必须在对应的场景文档中添加链接指向该 ADR。
 4. **完成后** → 更新状态标注，过渡文件移入 `99-归档/`。
 5. **不要** → 把临时分析当长期文档保留；不要留空文件。
+6. **接口契约** → 必须声明 API surface、完整路径前缀、认证主体、错误协议来源、当前/目标状态、兼容性和 breaking-change 策略；遵守 `05-接口与数据契约/CLAUDE.md`。
+7. **多 surface 接口** → Console、Web、Service、OpenAPI v1 的请求、响应、认证和错误契约分别描述，不得用一套“统一协议”覆盖差异。
+8. **规范归属** → 跨需求长期 API 规范维护在 `api/controllers/API_SCHEMA_GUIDE.md`；需求文档记录具体 endpoint 契约并链接规范，不复制出会漂移的第二份基线。
 
 ---
 
