@@ -89,6 +89,12 @@ export function useChatAttachments(transport: SessionTransport, resetKey: string
     setItems([])
   }, [])
 
+  const transferLocalUrls = useCallback((transferred: DraftAttachment[]) => {
+    for (const item of transferred) {
+      if (item.localUrl) liveUrlsRef.current.delete(item.localUrl)
+    }
+  }, [])
+
   useEffect(() => clear, [clear, resetKey])
 
   const addFiles = useCallback((files: File[]) => {
@@ -137,5 +143,5 @@ export function useChatAttachments(transport: SessionTransport, resetKey: string
   )
 
   const allUploaded = items.every((item) => item.status === 'uploaded')
-  return { items, addFiles, remove, retry, clear, allUploaded }
+  return { items, addFiles, remove, retry, clear, transferLocalUrls, allUploaded }
 }

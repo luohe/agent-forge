@@ -6,7 +6,7 @@
 // (agent-preview-session-chat) owns the ExternalStoreRuntime; this component
 // only renders the thread and composer.
 
-import type { ToolCallMessagePartProps } from '@assistant-ui/react'
+import type { DataMessagePartProps, ToolCallMessagePartProps } from '@assistant-ui/react'
 import type { DraftAttachment, MessageAttachment } from './attachments/types'
 import type { SessionTransport } from './session-transport'
 import type { PreviewTask } from './task-list-state'
@@ -30,7 +30,7 @@ import { downloadBlob } from '@/utils/download'
 import { AttachmentList } from './attachments/attachment-chip'
 import { AttachmentImageDialog } from './attachments/image-dialog'
 import {
-  PREVIEW_ATTACHMENT_TOOL_NAME,
+  PREVIEW_ATTACHMENT_DATA_NAME,
   PREVIEW_TASK_LIST_TOOL_NAME,
 } from './preview-message-converter'
 
@@ -398,8 +398,7 @@ function TimelineTaskListPart({ artifact }: ToolCallMessagePartProps) {
   )
 }
 
-type AttachmentArtifact = {
-  kind?: string
+type AttachmentPartData = {
   attachment?: MessageAttachment
   messageId?: string
 }
@@ -408,15 +407,16 @@ const AttachmentOpenContext = createContext<
   ((attachment: MessageAttachment, messageId: string) => void) | undefined
 >(undefined)
 
-function MessageAttachmentPart({ artifact }: ToolCallMessagePartProps) {
-  const data = artifact as AttachmentArtifact | undefined
+function MessageAttachmentPart({ data }: DataMessagePartProps<AttachmentPartData>) {
   const openAttachment = use(AttachmentOpenContext)
-  if (data?.kind !== 'preview-attachment' || !data.attachment || !data.messageId) return null
+  if (!data.attachment || !data.messageId) return null
   return (
-    <AttachmentList
-      attachments={[data.attachment]}
-      onOpen={() => openAttachment?.(data.attachment!, data.messageId!)}
-    />
+    <div data-message-attachment className="mr-1.5 mb-1.5 inline-block align-top">
+      <AttachmentList
+        attachments={[data.attachment]}
+        onOpen={() => openAttachment?.(data.attachment!, data.messageId!)}
+      />
+    </div>
   )
 }
 
@@ -426,10 +426,10 @@ function UserMessage() {
       data-preview-role="user"
       className="group/message flex w-full min-w-0 justify-end px-6 py-2"
     >
-      <div className="w-full rounded-lg border border-divider-subtle bg-background-section px-3 py-1.5 text-[14px] leading-5 text-text-primary">
+      <div className="w-full rounded-lg border border-divider-subtle bg-background-section px-2 py-1.5 text-[13px] leading-5 font-normal text-text-primary has-[[data-message-attachment]]:[&>p]:border-t has-[[data-message-attachment]]:[&>p]:border-divider-subtle has-[[data-message-attachment]]:[&>p]:pt-1.5">
         <MessagePrimitive.Parts
           components={{
-            tools: { by_name: { [PREVIEW_ATTACHMENT_TOOL_NAME]: MessageAttachmentPart } },
+            data: { by_name: { [PREVIEW_ATTACHMENT_DATA_NAME]: MessageAttachmentPart } },
           }}
         />
       </div>
@@ -498,6 +498,40 @@ export type PreviewThreadProps = {
 }
 
 const DEFAULT_INPUT_PLACEHOLDER = 'How can I help you today?'
+const PASTE_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/gif': 'gif',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+}
+
+function pastedImageFiles(clipboardData: DataTransfer): File[] {
+  const itemFiles = Array.from(clipboardData.items)
+    .filter((item) => item.kind === 'file' && item.type in PASTE_IMAGE_EXTENSIONS)
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null)
+  const files =
+    itemFiles.length > 0
+      ? itemFiles
+      : Array.from(clipboardData.files).filter((file) => file.type in PASTE_IMAGE_EXTENSIONS)
+
+  return files.map((file, index) => {
+    const extension = PASTE_IMAGE_EXTENSIONS[file.type]
+    const acceptedExtensions = file.type === 'image/jpeg' ? ['jpg', 'jpeg'] : [extension]
+    const currentExtension = file.name.match(/\.([^.]+)$/)?.[1]?.toLowerCase()
+    const hasFriendlyName =
+      Boolean(file.name.trim()) &&
+      acceptedExtensions.includes(currentExtension ?? '') &&
+      !/^(?:blob|image)(?:\.[^.]+)?$/i.test(file.name.trim())
+    if (hasFriendlyName) return file
+    const timestamp = file.lastModified > 0 ? file.lastModified : 0
+    return new File([file], `pasted-image-${timestamp}-${index + 1}.${extension}`, {
+      type: file.type,
+      lastModified: file.lastModified,
+    })
+  })
+}
+
 const composerToolClass =
   'flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] leading-4 font-medium text-text-secondary'
 const primaryActionClass =
@@ -607,17 +641,46 @@ export function PreviewThread({
         !attachment.downloadable ||
         !transport?.getAttachmentContent ||
         !sessionId ||
+        !messageId ||
         attachment.blockIndex === undefined
-      )
+      ) {
+        toast.error(t(($) => $['agentDetail.access.actionUnavailable']))
         return
-      const blob = await transport.getAttachmentContent(
-        { sessionId, messageId, blockIndex: attachment.blockIndex },
-        true,
-      )
-      downloadBlob({ data: blob, fileName: attachment.originalName || attachment.name })
+      }
+      try {
+        const blob = await transport.getAttachmentContent(
+          { sessionId, messageId, blockIndex: attachment.blockIndex },
+          true,
+        )
+        downloadBlob({ data: blob, fileName: attachment.originalName || attachment.name })
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Attachment download failed')
+      }
     },
-    [sessionId, transport],
+    [sessionId, t, transport],
   )
+  const loadPreview = useCallback(() => {
+    if (!preview) return Promise.reject(new Error('attachment unavailable'))
+    const { attachment, messageId } = preview
+    if (
+      messageId &&
+      sessionId &&
+      transport?.getAttachmentContent &&
+      attachment.blockIndex !== undefined
+    ) {
+      return transport.getAttachmentContent({
+        sessionId,
+        messageId,
+        blockIndex: attachment.blockIndex,
+      })
+    }
+    if (!messageId && attachment.localUrl)
+      return fetch(attachment.localUrl).then((response) => response.blob())
+    return Promise.reject(new Error(t(($) => $['agentDetail.access.actionUnavailable'])))
+  }, [preview, sessionId, t, transport])
+  const handlePreviewOpenChange = useCallback((open: boolean) => {
+    if (!open) setPreview(null)
+  }, [])
   // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
   const isRunning = useAuiState((state) => state.thread.isRunning)
   // oxlint-disable-next-line eslint-react/use-state -- useAuiState is an external-store selector, not React useState.
@@ -635,7 +698,7 @@ export function PreviewThread({
           onAddAttachments(Array.from(event.dataTransfer.files))
         }}
       >
-        <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4">
+        <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pt-4 pb-6">
           {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
           <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
         </ThreadPrimitive.Viewport>
@@ -644,8 +707,8 @@ export function PreviewThread({
             <ScrollToBottom />
             {hitlBar}
             {!composerHidden ? (
-              <ComposerPrimitive.Root className="overflow-hidden rounded-2xl border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
-                <div className="max-h-40 overflow-y-auto px-3 pt-2.5 pb-1">
+              <ComposerPrimitive.Root className="overflow-hidden rounded-lg border border-divider-regular bg-background-default shadow-sm transition-colors focus-within:border-text-warning">
+                <div className="max-h-40 overflow-y-auto px-2 pt-1.5 pb-0.5">
                   <AttachmentList
                     attachments={attachments}
                     onRemove={onRemoveAttachment}
@@ -655,11 +718,21 @@ export function PreviewThread({
                         setPreview({ attachment, messageId: '' })
                     }}
                   />
+                  {attachments.length > 0 ? (
+                    <div className="-mx-2 my-1.5 h-px bg-divider-subtle" />
+                  ) : null}
                   <ComposerPrimitive.Input
                     aria-label="Message"
                     disabled={inputDisabled}
                     placeholder={inputPlaceholder}
                     submitMode={onSubmit ? 'none' : 'enter'}
+                    onPaste={(event) => {
+                      if (inputDisabled || !onAddAttachments) return
+                      const images = pastedImageFiles(event.clipboardData)
+                      if (images.length === 0) return
+                      event.preventDefault()
+                      onAddAttachments(images)
+                    }}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
                         return
@@ -675,11 +748,11 @@ export function PreviewThread({
                         })
                     }}
                     maxRows={8}
-                    className="block min-h-5 w-full resize-none bg-transparent text-[15px] leading-5 text-text-primary outline-hidden placeholder:text-text-tertiary"
+                    className="block min-h-5 w-full resize-none bg-transparent text-[13px] leading-5 font-normal text-text-primary outline-hidden placeholder:text-text-tertiary"
                   />
                 </div>
                 <div className="h-px bg-divider-subtle" />
-                <div className="flex min-w-0 items-center gap-1 p-1 pl-1.5">
+                <div className="flex min-w-0 items-center gap-1 px-1.5 py-0.5">
                   <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap">
                     <input
                       ref={inputRef}
@@ -696,9 +769,9 @@ export function PreviewThread({
                       <PopoverTrigger
                         disabled={inputDisabled || !onAddAttachments}
                         aria-label={t(($) => $['agentDetail.configure.preview.attachments.add'])}
-                        className={`${composerToolClass} focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-quaternary`}
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-quaternary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                       >
-                        <span aria-hidden className="i-ri-add-line size-3" />
+                        <span aria-hidden className="i-ri-add-line size-4" />
                       </PopoverTrigger>
                       <PopoverContent
                         placement="top-start"
@@ -793,24 +866,8 @@ export function PreviewThread({
           <AttachmentImageDialog
             open
             name={preview.attachment.name}
-            onOpenChange={(open) => {
-              if (!open) setPreview(null)
-            }}
-            load={() => {
-              if (preview.attachment.localUrl)
-                return fetch(preview.attachment.localUrl).then((response) => response.blob())
-              if (
-                !transport?.getAttachmentContent ||
-                !sessionId ||
-                preview.attachment.blockIndex === undefined
-              )
-                return Promise.reject(new Error('attachment unavailable'))
-              return transport.getAttachmentContent({
-                sessionId,
-                messageId: preview.messageId,
-                blockIndex: preview.attachment.blockIndex,
-              })
-            }}
+            onOpenChange={handlePreviewOpenChange}
+            load={loadPreview}
           />
         ) : null}
       </ThreadPrimitive.Root>

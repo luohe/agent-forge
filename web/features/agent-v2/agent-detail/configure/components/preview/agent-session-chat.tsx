@@ -91,6 +91,7 @@ export type AgentSessionChatProps = AgentSessionDisplay & {
   transport: SessionTransport
   sessionId: string | null
   disabled?: boolean
+  active?: boolean
   sidebarCollapsed?: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   onSessionIdChange?: (sessionId: string) => void
@@ -196,6 +197,7 @@ export function AgentSessionChat({
   agentSoulConfig,
   sessionId,
   disabled,
+  active = true,
   sidebarCollapsed = false,
   controllerRef,
   onSessionIdChange,
@@ -269,8 +271,10 @@ export function AgentSessionChat({
             }) => item,
           ),
         })
-        if (sent !== false) attachments.clear()
-        else throw new Error('send_failed')
+        if (sent !== false) {
+          attachments.transferLocalUrls(uploaded)
+          attachments.clear()
+        } else throw new Error('send_failed')
       } finally {
         setIsSubmitting(false)
       }
@@ -404,7 +408,7 @@ export function AgentSessionChat({
     }
   }, [])
 
-  if (DEGRADED_STATUSES.has(instanceStatus)) {
+  if (DEGRADED_STATUSES.has(instanceStatus) && messages.length === 0) {
     return (
       <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
         <DegradedNotice
@@ -415,7 +419,7 @@ export function AgentSessionChat({
     )
   }
 
-  if (instanceStatus === 'initializing') {
+  if (instanceStatus === 'initializing' && messages.length === 0) {
     return (
       <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
         <CreatingNotice />
@@ -432,18 +436,23 @@ export function AgentSessionChat({
 
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden">
-      {!sidebarCollapsed && (
-        <aside className="flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <AgentPreviewSessionList
-              transport={transport}
-              activeSessionId={sessionId}
-              refreshSignal={sessionListRefresh}
-              onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
-            />
-          </div>
-        </aside>
-      )}
+      <aside
+        hidden={sidebarCollapsed}
+        className={
+          sidebarCollapsed
+            ? 'hidden'
+            : 'flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section'
+        }
+      >
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <AgentPreviewSessionList
+            transport={transport}
+            activeSessionId={sessionId}
+            refreshSignal={sessionListRefresh}
+            onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
+          />
+        </div>
+      </aside>
 
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-10 shrink-0 items-center border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">
@@ -462,57 +471,73 @@ export function AgentSessionChat({
             ))}
           </div>
         )}
-        <div className="min-h-0 flex-1">
-          <AssistantRuntimeProvider runtime={runtime}>
-            <PreviewThread
-              inputDisabled={disabled || !canSend}
-              submitDisabled={isSubmitting || !attachments.allUploaded}
-              attachments={attachments.items}
-              onAddAttachments={attachments.addFiles}
-              onRemoveAttachment={(attachment) => attachments.remove(attachment.clientAttachmentId)}
-              onRetryAttachment={(attachment) => attachments.retry(attachment.clientAttachmentId)}
-              inputPlaceholder={isRunning ? RUNNING_INPUT_PLACEHOLDER : IDLE_INPUT_PLACEHOLDER}
-              modelLabel={modelLabel}
-              effortLabel={effortLabel}
-              permissionLabel={permissionLabel}
-              stopPending={isStopping}
-              onSubmit={submitMessage}
-              onStop={handleStop}
-              sessionId={sessionId}
-              transport={transport}
-              composerHidden={pendingInteractions.length > 0}
-              composerFooter={
-                <RuntimeControls
-                  runtimeState={runtimeState}
-                  modelList={modelList}
-                  fallbackModel={fallbackModel}
-                  disabled={disabled}
-                  setPermissionMode={setPermissionMode}
-                  setModel={setModel}
-                />
-              }
-              hitlBar={
-                pendingInteractions.length > 0 ? (
-                  <HitlInteractionPanel
-                    interactions={pendingInteractions}
-                    respondInteraction={respondInteraction}
+        <div className="relative min-h-0 flex-1">
+          {active && (
+            <AssistantRuntimeProvider runtime={runtime}>
+              <PreviewThread
+                inputDisabled={disabled || !canSend}
+                submitDisabled={isSubmitting || !attachments.allUploaded}
+                attachments={attachments.items}
+                onAddAttachments={attachments.addFiles}
+                onRemoveAttachment={(attachment) =>
+                  attachments.remove(attachment.clientAttachmentId)
+                }
+                onRetryAttachment={(attachment) => attachments.retry(attachment.clientAttachmentId)}
+                inputPlaceholder={isRunning ? RUNNING_INPUT_PLACEHOLDER : IDLE_INPUT_PLACEHOLDER}
+                modelLabel={modelLabel}
+                effortLabel={effortLabel}
+                permissionLabel={permissionLabel}
+                stopPending={isStopping}
+                onSubmit={submitMessage}
+                onStop={handleStop}
+                sessionId={sessionId}
+                transport={transport}
+                composerHidden={pendingInteractions.length > 0}
+                composerFooter={
+                  <RuntimeControls
+                    runtimeState={runtimeState}
+                    modelList={modelList}
+                    fallbackModel={fallbackModel}
+                    disabled={disabled}
+                    setPermissionMode={setPermissionMode}
+                    setModel={setModel}
                   />
-                ) : undefined
-              }
-              emptyState={
-                isEmpty ? (
-                  <div className="flex min-h-0 flex-1 items-center justify-center">
-                    <EmptyState
-                      agentName={agentName}
-                      agentIcon={agentIcon}
-                      agentIconBackground={agentIconBackground}
-                      agentIconType={agentIconType}
+                }
+                hitlBar={
+                  pendingInteractions.length > 0 ? (
+                    <HitlInteractionPanel
+                      interactions={pendingInteractions}
+                      respondInteraction={respondInteraction}
                     />
-                  </div>
-                ) : undefined
-              }
-            />
-          </AssistantRuntimeProvider>
+                  ) : undefined
+                }
+                emptyState={
+                  isEmpty ? (
+                    <div className="flex min-h-0 flex-1 items-center justify-center">
+                      <EmptyState
+                        agentName={agentName}
+                        agentIcon={agentIcon}
+                        agentIconBackground={agentIconBackground}
+                        agentIconType={agentIconType}
+                      />
+                    </div>
+                  ) : undefined
+                }
+              />
+            </AssistantRuntimeProvider>
+          )}
+          {instanceStatus === 'initializing' ? (
+            <div className="absolute inset-0 z-20 bg-background-default">
+              <CreatingNotice />
+            </div>
+          ) : DEGRADED_STATUSES.has(instanceStatus) ? (
+            <div className="absolute inset-0 z-20 bg-background-default">
+              <DegradedNotice
+                status={instanceStatus as 'unavailable' | 'maintenance'}
+                onRetry={() => void refresh()}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

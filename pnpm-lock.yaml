@@ -664,6 +664,9 @@ overrides:
   yaml@>=2.0.0 <2.8.3: 2.9.0
   yauzl@<3.2.1: 3.2.1
 
+patchedDependencies:
+  agentation@3.0.2: b376cfdf03e7a3909cbd69e0291c01ec44fdcc0c4356640cd282ae9d1774d038
+
 importers:
 
   .:
@@ -1617,7 +1620,7 @@ importers:
         version: 4.1.10(@vitest/browser@4.1.10)(vitest@4.1.10)
       agentation:
         specifier: 'catalog:'
-        version: 3.0.2(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 3.0.2(patch_hash=b376cfdf03e7a3909cbd69e0291c01ec44fdcc0c4356640cd282ae9d1774d038)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       code-inspector-plugin:
         specifier: 'catalog:'
         version: 1.6.6(supports-color@10.2.2)
@@ -14820,7 +14823,7 @@ snapshots:
 
   acorn@8.17.0: {}
 
-  agentation@3.0.2(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
+  agentation@3.0.2(patch_hash=b376cfdf03e7a3909cbd69e0291c01ec44fdcc0c4356640cd282ae9d1774d038)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)

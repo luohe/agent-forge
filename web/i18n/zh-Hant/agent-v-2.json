@@ -385,6 +385,7 @@
   "agentDetail.configure.workspaceFiles.errorTooLarge": "檔案超出此操作的大小上限。",
   "agentDetail.configure.workspaceFiles.errorTypeConflict": "檔案與資料夾不能同名。",
   "agentDetail.configure.workspaceFiles.errorUnavailable": "工作區暫時無法使用，請稍後重試。",
+  "agentDetail.configure.workspaceFiles.errorUploadTooLarge": "檔案超過 {{limit}} 上傳上限。",
   "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
   "agentDetail.configure.workspaceFiles.invalidDestination": "請選擇有效的工作區資料夾。",
   "agentDetail.configure.workspaceFiles.invalidName": "請輸入不含斜線的有效名稱。",

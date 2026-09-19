@@ -218,8 +218,8 @@ export function WorkspaceExplorerTree({
     onDropForeignDragObject: async (dataTransfer, target) => {
       const files = [...dataTransfer.files]
       if (!files.length) return
-      await onUpload(directoryPath(target), files)
-      await target.item.invalidateChildrenIds(true)
+      await onUpload(directoryPath(target), files).catch(() => undefined)
+      await target.item.invalidateChildrenIds(true).catch(() => undefined)
     },
     indent: INDENT,
     features: [
@@ -268,6 +268,9 @@ export function WorkspaceExplorerTree({
     await onUpload(parentPath, files)
     await tree.getItemInstance(parentPath || ROOT_ID).invalidateChildrenIds(true)
   }
+
+  const safelyUploadFiles = (files: File[], parentPath = '') =>
+    uploadFiles(files, parentPath).catch(() => undefined)
 
   const parentPathForEntry = (entry?: WorkspaceEntryResponse) =>
     entry?.type === 'directory' ? entry.path : entry ? getWorkspaceParentPath(entry.path) : ''
@@ -351,7 +354,7 @@ export function WorkspaceExplorerTree({
               hidden
               onChange={(event) => {
                 const parentPath = event.currentTarget.dataset.parentPath ?? ''
-                void uploadFiles([...(event.currentTarget.files ?? [])], parentPath)
+                void safelyUploadFiles([...(event.currentTarget.files ?? [])], parentPath)
                 event.currentTarget.value = ''
                 delete event.currentTarget.dataset.parentPath
               }}
@@ -363,7 +366,7 @@ export function WorkspaceExplorerTree({
           className="rounded p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
           aria-label={t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}
           onClick={() => {
-            void reloadTree()
+            void retryLoad()
           }}
         >
           <ExplorerActionIcon className="i-ri-refresh-line" />

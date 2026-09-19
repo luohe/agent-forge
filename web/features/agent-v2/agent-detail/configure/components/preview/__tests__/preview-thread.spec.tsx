@@ -2,7 +2,7 @@ import type { AppendMessage } from '@assistant-ui/react'
 import type { PreviewChatMessage } from '../hooks/use-agent-session'
 import type { PreviewThreadProps } from '../preview-thread'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toThreadMessageLike } from '../preview-message-converter'
 import { PreviewThread } from '../preview-thread'
@@ -21,13 +21,45 @@ vi.mock('@/app/components/base/markdown', () => ({
 // Tool pane copy uses copy-to-clipboard + toast; stub both so the copy action
 // is observable without touching the real clipboard or toast portal. vi.mock is
 // hoisted above imports, so the shared mock must be created via vi.hoisted.
-const { copyMock } = vi.hoisted(() => ({ copyMock: vi.fn() }))
+const { copyMock, downloadBlobMock, toastErrorMock } = vi.hoisted(() => ({
+  copyMock: vi.fn(),
+  downloadBlobMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}))
 vi.mock('copy-to-clipboard', () => ({ default: (text: string) => copyMock(text) }))
-vi.mock('@langgenius/dify-ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/utils/download', () => ({ downloadBlob: downloadBlobMock }))
+vi.mock('@langgenius/dify-ui/toast', () => ({
+  toast: { success: vi.fn(), error: toastErrorMock },
+}))
 
 // Mount PreviewThread against a read-only ExternalStoreRuntime seeded with a
 // fixed message list, so we assert what the tool-call parts render — the same
 // runtime wiring the preview panel uses, minus the live SSE hook.
+function paste(
+  target: HTMLElement,
+  {
+    files = [],
+    itemFiles = files,
+    text = '',
+  }: { files?: File[]; itemFiles?: File[]; text?: string },
+) {
+  const event = createEvent.paste(target, {
+    bubbles: true,
+    cancelable: true,
+    clipboardData: {
+      files,
+      items: itemFiles.map((file) => ({
+        kind: 'file',
+        type: file.type,
+        getAsFile: () => file,
+      })),
+      getData: (type: string) => (type === 'text/plain' ? text : ''),
+    },
+  })
+  fireEvent(target, event)
+  return event
+}
+
 function ThreadHarness({
   messages,
   isRunning = false,
@@ -54,6 +86,165 @@ function ThreadHarness({
     </AssistantRuntimeProvider>
   )
 }
+
+describe('PreviewThread attachment rendering', () => {
+  beforeEach(() => {
+    downloadBlobMock.mockClear()
+    toastErrorMock.mockClear()
+  })
+
+  it('renders a user attachment through a user-compatible message part', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'u1',
+            role: 'user',
+            content: 'see attachment',
+            attachments: [
+              {
+                blockIndex: 1,
+                kind: 'document',
+                name: 'notes.txt',
+                mediaType: 'text/plain',
+                size: 42,
+                width: null,
+                height: null,
+                previewable: false,
+                downloadable: true,
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'notes.txt' })).toBeInTheDocument()
+    expect(screen.getByText('see attachment')).toBeInTheDocument()
+  })
+
+  it('downloads a committed file from its server message and non-contiguous block index', async () => {
+    const user = userEvent.setup()
+    const content = new Blob(['notes'])
+    const getAttachmentContent = vi.fn(async () => content)
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'committed-user-uuid',
+            role: 'user',
+            content: 'download it',
+            attachments: [
+              {
+                blockIndex: 4,
+                kind: 'document',
+                name: 'notes.txt',
+                originalName: 'original-notes.txt',
+                mediaType: 'text/plain',
+                size: 5,
+                width: null,
+                height: null,
+                previewable: false,
+                downloadable: true,
+              },
+            ],
+          },
+        ]}
+        threadProps={{
+          sessionId: 'session-1',
+          transport: { getAttachmentContent } as unknown as PreviewThreadProps['transport'],
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'notes.txt' }))
+    await waitFor(() =>
+      expect(getAttachmentContent).toHaveBeenCalledWith(
+        { sessionId: 'session-1', messageId: 'committed-user-uuid', blockIndex: 4 },
+        true,
+      ),
+    )
+    expect(downloadBlobMock).toHaveBeenCalledWith({ data: content, fileName: 'original-notes.txt' })
+  })
+
+  it('loads a committed image from the server once across parent rerenders', async () => {
+    const user = userEvent.setup()
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:dialog')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const getAttachmentContent = vi.fn(async () => new Blob(['image'], { type: 'image/png' }))
+    const messages: PreviewChatMessage[] = [
+      {
+        id: 'committed-user-uuid',
+        role: 'user',
+        content: '',
+        attachments: [
+          {
+            blockIndex: 0,
+            kind: 'image',
+            name: 'photo.png',
+            mediaType: 'image/png',
+            size: 5,
+            width: 1,
+            height: 1,
+            previewable: true,
+            downloadable: true,
+            localUrl: 'blob:stale-local-url',
+          },
+        ],
+      },
+    ]
+    const props = {
+      sessionId: 'session-1',
+      transport: { getAttachmentContent } as unknown as PreviewThreadProps['transport'],
+    }
+    const view = render(<ThreadHarness messages={messages} threadProps={props} />)
+
+    await user.click(screen.getByRole('button', { name: 'photo.png' }))
+    await screen.findByRole('img', { name: 'photo.png' })
+    expect(getAttachmentContent).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      messageId: 'committed-user-uuid',
+      blockIndex: 0,
+    })
+
+    view.rerender(<ThreadHarness messages={messages} threadProps={props} />)
+    expect(getAttachmentContent).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledOnce()
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+  })
+
+  it('shows feedback instead of silently ignoring an unavailable attachment', async () => {
+    const user = userEvent.setup()
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'optimistic-id',
+            role: 'user',
+            content: '',
+            attachments: [
+              {
+                kind: 'document',
+                name: 'missing.txt',
+                mediaType: 'text/plain',
+                size: 1,
+                width: null,
+                height: null,
+                previewable: false,
+                downloadable: false,
+              },
+            ],
+          },
+        ]}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'missing.txt' }))
+    expect(toastErrorMock).toHaveBeenCalledWith('agentV2.agentDetail.access.actionUnavailable')
+  })
+})
 
 describe('PreviewThread task list rendering', () => {
   it('renders one aggregate task list with progress and status semantics', () => {
@@ -552,6 +743,102 @@ describe('PreviewThread timeline', () => {
 })
 
 describe('PreviewThread composer', () => {
+  it('adds a pasted screenshot with a recognizable name and prevents default paste', () => {
+    const onAddAttachments = vi.fn()
+    render(<ThreadHarness messages={[]} threadProps={{ onAddAttachments }} />)
+    const screenshot = new File(['png'], '', { type: 'image/png', lastModified: 1234 })
+
+    const event = paste(screen.getByRole('textbox', { name: 'Message' }), { files: [screenshot] })
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(onAddAttachments).toHaveBeenCalledOnce()
+    const [file] = onAddAttachments.mock.calls[0]![0]
+    expect(file).toBeInstanceOf(File)
+    expect(file).not.toBe(screenshot)
+    expect(file).toMatchObject({
+      name: 'pasted-image-1234-1.png',
+      type: 'image/png',
+      lastModified: 1234,
+      size: screenshot.size,
+    })
+  })
+
+  it('adds multiple supported images from clipboard items', () => {
+    const onAddAttachments = vi.fn()
+    render(<ThreadHarness messages={[]} threadProps={{ onAddAttachments }} />)
+    const png = new File(['png'], 'chart.png', { type: 'image/png' })
+    const webp = new File(['webp'], 'photo.webp', { type: 'image/webp' })
+
+    paste(screen.getByRole('textbox', { name: 'Message' }), {
+      files: [png, webp],
+      itemFiles: [png, webp],
+    })
+
+    expect(onAddAttachments).toHaveBeenCalledWith([png, webp])
+  })
+
+  it('adds an image only once when clipboard items and files overlap, without pasting text', () => {
+    const onAddAttachments = vi.fn()
+    render(<ThreadHarness messages={[]} threadProps={{ onAddAttachments }} />)
+    const itemImage = new File(['image'], '', { type: 'image/gif', lastModified: 1234 })
+    const fileImage = new File(['image'], 'screenshot.gif', {
+      type: 'image/gif',
+      lastModified: 1735689600000,
+    })
+    const input = screen.getByRole('textbox', { name: 'Message' })
+
+    const event = paste(input, {
+      files: [fileImage],
+      itemFiles: [itemImage],
+      text: 'clipboard text',
+    })
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(onAddAttachments).toHaveBeenCalledOnce()
+    const [image] = onAddAttachments.mock.calls[0]![0]
+    expect(image).toMatchObject({
+      name: 'pasted-image-1234-1.gif',
+      type: 'image/gif',
+      size: itemImage.size,
+    })
+    expect(input).toHaveValue('')
+  })
+
+  it('keeps default paste behavior for text and unsupported files', () => {
+    const onAddAttachments = vi.fn()
+    render(<ThreadHarness messages={[]} threadProps={{ onAddAttachments }} />)
+    const input = screen.getByRole('textbox', { name: 'Message' })
+
+    const textEvent = paste(input, { text: 'plain text', itemFiles: [] })
+    const unsupportedEvent = paste(input, {
+      files: [new File(['svg'], 'vector.svg', { type: 'image/svg+xml' })],
+    })
+
+    expect(textEvent.defaultPrevented).toBe(false)
+    expect(unsupportedEvent.defaultPrevented).toBe(false)
+    expect(onAddAttachments).not.toHaveBeenCalled()
+  })
+
+  it('does not process pasted images when input is disabled or attachment handling is absent', () => {
+    const image = new File(['png'], 'shot.png', { type: 'image/png' })
+    const onAddAttachments = vi.fn()
+    const { rerender } = render(
+      <ThreadHarness messages={[]} threadProps={{ inputDisabled: true, onAddAttachments }} />,
+    )
+
+    const disabledEvent = paste(screen.getByRole('textbox', { name: 'Message' }), {
+      files: [image],
+    })
+    expect(disabledEvent.defaultPrevented).toBe(false)
+    expect(onAddAttachments).not.toHaveBeenCalled()
+
+    rerender(<ThreadHarness messages={[]} />)
+    const absentHandlerEvent = paste(screen.getByRole('textbox', { name: 'Message' }), {
+      files: [image],
+    })
+    expect(absentHandlerEvent.defaultPrevented).toBe(false)
+  })
+
   it('submits with Enter and inserts a newline with Shift+Enter', async () => {
     const user = userEvent.setup()
     const onNew = vi.fn(async (_message: AppendMessage) => {})

@@ -1,6 +1,7 @@
 'use client'
 
 import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
+import type { OnMount } from '@monaco-editor/react'
 import type { WorkspaceTransport } from './transport'
 import type { WorkspaceExplorerTreeController } from './workspace-explorer-tree'
 import { toast } from '@langgenius/dify-ui/toast'
@@ -11,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@/utils/download'
 import {
   joinWorkspacePath,
+  useWorkspaceCapabilities,
   useWorkspaceFile,
   useWorkspaceFileRaw,
   useWorkspaceMutations,
@@ -27,6 +29,16 @@ type PendingSelection = WorkspaceEntryResponse
 type WorkspaceSaveState = 'clean' | 'dirty' | 'saving' | 'error'
 
 export const WORKSPACE_AUTOSAVE_WAIT = 5000
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) {
+    const kibibytes = bytes / 1024
+    return `${Number.isInteger(kibibytes) ? kibibytes : kibibytes.toFixed(1)} KiB`
+  }
+  const mebibytes = bytes / (1024 * 1024)
+  return `${Number.isInteger(mebibytes) ? mebibytes : mebibytes.toFixed(1)} MiB`
+}
 
 function WorkspaceImagePreview({ blob, name }: { blob: Blob; name: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob])
@@ -78,10 +90,13 @@ const WORKSPACE_ERROR_MESSAGE_KEYS = {
 
 type WorkspaceErrorMessageKey =
   | (typeof WORKSPACE_ERROR_MESSAGE_KEYS)[keyof typeof WORKSPACE_ERROR_MESSAGE_KEYS]
+  | 'agentDetail.configure.workspaceFiles.errorUploadTooLarge'
   | 'agentDetail.configure.workspaceFiles.operationFailed'
 
 async function workspaceErrorMessageKey(error: unknown): Promise<WorkspaceErrorMessageKey> {
   const code = await errorCode(error)
+  if (error instanceof Response && error.status === 413)
+    return 'agentDetail.configure.workspaceFiles.errorUploadTooLarge'
   return (
     (code
       ? WORKSPACE_ERROR_MESSAGE_KEYS[code as keyof typeof WORKSPACE_ERROR_MESSAGE_KEYS]
@@ -107,9 +122,13 @@ export function WorkspaceFilesPanel({
   const [savePhase, setSavePhase] = useState<Exclude<WorkspaceSaveState, 'dirty'>>('clean')
   const treeControllerRef = useRef<WorkspaceExplorerTreeController>(null)
   const saveInFlightRef = useRef(false)
+  const editorSubscriptionsRef = useRef<Array<{ dispose: () => void }>>([])
   const selectedPathRef = useRef<string | undefined>(undefined)
   selectedPathRef.current = selectedEntry?.path
   const latestSaveRef = useRef<() => Promise<void>>(async () => undefined)
+  const capabilitiesQuery = useWorkspaceCapabilities(transport)
+  const uploadMaxBytes = capabilitiesQuery.data?.file_max_bytes
+  const uploadLimit = uploadMaxBytes === undefined ? undefined : formatFileSize(uploadMaxBytes)
   const fileQuery = useWorkspaceFile(
     transport,
     selectedEntry?.type === 'file' ? selectedEntry.path : undefined,
@@ -142,12 +161,15 @@ export function WorkspaceFilesPanel({
   useEffect(() => {
     if (!rawBlob || !fileQuery.data?.editable) return
     let cancelled = false
-    void rawBlob.text().then((text) => {
-      if (cancelled || dirty) return
-      setBaseline(text)
-      setBaselineRevision(fileQuery.data?.revision)
-      setDraft(null)
-    })
+    void rawBlob
+      .text()
+      .then((text) => {
+        if (cancelled || dirty) return
+        setBaseline(text)
+        setBaselineRevision(fileQuery.data?.revision)
+        setDraft(null)
+      })
+      .catch(() => undefined)
     return () => {
       cancelled = true
     }
@@ -267,11 +289,44 @@ export function WorkspaceFilesPanel({
     return () => debouncedSave.cancel?.()
   }, [debouncedSave, dirty, editorValue, readOnly, savePhase])
 
+  const mountEditor: OnMount = useCallback(
+    (editor) => {
+      editorSubscriptionsRef.current.forEach((subscription) => subscription.dispose())
+      const blurSubscription = editor.onDidBlurEditorText(() => {
+        debouncedSave.cancel?.()
+        void latestSaveRef.current().catch(() => undefined)
+      })
+      const disposeSubscription = editor.onDidDispose(() => {
+        blurSubscription.dispose()
+        editorSubscriptionsRef.current = []
+      })
+      editorSubscriptionsRef.current = [blurSubscription, disposeSubscription]
+    },
+    [debouncedSave],
+  )
+
+  useEffect(
+    () => () => {
+      editorSubscriptionsRef.current.forEach((subscription) => subscription.dispose())
+      editorSubscriptionsRef.current = []
+    },
+    [],
+  )
+
   const uploadFiles = async (parentPath: string, files: File[]) => {
-    const results = await Promise.allSettled(
-      files.map((file) => mutations.uploadFile.mutateAsync({ file, parentPath })),
+    const uploadableFiles = files.filter(
+      (file) => uploadMaxBytes === undefined || file.size <= uploadMaxBytes,
     )
-    const failed = results.filter((result) => result.status === 'rejected').length
+    const localFailures = files.length - uploadableFiles.length
+    const results = await Promise.allSettled(
+      uploadableFiles.map((file) => mutations.uploadFile.mutateAsync({ file, parentPath })),
+    )
+    const rejectedResults = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    const failed = localFailures + rejectedResults.length
+    const succeeded = files.length - failed
+
     if (failed) {
       toast.error(
         t(($) => $['agentDetail.configure.workspaceFiles.uploadFailed'], {
@@ -279,100 +334,120 @@ export function WorkspaceFilesPanel({
           total: files.length,
         }),
       )
-    } else {
-      toast.success(
-        t(($) => $['agentDetail.configure.workspaceFiles.uploaded'], { count: files.length }),
-      )
+      const errorKeys = new Set<WorkspaceErrorMessageKey>()
+      if (localFailures) errorKeys.add('agentDetail.configure.workspaceFiles.errorUploadTooLarge')
+      for (const result of rejectedResults)
+        errorKeys.add(await workspaceErrorMessageKey(result.reason))
+      for (const key of errorKeys) {
+        if (key === 'agentDetail.configure.workspaceFiles.errorUploadTooLarge') {
+          toast.error(
+            uploadLimit
+              ? t(($) => $[key], { limit: uploadLimit })
+              : t(($) => $['agentDetail.configure.workspaceFiles.errorTooLarge']),
+          )
+        } else {
+          toast.error(t(($) => $[key]))
+        }
+      }
     }
+    if (succeeded)
+      toast.success(
+        t(($) => $['agentDetail.configure.workspaceFiles.uploaded'], { count: succeeded }),
+      )
   }
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-      {!sidebarCollapsed && (
-        <aside className="flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section">
-          <WorkspaceExplorerTree
-            controllerRef={treeControllerRef}
-            readOnly={readOnly || mutationPending}
-            dirtyPath={dirty ? selectedEntry?.path : undefined}
-            loadDirectory={loadDirectory}
-            onSelect={requestSelection}
-            onCreateFile={(parentPath, name) =>
-              runMutation(() =>
-                mutations.writeFile.mutateAsync({
-                  path: joinWorkspacePath(parentPath, name),
-                  content: '',
-                  create_only: true,
-                }),
-              )
-            }
-            onCreateDirectory={(parentPath, name) =>
-              runMutation(() =>
-                mutations.createDirectory.mutateAsync({
-                  path: joinWorkspacePath(parentPath, name),
-                }),
-              )
-            }
-            onRename={(entry, name) =>
-              runMutation(async () => {
-                const renamed = await mutations.rename.mutateAsync({
-                  path: entry.path,
-                  new_name: name,
-                })
-                await mutations.refreshAfterPathChange(entry.path, renamed.path)
-                if (selectedEntry?.path === entry.path) setSelectedEntry(renamed)
-                return renamed
+      <aside
+        hidden={sidebarCollapsed}
+        className={
+          sidebarCollapsed
+            ? 'hidden'
+            : 'flex w-56 shrink-0 flex-col border-r border-divider-subtle bg-background-section'
+        }
+      >
+        <WorkspaceExplorerTree
+          controllerRef={treeControllerRef}
+          readOnly={readOnly || mutationPending}
+          dirtyPath={dirty ? selectedEntry?.path : undefined}
+          loadDirectory={loadDirectory}
+          onSelect={requestSelection}
+          onCreateFile={(parentPath, name) =>
+            runMutation(() =>
+              mutations.writeFile.mutateAsync({
+                path: joinWorkspacePath(parentPath, name),
+                content: '',
+                create_only: true,
+              }),
+            )
+          }
+          onCreateDirectory={(parentPath, name) =>
+            runMutation(() =>
+              mutations.createDirectory.mutateAsync({
+                path: joinWorkspacePath(parentPath, name),
+              }),
+            )
+          }
+          onRename={(entry, name) =>
+            runMutation(async () => {
+              const renamed = await mutations.rename.mutateAsync({
+                path: entry.path,
+                new_name: name,
               })
-            }
-            onMove={(entry, parentPath) =>
-              runMutation(async () => {
-                const moved = await mutations.move.mutateAsync({
-                  source: entry.path,
-                  destination: joinWorkspacePath(parentPath, entry.name),
-                })
-                await mutations.refreshAfterPathChange(entry.path, moved.path)
-                if (selectedEntry?.path === entry.path) setSelectedEntry(moved)
-                return moved
+              await mutations.refreshAfterPathChange(entry.path, renamed.path)
+              if (selectedEntry?.path === entry.path) setSelectedEntry(renamed)
+              return renamed
+            })
+          }
+          onMove={(entry, parentPath) =>
+            runMutation(async () => {
+              const moved = await mutations.move.mutateAsync({
+                source: entry.path,
+                destination: joinWorkspacePath(parentPath, entry.name),
               })
-            }
-            onDelete={async (entry, recursive) => {
-              try {
-                if (entry.type === 'directory')
-                  await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
-                else await mutations.deleteFile.mutateAsync(entry.path)
-                await mutations.refreshAfterPathChange(entry.path)
+              await mutations.refreshAfterPathChange(entry.path, moved.path)
+              if (selectedEntry?.path === entry.path) setSelectedEntry(moved)
+              return moved
+            })
+          }
+          onDelete={async (entry, recursive) => {
+            try {
+              if (entry.type === 'directory')
+                await mutations.deleteDirectory.mutateAsync({ path: entry.path, recursive })
+              else await mutations.deleteFile.mutateAsync(entry.path)
+              await mutations.refreshAfterPathChange(entry.path)
+              if (
+                selectedEntry?.path === entry.path ||
+                (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
+              )
+                applySelection()
+            } catch (error) {
+              const code = await errorCode(error)
+              if (code === 'workspace_entry_not_found') {
+                toast.error(t(($) => $['agentDetail.configure.files.missing']))
+                await treeControllerRef.current?.reloadTree()
                 if (
                   selectedEntry?.path === entry.path ||
                   (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
                 )
                   applySelection()
-              } catch (error) {
-                const code = await errorCode(error)
-                if (code === 'workspace_entry_not_found') {
-                  toast.error(t(($) => $['agentDetail.configure.files.missing']))
-                  await treeControllerRef.current?.reloadTree()
-                  if (
-                    selectedEntry?.path === entry.path ||
-                    (entry.type === 'directory' && selectedEntry?.path.startsWith(`${entry.path}/`))
-                  )
-                    applySelection()
-                  return
-                }
-                if (
-                  entry.type !== 'directory' ||
-                  recursive ||
-                  code !== 'workspace_directory_not_empty'
-                ) {
-                  const key = await workspaceErrorMessageKey(error)
-                  toast.error(t(($) => $[key]))
-                }
-                throw error
+                return
               }
-            }}
-            onUpload={uploadFiles}
-            onRefresh={mutations.refreshWorkspace}
-          />
-        </aside>
-      )}
+              if (
+                entry.type !== 'directory' ||
+                recursive ||
+                code !== 'workspace_directory_not_empty'
+              ) {
+                const key = await workspaceErrorMessageKey(error)
+                toast.error(t(($) => $[key]))
+              }
+              throw error
+            }
+          }}
+          onUpload={uploadFiles}
+          onRefresh={mutations.refreshWorkspace}
+        />
+      </aside>
       <main className="flex min-w-0 flex-1 flex-col bg-background-default">
         {selectedEntry && (
           <header className="flex h-10 shrink-0 items-center gap-2 border-b border-divider-subtle px-3 system-sm-medium text-text-secondary">
@@ -478,7 +553,7 @@ export function WorkspaceFilesPanel({
                   className="system-xs-medium text-text-secondary hover:text-text-primary"
                   onClick={() => {
                     applySelection()
-                    void treeControllerRef.current?.reloadTree()
+                    void treeControllerRef.current?.reloadTree().catch(() => undefined)
                   }}
                 >
                   {t(($) => $['agentDetail.configure.workspaceFiles.refresh'])}
@@ -489,7 +564,16 @@ export function WorkspaceFilesPanel({
           {!readError && stale && (
             <div className="border-warning-200 bg-warning-50 flex items-center justify-between border-b px-4 py-2 text-text-warning">
               <span>{t(($) => $['agentDetail.configure.workspaceFiles.fileUpdated'])}</span>
-              <button type="button" className="text-text-accent" onClick={() => void reload()}>
+              <button
+                type="button"
+                className="text-text-accent"
+                onClick={() => {
+                  void reload().catch(async (error: unknown) => {
+                    const key = await workspaceErrorMessageKey(error)
+                    toast.error(t(($) => $[key]))
+                  })
+                }}
+              >
                 {t(($) => $['agentDetail.configure.workspaceFiles.reload'])}
               </button>
             </div>
@@ -527,13 +611,20 @@ export function WorkspaceFilesPanel({
               language={languageFromPath(fileQuery.data.path)}
               value={editorValue}
               onChange={(value) => setDraft(value ?? '')}
-              onMount={(editor) => {
-                editor.onDidBlurEditorText(() => {
-                  debouncedSave.cancel?.()
-                  void latestSaveRef.current().catch(() => undefined)
-                })
+              onMount={mountEditor}
+              options={{
+                minimap: { enabled: false },
+                overviewRulerLanes: 0,
+                hideCursorInOverviewRuler: true,
+                overviewRulerBorder: false,
+                scrollbar: {
+                  verticalScrollbarSize: 6,
+                  horizontalScrollbarSize: 6,
+                  useShadows: false,
+                },
+                readOnly,
+                wordWrap: 'on',
               }}
-              options={{ minimap: { enabled: false }, readOnly, wordWrap: 'on' }}
             />
           )}
         </section>

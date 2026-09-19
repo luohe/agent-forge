@@ -6,10 +6,10 @@ vi.mock('@/service/webapp-auth', () => ({
 }))
 
 function okJson(body: unknown, status = 200): Response {
-  return {
+  return new Response(JSON.stringify(body), {
     status,
-    json: async () => body,
-  } as unknown as Response
+    headers: { 'Content-Type': 'application/json' },
+  })
 }
 
 describe('createPublishedSessionTransport', () => {
@@ -28,9 +28,9 @@ describe('createPublishedSessionTransport', () => {
     const result = await transport.createSession()
 
     expect(result).toEqual({ sessionId: 'pub-1' })
-    const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions`)
-    expect(init.method).toBe('POST')
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions`)
+    expect(request.method).toBe('POST')
   })
 
   it('sends the web-app auth triple (bearer + passport + share code) on every request', async () => {
@@ -40,8 +40,8 @@ describe('createPublishedSessionTransport', () => {
     const transport = createPublishedSessionTransport('share-code-1')
     await transport.listSessions()
 
-    const [, init] = fetchMock.mock.calls[0]!
-    const headers = init.headers as Headers
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    const headers = request.headers
     expect(headers.get('Authorization')).toBe('Bearer access-token-xyz')
     expect(headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
     expect(headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
@@ -57,10 +57,10 @@ describe('createPublishedSessionTransport', () => {
       body: { client_message_id: 'm1', text: 'hi', upload_ids: [] },
     })
 
-    const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/messages`)
-    expect(init.method).toBe('POST')
-    const sentBody = JSON.parse(String(init.body))
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/messages`)
+    expect(request.method).toBe('POST')
+    const sentBody = await request.clone().json()
     expect(sentBody).toEqual({ client_message_id: 'm1', text: 'hi', upload_ids: [] })
     // The published payload forbids unknown fields; the preview-only `files`
     // field must be stripped before the request goes out.
@@ -105,8 +105,8 @@ describe('createPublishedSessionTransport', () => {
 
     expect(detail.instanceStatus).toBe('ready')
     expect(detail.messages).toEqual([{ role: 'user', content: 'hi' }])
-    const [url] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9`)
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9`)
   })
 
   it('answers a pending interaction on the resolve endpoint with the auth triple', async () => {
@@ -120,14 +120,14 @@ describe('createPublishedSessionTransport', () => {
       updated_input: null,
     })
 
-    const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/interactions/ir-1/resolve`)
-    expect(init.method).toBe('POST')
-    const headers = init.headers as Headers
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/interactions/ir-1/resolve`)
+    expect(request.method).toBe('POST')
+    const headers = request.headers
     expect(headers.get('Authorization')).toBe('Bearer access-token-xyz')
     expect(headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
     expect(headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(await request.clone().json()).toEqual({
       kind: 'tool_permission',
       behavior: 'allow',
       updated_input: null,
@@ -157,10 +157,10 @@ describe('createPublishedSessionTransport', () => {
     const transport = createPublishedSessionTransport('share-code-1')
     await transport.setPermissionMode('sess-9', 'plan', 'req-1')
 
-    const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/permission-mode`)
-    expect(init.method).toBe('POST')
-    expect(JSON.parse(String(init.body))).toEqual({ client_request_id: 'req-1', mode: 'plan' })
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/permission-mode`)
+    expect(request.method).toBe('POST')
+    expect(await request.clone().json()).toEqual({ client_request_id: 'req-1', mode: 'plan' })
   })
 
   it('rejects a failed permission-mode command with its domain error', async () => {
@@ -181,10 +181,10 @@ describe('createPublishedSessionTransport', () => {
     const transport = createPublishedSessionTransport('share-code-1')
     await transport.setModel('sess-9', 'claude-sonnet-5', 'req-2')
 
-    const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/model`)
-    expect(init.method).toBe('POST')
-    expect(JSON.parse(String(init.body))).toEqual({
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/runtime/model`)
+    expect(request.method).toBe('POST')
+    expect(await request.clone().json()).toEqual({
       client_request_id: 'req-2',
       model: 'claude-sonnet-5',
     })

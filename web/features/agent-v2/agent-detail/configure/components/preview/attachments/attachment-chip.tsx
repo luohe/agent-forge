@@ -2,7 +2,6 @@
 
 import type { DraftAttachment, MessageAttachment } from './types'
 import { useTranslation } from 'react-i18next'
-import { formatAttachmentSize } from './types'
 
 type AttachmentChipProps = {
   attachment: MessageAttachment | DraftAttachment
@@ -18,30 +17,25 @@ function isDraft(value: MessageAttachment | DraftAttachment): value is DraftAtta
 export function AttachmentChip({ attachment, onOpen, onRemove, onRetry }: AttachmentChipProps) {
   const { t } = useTranslation('agentV2')
   const draft = isDraft(attachment) ? attachment : null
-  const auxiliary =
-    attachment.width && attachment.height
-      ? `${attachment.width}×${attachment.height}`
-      : formatAttachmentSize(attachment.size)
   const icon =
     attachment.kind === 'image'
       ? 'i-ri-image-line'
       : attachment.mediaType === 'application/pdf'
         ? 'i-ri-file-pdf-2-line'
-        : 'i-ri-file-text-line'
+        : 'i-ri-file-line'
 
   return (
-    <div className="flex h-6 max-w-60 items-center gap-1 rounded-md border border-divider-subtle bg-background-section px-1.5 text-text-secondary">
-      <span aria-hidden className={`${icon} size-4 shrink-0`} />
+    <div className="flex h-6 max-w-44 items-center gap-1 rounded-md border border-divider-subtle bg-background-section px-1.5 text-text-secondary">
+      <span aria-hidden className={`${icon} size-3 shrink-0 text-text-quaternary`} />
       <button
         type="button"
         title={attachment.name}
         disabled={!onOpen}
         onClick={onOpen}
-        className="min-w-0 truncate text-left text-[12px] leading-4 font-medium focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-default"
+        className="min-w-0 truncate text-left text-[11px] leading-4 font-normal focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-default"
       >
         {attachment.name}
       </button>
-      <span className="shrink-0 text-[10px] leading-3 text-text-quaternary">{auxiliary}</span>
       {draft?.status === 'uploading' || draft?.status === 'queued' ? (
         <span
           role="status"

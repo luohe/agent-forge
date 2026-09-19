@@ -385,6 +385,7 @@
   "agentDetail.configure.workspaceFiles.errorTooLarge": "文件超出此操作的大小上限。",
   "agentDetail.configure.workspaceFiles.errorTypeConflict": "文件与文件夹不能同名。",
   "agentDetail.configure.workspaceFiles.errorUnavailable": "工作区暂不可用，请稍后重试。",
+  "agentDetail.configure.workspaceFiles.errorUploadTooLarge": "文件超过 {{limit}} 上传上限。",
   "agentDetail.configure.workspaceFiles.fileUpdated": "文件已在外部更新，当前草稿已保留。",
   "agentDetail.configure.workspaceFiles.invalidDestination": "请选择有效的工作区文件夹。",
   "agentDetail.configure.workspaceFiles.invalidName": "请输入不含斜杠的有效名称。",

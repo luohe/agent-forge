@@ -22,7 +22,7 @@ describe('toThreadMessageLike', () => {
     expect(out.content).toEqual([{ type: 'text', text: 'hello' }])
   })
 
-  it('maps user attachments before text using the shared attachment part', () => {
+  it('maps user attachments before text using a user-compatible data part', () => {
     const attachment = {
       blockIndex: 2,
       kind: 'image' as const,
@@ -38,10 +38,11 @@ describe('toThreadMessageLike', () => {
       msg({ id: 'u1', role: 'user', content: 'look', attachments: [attachment] }),
     )
     expect(out.content).toEqual([
-      expect.objectContaining({
-        toolName: '__preview_attachment__',
-        artifact: { kind: 'preview-attachment', attachment, messageId: 'u1' },
-      }),
+      {
+        type: 'data',
+        name: 'preview-attachment',
+        data: { attachment, messageId: 'u1' },
+      },
       { type: 'text', text: 'look' },
     ])
   })

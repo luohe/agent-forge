@@ -19,6 +19,7 @@ export type AgentPreviewSessionChatProps = {
   agentSoulConfig?: AgentSoulConfig
   sessionId: string | null
   disabled?: boolean
+  active?: boolean
   sidebarCollapsed?: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   onSessionIdChange?: (sessionId: string) => void
@@ -37,6 +38,7 @@ export function AgentPreviewSessionChat({
   agentSoulConfig,
   sessionId,
   disabled,
+  active,
   sidebarCollapsed,
   controllerRef,
   onSessionIdChange,
@@ -57,6 +59,7 @@ export function AgentPreviewSessionChat({
       agentSoulConfig={agentSoulConfig}
       sessionId={sessionId}
       disabled={disabled}
+      active={active}
       sidebarCollapsed={sidebarCollapsed}
       controllerRef={controllerRef}
       onSessionIdChange={onSessionIdChange}

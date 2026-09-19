@@ -2,7 +2,7 @@ import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
 import type { PropsWithChildren } from 'react'
 import type { WorkspaceTransport } from '../transport'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { createElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -20,6 +20,7 @@ const publishedIdentity = { surface: 'published' as const, cacheIdentity: 'share
 function createTransport(overrides: Partial<WorkspaceTransport> = {}): WorkspaceTransport {
   return {
     ...previewIdentity,
+    getCapabilities: vi.fn(),
     listDirectory: vi.fn(),
     readFileMetadata: vi.fn(),
     readFileRaw: vi.fn(),
@@ -91,7 +92,7 @@ describe('workspace query cache', () => {
     )
   })
 
-  it('uploads a file and refreshes its parent directory', async () => {
+  it('uploads a file without duplicating the tree-owned directory refresh', async () => {
     const uploadedEntry: WorkspaceEntryResponse = {
       mtime: 1,
       name: 'report.txt',
@@ -111,8 +112,6 @@ describe('workspace query cache', () => {
     })
 
     expect(uploadFile).toHaveBeenCalledWith(file, 'docs')
-    await waitFor(() =>
-      expect(queryClient.getQueryState(directoryKey(transport, 'docs'))?.isInvalidated).toBe(true),
-    )
+    expect(queryClient.getQueryState(directoryKey(transport, 'docs'))?.isInvalidated).toBe(false)
   })
 })

@@ -385,6 +385,7 @@
   "agentDetail.configure.workspaceFiles.errorTooLarge": "ファイルがこの操作の上限を超えています。",
   "agentDetail.configure.workspaceFiles.errorTypeConflict": "ファイルとフォルダーは同じ名前にできません。",
   "agentDetail.configure.workspaceFiles.errorUnavailable": "ワークスペースを利用できません。しばらくして再試行してください。",
+  "agentDetail.configure.workspaceFiles.errorUploadTooLarge": "ファイルがアップロード上限の {{limit}} を超えています。",
   "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
   "agentDetail.configure.workspaceFiles.invalidDestination": "有効なワークスペースフォルダーを選択してください。",
   "agentDetail.configure.workspaceFiles.invalidName": "スラッシュを含まない有効な名前を入力してください。",

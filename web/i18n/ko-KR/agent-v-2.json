@@ -385,6 +385,7 @@
   "agentDetail.configure.workspaceFiles.errorTooLarge": "파일이 이 작업의 크기 제한을 초과합니다.",
   "agentDetail.configure.workspaceFiles.errorTypeConflict": "파일과 폴더는 같은 이름을 가질 수 없습니다.",
   "agentDetail.configure.workspaceFiles.errorUnavailable": "워크스페이스를 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
+  "agentDetail.configure.workspaceFiles.errorUploadTooLarge": "파일이 {{limit}} 업로드 제한을 초과합니다.",
   "agentDetail.configure.workspaceFiles.fileUpdated": "The file has been updated externally. Your draft was kept.",
   "agentDetail.configure.workspaceFiles.invalidDestination": "올바른 워크스페이스 폴더를 선택하세요.",
   "agentDetail.configure.workspaceFiles.invalidName": "슬래시가 없는 올바른 이름을 입력하세요.",

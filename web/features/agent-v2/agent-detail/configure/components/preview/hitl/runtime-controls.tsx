@@ -137,7 +137,7 @@ export function RuntimeControls({
           defaultModel={activeModel}
           readonly={disabled || !!pendingControl}
           onSelect={(model) => void changeModel(model)}
-          triggerClassName="h-7 max-w-56 text-text-tertiary hover:text-text-secondary"
+          triggerClassName="h-6 max-w-56 text-text-tertiary hover:text-text-secondary"
           hideProviderSettingsFooter
         />
       ) : runtimeState?.model ? (
@@ -150,7 +150,7 @@ export function RuntimeControls({
           <DropdownMenuTrigger
             aria-label={t(($) => $['agentDetail.configure.preview.hitl.runtime.permission'])}
             disabled={disabled || !!pendingControl}
-            className="ml-auto flex h-7 max-w-52 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+            className="ml-auto flex h-6 max-w-52 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
           >
             <span aria-hidden className={`${activeModeIcon} size-3.5 shrink-0`} />
             <span className="truncate">{activeModeLabel}</span>

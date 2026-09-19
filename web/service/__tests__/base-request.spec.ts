@@ -112,6 +112,25 @@ describe('request 401 handling', () => {
     expect(mocks.refreshAccessTokenOrReLogin).not.toHaveBeenCalled()
   })
 
+  it('should replay a 401 request with the same AbortSignal after refresh succeeds', async () => {
+    const response = createUnauthorizedResponse()
+    const controller = new AbortController()
+    mocks.baseFetch.mockRejectedValueOnce(response).mockResolvedValueOnce({ ok: true })
+    mocks.refreshAccessTokenOrReLogin.mockResolvedValue(undefined)
+
+    await expect(request('/agent/session/events', { signal: controller.signal })).resolves.toEqual({
+      ok: true,
+    })
+
+    expect(mocks.refreshAccessTokenOrReLogin).toHaveBeenCalledOnce()
+    expect(mocks.baseFetch).toHaveBeenNthCalledWith(
+      2,
+      '/agent/session/events',
+      expect.objectContaining({ signal: controller.signal }),
+      expect.any(Object),
+    )
+  })
+
   it('should preserve the current URL when token refresh fails', async () => {
     const response = createUnauthorizedResponse()
     arrangeClientRequest({
