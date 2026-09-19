@@ -101,6 +101,17 @@ def test_open_post_stream_closes_upstream_when_consumer_disconnects() -> None:
     assert closed == [True]
 
 
+def test_open_post_stream_buffers_non_2xx_body_for_error_translation() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, stream=httpx.ByteStream(b'{"code":"runner_start_failed"}'))
+
+    transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
+    with pytest.raises(httpx.HTTPStatusError) as excinfo:
+        transport.open_post_stream("http://node/runs", {})
+
+    assert excinfo.value.response.json() == {"code": "runner_start_failed"}
+
+
 def test_stream_post_raises_on_non_2xx() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"code": "app_instance_unavailable"})

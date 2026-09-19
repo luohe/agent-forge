@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
@@ -1391,6 +1392,38 @@ def test_file_delete_removes_file(tmp_path) -> None:
 
 
 # --- stop routes to the Runner stop endpoint (Task 14 §4) --------------------
+
+
+def test_stop_preserves_runner_run_not_active_conflict(tmp_path) -> None:
+    import aiohttp
+
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.stop = AsyncMock(
+            side_effect=aiohttp.ClientResponseError(
+                request_info=Mock(real_url="http://runner/sessions/s1/stop"),
+                history=(),
+                status=409,
+                message="Conflict",
+            )
+        )
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"run_id": "stale-run"}
+            )
+            assert response.status == 409
+            assert await response.json() == {"code": "run_not_active"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
 
 
 def test_stop_calls_runner_stop(tmp_path) -> None:

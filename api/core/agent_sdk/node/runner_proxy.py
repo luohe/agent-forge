@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
+from uuid import uuid4
 
 from core.agent_sdk.application.contracts import RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
@@ -146,7 +147,7 @@ class RunnerProxy:
     async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]:
         """Ask the Runner to stop the optionally identified active run."""
         base_url = await self._base_url(key)
-        body = {"run_id": run_id} if run_id is not None else {}
+        body = {"client_message_id": f"node-stop-{uuid4().hex}", "run_id": run_id}
         return await self._client.request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
 
     async def resolve_interaction(

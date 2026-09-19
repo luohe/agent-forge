@@ -177,6 +177,7 @@ class CompletionRequestPayload(BaseModel):
 class AgentChatRequestPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    inputs: dict[str, Any] = Field(default_factory=dict)
     query: str
     user: str
     session_id: UUID | None = None

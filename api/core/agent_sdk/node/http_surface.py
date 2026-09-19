@@ -463,6 +463,8 @@ async def _events(request: web.Request) -> web.StreamResponse:
 
 
 async def _stop(request: web.Request) -> web.Response:
+    import aiohttp
+
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json() if request.can_read_body else {}
     if not isinstance(body, dict) or (body.get("run_id") is not None and not isinstance(body["run_id"], str)):
@@ -471,6 +473,10 @@ async def _stop(request: web.Request) -> web.Response:
         result = await request.app[_PROXY_KEY].stop(key, session_id, run_id=body.get("run_id"))
     except RunnerNotReachableError:
         return _container_gone_response()
+    except aiohttp.ClientResponseError as exc:
+        if exc.status == 409 and body.get("run_id") is not None:
+            return web.json_response({"code": "run_not_active"}, status=409)
+        raise
     return web.json_response(result)
 
 

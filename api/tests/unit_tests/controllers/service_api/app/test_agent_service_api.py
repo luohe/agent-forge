@@ -14,8 +14,9 @@ from controllers.service_api.app.completion import AgentChatRequestPayload, Chat
 from models.model import AppMode
 
 
-def test_agent_payload_defaults_to_streaming_and_rejects_legacy_ids() -> None:
-    payload = AgentChatRequestPayload.model_validate({"query": "hi", "user": "caller"})
+def test_agent_payload_defaults_to_streaming_accepts_inputs_and_rejects_legacy_ids() -> None:
+    payload = AgentChatRequestPayload.model_validate({"inputs": {}, "query": "hi", "user": "caller"})
+    assert payload.inputs == {}
     assert payload.response_mode == "streaming"
 
     for field in ("conversation_id", "task_id", "workflow_id"):

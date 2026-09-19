@@ -177,7 +177,10 @@ def test_stop_calls_runner_stop_endpoint() -> None:
         proxy, _, client = _proxy("127.0.0.1:49202")
         result = await proxy.stop(_key(), "s1", run_id="run-1")
         assert result == {"ok": True}
-        assert client.json_calls == [("POST", "http://127.0.0.1:49202", "/sessions/s1/stop", {"run_id": "run-1"})]
+        method, base_url, path, body = client.json_calls[0]
+        assert (method, base_url, path) == ("POST", "http://127.0.0.1:49202", "/sessions/s1/stop")
+        assert body["run_id"] == "run-1"
+        assert body["client_message_id"].startswith("node-stop-")
 
     asyncio.run(run())
 
