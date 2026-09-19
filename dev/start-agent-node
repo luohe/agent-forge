@@ -15,6 +15,7 @@ set -x
 # in the environment (the dev defaults below) untouched.
 
 SCRIPT_DIR="$(dirname "$(realpath "$0")")"
+source "$SCRIPT_DIR/_agent-node-control-token"
 cd "$SCRIPT_DIR/../api"
 
 # --- Node identity (dev defaults) ---
@@ -38,9 +39,6 @@ export AGENT_NODE_APPS_ROOT="${AGENT_NODE_APPS_ROOT:-$HOME/.agentforge/agent-app
 # --- Runner auth (dev default; NOT a secret gateway credential) ---
 # Per-container Bearer token for the in-App Runner (:8080). Override in prod.
 export AGENT_RUNNER_TOKEN="${AGENT_RUNNER_TOKEN:-dev-runner-token}"
-# Independent Node HTTP credential shared by local API/worker processes.
-export AGENT_NODE_CONTROL_TOKEN="${AGENT_NODE_CONTROL_TOKEN:-dev-node-control-token}"
-
 # --- Docker socket (dev only) ---
 # create_docker_client() uses docker.from_env(), which reads DOCKER_HOST. On
 # macOS/Docker Desktop the socket is NOT at /var/run/docker.sock, so resolve the

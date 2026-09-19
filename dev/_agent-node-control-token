@@ -1,0 +1,5 @@
+#!/bin/bash
+
+# Keep local API, worker, and Agent Node control-plane authentication aligned.
+# An explicitly supplied value always wins over the development default.
+export AGENT_NODE_CONTROL_TOKEN="${AGENT_NODE_CONTROL_TOKEN:-dev-node-control-token}"

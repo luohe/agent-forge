@@ -3,6 +3,7 @@
 set -x
 
 SCRIPT_DIR="$(dirname "$(realpath "$0")")"
+source "$SCRIPT_DIR/_agent-node-control-token"
 cd "$SCRIPT_DIR/../api"
 
 uv run flask db upgrade

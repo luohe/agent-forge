@@ -60,6 +60,7 @@ docker build -f api/Dockerfile --target agent-runner -t agentforge-app:latest .
 | `AGENT_APP_IMAGE` | `agentforge-app:latest` | 每个 app 容器的镜像 |
 | `AGENT_NODE_APPS_ROOT` | `$HOME/.agentforge/agent-apps` | 每个 app 的 `{workspace,claude}` 宿主目录（须在 Docker Desktop 共享路径内） |
 | `AGENT_RUNNER_TOKEN` | `dev-runner-token` | 容器内 Runner(:8080) 的 per-container Bearer；生产必须覆盖 |
+| `AGENT_NODE_CONTROL_TOKEN` | `dev-node-control-token` | API、Worker 与 Node Agent 之间的本地控制面凭证；三个启动脚本共同加载 `dev/_agent-node-control-token`，调用方已导出的值优先 |
 
 **凭证（关键）：** 容器内 Claude 通过 `api/.env` 的 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` 访问 Anthropic。脚本会 `--no-override` 加载 `api/.env`，并**刻意 unset shell 里已注入的 `ANTHROPIC_*`**——因为本地 Claude 代理（如 DongCC）常把 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` 导入当前 shell，而容器内的 `127.0.0.1` 是容器自身 loopback、不是宿主代理，SDK 调用会挂起不流。所以 preview 要能出字，`api/.env` 里必须配好一对可用的 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`（成对，混用会认证到错误网关）。
 
