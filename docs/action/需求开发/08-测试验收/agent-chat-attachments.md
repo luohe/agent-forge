@@ -118,6 +118,7 @@
 - SDK 0.2.152 contract probe：2 passed；确认调用方 UUID 跨 resume 不稳定、SDK UUID 稳定。
 - 后端附件相关定向测试：343 passed。
 - 前端 Preview/Published 共用会话与附件测试：25 files / 271 tests passed。
+- 附件消息渲染回归：19 files / 249 tests passed；用户附件改用 assistant-ui 支持的 data part，真实 tool-call 仍仅用于 Assistant 工具调用。
 - 前端 TSS：4401 passed。
 - E2E 场景与步骤静态检查通过；未启动长服务，真实 Preview/Published 浏览器链路未执行。
 - Redis Lua 真实容器测试未执行：本地 Docker daemon 未启动；fake Redis 原子契约测试已通过。

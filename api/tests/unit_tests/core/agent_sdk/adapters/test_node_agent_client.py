@@ -8,6 +8,8 @@ sniff, and non-stream calls are asserted without a live Node Agent.
 
 from __future__ import annotations
 
+import pytest
+
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 
@@ -160,12 +162,23 @@ def test_stream_events_sniff_survives_malformed_line() -> None:
     assert sniffed == ["sdk-1"]  # malformed/comment lines are skipped, not fatal
 
 
-def test_inject_message_posts_and_returns_ack() -> None:
+@pytest.mark.parametrize("role", [RuntimeRole.PREVIEW, RuntimeRole.PUBLISHED])
+def test_inject_message_posts_with_runtime_fence_and_returns_ack(role: RuntimeRole) -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.inject_message(_key(), "s1", {"text": "hi"})
+
+    result = client.inject_message(
+        _key(role),
+        "s1",
+        {"text": "hi"},
+        instance_id="instance-1",
+        generation=3,
+    )
+
     assert result == {"accepted": True}
-    assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
+    assert transport.posted[0][0].endswith(
+        f"/nodes/apps/app-1/roles/{role.value}/sessions/s1/messages?instance_id=instance-1&generation=3"
+    )
     assert transport.posted[0][1] == {"text": "hi"}
 
 

@@ -45,6 +45,7 @@ export type ProjectedToolEvent = {
   name?: string
   args?: Record<string, unknown>
   result?: unknown
+  structured_result?: unknown
   is_error?: boolean
 }
 
@@ -67,6 +68,7 @@ export function toolEventsToInvocations(
       status: hasResult ? (isError ? 'error' : 'done') : 'running',
     }
     if (hasResult) invocation.result = event.result
+    if ('structured_result' in event) invocation.structuredResult = event.structured_result
     return invocation
   })
 }

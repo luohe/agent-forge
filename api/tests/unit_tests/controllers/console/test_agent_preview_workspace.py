@@ -27,6 +27,7 @@ from controllers.console.agent.error import (
     WorkspaceEntryExistsHTTPError,
     WorkspaceEntryNotFoundHTTPError,
     WorkspaceEntryTypeConflictHTTPError,
+    WorkspaceFileTooLargeHTTPError,
     WorkspaceInvalidPathHTTPError,
     WorkspaceIOConflictHTTPError,
     WorkspaceOperationTooLargeHTTPError,
@@ -34,6 +35,7 @@ from controllers.console.agent.error import (
     WorkspaceRevisionConflictHTTPError,
 )
 from controllers.console.agent.preview_workspace import (
+    PreviewWorkspaceCapabilitiesApi,
     PreviewWorkspaceDirectoryApi,
     PreviewWorkspaceEntriesApi,
     PreviewWorkspaceFileApi,
@@ -55,6 +57,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceDirectoryNotEmpty,
     WorkspaceEntryNotFound,
     WorkspaceEntryTypeConflict,
+    WorkspaceFileTooLarge,
     WorkspaceInvalidMove,
     WorkspaceInvalidPath,
     WorkspaceIOConflict,
@@ -98,6 +101,9 @@ def _facade(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def test_preview_workspace_routes_are_registered() -> None:
+    assert _urls_for(PreviewWorkspaceCapabilitiesApi) == {
+        "/agent/<uuid:agent_id>/preview/workspace/capabilities"
+    }
     assert _urls_for(PreviewWorkspaceEntriesApi) == {"/agent/<uuid:agent_id>/preview/workspace/entries"}
     assert _urls_for(PreviewWorkspaceFileApi) == {"/agent/<uuid:agent_id>/preview/workspace/file"}
     assert _urls_for(PreviewWorkspaceRawApi) == {"/agent/<uuid:agent_id>/preview/workspace/raw"}
@@ -105,6 +111,26 @@ def test_preview_workspace_routes_are_registered() -> None:
     assert _urls_for(PreviewWorkspaceDirectoryApi) == {"/agent/<uuid:agent_id>/preview/workspace/directory"}
     assert _urls_for(PreviewWorkspaceRenameApi) == {"/agent/<uuid:agent_id>/preview/workspace/rename"}
     assert _urls_for(PreviewWorkspaceMoveApi) == {"/agent/<uuid:agent_id>/preview/workspace/move"}
+
+
+def test_capabilities_returns_configured_limit_and_authorizes_workspace(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facade = _facade(monkeypatch)
+    facade.capabilities.return_value = {"file_max_bytes": 4096}
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_workspace.dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES",
+        4096,
+    )
+
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/workspace/capabilities"):
+        body, status = unwrap(PreviewWorkspaceCapabilitiesApi().get)(
+            PreviewWorkspaceCapabilitiesApi(), current_user=_account(), agent_id=AGENT_ID
+        )
+
+    assert (body, status) == ({"file_max_bytes": 4096}, 200)
+    assert facade.capabilities.call_args.kwargs == {"file_max_bytes": 4096}
+    assert facade.capabilities.call_args.args[0].role.value == "preview"
 
 
 def test_list_passes_trusted_preview_identity_and_pagination(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -203,6 +229,25 @@ def test_file_write_builds_command_and_serializes_entry(app: Flask, monkeypatch:
     assert command.expected_revision == "rev-1"
 
 
+def test_write_rejects_utf8_content_above_configured_byte_limit(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_workspace.dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES",
+        3,
+    )
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/workspace/file",
+        method="PUT",
+        json={"path": "note.txt", "content": "你好"},
+    ):
+        with pytest.raises(WorkspaceFileTooLargeHTTPError):
+            unwrap(PreviewWorkspaceFileApi().put)(
+                PreviewWorkspaceFileApi(), current_user=_account(), agent_id=AGENT_ID
+            )
+
+    facade.write_file.assert_not_called()
+
+
 def test_upload_builds_create_only_workspace_command(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     facade = _facade(monkeypatch)
     facade.upload_file.return_value = {**ENTRY, "path": "assets/report.txt", "name": "report.txt"}
@@ -227,13 +272,17 @@ def test_upload_builds_create_only_workspace_command(app: Flask, monkeypatch: py
 
 def test_upload_rejects_unsafe_filename_and_oversized_content(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     facade = _facade(monkeypatch)
-    for filename, content in (("../secret", b"x"), ("large.bin", b"x" * (1024 * 1024 + 1))):
+    monkeypatch.setattr(
+        "controllers.console.agent.preview_workspace.dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES",
+        4,
+    )
+    for filename, content in (("../secret", b"x"), ("large.bin", b"x" * 5)):
         with app.test_request_context(
             f"/agent/{AGENT_ID}/preview/workspace/upload",
             method="POST",
             data={"parent_path": "assets", "file": (BytesIO(content), filename)},
         ):
-            with pytest.raises((WorkspaceInvalidPathHTTPError, WorkspaceOperationTooLargeHTTPError)):
+            with pytest.raises((WorkspaceInvalidPathHTTPError, WorkspaceFileTooLargeHTTPError)):
                 unwrap(PreviewWorkspaceUploadApi().post)(
                     PreviewWorkspaceUploadApi(), current_user=_account(), agent_id=AGENT_ID
                 )
@@ -337,6 +386,7 @@ def test_owner_chain_mismatch_remains_404(app: Flask, monkeypatch: pytest.Monkey
         (WorkspaceNotAFile("type"), WorkspaceEntryTypeConflictHTTPError),
         (WorkspaceNotADirectory("type"), WorkspaceEntryTypeConflictHTTPError),
         (WorkspaceIOConflict("io"), WorkspaceIOConflictHTTPError),
+        (WorkspaceFileTooLarge("file"), WorkspaceFileTooLargeHTTPError),
         (WorkspaceOperationTooLarge("large"), WorkspaceOperationTooLargeHTTPError),
         (WorkspaceOperationUnsupported("unsupported"), WorkspaceOperationUnsupportedHTTPError),
         (WorkspaceRevisionConflict("changed"), WorkspaceRevisionConflictHTTPError),

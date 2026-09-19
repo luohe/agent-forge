@@ -90,6 +90,32 @@ def test_accepts_supported_image_formats(
     assert result.media_type == media_type
 
 
+@pytest.mark.parametrize(
+    ("name", "media_type"),
+    [
+        ("data.csv", "text/csv"),
+        ("page.html", "text/html"),
+        ("script.js", "text/javascript"),
+        ("readme.md", "text/markdown"),
+        ("document.xml", "application/xml"),
+        ("config.yaml", "application/yaml"),
+    ],
+)
+def test_accepts_standard_media_types_for_utf8_text(
+    root: Path, scope: AttachmentScope, name: str, media_type: str
+) -> None:
+    result = NodeAttachmentStore(root=root, scope=scope).save(
+        scope=scope,
+        upload_id=hashlib.sha256(name.encode()).hexdigest(),
+        original_name=name,
+        declared_media_type=media_type,
+        chunks=["你好".encode()],
+    )
+
+    assert result.kind is AttachmentKind.TEXT
+    assert result.media_type == media_type
+
+
 def test_accepts_pdf_and_utf8_text(root: Path, scope: AttachmentScope) -> None:
     store = NodeAttachmentStore(root=root, scope=scope)
 

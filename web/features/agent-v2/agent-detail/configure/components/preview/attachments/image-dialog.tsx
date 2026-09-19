@@ -1,7 +1,8 @@
 'use client'
 
 import { Dialog, DialogCloseButton, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useEffect, useState } from 'react'
+import { toast } from '@langgenius/dify-ui/toast'
+import { useEffect, useRef, useState } from 'react'
 
 export function AttachmentImageDialog({
   open,
@@ -15,21 +16,32 @@ export function AttachmentImageDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const [url, setUrl] = useState<string | null>(null)
+  const loadRef = useRef(load)
+  const onOpenChangeRef = useRef(onOpenChange)
+  loadRef.current = load
+  onOpenChangeRef.current = onOpenChange
   useEffect(() => {
     if (!open) return
     let active = true
     let objectUrl: string | null = null
-    void load().then((blob) => {
-      if (!active) return
-      objectUrl = URL.createObjectURL(blob)
-      setUrl(objectUrl)
-    })
+    void loadRef
+      .current()
+      .then((blob) => {
+        if (!active) return
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+      })
+      .catch((error) => {
+        if (!active) return
+        toast.error(error instanceof Error ? error.message : 'Attachment preview failed')
+        onOpenChangeRef.current(false)
+      })
     return () => {
       active = false
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       setUrl(null)
     }
-  }, [load, open])
+  }, [open])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

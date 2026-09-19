@@ -11,6 +11,7 @@ from werkzeug.exceptions import NotFound
 
 from controllers.web import web_ns
 from controllers.web.agent_workspace import (
+    PublishedWorkspaceCapabilitiesApi,
     PublishedWorkspaceDirectoryApi,
     PublishedWorkspaceEntriesApi,
     PublishedWorkspaceFileApi,
@@ -25,6 +26,7 @@ from controllers.web.error import (
     WorkspaceEntryExistsHTTPError,
     WorkspaceEntryNotFoundHTTPError,
     WorkspaceEntryTypeConflictHTTPError,
+    WorkspaceFileTooLargeHTTPError,
     WorkspaceInvalidPathHTTPError,
     WorkspaceIOConflictHTTPError,
     WorkspaceOperationTooLargeHTTPError,
@@ -39,6 +41,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceDirectoryNotEmpty,
     WorkspaceEntryNotFound,
     WorkspaceEntryTypeConflict,
+    WorkspaceFileTooLarge,
     WorkspaceInvalidMove,
     WorkspaceInvalidPath,
     WorkspaceIOConflict,
@@ -83,6 +86,7 @@ def _urls_for(resource: type) -> set[str]:
 
 
 def test_published_workspace_routes_are_registered() -> None:
+    assert _urls_for(PublishedWorkspaceCapabilitiesApi) == {"/agent/workspace/capabilities"}
     assert _urls_for(PublishedWorkspaceEntriesApi) == {"/agent/workspace/entries"}
     assert _urls_for(PublishedWorkspaceFileApi) == {"/agent/workspace/file"}
     assert _urls_for(PublishedWorkspaceRawApi) == {"/agent/workspace/raw"}
@@ -90,6 +94,24 @@ def test_published_workspace_routes_are_registered() -> None:
     assert _urls_for(PublishedWorkspaceDirectoryApi) == {"/agent/workspace/directory"}
     assert _urls_for(PublishedWorkspaceRenameApi) == {"/agent/workspace/rename"}
     assert _urls_for(PublishedWorkspaceMoveApi) == {"/agent/workspace/move"}
+
+
+def test_capabilities_returns_configured_limit_and_authorizes_workspace(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facade = _facade(monkeypatch)
+    facade.capabilities.return_value = {"file_max_bytes": 4096}
+    monkeypatch.setattr(
+        "controllers.web.agent_workspace.dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES",
+        4096,
+    )
+
+    with app.test_request_context("/api/agent/workspace/capabilities"):
+        body, status = PublishedWorkspaceCapabilitiesApi().get(_app(), _end_user())
+
+    assert (body, status) == ({"file_max_bytes": 4096}, 200)
+    assert facade.capabilities.call_args.kwargs == {"file_max_bytes": 4096}
+    assert facade.capabilities.call_args.args[0].role is RuntimeRole.PUBLISHED
 
 
 def test_list_uses_authenticated_app_and_published_role(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -165,6 +187,23 @@ def test_write_builds_command_and_audits_without_content(app: Flask, monkeypatch
         create_only=True,
     )
     assert "content" not in audit.call_args.kwargs
+
+
+def test_write_rejects_utf8_content_above_configured_byte_limit(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    facade = _facade(monkeypatch)
+    monkeypatch.setattr(
+        "controllers.web.agent_workspace.dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES",
+        3,
+    )
+    with app.test_request_context(
+        "/api/agent/workspace/file",
+        method="PUT",
+        json={"path": "note.txt", "content": "你好"},
+    ):
+        with pytest.raises(WorkspaceFileTooLargeHTTPError):
+            PublishedWorkspaceFileApi().put(_app(), _end_user())
+
+    facade.write_file.assert_not_called()
 
 
 def test_upload_uses_published_facade_and_audits_metadata_only(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -268,6 +307,7 @@ def test_unpublished_and_unknown_agent_return_identical_404() -> None:
         (WorkspaceNotAFile("type"), WorkspaceEntryTypeConflictHTTPError),
         (WorkspaceNotADirectory("type"), WorkspaceEntryTypeConflictHTTPError),
         (WorkspaceIOConflict("io"), WorkspaceIOConflictHTTPError),
+        (WorkspaceFileTooLarge("file"), WorkspaceFileTooLargeHTTPError),
         (WorkspaceOperationTooLarge("large"), WorkspaceOperationTooLargeHTTPError),
         (WorkspaceOperationUnsupported("unsupported"), WorkspaceOperationUnsupportedHTTPError),
         (WorkspaceRevisionConflict("changed"), WorkspaceRevisionConflictHTTPError),

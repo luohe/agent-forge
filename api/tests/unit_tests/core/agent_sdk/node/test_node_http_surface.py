@@ -176,7 +176,14 @@ class FakeContainerCleaner:
 
 
 def _make_app(
-    tmp_root, *, cleaner=None, order_log=None, proxy=None, attachment_store_factory=None, attachment_state_store=None
+    tmp_root,
+    *,
+    cleaner=None,
+    order_log=None,
+    proxy=None,
+    attachment_store_factory=None,
+    attachment_state_store=None,
+    workspace_file_max_bytes=15 * 1024 * 1024,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -196,6 +203,7 @@ def _make_app(
         attachment_state_store=attachment_state_store,
         control_token="control-secret",
         apps_root=str(tmp_root),
+        workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
     )
     return app, manager, proxy
@@ -775,7 +783,7 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
 # --- sessions SSE pass-through -----------------------------------------------
 
 
-def test_messages_injects_and_returns_ack(tmp_path) -> None:
+def test_messages_rejects_missing_runtime_identity(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
         client = TestClient(
@@ -785,12 +793,50 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/messages", json={"text": "hi"})
-            assert r.status == 200
-            assert (await r.json())["accepted"] is True
-            assert proxy.inject_calls == [
-                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", {"text": "hi"})
-            ]
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages",
+                json={"client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "text": "hi"},
+            )
+            assert response.status == 400
+            assert await response.json() == {"code": "runtime_identity_required"}
+            assert proxy.inject_calls == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_messages_with_attachment_contract_fences_runtime_identity(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, proxy = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        body = {
+            "client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "text": "hi",
+            "upload_ids": [],
+            "tenant_id": "tenant-1",
+        }
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages?instance_id=instance-1&generation=3",
+                json=body,
+            )
+            assert response.status == 200
+            assert proxy.inject_calls[-1][2]["client_message_id"] == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+            stale = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages?instance_id=instance-1&generation=2",
+                json=body,
+            )
+            assert stale.status == 409
+            assert await stale.json() == {"code": "stale_runtime_instance"}
+            assert len(proxy.inject_calls) == 1
         finally:
             await client.close()
 
@@ -870,9 +916,23 @@ def test_events_returns_container_gone_before_committing_sse_response(tmp_path) 
     asyncio.run(run())
 
 
-def test_events_streams_sse_passthrough(tmp_path) -> None:
+def test_events_streams_sse_passthrough_without_finalizing_attachment_claims(tmp_path) -> None:
     async def run() -> None:
-        app, _, proxy = _make_app(tmp_path)
+        state = FakeCompletionStore()
+
+        class CompletionFrameProxy(FakeRunnerProxy):
+            async def open_events(self, key, session_id):
+                self.events_calls.append((key, session_id))
+                self.event_stream = _FakeEventStream(
+                    [
+                        b'data: {"event":"message_committed","claim_id":"claim-1","upload_ids":["upload-1"]}\n\n',
+                        b'data: {"event":"message_end"}\n\n',
+                    ]
+                )
+                return self.event_stream
+
+        proxy = CompletionFrameProxy()
+        app, _, proxy = _make_app(tmp_path, proxy=proxy, attachment_state_store=state)
         client = TestClient(
             TestServer(app),
             loop=asyncio.get_running_loop(),
@@ -883,8 +943,10 @@ def test_events_streams_sse_passthrough(tmp_path) -> None:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
             assert r.headers["content-type"].startswith("text/event-stream")
             body = await r.text()
-            assert "message_accepted" in body
+            assert "message_committed" in body
             assert "message_end" in body
+            assert state.consumed == []
+            assert state.rolled_back == []
             assert proxy.events_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
             assert proxy.event_stream is not None
             assert proxy.event_stream.closed is True
@@ -1175,9 +1237,63 @@ def test_workspace_upload_writes_requested_path_without_overwrite(tmp_path) -> N
     asyncio.run(run())
 
 
+def test_workspace_configured_limit_applies_to_write_upload_metadata_and_raw(tmp_path) -> None:
+    async def run() -> None:
+        limit = 10 * 1024 * 1024 + 1
+        app, manager, _ = _make_app(tmp_path, workspace_file_max_bytes=limit)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        base = "/nodes/apps/app-1/roles/preview/workspace"
+        identity = "instance_id=instance-1&generation=3"
+        try:
+            content = b"x" * limit
+            upload = FormData()
+            upload.add_field("file", content, filename="large.bin")
+            response = await client.post(f"{base}/upload?{identity}&path=large.bin", data=upload)
+            assert response.status == 200
+
+            metadata = await client.get(f"{base}/file?{identity}&path=large.bin")
+            assert metadata.status == 200
+            assert (await metadata.json())["editable"] is True
+
+            raw = await client.get(f"{base}/raw?{identity}&path=large.bin")
+            assert raw.status == 200
+            assert len(await raw.read()) == limit
+
+            exact = await client.put(
+                f"{base}/file?{identity}",
+                json={"path": "exact.txt", "content": "a" * limit},
+            )
+            assert exact.status == 200
+
+            oversized = await client.put(
+                f"{base}/file?{identity}",
+                json={"path": "too-large.txt", "content": "a" * (limit + 1)},
+            )
+            assert oversized.status == 413
+            assert await oversized.json() == {"code": "workspace_file_too_large"}
+
+            (tmp_path / "app-1" / "workspace" / "raw-too-large.bin").write_bytes(b"x" * (limit + 1))
+            metadata = await client.get(f"{base}/file?{identity}&path=raw-too-large.bin")
+            assert metadata.status == 200
+            assert (await metadata.json())["editable"] is False
+            raw = await client.get(f"{base}/raw?{identity}&path=raw-too-large.bin")
+            assert raw.status == 413
+            assert await raw.json() == {"code": "workspace_file_too_large"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_workspace_upload_enforces_size_and_runtime_fence(tmp_path) -> None:
     async def run() -> None:
-        app, manager, _ = _make_app(tmp_path)
+        app, manager, _ = _make_app(tmp_path, workspace_file_max_bytes=4)
         _bind(manager, tmp_path)
         client = TestClient(
             TestServer(app),
@@ -1187,7 +1303,7 @@ def test_workspace_upload_enforces_size_and_runtime_fence(tmp_path) -> None:
         await client.start_server()
         try:
             oversized = FormData()
-            oversized.add_field("file", b"x" * (1024 * 1024 + 1), filename="large.bin")
+            oversized.add_field("file", b"x" * 5, filename="large.bin")
             response = await client.post(
                 "/nodes/apps/app-1/roles/preview/workspace/upload?instance_id=instance-1&generation=3&path=large.bin",
                 data=oversized,
@@ -1477,8 +1593,14 @@ def test_messages_returns_409_container_gone_when_not_reachable(tmp_path) -> Non
         )
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/messages", json={"text": "hi"})
-            _assert_container_gone_409(r.status, await r.json())
+            # The message route now requires the trusted instance fence before it
+            # attempts to reach Runner; this helper has no bound instance.
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages",
+                json={"client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "text": "hi"},
+            )
+            assert response.status == 400
+            assert await response.json() == {"code": "runtime_identity_required"}
         finally:
             await client.close()
 

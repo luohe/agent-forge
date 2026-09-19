@@ -17,6 +17,13 @@ from controllers.web.agent_sessions import (
     PublishedSessionMessagesApi,
     PublishedSessionStopApi,
 )
+from controllers.web.error import MessageTooLargeHTTPError
+from core.agent_sdk.application.attachments.errors import (
+    AttachmentConflict,
+    AttachmentInvalid,
+    AttachmentIOError,
+    AttachmentTooLarge,
+)
 from core.agent_sdk.application.session_runtime.contracts import (
     CommandAck,
     ConfigIdentity,
@@ -26,6 +33,8 @@ from core.agent_sdk.application.session_runtime.contracts import (
 from core.agent_sdk.application.session_runtime.errors import RuntimeTargetNotFound
 
 SESSION_ID = "11111111-1111-1111-1111-111111111111"
+CLIENT_MESSAGE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+UPLOAD_ID = "a" * 32
 CONFIG = ConfigIdentity(
     role=RuntimeRole.PUBLISHED,
     source_kind="frozen_snapshot",
@@ -60,7 +69,7 @@ def test_published_transport_is_registered_on_expected_paths() -> None:
 
 
 def test_published_attachment_upload_uses_authenticated_app_scope(app: Flask, monkeypatch) -> None:
-    upload = Mock(return_value={"upload_id": "upload-a", "name": "note.txt", "media_type": "text/plain", "size": 5})
+    upload = Mock(return_value={"upload_id": UPLOAD_ID, "name": "note.txt", "media_type": "text/plain", "size": 5})
     monkeypatch.setattr("services.agent_runtime_composition.upload_agent_attachment", upload)
 
     with app.test_request_context(
@@ -71,7 +80,7 @@ def test_published_attachment_upload_uses_authenticated_app_scope(app: Flask, mo
         body, status = PublishedAttachmentUploadApi().post(_app(), _end_user())
 
     assert status == 201
-    assert body["upload_id"] == "upload-a"
+    assert body["upload_id"] == UPLOAD_ID
     runtime_request = upload.call_args.args[0]
     assert runtime_request.role is RuntimeRole.PUBLISHED
     assert runtime_request.principal.authenticated_app_id == "app-a"
@@ -80,6 +89,33 @@ def test_published_attachment_upload_uses_authenticated_app_scope(app: Flask, mo
         "media_type": "text/plain",
         "content": b"hello",
     }
+
+
+@pytest.mark.parametrize(
+    ("error", "error_name"),
+    [
+        (AttachmentInvalid("invalid"), "AttachmentInvalidHTTPError"),
+        (AttachmentTooLarge("large"), "AttachmentTooLargeHTTPError"),
+        (AttachmentConflict("conflict"), "AttachmentConflictHTTPError"),
+        (AttachmentIOError("unavailable"), "AttachmentUploadUnavailableHTTPError"),
+    ],
+)
+def test_published_attachment_upload_maps_node_errors(
+    app: Flask, monkeypatch, error: Exception, error_name: str
+) -> None:
+    from controllers.web import error as web_errors
+
+    monkeypatch.setattr("services.agent_runtime_composition.upload_agent_attachment", Mock(side_effect=error))
+
+    with app.test_request_context(
+        "/api/agent/attachments/uploads",
+        method="POST",
+        data={"file": (BytesIO(b"hello"), "note.txt")},
+    ):
+        with pytest.raises(getattr(web_errors, error_name)) as caught:
+            PublishedAttachmentUploadApi().post(_app(), _end_user())
+
+    assert caught.value.data["code"] == caught.value.error_code
 
 
 def test_create_uses_authenticated_app_identity_and_published_role(app: Flask, monkeypatch) -> None:
@@ -109,7 +145,7 @@ def test_message_rejects_client_identity_spoof_fields(app: Flask, monkeypatch) -
         f"/api/agent/sessions/{SESSION_ID}/messages",
         method="POST",
         json={
-            "client_message_id": "message-a",
+            "client_message_id": CLIENT_MESSAGE_ID,
             "text": "hello",
             "tenant_id": "tenant-b",
             "app_id": "app-b",
@@ -140,12 +176,36 @@ def test_web_principal_owner_mismatch_never_calls_facade(app: Flask, monkeypatch
     facade.create_session.assert_not_called()
 
 
+@pytest.mark.parametrize("upload_ids", [[], [UPLOAD_ID]], ids=["text-only", "text-with-attachment"])
+def test_published_message_rejects_utf8_text_over_64_kib_before_facade(
+    app: Flask, monkeypatch, upload_ids: list[str]
+) -> None:
+    facade = Mock()
+    monkeypatch.setattr("controllers.web.agent_sessions.build_runtime_facade", Mock(return_value=facade))
+
+    with app.test_request_context(
+        f"/api/agent/sessions/{SESSION_ID}/messages",
+        method="POST",
+        json={
+            "client_message_id": CLIENT_MESSAGE_ID,
+            "text": "界" * 21846,
+            "upload_ids": upload_ids,
+        },
+    ):
+        with pytest.raises(MessageTooLargeHTTPError) as caught:
+            PublishedSessionMessagesApi().post(_app(), _end_user(), SESSION_ID)
+
+    assert caught.value.error_code == "message_too_large"
+    assert caught.value.code == 413
+    facade.send.assert_not_called()
+
+
 def test_message_enters_shared_facade_with_published_request(app: Flask, monkeypatch) -> None:
     facade = Mock()
     facade.send.return_value = CommandAck(
         accepted=True,
         session_id=SESSION_ID,
-        client_message_id="message-a",
+        client_message_id=CLIENT_MESSAGE_ID,
     )
     monkeypatch.setattr("controllers.web.agent_sessions.build_runtime_facade", Mock(return_value=facade))
     api = PublishedSessionMessagesApi()
@@ -153,7 +213,7 @@ def test_message_enters_shared_facade_with_published_request(app: Flask, monkeyp
     with app.test_request_context(
         f"/api/agent/sessions/{SESSION_ID}/messages",
         method="POST",
-        json={"client_message_id": "message-a", "text": "hello", "attachments": []},
+        json={"client_message_id": CLIENT_MESSAGE_ID, "text": "hello"},
     ):
         body, status = api.post(_app(), _end_user(), SESSION_ID)
 
@@ -210,7 +270,7 @@ def test_instance_initializing_maps_to_409(app: Flask, monkeypatch) -> None:
     with app.test_request_context(
         f"/api/agent/sessions/{SESSION_ID}/messages",
         method="POST",
-        json={"client_message_id": "message-a", "text": "hello"},
+        json={"client_message_id": CLIENT_MESSAGE_ID, "text": "hello"},
     ):
         with pytest.raises(AppInstanceInitializingHTTPError):
             api.post(_app(), _end_user(), SESSION_ID)
@@ -226,7 +286,7 @@ def test_instance_maintenance_maps_to_409(app: Flask, monkeypatch) -> None:
     with app.test_request_context(
         f"/api/agent/sessions/{SESSION_ID}/messages",
         method="POST",
-        json={"client_message_id": "message-a", "text": "hello"},
+        json={"client_message_id": CLIENT_MESSAGE_ID, "text": "hello"},
     ):
         with pytest.raises(AppInstanceMaintenanceHTTPError):
             api.post(_app(), _end_user(), SESSION_ID)
@@ -242,7 +302,7 @@ def test_instance_unavailable_maps_to_409(app: Flask, monkeypatch) -> None:
     with app.test_request_context(
         f"/api/agent/sessions/{SESSION_ID}/messages",
         method="POST",
-        json={"client_message_id": "message-a", "text": "hello"},
+        json={"client_message_id": CLIENT_MESSAGE_ID, "text": "hello"},
     ):
         with pytest.raises(AppInstanceUnavailableHTTPError):
             api.post(_app(), _end_user(), SESSION_ID)
@@ -258,7 +318,7 @@ def test_unsupported_attachment_maps_to_422(app: Flask, monkeypatch) -> None:
     with app.test_request_context(
         f"/api/agent/sessions/{SESSION_ID}/messages",
         method="POST",
-        json={"client_message_id": "message-a", "text": "hello"},
+        json={"client_message_id": CLIENT_MESSAGE_ID, "text": "hello"},
     ):
         with pytest.raises(UnsupportedAttachmentHTTPError):
             api.post(_app(), _end_user(), SESSION_ID)

@@ -20,7 +20,7 @@ import type {
   SessionState,
   ToolInvocation,
 } from '../session-command-state'
-import type { SessionStreamEvent } from '../session-stream-adapter'
+import type { SessionStreamEvent, SessionUserMessage } from '../session-stream-adapter'
 import type {
   ProjectedMessage,
   ResolveInteractionBody,
@@ -28,6 +28,7 @@ import type {
 } from '../session-transport'
 import type { PreviewTask } from '../task-list-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { v4 as uuidV4 } from 'uuid'
 import {
   createInitialSessionState,
   reduceSessionState,
@@ -123,19 +124,23 @@ const INITIALIZING_POLL_TIMEOUT_MS = 120000
 function faultStatus(error: unknown): PreviewInstanceStatus | null {
   if (typeof error !== 'object' || error === null) return null
   const code = (error as { code?: unknown }).code
-  const status = (error as { status?: unknown }).status
-  if (typeof code === 'string') {
-    const mapped = INSTANCE_FAULT_STATUS[code]
-    if (mapped) return mapped
-  }
-  if (status === 409) return 'unavailable'
+  if (typeof code === 'string') return INSTANCE_FAULT_STATUS[code] ?? null
   return null
 }
 
 function newId(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  )
+  return globalThis.crypto?.randomUUID?.() ?? uuidV4()
+}
+
+function revokeObjectUrl(url: string, ownedUrls: Set<string>): void {
+  if (!ownedUrls.delete(url)) return
+  URL.revokeObjectURL(url)
+}
+
+function releaseMessageObjectUrls(message: PreviewChatMessage, ownedUrls: Set<string>): void {
+  for (const attachment of message.attachments ?? []) {
+    if (attachment.localUrl) revokeObjectUrl(attachment.localUrl, ownedUrls)
+  }
 }
 
 // Map the node's stored session projection (contract §3) into the UI's message
@@ -143,30 +148,103 @@ function newId(): string {
 // preserved so `<Chat>` renders each user turn directly above its answer. A
 // turn's paired tool_events become toolInvocations so tool cards survive a
 // refresh (same downstream converter as the live stream).
+function projectMessage(
+  m: ProjectedMessage | SessionUserMessage,
+  status: PreviewMessageStatus = 'done',
+): PreviewChatMessage {
+  const toolInvocations = toolEventsToInvocations('tool_events' in m ? m.tool_events : undefined)
+  const attachments: MessageAttachment[] = (m.attachments ?? []).map((attachment) => ({
+    blockIndex: attachment.block_index,
+    kind: attachment.kind,
+    name: attachment.name,
+    originalName: attachment.original_name,
+    mediaType: attachment.media_type,
+    size: attachment.size,
+    width: attachment.width ?? null,
+    height: attachment.height ?? null,
+    previewable: attachment.previewable,
+    downloadable: attachment.downloadable,
+  }))
+  return {
+    id: typeof m.id === 'string' ? m.id : newId(),
+    role: m.role === 'user' ? 'user' : 'assistant',
+    content: typeof m.content === 'string' ? m.content : '',
+    status,
+    ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
+    ...(attachments.length > 0 ? { attachments } : {}),
+  }
+}
+
 function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
-  return messages.map((m) => {
-    const toolInvocations = toolEventsToInvocations(m.tool_events)
-    const attachments: MessageAttachment[] = (m.attachments ?? []).map((attachment) => ({
-      blockIndex: attachment.block_index,
-      kind: attachment.kind,
-      name: attachment.name,
-      originalName: attachment.original_name,
-      mediaType: attachment.media_type,
-      size: attachment.size,
-      width: attachment.width ?? null,
-      height: attachment.height ?? null,
-      previewable: attachment.previewable,
-      downloadable: attachment.downloadable,
-    }))
-    return {
-      id: typeof m.id === 'string' ? m.id : newId(),
-      role: m.role === 'user' ? 'user' : 'assistant',
-      content: typeof m.content === 'string' ? m.content : '',
-      status: 'done',
-      ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
-      ...(attachments.length > 0 ? { attachments } : {}),
-    }
+  return messages.map((message) => projectMessage(message))
+}
+
+function projectLiveUserMessage(
+  message: SessionUserMessage,
+  clientMessageId: string,
+  status: PreviewMessageStatus,
+): PreviewChatMessage {
+  return { ...projectMessage(message, status), clientMessageId }
+}
+
+function sameUserContent(left: PreviewChatMessage, right: PreviewChatMessage): boolean {
+  if (left.role !== 'user' || right.role !== 'user' || left.content !== right.content) return false
+  const leftAttachments = left.attachments ?? []
+  const rightAttachments = right.attachments ?? []
+  return (
+    leftAttachments.length === rightAttachments.length &&
+    leftAttachments.every((attachment, index) => {
+      const other = rightAttachments[index]
+      return (
+        other !== undefined &&
+        attachment.name === (other.originalName ?? other.name) &&
+        attachment.mediaType === other.mediaType &&
+        attachment.size === other.size
+      )
+    })
+  )
+}
+
+function replaceWithAuthoritativeHistory(
+  items: PreviewChatMessage[],
+  authoritative: PreviewChatMessage[],
+  preserveLocalOnly: boolean,
+  onReplaced: (message: PreviewChatMessage) => void,
+): PreviewChatMessage[] {
+  if (!preserveLocalOnly) {
+    for (const message of items) onReplaced(message)
+    return authoritative
+  }
+  const authoritativeIds = new Set(authoritative.map((message) => message.id))
+  const localOnly = items.filter((message) => {
+    const replaced =
+      authoritativeIds.has(message.id) ||
+      (!!message.clientMessageId &&
+        authoritative.some((candidate) => sameUserContent(message, candidate)))
+    if (replaced) onReplaced(message)
+    return !replaced
   })
+  return [...authoritative, ...localOnly]
+}
+
+function upsertUserMessage(
+  items: PreviewChatMessage[],
+  message: PreviewChatMessage,
+): PreviewChatMessage[] {
+  const index = items.findIndex(
+    (item) =>
+      item.role === 'user' &&
+      (item.clientMessageId === message.clientMessageId || item.id === message.id),
+  )
+  if (index < 0) return [...items, message]
+  const next = [...items]
+  next[index] = message
+  return next.filter(
+    (item, itemIndex) =>
+      itemIndex === index ||
+      item.role !== 'user' ||
+      (item.id !== message.id && item.clientMessageId !== message.clientMessageId),
+  )
 }
 
 // System-event subtypes that are runtime plumbing, not user-facing notices:
@@ -191,6 +269,7 @@ export function useAgentSession({
 }: UseAgentSessionArgs): UseAgentSessionResult {
   const [runState, setRunState] = useState<SessionState>(createInitialSessionState)
   const [history, setHistory] = useState<PreviewChatMessage[]>([])
+  const messageObjectUrlsRef = useRef(new Set<string>())
   const [instanceStatus, setInstanceStatus] = useState<PreviewInstanceStatus>('initializing')
   // Bumped to re-arm the detail probe after a mid-session container loss: the
   // probe stops once it sees `ready`, so an in-session heal (send/events 409
@@ -226,6 +305,14 @@ export function useAgentSession({
   // message_accepted is the ordering anchor between the optimistic user message
   // and Assistant fragments that may arrive only after another user turn is queued.
   const runClientMessageIdsRef = useRef(new Map<string, string>())
+
+  useEffect(() => {
+    const ownedUrls = messageObjectUrlsRef.current
+    return () => {
+      for (const url of ownedUrls) URL.revokeObjectURL(url)
+      ownedUrls.clear()
+    }
+  }, [sessionId])
 
   const onEvent = useCallback((event: SessionStreamEvent) => {
     // System notices are not part of the run state machine — collect them
@@ -301,21 +388,56 @@ export function useAgentSession({
       case 'message_accepted':
         if (event.runId && event.clientMessageId)
           runClientMessageIdsRef.current.set(event.runId, event.clientMessageId)
+        if (event.clientMessageId && event.userMessage) {
+          const accepted = projectLiveUserMessage(
+            event.userMessage,
+            event.clientMessageId,
+            'sending',
+          )
+          setHistory((items) => {
+            const optimistic = items.find(
+              (item) => item.role === 'user' && item.clientMessageId === event.clientMessageId,
+            )
+            return upsertUserMessage(items, {
+              ...accepted,
+              ...(optimistic?.attachments ? { attachments: optimistic.attachments } : {}),
+            })
+          })
+        }
         setError(null)
         setInstanceStatus((s) => (s === 'initializing' ? 'ready' : s))
         break
       case 'message_committed':
-        if (event.clientMessageId && event.userMessageUuid) {
-          setHistory((items) =>
-            items.map((item) =>
-              item.clientMessageId === event.clientMessageId
-                ? { ...item, id: event.userMessageUuid!, status: 'done' }
-                : item,
-            ),
-          )
+        if (event.clientMessageId && event.userMessage) {
+          const committed = projectLiveUserMessage(event.userMessage, event.clientMessageId, 'done')
+          setHistory((items) => {
+            const optimistic = items.find(
+              (item) => item.role === 'user' && item.clientMessageId === event.clientMessageId,
+            )
+            for (const attachment of optimistic?.attachments ?? []) {
+              if (attachment.localUrl)
+                revokeObjectUrl(attachment.localUrl, messageObjectUrlsRef.current)
+            }
+            return upsertUserMessage(items, committed)
+          })
         }
         break
       case 'message_end':
+        // A successful SDK result is authoritative even when transcript
+        // enrichment missed its bounded window. Do not leave the optimistic user
+        // row saying "sending"; reconnect/history will replace it when available.
+        if (event.runId) {
+          const clientMessageId = runClientMessageIdsRef.current.get(event.runId)
+          if (clientMessageId) {
+            setHistory((items) =>
+              items.map((item) =>
+                item.clientMessageId === clientMessageId && item.status === 'sending'
+                  ? { ...item, status: 'done' }
+                  : item,
+              ),
+            )
+          }
+        }
         break
       case 'error':
         if (next.error !== null) {
@@ -329,7 +451,7 @@ export function useAgentSession({
     }
   }, [])
 
-  const handleStreamError = useCallback((code: string, httpStatus?: number) => {
+  const handleStreamError = useCallback((code: string, _httpStatus?: number) => {
     // A mid-session container loss heals into a credentialed rebuild and answers
     // 409 `app_instance_initializing`. Treat it as "starting", NOT "unavailable":
     // this re-arms the detail probe (its effect depends on instanceStatus) so the
@@ -341,13 +463,9 @@ export function useAgentSession({
       // Re-arm the detail probe: it stopped polling once the session was ready,
       // so a mid-session loss needs an explicit restart to poll back to ready.
       setReprobeNonce((n) => n + 1)
-    } else if (
-      code === 'app_instance_unavailable' ||
-      (httpStatus === 409 && code !== 'app_instance_maintenance')
-    )
+    } else if (code === 'app_instance_unavailable' || code === 'unavailable')
       setInstanceStatus('unavailable')
     else if (code === 'app_instance_maintenance') setInstanceStatus('maintenance')
-    else if (code === 'unavailable') setInstanceStatus('unavailable')
     else {
       // A stream read error is not a global failure: freeze the partial turn
       // as errored and keep the session usable. But commit ONLY when a run is
@@ -391,6 +509,9 @@ export function useAgentSession({
     async ({ text, attachments, uploadIds }: SendMessageInput) => {
       if (!text.trim() && uploadIds.length === 0) return false
       const clientMessageId = newId()
+      for (const attachment of attachments) {
+        if (attachment.localUrl) messageObjectUrlsRef.current.add(attachment.localUrl)
+      }
       // Local activity: a late history fetch must not clobber this optimistic turn.
       hasLocalActivityRef.current = true
       setHistory((items) => [
@@ -408,6 +529,9 @@ export function useAgentSession({
       try {
         activeSessionId = await ensureSession()
       } catch {
+        for (const attachment of attachments) {
+          if (attachment.localUrl) messageObjectUrlsRef.current.delete(attachment.localUrl)
+        }
         setInstanceStatus('unavailable')
         return false
       }
@@ -421,10 +545,12 @@ export function useAgentSession({
           body: { client_message_id: clientMessageId, text, upload_ids: uploadIds },
         })
       } catch (error) {
+        for (const attachment of attachments) {
+          if (attachment.localUrl) messageObjectUrlsRef.current.delete(attachment.localUrl)
+        }
         const code = error instanceof SendMessageError ? error.code : undefined
         const httpStatus = error instanceof SendMessageError ? error.httpStatus : undefined
-        if (code) handleStreamError(code, httpStatus)
-        else setInstanceStatus('unavailable')
+        if (code && INSTANCE_FAULT_STATUS[code]) handleStreamError(code, httpStatus)
         setHistory((items) =>
           items.map((item) =>
             item.clientMessageId === clientMessageId ? { ...item, status: 'error' } : item,
@@ -564,10 +690,17 @@ export function useAgentSession({
             return
           }
           stopPolling()
-          // Hydrate the selected session's stored history — but never clobber
-          // local optimistic state if the user has already started sending.
-          if (hasLocalActivityRef.current) return
-          setHistory(projectHistory(res.messages))
+          // History is authoritative for committed messages, while active local
+          // optimistic turns survive a late hydrate until their commit arrives.
+          const authoritative = projectHistory(res.messages)
+          setHistory((items) =>
+            replaceWithAuthoritativeHistory(
+              items,
+              authoritative,
+              hasLocalActivityRef.current,
+              (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
+            ),
+          )
         })
         .catch((probeError) => {
           if (cancelled) return
@@ -589,8 +722,8 @@ export function useAgentSession({
   // sends and onlookers all render from this single stream. onEvent/onError are
   // read through refs so the subscription is not town down on every render;
   // it re-subscribes only on session switch. A dropped connection auto-reconnects
-  // (unless the effect was cancelled), after which a history refetch is not
-  // needed because the backend re-broadcasts live events to the new subscriber.
+  // (unless the effect was cancelled). Because SSE has no persistent replay,
+  // reconnect also hydrates history before subscribing again.
   const onEventRef = useRef(onEvent)
   onEventRef.current = onEvent
   const handleStreamErrorRef = useRef(handleStreamError)
@@ -612,7 +745,20 @@ export function useAgentSession({
       attempts += 1
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null
-        subscribe()
+        void transport
+          .getSession(activeSessionId)
+          .then((res) => {
+            if (!cancelled) {
+              const authoritative = projectHistory(res.messages)
+              setHistory((items) =>
+                replaceWithAuthoritativeHistory(items, authoritative, true, (message) =>
+                  releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
+                ),
+              )
+            }
+          })
+          .catch(() => {})
+          .finally(subscribe)
       }, delay)
     }
 

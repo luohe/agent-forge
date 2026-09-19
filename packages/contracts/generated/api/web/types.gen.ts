@@ -17,6 +17,13 @@ export type AccessTokenResultResponse = {
   result: string
 }
 
+export type AgentMessageAckResponse = {
+  accepted: boolean
+  client_message_id: string
+  run_id?: string | null
+  session_id: string
+}
+
 export type AgentThought = {
   answer?: string | null
   chain_id?: string | null
@@ -55,6 +62,26 @@ export type AppMode =
 
 export type AppPermissionQuery = {
   appId: string
+}
+
+export type AttachmentContentQuery = {
+  download?: 'false' | 'true'
+}
+
+export type AttachmentErrorResponse = {
+  code: string
+  message: string
+  status: number
+}
+
+export type AttachmentUploadResponse = {
+  expires_at?: number
+  height?: number | null
+  media_type: string
+  name: string
+  size: number
+  upload_id: string
+  width?: number | null
 }
 
 export type AudioToTextResponse = {
@@ -317,6 +344,12 @@ export type PluginInstallationScope =
   | 'official_and_specific_partners'
   | 'official_only'
 
+export type PublishedMessagePayload = {
+  client_message_id: string
+  text?: string
+  upload_ids?: Array<string>
+}
+
 export type RemoteFileInfo = {
   file_length: number
   file_type: string
@@ -543,6 +576,10 @@ export type WebSiteResponse = {
   use_icon_as_answer_icon?: boolean | null
 }
 
+export type WorkspaceCapabilitiesResponse = {
+  file_max_bytes: number
+}
+
 export type WorkspaceDeleteResponse = {
   deleted: boolean
 }
@@ -633,6 +670,31 @@ export type WebMessageListItemWritable = {
   total_price?: string | null
 }
 
+export type PostAgentAttachmentsUploadsData = {
+  body: {
+    file: Blob | File
+  }
+  path?: never
+  query?: never
+  url: '/agent/attachments/uploads'
+}
+
+export type PostAgentAttachmentsUploadsErrors = {
+  400: AttachmentErrorResponse
+  413: AttachmentErrorResponse
+  422: AttachmentErrorResponse
+}
+
+export type PostAgentAttachmentsUploadsError =
+  PostAgentAttachmentsUploadsErrors[keyof PostAgentAttachmentsUploadsErrors]
+
+export type PostAgentAttachmentsUploadsResponses = {
+  201: AttachmentUploadResponse
+}
+
+export type PostAgentAttachmentsUploadsResponse =
+  PostAgentAttachmentsUploadsResponses[keyof PostAgentAttachmentsUploadsResponses]
+
 export type GetAgentSessionsData = {
   body?: never
   path?: never
@@ -719,7 +781,7 @@ export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse =
   PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponses[keyof PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponses]
 
 export type PostAgentSessionsBySessionIdMessagesData = {
-  body?: never
+  body: PublishedMessagePayload
   path: {
     session_id: string
   }
@@ -727,14 +789,52 @@ export type PostAgentSessionsBySessionIdMessagesData = {
   url: '/agent/sessions/{session_id}/messages'
 }
 
+export type PostAgentSessionsBySessionIdMessagesErrors = {
+  404: AttachmentErrorResponse
+  409: AttachmentErrorResponse
+  422: AttachmentErrorResponse
+}
+
+export type PostAgentSessionsBySessionIdMessagesError =
+  PostAgentSessionsBySessionIdMessagesErrors[keyof PostAgentSessionsBySessionIdMessagesErrors]
+
 export type PostAgentSessionsBySessionIdMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: AgentMessageAckResponse
 }
 
 export type PostAgentSessionsBySessionIdMessagesResponse =
   PostAgentSessionsBySessionIdMessagesResponses[keyof PostAgentSessionsBySessionIdMessagesResponses]
+
+export type GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentData = {
+  body?: never
+  path: {
+    block_index: number
+    message_uuid: string
+    session_id: string
+  }
+  query?: {
+    download?: 'false' | 'true'
+  }
+  url: '/agent/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content'
+}
+
+export type GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentErrors = {
+  404: AttachmentErrorResponse
+  413: AttachmentErrorResponse
+  415: AttachmentErrorResponse
+  422: AttachmentErrorResponse
+}
+
+export type GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentError =
+  GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentErrors[keyof GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentErrors]
+
+export type GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses =
+  {
+    200: BinaryFileResponse
+  }
+
+export type GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponse =
+  GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses[keyof GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses]
 
 export type PostAgentSessionsBySessionIdRuntimeModelData = {
   body?: never
@@ -789,6 +889,20 @@ export type PostAgentSessionsBySessionIdStopResponses = {
 
 export type PostAgentSessionsBySessionIdStopResponse =
   PostAgentSessionsBySessionIdStopResponses[keyof PostAgentSessionsBySessionIdStopResponses]
+
+export type GetAgentWorkspaceCapabilitiesData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/agent/workspace/capabilities'
+}
+
+export type GetAgentWorkspaceCapabilitiesResponses = {
+  200: WorkspaceCapabilitiesResponse
+}
+
+export type GetAgentWorkspaceCapabilitiesResponse =
+  GetAgentWorkspaceCapabilitiesResponses[keyof GetAgentWorkspaceCapabilitiesResponses]
 
 export type DeleteAgentWorkspaceDirectoryData = {
   body?: never

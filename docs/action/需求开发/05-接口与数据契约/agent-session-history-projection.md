@@ -51,11 +51,36 @@
 | `name` | string | ToolUseBlock.name | 工具名 |
 | `args` | object | ToolUseBlock.input | 调用参数 |
 | `result` | unknown | ToolResultBlock.content | 结果内容；string 直显，非 string 前端 `JSON.stringify` |
+| `structured_result` | object（可选） | SDK `toolUseResult` 经平台规范化 | 仅 exact `Edit` 成功且可唯一绑定时返回 `edit_patch` v1；绝不透传原始对象 |
 | `is_error` | bool | ToolResultBlock.is_error | 失败标志；无则 false |
+
+### 4.1 Edit Patch v1
+
+```json
+{
+  "kind": "edit_patch",
+  "version": 1,
+  "file_path": "/app-data/workspace/src/example.ts",
+  "hunks": [
+    {
+      "old_start": 79,
+      "old_lines": 2,
+      "new_start": 82,
+      "new_lines": 2,
+      "lines": [" context", "-before", "+after"]
+    }
+  ],
+  "truncated": false
+}
+```
+
+适用协议面为 Console `/console/api/agent/{agent_id}/preview/sessions/{session_id}` 历史响应及同一会话 SSE 的 `agent_thought.payload.structured_result`。认证、租户归属与错误协议均沿用现有 Session surface，无新增端点或数据库。该对象是平台自有版本化契约：后端只接受 camelCase/snake_case 的已知 patch 字段，校验正/非负整数、行前缀、old/new 行计数、hunk/总行/单行/UTF-8 总字节预算；`originalFile` 和其他未知字段一律丢弃。失败、歧义、坏 shape 或超限时省略字段并回退普通工具展示。
+
+历史路径使用当前 SDK 0.2.152 的公开 `get_session_messages` 投影消息，并在本 adapter 内通过 SDK 私有 `_resolve_session_file_path` 对同一 `directory + UUID session_id` 定位 JSONL，以补取公开 `SessionMessage` 丢弃的顶层 `toolUseResult`。坏行、文件缺失、字符串结果及格式漂移只降级，不阻断历史。升级 Claude Agent SDK 时必须用脱敏 JSONL fixture 回归路径解析、单结果绑定和 `toolUseResult` 字段兼容；不得读取用户真实 transcript，也不得将源码内容写日志。
 
 > **配对语义（已定决策）**：`tool_use` 与 `tool_result` 在返回结构里**配成一项**（非各占一项），与实时 SSE 的 reducer 折叠结果一致。前端 `projectHistory` 把每项映射为 `ToolInvocation`：`tool_use_id→toolUseId`、`name→name`、`args→args`、`result→result`、`is_error→isError`、`status` 由 `result` 是否存在 + `is_error` 推导（`running`/`done`/`error`）。
 
-### 4.1 与实时侧结构对照（确保两路一致）
+### 4.2 与实时侧结构对照（确保两路一致）
 
 | 历史 ToolEventView | 实时 SdkToolEvent（后端） | 前端 ToolInvocation |
 |---|---|---|

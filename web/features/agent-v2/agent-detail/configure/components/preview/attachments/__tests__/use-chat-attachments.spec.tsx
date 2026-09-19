@@ -57,6 +57,30 @@ describe('useChatAttachments', () => {
     expect(result.current.allUploaded).toBe(true)
   })
 
+  it('does not revoke a local URL after ownership transfers to a sent message', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const upload = vi.fn(async () => ({
+      ...uploaded('photo.png'),
+      mediaType: 'image/png',
+      width: 1,
+      height: 1,
+    }))
+    const { result, unmount } = renderHook(() => useChatAttachments(transport(upload), 'session-1'))
+    act(() => result.current.addFiles([new File(['x'], 'photo.png', { type: 'image/png' })]))
+    await waitFor(() => expect(result.current.allUploaded).toBe(true))
+
+    act(() => {
+      result.current.transferLocalUrls(result.current.items)
+      result.current.clear()
+    })
+    unmount()
+
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+  })
+
   it('retries a failed item without replacing its position', async () => {
     const upload = vi
       .fn()

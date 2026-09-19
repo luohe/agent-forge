@@ -19,18 +19,14 @@
 import type { UploadedAttachment } from './attachments/types'
 import type { ProjectedToolEvent } from './session-command-state'
 import type { SessionStreamEvent } from './session-stream-adapter'
-import Cookies from 'js-cookie'
+import { PASSPORT_HEADER_NAME, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 import {
-  API_PREFIX,
-  CSRF_COOKIE_NAME,
-  CSRF_HEADER_NAME,
-  PASSPORT_HEADER_NAME,
-  PUBLIC_API_PREFIX,
-  WEB_APP_SHARE_CODE_HEADER_NAME,
-} from '@/config'
-// oxlint-disable-next-line no-restricted-imports
-import { get, post } from '@/service/base'
-import { getWebAppAccessToken, getWebAppPassport } from '@/service/webapp-auth'
+  agentSessionBlobRequest,
+  agentSessionJsonRequest,
+  agentSessionRawRequest,
+  AgentSessionRequestError,
+} from '@/service/agent-session'
+import { getWebAppPassport } from '@/service/webapp-auth'
 import { parseSessionEvent } from './session-stream-adapter'
 
 export type PreviewFileRef = {
@@ -143,15 +139,6 @@ export type ResolveInteractionBody = {
 
 const UNAVAILABLE = 'unavailable'
 const STREAM_READ_ERROR = 'stream_read_error'
-// Domain fault codes the backend surfaces on a 409 (contract §3.3). Includes
-// `app_instance_initializing`: a serviceable session whose container was lost
-// mid-session heals into a rebuild and answers 409 initializing — the hook must
-// see that code (to re-arm the probe), not have it collapsed to `unavailable`.
-const INSTANCE_FAULT_CODES = new Set([
-  'app_instance_unavailable',
-  'app_instance_maintenance',
-  'app_instance_initializing',
-])
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError'
@@ -161,31 +148,44 @@ function isAbortError(error: unknown): boolean {
 // it to an instance status (unavailable / maintenance / initializing).
 export class SendMessageError extends Error {
   readonly code: string
+  readonly status?: number
   readonly httpStatus?: number
-  constructor(code: string, httpStatus?: number) {
-    super(code)
+  constructor(code: string, status?: number, message = code) {
+    super(message)
     this.name = 'SendMessageError'
     this.code = code
-    this.httpStatus = httpStatus
+    this.status = status
+    this.httpStatus = status
   }
 }
 
 export class SessionCommandError extends Error {
   readonly code: string
+  readonly status: number
   readonly httpStatus: number
-  constructor(code: string, httpStatus: number) {
-    super(code)
+  constructor(code: string, status: number, message = code) {
+    super(message)
     this.name = 'SessionCommandError'
     this.code = code
-    this.httpStatus = httpStatus
+    this.status = status
+    this.httpStatus = status
   }
 }
 
-async function assertPublishedCommandSucceeded(response: Response): Promise<void> {
-  if (/^[23]\d{2}$/.test(String(response.status))) return
-  const data = (await response.json().catch(() => ({}))) as { code?: unknown }
-  const code = typeof data.code === 'string' ? data.code : UNAVAILABLE
-  throw new SessionCommandError(code, response.status)
+function asSendMessageError(error: unknown): SendMessageError {
+  if (error instanceof AgentSessionRequestError)
+    return new SendMessageError(error.code, error.status, error.message)
+  return error instanceof SendMessageError ? error : new SendMessageError(UNAVAILABLE)
+}
+
+function asSessionCommandError(error: unknown): SessionCommandError {
+  if (error instanceof AgentSessionRequestError)
+    return new SessionCommandError(
+      error.code === 'request_failed' ? UNAVAILABLE : error.code,
+      error.status,
+      error.message,
+    )
+  return error instanceof SessionCommandError ? error : new SessionCommandError(UNAVAILABLE, 0)
 }
 
 /**
@@ -198,24 +198,15 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
   const basePath = `agent/${agentId}/preview/sessions`
 
   async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
-    const url = `${API_PREFIX}/${basePath}/${sessionId}/messages`
-    const res = await globalThis.fetch(url, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: new Headers({
-        [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-        'Content-Type': 'application/json',
-      }),
-      body: JSON.stringify(body),
-    })
-    if (/^[23]\d{2}$/.test(String(res.status))) return
-    const data = (await res.json().catch(() => ({}))) as { code?: string }
-    const code = typeof data?.code === 'string' ? data.code : undefined
-    if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code))
-      throw new SendMessageError(code, 409)
-    throw new SendMessageError(UNAVAILABLE, res.status)
+    try {
+      await agentSessionRawRequest('console', `${basePath}/${sessionId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    } catch (error) {
+      throw asSendMessageError(error)
+    }
   }
 
   function subscribeEvents({
@@ -226,39 +217,34 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
   }: SubscribeEventsArgs): StreamHandle {
     const abortController = new AbortController()
 
-    const url = `${API_PREFIX}/${basePath}/${sessionId}/events`
-    const options: RequestInit = {
-      method: 'GET',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      signal: abortController.signal,
-      headers: new Headers({
-        [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-      }),
-    }
-
-    readSessionEventStream(url, options, { onEvent, onError, onDone })
+    readSessionEventStream('console', `${basePath}/${sessionId}/events`, abortController.signal, {
+      onEvent,
+      onError,
+      onDone,
+    })
 
     return { abort: () => abortController.abort() }
   }
 
   async function createSession(): Promise<{ sessionId: string }> {
-    const data = await post<{ session_id: string }>(basePath)
+    const data = await agentSessionJsonRequest<{ session_id: string }>('console', basePath, {
+      method: 'POST',
+    })
     return { sessionId: data.session_id }
   }
 
   async function listSessions(): Promise<SessionSummary[]> {
-    const data = await get<SessionSummary[]>(basePath)
+    const data = await agentSessionJsonRequest<SessionSummary[]>('console', basePath)
     return Array.isArray(data) ? data : []
   }
 
   async function getSession(
     sessionId: string,
   ): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
-    const data = await get<{ instance_status?: string; messages?: ProjectedMessage[] }>(
-      `${basePath}/${sessionId}`,
-    )
+    const data = await agentSessionJsonRequest<{
+      instance_status?: string
+      messages?: ProjectedMessage[]
+    }>('console', `${basePath}/${sessionId}`)
     return {
       instanceStatus:
         typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
@@ -267,8 +253,10 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
   }
 
   async function stop(sessionId: string, clientMessageId: string): Promise<void> {
-    await post(`${basePath}/${sessionId}/stop`, {
-      body: { client_message_id: clientMessageId },
+    await agentSessionRawRequest('console', `${basePath}/${sessionId}/stop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_message_id: clientMessageId }),
     })
   }
 
@@ -277,7 +265,19 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     requestId: string,
     body: ResolveInteractionBody,
   ): Promise<void> {
-    await post(`${basePath}/${sessionId}/interactions/${requestId}/resolve`, { body })
+    try {
+      await agentSessionRawRequest(
+        'console',
+        `${basePath}/${sessionId}/interactions/${requestId}/resolve`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      )
+    } catch (error) {
+      throw asSessionCommandError(error)
+    }
   }
 
   async function setPermissionMode(
@@ -285,9 +285,15 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     mode: string,
     clientRequestId: string,
   ): Promise<void> {
-    await post(`${basePath}/${sessionId}/runtime/permission-mode`, {
-      body: { client_request_id: clientRequestId, mode },
-    })
+    try {
+      await agentSessionRawRequest('console', `${basePath}/${sessionId}/runtime/permission-mode`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_request_id: clientRequestId, mode }),
+      })
+    } catch (error) {
+      throw asSessionCommandError(error)
+    }
   }
 
   async function setModel(
@@ -295,26 +301,33 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     model: string | null,
     clientRequestId: string,
   ): Promise<void> {
-    await post(`${basePath}/${sessionId}/runtime/model`, {
-      body: { client_request_id: clientRequestId, model },
-    })
+    try {
+      await agentSessionRawRequest('console', `${basePath}/${sessionId}/runtime/model`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_request_id: clientRequestId, model }),
+      })
+    } catch (error) {
+      throw asSessionCommandError(error)
+    }
   }
 
   async function uploadAttachment(file: File, signal?: AbortSignal): Promise<UploadedAttachment> {
     const form = new FormData()
     form.append('file', file)
-    const res = await globalThis.fetch(
-      `${API_PREFIX}/agent/${agentId}/preview/attachments/uploads`,
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: new Headers({ [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '' }),
-        body: form,
-        signal,
-      },
-    )
-    if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
-    const data = await res.json()
+    const data = await agentSessionJsonRequest<{
+      upload_id: string
+      name: string
+      media_type: string
+      size: number
+      width?: number | null
+      height?: number | null
+      expires_at: number
+    }>('console', `agent/${agentId}/preview/attachments/uploads`, {
+      method: 'POST',
+      body: form,
+      signal,
+    })
     return {
       uploadId: data.upload_id,
       name: data.name,
@@ -328,31 +341,19 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
 
   async function getAttachmentContent(ref: AttachmentContentRef, download = false): Promise<Blob> {
     const query = download ? '?download=true' : ''
-    const url = `${API_PREFIX}/${basePath}/${ref.sessionId}/messages/${ref.messageId}/attachments/${ref.blockIndex}/content${query}`
-    const res = await globalThis.fetch(url, {
-      credentials: 'include',
-      headers: new Headers({ [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '' }),
-    })
-    if (!res.ok) throw new Error(`attachment download failed: ${res.status}`)
-    return res.blob()
+    return agentSessionBlobRequest(
+      'console',
+      `${basePath}/${ref.sessionId}/messages/${ref.messageId}/attachments/${ref.blockIndex}/content${query}`,
+    )
   }
 
   async function uploadFile(file: File): Promise<PreviewFileRef> {
     const form = new FormData()
     form.append('file', file)
-    const url = `${API_PREFIX}/${basePath}/files`
-    const res = await globalThis.fetch(url, {
+    return agentSessionJsonRequest<PreviewFileRef>('console', `${basePath}/files`, {
       method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: new Headers({
-        [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME())! || '',
-      }),
       body: form,
     })
-    if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
-    return res.json()
   }
 
   return {
@@ -376,45 +377,42 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
 // are supplied by the caller (surface-specific), so Preview (CSRF cookie) and
 // Published (web-app bearer + passport) reuse the exact same stream decoding.
 function readSessionEventStream(
-  url: string,
-  options: RequestInit,
+  surface: 'console' | 'published',
+  path: string,
+  signal: AbortSignal,
   { onEvent, onError, onDone }: Pick<SubscribeEventsArgs, 'onEvent' | 'onError' | 'onDone'>,
+  headers?: HeadersInit,
 ): void {
   const fail = (error: unknown) => {
-    // Aborts are intentional (leaving the session) — never surface them.
-    if (isAbortError(error)) return
+    if (signal.aborted || isAbortError(error)) return
+    if (error instanceof AgentSessionRequestError) {
+      onError(error.code, error.status)
+      return
+    }
     onError(STREAM_READ_ERROR)
   }
 
-  globalThis
-    .fetch(url, options)
+  agentSessionRawRequest(surface, path, { method: 'GET', signal, headers })
     .then((res) => {
-      if (!/^[23]\d{2}$/.test(String(res.status))) {
-        res
-          .json()
-          .then((data: { code?: string }) => {
-            const code = typeof data?.code === 'string' ? data.code : undefined
-            if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code)) onError(code, 409)
-            else onError(UNAVAILABLE, res.status)
-          })
-          .catch(() => onError(UNAVAILABLE, res.status))
+      if (signal.aborted) return
+      const reader = res.body?.getReader()
+      if (!reader) {
+        onDone()
         return
       }
-
-      const reader = res.body?.getReader()
       const decoder = new TextDecoder('utf-8')
       let buffer = ''
       const read = () => {
         reader
-          ?.read()
+          .read()
           .then(({ done, value }) => {
+            if (signal.aborted) return
             if (done) {
               onDone()
               return
             }
             buffer += decoder.decode(value, { stream: true })
             const lines = buffer.split('\n')
-            // Process every complete line; keep the trailing partial buffered.
             lines.slice(0, -1).forEach((line) => {
               const event = parseSessionEvent(line)
               if (event) onEvent(event)
@@ -429,28 +427,6 @@ function readSessionEventStream(
     .catch(fail)
 }
 
-// Web-app auth for the Published surface: the shared runtime's published web API
-// authenticates the end user by the same triple the rest of the web app sends —
-// a bearer access token, the per-share passport, and the share code header. The
-// backend derives the app (and its tenant) from these; the client never carries
-// an agentId. Bound once into the published transport's headers.
-function publishedAuthHeaders(shareCode: string, extra?: Record<string, string>): Headers {
-  const headers = new Headers(extra)
-  const accessToken = getWebAppAccessToken()
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-  if (shareCode) {
-    headers.set(WEB_APP_SHARE_CODE_HEADER_NAME, shareCode)
-    headers.set(PASSPORT_HEADER_NAME, getWebAppPassport(shareCode))
-  }
-  return headers
-}
-
-async function publishedJson<T>(url: string, init: RequestInit, fallback: T): Promise<T> {
-  const res = await globalThis.fetch(url, init)
-  if (!/^[23]\d{2}$/.test(String(res.status))) throw new SendMessageError(UNAVAILABLE, res.status)
-  return (await res.json().catch(() => fallback)) as T
-}
-
 /**
  * Build the Published session transport for one shared web-app. The web-app auth
  * triple (bearer + passport + share-code header) and the token-scoped base path
@@ -459,30 +435,26 @@ async function publishedJson<T>(url: string, init: RequestInit, fallback: T): Pr
  * The interface is identical to Preview's, so the session hook is unchanged.
  */
 export function createPublishedSessionTransport(shareCode: string): SessionTransport {
-  const basePath = `${PUBLIC_API_PREFIX}/agent/sessions`
+  const basePath = 'agent/sessions'
+  const publishedHeaders = () => ({
+    [WEB_APP_SHARE_CODE_HEADER_NAME]: shareCode,
+    [PASSPORT_HEADER_NAME]: getWebAppPassport(shareCode),
+  })
 
   async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
-    // Published attachments are not wired yet, and the published payload rejects
-    // unknown fields (extra="forbid"). Send only the fields the published
-    // endpoint accepts — the shared `files` field is preview-only for now.
-    const res = await globalThis.fetch(`${basePath}/${sessionId}/messages`, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        client_message_id: body.client_message_id,
-        text: body.text,
-        upload_ids: body.upload_ids,
-      }),
-    })
-    if (/^[23]\d{2}$/.test(String(res.status))) return
-    const data = (await res.json().catch(() => ({}))) as { code?: string }
-    const code = typeof data?.code === 'string' ? data.code : undefined
-    if (res.status === 409 && code && INSTANCE_FAULT_CODES.has(code))
-      throw new SendMessageError(code, 409)
-    throw new SendMessageError(UNAVAILABLE, res.status)
+    try {
+      await agentSessionRawRequest('published', `${basePath}/${sessionId}/messages`, {
+        method: 'POST',
+        headers: { ...publishedHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_message_id: body.client_message_id,
+          text: body.text,
+          upload_ids: body.upload_ids,
+        }),
+      })
+    } catch (error) {
+      throw asSendMessageError(error)
+    }
   }
 
   function subscribeEvents({
@@ -492,62 +464,38 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     onDone,
   }: SubscribeEventsArgs): StreamHandle {
     const abortController = new AbortController()
-    const options: RequestInit = {
-      method: 'GET',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      signal: abortController.signal,
-      headers: publishedAuthHeaders(shareCode),
-    }
-    readSessionEventStream(`${basePath}/${sessionId}/events`, options, { onEvent, onError, onDone })
+    readSessionEventStream(
+      'published',
+      `${basePath}/${sessionId}/events`,
+      abortController.signal,
+      { onEvent, onError, onDone },
+      publishedHeaders(),
+    )
     return { abort: () => abortController.abort() }
   }
 
   async function createSession(): Promise<{ sessionId: string }> {
-    const data = await publishedJson<{ session_id?: string }>(
-      basePath,
-      {
-        method: 'POST',
-        mode: 'cors',
-        credentials: 'include',
-        redirect: 'follow',
-        headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      },
-      {},
-    )
-    return { sessionId: typeof data.session_id === 'string' ? data.session_id : '' }
+    const data = await agentSessionJsonRequest<{ session_id: string }>('published', basePath, {
+      method: 'POST',
+      headers: publishedHeaders(),
+    })
+    return { sessionId: data.session_id }
   }
 
   async function listSessions(): Promise<SessionSummary[]> {
-    const data = await publishedJson<SessionSummary[]>(
-      basePath,
-      {
-        method: 'GET',
-        mode: 'cors',
-        credentials: 'include',
-        redirect: 'follow',
-        headers: publishedAuthHeaders(shareCode),
-      },
-      [],
-    )
+    const data = await agentSessionJsonRequest<SessionSummary[]>('published', basePath, {
+      headers: publishedHeaders(),
+    })
     return Array.isArray(data) ? data : []
   }
 
   async function getSession(
     sessionId: string,
   ): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
-    const data = await publishedJson<{ instance_status?: string; messages?: ProjectedMessage[] }>(
-      `${basePath}/${sessionId}`,
-      {
-        method: 'GET',
-        mode: 'cors',
-        credentials: 'include',
-        redirect: 'follow',
-        headers: publishedAuthHeaders(shareCode),
-      },
-      {},
-    )
+    const data = await agentSessionJsonRequest<{
+      instance_status?: string
+      messages?: ProjectedMessage[]
+    }>('published', `${basePath}/${sessionId}`, { headers: publishedHeaders() })
     return {
       instanceStatus:
         typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
@@ -555,15 +503,20 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     }
   }
 
+  async function command(path: string, body: unknown): Promise<void> {
+    try {
+      await agentSessionRawRequest('published', path, {
+        method: 'POST',
+        headers: { ...publishedHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    } catch (error) {
+      throw asSessionCommandError(error)
+    }
+  }
+
   async function stop(sessionId: string, clientMessageId: string): Promise<void> {
-    await globalThis.fetch(`${basePath}/${sessionId}/stop`, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ client_message_id: clientMessageId }),
-    })
+    await command(`${basePath}/${sessionId}/stop`, { client_message_id: clientMessageId })
   }
 
   async function respondInteraction(
@@ -571,18 +524,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     requestId: string,
     body: ResolveInteractionBody,
   ): Promise<void> {
-    const response = await globalThis.fetch(
-      `${basePath}/${sessionId}/interactions/${requestId}/resolve`,
-      {
-        method: 'POST',
-        mode: 'cors',
-        credentials: 'include',
-        redirect: 'follow',
-        headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify(body),
-      },
-    )
-    await assertPublishedCommandSucceeded(response)
+    await command(`${basePath}/${sessionId}/interactions/${requestId}/resolve`, body)
   }
 
   async function setPermissionMode(
@@ -590,15 +532,10 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     mode: string,
     clientRequestId: string,
   ): Promise<void> {
-    const response = await globalThis.fetch(`${basePath}/${sessionId}/runtime/permission-mode`, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ client_request_id: clientRequestId, mode }),
+    await command(`${basePath}/${sessionId}/runtime/permission-mode`, {
+      client_request_id: clientRequestId,
+      mode,
     })
-    await assertPublishedCommandSucceeded(response)
   }
 
   async function setModel(
@@ -606,15 +543,10 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     model: string | null,
     clientRequestId: string,
   ): Promise<void> {
-    const response = await globalThis.fetch(`${basePath}/${sessionId}/runtime/model`, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      redirect: 'follow',
-      headers: publishedAuthHeaders(shareCode, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ client_request_id: clientRequestId, model }),
+    await command(`${basePath}/${sessionId}/runtime/model`, {
+      client_request_id: clientRequestId,
+      model,
     })
-    await assertPublishedCommandSucceeded(response)
   }
 
   async function uploadFile(): Promise<PreviewFileRef> {
@@ -624,15 +556,20 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
   async function uploadAttachment(file: File, signal?: AbortSignal): Promise<UploadedAttachment> {
     const form = new FormData()
     form.append('file', file)
-    const res = await globalThis.fetch(`${PUBLIC_API_PREFIX}/agent/attachments/uploads`, {
+    const data = await agentSessionJsonRequest<{
+      upload_id: string
+      name: string
+      media_type: string
+      size: number
+      width?: number | null
+      height?: number | null
+      expires_at: number
+    }>('published', 'agent/attachments/uploads', {
       method: 'POST',
-      credentials: 'include',
-      headers: publishedAuthHeaders(shareCode),
+      headers: publishedHeaders(),
       body: form,
       signal,
     })
-    if (!/^[23]\d{2}$/.test(String(res.status))) throw new Error(`upload failed: ${res.status}`)
-    const data = await res.json()
     return {
       uploadId: data.upload_id,
       name: data.name,
@@ -646,13 +583,11 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
 
   async function getAttachmentContent(ref: AttachmentContentRef, download = false): Promise<Blob> {
     const query = download ? '?download=true' : ''
-    const url = `${basePath}/${ref.sessionId}/messages/${ref.messageId}/attachments/${ref.blockIndex}/content${query}`
-    const res = await globalThis.fetch(url, {
-      credentials: 'include',
-      headers: publishedAuthHeaders(shareCode),
-    })
-    if (!res.ok) throw new Error(`attachment download failed: ${res.status}`)
-    return res.blob()
+    return agentSessionBlobRequest(
+      'published',
+      `${basePath}/${ref.sessionId}/messages/${ref.messageId}/attachments/${ref.blockIndex}/content${query}`,
+      { headers: publishedHeaders() },
+    )
   }
 
   return {

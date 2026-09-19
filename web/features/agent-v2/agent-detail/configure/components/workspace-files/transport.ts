@@ -1,4 +1,5 @@
 import type {
+  WorkspaceCapabilitiesResponse,
   WorkspaceDeleteResponse,
   WorkspaceDirectoryCreatePayload,
   WorkspaceEntriesResponse,
@@ -45,6 +46,7 @@ async function readWorkspaceRaw(
 export type WorkspaceTransport = {
   surface: WorkspaceSurface
   cacheIdentity: string
+  getCapabilities: (signal: AbortSignal) => Promise<WorkspaceCapabilitiesResponse>
   listDirectory: (
     path: string,
     options: { cursor?: string; limit: number; signal: AbortSignal },
@@ -66,6 +68,11 @@ export function createPreviewWorkspaceTransport(agentId: string): WorkspaceTrans
   return {
     surface: 'preview',
     cacheIdentity: agentId,
+    getCapabilities: (signal) =>
+      consoleClient.agent.byAgentId.preview.workspace.capabilities.get(
+        { params },
+        { signal, context: { silent: true } },
+      ),
     listDirectory: (path, { cursor, limit, signal }) =>
       consoleClient.agent.byAgentId.preview.workspace.entries.get(
         { params, query: { path, cursor, limit } },
@@ -112,6 +119,8 @@ export function createPublishedWorkspaceTransport(cacheIdentity: string): Worksp
   return {
     surface: 'published',
     cacheIdentity,
+    getCapabilities: (signal) =>
+      webClient.agent.workspace.capabilities.get({}, { signal, context: { silent: true } }),
     listDirectory: (path, { cursor, limit, signal }) =>
       webClient.agent.workspace.entries.get(
         { query: { path, cursor, limit } },

@@ -10,6 +10,16 @@ import httpx
 
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.application.attachments.content import AttachmentContent
+from core.agent_sdk.application.attachments.errors import (
+    AttachmentInvalid,
+    AttachmentLimitExceeded,
+    AttachmentNotFound,
+    AttachmentStateUnavailable,
+    AttachmentTooLarge,
+    AttachmentUnsupported,
+    AttachmentUploadNotFound,
+    AttachmentUploadNotReady,
+)
 from core.agent_sdk.application.contracts import RunExecutionPolicy
 from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeEvent,
@@ -44,7 +54,19 @@ _EVENT_TYPES: dict[str, Any] = {
     "interaction_resolved": "interaction_resolved",
     "runtime_state": "runtime_state",
 }
-_ENVELOPE_KEYS = frozenset({"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"})
+_ENVELOPE_KEYS = frozenset(
+    {"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"}
+)
+_ATTACHMENT_NODE_ERRORS: dict[tuple[int, str], type[Exception]] = {
+    (404, "attachment_not_found"): AttachmentNotFound,
+    (413, "attachment_too_large"): AttachmentTooLarge,
+    (415, "attachment_unsupported"): AttachmentUnsupported,
+    (422, "attachment_invalid"): AttachmentInvalid,
+    (422, "attachment_limit_exceeded"): AttachmentLimitExceeded,
+    (404, "upload_not_found"): AttachmentUploadNotFound,
+    (409, "upload_not_ready"): AttachmentUploadNotReady,
+    (503, "attachment_upload_unavailable"): AttachmentStateUnavailable,
+}
 
 
 def _call_node[Result](operation: Callable[[], Result]) -> Result:
@@ -54,9 +76,14 @@ def _call_node[Result](operation: Callable[[], Result]) -> Result:
         raise RuntimeContainerGone(str(error)) from error
     except httpx.HTTPStatusError as error:
         try:
-            code = error.response.json().get("code")
+            payload = error.response.json()
+            code = payload.get("code") if isinstance(payload, dict) else None
         except (TypeError, ValueError):
             code = None
+        if isinstance(code, str):
+            attachment_error = _ATTACHMENT_NODE_ERRORS.get((error.response.status_code, code))
+            if attachment_error is not None:
+                raise attachment_error(code) from error
         if error.response.status_code == 404 and code == "interaction_not_found":
             raise InteractionNotFound("interaction does not exist") from error
         if error.response.status_code == 409:
@@ -85,9 +112,9 @@ class NodeSessionGateway:
         session_id: str,
         runtime_input: RuntimeInput,
         *,
-        instance_id: str = "",
-        generation: int = 0,
-        tenant_id: str = "",
+        instance_id: str,
+        generation: int,
+        tenant_id: str,
     ) -> dict[str, Any]:
         if runtime_input.attachments:
             files: list[dict[str, str]] = []
@@ -105,10 +132,18 @@ class NodeSessionGateway:
                 "text": runtime_input.text,
                 "files": files,
             }
-            return _call_node(lambda: self._client.inject_message(key, session_id, body))
+            return _call_node(
+                lambda: self._client.inject_message(
+                    key, session_id, body, instance_id=instance_id, generation=generation
+                )
+            )
         if not instance_id and not runtime_input.upload_ids:
             body = {"client_message_id": runtime_input.client_message_id, "text": runtime_input.text, "files": []}
-            return _call_node(lambda: self._client.inject_message(key, session_id, body))
+            return _call_node(
+                lambda: self._client.inject_message(
+                    key, session_id, body, instance_id=instance_id, generation=generation
+                )
+            )
         body = {
             "client_message_id": runtime_input.client_message_id,
             "text": runtime_input.text,

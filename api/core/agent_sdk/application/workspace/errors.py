@@ -45,6 +45,10 @@ class WorkspaceOperationTooLarge(WorkspaceError):  # noqa: N818
     """The operation exceeded its configured work budget."""
 
 
+class WorkspaceFileTooLarge(WorkspaceError):  # noqa: N818
+    """A single file exceeded the configured content-size limit."""
+
+
 class WorkspaceOperationUnsupported(WorkspaceError):  # noqa: N818
     """The active storage backend cannot provide the requested semantics."""
 

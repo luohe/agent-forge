@@ -12,9 +12,76 @@ transport — a pure function over the application-layer contract.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal
+
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent
+from fields.base import ResponseModel
+
+MAX_MESSAGE_TEXT_BYTES = 64 * 1024
+UPLOAD_ID_PATTERN = r"^[A-Za-z0-9_-]{32,128}$"
+ATTACHMENT_UPLOAD_PARAMS = {
+    "file": {
+        "in": "formData",
+        "required": True,
+        "type": "file",
+        "description": "Exactly one attachment file.",
+    }
+}
+
+
+class AgentMessagePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_message_id: UUID4
+    text: str = ""
+    upload_ids: list[Annotated[str, Field(pattern=UPLOAD_ID_PATTERN)]] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Ordered unique temporary attachment upload identifiers.",
+    )
+
+    @field_validator("upload_ids")
+    @classmethod
+    def validate_unique_upload_ids(cls, value: list[str]) -> list[str]:
+        if len(value) != len(set(value)):
+            raise ValueError("upload_ids must not contain duplicates")
+        return value
+
+
+def message_text_exceeds_limit(payload: AgentMessagePayload) -> bool:
+    return len(payload.text.encode("utf-8")) > MAX_MESSAGE_TEXT_BYTES
+
+
+class AttachmentContentQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    download: Literal["true", "false"] = "false"
+
+
+class AttachmentUploadResponse(ResponseModel):
+    upload_id: str = Field(pattern=UPLOAD_ID_PATTERN)
+    name: str
+    media_type: str
+    size: int = Field(ge=0)
+    width: int | None = Field(default=None, ge=1)
+    height: int | None = Field(default=None, ge=1)
+    expires_at: int = Field(default=0, ge=0)
+
+
+class AgentMessageAckResponse(ResponseModel):
+    accepted: bool
+    session_id: str
+    client_message_id: str
+    run_id: str | None = None
+
+
+class AttachmentErrorResponse(ResponseModel):
+    code: str
+    message: str
+    status: int
+
 
 # Neutral runtime event type -> front-end SSE event name. ``terminal`` is
 # resolved separately (success vs failure) because it depends on the payload.

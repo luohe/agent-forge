@@ -3,6 +3,21 @@
 This guide describes the expected Flask-RESTX + Pydantic pattern for controller request payloads, query
 parameters, response schemas, and Swagger documentation.
 
+## Scope And API Surfaces
+
+This guide covers shared Flask-RESTX + Pydantic implementation practices and the compatibility rules for Dify's established API surfaces:
+
+| Surface | Controller directory | URL prefix | Primary identity |
+|---|---|---|---|
+| Console API | `controllers/console/**` | `/console/api` | Account plus current tenant/workspace |
+| Web API | `controllers/web/**` | `/api` | Published app passport/JWT plus end user |
+| Service API | `controllers/service_api/**` | `/v1` | App or dataset API key; endpoint-specific external user |
+| OpenAPI v1 | `controllers/openapi/**` | `/openapi/v1` | Its dedicated external-client contract |
+
+The first three rows are the established Dify API surfaces discussed below. `/openapi/v1` is an independent protocol with scoped rules in `controllers/openapi/AGENTS.md`. Its `@accepts`/`@returns`, canonical `ErrorBody`, validation status, pagination envelope and limits, strict unknown-field behavior, and client-version gate are **OpenAPI v1 only**. Do not apply them to Console, Web, or Service endpoints unless that endpoint's existing contract explicitly does so.
+
+Shared business services and domain policy may serve more than one surface. Their HTTP adapters must still preserve each surface's authentication subject, request and response DTOs, status codes, error body, pagination, and streaming behavior.
+
 ## Principles
 
 - Use Pydantic `BaseModel` for request bodies and query parameters.
@@ -52,6 +67,109 @@ Every pull request that adds a System Features field must:
 - Add Console and Web schema regression coverage. Do not hand-edit generated contracts or add compatibility defaults.
 
 Reviewers should reject a field when its owner, pre-authentication need, or consumers are unclear.
+
+## Established Dify Wire Protocol
+
+The following rules apply to new or changed Console, Web, and Service endpoints. For an existing endpoint, its controller, DTOs, tests, generated schema, and consumers remain the final source of truth when historical behavior differs.
+
+### Compatibility Priority
+
+- Preserve an existing endpoint's path, HTTP method, request fields, defaults, omission semantics, unknown-field behavior, response fields, nullability, status codes, error codes, pagination shape, and SSE events.
+- Migrating an endpoint to Pydantic or generated contracts must not change its wire behavior unless the change is explicitly designed and migrated.
+- Do not introduce a breaking change to an existing endpoint merely to make different surfaces look uniform. Use a versioned endpoint or an approved ADR and migration plan.
+- Translate expected domain and infrastructure failures at the controller boundary. A known 4xx condition must not fall through as an internal 500.
+
+### Request And Field Conventions
+
+- JSON wire fields normally use `snake_case`; there is no global camelCase conversion. Preserve explicit aliases and endpoint-specific exceptions.
+- Treat absent, `null`, empty, and defaulted values as distinct whenever the existing contract does.
+- Validate request bodies and query parameters from a documented Pydantic model for new and migrated endpoints. Runtime validation and OpenAPI documentation must use the same model.
+- Keep multipart boundaries browser/client generated. Document file count, filename, size, media-type, and body-part rules explicitly.
+- Time representation is endpoint-specific. Existing APIs commonly use Unix epoch seconds, but do not convert an established ISO/datetime contract without a migration.
+
+### Success Responses And Status Codes
+
+There is no global success envelope for Console, Web, or Service APIs:
+
+- A single resource normally returns its DTO directly.
+- List and pagination endpoints use their documented wrapper, often with `data`; do not add or remove a wrapper for consistency alone.
+- Simple actions may use an established `{ "result": "success" }` response.
+- Resource creation and upload normally use `201 Created` when the endpoint creates a resource.
+- `204 No Content` must not contain a serialized body.
+- Binary responses return bytes with the documented media type and headers; they are not wrapped in JSON.
+
+Use status codes for their established semantics. Do not collapse authentication, authorization, conflicts, size limits, unsupported media types, semantic validation, rate limits, or upstream failures into a generic 400 or 500. Common meanings include:
+
+- `400`: malformed request or endpoint-specific precondition
+- `401`: missing or invalid authentication
+- `403`: authenticated caller lacks access or the API capability is disabled
+- `404`: resource is unavailable under the caller's ownership scope
+- `409`: conflict, version mismatch, or concurrent state rejection
+- `413`: request, file, or attachment is too large
+- `415`: unsupported media type
+- `422`: semantically invalid or unsupported content where the endpoint uses this distinction
+- `429`: rate or quota limit
+- `500`: unexpected server failure only
+- `502`/`503`: upstream/runtime failure or temporary unavailability where defined
+
+### Error Responses
+
+The primary Console, Web, and Service error shape is:
+
+```json
+{
+  "code": "machine_readable_snake_case_code",
+  "message": "Human-readable message",
+  "status": 400
+}
+```
+
+- Reuse an existing domain-specific `BaseHTTPException` or define a surface-owned equivalent with a stable `error_code`.
+- Keep `code`, `message`, and HTTP/body `status` semantically aligned. Do not reuse an unrelated error merely because its HTTP status matches.
+- Field errors may include established additional fields such as `params`; preserve endpoint-specific compatibility.
+- Some legacy authentication responses omit body `status`. Clients may tolerate that exception, but new code must not use it as precedent for unrelated errors.
+- Do not use the `/openapi/v1` canonical `ErrorBody`, `hint`, or `details` contract as the default for these surfaces.
+- Frontend and SDK consumers must retain the structured error instead of reducing it to an HTTP-status-only message.
+
+### Pagination
+
+Dify has more than one established pagination contract. Use the one owned by the endpoint:
+
+- Page pagination commonly accepts `page` and `limit` and returns `page`, `limit`, `total`, `has_more`, and `data`.
+- Cursor/infinite-scroll pagination commonly accepts `last_id` and `limit` and returns `limit`, `has_more`, and `data`.
+- Limits and maximums are endpoint contracts, not a single global constant.
+
+Do not add `total`, rename `last_id`, or switch pagination strategy without treating it as a compatibility change.
+
+### Authentication And Ownership
+
+- **Console:** derive the account and current tenant/workspace from the authenticated management context. Apply the established setup, initialization, role, and owner-chain checks.
+- **Web:** derive the published App, tenant, passport/JWT identity, and EndUser from the Web authentication boundary. Do not accept trusted tenant or App ownership from request payloads.
+- **Service:** authenticate with the App or dataset Bearer API key. Derive App/Tenant scope from that key; handle endpoint-specific external `user` according to the existing contract.
+- Do not share authentication decorators across surfaces merely to reduce code. Resource hiding and 401/403/404 behavior are part of each surface's contract.
+
+### Streaming, Uploads, And Downloads
+
+- SSE responses use `text/event-stream` and preserve the endpoint's event names, JSON fields, heartbeat, terminal events, and reconnect semantics.
+- Established Dify streams commonly emit `data: <single-line JSON>\n\n`, with the event discriminator inside JSON. Do not change framing or event names without updating all consumers.
+- Before response headers are sent, failures use the endpoint's HTTP error protocol. After an SSE connection is established, failures must be represented by the documented stream event; an HTTP status can no longer reliably replace the response.
+- New SSE endpoints should explicitly prevent caching and proxy buffering when required by their deployment path.
+- Upload endpoints must define whether exactly one file is accepted and must reject missing, unnamed, excessive, oversized, or unsupported files with stable errors rather than silently ignoring input.
+- Download and inline-content endpoints must document media type, `Content-Disposition`, cache behavior, and active-content protections.
+
+### Compatibility Checklist
+
+Before merging a new or changed API, answer all of the following in its contract or review record:
+
+1. Which surface owns it, and what are the full prefix, path, and method?
+2. Who is the authentication subject, and how are tenant/App/user ownership derived?
+3. Are request fields, defaults, omission/null behavior, unknown fields, and limits documented and tested?
+4. Are success body, media type, status code, and serialization explicit?
+5. Are expected failures mapped to stable error codes and correct HTTP or stream status rather than 500?
+6. Does the endpoint preserve its page/cursor pagination, SSE, multipart, upload, or download behavior?
+7. Are Pydantic runtime models, Swagger/OpenAPI, and generated clients describing the same contract?
+8. Which frontend, SDK, API-key, or external consumers require regression coverage?
+9. If anything is breaking, where are the versioned endpoint or approved ADR and migration plan?
 
 ## Naming
 

@@ -16,10 +16,15 @@ import {
   zGetAgentByAgentIdPath,
   zGetAgentByAgentIdPreviewSessionsBySessionIdEventsPath,
   zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse,
+  zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentPath,
+  zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentQuery,
+  zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponse,
   zGetAgentByAgentIdPreviewSessionsBySessionIdPath,
   zGetAgentByAgentIdPreviewSessionsBySessionIdResponse,
   zGetAgentByAgentIdPreviewSessionsPath,
   zGetAgentByAgentIdPreviewSessionsResponse,
+  zGetAgentByAgentIdPreviewWorkspaceCapabilitiesPath,
+  zGetAgentByAgentIdPreviewWorkspaceCapabilitiesResponse,
   zGetAgentByAgentIdPreviewWorkspaceEntriesPath,
   zGetAgentByAgentIdPreviewWorkspaceEntriesQuery,
   zGetAgentByAgentIdPreviewWorkspaceEntriesResponse,
@@ -33,8 +38,12 @@ import {
   zGetAgentQuery,
   zGetAgentResponse,
   zPostAgentBody,
+  zPostAgentByAgentIdPreviewAttachmentsUploadsBody,
+  zPostAgentByAgentIdPreviewAttachmentsUploadsPath,
+  zPostAgentByAgentIdPreviewAttachmentsUploadsResponse,
   zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesBody,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse,
   zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath,
@@ -105,10 +114,35 @@ export const composer = {
   put,
 }
 
+export const post = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAgentByAgentIdPreviewAttachmentsUploads',
+    path: '/agent/{agent_id}/preview/attachments/uploads',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewAttachmentsUploadsBody,
+      params: zPostAgentByAgentIdPreviewAttachmentsUploadsPath,
+    }),
+  )
+  .output(zPostAgentByAgentIdPreviewAttachmentsUploadsResponse)
+
+export const uploads = {
+  post,
+}
+
+export const attachments = {
+  uploads,
+}
+
 /**
  * Upload remains on the existing Preview path until attachment materialization
  */
-export const post = oc
+export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -121,7 +155,7 @@ export const post = oc
   .output(zPostAgentByAgentIdPreviewSessionsFilesResponse)
 
 export const files = {
-  post,
+  post: post2,
 }
 
 export const get2 = oc
@@ -139,7 +173,7 @@ export const events = {
   get: get2,
 }
 
-export const post2 = oc
+export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -155,7 +189,7 @@ export const post2 = oc
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse)
 
 export const resolve = {
-  post: post2,
+  post: post3,
 }
 
 export const byRequestId = {
@@ -166,7 +200,44 @@ export const interactions = {
   byRequestId,
 }
 
-export const post3 = oc
+export const get3 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId:
+      'getAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContent',
+    path: '/agent/{agent_id}/preview/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params:
+        zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentPath,
+      query:
+        zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentQuery.optional(),
+    }),
+  )
+  .output(
+    zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponse,
+  )
+
+export const content = {
+  get: get3,
+}
+
+export const byBlockIndex = {
+  content,
+}
+
+export const attachments2 = {
+  byBlockIndex,
+}
+
+export const byMessageUuid = {
+  attachments: attachments2,
+}
+
+export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -174,14 +245,20 @@ export const post3 = oc
     path: '/agent/{agent_id}/preview/sessions/{session_id}/messages',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath }))
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesBody,
+      params: zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath,
+    }),
+  )
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse)
 
 export const messages = {
-  post: post3,
+  post: post4,
+  byMessageUuid,
 }
 
-export const post4 = oc
+export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -193,10 +270,10 @@ export const post4 = oc
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse)
 
 export const model = {
-  post: post4,
+  post: post5,
 }
 
-export const post5 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -210,7 +287,7 @@ export const post5 = oc
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse)
 
 export const permissionMode = {
-  post: post5,
+  post: post6,
 }
 
 export const runtime = {
@@ -218,7 +295,7 @@ export const runtime = {
   permissionMode,
 }
 
-export const post6 = oc
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -230,10 +307,10 @@ export const post6 = oc
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse)
 
 export const stop = {
-  post: post6,
+  post: post7,
 }
 
-export const get3 = oc
+export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -245,7 +322,7 @@ export const get3 = oc
   .output(zGetAgentByAgentIdPreviewSessionsBySessionIdResponse)
 
 export const bySessionId = {
-  get: get3,
+  get: get4,
   events,
   interactions,
   messages,
@@ -253,7 +330,7 @@ export const bySessionId = {
   stop,
 }
 
-export const get4 = oc
+export const get5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -264,7 +341,7 @@ export const get4 = oc
   .input(z.object({ params: zGetAgentByAgentIdPreviewSessionsPath }))
   .output(zGetAgentByAgentIdPreviewSessionsResponse)
 
-export const post7 = oc
+export const post8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -276,10 +353,25 @@ export const post7 = oc
   .output(zPostAgentByAgentIdPreviewSessionsResponse)
 
 export const sessions = {
-  get: get4,
-  post: post7,
+  get: get5,
+  post: post8,
   files,
   bySessionId,
+}
+
+export const get6 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAgentByAgentIdPreviewWorkspaceCapabilities',
+    path: '/agent/{agent_id}/preview/workspace/capabilities',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAgentByAgentIdPreviewWorkspaceCapabilitiesPath }))
+  .output(zGetAgentByAgentIdPreviewWorkspaceCapabilitiesResponse)
+
+export const capabilities = {
+  get: get6,
 }
 
 export const delete_ = oc
@@ -298,7 +390,7 @@ export const delete_ = oc
   )
   .output(zDeleteAgentByAgentIdPreviewWorkspaceDirectoryResponse)
 
-export const post8 = oc
+export const post9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -317,10 +409,10 @@ export const post8 = oc
 
 export const directory = {
   delete: delete_,
-  post: post8,
+  post: post9,
 }
 
-export const get5 = oc
+export const get7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -337,7 +429,7 @@ export const get5 = oc
   .output(zGetAgentByAgentIdPreviewWorkspaceEntriesResponse)
 
 export const entries = {
-  get: get5,
+  get: get7,
 }
 
 export const delete2 = oc
@@ -356,7 +448,7 @@ export const delete2 = oc
   )
   .output(zDeleteAgentByAgentIdPreviewWorkspaceFileResponse)
 
-export const get6 = oc
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -390,11 +482,11 @@ export const put2 = oc
 
 export const file = {
   delete: delete2,
-  get: get6,
+  get: get8,
   put: put2,
 }
 
-export const post9 = oc
+export const post10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -411,10 +503,10 @@ export const post9 = oc
   .output(zPostAgentByAgentIdPreviewWorkspaceMoveResponse)
 
 export const move = {
-  post: post9,
+  post: post10,
 }
 
-export const get7 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -431,10 +523,10 @@ export const get7 = oc
   .output(zGetAgentByAgentIdPreviewWorkspaceRawResponse)
 
 export const raw = {
-  get: get7,
+  get: get9,
 }
 
-export const post10 = oc
+export const post11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -451,10 +543,10 @@ export const post10 = oc
   .output(zPostAgentByAgentIdPreviewWorkspaceRenameResponse)
 
 export const rename = {
-  post: post10,
+  post: post11,
 }
 
-export const post11 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -472,10 +564,11 @@ export const post11 = oc
   .output(zPostAgentByAgentIdPreviewWorkspaceUploadResponse)
 
 export const upload = {
-  post: post11,
+  post: post12,
 }
 
 export const workspace = {
+  capabilities,
   directory,
   entries,
   file,
@@ -486,6 +579,7 @@ export const workspace = {
 }
 
 export const preview = {
+  attachments,
   sessions,
   workspace,
 }
@@ -493,7 +587,7 @@ export const preview = {
 /**
  * Publish a roster agent's active configuration so its web app can serve it
  */
-export const post12 = oc
+export const post13 = oc
   .route({
     description: "Publish a roster agent's active configuration so its web app can serve it",
     inputStructure: 'detailed',
@@ -506,7 +600,7 @@ export const post12 = oc
   .output(zPostAgentByAgentIdPublishResponse)
 
 export const publish = {
-  post: post12,
+  post: post13,
 }
 
 /**
@@ -528,7 +622,7 @@ export const delete3 = oc
 /**
  * Get a single roster agent under the current tenant
  */
-export const get8 = oc
+export const get10 = oc
   .route({
     description: 'Get a single roster agent under the current tenant',
     inputStructure: 'detailed',
@@ -542,7 +636,7 @@ export const get8 = oc
 
 export const byAgentId = {
   delete: delete3,
-  get: get8,
+  get: get10,
   composer,
   preview,
   publish,
@@ -551,7 +645,7 @@ export const byAgentId = {
 /**
  * List workspace-visible roster agents for the current tenant
  */
-export const get9 = oc
+export const get11 = oc
   .route({
     description: 'List workspace-visible roster agents for the current tenant',
     inputStructure: 'detailed',
@@ -566,7 +660,7 @@ export const get9 = oc
 /**
  * Create an Agent App and return its backing roster Agent
  */
-export const post13 = oc
+export const post14 = oc
   .route({
     description: 'Create an Agent App and return its backing roster Agent',
     inputStructure: 'detailed',
@@ -580,8 +674,8 @@ export const post13 = oc
   .output(zPostAgentResponse)
 
 export const agent = {
-  get: get9,
-  post: post13,
+  get: get11,
+  post: post14,
   byAgentId,
 }
 

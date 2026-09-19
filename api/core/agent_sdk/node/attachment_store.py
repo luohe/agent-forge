@@ -32,22 +32,22 @@ _IMAGE_MEDIA_TYPES = {
     ".png": ("image/png", "PNG"),
     ".webp": ("image/webp", "WEBP"),
 }
-_TEXT_EXTENSIONS = {
-    ".css",
-    ".csv",
-    ".html",
-    ".js",
-    ".json",
-    ".jsx",
-    ".log",
-    ".md",
-    ".py",
-    ".ts",
-    ".tsx",
-    ".txt",
-    ".xml",
-    ".yaml",
-    ".yml",
+_TEXT_MEDIA_TYPES = {
+    ".css": frozenset({"text/css", "text/plain"}),
+    ".csv": frozenset({"text/csv", "text/plain"}),
+    ".html": frozenset({"text/html", "text/plain"}),
+    ".js": frozenset({"text/javascript", "text/plain"}),
+    ".json": frozenset({"application/json", "text/plain"}),
+    ".jsx": frozenset({"text/plain"}),
+    ".log": frozenset({"text/plain"}),
+    ".md": frozenset({"text/markdown", "text/plain"}),
+    ".py": frozenset({"text/plain"}),
+    ".ts": frozenset({"text/plain"}),
+    ".tsx": frozenset({"text/plain"}),
+    ".txt": frozenset({"text/plain"}),
+    ".xml": frozenset({"application/xml", "text/plain"}),
+    ".yaml": frozenset({"application/yaml", "text/plain"}),
+    ".yml": frozenset({"application/yaml", "text/plain"}),
 }
 
 
@@ -229,9 +229,7 @@ class NodeAttachmentStore:
         )
 
     @staticmethod
-    def _write_chunks(
-        file_fd: int, chunks: Iterable[bytes], maximum: int, deadline: float
-    ) -> tuple[int, str]:
+    def _write_chunks(file_fd: int, chunks: Iterable[bytes], maximum: int, deadline: float) -> tuple[int, str]:
         digest = hashlib.sha256()
         size = 0
         for chunk in chunks:
@@ -317,7 +315,7 @@ class NodeAttachmentStore:
             return AttachmentKind.IMAGE, image_format
         if extension == ".pdf" and declared_media_type == "application/pdf":
             return AttachmentKind.PDF, None
-        if extension in _TEXT_EXTENSIONS and declared_media_type in {"text/plain", "application/json"}:
+        if declared_media_type in _TEXT_MEDIA_TYPES.get(extension, ()):
             return AttachmentKind.TEXT, None
         raise AttachmentInvalid("attachment type is not supported")
 

@@ -18,24 +18,58 @@ from typing import Any, Literal
 from uuid import UUID
 
 from flask import Response, request, stream_with_context
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from werkzeug.exceptions import NotFound
 
-from controllers.common.agent_session_wire import encode_session_event
+from controllers.common.agent_session_wire import (
+    ATTACHMENT_UPLOAD_PARAMS,
+    AgentMessageAckResponse,
+    AgentMessagePayload,
+    AttachmentContentQuery,
+    AttachmentErrorResponse,
+    AttachmentUploadResponse,
+    encode_session_event,
+    message_text_exceeds_limit,
+)
+from controllers.common.errors import NoFileUploadedError, TooManyFilesError
+from controllers.common.fields import BinaryFileResponse
+from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.web import web_ns
 from controllers.web.error import (
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
     ApprovalAuthorityTransferredHTTPError,
+    AttachmentConflictHTTPError,
+    AttachmentInvalidHTTPError,
+    AttachmentLimitExceededHTTPError,
+    AttachmentNotFoundHTTPError,
+    AttachmentTooLargeHTTPError,
+    AttachmentUnsupportedHTTPError,
+    AttachmentUploadUnavailableHTTPError,
+    EmptyMessageHTTPError,
     InteractionAlreadyResolvedHTTPError,
     InteractionNotFoundHTTPError,
+    MessageTooLargeHTTPError,
     RuntimeControlRejectedHTTPError,
     UnsupportedAttachmentHTTPError,
+    UploadNotFoundHTTPError,
+    UploadNotReadyHTTPError,
 )
 from controllers.web.wraps import WebApiResource
+from core.agent_sdk.application.attachments.errors import (
+    AttachmentConflict,
+    AttachmentInvalid,
+    AttachmentIOError,
+    AttachmentLimitExceeded,
+    AttachmentNotFound,
+    AttachmentStateUnavailable,
+    AttachmentTooLarge,
+    AttachmentUnsupported,
+    AttachmentUploadNotFound,
+    AttachmentUploadNotReady,
+)
 from core.agent_sdk.application.session_runtime.contracts import (
-    AttachmentRef,
     RuntimeInput,
     RuntimePrincipal,
     RuntimeRequest,
@@ -63,30 +97,12 @@ _MAX_ATTACHMENT_UPLOAD_BYTES = 15 * 1024 * 1024
 def _read_upload_with_limit(uploaded) -> bytes:
     content = uploaded.stream.read(_MAX_ATTACHMENT_UPLOAD_BYTES + 1)
     if len(content) > _MAX_ATTACHMENT_UPLOAD_BYTES:
-        from controllers.web.error import WorkspaceOperationTooLargeHTTPError
-
-        raise WorkspaceOperationTooLargeHTTPError()
+        raise AttachmentTooLargeHTTPError()
     return content
 
 
-class PublishedAttachmentPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: str
-    reference: str
-    name: str | None = None
-    media_type: str | None = None
-    metadata: dict = Field(default_factory=dict)
-
-
-class PublishedMessagePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    client_message_id: str
-    text: str = ""
-    attachments: list[PublishedAttachmentPayload] = Field(default_factory=list)
-    upload_ids: list[str] = Field(default_factory=list)
-    metadata: dict = Field(default_factory=dict)
+class PublishedMessagePayload(AgentMessagePayload):
+    pass
 
 
 class PublishedStopPayload(BaseModel):
@@ -119,6 +135,16 @@ class PublishedModelPayload(BaseModel):
 
     client_request_id: str
     model: str | None = None
+
+
+register_schema_models(web_ns, PublishedMessagePayload, AttachmentContentQuery)
+register_response_schema_models(
+    web_ns,
+    AttachmentUploadResponse,
+    AgentMessageAckResponse,
+    AttachmentErrorResponse,
+    BinaryFileResponse,
+)
 
 
 def build_runtime_facade():
@@ -164,6 +190,24 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise AppInstanceUnavailableHTTPError() from exc
     except UnsupportedAttachment as exc:
         raise UnsupportedAttachmentHTTPError() from exc
+    except AttachmentInvalid as exc:
+        raise AttachmentInvalidHTTPError() from exc
+    except AttachmentTooLarge as exc:
+        raise AttachmentTooLargeHTTPError() from exc
+    except AttachmentNotFound as exc:
+        raise AttachmentNotFoundHTTPError() from exc
+    except AttachmentUnsupported as exc:
+        raise AttachmentUnsupportedHTTPError() from exc
+    except AttachmentLimitExceeded as exc:
+        raise AttachmentLimitExceededHTTPError() from exc
+    except AttachmentUploadNotFound as exc:
+        raise UploadNotFoundHTTPError() from exc
+    except AttachmentUploadNotReady as exc:
+        raise UploadNotReadyHTTPError() from exc
+    except AttachmentConflict as exc:
+        raise AttachmentConflictHTTPError() from exc
+    except (AttachmentIOError, AttachmentStateUnavailable) as exc:
+        raise AttachmentUploadUnavailableHTTPError() from exc
     except InteractionNotFound as exc:
         raise InteractionNotFoundHTTPError() from exc
     except InteractionAlreadyResolved as exc:
@@ -176,8 +220,15 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
 
 @web_ns.route("/agent/sessions/<uuid:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content")
 class PublishedAttachmentContentApi(WebApiResource):
+    @web_ns.doc(params=query_params_from_model(AttachmentContentQuery), produces=["application/octet-stream"])
+    @web_ns.response(200, "Attachment content", web_ns.models[BinaryFileResponse.__name__])
+    @web_ns.response(404, "Attachment not found", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(413, "Attachment content too large", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(415, "Attachment unsupported", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(422, "Attachment invalid", web_ns.models[AttachmentErrorResponse.__name__])
     def get(self, app_model: App, end_user: EndUser, session_id: UUID, message_uuid: UUID, block_index: int):
-        download = request.args.get("download", "false").lower() == "true"
+        query = AttachmentContentQuery.model_validate(request.args.to_dict(flat=True))
+        download = query.download == "true"
         attachment = _translate_runtime_fault(
             lambda: build_runtime_facade().get_attachment_content(
                 _published_request(app_model, end_user),
@@ -194,12 +245,18 @@ class PublishedAttachmentContentApi(WebApiResource):
 
 @web_ns.route("/agent/attachments/uploads")
 class PublishedAttachmentUploadApi(WebApiResource):
+    @web_ns.doc(consumes=["multipart/form-data"], params=ATTACHMENT_UPLOAD_PARAMS)
+    @web_ns.response(201, "Attachment uploaded", web_ns.models[AttachmentUploadResponse.__name__])
+    @web_ns.response(400, "Exactly one file is required", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(413, "Attachment too large", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(422, "Attachment invalid", web_ns.models[AttachmentErrorResponse.__name__])
     def post(self, app_model: App, end_user: EndUser):
-        uploaded = request.files.get("file")
-        if uploaded is None or not uploaded.filename:
-            from werkzeug.exceptions import BadRequest
-
-            raise BadRequest("A single file is required")
+        uploaded_files = list(request.files.items(multi=True))
+        if not uploaded_files or not uploaded_files[0][1].filename:
+            raise NoFileUploadedError()
+        if len(uploaded_files) != 1 or uploaded_files[0][0] != "file":
+            raise TooManyFilesError()
+        uploaded = uploaded_files[0][1]
         from services.agent_runtime_composition import upload_agent_attachment
 
         metadata = _translate_runtime_fault(
@@ -210,7 +267,7 @@ class PublishedAttachmentUploadApi(WebApiResource):
                 content=_read_upload_with_limit(uploaded),
             )
         )
-        return metadata, 201
+        return AttachmentUploadResponse.model_validate(metadata).model_dump(mode="json"), 201
 
 
 @web_ns.route("/agent/sessions")
@@ -239,14 +296,21 @@ class PublishedSessionDetailApi(WebApiResource):
 
 @web_ns.route("/agent/sessions/<uuid:session_id>/messages")
 class PublishedSessionMessagesApi(WebApiResource):
+    @web_ns.expect(web_ns.models[PublishedMessagePayload.__name__])
+    @web_ns.response(200, "Message accepted", web_ns.models[AgentMessageAckResponse.__name__])
+    @web_ns.response(404, "Attachment upload not found", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(409, "Attachment upload not ready", web_ns.models[AttachmentErrorResponse.__name__])
+    @web_ns.response(422, "Invalid message attachment contract", web_ns.models[AttachmentErrorResponse.__name__])
     def post(self, app_model: App, end_user: EndUser, session_id: UUID):
         payload = PublishedMessagePayload.model_validate(request.get_json() or {})
+        if message_text_exceeds_limit(payload):
+            raise MessageTooLargeHTTPError()
+        if not payload.text.strip() and not payload.upload_ids:
+            raise EmptyMessageHTTPError()
         runtime_input = RuntimeInput(
-            client_message_id=payload.client_message_id,
+            client_message_id=str(payload.client_message_id),
             text=payload.text,
-            attachments=[AttachmentRef.model_validate(item.model_dump()) for item in payload.attachments],
             upload_ids=payload.upload_ids,
-            metadata=payload.metadata,
         )
         ack = _translate_runtime_fault(
             lambda: build_runtime_facade().send(
@@ -255,7 +319,12 @@ class PublishedSessionMessagesApi(WebApiResource):
                 runtime_input,
             )
         )
-        return ack.model_dump(mode="json"), 200
+        return AgentMessageAckResponse(
+            accepted=ack.accepted,
+            session_id=ack.session_id,
+            client_message_id=ack.client_message_id,
+            run_id=ack.run_id,
+        ).model_dump(mode="json"), 200
 
 
 @web_ns.route("/agent/sessions/<uuid:session_id>/events")

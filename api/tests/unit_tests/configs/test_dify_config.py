@@ -92,9 +92,9 @@ def test_dify_config(monkeypatch: pytest.MonkeyPatch):
     # default values
     assert config.EDITION == "SELF_HOSTED"
     assert config.API_COMPRESSION_ENABLED is False
-    assert config.AGENT_SHELL_ENABLED is True
     assert config.SENTRY_TRACES_SAMPLE_RATE == 1.0
     assert config.TEMPLATE_TRANSFORM_MAX_LENGTH == 400_000
+    assert config.AGENT_WORKSPACE_FILE_MAX_BYTES == 15 * 1024 * 1024
 
     # annotated field with custom configured value
     assert config.HTTP_REQUEST_MAX_READ_TIMEOUT == 300
@@ -119,6 +119,23 @@ def test_new_user_default_plugin_ids_are_parsed_from_env(monkeypatch: pytest.Mon
         "langgenius/openai",
         "langgenius/gemini",
     ]
+
+
+def test_agent_workspace_file_max_bytes_reads_positive_custom_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_basic_config_env(monkeypatch)
+    monkeypatch.setenv("AGENT_WORKSPACE_FILE_MAX_BYTES", "4096")
+
+    config = DifyConfig(_env_file=None)
+
+    assert config.AGENT_WORKSPACE_FILE_MAX_BYTES == 4096
+
+
+def test_agent_workspace_file_max_bytes_rejects_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_basic_config_env(monkeypatch)
+    monkeypatch.setenv("AGENT_WORKSPACE_FILE_MAX_BYTES", "0")
+
+    with pytest.raises(ValueError):
+        DifyConfig(_env_file=None)
 
 
 def test_plugin_remote_install_port_rejects_host_port_spec(monkeypatch: pytest.MonkeyPatch) -> None:

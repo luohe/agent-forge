@@ -962,7 +962,7 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
     if (errResp.status === 401) {
       if (!isClient) return Promise.reject(err)
 
-      const [parseErr, errRespData] = await asyncRunSafe<ResponseError>(errResp.json())
+      const [parseErr, errRespData] = await asyncRunSafe<ResponseError>(errResp.clone().json())
       if (parseErr) {
         window.location.href = buildSigninUrlWithRedirect()
         return Promise.reject(err)

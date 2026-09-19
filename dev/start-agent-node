@@ -24,6 +24,7 @@ export AGENT_NODE_INTERNAL_URL="${AGENT_NODE_INTERNAL_URL:-http://127.0.0.1:8100
 # G-12: keep the node agent off any public interface. Bind loopback in dev.
 export AGENT_NODE_BIND_HOST="${AGENT_NODE_BIND_HOST:-127.0.0.1}"
 export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"
+export AGENT_WORKSPACE_FILE_MAX_BYTES="${AGENT_WORKSPACE_FILE_MAX_BYTES:-15728640}"
 
 # --- App containers (dev defaults) ---
 # Slim Agent Runner image (Dockerfile `agent-runner` target): only the `runner`

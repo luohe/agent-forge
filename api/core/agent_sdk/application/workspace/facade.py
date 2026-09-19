@@ -39,6 +39,10 @@ class AgentWorkspaceFacade:
         self._instances = instances
         self._gateways = gateways
 
+    def capabilities(self, request: RuntimeRequest, *, file_max_bytes: int) -> dict[str, int]:
+        self._resolver.resolve(request)
+        return {"file_max_bytes": file_max_bytes}
+
     def list_dir(
         self,
         request: RuntimeRequest,

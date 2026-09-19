@@ -31,11 +31,19 @@ describe('parseSessionEvent', () => {
     expect(e?.neutral).toBe(false)
   })
 
-  it('parses message_accepted with client_message_id', () => {
+  it('parses message_accepted with its safe user snapshot', () => {
     const e = parseSessionEvent(
-      'data: {"event":"message_accepted","session_id":"s","run_id":"r","sequence":0,"client_message_id":"cmid"}',
+      'data: {"event":"message_accepted","session_id":"s","run_id":"r","sequence":0,"client_message_id":"cmid","message":{"id":"cmid","role":"user","content":"hello","created_at":0,"attachments":[{"kind":"image","name":"photo.png","media_type":"image/png","size":5,"previewable":true,"downloadable":false}]}}',
     )
-    expect(e).toMatchObject({ event: 'message_accepted', clientMessageId: 'cmid', sequence: 0 })
+    expect(e).toMatchObject({
+      event: 'message_accepted',
+      clientMessageId: 'cmid',
+      sequence: 0,
+      userMessage: { id: 'cmid', role: 'user', content: 'hello' },
+    })
+    expect(e?.raw).not.toHaveProperty('relative_path')
+    expect(e?.raw).not.toHaveProperty('sha256')
+    expect(e?.raw).not.toHaveProperty('claim_id')
   })
 
   it('normalizes blank protocol identifiers to null', () => {

@@ -25,6 +25,16 @@ export const zAccessTokenResultResponse = z.object({
 })
 
 /**
+ * AgentMessageAckResponse
+ */
+export const zAgentMessageAckResponse = z.object({
+  accepted: z.boolean(),
+  client_message_id: z.string(),
+  run_id: z.string().nullish(),
+  session_id: z.string(),
+})
+
+/**
  * AppAccessModeQuery
  */
 export const zAppAccessModeQuery = z.object({
@@ -58,6 +68,35 @@ export const zAppMode = z.enum([
  */
 export const zAppPermissionQuery = z.object({
   appId: z.string(),
+})
+
+/**
+ * AttachmentContentQuery
+ */
+export const zAttachmentContentQuery = z.object({
+  download: z.enum(['false', 'true']).optional().default('false'),
+})
+
+/**
+ * AttachmentErrorResponse
+ */
+export const zAttachmentErrorResponse = z.object({
+  code: z.string(),
+  message: z.string(),
+  status: z.int(),
+})
+
+/**
+ * AttachmentUploadResponse
+ */
+export const zAttachmentUploadResponse = z.object({
+  expires_at: z.int().gte(0).optional().default(0),
+  height: z.int().gte(1).nullish(),
+  media_type: z.string(),
+  name: z.string(),
+  size: z.int().gte(0),
+  upload_id: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
+  width: z.int().gte(1).nullish(),
 })
 
 /**
@@ -414,6 +453,18 @@ export const zPluginInstallationPermissionModel = z.object({
 })
 
 /**
+ * PublishedMessagePayload
+ */
+export const zPublishedMessagePayload = z.object({
+  client_message_id: z.string(),
+  text: z.string().optional().default(''),
+  upload_ids: z
+    .array(z.string().regex(/^[A-Za-z0-9_-]{32,128}$/))
+    .max(5)
+    .optional(),
+})
+
+/**
  * RemoteFileInfo
  */
 export const zRemoteFileInfo = z.object({
@@ -757,6 +808,13 @@ export const zWebAppSiteResponse = z.object({
 })
 
 /**
+ * WorkspaceCapabilitiesResponse
+ */
+export const zWorkspaceCapabilitiesResponse = z.object({
+  file_max_bytes: z.int().gt(0),
+})
+
+/**
  * WorkspaceDeleteResponse
  */
 export const zWorkspaceDeleteResponse = z.object({
@@ -880,6 +938,15 @@ export const zWebMessageInfiniteScrollPaginationWritable = z.object({
   limit: z.int(),
 })
 
+export const zPostAgentAttachmentsUploadsBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
+
+/**
+ * Attachment uploaded
+ */
+export const zPostAgentAttachmentsUploadsResponse = zAttachmentUploadResponse
+
 /**
  * Success
  */
@@ -921,14 +988,34 @@ export const zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse
   z.unknown(),
 )
 
+export const zPostAgentSessionsBySessionIdMessagesBody = zPublishedMessagePayload
+
 export const zPostAgentSessionsBySessionIdMessagesPath = z.object({
   session_id: z.uuid(),
 })
 
 /**
- * Success
+ * Message accepted
  */
-export const zPostAgentSessionsBySessionIdMessagesResponse = z.record(z.string(), z.unknown())
+export const zPostAgentSessionsBySessionIdMessagesResponse = zAgentMessageAckResponse
+
+export const zGetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentPath =
+  z.object({
+    block_index: z.int(),
+    message_uuid: z.uuid(),
+    session_id: z.uuid(),
+  })
+
+export const zGetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentQuery =
+  z.object({
+    download: z.enum(['false', 'true']).optional().default('false'),
+  })
+
+/**
+ * Attachment content
+ */
+export const zGetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponse =
+  zBinaryFileResponse
 
 export const zPostAgentSessionsBySessionIdRuntimeModelPath = z.object({
   session_id: z.uuid(),
@@ -959,6 +1046,11 @@ export const zPostAgentSessionsBySessionIdStopPath = z.object({
  * Success
  */
 export const zPostAgentSessionsBySessionIdStopResponse = z.record(z.string(), z.unknown())
+
+/**
+ * Workspace capabilities
+ */
+export const zGetAgentWorkspaceCapabilitiesResponse = zWorkspaceCapabilitiesResponse
 
 export const zDeleteAgentWorkspaceDirectoryQuery = z.object({
   path: z.string(),

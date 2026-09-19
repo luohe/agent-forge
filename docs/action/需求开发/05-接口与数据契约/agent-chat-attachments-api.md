@@ -119,7 +119,7 @@ Content-Type: application/json
 规则：
 
 - 空文本且 `upload_ids` 为空返回 422。
-- `client_message_id` 必须是 UUID v4，仅用于请求幂等、claim 关联和前端乐观消息；Claude raw user envelope 不指定顶层 `uuid`，`user_message_uuid` 由 SDK 生成并在本轮完成事件中回传。
+- `client_message_id` 必须是 UUID v4，仅用于请求幂等、claim 关联和前端乐观消息；Claude raw user envelope 不指定顶层 `uuid`，SDK 生成的权威 UUID 统一由 `message.id` 表达。
 - `upload_ids` 保持用户选择顺序，不允许重复。
 - 服务端验证归属、状态、TTL、数量和大小后，原子构造一次完整 Runtime 输入。
 - 任一 upload 无效时整条消息不进入 Claude，不允许部分成功。
@@ -132,16 +132,30 @@ ACK 统一返回：
   "accepted": true,
   "session_id": "...",
   "client_message_id": "...",
-  "user_message_uuid": null,
   "run_id": null
 }
 ```
 
-HTTP ACK 仅表示进入 Runner 队列，不表示 transcript 已提交，因此 `user_message_uuid` 和 `run_id` 均可为 `null`。真实 `run_id` 仍由 `message_accepted` SSE 返回；本轮 Result 后新增 `message_committed` 事件：
+HTTP ACK 仅表示进入 Runner 队列，不表示 transcript 已提交，因此 `run_id` 可为 `null`。真实 `run_id` 仍由 `message_accepted` SSE 返回。`message_accepted.message` 携带可安全渲染的用户消息快照（正文与附件名称、媒体类型、尺寸、预览能力），不包含 `relative_path`、`sha256`、claim 或 upload 标识；本轮 Result 与 UUID correlation 成功后，`message_committed.message` 携带与历史消息 DTO 相同的权威投影，权威 UUID 仅使用 `message.id`：
 
 ```json
-{"type":"message_committed","client_message_id":"...","user_message_uuid":"SDK UUID","run_id":"..."}
+{
+  "event": "message_committed",
+  "client_message_id": "...",
+  "run_id": "...",
+  "message": {
+    "id": "SDK UUID",
+    "role": "user",
+    "content": "分析这个文件",
+    "created_at": 0,
+    "run_id": null,
+    "tool_events": [],
+    "attachments": [{ "block_index": 0, "downloadable": true }]
+  }
+}
 ```
+
+SSE 不提供持久重放；首次订阅和重连仍通过历史接口 hydrate，并按权威 `message.id`、`client_message_id` 和用户内容回退匹配去重，同时保留尚未进入历史的 optimistic turn。若成功 Result 后的有界 transcript 扫描仍看不到权威投影，本轮不编造 UUID 或附件 block index，也不发送 `message_committed`；`message_end` 结束 sending 状态，随后由历史 hydrate/reconcile 补回权威消息。附件 consume/rollback 独立以真实 SDK Result 经内部 completion endpoint 上报，不依赖 SSE 或 transcript 富化成功。
 
 Claude Agent SDK 0.2.152 contract probe 已证明调用方 UUID 跨 resume 不稳定、SDK 生成 UUID 跨 resume 稳定，且应用主动提交的用户消息不会作为 live `UserMessage` 回显。
 

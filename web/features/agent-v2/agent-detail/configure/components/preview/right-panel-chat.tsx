@@ -68,7 +68,7 @@ export function AgentConfigureRightPanelChat({
     />
   ) : (
     <AgentWorkspaceShell
-      conversation={(sidebarCollapsed) => (
+      conversation={(sidebarCollapsed, active) => (
         <AgentPreviewSessionChat
           agentId={props.agentId}
           agentName={props.agentName}
@@ -78,6 +78,7 @@ export function AgentConfigureRightPanelChat({
           agentSoulConfig={previewAgentSoulConfig}
           sessionId={conversationId}
           disabled={props.disabled}
+          active={active}
           sidebarCollapsed={sidebarCollapsed}
           controllerRef={props.controllerRef}
           onSessionIdChange={handleConversationIdChange}

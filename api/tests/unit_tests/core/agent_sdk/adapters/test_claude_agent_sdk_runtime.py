@@ -40,6 +40,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
     SdkMessageTranslator,
     build_options,
 )
+from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkResult,
     SdkTextDelta,
@@ -352,20 +353,157 @@ def test_tool_result_block_maps_to_tool_event() -> None:
     assert events[0].tool_use_id == "tu-1"
 
 
-def test_single_tool_result_carries_user_message_structured_result() -> None:
+def test_single_edit_result_normalizes_camel_case_structured_patch() -> None:
     t = SdkMessageTranslator()
+    t.translate(_assistant_tool_use("tu-1", name="Edit"))
     out = t.translate(
         _user_tool_result(
             "tu-1",
-            tool_use_result={"task": {"id": "1", "subject": "Add task list"}},
+            tool_use_result={
+                "structuredPatch": [
+                    {
+                        "oldStart": 79,
+                        "oldLines": 2,
+                        "newStart": 82,
+                        "newLines": 2,
+                        "lines": [" context", "-old", "+new"],
+                    }
+                ],
+                "originalFile": "secret source must not cross the boundary",
+            },
         )
     )
 
     event = next(m for m in out if isinstance(m, SdkToolEvent))
     assert event.payload == {
         "content": "ok",
-        "structured_result": {"task": {"id": "1", "subject": "Add task list"}},
+        "structured_result": {
+            "kind": "edit_patch",
+            "version": 1,
+            "file_path": "/x",
+            "hunks": [
+                {
+                    "old_start": 79,
+                    "old_lines": 2,
+                    "new_start": 82,
+                    "new_lines": 2,
+                    "lines": [" context", "-old", "+new"],
+                }
+            ],
+            "truncated": False,
+        },
     }
+    assert "originalFile" not in repr(event.payload)
+
+
+def test_edit_patch_normalizer_accepts_snake_case_and_rejects_invalid_or_oversize() -> None:
+    valid = {
+        "structured_patch": [{"old_start": 1, "old_lines": 1, "new_start": 1, "new_lines": 1, "lines": ["-a", "+b"]}]
+    }
+    assert car._normalize_edit_tool_result(valid, {"file_path": "/x"}, succeeded=True) is not None
+    assert car._normalize_edit_tool_result({"structuredPatch": "bad"}, {"file_path": "/x"}, succeeded=True) is None
+    assert (
+        car._normalize_edit_tool_result(
+            {"structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]},
+            {"file_path": "/x"},
+            succeeded=True,
+        )
+        is None
+    )
+    assert (
+        car._normalize_edit_tool_result(
+            {"structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["a", "+b"]}]},
+            {"file_path": "/x"},
+            succeeded=True,
+        )
+        is None
+    )
+    assert (
+        car._normalize_edit_tool_result(
+            {
+                "structuredPatch": [
+                    {
+                        "oldStart": 1,
+                        "oldLines": 1,
+                        "newStart": 1,
+                        "newLines": 0,
+                        "lines": [f"-{('x' * (car._EDIT_PATCH_MAX_LINE_BYTES + 1))}"],
+                    }
+                ]
+            },
+            {"file_path": "/x"},
+            succeeded=True,
+        )
+        is None
+    )
+
+
+def test_edit_patch_rejects_unpaired_surrogates_in_path_and_lines() -> None:
+    valid_patch = {
+        "structuredPatch": [
+            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
+        ]
+    }
+    surrogate_line_patch = {
+        "structuredPatch": [
+            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-\ud800"]}
+        ]
+    }
+
+    assert car._normalize_edit_tool_result(valid_patch, {"file_path": "/\ud800"}, succeeded=True) is None
+    assert car._normalize_edit_tool_result(surrogate_line_patch, {"file_path": "/x"}, succeeded=True) is None
+
+
+def test_edit_patch_rejects_unsafe_integer_and_final_serialized_oversize(monkeypatch) -> None:
+    unsafe = {
+        "structuredPatch": [
+            {"oldStart": 10**3000, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-a"]}
+        ]
+    }
+    assert car._normalize_edit_tool_result(unsafe, {"file_path": "/x"}, succeeded=True) is None
+
+    monkeypatch.setattr(car, "_EDIT_PATCH_MAX_BYTES", 150)
+    structurally_small = {
+        "structuredPatch": [
+            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
+        ]
+    }
+    assert car._normalize_edit_tool_result(structurally_small, {"file_path": "/x"}, succeeded=True) is None
+
+
+def test_realtime_duplicate_edit_tool_use_id_never_generates_artifact() -> None:
+    translator = SdkMessageTranslator()
+    translator.translate(_assistant_tool_use("tu-duplicate", name="Edit"))
+    translator.translate(_assistant_tool_use("tu-duplicate", name="Edit"))
+
+    events = translator.translate(
+        _user_tool_result(
+            "tu-duplicate",
+            tool_use_result={
+                "structuredPatch": [
+                    {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
+                ]
+            },
+        )
+    )
+
+    assert "structured_result" not in events[0].payload
+    assert "tu-duplicate" in translator._ambiguous_edit_ids
+
+
+def test_pending_edit_args_are_cleared_on_result_and_bounded() -> None:
+    translator = SdkMessageTranslator()
+    for index in range(car._PENDING_EDIT_ARGS_MAX + 1):
+        translator.translate(_assistant_tool_use(f"tu-{index}", name="Edit"))
+    assert translator._pending_edit_args == {}
+    assert len(translator._seen_edit_ids) == car._PENDING_EDIT_ARGS_MAX
+    assert translator._edit_tracking_saturated is True
+
+    translator.translate(_success_result())
+    assert translator._pending_edit_args == {}
+    assert translator._seen_edit_ids == set()
+    assert translator._ambiguous_edit_ids == set()
+    assert translator._edit_tracking_saturated is False
 
 
 def test_structured_result_is_not_duplicated_across_multiple_tool_results() -> None:
@@ -554,6 +692,12 @@ class FakeClaudeSDKClient:
         await self._inbox.put(self._end)
 
 
+def _runtime_session_with_sdk_id() -> tuple[car._ClaudeRuntimeSession, FakeClaudeSDKClient]:
+    fake = FakeClaudeSDKClient()
+    session = car._ClaudeRuntimeSession(fake, directory=WORKSPACE_CWD, sdk_session_id="sdk-1")
+    return session, fake
+
+
 def test_open_connects_and_send_queries() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
@@ -561,14 +705,250 @@ def test_open_connects_and_send_queries() -> None:
         session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
         assert fake.connect_calls == 1
 
-        await session.send("hello")
-        assert fake.query_calls == ["hello"]
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+        assert len(fake.query_calls) == 1
+        assert isinstance(fake.query_calls[0], car._RawUserMessage)
 
         await session.interrupt()
         assert fake.interrupt_calls == 1
 
         await session.disconnect()
         assert fake.disconnect_calls == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("media_type", ["text/csv", "text/markdown"])
+def test_session_send_normalizes_text_attachment_media_type_in_query_payload(monkeypatch, media_type: str) -> None:
+    async def run() -> None:
+        monkeypatch.setattr(car.Path, "read_bytes", lambda path: "名称,数量\n苹果,2".encode())
+        attachment = RuntimeAttachment(
+            upload_id="upload-text",
+            relative_path="attachments/report.csv",
+            original_name="原始报告.csv",
+            kind="text",
+            media_type=media_type,
+            size=23,
+            sha256="a" * 64,
+        )
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", attachments=[attachment]))
+
+        [query] = fake.query_calls
+        [payload] = [item async for item in query]
+        assert payload == {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "document",
+                        "source": {"type": "text", "media_type": "text/plain", "data": "名称,数量\n苹果,2"},
+                        "title": "原始报告.csv",
+                    }
+                ],
+            },
+        }
+        assert attachment.media_type == media_type
+
+    asyncio.run(run())
+
+
+def test_session_send_preserves_pdf_and_image_wire_media_types(monkeypatch) -> None:
+    file_contents = {"report.pdf": b"%PDF-1.7", "diagram.png": b"png-bytes"}
+
+    async def run() -> None:
+        monkeypatch.setattr(car.Path, "read_bytes", lambda path: file_contents[path.name])
+        attachments = [
+            RuntimeAttachment(
+                upload_id="upload-pdf",
+                relative_path="attachments/report.pdf",
+                original_name="report.pdf",
+                kind="pdf",
+                media_type="application/pdf",
+                size=8,
+                sha256="b" * 64,
+            ),
+            RuntimeAttachment(
+                upload_id="upload-image",
+                relative_path="attachments/diagram.png",
+                original_name="diagram.png",
+                kind="image",
+                media_type="image/png",
+                size=9,
+                sha256="c" * 64,
+            ),
+        ]
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", attachments=attachments))
+
+        [query] = fake.query_calls
+        [payload] = [item async for item in query]
+        assert payload["message"]["content"] == [
+            {
+                "type": "document",
+                "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0xLjc="},
+                "title": "report.pdf",
+            },
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/png", "data": "cG5nLWJ5dGVz"},
+            },
+        ]
+
+    asyncio.run(run())
+
+
+def test_session_send_rejects_non_utf8_text_attachment(monkeypatch) -> None:
+    async def run() -> None:
+        monkeypatch.setattr(car.Path, "read_bytes", lambda path: b"\xff")
+        attachment = RuntimeAttachment(
+            upload_id="upload-text",
+            relative_path="attachments/note.txt",
+            original_name="note.txt",
+            kind="text",
+            media_type="text/csv",
+            size=1,
+            sha256="d" * 64,
+        )
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        with pytest.raises(UnicodeDecodeError):
+            await session.send(RuntimeUserInput(client_message_id="message-1", attachments=[attachment]))
+        assert fake.query_calls == []
+
+    asyncio.run(run())
+
+
+def test_user_uuid_correlation_retries_when_result_precedes_transcript_write(monkeypatch) -> None:
+    async def run() -> None:
+        snapshots = [[], [], [_hist_user_text("user-1", "hello")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0, 0.0))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        assert (await session.current_user_message()).id == "user-1"
+
+    asyncio.run(run())
+
+
+def test_user_uuid_correlation_assigns_batch_flush_in_fifo_order(monkeypatch) -> None:
+    async def run() -> None:
+        snapshots = [
+            [],
+            [],
+            [_hist_user_text("user-1", "first"), _hist_user_text("user-2", "second")],
+        ]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="first"))
+        await session.send(RuntimeUserInput(client_message_id="message-2", text="second"))
+
+        assert (await session.current_user_message()).id == "user-1"
+        assert (await session.current_user_message()).id == "user-2"
+        assert await session.current_user_message() is None
+
+    asyncio.run(run())
+
+
+def test_runtime_session_reads_authoritative_user_message_by_uuid(monkeypatch) -> None:
+    async def run() -> None:
+        message = _FakeSessionMessage(
+            "user",
+            "user-1",
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": "image/png", "data": "aGk="},
+                    },
+                    {"type": "text", "text": "hello"},
+                ],
+            },
+        )
+        snapshots = [[], [message]]
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+        projected = await session.current_user_message()
+
+        assert projected is not None
+        assert projected.id == "user-1"
+        assert projected.content == "hello"
+        assert projected.attachments[0]["block_index"] == 0
+        assert projected.attachments[0]["downloadable"] is True
+
+    asyncio.run(run())
+
+
+def test_user_uuid_correlation_does_not_reuse_consumed_uuid(monkeypatch) -> None:
+    async def run() -> None:
+        snapshots = [[], [_hist_user_text("user-1", "hello")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        assert (await session.current_user_message()).id == "user-1"
+        assert await session.current_user_message() is None
+
+    asyncio.run(run())
+
+
+def test_user_message_correlation_timeout_degrades_without_shifting_or_growing(monkeypatch, caplog) -> None:
+    async def run() -> None:
+        snapshots = [[], [], [_hist_user_text("late-user", "first")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="sensitive body"))
+        assert await session.current_user_message() is None
+        await session.send(RuntimeUserInput(client_message_id="message-2", text="second"))
+
+        assert await session.current_user_message() is None
+        assert len(session._user_message_claims) == 0
+        assert "session_id=sdk-1" in caplog.text
+        assert "sensitive body" not in caplog.text
+
+    asyncio.run(run())
+
+
+def test_user_message_correlation_uses_history_projection_to_exclude_task_notification(monkeypatch) -> None:
+    async def run() -> None:
+        notification = _task_notification("task-1", "tu-bg", "completed")
+        snapshots = [
+            [_hist_assistant("a-1", "msg-A", [_tool_use_block("tu-bg", "Bash", {"command": "sleep 1"})])],
+            [
+                _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-bg", "Bash", {"command": "sleep 1"})]),
+                _hist_user_text("notification", notification),
+                _hist_user_text("user-1", "hello"),
+            ],
+        ]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        projected = await session.current_user_message()
+        assert projected is not None
+        assert projected.id == "user-1"
 
     asyncio.run(run())
 
@@ -939,6 +1319,158 @@ def test_session_reader_projects_plain_text_turn(monkeypatch) -> None:
         "run_id": "msg-A",
         "tool_events": [],
     }
+
+
+def test_session_reader_recovers_normalized_edit_patch_from_current_transcript(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(
+        "not json\n"
+        + '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu-edit","content":"ok"}]},'
+        + '"toolUseResult":{"structuredPatch":[{"oldStart":79,"oldLines":1,"newStart":82,"newLines":1,'
+        + '"lines":["-before","+after"]}],"originalFile":"private"}}\n',
+        encoding="utf-8",
+    )
+    messages = [
+        _hist_assistant(
+            "a-1", "msg-A", [_tool_use_block("tu-edit", "Edit", {"file_path": "/workspace/a.ts", "replace_all": True})]
+        ),
+        _hist_tool_result("u-1", "tu-edit", "ok"),
+    ]
+    monkeypatch.setattr(car, "get_session_messages", lambda requested, directory=None: messages)
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    async def read():
+        return await car.ClaudeSdkSessionReader(directory="/workspace").get_session_messages(session_id)
+
+    rows = asyncio.run(read())
+    artifact = rows[0]["tool_events"][0]["structured_result"]
+    assert artifact["file_path"] == "/workspace/a.ts"
+    assert artifact["hunks"][0]["old_start"] == 79
+    assert artifact["hunks"][0]["new_start"] == 82
+    assert "originalFile" not in repr(rows)
+
+
+def test_session_reader_ignores_surrogate_patch_without_failing_history(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(
+        '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu-edit"}]},'
+        '"toolUseResult":{"structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":0,'
+        '"lines":["-\\ud800"]}]}}\n',
+        encoding="utf-8",
+    )
+    messages = [
+        _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-edit", "Edit", {"file_path": "/workspace/a.ts"})]),
+        _hist_tool_result("u-1", "tu-edit", "ok"),
+    ]
+    monkeypatch.setattr(car, "get_session_messages", lambda requested, directory=None: messages)
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    async def read():
+        return await car.ClaudeSdkSessionReader(directory="/workspace").get_session_messages(session_id)
+
+    rows = asyncio.run(read())
+    assert rows[0]["tool_events"][0]["result"] == "ok"
+    assert "structured_result" not in rows[0]["tool_events"][0]
+
+
+def test_transcript_patch_reader_bounds_lines_bytes_and_candidates(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "bounded.jsonl"
+    oversized = b"{" + (b"x" * 1_000) + b"}\n"
+    candidate = (
+        b'{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu-ok"}]},'
+        b'"toolUseResult":{"structuredPatch":[]}}\n'
+    )
+    transcript.write_bytes(oversized + candidate)
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_LINE_BYTES", 256)
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_SCAN_BYTES", len(oversized) + len(candidate))
+
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {"tu-ok": {"structuredPatch": []}}
+
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_SCAN_BYTES", len(oversized))
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_skips_bad_utf8_and_bad_json(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "malformed.jsonl"
+    transcript.write_bytes(b"\xff\xfe\nnot-json\n")
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_stops_before_parsing_line_after_candidate_budget(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "candidates.jsonl"
+    transcript.write_text(
+        "".join(
+            f'{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"tu-{index}"}}]}},'
+            '"toolUseResult":{"structuredPatch":[]}}\n'
+            for index in range(3)
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+    monkeypatch.setattr(car, "_TRANSCRIPT_MAX_CANDIDATES", 2)
+    real_loads = car.json.loads
+    parse_calls = 0
+
+    def bounded_loads(value):
+        nonlocal parse_calls
+        parse_calls += 1
+        if parse_calls > 2:
+            raise AssertionError("line after candidate budget must not be parsed")
+        return real_loads(value)
+
+    monkeypatch.setattr(car.json, "loads", bounded_loads)
+
+    results = car._read_transcript_tool_results(session_id, "/workspace")
+    assert list(results) == ["tu-0", "tu-1"]
+    assert parse_calls == 2
+
+
+def test_transcript_patch_reader_rejects_duplicate_tool_use_ids(monkeypatch, tmp_path) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / "duplicates.jsonl"
+    candidate = (
+        '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"tu-duplicate"}}]}},'
+        '"toolUseResult":{result}}}\n'
+    )
+    transcript.write_text(
+        candidate.format(result='{"structuredPatch":[]}')
+        + candidate.format(result='{"structuredPatch":[]}')
+        + candidate.format(result='{"structuredPatch":[{"conflict":true}]}'),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_fails_closed_for_private_helper_runtime_error(monkeypatch) -> None:
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+
+    def fail(*args):
+        raise RuntimeError("private SDK drift")
+
+    monkeypatch.setattr(car, "_resolve_session_file_path", fail)
+    assert car._read_transcript_tool_results(session_id, "/workspace") == {}
+
+
+def test_transcript_patch_reader_rejects_path_like_session_id(monkeypatch) -> None:
+    called = False
+
+    def resolve(*args):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(car, "_resolve_session_file_path", resolve)
+    assert car._read_transcript_tool_results("../../escape", "/workspace") == {}
+    assert called is False
 
 
 def test_session_reader_pairs_single_tool_into_tool_events(monkeypatch) -> None:

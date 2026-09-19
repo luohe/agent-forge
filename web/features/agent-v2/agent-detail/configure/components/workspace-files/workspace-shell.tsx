@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 type WorkspaceModule = 'sessions' | 'files'
 
 type AgentWorkspaceShellProps = {
-  conversation: (sidebarCollapsed: boolean) => ReactNode
+  conversation: (sidebarCollapsed: boolean, active: boolean) => ReactNode
   files: (sidebarCollapsed: boolean) => ReactNode
 }
 
@@ -79,7 +79,7 @@ export function AgentWorkspaceShell({ conversation, files }: AgentWorkspaceShell
         </Tooltip>
       </nav>
       <div className="min-w-0 flex-1" hidden={activeModule !== 'sessions'}>
-        {conversation(sidebarCollapsed)}
+        {conversation(sidebarCollapsed, activeModule === 'sessions')}
       </div>
       <div className="min-w-0 flex-1" hidden={activeModule !== 'files'}>
         {files(sidebarCollapsed)}

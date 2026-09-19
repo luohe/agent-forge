@@ -1,0 +1,44 @@
+diff --git a/dist/index.js b/dist/index.js
+index 07036659fc11b8a3c9d300536631056ec3f58297..5199bd939f8888e81f96b4f7f814035fff2b106e 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2856,7 +2856,7 @@ function DesignMode({
+   (0, import_react3.useEffect)(() => {
+     const handleKeyDown = (e) => {
+       const target = e.target;
+-      const isTyping = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
++      const isTyping = target instanceof Element && (target.isContentEditable || target.closest('input, textarea, [role="textbox"], .monaco-editor') !== null);
+       if (isTyping) return;
+       if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
+         e.preventDefault();
+@@ -10597,7 +10597,7 @@ function PageFeedbackToolbarCSS({
+   (0, import_react8.useEffect)(() => {
+     const handleKeyDown = (e) => {
+       const target = e.target;
+-      const isTyping = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
++      const isTyping = target instanceof Element && (target.isContentEditable || target.closest('input, textarea, [role="textbox"], .monaco-editor') !== null);
+       if (e.key === "Escape") {
+         if (isDesignMode) {
+           if (activeDesignComponent) {
+diff --git a/dist/index.mjs b/dist/index.mjs
+index b6662bd6b8bcc9555e22a4d1a0de99198e0c11b5..bdd8cb356835c09df09a22925f11700dbb92e633 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -2772,7 +2772,7 @@ function DesignMode({
+   useEffect3(() => {
+     const handleKeyDown = (e) => {
+       const target = e.target;
+-      const isTyping = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
++      const isTyping = target instanceof Element && (target.isContentEditable || target.closest('input, textarea, [role="textbox"], .monaco-editor') !== null);
+       if (isTyping) return;
+       if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
+         e.preventDefault();
+@@ -10513,7 +10513,7 @@ function PageFeedbackToolbarCSS({
+   useEffect6(() => {
+     const handleKeyDown = (e) => {
+       const target = e.target;
+-      const isTyping = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
++      const isTyping = target instanceof Element && (target.isContentEditable || target.closest('input, textarea, [role="textbox"], .monaco-editor') !== null);
+       if (e.key === "Escape") {
+         if (isDesignMode) {
+           if (activeDesignComponent) {

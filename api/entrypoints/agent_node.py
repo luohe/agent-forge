@@ -107,6 +107,7 @@ def build_node_app(*, runner_token: str, control_token: str | None = None) -> we
         attachment_state_store=RedisAttachmentUploadStore(redis.from_url(_redis_url(dify_config))),
         control_token=control_token,
         apps_root=apps_root,
+        workspace_file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
         container_cleaner=cleaner,
     )
     _attach_heartbeat(app, node_id=node_id, internal_url=internal_url, apps_root=apps_root)

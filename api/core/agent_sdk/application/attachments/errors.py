@@ -13,6 +13,14 @@ class AttachmentTooLarge(AttachmentError):  # noqa: N818
     """The attachment exceeds its type-specific resource limit."""
 
 
+class AttachmentNotFound(AttachmentError):  # noqa: N818
+    """The requested transcript attachment is not available on the current chain."""
+
+
+class AttachmentUnsupported(AttachmentError):  # noqa: N818
+    """The requested transcript block or source type is unsupported."""
+
+
 class AttachmentLimitExceeded(AttachmentError):  # noqa: N818
     """A message exceeds its attachment count or encoded-size budget."""
 

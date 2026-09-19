@@ -16,6 +16,8 @@ export type WorkspaceCacheIdentity = Pick<WorkspaceTransport, 'surface' | 'cache
 
 export const workspaceRootKey = ({ surface, cacheIdentity }: WorkspaceCacheIdentity) =>
   ['agent-workspace', surface, cacheIdentity] as const
+export const capabilitiesKey = (identity: WorkspaceCacheIdentity) =>
+  [...workspaceRootKey(identity), 'capabilities'] as const
 export const directoryKey = (identity: WorkspaceCacheIdentity, path: string) =>
   [...workspaceRootKey(identity), 'directory', path] as const
 export const fileMetadataKey = (identity: WorkspaceCacheIdentity, path: string) =>
@@ -105,6 +107,15 @@ function workspaceDirectoryQueryOptions(transport: WorkspaceTransport, path: str
   }
 }
 
+export function useWorkspaceCapabilities(transport: WorkspaceTransport) {
+  return useQuery({
+    queryKey: capabilitiesKey(transport),
+    queryFn: ({ signal }) => transport.getCapabilities(signal),
+    retry: retryWorkspaceQuery,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+}
+
 export function useWorkspaceDirectory(transport: WorkspaceTransport, path: string) {
   return useQuery(workspaceDirectoryQueryOptions(transport, path))
 }
@@ -154,8 +165,6 @@ export function useWorkspaceMutations(transport: WorkspaceTransport) {
   const uploadFile = useMutation({
     mutationFn: ({ file, parentPath }: { file: File; parentPath: string }) =>
       transport.uploadFile(file, parentPath),
-    onSuccess: (entry) =>
-      invalidateWorkspacePaths(queryClient, transport, [getWorkspaceParentPath(entry.path)]),
   })
   const createDirectory = useMutation({
     mutationFn: transport.createDirectory,

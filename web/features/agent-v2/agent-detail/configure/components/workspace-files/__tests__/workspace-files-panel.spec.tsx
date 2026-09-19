@@ -1,13 +1,22 @@
 import type { WorkspaceTransport } from '../transport'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WORKSPACE_AUTOSAVE_WAIT, WorkspaceFilesPanel } from '../panel'
 
 const mocks = vi.hoisted(() => ({
+  capabilities: { data: { file_max_bytes: 15 * 1024 * 1024 }, error: undefined } as {
+    data?: { file_max_bytes: number }
+    error?: unknown
+  },
+  blurEditorText: vi.fn(),
+  blurEditorTextDispose: vi.fn(),
   createDirectory: vi.fn(),
   deleteDirectory: vi.fn(),
   deleteFile: vi.fn(),
+  editorDispose: vi.fn(),
+  editorDisposeSubscription: vi.fn(),
   fileRefetch: vi.fn(),
   rawRefetch: vi.fn(),
   move: vi.fn(),
@@ -15,12 +24,13 @@ const mocks = vi.hoisted(() => ({
   refreshWorkspace: vi.fn(),
   rename: vi.fn(),
   toastError: vi.fn(),
+  toastSuccess: vi.fn(),
   uploadFile: vi.fn(),
   writeFile: vi.fn(),
 }))
 
 vi.mock('@langgenius/dify-ui/toast', () => ({
-  toast: { error: mocks.toastError, success: vi.fn() },
+  toast: { error: mocks.toastError, success: mocks.toastSuccess },
 }))
 
 const fileResponses = new Map<string, object>()
@@ -62,6 +72,7 @@ const entries = [
 
 vi.mock('../hooks/use-workspace-files', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../hooks/use-workspace-files')>()),
+  useWorkspaceCapabilities: () => mocks.capabilities,
   useWorkspaceFile: (_transport: WorkspaceTransport, path?: string) => ({
     data: path ? fileResponses.get(path) : undefined,
     error: path ? fileReadError : undefined,
@@ -89,18 +100,44 @@ vi.mock('../hooks/use-workspace-files', async (importOriginal) => ({
 }))
 
 vi.mock('@monaco-editor/react', () => ({
-  default: ({ value, onChange }: { value?: string; onChange?: (value: string) => void }) => (
-    <textarea
-      aria-label="workspace editor"
-      value={value ?? ''}
-      onChange={(event) => onChange?.(event.target.value)}
-    />
-  ),
+  default: function MonacoEditorMock({
+    value,
+    onChange,
+    onMount,
+  }: {
+    value?: string
+    onChange?: (value: string) => void
+    onMount?: (editor: {
+      onDidBlurEditorText: (listener: () => void) => { dispose: () => void }
+      onDidDispose: (listener: () => void) => { dispose: () => void }
+    }) => void
+  }) {
+    useEffect(() => {
+      onMount?.({
+        onDidBlurEditorText: (listener) => {
+          mocks.blurEditorText(listener)
+          return { dispose: mocks.blurEditorTextDispose }
+        },
+        onDidDispose: (listener) => {
+          mocks.editorDispose(listener)
+          return { dispose: mocks.editorDisposeSubscription }
+        },
+      })
+    }, [onMount])
+    return (
+      <textarea
+        aria-label="workspace editor"
+        value={value ?? ''}
+        onChange={(event) => onChange?.(event.target.value)}
+      />
+    )
+  },
 }))
 
 const transport = {
   cacheIdentity: 'agent-1',
   surface: 'preview',
+  getCapabilities: vi.fn(),
   listDirectory: vi.fn(async (path: string) => ({
     entries: path === 'archive' ? [nestedEntry] : path ? [] : entries,
     next_cursor: null,
@@ -120,6 +157,8 @@ async function selectEntry(user: ReturnType<typeof userEvent.setup>, name: strin
 describe('WorkspaceFilesPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.capabilities.data = { file_max_bytes: 15 * 1024 * 1024 }
+    mocks.capabilities.error = undefined
     vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
       entries: path === 'archive' ? [nestedEntry] : path ? [] : entries,
       next_cursor: null,
@@ -204,18 +243,38 @@ describe('WorkspaceFilesPanel', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('hides the file tree sidebar while keeping the file content pane mounted', async () => {
+  it('hides the file tree sidebar without remounting it or the file content pane', async () => {
     const user = userEvent.setup()
     const view = renderPanel()
 
     await selectEntry(user, 'report.md')
-    expect(screen.getByRole('tree')).toBeInTheDocument()
+    const tree = screen.getByRole('tree')
     expect(await screen.findByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+    const directoryCalls = vi.mocked(transport.listDirectory).mock.calls.length
 
     view.rerender(<WorkspaceFilesPanel transport={transport} sidebarCollapsed />)
 
     expect(screen.queryByRole('tree')).not.toBeInTheDocument()
+    expect(screen.getByRole('tree', { hidden: true })).toBe(tree)
     expect(screen.getByRole('textbox', { name: 'workspace editor' })).toBeInTheDocument()
+
+    view.rerender(<WorkspaceFilesPanel transport={transport} />)
+
+    expect(screen.getByRole('tree')).toBe(tree)
+    expect(transport.listDirectory).toHaveBeenCalledTimes(directoryCalls)
+  })
+
+  it('saves on editor blur and disposes its listeners', async () => {
+    const user = userEvent.setup()
+    const view = renderPanel()
+
+    await selectEntry(user, 'report.md')
+    await screen.findByRole('textbox', { name: 'workspace editor' })
+
+    expect(mocks.blurEditorText).toHaveBeenCalledTimes(1)
+    view.unmount()
+    expect(mocks.blurEditorTextDispose).toHaveBeenCalledOnce()
+    expect(mocks.editorDisposeSubscription).toHaveBeenCalledOnce()
   })
 
   it('creates files inline and automatically saves edited content', async () => {
@@ -483,6 +542,116 @@ describe('WorkspaceFilesPanel', () => {
     fireEvent.change(input, { target: { files: [file] } })
 
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledWith({ file, parentPath: '' }))
+  })
+
+  it('uses the server default 15 MiB capability', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    const accepted = new File([new Uint8Array(15 * 1024 * 1024)], 'accepted.apk')
+    const oversized = new File([new Uint8Array(15 * 1024 * 1024 + 1)], 'oversized.apk')
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.upload' }),
+    )
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [accepted, oversized] } })
+
+    await waitFor(() =>
+      expect(mocks.uploadFile).toHaveBeenCalledWith({ file: accepted, parentPath: '' }),
+    )
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      'agentV2.agentDetail.configure.workspaceFiles.errorUploadTooLarge:{"limit":"15 MiB"}',
+    )
+  })
+
+  it('uses the server limit and accepts a file exactly at the limit', async () => {
+    const user = userEvent.setup()
+    mocks.capabilities.data = { file_max_bytes: 8 }
+    renderPanel()
+    const accepted = new File([new Uint8Array(8)], 'accepted.apk')
+    const oversized = new File([new Uint8Array(9)], 'oversized.apk')
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.upload' }),
+    )
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [accepted, oversized] } })
+
+    await waitFor(() =>
+      expect(mocks.uploadFile).toHaveBeenCalledWith({ file: accepted, parentPath: '' }),
+    )
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      'agentV2.agentDetail.configure.workspaceFiles.errorUploadTooLarge:{"limit":"8 B"}',
+    )
+  })
+
+  it('skips local preflight when capabilities loading fails', async () => {
+    const user = userEvent.setup()
+    mocks.capabilities.data = undefined
+    mocks.capabilities.error = new Error('capabilities unavailable')
+    renderPanel()
+    const apk = new File([new Uint8Array(16 * 1024 * 1024)], 'app.apk')
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.upload' }),
+    )
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [apk] } })
+
+    await waitFor(() =>
+      expect(mocks.uploadFile).toHaveBeenCalledWith({ file: apk, parentPath: '' }),
+    )
+  })
+
+  it('maps a backend 413 to the actual limit and keeps successful batch results', async () => {
+    const user = userEvent.setup()
+    const accepted = new File(['ok'], 'accepted.apk', {
+      type: 'application/vnd.android.package-archive',
+    })
+    const rejected = new File(['no'], 'rejected.apk', {
+      type: 'application/vnd.android.package-archive',
+    })
+    mocks.uploadFile.mockResolvedValueOnce(entries[0]).mockRejectedValueOnce(
+      new Response(JSON.stringify({ code: 'workspace_file_too_large' }), {
+        status: 413,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    renderPanel()
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.upload' }),
+    )
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [accepted, rejected] } })
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        'agentV2.agentDetail.configure.workspaceFiles.errorUploadTooLarge:{"limit":"15 MiB"}',
+      ),
+    )
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      'agentV2.agentDetail.configure.workspaceFiles.uploadFailed:{"failed":1,"total":2}',
+    )
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      'agentV2.agentDetail.configure.workspaceFiles.uploaded:{"count":1}',
+    )
+  })
+
+  it('handles a refresh failure without an unhandled rejection', async () => {
+    const user = userEvent.setup()
+    mocks.refreshWorkspace.mockRejectedValueOnce(new Error('refresh failed'))
+    renderPanel()
+
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.refresh' }),
+    )
+
+    expect(
+      await screen.findByText('agentV2.agentDetail.configure.workspaceFiles.operationFailed'),
+    ).toBeInTheDocument()
   })
 
   it('shows a too-large notice instead of the editor for a truncated file', async () => {

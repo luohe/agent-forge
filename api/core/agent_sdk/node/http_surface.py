@@ -6,12 +6,13 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from aiohttp import web
 from aiohttp.multipart import BodyPartReader
@@ -53,10 +54,13 @@ _PROXY_KEY = web.AppKey("runner_proxy", object)
 _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
-_ATTACHMENT_CLAIMS_KEY = web.AppKey("attachment_claims", dict)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
+_WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", int)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
+_JSON_BODY_SIZE_MULTIPLIER = 6
+_REQUEST_BODY_MARGIN_BYTES = 64 * 1024
+_UPLOAD_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 
 
 class _ContainerManagerLike(Protocol):
@@ -205,7 +209,9 @@ def _trusted_data_path(request: web.Request, value: object) -> str | None:
 async def _ensure(request: web.Request) -> web.Response:
     key = _key(request)
     instance_id, generation, data_path, runtime_env = await _lifecycle_body(request, require_path=True)
-    manager: _ContainerManagerLike = request.app[_MANAGER_KEY]
+    manager = cast(_ContainerManagerLike, request.app[_MANAGER_KEY])
+    if data_path is None:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
     try:
         await manager.ensure(
             key,
@@ -269,25 +275,34 @@ async def _messages(request: web.Request) -> web.Response:
     body = await request.json()
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
-    # Preserve the pre-attachment internal contract for callers that do not send
-    # upload_ids. Production Facade traffic always carries the trusted fence.
-    if "upload_ids" not in body and "tenant_id" not in body:
-        try:
-            result = await request.app[_PROXY_KEY].inject_message(key, session_id, body)
-        except RunnerNotReachableError:
-            return _container_gone_response()
-        return web.json_response(result)
     data_path = await _runtime_data_path(request, key)
     tenant_id = body.get("tenant_id")
     upload_ids = body.get("upload_ids", [])
     client_message_id = body.get("client_message_id")
+    try:
+        from uuid import UUID
+
+        client_message_uuid = UUID(client_message_id, version=4) if isinstance(client_message_id, str) else None
+        valid_client_message_id = (
+            client_message_uuid is not None
+            and client_message_uuid.version == 4
+            and isinstance(client_message_id, str)
+            and str(client_message_uuid) == client_message_id.lower()
+        )
+    except ValueError:
+        valid_client_message_id = False
+    if not isinstance(tenant_id, str) or not valid_client_message_id or not isinstance(upload_ids, list):
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
+        )
     if (
-        not isinstance(tenant_id, str)
-        or not isinstance(client_message_id, str)
-        or not isinstance(upload_ids, list)
-        or not all(isinstance(item, str) for item in upload_ids)
+        len(upload_ids) > 5
+        or len(upload_ids) != len(set(upload_ids))
+        or not all(isinstance(item, str) and _UPLOAD_ID_PATTERN.fullmatch(item) for item in upload_ids)
     ):
-        raise web.HTTPUnprocessableEntity(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+        raise web.HTTPUnprocessableEntity(
+            text=json.dumps({"code": "attachment_limit_exceeded"}), content_type="application/json"
+        )
 
     scope = AttachmentScope(tenant_id=tenant_id, app_id=key.app_id, runtime_role=key.role)
     state_store = request.app.get(_ATTACHMENT_STATE_STORE_KEY)
@@ -299,7 +314,31 @@ async def _messages(request: web.Request) -> web.Response:
             raise web.HTTPServiceUnavailable(
                 text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
             )
-        claim = await asyncio.to_thread(state_store.claim, scope, upload_ids, client_message_id)
+        from core.agent_sdk.application.attachments.errors import (
+            AttachmentLimitExceeded,
+            AttachmentStateUnavailable,
+            AttachmentUploadNotFound,
+            AttachmentUploadNotReady,
+        )
+
+        try:
+            claim = await asyncio.to_thread(state_store.claim, scope, upload_ids, client_message_id)
+        except AttachmentUploadNotFound as error:
+            raise web.HTTPNotFound(
+                text=json.dumps({"code": "upload_not_found"}), content_type="application/json"
+            ) from error
+        except AttachmentUploadNotReady as error:
+            raise web.HTTPConflict(
+                text=json.dumps({"code": "upload_not_ready"}), content_type="application/json"
+            ) from error
+        except AttachmentLimitExceeded as error:
+            raise web.HTTPUnprocessableEntity(
+                text=json.dumps({"code": "attachment_limit_exceeded"}), content_type="application/json"
+            ) from error
+        except AttachmentStateUnavailable as error:
+            raise web.HTTPServiceUnavailable(
+                text=json.dumps({"code": "attachment_upload_unavailable"}), content_type="application/json"
+            ) from error
         attachments = [
             {
                 "upload_id": item.upload_id,
@@ -314,10 +353,6 @@ async def _messages(request: web.Request) -> web.Response:
             }
             for item in claim.attachments
         ]
-    if claim is not None:
-        claim_state = (scope, tuple(upload_ids), data_path, claim.attachments)
-        request.app[_ATTACHMENT_CLAIMS_KEY][claim.claim_id] = claim_state
-        request.app[_ATTACHMENT_CLAIMS_KEY][client_message_id] = claim_state + (claim.claim_id,)
     runner_body = {
         "client_message_id": client_message_id,
         "text": body.get("text", ""),
@@ -328,8 +363,6 @@ async def _messages(request: web.Request) -> web.Response:
         result = await request.app[_PROXY_KEY].inject_message(key, session_id, runner_body)
     except Exception:
         if claim is not None:
-            request.app[_ATTACHMENT_CLAIMS_KEY].pop(claim.claim_id, None)
-            request.app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
             await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim.claim_id)
         raise
     return web.json_response(result)
@@ -379,63 +412,6 @@ async def _completion(request: web.Request) -> web.Response:
     return web.json_response({"completed": True})
 
 
-async def _consume_committed_attachments(app: web.Application, key: RuntimeInstanceKey, frame: bytes) -> None:
-    """Commit a claimed batch when the Runner confirms the SDK user message UUID."""
-    if not frame.startswith(b"data:"):
-        return
-    try:
-        payload = json.loads(frame[len(b"data:") :].strip())
-    except (TypeError, ValueError):
-        return
-    if not isinstance(payload, dict):
-        return
-    event_name = payload.get("event")
-    if event_name == "error":
-        client_message_id = payload.get("client_message_id")
-        claim = app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
-        if claim is not None:
-            scope, upload_ids, _data_path, _attachments, claim_id = claim
-            app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
-            state_store = app.get(_ATTACHMENT_STATE_STORE_KEY)
-            if state_store is not None:
-                try:
-                    await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim_id)
-                except Exception:
-                    logger.warning("failed to rollback attachment claim %s", claim_id, exc_info=True)
-        return
-    if event_name != "message_committed":
-        return
-    claim_id, upload_ids = payload.get("claim_id"), payload.get("upload_ids")
-    if not isinstance(claim_id, str) or not isinstance(upload_ids, list) or not upload_ids:
-        return
-    claim = app[_ATTACHMENT_CLAIMS_KEY].pop(claim_id, None)
-    if claim is None:
-        logger.warning("message_committed referenced an unknown attachment claim %s", claim_id)
-        return
-    scope, claimed_upload_ids, data_path, attachments = claim
-    client_message_id = payload.get("client_message_id")
-    if isinstance(client_message_id, str):
-        app[_ATTACHMENT_CLAIMS_KEY].pop(client_message_id, None)
-    if tuple(upload_ids) != claimed_upload_ids:
-        logger.error("message_committed upload ids do not match claim %s", claim_id)
-        return
-    state_store = app.get(_ATTACHMENT_STATE_STORE_KEY)
-    if state_store is None:
-        logger.error("message_committed cannot consume attachments: state store unavailable")
-        return
-    try:
-        await asyncio.to_thread(state_store.consume, scope, upload_ids, claim_id)
-        store = app[_ATTACHMENT_STORE_FACTORY_KEY](key, data_path, scope)
-        with store:
-            for attachment in attachments:
-                try:
-                    store.delete(attachment)
-                except Exception:
-                    logger.warning("failed to delete consumed attachment %s", attachment.upload_id, exc_info=True)
-    except Exception:
-        logger.warning("failed to consume committed attachment claim %s", claim_id, exc_info=True)
-
-
 async def _runs(request: web.Request) -> web.StreamResponse:
     """Eagerly open and relay one finite Runner Run stream."""
     key, session_id = _key(request), request.match_info["session_id"]
@@ -478,17 +454,8 @@ async def _events(request: web.Request) -> web.StreamResponse:
     )
     try:
         await response.prepare(request)
-        buffer = b""
         async for chunk in stream:
-            buffer += chunk
-            frames = buffer.split(b"\n\n")
-            buffer = frames.pop()
-            for frame in frames:
-                await _consume_committed_attachments(request.app, key, frame)
-                await response.write(frame + b"\n\n")
-        if buffer:
-            await _consume_committed_attachments(request.app, key, buffer)
-            await response.write(buffer)
+            await response.write(chunk)
         await response.write_eof()
     finally:
         await stream.close()
@@ -584,8 +551,13 @@ async def _session_messages(request: web.Request) -> web.Response:
 
 
 async def _attachment_content(request: web.Request) -> web.Response:
+    import aiohttp
+
     key, session_id = _key(request), request.match_info["session_id"]
     await _runtime_data_path(request, key)
+    raw_download = request.query.get("download", "false")
+    if raw_download not in {"true", "false"}:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     try:
         block_index = int(request.match_info["block_index"])
         if block_index < 0:
@@ -600,10 +572,20 @@ async def _attachment_content(request: web.Request) -> web.Response:
             session_id,
             request.match_info["message_uuid"],
             block_index,
-            download=request.query.get("download", "false").lower() == "true",
+            download=raw_download == "true",
         )
     except RunnerNotReachableError:
         return _container_gone_response()
+    except aiohttp.ClientResponseError as error:
+        code = {
+            404: "attachment_not_found",
+            413: "attachment_too_large",
+            415: "attachment_unsupported",
+            422: "attachment_invalid",
+        }.get(error.status)
+        if code is not None:
+            return web.json_response({"code": code}, status=error.status)
+        raise
     headers = {
         name: upstream_headers[name]
         for name in ("Content-Disposition", "X-Content-Type-Options", "Cache-Control")
@@ -658,8 +640,6 @@ def _page_json(page: WorkspacePage) -> dict[str, object]:
     }
 
 
-_TEXT_EDIT_MAX_BYTES = 1024 * 1024
-_RAW_READ_MAX_BYTES = 10 * 1024 * 1024
 _ACTIVE_MEDIA_TYPES = frozenset({"image/svg+xml", "text/css", "text/html", "text/javascript"})
 _MEDIA_TYPES = {
     "css": "text/css",
@@ -797,17 +777,19 @@ async def _workspace_entries(request: web.Request) -> web.Response:
 
 async def _workspace_file_read(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=_TEXT_EDIT_MAX_BYTES))
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=max_bytes))
     return web.json_response(_file_json(file))
 
 
 async def _workspace_file_raw(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=_RAW_READ_MAX_BYTES))
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=max_bytes))
     if file.truncated:
         raise web.HTTPRequestEntityTooLarge(
-            max_size=_RAW_READ_MAX_BYTES,
-            actual_size=file.entry.size or _RAW_READ_MAX_BYTES + 1,
+            max_size=max_bytes,
+            actual_size=file.entry.size or max_bytes + 1,
             text=json.dumps({"code": "workspace_file_too_large"}),
             content_type="application/json",
         )
@@ -833,10 +815,11 @@ async def _workspace_file_write(request: web.Request) -> web.Response:
     content = body.get("content")
     if not isinstance(content, str):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
-    encoded = content.encode()
-    if len(encoded) > 1024 * 1024:
+    encoded = content.encode("utf-8")
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    if len(encoded) > max_bytes:
         raise web.HTTPRequestEntityTooLarge(
-            max_size=1024 * 1024,
+            max_size=max_bytes,
             actual_size=len(encoded),
             text=json.dumps({"code": "workspace_file_too_large"}),
             content_type="application/json",
@@ -869,11 +852,12 @@ async def _workspace_file_upload(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
 
     content = bytearray()
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
     while chunk := await field.read_chunk():
         content.extend(chunk)
-        if len(content) > _TEXT_EDIT_MAX_BYTES:
+        if len(content) > max_bytes:
             raise web.HTTPRequestEntityTooLarge(
-                max_size=_TEXT_EDIT_MAX_BYTES,
+                max_size=max_bytes,
                 actual_size=len(content),
                 text=json.dumps({"code": "workspace_file_too_large"}),
                 content_type="application/json",
@@ -954,11 +938,12 @@ async def _files_upload(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
     filename = os.path.basename(field.filename or "file") or "file"
     content = bytearray()
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
     while chunk := await field.read_chunk():
         content.extend(chunk)
-        if len(content) > 1024 * 1024:
+        if len(content) > max_bytes:
             raise web.HTTPRequestEntityTooLarge(
-                max_size=1024 * 1024,
+                max_size=max_bytes,
                 actual_size=len(content),
                 text=json.dumps({"code": "workspace_file_too_large"}),
                 content_type="application/json",
@@ -1024,7 +1009,7 @@ async def _attachment_upload(request: web.Request) -> web.Response:
             text=json.dumps({"code": "attachment_invalid"}), content_type="application/json"
         ) from error
     if not isinstance(field, BodyPartReader) or field.name != "file" or not field.filename:
-        raise web.HTTPBadRequest(text=json.dumps({"code": "attachment_invalid"}), content_type="application/json")
+        raise web.HTTPBadRequest(text=json.dumps({"code": "no_file_uploaded"}), content_type="application/json")
 
     upload_id = token_urlsafe(32)
     media_type = field.headers.get("Content-Type", "application/octet-stream").split(";", 1)[0].strip().lower()
@@ -1037,7 +1022,7 @@ async def _attachment_upload(request: web.Request) -> web.Response:
                 await chunks.put(chunk)
             if await reader.next() is not None:
                 raise web.HTTPBadRequest(
-                    text=json.dumps({"code": "attachment_invalid"}), content_type="application/json"
+                    text=json.dumps({"code": "too_many_files"}), content_type="application/json"
                 )
         finally:
             await chunks.put(None)
@@ -1137,6 +1122,7 @@ def create_node_app(
     runner_proxy: _RunnerProxyLike,
     file_store_factory: Callable[[RuntimeInstanceKey, str | None], Any],
     apps_root: str,
+    workspace_file_max_bytes: int = 15 * 1024 * 1024,
     container_cleaner: _ContainerCleaner | None = None,
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, object], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
@@ -1144,12 +1130,15 @@ def create_node_app(
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
-    app = web.Application(middlewares=[_authenticate_control_plane])
+    if workspace_file_max_bytes < 1:
+        raise ValueError("workspace_file_max_bytes must be positive")
+    client_max_size = workspace_file_max_bytes * _JSON_BODY_SIZE_MULTIPLIER + _REQUEST_BODY_MARGIN_BYTES
+    app = web.Application(client_max_size=client_max_size, middlewares=[_authenticate_control_plane])
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
-    app[_ATTACHMENT_CLAIMS_KEY] = {}
+    app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
     if attachment_state_store is not None:

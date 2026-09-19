@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPreviewWorkspaceTransport, createPublishedWorkspaceTransport } from '../transport'
 
 const clientMocks = vi.hoisted(() => ({
+  previewCapabilities: vi.fn(),
   previewUpload: vi.fn(),
+  publishedCapabilities: vi.fn(),
   publishedUpload: vi.fn(),
 }))
 
@@ -15,6 +17,7 @@ vi.mock('@/service/client', () => ({
       byAgentId: {
         preview: {
           workspace: {
+            capabilities: { get: clientMocks.previewCapabilities },
             upload: { post: clientMocks.previewUpload },
           },
         },
@@ -24,6 +27,7 @@ vi.mock('@/service/client', () => ({
   webClient: {
     agent: {
       workspace: {
+        capabilities: { get: clientMocks.publishedCapabilities },
         upload: { post: clientMocks.publishedUpload },
       },
     },
@@ -42,8 +46,36 @@ const uploadedEntry: WorkspaceEntryResponse = {
 describe('workspace upload transport', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clientMocks.previewCapabilities.mockResolvedValue({ file_max_bytes: 15 * 1024 * 1024 })
     clientMocks.previewUpload.mockResolvedValue(uploadedEntry)
+    clientMocks.publishedCapabilities.mockResolvedValue({ file_max_bytes: 15 * 1024 * 1024 })
     clientMocks.publishedUpload.mockResolvedValue(uploadedEntry)
+  })
+
+  it('loads preview capabilities through the authenticated console client', async () => {
+    const signal = new AbortController().signal
+
+    await expect(
+      createPreviewWorkspaceTransport('agent-1').getCapabilities(signal),
+    ).resolves.toEqual({ file_max_bytes: 15 * 1024 * 1024 })
+
+    expect(clientMocks.previewCapabilities).toHaveBeenCalledWith(
+      { params: { agent_id: 'agent-1' } },
+      { signal, context: { silent: true } },
+    )
+  })
+
+  it('loads published capabilities through the authenticated web client', async () => {
+    const signal = new AbortController().signal
+
+    await expect(
+      createPublishedWorkspaceTransport('share-code').getCapabilities(signal),
+    ).resolves.toEqual({ file_max_bytes: 15 * 1024 * 1024 })
+
+    expect(clientMocks.publishedCapabilities).toHaveBeenCalledWith(
+      {},
+      { signal, context: { silent: true } },
+    )
   })
 
   it('uploads preview files through the authenticated console client', async () => {

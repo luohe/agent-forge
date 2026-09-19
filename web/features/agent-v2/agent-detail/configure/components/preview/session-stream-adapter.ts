@@ -40,6 +40,25 @@ export type SessionToolEvent =
       isError?: boolean
     }
 
+export type SessionUserMessage = {
+  id: string
+  role: 'user'
+  content: string
+  created_at: number
+  attachments?: Array<{
+    block_index?: number
+    kind: 'image' | 'document'
+    name: string
+    original_name?: string | null
+    media_type: string
+    size: number
+    width?: number | null
+    height?: number | null
+    previewable: boolean
+    downloadable: boolean
+  }>
+}
+
 export type SessionStreamEvent = {
   event: SessionStreamEventName
   sessionId: string
@@ -50,7 +69,7 @@ export type SessionStreamEvent = {
   code?: string
   answer?: string
   clientMessageId?: string
-  userMessageUuid?: string
+  userMessage?: SessionUserMessage
   // Structured tool activity, promoted from an `agent_thought` payload.
   tool?: SessionToolEvent
   // Anthropic message.id: groups a turn's fragments so the front-end can merge
@@ -99,6 +118,19 @@ const AGENT_STOPPED_CODE = 'agent_stopped'
 
 function normalizeId(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
+}
+
+function extractUserMessage(value: unknown): SessionUserMessage | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const message = value as Record<string, unknown>
+  if (
+    typeof message.id !== 'string' ||
+    message.role !== 'user' ||
+    typeof message.content !== 'string' ||
+    typeof message.created_at !== 'number'
+  )
+    return undefined
+  return message as SessionUserMessage
 }
 
 function stripDataPrefix(line: string): string | null {
@@ -170,8 +202,10 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     answer: typeof payload.answer === 'string' ? payload.answer : undefined,
     clientMessageId:
       typeof payload.client_message_id === 'string' ? payload.client_message_id : undefined,
-    userMessageUuid:
-      typeof payload.user_message_uuid === 'string' ? payload.user_message_uuid : undefined,
+    userMessage:
+      event === 'message_accepted' || event === 'message_committed'
+        ? extractUserMessage(payload.message)
+        : undefined,
     tool: event === 'agent_thought' ? extractTool(payload) : undefined,
     messageId: normalizeId(payload.message_id),
     parentToolUseId: normalizeId(payload.parent_tool_use_id),

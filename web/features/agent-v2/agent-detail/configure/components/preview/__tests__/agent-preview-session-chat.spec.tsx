@@ -96,9 +96,32 @@ describe('AgentPreviewSessionChat', () => {
     expect(onSessionIdChange).toHaveBeenCalledWith('picked-session')
   })
 
-  it('hides the controlled session sidebar without hiding the chat content', () => {
+  it('unmounts and restores the assistant-ui viewport without restarting session state or losing its draft', async () => {
     sessionState.current = makeSession()
-    render(
+    const view = render(<AgentPreviewSessionChat agentId="a" sessionId="current-session" active />)
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(input, { target: { value: 'unsent draft' } })
+
+    view.rerender(
+      <AgentPreviewSessionChat agentId="a" sessionId="current-session" active={false} />,
+    )
+
+    expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument()
+
+    view.rerender(<AgentPreviewSessionChat agentId="a" sessionId="current-session" active />)
+
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('unsent draft')
+    expect(previewThreadMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('hides the controlled session sidebar without unmounting it or hiding chat content', () => {
+    sessionState.current = makeSession()
+    const view = render(
+      <AgentPreviewSessionChat agentId="a" sessionId="current-session" agentName="Scout" />,
+    )
+    const sessionButton = screen.getByRole('button', { name: /sessions active:/ })
+
+    view.rerender(
       <AgentPreviewSessionChat
         agentId="a"
         sessionId="current-session"
@@ -108,6 +131,9 @@ describe('AgentPreviewSessionChat', () => {
     )
 
     expect(screen.queryByRole('button', { name: /sessions active:/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sessions active:/, hidden: true })).toBe(
+      sessionButton,
+    )
     expect(screen.getAllByText('Scout')).not.toHaveLength(0)
     expect(
       screen.queryByRole('button', {
@@ -242,6 +268,32 @@ describe('AgentPreviewSessionChat', () => {
 
     expect(screen.getByText('hi there')).toBeInTheDocument()
     expect(screen.getByText('hello back')).toBeInTheDocument()
+  })
+
+  it('keeps the mounted assistant-ui thread alive while a rebuilt container initializes', async () => {
+    const messages = [
+      { id: 'u1', role: 'user' as const, content: 'hi there' },
+      { id: 'a1', role: 'assistant' as const, content: 'hello back' },
+    ]
+    sessionState.current = makeSession({ messages })
+    const { rerender } = render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    const assistantMessage = screen.getByText('hello back').closest('[data-message-id]')
+    expect(assistantMessage).toBeInTheDocument()
+
+    await waitFor(() => expect(previewThreadMock).toHaveBeenCalled())
+    sessionState.current = makeSession({
+      messages,
+      instanceStatus: 'initializing',
+      canSend: false,
+    })
+    rerender(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.initializing.title'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('hello back')).toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toBeDisabled()
+    expect(() => fireEvent.mouseEnter(assistantMessage!)).not.toThrow()
   })
 
   it('keeps the composer present on a ready empty session, alongside the empty state', () => {
