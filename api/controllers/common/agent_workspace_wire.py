@@ -8,10 +8,9 @@ from fields.base import ResponseModel
 
 WorkspaceEntryType = Literal["file", "directory", "symlink", "other"]
 
-WORKSPACE_UPLOAD_MAX_BYTES = 1024 * 1024
 WORKSPACE_UPLOAD_PARAMS = {
     "file": {
-        "description": "File to upload (maximum 1 MiB)",
+        "description": "File to upload (maximum size is deployment-configured)",
         "in": "formData",
         "type": "file",
         "required": True,
@@ -100,6 +99,10 @@ class WorkspaceFileResponse(WorkspaceEntryResponse):
 
 class WorkspaceDeleteResponse(ResponseModel):
     deleted: bool
+
+
+class WorkspaceCapabilitiesResponse(ResponseModel):
+    file_max_bytes: int = Field(gt=0)
 
 
 def workspace_raw_response(file: WorkspaceRawFile) -> Response:

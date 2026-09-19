@@ -9,11 +9,12 @@ and observable counters (``output_reader_count``, ``send_calls``,
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import AsyncIterator
 
 import pytest
 
-from core.agent_sdk.application.contracts import SendMessageCommand, SseEvent, StopCommand
+from core.agent_sdk.application.contracts import RuntimeAttachment, SendMessageCommand, SseEvent, StopCommand
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkMessage,
@@ -44,9 +45,14 @@ class FakeRuntimeSession:
         self.permission_mode_calls: list[str] = []
         self.permission_mode_error: Exception | None = None
         self.model_calls: list[str | None] = []
+        self.user_messages: deque[dict] = deque()
 
-    async def send(self, text: str) -> None:
-        self.send_calls.append(text)
+    async def send(self, user_input) -> None:
+        self.send_calls.append(user_input if isinstance(user_input, str) else user_input.text)
+
+    async def current_user_message(self):
+        row = self.user_messages.popleft() if self.user_messages else None
+        return project_messages([row])[0] if row is not None else None
 
     def messages(self) -> AsyncIterator[SdkMessage]:
         self.output_reader_count += 1
@@ -260,6 +266,144 @@ def test_stop_drains_then_session_continues() -> None:
         assert h.runtime.output_reader_count == 1
 
     asyncio.run(run())
+
+
+def test_accepted_snapshot_exposes_only_display_attachment_metadata() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        command = SendMessageCommand(
+            client_message_id="client-attachment",
+            text="look",
+            tenant_id="tenant-secret",
+            claim_id="claim-secret",
+            attachments=[
+                RuntimeAttachment(
+                    upload_id="upload-secret",
+                    relative_path="private/claim/file.png",
+                    original_name="photo.png",
+                    kind="image",
+                    media_type="image/png",
+                    size=12,
+                    sha256="secret-hash",
+                    width=2,
+                    height=3,
+                )
+            ],
+        )
+
+        await h.enqueue(command)
+        await h.drain()
+        accepted = next(event for event in h._events if event.event == "message_accepted")
+        serialized = str(accepted.payload)
+        assert accepted.payload["message"]["attachments"] == [
+            {
+                "kind": "image",
+                "name": "photo.png",
+                "original_name": "photo.png",
+                "media_type": "image/png",
+                "size": 12,
+                "width": 2,
+                "height": 3,
+                "previewable": True,
+                "downloadable": False,
+            }
+        ]
+        assert "private/claim" not in serialized
+        assert "secret-hash" not in serialized
+        assert "claim-secret" not in serialized
+        assert "upload-secret" not in serialized
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_successful_run_emits_authoritative_message_committed() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        h.runtime.user_messages.append(
+            {
+                "id": "user-uuid-1",
+                "role": "user",
+                "content": "with attachment",
+                "created_at": 0,
+                "attachments": [],
+            }
+        )
+
+        await h.enqueue(user_msg("with attachment", client_message_id="client-1"))
+        await h.runtime.emit_success_result("done")
+
+        events = await h.collect()
+        committed = [event for event in events if event.event == "message_committed"]
+        assert len(committed) == 1
+        assert committed[0].payload == {
+            "client_message_id": "client-1",
+            "message": {
+                "id": "user-uuid-1",
+                "role": "user",
+                "content": "with attachment",
+                "created_at": 0,
+                "run_id": None,
+                "tool_events": [],
+                "attachments": [],
+            },
+        }
+        assert events.index(committed[0]) < next(i for i, event in enumerate(events) if event.event == "message_end")
+
+    asyncio.run(run())
+
+
+def test_successful_run_without_visible_projection_still_completes_claim_and_run() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        completions = []
+
+        async def record_completion(completion) -> None:
+            completions.append(completion)
+
+        actor = SessionActor("sess-1", port, completion_callback=record_completion)
+        await actor.start()
+        stream = actor.events()
+        consumer = asyncio.create_task(_collect_stream(stream))
+        await asyncio.sleep(0)
+        await actor.enqueue(
+            SendMessageCommand(
+                client_message_id="cmid",
+                text="go",
+                tenant_id="tenant-1",
+                claim_id="claim-1",
+                attachments=[
+                    RuntimeAttachment(
+                        upload_id="upload-1",
+                        relative_path="attachments/photo.png",
+                        original_name="photo.png",
+                        kind="image",
+                        media_type="image/png",
+                        size=1,
+                        sha256="a" * 64,
+                    )
+                ],
+            )
+        )
+        await asyncio.sleep(0)
+        await port.session.emit_success_result("ok")
+        for _ in range(10):
+            await asyncio.sleep(0)
+        await actor.close()
+        events = await consumer
+
+        assert not any(event.event == "message_committed" for event in events)
+        assert terminal_codes(events) == ["completed"]
+        assert len(completions) == 1
+        assert completions[0].outcome == "committed"
+
+    asyncio.run(run())
+
+
+async def _collect_stream(stream) -> list[SseEvent]:
+    return [event async for event in stream]
 
 
 # --- graceful drain before container teardown (config-save rebuild) ----------
@@ -490,13 +634,22 @@ def test_message_id_and_parent_tool_use_id_reach_the_wire() -> None:
     asyncio.run(run())
 
 
-def test_two_concurrent_subscribers_each_receive_all_events() -> None:
-    """B-2 root-fix: two SSE connections subscribing the same session must EACH
-    receive the full event stream (broadcast), not split it (queue partition)."""
+def test_two_concurrent_subscribers_each_receive_all_events_without_owning_completion() -> None:
+    """Subscribers receive broadcasts while one SDK result owns completion."""
 
     async def run() -> None:
         port = FakeRuntimePort()
-        actor = SessionActor(session_id="sess-1", runtime=port, options=None)
+        completions = []
+
+        async def record_completion(completion) -> None:
+            completions.append(completion)
+
+        actor = SessionActor(
+            session_id="sess-1",
+            runtime=port,
+            options=None,
+            completion_callback=record_completion,
+        )
         await actor.start()
 
         a: list[SseEvent] = []
@@ -511,7 +664,25 @@ def test_two_concurrent_subscribers_each_receive_all_events() -> None:
         task_b = asyncio.create_task(consume(b, actor.events()))
         await asyncio.sleep(0)
 
-        await actor.enqueue(user_msg("go"))
+        await actor.enqueue(
+            SendMessageCommand(
+                client_message_id="cmid",
+                text="go",
+                tenant_id="tenant-1",
+                claim_id="claim-1",
+                attachments=[
+                    RuntimeAttachment(
+                        upload_id="upload-1",
+                        relative_path="attachments/photo.png",
+                        original_name="photo.png",
+                        kind="image",
+                        media_type="image/png",
+                        size=1,
+                        sha256="a" * 64,
+                    )
+                ],
+            )
+        )
         await asyncio.sleep(0)
         await port.session.emit_text("Hel")
         await port.session.emit_text("lo")
@@ -523,10 +694,17 @@ def test_two_concurrent_subscribers_each_receive_all_events() -> None:
         await asyncio.wait_for(task_a, timeout=2)
         await asyncio.wait_for(task_b, timeout=2)
 
-        # Neither subscriber is starved: both see the same full sequence.
+        # Neither subscriber is starved: both see the same full sequence and the
+        # accepted user snapshot is safe for immediate rendering by an onlooker.
         assert text_of(a) == "Hello"
         assert text_of(b) == "Hello"
         assert [e.event for e in a] == [e.event for e in b]
+        assert len(completions) == 1
+        assert completions[0].outcome == "committed"
+        accepted = next(event for event in a if event.event == "message_accepted")
+        assert accepted.payload["client_message_id"] == "cmid"
+        assert accepted.payload["message"]["content"] == "go"
+        assert accepted.payload["message"]["attachments"][0]["name"] == "photo.png"
 
     asyncio.run(run())
 

@@ -38,8 +38,17 @@ class NodeAgentClient:
     def _url(self, key: RuntimeInstanceKey, suffix: str = "") -> str:
         return f"{self._base}/nodes/apps/{key.app_id}/roles/{key.role.value}{suffix}"
 
-    def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        return self._transport.post(self._url(key, f"/sessions/{session_id}/messages"), body)
+    def inject_message(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        body: dict[str, Any],
+        *,
+        instance_id: str,
+        generation: int,
+    ) -> dict[str, Any]:
+        query = self._workspace_query(instance_id=instance_id, generation=generation)
+        return self._transport.post(self._url(key, f"/sessions/{session_id}/messages?{query}"), body)
 
     def stream_events(
         self,

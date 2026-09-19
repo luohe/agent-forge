@@ -92,7 +92,7 @@ Preview 编辑者与 Published 终端用户通过共用的 VS Code 风格常驻�
 
 ## 6. 非功能要求
 
-- 默认文本读写上限由 `AGENT_WORKSPACE_FILE_MAX_BYTES` 控制，初始建议 1 MiB。
+- 单文件内容上限由 `AGENT_WORKSPACE_FILE_MAX_BYTES` 控制，单位 bytes，默认 15 MiB（15728640）；上传、文本写入、metadata editable 与 raw 读取统一遵循该值。
 - 目录列表必须分页或设置明确条目上限，不允许无界递归返回。
 - 递归操作须限制节点数/耗时并支持幂等错误处理。
 - 审计记录租户、Agent、App、role、动作、源/目标相对路径、recursive 和结果，不记录文件内容。

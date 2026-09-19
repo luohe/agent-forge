@@ -37,6 +37,7 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e AGENT_NODE_BIND_PORT \
   -e AGENT_NODE_INTERNAL_URL \
   -e AGENT_NODE_APPS_ROOT \
+  -e AGENT_WORKSPACE_FILE_MAX_BYTES \
   -e AGENT_APP_IMAGE \
   -e AGENT_APP_DEFAULT_LAYER_SIZE \
   -e AGENT_RUNNER_TOKEN \

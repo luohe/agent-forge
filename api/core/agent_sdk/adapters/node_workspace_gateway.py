@@ -18,6 +18,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceDirectoryNotEmpty,
     WorkspaceEntryNotFound,
     WorkspaceEntryTypeConflict,
+    WorkspaceFileTooLarge,
     WorkspaceInvalidPath,
     WorkspaceIOConflict,
     WorkspaceOperationTooLarge,
@@ -179,7 +180,7 @@ class NodeWorkspaceGateway:
                 "workspace_entry_type_conflict": WorkspaceEntryTypeConflict,
                 "workspace_io_conflict": WorkspaceIOConflict,
                 "workspace_operation_too_large": WorkspaceOperationTooLarge,
-                "workspace_file_too_large": WorkspaceOperationTooLarge,
+                "workspace_file_too_large": WorkspaceFileTooLarge,
                 "workspace_operation_unsupported": WorkspaceOperationUnsupported,
                 "workspace_revision_conflict": WorkspaceRevisionConflict,
             }

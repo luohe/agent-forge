@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import logging
+from typing import NoReturn
+
+import httpx
 
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+from core.agent_sdk.application.attachments.errors import (
+    AttachmentConflict,
+    AttachmentInvalid,
+    AttachmentIOError,
+    AttachmentTooLarge,
+)
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRequest, RuntimeRole
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceInitializing,
@@ -27,6 +36,13 @@ from services.agent_runtime_resolver import (
 from services.agent_session_ownership import PreviewAppScopedSessionOwnership
 
 logger = logging.getLogger(__name__)
+
+_ATTACHMENT_ERRORS = {
+    "attachment_invalid": AttachmentInvalid,
+    "attachment_too_large": AttachmentTooLarge,
+    "attachment_conflict": AttachmentConflict,
+    "attachment_upload_unavailable": AttachmentIOError,
+}
 
 
 def _node_internal_url(trusted_node_id: str) -> str:
@@ -56,6 +72,18 @@ class NodeWorkspaceGatewayFactory:
         )
 
 
+def _raise_attachment_upload_error(error: httpx.HTTPStatusError) -> NoReturn:
+    try:
+        payload = error.response.json()
+    except (TypeError, ValueError):
+        payload = None
+    code = payload.get("code") if isinstance(payload, dict) else None
+    attachment_error = _ATTACHMENT_ERRORS.get(code) if isinstance(code, str) else None
+    if attachment_error is not None:
+        raise attachment_error(code) from error
+    raise InstanceUnavailable("runtime node rejected the attachment upload") from error
+
+
 def upload_agent_attachment(request: RuntimeRequest, *, filename: str, media_type: str, content: bytes) -> dict:
     """Resolve trusted runtime ownership and relay one attachment to its bound Node."""
     identity = _build_resolver().resolve(request)
@@ -69,15 +97,20 @@ def upload_agent_attachment(request: RuntimeRequest, *, filename: str, media_typ
     if not instance.node_id:
         raise InstanceUnavailable("runtime node is unavailable")
     client = NodeAgentClient(transport=NodeHttpTransport(), node_url=_node_internal_url(instance.node_id))
-    return client.upload_attachment(
-        instance.key,
-        filename,
-        media_type,
-        content,
-        tenant_id=identity.tenant_id,
-        instance_id=instance.instance_id,
-        generation=instance.generation,
-    )
+    try:
+        return client.upload_attachment(
+            instance.key,
+            filename,
+            media_type,
+            content,
+            tenant_id=identity.tenant_id,
+            instance_id=instance.instance_id,
+            generation=instance.generation,
+        )
+    except httpx.HTTPStatusError as error:
+        _raise_attachment_upload_error(error)
+    except httpx.RequestError as error:
+        raise InstanceUnavailable("runtime node is unreachable") from error
 
 
 def _build_resolver() -> RoleAwareRuntimeResolver:

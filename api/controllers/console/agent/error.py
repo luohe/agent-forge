@@ -49,6 +49,60 @@ class UnsupportedAttachmentHTTPError(BaseHTTPException):
     code = 422
 
 
+class AttachmentInvalidHTTPError(BaseHTTPException):
+    error_code = "attachment_invalid"
+    description = "The attachment type, encoding, or content is invalid."
+    code = 422
+
+
+class AttachmentTooLargeHTTPError(BaseHTTPException):
+    error_code = "attachment_too_large"
+    description = "The attachment exceeds its configured limit."
+    code = 413
+
+
+class AttachmentNotFoundHTTPError(BaseHTTPException):
+    error_code = "attachment_not_found"
+    description = "The attachment is not available."
+    code = 404
+
+
+class AttachmentUnsupportedHTTPError(BaseHTTPException):
+    error_code = "attachment_unsupported"
+    description = "The attachment content type is not supported."
+    code = 415
+
+
+class AttachmentLimitExceededHTTPError(BaseHTTPException):
+    error_code = "attachment_limit_exceeded"
+    description = "The message exceeds the attachment limit."
+    code = 422
+
+
+class UploadNotFoundHTTPError(BaseHTTPException):
+    error_code = "upload_not_found"
+    description = "The attachment upload is unavailable."
+    code = 404
+
+
+class UploadNotReadyHTTPError(BaseHTTPException):
+    error_code = "upload_not_ready"
+    description = "The attachment upload is not ready."
+    code = 409
+
+
+class AttachmentConflictHTTPError(BaseHTTPException):
+    error_code = "attachment_conflict"
+    description = "The attachment upload conflicts with an existing upload."
+    code = 409
+
+
+class AttachmentUploadUnavailableHTTPError(BaseHTTPException):
+    error_code = "attachment_upload_unavailable"
+    description = "The attachment upload service is unavailable; retry later."
+    code = 503
+
+
 class InteractionNotFoundHTTPError(BaseHTTPException):
     error_code = "interaction_not_found"
     description = "No pending interaction for this request id."
@@ -112,6 +166,12 @@ class WorkspaceIOConflictHTTPError(BaseHTTPException):
 class WorkspaceOperationTooLargeHTTPError(BaseHTTPException):
     error_code = "workspace_operation_too_large"
     description = "The workspace operation exceeds its configured limit."
+    code = 413
+
+
+class WorkspaceFileTooLargeHTTPError(BaseHTTPException):
+    error_code = "workspace_file_too_large"
+    description = "The workspace file exceeds the configured content-size limit."
     code = 413
 
 

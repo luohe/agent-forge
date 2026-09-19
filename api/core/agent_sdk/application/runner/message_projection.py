@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.agent_sdk.application.contracts import SessionMessageView
+from core.agent_sdk.application.contracts import RuntimeUserInput, SessionMessageView
 
 
 def project_sessions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -29,17 +29,42 @@ def project_sessions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def project_messages(rows: list[dict[str, Any]]) -> list[SessionMessageView]:
     """Project raw message rows into :class:`SessionMessageView` values."""
-    views: list[SessionMessageView] = []
-    for row in rows:
-        views.append(
-            SessionMessageView(
-                id=row.get("id") or row.get("sdk_uuid", ""),
-                role=row.get("role", "assistant"),
-                content=row.get("content", ""),
-                created_at=row.get("created_at", 0),
-                run_id=row.get("run_id"),
-                tool_events=row.get("tool_events", []),
-                attachments=row.get("attachments", []),
-            )
-        )
-    return views
+    return [project_message(row) for row in rows]
+
+
+def project_message(row: dict[str, Any]) -> SessionMessageView:
+    """Project one raw message row using the same shape as history hydration."""
+    return SessionMessageView(
+        id=row.get("id") or row.get("sdk_uuid", ""),
+        role=row.get("role", "assistant"),
+        content=row.get("content", ""),
+        created_at=row.get("created_at", 0),
+        run_id=row.get("run_id"),
+        tool_events=row.get("tool_events", []),
+        attachments=row.get("attachments", []),
+    )
+
+
+def project_accepted_user_message(user_input: RuntimeUserInput) -> SessionMessageView:
+    """Build a safe display-only snapshot before the SDK transcript is authoritative."""
+    attachments = [
+        {
+            "kind": "image" if attachment.kind == "image" else "document",
+            "name": attachment.original_name,
+            "original_name": attachment.original_name,
+            "media_type": attachment.media_type,
+            "size": attachment.size,
+            "width": attachment.width,
+            "height": attachment.height,
+            "previewable": attachment.kind == "image",
+            "downloadable": False,
+        }
+        for attachment in user_input.attachments
+    ]
+    return SessionMessageView(
+        id=user_input.client_message_id,
+        role="user",
+        content=user_input.text,
+        created_at=0,
+        attachments=attachments,
+    )

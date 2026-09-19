@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.agent_sdk.application.contracts import SseEvent
+from core.agent_sdk.application.contracts import SessionMessageView, SseEvent
 
 # Neutral Stop terminal (§3.2 / §3.4): the Run was interrupted, not failed.
 AGENT_STOPPED_CODE = "agent_stopped"
@@ -37,17 +37,18 @@ def message_accepted(
     session_id: str,
     run_id: str,
     client_message_id: str,
+    message: SessionMessageView,
     sequence: int,
     sdk_session_id: str | None = None,
 ) -> SseEvent:
-    """First event of a Run: the enqueued message was accepted for processing."""
+    """First event of a Run, including a safe display snapshot for onlookers."""
     return SseEvent(
         event="message_accepted",
         session_id=session_id,
         sdk_session_id=sdk_session_id,
         run_id=run_id,
         sequence=sequence,
-        payload={"client_message_id": client_message_id},
+        payload={"client_message_id": client_message_id, "message": message.model_dump()},
     )
 
 
@@ -57,9 +58,7 @@ def message_committed(
     run_id: str | None,
     sequence: int,
     client_message_id: str,
-    user_message_uuid: str,
-    claim_id: str | None,
-    upload_ids: list[str],
+    message: SessionMessageView,
     sdk_session_id: str | None = None,
 ) -> SseEvent:
     return SseEvent(
@@ -68,12 +67,7 @@ def message_committed(
         sdk_session_id=sdk_session_id,
         run_id=run_id,
         sequence=sequence,
-        payload={
-            "client_message_id": client_message_id,
-            "user_message_uuid": user_message_uuid,
-            "claim_id": claim_id,
-            "upload_ids": upload_ids,
-        },
+        payload={"client_message_id": client_message_id, "message": message.model_dump()},
     )
 
 

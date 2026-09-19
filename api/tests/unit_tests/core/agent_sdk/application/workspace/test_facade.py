@@ -137,6 +137,16 @@ def _facade(status: str = "ready", *, instance=True):
     return facade, gateway, instances
 
 
+def test_capabilities_authorizes_without_provisioning_runtime() -> None:
+    facade, gateway, instances = _facade(instance=False)
+
+    assert facade.capabilities(_request(), file_max_bytes=15 * 1024 * 1024) == {
+        "file_max_bytes": 15 * 1024 * 1024
+    }
+    assert instances.provisioned == []
+    assert gateway.calls == []
+
+
 @pytest.mark.parametrize("status", ["ready", "running", "stopped", "maintenance"])
 def test_list_is_available_without_running_container(status: str) -> None:
     facade, gateway, _ = _facade(status)

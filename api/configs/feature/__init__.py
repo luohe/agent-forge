@@ -1646,6 +1646,10 @@ class AgentNodeConfig(BaseSettings):
         description="Soft storage quota per App; over it the App enters maintenance mode",
         default=5 * 1024 * 1024 * 1024,
     )
+    AGENT_WORKSPACE_FILE_MAX_BYTES: PositiveInt = Field(
+        description="Maximum content size in bytes for one Agent Workspace file",
+        default=15 * 1024 * 1024,
+    )
     AGENT_APP_DEFAULT_LAYER_SIZE: str = Field(
         description="Container default writable layer write ceiling (docker storage-opt size)",
         default="2G",

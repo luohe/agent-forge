@@ -41,6 +41,7 @@ from core.agent_sdk.application.contracts import (
 )
 from core.agent_sdk.application.runner import sse_events
 from core.agent_sdk.application.runner.interaction_broker import InteractionBroker
+from core.agent_sdk.application.runner.message_projection import project_accepted_user_message
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     InteractionDecision,
     InteractionRequest,
@@ -373,15 +374,13 @@ class SessionActor:
                 session_id=self._session_id,
                 run_id=run_id,
                 client_message_id=command.client_message_id,
+                message=project_accepted_user_message(command),
                 sequence=self._next_seq(),
                 sdk_session_id=self._sdk_session_id,
             )
         )
         try:
-            if hasattr(session, "current_user_message_uuid"):
-                await session.send(command)
-            else:
-                await session.send(command.text)  # compatibility for older runtime test doubles
+            await session.send(command)
         except Exception:
             self._pending_run_ids.pop()
             self._pending_inputs.pop()
@@ -543,18 +542,21 @@ class SessionActor:
                 user_input = self._pending_inputs[0]
                 committed = not aborting and message.status == "success"
                 if committed:
-                    uuid_reader = getattr(self._session, "current_user_message_uuid", None)
-                    user_message_uuid = await uuid_reader() if uuid_reader is not None else None
-                    if user_message_uuid:
+                    assert self._session is not None
+                    user_message = await self._session.current_user_message()
+                    # Completion ownership follows the real SDK result below, not
+                    # transcript visibility. When the bounded authoritative lookup
+                    # misses, emit no fabricated identity: message_end still closes
+                    # the optimistic lifecycle and reconnect/history hydration
+                    # supplies the committed row later.
+                    if user_message is not None:
                         await self._emit(
                             sse_events.message_committed(
                                 session_id=self._session_id,
                                 run_id=result_run_id,
                                 sequence=self._next_seq(),
                                 client_message_id=user_input.client_message_id,
-                                user_message_uuid=user_message_uuid,
-                                claim_id=user_input.claim_id,
-                                upload_ids=[item.upload_id for item in user_input.attachments],
+                                message=user_message,
                                 sdk_session_id=self._sdk_session_id,
                             )
                         )

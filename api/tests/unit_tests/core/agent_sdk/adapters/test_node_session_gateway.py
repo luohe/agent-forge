@@ -54,15 +54,50 @@ class FakeNodeClient:
         self.set_model = Mock(return_value={"accepted": True})
         self.list_sessions = Mock(return_value=[{"session_id": "session-a"}])
         self.get_messages = Mock(return_value=[{"role": "user", "content": "hello"}])
+        self.attachment_response = httpx.Response(
+            200,
+            content=b"attachment body",
+            headers={
+                "Content-Type": "text/plain; charset=utf-8",
+                "Content-Disposition": "inline; filename*=UTF-8''report%20final.txt",
+            },
+        )
+        self.attachment_request: tuple[object, ...] | None = None
 
     def open_event_stream(self, key: RuntimeInstanceKey, session_id: str) -> _FakeEventStream:
         if self._open_error is not None:
             raise self._open_error
         return self.event_stream
 
+    def get_attachment_content(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        message_uuid: str,
+        block_index: int,
+        *,
+        instance_id: str,
+        generation: int,
+        download: bool,
+    ) -> httpx.Response:
+        self.attachment_request = (
+            key,
+            session_id,
+            message_uuid,
+            block_index,
+            instance_id,
+            generation,
+            download,
+        )
+        return self.attachment_response
+
 
 def _key() -> RuntimeInstanceKey:
     return RuntimeInstanceKey(app_id="app-a", role=RuntimeRole.PREVIEW)
+
+
+def _send_identity() -> dict[str, str | int]:
+    return {"instance_id": "instance-a", "generation": 3, "tenant_id": "tenant-a"}
 
 
 def test_send_maps_workspace_attachments_to_node_files() -> None:
@@ -78,7 +113,7 @@ def test_send_maps_workspace_attachments_to_node_files() -> None:
         metadata={"ignored": "at this boundary"},
     )
 
-    result = gateway.send(_key(), "session-a", runtime_input)
+    result = gateway.send(_key(), "session-a", runtime_input, **_send_identity())
 
     assert result == {"accepted": True, "run_id": "run-a"}
     client.inject_message.assert_called_once_with(
@@ -92,6 +127,34 @@ def test_send_maps_workspace_attachments_to_node_files() -> None:
                 {"path": "notes.txt", "name": "notes.txt"},
             ],
         },
+        instance_id="instance-a",
+        generation=3,
+    )
+
+
+def test_send_forwards_runtime_fence_and_attachment_scope() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text="review this",
+        upload_ids=["upload-a"],
+    )
+
+    result = gateway.send(_key(), "session-a", runtime_input, **_send_identity())
+
+    assert result == {"accepted": True, "run_id": "run-a"}
+    client.inject_message.assert_called_once_with(
+        _key(),
+        "session-a",
+        {
+            "client_message_id": "message-a",
+            "text": "review this",
+            "upload_ids": ["upload-a"],
+            "tenant_id": "tenant-a",
+        },
+        instance_id="instance-a",
+        generation=3,
     )
 
 
@@ -105,7 +168,7 @@ def test_send_rejects_non_workspace_attachments(kind: str) -> None:
     )
 
     with pytest.raises(UnsupportedRuntimeCommand):
-        gateway.send(_key(), "session-a", runtime_input)
+        gateway.send(_key(), "session-a", runtime_input, **_send_identity())
 
     client.inject_message.assert_not_called()
 
@@ -170,6 +233,66 @@ def test_stop_uses_target_session_id_and_other_reads_delegate() -> None:
     client.get_messages.assert_called_once_with(_key(), "session-a")
 
 
+@pytest.mark.parametrize(
+    ("status", "code", "expected"),
+    [
+        (404, "attachment_not_found", "AttachmentNotFound"),
+        (413, "attachment_too_large", "AttachmentTooLarge"),
+        (415, "attachment_unsupported", "AttachmentUnsupported"),
+        (422, "attachment_invalid", "AttachmentInvalid"),
+        (422, "attachment_limit_exceeded", "AttachmentLimitExceeded"),
+        (404, "upload_not_found", "AttachmentUploadNotFound"),
+        (409, "upload_not_ready", "AttachmentUploadNotReady"),
+    ],
+)
+def test_node_attachment_errors_map_to_stable_domain_faults(status: int, code: str, expected: str) -> None:
+    from core.agent_sdk.application.attachments import errors as attachment_errors
+    client = FakeNodeClient()
+    response = httpx.Response(
+        status,
+        json={"code": code, "message": "untrusted downstream text"},
+        request=httpx.Request("GET", "http://node/content"),
+    )
+    client.get_attachment_content = Mock(
+        side_effect=httpx.HTTPStatusError("failed", request=response.request, response=response)
+    )
+
+    with pytest.raises(getattr(attachment_errors, expected)) as caught:
+        NodeSessionGateway(client).attachment_content(
+            _key(),
+            "session-a",
+            "message-a",
+            2,
+            instance_id="instance-a",
+            generation=3,
+            download=False,
+        )
+
+    assert str(caught.value) == code
+    assert "untrusted downstream text" not in str(caught.value)
+
+
+def test_attachment_content_builds_runtime_contract_from_node_response() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+
+    content = gateway.attachment_content(
+        _key(),
+        "session-a",
+        "message-a",
+        2,
+        instance_id="instance-a",
+        generation=3,
+        download=False,
+    )
+
+    assert content.content == b"attachment body"
+    assert content.media_type == "text/plain"
+    assert content.name == "report final.txt"
+    assert content.previewable is True
+    assert client.attachment_request == (_key(), "session-a", "message-a", 2, "instance-a", 3, False)
+
+
 def test_subscribe_open_failure_maps_to_runtime_fault_before_iteration() -> None:
     client = FakeNodeClient(open_error=RunnerContainerGone("app-a"))
     with pytest.raises(RuntimeContainerGone):
@@ -196,7 +319,12 @@ def test_node_connection_failure_maps_to_instance_unavailable(operation: str, er
 
     def invoke() -> object:
         if operation == "send":
-            return gateway.send(_key(), "session-a", RuntimeInput(client_message_id="message-a", text="hello"))
+            return gateway.send(
+                _key(),
+                "session-a",
+                RuntimeInput(client_message_id="message-a", text="hello"),
+                **_send_identity(),
+            )
         if operation == "subscribe":
             return gateway.subscribe(_key(), "session-a")
         if operation == "stop":
@@ -251,7 +379,7 @@ def test_runner_container_gone_is_mapped_to_runtime_fault(operation: str) -> Non
         if operation == "subscribe_open":
             return gateway.subscribe(_key(), "session-a")
         if operation == "send":
-            return gateway.send(_key(), "session-a", runtime_input)
+            return gateway.send(_key(), "session-a", runtime_input, **_send_identity())
         if operation == "stop":
             return gateway.stop(_key(), StopTarget(session_id="session-a"))
         if operation == "list_sessions":

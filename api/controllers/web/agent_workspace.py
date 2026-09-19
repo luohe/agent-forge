@@ -6,9 +6,10 @@ from typing import Any
 from flask import request
 from werkzeug.exceptions import BadRequest, NotFound
 
+from configs import dify_config
 from controllers.common.agent_workspace_wire import (
-    WORKSPACE_UPLOAD_MAX_BYTES,
     WORKSPACE_UPLOAD_PARAMS,
+    WorkspaceCapabilitiesResponse,
     WorkspaceDeleteResponse,
     WorkspaceDirectoryCreatePayload,
     WorkspaceDirectoryDeleteQuery,
@@ -34,6 +35,7 @@ from controllers.web.error import (
     WorkspaceEntryExistsHTTPError,
     WorkspaceEntryNotFoundHTTPError,
     WorkspaceEntryTypeConflictHTTPError,
+    WorkspaceFileTooLargeHTTPError,
     WorkspaceInvalidPathHTTPError,
     WorkspaceIOConflictHTTPError,
     WorkspaceOperationTooLargeHTTPError,
@@ -62,6 +64,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceDirectoryNotEmpty,
     WorkspaceEntryNotFound,
     WorkspaceEntryTypeConflict,
+    WorkspaceFileTooLarge,
     WorkspaceInvalidMove,
     WorkspaceInvalidPath,
     WorkspaceIOConflict,
@@ -85,6 +88,7 @@ register_schema_models(
 )
 register_response_schema_models(
     web_ns,
+    WorkspaceCapabilitiesResponse,
     WorkspaceEntryResponse,
     WorkspaceEntriesResponse,
     WorkspaceFileResponse,
@@ -130,12 +134,27 @@ def _translate_workspace_fault(call: Callable[[], Any]) -> Any:
         raise WorkspaceEntryTypeConflictHTTPError() from error
     except WorkspaceIOConflict as error:
         raise WorkspaceIOConflictHTTPError() from error
+    except WorkspaceFileTooLarge as error:
+        raise WorkspaceFileTooLargeHTTPError() from error
     except WorkspaceOperationTooLarge as error:
         raise WorkspaceOperationTooLargeHTTPError() from error
     except WorkspaceOperationUnsupported as error:
         raise WorkspaceOperationUnsupportedHTTPError() from error
     except WorkspaceRevisionConflict as error:
         raise WorkspaceRevisionConflictHTTPError() from error
+
+
+@web_ns.route("/agent/workspace/capabilities")
+class PublishedWorkspaceCapabilitiesApi(WebApiResource):
+    @web_ns.response(200, "Workspace capabilities", web_ns.models[WorkspaceCapabilitiesResponse.__name__])
+    def get(self, app_model: App, end_user: EndUser):
+        result = _translate_workspace_fault(
+            lambda: build_agent_workspace_facade().capabilities(
+                _runtime_request(app_model, end_user),
+                file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
+            )
+        )
+        return dump_response(WorkspaceCapabilitiesResponse, result), 200
 
 
 @web_ns.route("/agent/workspace/entries")
@@ -172,12 +191,15 @@ class PublishedWorkspaceFileApi(WebApiResource):
     @web_ns.response(200, "Workspace file written", web_ns.models[WorkspaceEntryResponse.__name__])
     def put(self, app_model: App, end_user: EndUser):
         payload = WorkspaceFileWritePayload.model_validate(web_ns.payload or {})
+        content = payload.content.encode("utf-8")
+        if len(content) > dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES:
+            raise WorkspaceFileTooLargeHTTPError()
         result = _translate_workspace_fault(
             lambda: build_agent_workspace_facade().write_file(
                 _runtime_request(app_model, end_user),
                 WriteFileCommand(
                     path=WorkspacePath.parse(payload.path),
-                    content=payload.content.encode(),
+                    content=content,
                     create_only=payload.create_only,
                     expected_revision=payload.expected_revision,
                 ),
@@ -233,9 +255,10 @@ class PublishedWorkspaceUploadApi(WebApiResource):
             raise BadRequest("parent_path is required")
         parent = _translate_workspace_fault(lambda: WorkspacePath.parse(request.form["parent_path"], allow_root=True))
         path = _translate_workspace_fault(lambda: parent.child(file.filename))
-        content = file.stream.read(WORKSPACE_UPLOAD_MAX_BYTES + 1)
-        if len(content) > WORKSPACE_UPLOAD_MAX_BYTES:
-            raise WorkspaceOperationTooLargeHTTPError()
+        max_bytes = dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES
+        content = file.stream.read(max_bytes + 1)
+        if len(content) > max_bytes:
+            raise WorkspaceFileTooLargeHTTPError()
         result = _translate_workspace_fault(
             lambda: build_agent_workspace_facade().upload_file(
                 _runtime_request(app_model, end_user),

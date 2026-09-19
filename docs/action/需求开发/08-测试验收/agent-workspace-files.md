@@ -46,8 +46,10 @@
 
 - [ ] maintenance 下 list/read/delete 成功。
 - [ ] maintenance 下 write/mkdir/rename/move 返回 `workspace_readonly`。
-- [ ] 超过单文件上限的 write 返回 413。
-- [ ] 超限 read 不返回可被误保存的截断文本。
+- [x] 默认 15 MiB、自定义小值、恰好 limit 与 limit+1 的 write/upload 边界受测，超限稳定返回 413 `workspace_file_too_large`。
+- [x] metadata editable 与 raw read 使用同一上限，并覆盖 10–15 MiB raw 文件；超限 read 不返回可被误保存的截断文本。
+- [x] aiohttp `client_max_size` 为 multipart 和 JSON escaping 保留传输余量，handler 仍按真实内容 UTF-8 bytes 精确限制。
+- [x] Preview/Published 认证 capabilities endpoint 返回 `{file_max_bytes}`。
 - [ ] Workspace 总量和文件数超限返回结构化错误。
 - [ ] 目录列表在 0/1/最大条目、恰好一页、多页和空尾页边界下 cursor 正确，无重复或遗漏。
 - [ ] `truncated` 与 `next_cursor` 呈现一致；切换目录/折叠/卸载会取消或忽略过期请求。

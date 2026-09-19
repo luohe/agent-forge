@@ -26,6 +26,7 @@ import asyncio
 import base64
 import binascii
 import dataclasses
+import logging
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -67,7 +68,8 @@ from core.agent_sdk.application.attachments.content import (
     AttachmentContentTooLargeError,
     AttachmentContentUnsupportedError,
 )
-from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput
+from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput, SessionMessageView
+from core.agent_sdk.application.runner.message_projection import project_message
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     InteractionKind,
     InteractionRequest,
@@ -86,6 +88,12 @@ from core.agent_sdk.permission_modes import SessionPermissionMode, is_available_
 # the Claude config dir are the two persisted mounts; nothing else is writable.
 WORKSPACE_CWD = "/app-data/workspace"
 CLAUDE_CONFIG_DIR = "/app-data/claude"
+
+logger = logging.getLogger(__name__)
+
+# Transcript writes lag behind query()/ResultMessage delivery. Keep correlation
+# bounded so a slow filesystem cannot stall the actor's sole output reader for long.
+_USER_UUID_RETRY_DELAYS = (0.0, 0.01, 0.02, 0.04, 0.08)
 
 # Tool policy authoritative set. MUST stay aligned (entry-by-entry) with the
 # frontend BUILTIN_TOOLS at web/features/agent-v2/agent-composer/builtin-tools.ts
@@ -518,6 +526,12 @@ def _result_metadata(message: ResultMessage) -> dict[str, Any]:
     return metadata
 
 
+@dataclass
+class _UserMessageClaim:
+    message: SessionMessageView | None = None
+    result_requested: bool = False
+
+
 class _RawUserMessage:
     def __init__(self, message: dict[str, Any]) -> None:
         self._message = message
@@ -538,44 +552,117 @@ class _ClaudeRuntimeSession:
     to zero or more neutral :class:`SdkMessage` values.
     """
 
-    def __init__(self, client: ClaudeSDKClient, *, directory: str | None = None) -> None:
+    def __init__(
+        self,
+        client: ClaudeSDKClient,
+        *,
+        directory: str | None = None,
+        sdk_session_id: str | None = None,
+    ) -> None:
         self._client = client
         self._directory = directory
         self._translator = SdkMessageTranslator()
         self._reader_started = False
-        self._sdk_session_id: str | None = None
-        self._pending_user_uuids: deque[str] = deque()
+        # The platform id is also the SDK create/resume id, so it is available
+        # before the first stream notice. This is essential for resumed-session
+        # baseline scans performed before query().
+        self._sdk_session_id = sdk_session_id
+        self._known_user_uuids: set[str] = set()
+        self._user_message_claims: deque[_UserMessageClaim] = deque()
+        # Once a transcript append misses the bounded correlation window there is
+        # no safe way to distinguish that late row from a later turn. Degrade the
+        # live projection for this session instead of ever shifting UUIDs; history
+        # hydration remains authoritative and the claim state stays bounded.
+        self._correlation_degraded = False
 
-    async def send(self, user_input: RuntimeUserInput | str) -> None:
-        before = await self._user_message_uuids()
-        if isinstance(user_input, str):
-            await self._client.query(user_input)
-        else:
-            content = [self._attachment_block(item) for item in user_input.attachments]
-            if user_input.text:
-                content.append({"type": "text", "text": user_input.text})
-            envelope = {"type": "user", "message": {"role": "user", "content": content}}
-            await self._client.query(_RawUserMessage(envelope))
-        after = await self._user_message_uuids()
-        message_uuid = next((item for item in reversed(after) if item not in before), None)
-        if message_uuid is not None:
-            self._pending_user_uuids.append(message_uuid)
+    async def send(self, user_input: RuntimeUserInput) -> None:
+        # Establish the transcript boundary before every query. This absorbs rows
+        # written by a resumed session and assigns any visible rows to older FIFO
+        # claims before the next query starts.
+        await self._scan_user_messages(claimable=bool(self._user_message_claims))
+        content = [self._attachment_block(item) for item in user_input.attachments]
+        if user_input.text:
+            content.append({"type": "text", "text": user_input.text})
+        envelope = {"type": "user", "message": {"role": "user", "content": content}}
+        await self._client.query(_RawUserMessage(envelope))
+        # query() may return before its transcript append is visible. Record a FIFO
+        # claim rather than guessing from an immediate post-query snapshot. Once
+        # degraded, do not retain claims that can no longer be correlated safely.
+        if not self._correlation_degraded:
+            self._user_message_claims.append(_UserMessageClaim())
 
-    async def current_user_message_uuid(self) -> str | None:
-        return self._pending_user_uuids.popleft() if self._pending_user_uuids else None
+    async def current_user_message(self) -> SessionMessageView | None:
+        """Consume the oldest turn's authoritative user projection atomically.
 
-    async def _user_message_uuids(self) -> list[str]:
+        Each successful scan projects the transcript once and uses that same view
+        both to classify candidate user rows and to return the committed message.
+        If one claim misses the bounded visibility window, correlation is disabled
+        for the remaining live session: this prevents an indefinitely late UUID
+        from shifting onto a later FIFO turn, while normal history hydration can
+        still recover every committed row.
+        """
+        claim = next((item for item in self._user_message_claims if not item.result_requested), None)
+        if claim is None:
+            return None
+        claim.result_requested = True
+        if claim.message is not None:
+            self._discard_finished_user_message_claims()
+            return claim.message
+        if self._correlation_degraded:
+            self._discard_finished_user_message_claims()
+            return None
+        for delay in _USER_UUID_RETRY_DELAYS:
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                await self._scan_user_messages(claimable=True)
+            except Exception as error:
+                logger.warning(
+                    "Failed reading transcript while correlating SDK user message session_id=%s error_type=%s",
+                    self._sdk_session_id,
+                    type(error).__name__,
+                )
+                continue
+            if claim.message is not None:
+                self._discard_finished_user_message_claims()
+                return claim.message
+        self._correlation_degraded = True
+        self._user_message_claims.clear()
+        logger.warning(
+            "Timed out correlating SDK user message session_id=%s; live projection disabled",
+            self._sdk_session_id,
+        )
+        return None
+
+    async def _scan_user_messages(self, *, claimable: bool) -> None:
         if not self._sdk_session_id:
-            return []
+            return
         messages = await asyncio.to_thread(get_session_messages, self._sdk_session_id, directory=self._directory)
-        return [message.uuid for message in messages if message.type == "user"]
+        projected_users = [project_message(row) for row in _project_transcript(messages) if row.get("role") == "user"]
+        for message in projected_users:
+            if message.id in self._known_user_uuids:
+                continue
+            self._known_user_uuids.add(message.id)
+            if claimable and not self._correlation_degraded:
+                claim = next((item for item in self._user_message_claims if item.message is None), None)
+                if claim is not None:
+                    claim.message = message
+        self._discard_finished_user_message_claims()
+
+    def _discard_finished_user_message_claims(self) -> None:
+        while self._user_message_claims:
+            claim = self._user_message_claims[0]
+            if claim.result_requested and claim.message is not None:
+                self._user_message_claims.popleft()
+            else:
+                break
 
     @staticmethod
     def _attachment_block(attachment: RuntimeAttachment) -> dict[str, Any]:
         path = Path("/app-data") / attachment.relative_path
         data = path.read_bytes()
         if attachment.kind == "text":
-            source = {"type": "text", "media_type": attachment.media_type, "data": data.decode("utf-8")}
+            source = {"type": "text", "media_type": "text/plain", "data": data.decode("utf-8")}
         else:
             source = {
                 "type": "base64",
@@ -702,7 +789,11 @@ class ClaudeAgentSdkRuntime:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
         client = self._client_factory(resolved)
         await client.connect()
-        return _ClaudeRuntimeSession(client, directory=str(getattr(resolved, "cwd", "")) or None)
+        return _ClaudeRuntimeSession(
+            client,
+            directory=str(getattr(resolved, "cwd", "")) or None,
+            sdk_session_id=session_id,
+        )
 
     async def _resolve_create_or_resume(self, session_id: str, options: Any) -> Any:
         """Pick create vs resume for this open, by whether the session already exists.
@@ -1007,6 +1098,11 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
         raw = message.message
         content = raw.get("content") if isinstance(raw, dict) else raw
         if message.type == "user":
+            # Sidechain/subagent user envelopes are runtime plumbing, never human
+            # turns. Keep this classification here so history and live
+            # correlation consume the exact same user projection.
+            if getattr(message, "parent_tool_use_id", None) is not None:
+                continue
             if isinstance(content, str):
                 if _task_notification_tool_use_id(content, known_tool_use_ids) is None:
                     ordered.append({"id": message.uuid, "role": "user", "content": content, "created_at": 0})

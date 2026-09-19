@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from core.agent_sdk.application.contracts import RuntimeUserInput
+from core.agent_sdk.application.contracts import RuntimeUserInput, SessionMessageView
 from core.agent_sdk.permission_modes import SessionPermissionMode
 
 
@@ -170,8 +170,8 @@ class RuntimeSession(Protocol):
         """Deliver backend-neutral user input to the SDK (starts a run)."""
         ...
 
-    async def current_user_message_uuid(self) -> str | None:
-        """Resolve the newest SDK-generated user UUID from the current chain."""
+    async def current_user_message(self) -> SessionMessageView | None:
+        """Consume and return the oldest authoritative projected user turn."""
         ...
 
     def messages(self) -> AsyncIterator[SdkMessage]:

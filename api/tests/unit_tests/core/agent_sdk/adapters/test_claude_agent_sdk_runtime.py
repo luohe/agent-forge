@@ -40,6 +40,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
     SdkMessageTranslator,
     build_options,
 )
+from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkResult,
     SdkTextDelta,
@@ -554,6 +555,12 @@ class FakeClaudeSDKClient:
         await self._inbox.put(self._end)
 
 
+def _runtime_session_with_sdk_id() -> tuple[car._ClaudeRuntimeSession, FakeClaudeSDKClient]:
+    fake = FakeClaudeSDKClient()
+    session = car._ClaudeRuntimeSession(fake, directory=WORKSPACE_CWD, sdk_session_id="sdk-1")
+    return session, fake
+
+
 def test_open_connects_and_send_queries() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
@@ -561,14 +568,250 @@ def test_open_connects_and_send_queries() -> None:
         session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
         assert fake.connect_calls == 1
 
-        await session.send("hello")
-        assert fake.query_calls == ["hello"]
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+        assert len(fake.query_calls) == 1
+        assert isinstance(fake.query_calls[0], car._RawUserMessage)
 
         await session.interrupt()
         assert fake.interrupt_calls == 1
 
         await session.disconnect()
         assert fake.disconnect_calls == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("media_type", ["text/csv", "text/markdown"])
+def test_session_send_normalizes_text_attachment_media_type_in_query_payload(monkeypatch, media_type: str) -> None:
+    async def run() -> None:
+        monkeypatch.setattr(car.Path, "read_bytes", lambda path: "名称,数量\n苹果,2".encode())
+        attachment = RuntimeAttachment(
+            upload_id="upload-text",
+            relative_path="attachments/report.csv",
+            original_name="原始报告.csv",
+            kind="text",
+            media_type=media_type,
+            size=23,
+            sha256="a" * 64,
+        )
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", attachments=[attachment]))
+
+        [query] = fake.query_calls
+        [payload] = [item async for item in query]
+        assert payload == {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "document",
+                        "source": {"type": "text", "media_type": "text/plain", "data": "名称,数量\n苹果,2"},
+                        "title": "原始报告.csv",
+                    }
+                ],
+            },
+        }
+        assert attachment.media_type == media_type
+
+    asyncio.run(run())
+
+
+def test_session_send_preserves_pdf_and_image_wire_media_types(monkeypatch) -> None:
+    file_contents = {"report.pdf": b"%PDF-1.7", "diagram.png": b"png-bytes"}
+
+    async def run() -> None:
+        monkeypatch.setattr(car.Path, "read_bytes", lambda path: file_contents[path.name])
+        attachments = [
+            RuntimeAttachment(
+                upload_id="upload-pdf",
+                relative_path="attachments/report.pdf",
+                original_name="report.pdf",
+                kind="pdf",
+                media_type="application/pdf",
+                size=8,
+                sha256="b" * 64,
+            ),
+            RuntimeAttachment(
+                upload_id="upload-image",
+                relative_path="attachments/diagram.png",
+                original_name="diagram.png",
+                kind="image",
+                media_type="image/png",
+                size=9,
+                sha256="c" * 64,
+            ),
+        ]
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", attachments=attachments))
+
+        [query] = fake.query_calls
+        [payload] = [item async for item in query]
+        assert payload["message"]["content"] == [
+            {
+                "type": "document",
+                "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0xLjc="},
+                "title": "report.pdf",
+            },
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/png", "data": "cG5nLWJ5dGVz"},
+            },
+        ]
+
+    asyncio.run(run())
+
+
+def test_session_send_rejects_non_utf8_text_attachment(monkeypatch) -> None:
+    async def run() -> None:
+        monkeypatch.setattr(car.Path, "read_bytes", lambda path: b"\xff")
+        attachment = RuntimeAttachment(
+            upload_id="upload-text",
+            relative_path="attachments/note.txt",
+            original_name="note.txt",
+            kind="text",
+            media_type="text/csv",
+            size=1,
+            sha256="d" * 64,
+        )
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+
+        with pytest.raises(UnicodeDecodeError):
+            await session.send(RuntimeUserInput(client_message_id="message-1", attachments=[attachment]))
+        assert fake.query_calls == []
+
+    asyncio.run(run())
+
+
+def test_user_uuid_correlation_retries_when_result_precedes_transcript_write(monkeypatch) -> None:
+    async def run() -> None:
+        snapshots = [[], [], [_hist_user_text("user-1", "hello")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0, 0.0))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        assert (await session.current_user_message()).id == "user-1"
+
+    asyncio.run(run())
+
+
+def test_user_uuid_correlation_assigns_batch_flush_in_fifo_order(monkeypatch) -> None:
+    async def run() -> None:
+        snapshots = [
+            [],
+            [],
+            [_hist_user_text("user-1", "first"), _hist_user_text("user-2", "second")],
+        ]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="first"))
+        await session.send(RuntimeUserInput(client_message_id="message-2", text="second"))
+
+        assert (await session.current_user_message()).id == "user-1"
+        assert (await session.current_user_message()).id == "user-2"
+        assert await session.current_user_message() is None
+
+    asyncio.run(run())
+
+
+def test_runtime_session_reads_authoritative_user_message_by_uuid(monkeypatch) -> None:
+    async def run() -> None:
+        message = _FakeSessionMessage(
+            "user",
+            "user-1",
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": "image/png", "data": "aGk="},
+                    },
+                    {"type": "text", "text": "hello"},
+                ],
+            },
+        )
+        snapshots = [[], [message]]
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+        projected = await session.current_user_message()
+
+        assert projected is not None
+        assert projected.id == "user-1"
+        assert projected.content == "hello"
+        assert projected.attachments[0]["block_index"] == 0
+        assert projected.attachments[0]["downloadable"] is True
+
+    asyncio.run(run())
+
+
+def test_user_uuid_correlation_does_not_reuse_consumed_uuid(monkeypatch) -> None:
+    async def run() -> None:
+        snapshots = [[], [_hist_user_text("user-1", "hello")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        assert (await session.current_user_message()).id == "user-1"
+        assert await session.current_user_message() is None
+
+    asyncio.run(run())
+
+
+def test_user_message_correlation_timeout_degrades_without_shifting_or_growing(monkeypatch, caplog) -> None:
+    async def run() -> None:
+        snapshots = [[], [], [_hist_user_text("late-user", "first")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="sensitive body"))
+        assert await session.current_user_message() is None
+        await session.send(RuntimeUserInput(client_message_id="message-2", text="second"))
+
+        assert await session.current_user_message() is None
+        assert len(session._user_message_claims) == 0
+        assert "session_id=sdk-1" in caplog.text
+        assert "sensitive body" not in caplog.text
+
+    asyncio.run(run())
+
+
+def test_user_message_correlation_uses_history_projection_to_exclude_task_notification(monkeypatch) -> None:
+    async def run() -> None:
+        notification = _task_notification("task-1", "tu-bg", "completed")
+        snapshots = [
+            [_hist_assistant("a-1", "msg-A", [_tool_use_block("tu-bg", "Bash", {"command": "sleep 1"})])],
+            [
+                _hist_assistant("a-1", "msg-A", [_tool_use_block("tu-bg", "Bash", {"command": "sleep 1"})]),
+                _hist_user_text("notification", notification),
+                _hist_user_text("user-1", "hello"),
+            ],
+        ]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        projected = await session.current_user_message()
+        assert projected is not None
+        assert projected.id == "user-1"
 
     asyncio.run(run())
 

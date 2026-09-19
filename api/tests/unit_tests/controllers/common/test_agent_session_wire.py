@@ -38,10 +38,38 @@ def test_common_envelope_is_camel_free_and_uses_sdk_uuid() -> None:
 
 
 def test_accepted_event_becomes_message_accepted() -> None:
-    wire = encode_session_event(_event("accepted", {"client_message_id": "c-1"}))
+    message = {
+        "id": "c-1",
+        "role": "user",
+        "content": "hello",
+        "created_at": 0,
+        "attachments": [{"kind": "image", "name": "photo.png", "downloadable": False}],
+    }
+    wire = encode_session_event(_event("accepted", {"client_message_id": "c-1", "message": message}))
 
     assert wire["event"] == "message_accepted"
     assert wire["client_message_id"] == "c-1"
+    assert wire["message"] == message
+    assert "user_message_uuid" not in wire
+
+
+def test_committed_event_preserves_authoritative_message_projection() -> None:
+    message = {
+        "id": "user-uuid",
+        "role": "user",
+        "content": "hello",
+        "created_at": 0,
+        "attachments": [{"block_index": 3, "kind": "image", "downloadable": True}],
+    }
+    wire = encode_session_event(
+        _event(
+            "committed",
+            {"client_message_id": "c-1", "message": message},
+        )
+    )
+
+    assert wire["event"] == "message_committed"
+    assert wire["message"] == message
 
 
 def test_tool_event_becomes_agent_thought() -> None:

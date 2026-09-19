@@ -32,6 +32,64 @@ export const zComposerSaveResponse = z.object({
 })
 
 /**
+ * AttachmentUploadResponse
+ */
+export const zAttachmentUploadResponse = z.object({
+  expires_at: z.int().gte(0).optional().default(0),
+  height: z.int().gte(1).nullish(),
+  media_type: z.string(),
+  name: z.string(),
+  size: z.int().gte(0),
+  upload_id: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
+  width: z.int().gte(1).nullish(),
+})
+
+/**
+ * AttachmentErrorResponse
+ */
+export const zAttachmentErrorResponse = z.object({
+  code: z.string(),
+  message: z.string(),
+  status: z.int(),
+})
+
+/**
+ * PreviewMessagePayload
+ */
+export const zPreviewMessagePayload = z.object({
+  client_message_id: z.string(),
+  text: z.string().optional().default(''),
+  upload_ids: z
+    .array(z.string().regex(/^[A-Za-z0-9_-]{32,128}$/))
+    .max(5)
+    .optional(),
+})
+
+/**
+ * AgentMessageAckResponse
+ */
+export const zAgentMessageAckResponse = z.object({
+  accepted: z.boolean(),
+  client_message_id: z.string(),
+  run_id: z.string().nullish(),
+  session_id: z.string(),
+})
+
+/**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
+
+/**
+ * WorkspaceCapabilitiesResponse
+ */
+export const zWorkspaceCapabilitiesResponse = z.object({
+  file_max_bytes: z.int().gt(0),
+})
+
+/**
  * WorkspaceDeleteResponse
  */
 export const zWorkspaceDeleteResponse = z.object({
@@ -102,13 +160,6 @@ export const zWorkspaceMovePayload = z.object({
   overwrite: z.boolean().optional().default(false),
   source: z.string(),
 })
-
-/**
- * BinaryFileResponse
- */
-export const zBinaryFileResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
 
 /**
  * WorkspaceRenamePayload
@@ -1126,6 +1177,19 @@ export const zPutAgentByAgentIdComposerPath = z.object({
  */
 export const zPutAgentByAgentIdComposerResponse = zComposerSaveResponse
 
+export const zPostAgentByAgentIdPreviewAttachmentsUploadsBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
+
+export const zPostAgentByAgentIdPreviewAttachmentsUploadsPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Attachment uploaded
+ */
+export const zPostAgentByAgentIdPreviewAttachmentsUploadsResponse = zAttachmentUploadResponse
+
 export const zGetAgentByAgentIdPreviewSessionsPath = z.object({
   agent_id: z.uuid(),
 })
@@ -1192,18 +1256,37 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestI
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse =
   z.record(z.string(), z.unknown())
 
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesBody = zPreviewMessagePayload
+
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath = z.object({
   agent_id: z.uuid(),
   session_id: z.uuid(),
 })
 
 /**
- * Success
+ * Message accepted
  */
-export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse =
+  zAgentMessageAckResponse
+
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentPath =
+  z.object({
+    agent_id: z.uuid(),
+    block_index: z.int(),
+    message_uuid: z.uuid(),
+    session_id: z.uuid(),
+  })
+
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentQuery =
+  z.object({
+    download: z.enum(['false', 'true']).optional().default('false'),
+  })
+
+/**
+ * Attachment content
+ */
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponse =
+  zBinaryFileResponse
 
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath = z.object({
   agent_id: z.uuid(),
@@ -1243,6 +1326,15 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse = z.recor
   z.string(),
   z.unknown(),
 )
+
+export const zGetAgentByAgentIdPreviewWorkspaceCapabilitiesPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Workspace capabilities
+ */
+export const zGetAgentByAgentIdPreviewWorkspaceCapabilitiesResponse = zWorkspaceCapabilitiesResponse
 
 export const zDeleteAgentByAgentIdPreviewWorkspaceDirectoryPath = z.object({
   agent_id: z.uuid(),

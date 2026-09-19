@@ -94,8 +94,8 @@ Facade 负责业务策略；Store 负责路径内的存储机制。不要用布�
 ### 4.2 操作语义
 
 - list：仅列当前目录直接子项，稳定排序，返回类型、size、mtime、revision；强制服务端分页上限，使用 opaque cursor，并明确返回 `next_cursor`/`truncated`。
-- metadata read：只允许普通文件；最多探测 1 MiB UTF-8 内容以确定 `binary`、`editable` 和 `truncated`，正文不进入 JSON。
-- raw read：返回原始 bytes，当前单次上限 10 MiB；携带合法 quoted ETag、`private, no-cache` 与 `nosniff`，支持 `If-None-Match`/304；HTML、SVG、JS、CSS 强制 attachment。
+- metadata read：只允许普通文件；最多按 `AGENT_WORKSPACE_FILE_MAX_BYTES` 探测 UTF-8 内容以确定 `binary`、`editable` 和 `truncated`，正文不进入 JSON。
+- raw read：返回原始 bytes，使用与写入/上传相同的 `AGENT_WORKSPACE_FILE_MAX_BYTES` 上限；携带合法 quoted ETag、`private, no-cache` 与 `nosniff`，支持 `If-None-Match`/304；HTML、SVG、JS、CSS 强制 attachment。
 - write：同目录临时文件，写入并 flush，按策略 fsync，然后 `os.replace`；失败时旧文件保持完整。
 - mkdir：默认仅创建一层；`parents` 如开放必须显式。
 - delete file：删除文件或 symlink 本身，不接受目录。
@@ -106,7 +106,7 @@ Facade 负责业务策略；Store 负责路径内的存储机制。不要用布�
 ### 4.3 状态与配额
 
 - list/read/delete 在 maintenance 可用；write/mkdir/rename/move 禁止。
-- `AGENT_WORKSPACE_FILE_MAX_BYTES` 初始默认 1 MiB；read 超限返回 metadata + truncated/不可编辑状态，write 超限返回 413。
+- `AGENT_WORKSPACE_FILE_MAX_BYTES` 单位 bytes，默认 15 MiB（15728640）；metadata read 超限返回 truncated/不可编辑状态，raw/write/upload 超限返回 413 `workspace_file_too_large`。API 与 Node 使用同名部署配置，Node 作为权威二次校验；该值不注入 per-Agent `runtime_env`。
 - 总容量、文件数与递归操作节点上限通过策略 Port 注入；实现需与独立 quota hardening 需求对齐。
 - 不做长期 metadata cache，Node Agent 每次读取同一宿主机目录，以看到容器直接变更。
 
