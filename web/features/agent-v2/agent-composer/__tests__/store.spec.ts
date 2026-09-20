@@ -584,6 +584,7 @@ describe('agent composer store conversions', () => {
     })
 
     expect(publishConfig.model?.credential_ref).toBeUndefined()
+    expect(JSON.parse(JSON.stringify(publishConfig)).model).not.toHaveProperty('credential_ref')
   })
 
   it('should clear the previous credential reference when the provider changes', () => {

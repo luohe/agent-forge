@@ -6,11 +6,14 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
-from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity, RuntimeRole
-from core.agent_sdk.node.model_proxy.runtime_model import CurrentRuntimeModelResolver
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
+from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
+from core.agent_sdk.node.model_proxy.provider_capabilities import BUILTIN_PROVIDER_CAPABILITIES, CredentialScope
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import Agent, AgentConfigSnapshot
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
+from models.agent_config_entities import AgentSoulConfig
 from models.enums import PermissionEnum
 from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential, ProviderType
 from services import agent_roster_service
@@ -171,6 +174,10 @@ def test_save_composer_creates_and_activates_snapshot(monkeypatch: pytest.Monkey
     assert result["version"] == 2
     assert result["runtime_ready"] is True
     assert result["created"] is True  # a new version was activated → caller rebuilds the container
+    snapshot = sqlite_session.get(AgentConfigSnapshot, result["snapshot_id"])
+    assert snapshot.config_snapshot.model.model_provider == "langgenius/anthropic/anthropic"
+    assert snapshot.config_snapshot.model.plugin_id == "langgenius/anthropic"
+    assert snapshot.config_snapshot.model.credential_ref.provider == "langgenius/anthropic/anthropic"
     sqlite_session.refresh(agent)
     assert agent.active_config_snapshot_id == result["snapshot_id"]
     assert agent.active_config_has_model is True
@@ -300,7 +307,7 @@ def test_save_composer_freezes_current_provider_credential_when_ref_is_omitted(
     assert snapshot.config_snapshot_dict["model"]["credential_ref"] == {
         "type": "provider",
         "id": credential_id,
-        "provider": "anthropic",
+        "provider": "langgenius/anthropic/anthropic",
     }
 
 
@@ -345,8 +352,128 @@ def test_save_composer_prefers_current_model_credential_when_ref_is_omitted(
     assert snapshot.config_snapshot_dict["model"]["credential_ref"] == {
         "type": "model",
         "id": credential.id,
-        "provider": "anthropic",
+        "provider": "langgenius/anthropic/anthropic",
     }
+
+
+@pytest.mark.parametrize(
+    ("provider", "unsupported_scope"),
+    [("azure_openai", "provider"), ("google", "model"), ("deepseek", "model")],
+)
+def test_save_composer_rejects_explicit_credential_scope_not_supported_by_provider(
+    provider: str,
+    unsupported_scope: str,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", provider)
+    soul = _ready_soul()
+    soul["model"]["model_provider"] = provider
+    soul["model"]["credential_ref"] = {
+        "type": unsupported_scope,
+        "id": "credential-1",
+        "provider": provider,
+    }
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="unsupported"):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=soul,
+        )
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected_scope"),
+    [("azure_openai", "model"), ("google", "provider"), ("deepseek", "provider")],
+)
+def test_save_composer_auto_freezes_only_provider_supported_scope(
+    provider: str,
+    expected_scope: str,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", provider)
+    provider_credential_id = _add_provider_credential(sqlite_session, provider=provider)
+    model_credential = ProviderModelCredential(
+        tenant_id="tenant-1",
+        provider_name=provider,
+        model_name="claude-sonnet-5",
+        model_type=ModelType.LLM,
+        credential_name="model-primary",
+        encrypted_config="{}",
+    )
+    sqlite_session.add(model_credential)
+    sqlite_session.flush()
+    sqlite_session.add_all(
+        [
+            Provider(
+                tenant_id="tenant-1",
+                provider_name=provider,
+                provider_type=ProviderType.CUSTOM,
+                is_valid=True,
+                credential_id=provider_credential_id,
+            ),
+            ProviderModel(
+                tenant_id="tenant-1",
+                provider_name=provider,
+                model_name="claude-sonnet-5",
+                model_type=ModelType.LLM,
+                credential_id=model_credential.id,
+                is_valid=True,
+            ),
+        ]
+    )
+    sqlite_session.flush()
+    soul = _ready_soul()
+    soul["model"]["model_provider"] = provider
+    soul["model"].pop("credential_ref")
+
+    result = agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=soul,
+    )
+
+    snapshot = sqlite_session.get(AgentConfigSnapshot, result["snapshot_id"])
+    assert snapshot.config_snapshot.model.credential_ref.type == expected_scope
+
+
+def test_save_composer_auto_freeze_fails_when_only_unsupported_scope_is_available(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "azure")
+    provider = "azure_openai"
+    provider_credential_id = _add_provider_credential(sqlite_session, provider=provider)
+    sqlite_session.add(
+        Provider(
+            tenant_id="tenant-1",
+            provider_name=provider,
+            provider_type=ProviderType.CUSTOM,
+            is_valid=True,
+            credential_id=provider_credential_id,
+        )
+    )
+    sqlite_session.flush()
+    soul = _ready_soul()
+    soul["model"]["model_provider"] = provider
+    soul["model"].pop("credential_ref")
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="explicit current"):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=soul,
+        )
 
 
 def test_save_composer_rejects_explicit_null_credential_ref(
@@ -357,7 +484,7 @@ def test_save_composer_rejects_explicit_null_credential_ref(
     soul = _ready_soul()
     soul["model"]["credential_ref"] = None
 
-    with pytest.raises(agent_roster_service.AgentConfigNotReadyError, match="credential_ref"):
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="credential_ref"):
         agent_roster_service.save_composer(
             session=sqlite_session,
             tenant_id="tenant-1",
@@ -386,10 +513,10 @@ def test_save_composer_rejects_explicit_model_credential_for_previous_model(
     soul["model"]["credential_ref"] = {
         "type": "model",
         "id": credential.id,
-        "provider": "anthropic",
+        "provider": "langgenius/anthropic/anthropic",
     }
 
-    with pytest.raises(agent_roster_service.AgentConfigNotReadyError, match="tenant/provider/model"):
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="tenant/provider/model"):
         agent_roster_service.save_composer(
             session=sqlite_session,
             tenant_id="tenant-1",
@@ -407,7 +534,7 @@ def test_save_composer_rejects_cross_provider_credential_ref(
     soul = _ready_soul(_add_provider_credential(sqlite_session))
     soul["model"]["credential_ref"]["provider"] = "other/provider"
 
-    with pytest.raises(agent_roster_service.AgentConfigNotReadyError, match="provider"):
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="provider"):
         agent_roster_service.save_composer(
             session=sqlite_session,
             tenant_id="tenant-1",
@@ -417,27 +544,111 @@ def test_save_composer_rejects_cross_provider_credential_ref(
         )
 
 
-def test_save_composer_rejects_unsupported_model_provider(
+@pytest.mark.parametrize(
+    ("provider", "scope"),
+    sorted(
+        (alias, capability.credential_scopes[0])
+        for capability in BUILTIN_PROVIDER_CAPABILITIES
+        for alias in capability.aliases
+    ),
+)
+def test_save_composer_accepts_every_builtin_provider_alias_with_supported_scope(
+    provider: str, scope: CredentialScope, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", provider)
+    soul = _ready_soul()
+    soul["model"]["model_provider"] = provider
+    if scope is CredentialScope.MODEL:
+        credential = ProviderModelCredential(
+            tenant_id="tenant-1",
+            provider_name=provider,
+            model_name=soul["model"]["model"],
+            model_type=ModelType.LLM,
+            credential_name="model-primary",
+            encrypted_config="{}",
+        )
+        sqlite_session.add(credential)
+        sqlite_session.flush()
+        soul["model"]["credential_ref"] = {"type": "model", "id": credential.id, "provider": provider}
+    else:
+        credential_id = _add_provider_credential(sqlite_session, provider=provider)
+        soul["model"]["credential_ref"] = {"type": "provider", "id": credential_id, "provider": provider}
+
+    result = agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=soul,
+    )
+
+    assert result["runtime_ready"] is True
+
+
+def test_save_composer_accepts_dynamic_plugin_provider(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
-    soul = _ready_soul()
-    soul["model"].update(
-        plugin_id="langgenius/openai",
-        model_provider="langgenius/openai/openai",
-        model="gpt-4.1",
+    provider = "vendor/unknown/provider"
+    soul = _ready_soul(_add_provider_credential(sqlite_session, provider=provider))
+    soul["model"].update(plugin_id="vendor/unknown", model_provider=provider, model="unknown")
+    soul["model"]["credential_ref"]["provider"] = provider
+
+    result = agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=soul,
     )
+
+    assert result["runtime_ready"] is True
+
+
+def test_save_composer_freezes_dynamic_provider_model_pointer(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "dynamic")
+    provider = "vendor/dynamic/provider"
+    credential = ProviderModelCredential(
+        tenant_id="tenant-1",
+        provider_name=provider,
+        model_name="dynamic-model",
+        model_type=ModelType.LLM,
+        credential_name="model-primary",
+        encrypted_config="{}",
+    )
+    sqlite_session.add(credential)
+    sqlite_session.flush()
+    sqlite_session.add(
+        ProviderModel(
+            tenant_id="tenant-1",
+            provider_name=provider,
+            model_name="dynamic-model",
+            model_type=ModelType.LLM,
+            credential_id=credential.id,
+            is_valid=True,
+        )
+    )
+    soul = _ready_soul()
+    soul["model"].update(plugin_id="vendor/dynamic", model_provider=provider, model="dynamic-model")
     soul["model"].pop("credential_ref")
 
-    with pytest.raises(agent_roster_service.AgentConfigNotReadyError, match="not supported"):
-        agent_roster_service.save_composer(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            agent_id=agent.id,
-            account_id="account-1",
-            soul=soul,
-        )
+    result = agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=soul,
+    )
+
+    snapshot = sqlite_session.get(AgentConfigSnapshot, result["snapshot_id"])
+    ref = snapshot.config_snapshot.model.credential_ref
+    assert ref is not None
+    assert (ref.type, ref.id, ref.provider) == ("model", credential.id, provider)
 
 
 def test_save_composer_rejects_missing_model(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
@@ -589,19 +800,16 @@ def test_publish_agent_marks_active_snapshot_published(
     assert agent.updated_by == "account-2"
 
 
-def test_publish_agent_rejects_unsupported_model_provider(
+def test_publish_agent_accepts_dynamic_plugin_provider(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
-    credential_id = _add_provider_credential(sqlite_session, provider="langgenius/openai/openai")
+    provider = "vendor/unknown/provider"
+    credential_id = _add_provider_credential(sqlite_session, provider=provider)
     soul = _ready_soul(credential_id)
-    soul["model"].update(
-        plugin_id="langgenius/openai",
-        model_provider="langgenius/openai/openai",
-        model="gpt-4.1",
-    )
-    soul["model"]["credential_ref"]["provider"] = "langgenius/openai/openai"
+    soul["model"].update(plugin_id="vendor/unknown", model_provider=provider, model="unknown")
+    soul["model"]["credential_ref"]["provider"] = provider
     snapshot = agent_roster_service.AgentConfigSnapshot(
         tenant_id="tenant-1",
         agent_id=agent.id,
@@ -615,7 +823,42 @@ def test_publish_agent_rejects_unsupported_model_provider(
     agent.active_config_has_model = True
     sqlite_session.commit()
 
-    with pytest.raises(agent_roster_service.AgentConfigNotReadyError, match="not supported"):
+    result = agent_roster_service.publish_agent(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+    )
+
+    assert result["published"] is True
+
+
+def test_publish_agent_rejects_credential_scope_not_supported_by_provider(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "azure")
+    soul = _ready_soul()
+    soul["model"]["model_provider"] = "azure_openai"
+    soul["model"]["credential_ref"] = {
+        "type": "provider",
+        "id": _add_provider_credential(sqlite_session, provider="azure_openai"),
+        "provider": "azure_openai",
+    }
+    snapshot = AgentConfigSnapshot(
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        version=2,
+        config_snapshot=AgentSoulConfig.model_validate(soul),
+        created_by="account-1",
+    )
+    sqlite_session.add(snapshot)
+    sqlite_session.flush()
+    agent.active_config_snapshot_id = snapshot.id
+    agent.active_config_has_model = True
+    sqlite_session.commit()
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="unsupported"):
         agent_roster_service.publish_agent(
             session=sqlite_session,
             tenant_id="tenant-1",

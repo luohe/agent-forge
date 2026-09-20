@@ -5,14 +5,14 @@ from collections.abc import AsyncIterator
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from core.agent_sdk.node.model_proxy.adapters.litellm_messages import LiteLLMMessagesAdapter
 from core.agent_sdk.node.model_proxy.contracts import (
-    AnthropicCredential,
+    ProviderCredential,
     RuntimeModel,
     RuntimePhysicalIdentity,
     RuntimeRole,
 )
 from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
-from core.agent_sdk.node.model_proxy.litellm_adapter import LiteLLMAnthropicAdapter
 
 
 def _physical() -> RuntimePhysicalIdentity:
@@ -47,8 +47,8 @@ class _Model:
 
 
 class _Credentials:
-    async def resolve(self, _runtime: RuntimeModel) -> AnthropicCredential:
-        return AnthropicCredential("secret")
+    async def resolve(self, _runtime: RuntimeModel) -> ProviderCredential:
+        return ProviderCredential("secret")
 
 
 class _Response:
@@ -121,7 +121,9 @@ def test_single_sse_event_limit_is_not_masked_by_timeout() -> None:
         async with TestClient(TestServer(_app(_Adapter(upstream), event_limit=16, response_limit=1024))) as client:
             response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1, "stream": True})
             assert response.status == 200
-            assert await response.read() == b""
+            body = await response.read()
+            assert b"event: error" in body
+            assert b"model_provider_failure" in body
             assert upstream.closed
 
     asyncio.run(run())
@@ -136,7 +138,10 @@ def test_cumulative_stream_limit_is_not_masked_by_timeout() -> None:
         ) as client:
             response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1, "stream": True})
             assert response.status == 200
-            assert await response.read() == chunks[0]
+            body = await response.read()
+            assert body.startswith(chunks[0])
+            assert b"event: error" in body
+            assert b"model_provider_failure" in body
             assert upstream.closed
 
     asyncio.run(run())
@@ -180,7 +185,11 @@ def test_cancelled_request_closes_upstream_and_reraises_cancellation(monkeypatch
                 "content": type(
                     "Content",
                     (),
-                    {"iter_chunked": lambda _self, _size: _single_chunk(b'{"messages":[],"stream":true}')},
+                    {
+                        "iter_chunked": lambda _self, _size: _single_chunk(
+                            b'{"messages":[],"max_tokens":1,"stream":true}'
+                        )
+                    },
                 )(),
                 "app": app,
             },
@@ -222,7 +231,7 @@ def test_real_aiohttp_disconnect_closes_upstream_and_releases_litellm_semaphore(
         async def call(**_kwargs):
             return stream
 
-        adapter = LiteLLMAnthropicAdapter(max_concurrency=1, max_identity_concurrency=1, call=call)
+        adapter = LiteLLMMessagesAdapter(max_concurrency=1, max_identity_concurrency=1, call=call)
         async with TestClient(TestServer(_app(adapter, response_limit=64 * 1024 * 1024, event_limit=8192))) as client:
             response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1, "stream": True})
             assert await response.content.read(1024)

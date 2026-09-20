@@ -11,12 +11,12 @@
 
 ## 部署拓扑
 
-只部署现有 Agent Node 进程。该进程启动两个 aiohttp listener：control listener 绑定配置的 Node 地址；model listener 仅绑定专用 Docker internal bridge 的 gateway IP。LiteLLM 是 Node Python 依赖，不是服务、容器或 sidecar。
+只部署现有 Agent Node 进程。该进程启动两个 aiohttp listener：control listener 绑定配置的 Node 地址；model listener 在 Compose 中可绑定 `0.0.0.0`，但不发布宿主/公网端口。LiteLLM 是安装在 Node 进程内并被直接调用的 Python 依赖，不是服务、容器或 sidecar。
 
 ## Internal Bridge
 
 - 网络必须是 `driver=bridge` 且 `internal=true`，不符合即启动失败。
-- Agent 容器创建时直接加入该网络；模型 listener 不发布到宿主公网端口。
+- Agent 容器在保留其正常运行网络和 Provider/MCP/tool 出网能力的同时加入该专用网络；模型 listener 不发布到宿主公网端口。
 - shared bridge 只提供可达性，不提供租户信任。模型授权仍依据 peer IP → 唯一 running container → 标签 → DB owner chain。
 - 验收必须证明容器 A 不能伪造容器 B 的身份；不得把可互相连通误判为已隔离。
 
@@ -42,13 +42,13 @@ Node 当前复用 SQLAlchemy/Redis 配置。生产方案要求：
 ## Token 部署边界
 
 - `AGENT_NODE_CONTROL_TOKEN` 只配置在控制面与 Node。
-- Runner token 不与 control token 相同；目标按 instance/generation 签发并仅给目标 Runner。
+- Runner token 不与 control token 相同；由 Node 按 instance/generation 签发并仅给目标 Runner，不提供部署级配置。
 - 模型代理不新增 Gateway token；容器的 Anthropic auth 值是固定非秘密占位值。
 - completion callback 在专用 per-instance credential 上线前关闭。
 
 ## 容量与保护
 
-请求体、并发和 DB semaphore 已有配置。上线前还需落地/验证：响应大小、单 SSE 事件大小、累计流字节数、真实 idle timeout、客户端断连回收、identity limiter 淘汰策略与 file descriptor 上限。
+请求体、并发、DB semaphore、响应大小、单 SSE 事件、累计流字节数和 stream idle timeout 已实现并有配置。上线前还需真实验证客户端断连回收、各限制触发行为、identity limiter 生命周期与 file descriptor 上限。
 
 ## 当前状态
 

@@ -37,6 +37,7 @@ from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app
 
 _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
+_MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
 from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
 
@@ -213,11 +214,16 @@ def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_tokens:
 def build_model_proxy_app(*, docker_client=None) -> web.Application:
     """Build the Node-local runtime-facing listener using the existing Node DB connection."""
     from configs import dify_config
-    from core.agent_sdk.node.model_proxy.credentials import SqlCredentialRepository
+    from core.agent_sdk.node.model_proxy.adapters.docker_identity import DockerContainerIdentityResolver
+    from core.agent_sdk.node.model_proxy.adapters.litellm_messages import LiteLLMMessagesAdapter
+    from core.agent_sdk.node.model_proxy.adapters.plugin_runtime import (
+        PluginRuntimeInvocationResolver,
+        PluginRuntimeMessagesAdapter,
+    )
+    from core.agent_sdk.node.model_proxy.adapters.sql_credentials import SqlCredentialRepository
+    from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
+    from core.agent_sdk.node.model_proxy.adapters.ssrf_litellm import create_ssrf_litellm_handler
     from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
-    from core.agent_sdk.node.model_proxy.identity import DockerContainerIdentityResolver
-    from core.agent_sdk.node.model_proxy.litellm_adapter import LiteLLMAnthropicAdapter
-    from core.agent_sdk.node.model_proxy.runtime_model import CurrentRuntimeModelResolver
     from core.db.session_factory import SessionFactory
 
     node_id = dify_config.AGENT_NODE_ID
@@ -228,6 +234,7 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
         network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
         node_id=node_id,
     )
+    http_handler = create_ssrf_litellm_handler()
     app = create_model_proxy_app(
         identity_resolver=resolver,
         model_resolver=CurrentRuntimeModelResolver(
@@ -238,17 +245,33 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
             session_factory=SessionFactory.create_session,
             max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
         ),
-        adapter=LiteLLMAnthropicAdapter(
+        adapter=LiteLLMMessagesAdapter(
             max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY,
             max_identity_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY,
             first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
+            http_handler=http_handler,
         ),
+        plugin_invocation_resolver=PluginRuntimeInvocationResolver(
+            session_factory=SessionFactory.create_session,
+            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
+        ),
+        plugin_adapter=(plugin_adapter := PluginRuntimeMessagesAdapter(
+            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY,
+            first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
+        )),
         request_body_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES,
         stream_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS,
         response_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES,
         stream_event_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES,
     )
     app[_MODEL_IDENTITY_FORGET] = resolver.forget
+    app[_MODEL_HTTP_HANDLER] = http_handler
+
+    async def close_model_adapters(_app: web.Application) -> None:
+        await http_handler.close()
+        await plugin_adapter.close()
+
+    app.on_cleanup.append(close_model_adapters)
     return app
 
 

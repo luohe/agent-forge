@@ -13,6 +13,12 @@ class UnsupportedRuntimeConfigHTTPError(BaseHTTPException):
     code = 422
 
 
+class ModelCredentialUnavailableHTTPError(BaseHTTPException):
+    error_code = "model_credential_unavailable"
+    description = "The selected model credential is unavailable or invalid."
+    code = 422
+
+
 class AppInstanceUnavailableHTTPError(BaseHTTPException):
     error_code = "app_instance_unavailable"
     description = "The bound App node/container is unavailable; retry later."

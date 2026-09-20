@@ -15,7 +15,7 @@
 
 ## 编辑态
 
-- 模型选择组件同时提交 `plugin_id`、`model_provider`、`model` 和 `credential_ref {type,id,provider}`。
+- 模型选择组件提交 `plugin_id`、`model_provider`、`model`；若已有明确凭据可同时提交 `credential_ref {type,id,provider}`，但保存契约允许省略并由后端固化当前有效指针。
 - 不显示或回传密钥明文；凭据列表只展示名称、类型和可用状态。
 - 已选择凭据被删除或不可达时显示失效状态，不自动切换租户默认凭据。
 - 修改 provider/model 时清空不兼容的 ref，要求用户重新选择。
@@ -26,18 +26,18 @@
 旧配置含模型但无显式 ref 时：
 
 1. 页面正常打开并保留模型信息；
-2. 凭据字段显示“需要重新选择”；
-3. 保存和发布按钮进入阻断态并说明原因；
-4. 用户选择有效凭据后才允许保存；
+2. 页面提示“保存后将固化当前凭据”；
+3. 允许发起保存，由后端解析并固化当前有效凭据；
+4. 后端无法解析时才提示用户重新选择并阻断保存/发布；
 5. 保存创建新 snapshot，不改写历史 snapshot。
 
 ## 发布体验
 
 发布前沿用后端权威校验。前端预检缺失 ref 以减少失败，但不得取代后端门禁。后端返回 ref missing、provider mismatch、credential unavailable 时映射为模型配置区错误，不显示内部表名、ref 原值或 secret 细节。
 
-## P0 Provider 范围
+## Provider 范围
 
-界面仅把官方 Anthropic 标为 Agent Runtime 可用。其他 Provider 和 Codex 不应出现“已兼容”承诺；可显示“后续支持”但不可提交到 P0 Published。
+平台模型与 Provider 动态配置决定可保存、发布的范围，内置 capability registry 不是白名单。后端对已有内置 adapter 的 Provider 按其 capability 校验凭据 scope；对尚无内置 adapter 的动态 Provider，按平台当前 `ProviderModel` / `Provider` 指针固化并校验 `credential_ref`，不提前拒绝保存或发布。若运行时仍缺对应 adapter，模型调用阶段返回 `model_provider_unsupported`。
 
 ## API 依赖
 
@@ -45,4 +45,4 @@
 
 ## 验证状态
 
-后端 `credential_ref` 门禁已有实现事实；本轮未完成前端真实交互验收。需补组件测试与浏览器 E2E：旧配置阻断、ref 切换、凭据删除、provider 切换、发布错误定位。故本文保持“草稿”。
+后端“保存时固化、Snapshot 必须完整”的 `credential_ref` 门禁已有实现事实；本轮未完成前端真实交互验收。需补组件测试与浏览器 E2E：旧配置阻断、ref 切换、凭据删除、provider 切换、发布错误定位。故本文保持“草稿”。

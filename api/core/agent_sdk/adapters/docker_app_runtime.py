@@ -31,9 +31,9 @@ from secrets import token_urlsafe
 from typing import Any
 
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
-from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.container_manager import IndexedContainer
-from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity, RuntimeRole
+from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
 
 # Container-internal fixed paths (Task 0 freeze / G-11 / G-9).
 _WORKSPACE_MOUNT = "/app-data/workspace"

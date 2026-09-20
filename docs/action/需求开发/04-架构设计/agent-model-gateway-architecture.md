@@ -12,7 +12,7 @@
 
 ## 架构结论
 
-模型代理是 Agent Node 的一个 runtime-facing adapter，不是平台独立服务。它与 Node control surface 同进程但使用不同 listener、不同网络可达面和不同认证方式。LiteLLM 只位于最外层 Provider adapter。
+模型代理是 Agent Node 的一个 runtime-facing adapter，不是平台独立服务。它与 Node control surface 同进程但使用不同 listener、不同网络可达面和不同认证方式。LiteLLM 是当前 Anthropic Provider adapter 在 Node 进程内直接使用的依赖，不是独立服务；网关内层通过中性 Provider adapter contract 支持扩展多个 Provider。
 
 ```text
 Control/API ── control token ──> Node control listener
@@ -24,10 +24,10 @@ Agent container ─ internal bridge ─> Node model listener
                                        │ exact credential_ref lookup
                                        │ tenant RSA decrypt
                                        v
-                              LiteLLM Python adapter
+                              Provider adapter（当前 Anthropic 直接依赖 LiteLLM）
                                        │ Provider secret only here
                                        v
-                                Official Anthropic
+                                  Upstream Provider
 ```
 
 ## 模块边界与依赖
@@ -35,8 +35,8 @@ Agent container ─ internal bridge ─> Node model listener
 - HTTP surface 只处理传输、限制、错误映射。
 - identity adapter 依赖 Docker detail，输出中性 physical identity。
 - runtime model resolver 依赖数据库，输出当前授权模型，不接收客户端 tenant/app 参数。
-- credential repository 由运行时模型中的 tenant/provider/ref 精确解析。
-- Provider adapter 依赖 LiteLLM SDK，内层 contract 不依赖 LiteLLM 类型。
+- credential repository 由运行时模型中的 tenant/provider/ref 精确解析；动态插件凭据走 `ProviderConfiguration` 受信路径。
+- 内置 Provider adapter 依赖 LiteLLM SDK；动态 Provider adapter 依赖 `PluginModelRuntime`，内层 contract 不依赖任一实现类型。
 - 容器运行时 adapter 只注入代理连接信息并阻止 Provider secret fallback。
 
 依赖方向是 HTTP/DB/Docker/LiteLLM 细节指向 model-proxy contract；业务授权不进入容器或 Provider SDK。
@@ -49,7 +49,7 @@ control token 允许控制面操作 Node，权限高，不可进入容器。Node
 
 ### Runner 面
 
-Runner token 允许 Node 调用某个容器内 Runner。目标应为 per-instance、generation-bound；当前共享构造仍是待收敛项。completion callback 不得借用 control token。
+Runner token 允许 Node 调用某个容器内 Runner，由 Node 按 instance/generation 生成并在销毁时撤销，不提供部署级配置。completion callback 不得借用 control token。
 
 ### 模型面
 
@@ -69,7 +69,7 @@ active snapshot 是模型选择事实源，instance applied source/fingerprint �
 
 ## 可用性与资源治理
 
-全局与物理 identity 并发限制覆盖完整响应生命周期。DB 查询有独立 semaphore。请求、响应、idle 和断连均需有界。代理故障只影响本 Node 上实例；避免了中央独立 Gateway 的全局故障域，但要求每 Node 都具备 DB、storage 和 Provider 出站能力。
+全局与物理 identity 并发限制覆盖完整响应生命周期。DB 查询有独立 semaphore。请求、响应与 idle timeout 已实现有界控制，断连必须关闭上游并释放资源。代理故障只影响本 Node 上实例；避免了中央独立 Gateway 的全局故障域，但要求每 Node 都具备 DB、storage 和 Provider 出站能力。
 
 ## 被否决架构
 
@@ -80,4 +80,4 @@ active snapshot 是模型选择事实源，instance applied source/fingerprint �
 
 ## 演进
 
-官方 Anthropic P0 完成后，再以新 adapter 支持 Codex/OpenAI Responses；新增协议必须复用 physical identity、current snapshot、credential repository 和资源限制，不改变容器零 secret 原则。
+新增 Provider 或 Codex/OpenAI Responses 时，以新 adapter 和协议契约扩展；新增协议必须复用 physical identity、current snapshot、credential repository 和资源限制，不改变容器零 secret 原则。

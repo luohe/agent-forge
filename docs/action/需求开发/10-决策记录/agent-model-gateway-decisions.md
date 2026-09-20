@@ -13,7 +13,7 @@
 
 **背景**：独立 Gateway 增加部署、发现、认证和集中故障域，而每个运行容器已归属唯一 Node。
 
-**决策**：模型代理与 Node control surface 同进程、不同 listener。model listener 只绑定 internal bridge gateway IP。
+**决策**：模型代理与 Node control surface 同进程、不同 listener。model listener 不发布到宿主或公网；Compose 可绑定 `0.0.0.0`，来源身份由专用 network 的 peer IP、Docker 标签和数据库 owner chain 校验。
 
 **后果**：减少服务数并把故障域限制到 Node；每个 Node 必须具备 DB、storage、Docker 与 Provider 出站能力。
 
@@ -31,25 +31,25 @@
 
 ## ADR-4：三类 token/凭据严格分界
 
-**决策**：control token 只用于控制面→Node；Runner token 只用于 Node→Runner并应 per-instance/generation；Provider secret 只在 Node→Provider。completion callback 不得复用 control token，安全凭据就绪前关闭。
+**决策**：control token 只用于控制面→Node；Runner token 由 Node 按 instance/generation 生成，只用于 Node→Runner；Provider secret 只在 Node→Provider。completion callback 不得复用 control token，专用反向凭据就绪前关闭。
 
-**后果**：需要后续完成 Runner token 收敛，但不能用它阻塞零 Provider secret 主链。
+**后果**：Runner token 无部署级配置；后续只需为 completion callback 建立独立、最小权限的反向凭据，不能用它阻塞零 Provider secret 主链。
 
-## ADR-5：P0 只支持官方 Anthropic
+## ADR-5：Provider 通过 adapter 扩展
 
-**决策**：仅接受官方 provider canonical name及历史 alias；Codex/OpenAI Responses 后移。
+**决策**：网关核心支持多 Provider adapter；共享纯 policy capability registry 当前仅注册 Anthropic、OpenAI、Azure OpenAI、Gemini、DeepSeek 的 canonical name 与真实短名称 aliases，保存、发布与凭据 adapter 共用该范围。没有仓库历史值证据的 plugin alias 与 `:latest` alias 不兼容，未注册 Provider 稳定拒绝。新原生协议（如 OpenAI Responses）仍必须提供独立协议 adapter、凭据解析和兼容矩阵。
 
-**后果**：先以一个协议建立安全边界和真实验收；后续 Codex 通过独立 adapter/契约扩展，不伪装成 Anthropic兼容。
+**后果**：身份、Snapshot、`credential_ref` 和资源限制可复用；已注册 Provider 可使用当前 Anthropic Messages 兼容调用面，但不得据此宣称其原生协议已经开放或完成真实 Provider 验收。
 
-## ADR-6：显式 credential_ref 是保存、发布、运行硬门禁
+## ADR-6：保存可省略 credential_ref，Snapshot 必须完整
 
-**决策**：snapshot 必须保存 ref type/id/provider；按 tenant/provider/ref 精确查询，不枚举、不默认、不 fallback。
+**决策**：保存输入可省略 ref，由后端按共享纯 policy Provider capability registry 中 `credential_scopes` 的声明顺序解析并固化；Anthropic/OpenAI 为 model→provider，Azure OpenAI 仅 model，Gemini/DeepSeek 仅 provider。显式 ref 与发布时 ref 都必须属于该 Provider 支持的 scope。Snapshot 必须保存 ref type/id/provider；发布和运行按 tenant/provider/ref 精确查询，不枚举、不 fallback。
 
-**后果**：凭据切换产生新 snapshot并触发实例漂移重建；凭据删除会 fail closed。
+**后果**：保存服务不依赖具体 Provider adapter，但与运行 adapter 共用同一 capability/scope 策略；凭据切换产生新 snapshot并触发实例漂移重建，scope 不支持、无受支持的当前指针或凭据删除均 fail closed。
 
 ## ADR-7：旧 snapshot 不自动迁移
 
-**决策**：缺少 ref 的旧 snapshot 由管理员重新选择并保存，历史 snapshot 不改写。
+**决策**：缺少 ref 的旧 Snapshot 由管理员重新保存，后端尝试固化当前有效指针；无法解析时再重新选择凭据。历史 Snapshot 不改写。
 
 **后果**：迁移期部分 Agent 暂不可运行/发布，但避免多凭据场景下不可审计的自动授权。
 
@@ -75,7 +75,7 @@
 
 **决策**：请求体、字段、全局/实例/DB 并发、stream idle、非流式响应、单事件、累计流量和断连清理均为硬约束。
 
-**后果**：当前请求体/并发已有实现，idle实际应用与响应限制尚未完成，因此 ADR 与整体状态保持“进行中”。
+**后果**：请求体/并发、首响应与 stream idle timeout、非流式响应/单事件/累计流量限制均已实现；真实断连和压力验收未完成，因此整体状态保持“进行中”。
 
 ## ADR-12：禁止不安全回滚
 

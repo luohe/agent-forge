@@ -21,8 +21,8 @@ from core.agent_sdk.adapters.docker_app_runtime import (
 from core.agent_sdk.application.app_runtime import AppRuntime
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole as GatewayRuntimeRole
 from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
-from core.agent_sdk.node.model_proxy.contracts import RuntimeRole as GatewayRuntimeRole
 
 
 class FakeContainer:

@@ -6,8 +6,9 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from .contracts import RuntimePhysicalIdentity, RuntimeRole
-from .errors import IdentityResolutionError
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
+from core.agent_sdk.node.model_proxy.errors import IdentityResolutionError
 
 _APP = "agentforge-app"
 _ROLE = "agentforge-runtime-role"

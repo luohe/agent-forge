@@ -7,9 +7,10 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
-from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity, RuntimeRole
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
+from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
 from core.agent_sdk.node.model_proxy.errors import RuntimeModelUnavailableError
-from core.agent_sdk.node.model_proxy.runtime_model import CurrentRuntimeModelResolver
 from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, AgentSoulModelCredentialRef
@@ -108,7 +109,7 @@ def test_real_sqlite_join_resolves_current_preview_and_published_runtime(
     assert resolved.instance_id == INSTANCE_ID
     assert resolved.generation == 7
     assert resolved.snapshot_id == SNAPSHOT_ID
-    assert resolved.provider == "anthropic"
+    assert resolved.provider == "langgenius/anthropic/anthropic"
     assert resolved.credential_ref == CREDENTIAL_ID
 
 

@@ -11,13 +11,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.node.model_proxy.contracts import RuntimeModel, RuntimePhysicalIdentity
+from core.agent_sdk.node.model_proxy.errors import RuntimeModelUnavailableError
+from core.agent_sdk.node.model_proxy.provider_capabilities import canonical_plugin_id, canonical_provider
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
-
-from .contracts import RuntimeModel, RuntimePhysicalIdentity, RuntimeRole
-from .errors import RuntimeModelUnavailableError
 
 _SERVICEABLE = (AppInstanceStatus.READY, AppInstanceStatus.RUNNING)
 
@@ -91,9 +92,13 @@ class CurrentRuntimeModelResolver:
             ref = model.credential_ref if model is not None else None
             if model is None or ref is None or not ref.id or not ref.type:
                 raise RuntimeModelUnavailableError("active snapshot has no explicit credential_ref")
-            provider = (ref.provider or model.model_provider).strip()
-            if provider != model.model_provider.strip():
+            provider = canonical_provider(ref.provider or model.model_provider)
+            if provider != canonical_provider(model.model_provider):
                 raise RuntimeModelUnavailableError("credential_ref provider does not match model provider")
+            try:
+                plugin_id = canonical_plugin_id(provider)
+            except ValueError as error:
+                raise RuntimeModelUnavailableError("active snapshot has an invalid canonical provider") from error
             return RuntimeModel(
                 tenant_id=instance.tenant_id,
                 app_id=instance.app_id,
@@ -107,4 +112,5 @@ class CurrentRuntimeModelResolver:
                 model=model.model.strip(),
                 credential_type=ref.type.strip(),
                 credential_ref=ref.id.strip(),
+                plugin_id=plugin_id,
             )

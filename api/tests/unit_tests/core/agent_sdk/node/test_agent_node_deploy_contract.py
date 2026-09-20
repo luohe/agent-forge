@@ -16,6 +16,8 @@ CONCURRENCY_VARIABLES = (
     "AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY",
     "AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY",
 )
+PLUGIN_VARIABLES = ("PLUGIN_DAEMON_URL", "PLUGIN_DAEMON_KEY", "PLUGIN_DAEMON_TIMEOUT")
+SSRF_PROXY_VARIABLES = ("SSRF_PROXY_ALL_URL", "SSRF_PROXY_HTTP_URL", "SSRF_PROXY_HTTPS_URL")
 
 
 def test_compose_and_template_pass_storage_config_and_mount_key_storage_read_only() -> None:
@@ -27,6 +29,7 @@ def test_compose_and_template_pass_storage_config_and_mount_key_storage_read_onl
         assert "S3_ENDPOINT" in environment
         assert "S3_BUCKET_NAME" in environment
         assert all(variable in environment for variable in CONCURRENCY_VARIABLES)
+        assert all(variable in environment for variable in PLUGIN_VARIABLES)
         assert any(str(volume).endswith(":/app/api/storage:ro") for volume in service["volumes"])
 
 
@@ -45,6 +48,16 @@ def test_systemd_passes_storage_config_and_mounts_key_storage_read_only() -> Non
     ):
         assert f"-e {variable}" in service
     assert all(f"-e {variable}" in service for variable in CONCURRENCY_VARIABLES)
+    assert all(f"-e {variable}" in service for variable in PLUGIN_VARIABLES)
+    assert all(f"-e {variable}" in service for variable in SSRF_PROXY_VARIABLES)
+    assert "SSRF_PROXY_ALL_URL=" in environment
+    assert "SSRF_PROXY_HTTP_URL=http://10.0.0.10:3128" in environment
+    assert "SSRF_PROXY_HTTPS_URL=http://10.0.0.10:3128" in environment
+    assert "custom" in environment
+    assert "Azure" in environment
+    assert "PLUGIN_DAEMON_URL=" in environment
+    assert "PLUGIN_DAEMON_KEY=" in environment
+    assert "PLUGIN_DAEMON_TIMEOUT=600.0" in environment
     assert "AGENT_NODE_STORAGE_PATH=/data/dify-storage" in environment
     assert "${AGENT_NODE_STORAGE_PATH}:/app/api/storage:ro" in service
     assert ":-" not in service

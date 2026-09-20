@@ -12,23 +12,23 @@
 ## 保存配置
 
 ```text
-用户选择 provider/model/credential
-  → 前端提交 credential_ref
-  → 后端校验 ref 完整且 provider 匹配
+用户选择 provider/model（可选提交 credential_ref）
+  → 后端在 ref 省略时解析当前有效 credential 指针
+  → 后端校验并固化完整 ref，确保 provider 匹配
   → 创建 immutable snapshot，更新 active pointer
   → reconcile 比较 desired 与 instance applied id/fingerprint
   → 不一致则重建 Preview；Published 在再次发布时重建
 ```
 
-失败：ref 缺失或不匹配时保存阻断，不创建半成品 snapshot，不自动选择默认凭据。
+失败：后端无法从当前有效指针固化 ref，或显式 ref 不完整/不匹配时保存阻断，不创建半成品 Snapshot。
 
 ## 旧 Snapshot 迁移
 
 ```text
 加载旧 snapshot（model 有值，credential_ref 缺失）
-  → UI 显示“需重新选择凭据”
+  → UI 提示需重新保存以固化凭据
   → Preview 模型请求 fail closed；发布阻断
-  → 管理员选择凭据并保存
+  → 管理员保存；无法解析时再重新选择凭据
   → 新 snapshot 生效，历史 snapshot 保持不变
 ```
 
@@ -47,8 +47,8 @@ Node → Docker: peer IP 映射唯一 running container + labels
 Node → PostgreSQL: 校验 node/instance/app/agent/snapshot/applied 状态
 Node → credential tables/storage: 精确 ref 查询 + tenant RSA 解密
 Node → LiteLLM SDK: 服务端覆盖 model/provider/api_base/api_key
-LiteLLM SDK → official Anthropic: Messages request
-Anthropic → Node → container: JSON 或 SSE
+Provider adapter → upstream Provider（当前 Anthropic adapter 内嵌调用 LiteLLM）
+Provider → Node → container: JSON 或 SSE
 Node: 完成/断连/超时后关闭 upstream 并释放限制
 ```
 

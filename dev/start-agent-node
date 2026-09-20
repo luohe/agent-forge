@@ -10,9 +10,8 @@ set -x
 # start-worker / start-web, while middleware (PG/Redis) runs in docker-compose.
 #
 # Non-secret dev defaults are set below and can be overridden from the shell.
-# Secrets (ANTHROPIC_*) are NEVER hardcoded here — they are inherited from
-# api/.env via `dotenv --no-override`, which leaves any value already exported
-# in the environment (the dev defaults below) untouched.
+# Provider credentials stay in the platform credential store and are resolved by
+# the Node model proxy; they are never exported into Agent App containers.
 
 SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 cd "$SCRIPT_DIR/../api"
@@ -34,9 +33,7 @@ export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-agentforge-app:latest}"
 # uses a user-writable path; must be under Docker Desktop's shared file paths.
 export AGENT_NODE_APPS_ROOT="${AGENT_NODE_APPS_ROOT:-$HOME/.agentforge/agent-apps}"
 
-# --- Runner auth (dev default; NOT a secret gateway credential) ---
-# Per-container Bearer token for the in-App Runner (:8080). Override in prod.
-export AGENT_RUNNER_TOKEN="${AGENT_RUNNER_TOKEN:-dev-runner-token}"
+# --- Node control auth (dev default) ---
 # Independent Node HTTP credential shared by local API/worker processes.
 export AGENT_NODE_CONTROL_TOKEN="${AGENT_NODE_CONTROL_TOKEN:-dev-node-control-token}"
 
@@ -54,17 +51,7 @@ fi
 
 mkdir -p "$AGENT_NODE_APPS_ROOT"
 
-# App containers reach Anthropic through the credentials in api/.env
-# (ANTHROPIC_BASE_URL + its paired ANTHROPIC_AUTH_TOKEN). A local Claude proxy
-# (e.g. DongCC) may have exported ANTHROPIC_BASE_URL=http://127.0.0.1:8787 into
-# this shell — but 127.0.0.1 inside a container is the container's own loopback,
-# not the host proxy, so the SDK call there hangs and never streams. Because the
-# loader below runs with --no-override, that shell value would win. Drop the
-# shell-injected pair here so the paired api/.env credentials take effect; the
-# token is paired with the base_url, so both must go together (a mixed pair
-# authenticates against the wrong gateway).
-unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
-
-# Load api/.env for DB/Redis/ANTHROPIC_* without overriding the dev defaults above.
+# Load api/.env for Node infrastructure settings without overriding the dev
+# defaults above. Provider environment credentials are not container inputs.
 uv run \
   dotenv -f .env run --no-override -- python -m entrypoints.agent_node

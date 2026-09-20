@@ -13,7 +13,7 @@
 
 ## 一句话需求
 
-在 Agent Node 进程内增加仅面向本机 Agent 容器的模型代理 listener，由 Node 按容器物理身份、租户、当前配置快照和显式 `credential_ref` 解析 Provider 凭据并调用模型，使 Agent 容器保持零 Provider secret。
+在 Agent Node 进程内增加不发布公网端口的模型代理 listener，由 Node 按专用 network 来源身份、容器物理身份、租户、当前配置 Snapshot 和其中固化的完整 `credential_ref` 解析 Provider 凭据并调用模型，使 Agent 容器保持零 Provider secret。
 
 ## 背景与问题
 
@@ -24,37 +24,37 @@
 - Agent Node 同进程、独立 internal listener 提供 Anthropic Messages `/v1/messages`。
 - LiteLLM 仅作为 Node 内 Python SDK adapter，不运行独立服务。
 - 以真实 socket peer IP 和 Docker 标签识别 instance、role、generation；拒绝转发身份头。
-- 从当前 active snapshot 读取模型与显式 `credential_ref`，精确按 tenant/provider/ref 查询并解密。
-- 官方 Anthropic `langgenius/anthropic/anthropic` 为 P0；`anthropic` 仅作历史 canonical alias。
+- 从当前 active snapshot 读取模型与完整 `credential_ref`，精确按 tenant/provider/ref 查询并解密；保存输入可省略 ref，由后端从当前有效凭据指针固化到新 Snapshot。
+- Provider 调用采用可扩展 adapter 边界；当前 Provider registry 仅接受 canonical name 与真实短名称，其他 Provider 通过各自 adapter 接入而不是写死到网关核心。
 - 容器只得到代理地址、逻辑模型名和非秘密占位认证值，不得到 Provider secret 或上游 URL。
-- 保存、切换、发布均以显式 `credential_ref` 为门禁；旧 snapshot 不猜测默认凭据。
+- 保存输入可省略 `credential_ref`，后端必须从当前有效的 model/provider credential 指针解析并固化；持久化 Snapshot、发布和运行时均要求 ref 完整，旧的不完整 Snapshot 不在运行时猜测。
 - 专用 internal Docker bridge、请求体上限、全局/实例并发限制、流式 idle timeout 与断连清理。
 
 ## 非目标
 
 - 不建设独立 Agent Model Gateway 或 LiteLLM 服务。
 - 不签发第二套 Gateway/Runtime token；身份来自受限网络和容器物理绑定。
-- P0 不支持 Codex/OpenAI Responses，也不承诺任意 Provider 兼容；Codex 后移。
+- 不承诺未经 adapter 验证的任意 Provider 兼容；不同协议通过独立 Provider adapter 扩展，不能伪装成 Anthropic Messages。
 - 不在本需求建设通用 secret store、预算计费或自动 fallback。
 
 ## 安全硬约束
 
 1. Agent 容器及其 inspect、日志、workspace 中不得出现 Provider secret。
 2. `AGENT_NODE_CONTROL_TOKEN` 仅用于控制面到 Node，禁止注入容器。
-3. Runner Bearer token 仅用于 Node 到容器 Runner；目标是 per-instance、generation-bound，不能充当 control token 或模型凭据。
+3. Runner Bearer token 仅用于 Node 到容器 Runner，由 Node 按 instance/generation 生成并撤销；不能充当 control token 或模型凭据，也不提供部署级配置。
 4. shared bridge 上不同容器即使可互访，也不能仅凭网络位置冒充他人；每次模型请求必须绑定 peer IP、容器标签和数据库当前 owner chain。
 5. Node 解密 tenant 凭据所需 RSA private key：本地存储部署只读挂载 `privkeys/`；远程对象存储部署通过受控 storage 配置读取，不复制进 Agent 容器。
 6. 生产数据库使用 Node 专用最小权限 role；如职责无法安全合并，则拆分控制面连接与模型代理只读连接。
 
 ## 当前实施事实
 
-代码已包含 Node 内嵌 listener、internal bridge、Docker peer identity、当前快照 JOIN 校验、精确凭据仓储、LiteLLM Anthropic adapter、容器 Provider env 拒绝和保存/发布 `credential_ref` 门禁。独立 Gateway 代码与启动面正在移除。
+代码已包含 Node 内嵌 listener、专用 identity network、Docker peer identity、当前快照 JOIN 校验、精确凭据仓储、可扩展 Provider adapter 边界（当前实现 Anthropic）、容器 Provider env 拒绝和 Snapshot/发布 `credential_ref` 门禁。LiteLLM 是 Node 内嵌直接依赖，不存在独立 Gateway/LiteLLM 服务。
 
 ## 未完成退出条件
 
 - [ ] 真实官方 Anthropic 流式工具任务通过。
 - [ ] 真实容器负向验证 env、`/proc`、inspect、日志和 workspace 均无 Provider secret。
 - [ ] shared bridge 跨容器冒充、旧 generation、跨租户 credential_ref 均被拒绝。
-- [ ] stream idle timeout、客户端断连、响应字节限制和并发释放完成实测；当前仅请求体限制明确落地，响应限制仍需实现/确认。
+- [ ] stream idle timeout、客户端断连、响应字节限制和并发释放完成实测；timeout、非流式响应、单事件及累计流量限制已实现，仍需真实场景验收。
 - [ ] Node 专用数据库权限与 tenant RSA private key 部署方式完成生产验证。
-- [ ] Runner token 收敛为 per-instance/generation，completion callback 安全恢复；当前 callback 关闭。
+- [ ] completion callback 使用独立、最小权限的反向凭据安全恢复；当前 callback 关闭。

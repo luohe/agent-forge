@@ -25,7 +25,7 @@ credential_ref: { type, id, provider }
 model_settings
 ```
 
-`credential_ref` 只保存定位信息，不含 secret。保存和发布均要求 `type`、`id` 非空；`provider` 若存在必须等于 `model_provider`。切换 ref 创建新 snapshot，不原地修改旧 snapshot。
+`credential_ref` 只保存定位信息，不含 secret。保存请求可以省略该字段；后端必须从当前有效的 model/provider credential 指针解析并在写入前固化。Snapshot、发布与运行时要求 `type`、`id`、`provider` 全部非空，且 `provider` 等于 `model_provider`。切换 ref 创建新 snapshot，不原地修改旧 snapshot。
 
 ## 运行时一致性
 
@@ -45,13 +45,13 @@ model_settings
 
 - provider credential：按 `id + tenant_id + provider_name` 精确查 `ProviderCredential`。
 - model credential：额外按 `model_name + ModelType.LLM` 精确查 `ProviderModelCredential`。
-- P0 provider 仅官方 Anthropic canonical name，兼容历史 `anthropic` alias。
-- 只解密固定字段 `anthropic_api_key`；可读取并严格校验 `anthropic_api_url`。
+- Provider 查询由共享纯 policy 的 capability registry 与统一 ref 契约约束，Composer service 不依赖具体 adapter。当前仅注册 Anthropic、OpenAI、Azure OpenAI、Gemini、DeepSeek 的 canonical name 与真实短名称 alias；未注册 alias 在保存和发布时稳定拒绝。
+- 各 schema adapter 只解密其固定 key 字段并读取对应 endpoint/options：Anthropic `anthropic_api_key`/`anthropic_api_url`，OpenAI `openai_api_key`/`openai_api_base`，Azure OpenAI 在此基础上读取 `api_version`，Gemini `google_api_key`/`google_base_url`，DeepSeek `api_key`/`endpoint_url`。
 - 禁止枚举租户全部凭据、按名称猜测、读取默认凭据或跨 provider fallback。
 
 ## 旧 Snapshot 迁移
 
-旧 snapshot 缺少 `credential_ref` 时不自动推导，因为租户可能有多个 provider/model credential，自动选择会造成不可审计的权限变化。迁移流程是：配置页加载旧模型 → 标记“需重新选择凭据” → 保存阻断 → 用户选择 → 新 snapshot → Preview 重建 → 再发布。批量自动迁移不在 P0。
+旧 Snapshot 缺少 `credential_ref` 时，运行和发布不自动推导。迁移流程是：配置页加载旧模型 → 用户保存 → 后端从当前有效的 model/provider credential 指针固化 ref；无法解析时提示重新选择 → 新 Snapshot → Preview 重建 → 再发布。历史 Snapshot 不改写，批量回填不在本期。
 
 ## Tenant RSA Private Key
 
@@ -67,7 +67,7 @@ model_settings
 
 ## Migration
 
-当前模型结构已支持 `credential_ref`，P0 不新增 schema migration。需要的是数据兼容门禁和管理员显式重存，不是隐式数据回填。
+当前模型结构已支持 `credential_ref`，本期不新增 schema migration。需要的是数据兼容门禁和管理员显式重存，不是改写历史 Snapshot 的隐式数据回填。
 
 ## 验证
 

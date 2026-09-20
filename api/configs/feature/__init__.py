@@ -15,6 +15,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
+from .agent_model_proxy import AgentModelProxyConfig
 from .hosted_service import HostedServiceConfig
 
 
@@ -1630,20 +1631,6 @@ class AgentNodeConfig(BaseSettings):
         description="Port the Node Agent HTTP surface listens on",
         default=8100,
     )
-    AGENT_NODE_MODEL_PROXY_ENABLED: bool = Field(default=False)
-    AGENT_NODE_MODEL_PROXY_BIND_HOST: str | None = Field(default=None)
-    AGENT_NODE_MODEL_PROXY_BIND_PORT: PositiveInt = Field(default=8110, le=65_535)
-    AGENT_NODE_MODEL_PROXY_NETWORK: str = Field(default="agent-model-proxy")
-    AGENT_NODE_MODEL_PROXY_URL: str | None = Field(default=None)
-    AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL: str = Field(default="agentforge-model")
-    AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES: PositiveInt = Field(default=10 * 1024 * 1024)
-    AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES: PositiveInt = Field(default=32 * 1024 * 1024)
-    AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES: PositiveInt = Field(default=1024 * 1024)
-    AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS: PositiveInt = Field(default=30)
-    AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS: PositiveInt = Field(default=1200)
-    AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY: PositiveInt = Field(default=32)
-    AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY: PositiveInt = Field(default=4)
-    AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY: PositiveInt = Field(default=16)
     AGENT_NODE_APPS_ROOT: str = Field(
         description="Host root for App data directories: {root}/{app_id}/{workspace,claude}",
         default="/data/agent-apps",
@@ -1676,9 +1663,10 @@ class AgentNodeConfig(BaseSettings):
 
 class FeatureConfig(
     # place the configs in alphabet order
+    AgentModelProxyConfig,
+    AgentNodeConfig,
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
-    AgentNodeConfig,
     BillingConfig,
     CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,

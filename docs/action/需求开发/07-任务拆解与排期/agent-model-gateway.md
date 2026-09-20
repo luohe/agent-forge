@@ -15,16 +15,16 @@
 - [x] 否决独立 Gateway/LiteLLM 服务和双 token。
 - [x] 将业务模块移入 Node `model_proxy` 边界并移除独立启动面。
 - [x] Node 同进程双 listener；internal bridge fail closed。
-- [x] P0 收敛官方 Anthropic，Codex 后移。
+- [x] 建立多 Provider adapter 边界；当前完成 Anthropic adapter，其他协议按独立 adapter 扩展。
 
 ## 阶段 B：配置与数据门禁
 
 - [x] `AgentSoulModelConfig` 支持 `credential_ref`。
-- [x] 保存和发布检查 ref 完整性/provider 匹配。
+- [x] 保存输入省略 ref 时由后端固化当前有效指针；Snapshot/发布检查 ref 完整性与 provider 匹配。
 - [x] runtime resolver 校验 active snapshot 与 applied id/fingerprint。
 - [x] 精确按 tenant/provider/ref 查询 Provider credential。
-- [ ] 前端完成旧 snapshot“重新选择凭据”交互和错误定位。
-- [ ] 形成现存旧 snapshot 数量审计与人工迁移 runbook；不自动回填。
+- [ ] 前端完成旧 Snapshot“重新保存；无法固化时重新选择凭据”交互和错误定位。
+- [ ] 形成现存旧 Snapshot 数量审计与重新保存 runbook；不改写历史 Snapshot。
 
 ## 阶段 C：Node 模型面
 
@@ -32,8 +32,8 @@
 - [x] 单 JOIN owner-chain resolver，Published 增加发布状态门禁。
 - [x] LiteLLM Anthropic adapter、字段 allowlist、JSON/SSE。
 - [x] 请求体、全局/identity/DB 并发限制。
-- [ ] 把 stream idle timeout 真正应用到每次读取。
-- [ ] 实现非流式、单事件和累计 stream 响应限制。
+- [x] 把 stream idle timeout 应用到每次读取。
+- [x] 实现非流式、单事件和累计 stream 响应限制。
 - [ ] 验证断连取消、上游关闭和 semaphore 释放。
 - [ ] 为 identity limiter 增加有界淘汰/生命周期策略。
 
@@ -44,7 +44,8 @@
 - [ ] 建立 Node 模型代理专用只读 DB role；如 heartbeat 写权限冲突则拆连接。
 - [ ] 验证本地 `privkeys/` 只读挂载，确认 Agent 容器无挂载。
 - [ ] 验证远程 storage 配置/身份与 key rotation/扩容。
-- [ ] 收敛 Runner token 为 per-instance、generation-bound，并恢复安全 completion callback。
+- [x] Runner token 按 instance/generation 生成并在销毁时撤销。
+- [ ] 为 completion callback 建立独立、最小权限的反向凭据后恢复回调。
 
 ## 阶段 E：验收与发布
 
@@ -56,7 +57,7 @@
 
 ## 后续里程碑（非 P0）
 
-- Codex/OpenAI Responses adapter 与独立兼容矩阵。
+- 其他 Provider（含 Codex/OpenAI Responses）adapter 与独立兼容矩阵。
 - Provider 级预算、路由/fallback、成本审计。
 - 更强网络隔离（如 per-instance network）评估。
 
