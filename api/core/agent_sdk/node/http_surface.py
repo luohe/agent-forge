@@ -319,7 +319,7 @@ async def _messages(request: web.Request) -> web.Response:
         except RunnerNotReachableError:
             return _container_gone_response()
         return web.json_response(result)
-    data_path = await _runtime_data_path(request, key)
+    data_path = await _runtime_data_path(request, key, body=body)
     tenant_id = body.get("tenant_id")
     upload_ids = body.get("upload_ids", [])
     client_message_id = body.get("client_message_id")
@@ -657,9 +657,23 @@ async def _attachment_content(request: web.Request) -> web.Response:
     )
 
 
-async def _runtime_data_path(request: web.Request, key: RuntimeInstanceKey) -> str:
+async def _runtime_data_path(
+    request: web.Request,
+    key: RuntimeInstanceKey,
+    *,
+    body: dict[str, Any] | None = None,
+) -> str:
     instance_id = request.query.get("instance_id")
     generation = request.query.get("generation")
+    # query 优先；query 缺失时从已解析的 body 兜底。POST /messages 由 api 把
+    # 运行时实例标识放在 body 里（inject_message），GET 附件路由则用 query。
+    if (not instance_id or generation is None) and body is not None:
+        if not instance_id:
+            raw_instance = body.get("instance_id")
+            instance_id = raw_instance if isinstance(raw_instance, str) else None
+        if generation is None:
+            raw_generation = body.get("generation")
+            generation = str(raw_generation) if isinstance(raw_generation, int) else None
     if not instance_id or generation is None:
         raise web.HTTPBadRequest(
             text=json.dumps({"code": "runtime_identity_required"}), content_type="application/json"

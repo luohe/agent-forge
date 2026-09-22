@@ -824,7 +824,75 @@ def test_messages_injects_and_returns_ack(tmp_path) -> None:
     asyncio.run(run())
 
 
-def test_runs_eagerly_opens_and_relays_run_id_and_first_frame(tmp_path) -> None:
+def test_messages_accepts_runtime_identity_from_body(tmp_path) -> None:
+    # api 的 node_agent_client.inject_message 把运行时实例标识放进 body 而不是 query。
+    # 当 body 带 upload_ids 键（即使为空）时，/messages 走附件 fence 路径，需要从 body
+    # 取 instance_id/generation 来定位容器数据目录，否则误报 runtime_identity_required。
+    async def run() -> None:
+        app, manager, proxy = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages",
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "tenant_id": "tenant-1",
+                    "client_message_id": "cm-1",
+                    "upload_ids": [],
+                    "text": "hi",
+                },
+            )
+            assert r.status == 200
+            assert (await r.json())["accepted"] is True
+            assert len(proxy.inject_calls) == 1
+            key, session_id, runner_body = proxy.inject_calls[0]
+            assert key == RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+            assert session_id == "s1"
+            assert runner_body["client_message_id"] == "cm-1"
+            assert runner_body["text"] == "hi"
+            assert runner_body["attachments"] == []
+            assert runner_body["claim_id"] is None
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_messages_rejects_missing_runtime_identity(tmp_path) -> None:
+    # body 走附件 fence 路径但既无 query 也无 body 的 instance_id/generation 时，
+    # 仍应返回 400 runtime_identity_required（保护性回归）。
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages",
+                json={
+                    "tenant_id": "tenant-1",
+                    "client_message_id": "cm-1",
+                    "upload_ids": [],
+                    "text": "hi",
+                },
+            )
+            assert r.status == 400
+            assert (await r.json())["code"] == "runtime_identity_required"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
         client = TestClient(
