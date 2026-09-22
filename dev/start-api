@@ -5,6 +5,10 @@ set -x
 SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 cd "$SCRIPT_DIR/../api"
 
+# Dev fallback: keep in sync with dev/start-agent-node and dev/start-worker.
+# Production MUST set AGENT_NODE_CONTROL_TOKEN explicitly (no secure default).
+export AGENT_NODE_CONTROL_TOKEN="${AGENT_NODE_CONTROL_TOKEN:-dev-node-control-token}"
+
 uv run flask db upgrade
 
 uv run \
