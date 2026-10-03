@@ -20,10 +20,18 @@ logger = logging.getLogger(__name__)
 
 
 class AgentServiceRunError(Exception):
-    def __init__(self, code: str, message: str, status: int = 500) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status: int = 500,
+        *,
+        details: dict | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.status = status
+        self.details = details or {}
 
 
 class AgentServiceRunTimeoutError(AgentServiceRunError):
@@ -31,7 +39,6 @@ class AgentServiceRunTimeoutError(AgentServiceRunError):
         super().__init__("run_timeout", "Agent run exceeded its execution deadline.", 504)
 
 
-_ITERATION_DONE = object()
 _PUBLIC_FAILURE_MESSAGES = {
     "agent_stopped": "Agent run was stopped.",
     "permission_denied": "Agent run was denied by its permission policy.",
@@ -39,6 +46,68 @@ _PUBLIC_FAILURE_MESSAGES = {
     "runtime_unavailable": "Agent runtime is unavailable.",
 }
 _DEFAULT_PUBLIC_FAILURE_MESSAGE = "Agent run failed."
+
+_ITERATION_DONE = object()
+
+
+def iter_until(
+    execution: RuntimeRunExecution,
+    deadline: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> Iterator[Any]:
+    """Read a synchronous control-plane stream under an absolute wall-clock deadline.
+
+    Shared blocking consumer used by the Service API and system-triggered
+    runners alike: it iterates the run's finite event stream to its terminal,
+    honoring a wall-clock deadline and raising ``AgentServiceRunTimeoutError``
+    on expiry. It is independent of any SSE subscriber, quota lease, or
+    public-message mapping, so both call sites consume identical execution
+    semantics.
+    """
+    results: queue.Queue[object] = queue.Queue(maxsize=1)
+    cancelled = threading.Event()
+
+    def publish(item: object) -> bool:
+        while not cancelled.is_set():
+            try:
+                results.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def consume() -> None:
+        try:
+            for item in execution:
+                if not publish(item):
+                    return
+        except BaseException as exc:
+            publish(exc)
+        finally:
+            publish(_ITERATION_DONE)
+
+    worker = threading.Thread(target=consume, name=f"agent-service-run-{execution.run_id}", daemon=True)
+    worker.start()
+    try:
+        while True:
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise AgentServiceRunTimeoutError()
+            try:
+                item = results.get(timeout=remaining)
+            except queue.Empty as exc:
+                raise AgentServiceRunTimeoutError() from exc
+            if item is _ITERATION_DONE:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+    finally:
+        cancelled.set()
+        execution.close()
+        worker.join(timeout=1.0)
+        if worker.is_alive():
+            logger.warning("Agent run consumer did not stop promptly run_id=%s", execution.run_id)
 
 
 class AgentServiceApiService:
@@ -209,6 +278,7 @@ class AgentServiceApiService:
                             code,
                             self._public_failure_message(code),
                             int(event.payload.get("status", 500)),
+                            details=event.payload,
                         )
                     metadata = {key: value for key, value in event.payload.items() if key != "code"}
                     return {
@@ -236,50 +306,7 @@ class AgentServiceApiService:
 
     def _iterate_until(self, execution: RuntimeRunExecution, deadline: float) -> Iterator[Any]:
         """Read a synchronous control-plane stream under an absolute wall-clock deadline."""
-        results: queue.Queue[object] = queue.Queue(maxsize=1)
-        cancelled = threading.Event()
-
-        def publish(item: object) -> bool:
-            while not cancelled.is_set():
-                try:
-                    results.put(item, timeout=0.1)
-                    return True
-                except queue.Full:
-                    continue
-            return False
-
-        def consume() -> None:
-            try:
-                for item in execution:
-                    if not publish(item):
-                        return
-            except BaseException as exc:
-                publish(exc)
-            finally:
-                publish(_ITERATION_DONE)
-
-        worker = threading.Thread(target=consume, name=f"agent-service-run-{execution.run_id}", daemon=True)
-        worker.start()
-        try:
-            while True:
-                remaining = deadline - self._clock()
-                if remaining <= 0:
-                    raise AgentServiceRunTimeoutError()
-                try:
-                    item = results.get(timeout=remaining)
-                except queue.Empty as exc:
-                    raise AgentServiceRunTimeoutError() from exc
-                if item is _ITERATION_DONE:
-                    return
-                if isinstance(item, BaseException):
-                    raise item
-                yield item
-        finally:
-            cancelled.set()
-            execution.close()
-            worker.join(timeout=1.0)
-            if worker.is_alive():
-                logger.warning("Agent run consumer did not stop promptly run_id=%s", execution.run_id)
+        return iter_until(execution, deadline, self._clock)
 
     @staticmethod
     def _public_failure_message(code: str) -> str:

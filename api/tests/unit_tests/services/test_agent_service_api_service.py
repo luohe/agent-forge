@@ -7,7 +7,12 @@ from unittest.mock import Mock
 import pytest
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent, RuntimeStreamItem
-from services.agent_service_api_service import AgentServiceApiService, AgentServiceRunError, AgentServiceRunTimeoutError
+from services.agent_service_api_service import (
+    AgentServiceApiService,
+    AgentServiceRunError,
+    AgentServiceRunTimeoutError,
+    iter_until,
+)
 
 
 class Execution:
@@ -154,3 +159,32 @@ def test_streaming_closes_execution_and_releases_lease():
     assert execution.closed is True
     lease.start_refresh.assert_called_once_with()
     lease.release.assert_called_once_with()
+
+
+def test_blocking_failure_preserves_raw_payload_in_details():
+    secret = "provider rejected sk-secret-value"
+    execution = Execution([event("terminal", {"code": "provider_error", "status": 502, "message": secret})])
+    facade = Mock()
+    facade.execute_run.return_value = execution
+
+    with pytest.raises(AgentServiceRunError) as exc_info:
+        AgentServiceApiService(facade=facade).run_blocking(
+            request_data(), "session-1", "hello", timeout=10
+        )
+
+    assert exc_info.value.details == {"code": "provider_error", "status": 502, "message": secret}
+
+
+def test_iter_until_consumes_without_any_sse_subscriber():
+    execution = Execution(
+        [
+            event("text", {"answer": "hello "}),
+            event("terminal", {"code": "completed", "usage": {"total": 2}}),
+        ]
+    )
+
+    items = list(iter_until(execution, deadline=1.0, clock=Mock(return_value=0)))
+
+    assert [i.kind for i in items] == ["event", "event"]
+    assert [i.event.type for i in items] == ["text", "terminal"]
+    assert execution.closed is True
