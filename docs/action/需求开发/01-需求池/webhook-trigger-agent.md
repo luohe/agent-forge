@@ -8,8 +8,9 @@
 - 目标形态: [modules-runtime](../../目标形态/modules-runtime.md)（Trigger Controller = Webhook/Plugin 入口，:150）、[modules-capability](../../目标形态/modules-capability.md)（webhook/trigger 归为 Hook 的 `http` 处理器，:151-156）
 - 共享底座（强依赖）: [trigger-agent-runtime-bridge](./trigger-agent-runtime-bridge.md)（事件触发 Agent Session 的统一入口）
 - 债务来源: [post-deletion-debt](./post-deletion-debt.md)（:24-25 明确要求把 `trigger_workflow_execution` 替换为 AgentForge runtime 调用，并确认 `WebhookTriggerData` 是否需重定义）
-- PRD: 待创建
-- TRD: 待创建
+- PRD: [webhook-trigger-agent](../02-PRD/webhook-trigger-agent.md)（已确认）
+- TRD: [webhook-trigger-agent-backend](../03-TRD/webhook-trigger-agent-backend.md)（已确认）
+- 决策记录: [webhook-trigger-agent-decisions](../10-决策记录/webhook-trigger-agent-decisions.md)（已确认）
 
 ---
 
