@@ -459,7 +459,7 @@ export function AgentSessionChat({
           <span className="truncate">{agentDisplayName}</span>
         </div>
         {visibleSystemNotices.length > 0 && (
-          <div className="shrink-0 border-b border-divider-subtle bg-background-section px-3 py-1.5">
+          <div className="pointer-events-none absolute inset-x-0 top-10 z-10 border-b border-divider-subtle bg-background-section px-3 py-1.5">
             {visibleSystemNotices.map((notice) => (
               <div
                 key={notice.id}
