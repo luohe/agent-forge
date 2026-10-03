@@ -14,7 +14,6 @@ from pydantic import BaseModel
 class ScheduleConfig(BaseModel):
     """Validated schedule configuration."""
 
-    node_id: str
     cron_expression: str
     timezone: str = "UTC"
 
@@ -22,7 +21,6 @@ class ScheduleConfig(BaseModel):
 class SchedulePlanUpdate(BaseModel):
     """Optional fields for updating an existing schedule plan."""
 
-    node_id: str | None = None
     cron_expression: str | None = None
     timezone: str | None = None
 

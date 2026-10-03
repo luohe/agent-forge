@@ -48,7 +48,6 @@ class ScheduleService:
         schedule = WorkflowSchedulePlan(
             tenant_id=tenant_id,
             app_id=app_id,
-            node_id=config.node_id,
             cron_expression=config.cron_expression,
             timezone=config.timezone,
             next_run_at=next_run_at,
@@ -81,9 +80,6 @@ class ScheduleService:
 
         # If time-related fields are updated, synchronously update the next_run_at.
         time_fields_updated = False
-
-        if updates.node_id is not None:
-            schedule.node_id = updates.node_id
 
         if updates.cron_expression is not None:
             schedule.cron_expression = updates.cron_expression
@@ -175,7 +171,6 @@ class ScheduleService:
         node_data = TriggerScheduleNodeData.model_validate(node_config["data"], from_attributes=True)
         mode = node_data.mode
         timezone = node_data.timezone
-        node_id = node_config["id"]
 
         cron_expression = None
         if mode == "cron":
@@ -192,7 +187,7 @@ class ScheduleService:
                 raise ScheduleConfigError("Cron expression is required for visual mode")
         else:
             raise ScheduleConfigError(f"Invalid schedule mode: {mode}")
-        return ScheduleConfig(node_id=node_id, cron_expression=cron_expression, timezone=timezone)
+        return ScheduleConfig(cron_expression=cron_expression, timezone=timezone)
 
     @staticmethod
     def extract_schedule_config(workflow: Workflow) -> ScheduleConfig | None:
@@ -230,7 +225,6 @@ class ScheduleService:
             if node_data.get("type") != TRIGGER_SCHEDULE_NODE_TYPE:
                 continue
 
-            node_id = node.get("id", "start")
             trigger_data = TriggerScheduleNodeData.model_validate(node_data)
             mode = trigger_data.mode
             timezone = trigger_data.timezone
@@ -249,7 +243,7 @@ class ScheduleService:
             else:
                 raise ScheduleConfigError(f"Invalid schedule mode: {mode}")
 
-            return ScheduleConfig(node_id=node_id, cron_expression=cron_expression, timezone=timezone)
+            return ScheduleConfig(cron_expression=cron_expression, timezone=timezone)
 
         return None
 

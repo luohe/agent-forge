@@ -7,16 +7,14 @@ from typing import Any, NotRequired, TypedDict
 
 import orjson
 from flask import request
-from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
 from core.tools.tool_file_manager import ToolFileManager
-from core.trigger.constants import TRIGGER_WEBHOOK_NODE_TYPE
 from core.workflow.nodes.trigger_webhook.entities import (
     ContentType,
     WebhookBodyParameter,
@@ -25,7 +23,6 @@ from core.workflow.nodes.trigger_webhook.entities import (
 )
 from enums.quota_type import QuotaType
 from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from factories import file_factory
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import FileTransferMethod
@@ -33,7 +30,6 @@ from graphon.variables.types import ArrayValidation, SegmentType
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
-from models.workflow import Workflow
 from services.errors.app import QuotaExceededError
 
 try:
@@ -79,52 +75,35 @@ class WebhookService:
         return key.replace("-", "_")
 
     @classmethod
-    def get_webhook_trigger_and_workflow(
-        cls, webhook_id: str, is_debug: bool = False
-    ) -> tuple[WorkflowWebhookTrigger, Workflow, NodeConfigDict]:
-        """Get webhook trigger, workflow, and node configuration.
+    def get_webhook_trigger(cls, webhook_id: str, is_debug: bool = False) -> tuple[WorkflowWebhookTrigger, App]:
+        """Resolve the webhook trigger record and its owning app.
+
+        The legacy workflow-graph node config lookup is gone along with
+        ``WorkflowWebhookTrigger.node_id``; the trigger source rebuilds its own
+        validation/response config. This method only returns the trigger and app
+        needed to construct the system principal.
 
         Args:
             webhook_id: The webhook ID to look up
-            is_debug: If True, use the draft workflow graph and skip the trigger enabled status check
-
-        Returns:
-            A tuple containing:
-                - WorkflowWebhookTrigger: The webhook trigger object
-                - Workflow: The associated workflow object
-                - Mapping[str, Any]: The node configuration data
+            is_debug: If True, skip the trigger enabled status check
 
         Raises:
             QuotaExceededError: If the app trigger is rate limited
-            ValueError: If webhook not found, app trigger not found, trigger disabled, or workflow not found
+            ValueError: If webhook not found, app trigger not found, trigger disabled, or app not found
         """
         with Session(db.engine) as session:
-            # Get webhook trigger
             webhook_trigger = session.scalar(
                 select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.webhook_id == webhook_id).limit(1)
             )
             if not webhook_trigger:
                 raise ValueError(f"Webhook not found: {webhook_id}")
 
-            if is_debug:
-                workflow = session.scalar(
-                    select(Workflow)
-                    .where(
-                        Workflow.tenant_id == webhook_trigger.tenant_id,
-                        Workflow.app_id == webhook_trigger.app_id,
-                        Workflow.version == Workflow.VERSION_DRAFT,
-                    )
-                    .order_by(Workflow.created_at.desc())
-                    .limit(1)
-                )
-            else:
-                # Check if the corresponding AppTrigger exists
+            if not is_debug:
                 app_trigger = session.scalar(
                     select(AppTrigger)
                     .where(
                         AppTrigger.tenant_id == webhook_trigger.tenant_id,
                         AppTrigger.app_id == webhook_trigger.app_id,
-                        AppTrigger.node_id == webhook_trigger.node_id,
                         AppTrigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK,
                     )
                     .limit(1)
@@ -132,8 +111,6 @@ class WebhookService:
 
                 if not app_trigger:
                     raise ValueError(f"App trigger not found for webhook {webhook_id}")
-
-                # Only check enabled status if not in debug mode
 
                 if app_trigger.status == AppTriggerStatus.RATE_LIMITED:
                     raise QuotaExceededError(
@@ -145,24 +122,18 @@ class WebhookService:
                 if app_trigger.status != AppTriggerStatus.ENABLED:
                     raise ValueError(f"Webhook trigger is disabled for webhook {webhook_id}")
 
-                app = session.scalar(
-                    select(App)
-                    .where(
-                        App.tenant_id == webhook_trigger.tenant_id,
-                        App.id == webhook_trigger.app_id,
-                    )
-                    .limit(1)
+            app = session.scalar(
+                select(App)
+                .where(
+                    App.tenant_id == webhook_trigger.tenant_id,
+                    App.id == webhook_trigger.app_id,
                 )
-                if not app:
-                    raise ValueError(f"App not found for webhook {webhook_id}")
+                .limit(1)
+            )
+            if not app:
+                raise ValueError(f"App not found for webhook {webhook_id}")
 
-                workflow = WorkflowService().get_published_workflow(app, session=session)
-            if not workflow:
-                raise ValueError(f"Workflow not found for app {webhook_trigger.app_id}")
-
-            node_config = workflow.get_node_config_by_id(webhook_trigger.node_id)
-
-            return webhook_trigger, workflow, node_config
+            return webhook_trigger, app
 
     @classmethod
     def extract_and_validate_webhook_data(
@@ -830,103 +801,17 @@ class WebhookService:
         return response_data, status_code
 
     @classmethod
-    def sync_webhook_relationships(cls, app: App, workflow: Workflow):
+    def sync_webhook_relationships(cls, app: App, workflow: Any) -> None:
+        """Stub: legacy workflow-graph webhook record sync.
+
+        The node-id-keyed sync sourced webhook records from the workflow graph's
+        webhook nodes. AgentForge has no workflow graph, so the trigger source owns
+        webhook record provisioning directly against ``app_id``/``webhook_id``.
+
+        Exit condition: webhook-trigger-agent replaces this with agent-mode record
+        provisioning.
         """
-        Sync webhook relationships in DB.
-
-        1. Check if the workflow has any webhook trigger nodes
-        2. Fetch the nodes from DB, see if there were any webhook records already
-        3. Diff the nodes and the webhook records, create/update/delete the webhook records as needed
-
-        Approach:
-        Frequent DB operations may cause performance issues, using Redis to cache it instead.
-        If any record exists, cache it.
-
-        Limits:
-        - Maximum 5 webhook nodes per workflow
-        """
-
-        class Cache(BaseModel):
-            """
-            Cache model for webhook nodes
-            """
-
-            record_id: str
-            node_id: str
-            webhook_id: str
-
-        nodes_id_in_graph = [node_id for node_id, _ in workflow.walk_nodes(TRIGGER_WEBHOOK_NODE_TYPE)]
-
-        # Check webhook node limit
-        if len(nodes_id_in_graph) > cls.MAX_WEBHOOK_NODES_PER_WORKFLOW:
-            raise ValueError(
-                f"Workflow exceeds maximum webhook node limit. "
-                f"Found {len(nodes_id_in_graph)} webhook nodes, maximum allowed is {cls.MAX_WEBHOOK_NODES_PER_WORKFLOW}"
-            )
-
-        not_found_in_cache: list[str] = []
-        for node_id in nodes_id_in_graph:
-            # firstly check if the node exists in cache
-            if not redis_client.get(f"{cls.__WEBHOOK_NODE_CACHE_KEY__}:{app.id}:{node_id}"):
-                not_found_in_cache.append(node_id)
-                continue
-
-        lock_key = f"{cls.__WEBHOOK_NODE_CACHE_KEY__}:apps:{app.id}:lock"
-        lock = redis_client.lock(lock_key, timeout=10)
-        lock_acquired = False
-
-        try:
-            # acquire the lock with blocking and timeout
-            lock_acquired = lock.acquire(blocking=True, blocking_timeout=10)
-            if not lock_acquired:
-                logger.warning("Failed to acquire lock for webhook sync, app %s", app.id)
-                raise RuntimeError("Failed to acquire lock for webhook trigger synchronization")
-
-            with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
-                # fetch the non-cached nodes from DB
-                all_records = session.scalars(
-                    select(WorkflowWebhookTrigger).where(
-                        WorkflowWebhookTrigger.app_id == app.id,
-                        WorkflowWebhookTrigger.tenant_id == app.tenant_id,
-                    )
-                ).all()
-
-                nodes_id_in_db = {node.node_id: node for node in all_records}
-
-                # get the nodes not found both in cache and DB
-                nodes_not_found = [node_id for node_id in not_found_in_cache if node_id not in nodes_id_in_db]
-
-                # create new webhook records
-                for node_id in nodes_not_found:
-                    webhook_record = WorkflowWebhookTrigger(
-                        app_id=app.id,
-                        tenant_id=app.tenant_id,
-                        node_id=node_id,
-                        webhook_id=cls.generate_webhook_id(),
-                        created_by=app.created_by,
-                    )
-                    session.add(webhook_record)
-                    session.flush()
-                    cache = Cache(record_id=webhook_record.id, node_id=node_id, webhook_id=webhook_record.webhook_id)
-                    redis_client.set(
-                        f"{cls.__WEBHOOK_NODE_CACHE_KEY__}:{app.id}:{node_id}", cache.model_dump_json(), ex=60 * 60
-                    )
-
-                # delete the nodes not found in the graph
-                for node_id in nodes_id_in_db:
-                    if node_id not in nodes_id_in_graph:
-                        session.delete(nodes_id_in_db[node_id])
-                        redis_client.delete(f"{cls.__WEBHOOK_NODE_CACHE_KEY__}:{app.id}:{node_id}")
-        except Exception:
-            logger.exception("Failed to sync webhook relationships for app %s", app.id)
-            raise
-        finally:
-            # release the lock only if it was acquired
-            if lock_acquired:
-                try:
-                    lock.release()
-                except Exception:
-                    logger.exception("Failed to release lock for webhook sync, app %s", app.id)
+        raise NotImplementedError("Legacy workflow graph webhook sync removed; awaiting AgentForge runtime integration")
 
     @classmethod
     def generate_webhook_id(cls) -> str:

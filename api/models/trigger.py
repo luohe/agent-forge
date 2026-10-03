@@ -58,7 +58,6 @@ class WorkflowTriggerLogDict(TypedDict):
 class WorkflowSchedulePlanDict(TypedDict):
     id: str
     app_id: str
-    node_id: str
     tenant_id: str
     cron_expression: str
     timezone: str
@@ -345,7 +344,6 @@ class WorkflowWebhookTrigger(TypeBase):
     Attributes:
     - id (uuid) Primary key
     - app_id (uuid) App ID to bind to a specific app
-    - node_id (varchar) Node ID which node in the workflow
     - tenant_id (uuid) Workspace ID
     - webhook_id (varchar) Webhook ID for URL: https://api.dify.ai/triggers/webhook/:webhook_id
     - created_by (varchar) User ID of the creator
@@ -357,7 +355,6 @@ class WorkflowWebhookTrigger(TypeBase):
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="workflow_webhook_trigger_pkey"),
         sa.Index("workflow_webhook_trigger_tenant_idx", "tenant_id"),
-        sa.UniqueConstraint("app_id", "node_id", name="uniq_node"),
         sa.UniqueConstraint("webhook_id", name="uniq_webhook_id"),
     )
 
@@ -365,7 +362,6 @@ class WorkflowWebhookTrigger(TypeBase):
         StringUUID, insert_default=lambda: str(uuidv7()), default_factory=lambda: str(uuidv7()), init=False
     )
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    node_id: Mapped[str] = mapped_column(String(64), nullable=False)
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     webhook_id: Mapped[str] = mapped_column(String(24), nullable=False)
     created_by: Mapped[str] = mapped_column(StringUUID, nullable=False)
@@ -500,7 +496,6 @@ class WorkflowSchedulePlan(TypeBase):
     Attributes:
     - id (uuid) Primary key
     - app_id (uuid) App ID to bind to a specific app
-    - node_id (varchar) Starting node ID for workflow execution
     - tenant_id (uuid) Workspace ID for multi-tenancy
     - cron_expression (varchar) Cron expression defining schedule pattern
     - timezone (varchar) Timezone for cron evaluation (e.g., 'Asia/Shanghai')
@@ -512,7 +507,6 @@ class WorkflowSchedulePlan(TypeBase):
     __tablename__ = "workflow_schedule_plans"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="workflow_schedule_plan_pkey"),
-        sa.UniqueConstraint("app_id", "node_id", name="uniq_app_node"),
         sa.Index("workflow_schedule_plan_next_idx", "next_run_at"),
     )
 
@@ -524,7 +518,6 @@ class WorkflowSchedulePlan(TypeBase):
         init=False,
     )
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    node_id: Mapped[str] = mapped_column(String(64), nullable=False)
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
 
     # Schedule configuration
@@ -545,7 +538,6 @@ class WorkflowSchedulePlan(TypeBase):
         return {
             "id": self.id,
             "app_id": self.app_id,
-            "node_id": self.node_id,
             "tenant_id": self.tenant_id,
             "cron_expression": self.cron_expression,
             "timezone": self.timezone,

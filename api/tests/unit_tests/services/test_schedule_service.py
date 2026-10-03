@@ -343,7 +343,6 @@ class TestExtractScheduleConfig(unittest.TestCase):
         config = ScheduleService.extract_schedule_config(workflow)
 
         assert config is not None
-        assert config.node_id == "schedule-node"
         assert config.cron_expression == "0 10 * * *"
         assert config.timezone == "America/New_York"
 
@@ -368,7 +367,6 @@ class TestExtractScheduleConfig(unittest.TestCase):
         config = ScheduleService.extract_schedule_config(workflow)
 
         assert config is not None
-        assert config.node_id == "schedule-node"
         assert config.cron_expression == "30 10 * * *"
         assert config.timezone == "UTC"
 
@@ -530,7 +528,6 @@ def test_to_schedule_config_should_build_from_cron_mode() -> None:
     result = ScheduleService.to_schedule_config(node_config=node_config)
 
     # Assert
-    assert result.node_id == "node-1"
     assert result.cron_expression == "0 12 * * *"
     assert result.timezone == "Asia/Kolkata"
 
