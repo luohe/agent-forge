@@ -2,8 +2,8 @@ import json
 import logging
 import mimetypes
 import secrets
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any, NotRequired, TypedDict
+from collections.abc import Callable, Mapping
+from typing import Any, TypedDict
 
 import orjson
 from flask import request
@@ -14,23 +14,23 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
+from core.db.session_factory import session_factory
 from core.tools.tool_file_manager import ToolFileManager
-from core.workflow.nodes.trigger_webhook.entities import (
-    ContentType,
-    WebhookBodyParameter,
-    WebhookData,
-    WebhookParameter,
-)
 from enums.quota_type import QuotaType
 from extensions.ext_database import db
 from factories import file_factory
-from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import FileTransferMethod
-from graphon.variables.types import ArrayValidation, SegmentType
+from libs.datetime_utils import naive_utc_now
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
+from services.agent_runtime_composition import build_system_triggered_session_service
 from services.errors.app import QuotaExceededError
+from services.system_triggered_session_service import (
+    TriggerContext,
+    TriggerRunResult,
+    _resolve_tenant_owner,
+)
 
 try:
     import magic
@@ -49,30 +49,11 @@ class RawWebhookDataDict(TypedDict):
     files: dict[str, Any]
 
 
-class ValidationResultDict(TypedDict):
-    valid: bool
-    error: NotRequired[str]
-
-
-class WorkflowInputsDict(TypedDict):
-    webhook_data: RawWebhookDataDict
-    webhook_headers: dict[str, str]
-    webhook_query_params: dict[str, str]
-    webhook_body: dict[str, Any]
-
-
 class WebhookService:
     """Service for handling webhook operations."""
 
     __WEBHOOK_NODE_CACHE_KEY__ = "webhook_nodes"
     MAX_WEBHOOK_NODES_PER_WORKFLOW = 5  # Maximum allowed webhook nodes per workflow
-
-    @staticmethod
-    def _sanitize_key(key: str) -> str:
-        """Normalize external keys (headers/params) to workflow-safe variables."""
-        if not isinstance(key, str):
-            return key
-        return key.replace("-", "_")
 
     @classmethod
     def get_webhook_trigger(cls, webhook_id: str, is_debug: bool = False) -> tuple[WorkflowWebhookTrigger, App]:
@@ -136,36 +117,6 @@ class WebhookService:
             return webhook_trigger, app
 
     @classmethod
-    def extract_and_validate_webhook_data(
-        cls, webhook_trigger: WorkflowWebhookTrigger, node_config: NodeConfigDict
-    ) -> RawWebhookDataDict:
-        """Extract and validate webhook data in a single unified process.
-
-        Args:
-            webhook_trigger: The webhook trigger object containing metadata
-            node_config: The node configuration containing validation rules
-
-        Returns:
-            dict[str, Any]: Processed and validated webhook data with correct types
-
-        Raises:
-            ValueError: If validation fails (HTTP method mismatch, missing required fields, type errors)
-        """
-        # Extract raw data first
-        raw_data = cls.extract_webhook_data(webhook_trigger)
-
-        # Validate HTTP metadata (method, content-type)
-        node_data = WebhookData.model_validate(node_config["data"], from_attributes=True)
-        validation_result = cls._validate_http_metadata(raw_data, node_data)
-        if not validation_result["valid"]:
-            raise ValueError(validation_result.get("error", "Validation failed"))
-
-        # Process and validate data according to configuration
-        processed_data = cls._process_and_validate_data(raw_data, node_data)
-
-        return processed_data
-
-    @classmethod
     def extract_webhook_data(cls, webhook_trigger: WorkflowWebhookTrigger) -> RawWebhookDataDict:
         """Extract raw data from incoming webhook request without type conversion.
 
@@ -214,33 +165,6 @@ class WebhookService:
         data["files"] = files_data
 
         return data
-
-    @classmethod
-    def _process_and_validate_data(cls, raw_data: RawWebhookDataDict, node_data: WebhookData) -> RawWebhookDataDict:
-        """Process and validate webhook data according to node configuration.
-
-        Args:
-            raw_data: Raw webhook data from extraction
-            node_data: Node configuration containing validation and type rules
-
-        Returns:
-            dict[str, Any]: Processed data with validated types
-
-        Raises:
-            ValueError: If validation fails or required fields are missing
-        """
-        result = raw_data.copy()
-
-        # Validate and process headers
-        cls._validate_required_headers(raw_data["headers"], node_data.headers)
-
-        # Process query parameters with type conversion and validation
-        result["query_params"] = cls._process_parameters(raw_data["query_params"], node_data.params, is_form_data=True)
-
-        # Process body parameters based on content type
-        result["body"] = cls._process_body_parameters(raw_data["body"], node_data.body, node_data.content_type)
-
-        return result
 
     @classmethod
     def _validate_content_length(cls) -> None:
@@ -344,6 +268,22 @@ class WebhookService:
             body = {"raw": ""}
         return body, {}
 
+    @classmethod
+    def _extract_content_type(cls, headers: dict[str, Any]) -> str:
+        """Extract and normalize content-type from headers.
+
+        Args:
+            headers: Request headers dictionary
+
+        Returns:
+            str: Normalized content-type (main type without parameters)
+        """
+        content_type = headers.get("Content-Type", "").lower()
+        if not content_type:
+            content_type = headers.get("content-type", "application/json").lower()
+        # Extract the main content type (ignore parameters like boundary)
+        return content_type.split(";")[0].strip()
+
     @staticmethod
     def _detect_binary_mimetype(file_content: bytes) -> str:
         """Guess MIME type for binary payloads using python-magic when available."""
@@ -421,397 +361,53 @@ class WebhookService:
         )
 
     @classmethod
-    def _process_parameters(
-        cls,
-        raw_params: dict[str, str],
-        param_configs: Sequence[WebhookParameter],
-        *,
-        is_form_data: bool = False,
-    ) -> dict[str, Any]:
-        """Process parameters with unified validation and type conversion.
-
-        Args:
-            raw_params: Raw parameter values as strings
-            param_configs: List of parameter configuration dictionaries
-            is_form_data: Whether the parameters are from form data (requiring string conversion)
-
-        Returns:
-            dict[str, Any]: Processed parameters with validated types
-
-        Raises:
-            ValueError: If required parameters are missing or validation fails
-        """
-        processed = {}
-        configured_params = {config.name: config for config in param_configs}
-
-        # Process configured parameters
-        for param_config in param_configs:
-            name = param_config.name
-            param_type = param_config.type
-            required = param_config.required
-
-            # Check required parameters
-            if required and name not in raw_params:
-                raise ValueError(f"Required parameter missing: {name}")
-
-            if name in raw_params:
-                raw_value = raw_params[name]
-                processed[name] = cls._validate_and_convert_value(name, raw_value, param_type, is_form_data)
-
-        # Include unconfigured parameters as strings
-        for name, value in raw_params.items():
-            if name not in configured_params:
-                processed[name] = value
-
-        return processed
-
-    @classmethod
-    def _process_body_parameters(
-        cls,
-        raw_body: dict[str, Any],
-        body_configs: Sequence[WebhookBodyParameter],
-        content_type: ContentType,
-    ) -> dict[str, Any]:
-        """Process body parameters based on content type and configuration.
-
-        Args:
-            raw_body: Raw body data from request
-            body_configs: List of body parameter configuration dictionaries
-            content_type: The request content type
-
-        Returns:
-            dict[str, Any]: Processed body parameters with validated types
-
-        Raises:
-            ValueError: If required body parameters are missing or validation fails
-        """
-        match content_type:
-            case ContentType.TEXT | ContentType.BINARY:
-                # For text/plain and octet-stream, validate required content exists
-                if body_configs and any(config.required for config in body_configs):
-                    raw_content = raw_body.get("raw")
-                    if not raw_content:
-                        raise ValueError(f"Required body content missing for {content_type} request")
-                return raw_body
-            case _:
-                pass
-
-        # For structured data (JSON, form-data, etc.)
-        processed = {}
-        configured_params: dict[str, WebhookBodyParameter] = {config.name: config for config in body_configs}
-
-        for body_config in body_configs:
-            name = body_config.name
-            param_type = body_config.type
-            required = body_config.required
-
-            # Handle file parameters for multipart data
-            if param_type == SegmentType.FILE and content_type == ContentType.FORM_DATA:
-                # File validation is handled separately in extract phase
-                continue
-
-            # Check required parameters
-            if required and name not in raw_body:
-                raise ValueError(f"Required body parameter missing: {name}")
-
-            if name in raw_body:
-                raw_value = raw_body[name]
-                is_form_data = content_type in [ContentType.FORM_URLENCODED, ContentType.FORM_DATA]
-                processed[name] = cls._validate_and_convert_value(name, raw_value, param_type, is_form_data)
-
-        # Include unconfigured parameters
-        for name, value in raw_body.items():
-            if name not in configured_params:
-                processed[name] = value
-
-        return processed
-
-    @classmethod
-    def _validate_and_convert_value(
-        cls, param_name: str, value: Any, param_type: SegmentType | str, is_form_data: bool
-    ) -> Any:
-        """Unified validation and type conversion for parameter values.
-
-        Args:
-            param_name: Name of the parameter for error reporting
-            value: The value to validate and convert
-            param_type: The expected parameter type (SegmentType)
-            is_form_data: Whether the value is from form data (requiring string conversion)
-
-        Returns:
-            Any: The validated and converted value
-
-        Raises:
-            ValueError: If validation or conversion fails. The original validation
-                error is preserved as ``__cause__`` for debugging.
-        """
-        try:
-            if is_form_data:
-                # Form data comes as strings and needs conversion
-                return cls._convert_form_value(param_name, value, param_type)
-            else:
-                # JSON data should already be in correct types, just validate
-                return cls._validate_json_value(param_name, value, param_type)
-        except Exception as e:
-            raise ValueError(f"Parameter '{param_name}' validation failed: {str(e)}") from e
-
-    @classmethod
-    def _convert_form_value(cls, param_name: str, value: str, param_type: SegmentType | str) -> Any:
-        """Convert form data string values to specified types.
-
-        Args:
-            param_name: Name of the parameter for error reporting
-            value: The string value to convert
-            param_type: The target type to convert to (SegmentType)
-
-        Returns:
-            Any: The converted value in the appropriate type
-
-        Raises:
-            ValueError: If the value cannot be converted to the specified type
-        """
-        match param_type:
-            case SegmentType.STRING:
-                return value
-            case SegmentType.NUMBER:
-                if not cls._can_convert_to_number(value):
-                    raise ValueError(f"Cannot convert '{value}' to number")
-                numeric_value = float(value)
-                return int(numeric_value) if numeric_value.is_integer() else numeric_value
-            case SegmentType.BOOLEAN:
-                lower_value = value.lower()
-                bool_map = {"true": True, "false": False, "1": True, "0": False, "yes": True, "no": False}
-                if lower_value not in bool_map:
-                    raise ValueError(f"Cannot convert '{value}' to boolean")
-                return bool_map[lower_value]
-            case (
-                SegmentType.OBJECT
-                | SegmentType.FILE
-                | SegmentType.ARRAY_ANY
-                | SegmentType.ARRAY_STRING
-                | SegmentType.ARRAY_NUMBER
-                | SegmentType.ARRAY_OBJECT
-                | SegmentType.ARRAY_FILE
-                | SegmentType.ARRAY_BOOLEAN
-                | SegmentType.SECRET
-                | SegmentType.INTEGER
-                | SegmentType.FLOAT
-                | SegmentType.NONE
-                | SegmentType.GROUP
-            ):
-                raise ValueError(f"Unsupported type '{param_type}' for form data parameter '{param_name}'")
-            case _:
-                raise ValueError(f"Unsupported type '{param_type}' for form data parameter '{param_name}'")
-
-    @classmethod
-    def _validate_json_value(cls, param_name: str, value: Any, param_type: SegmentType | str) -> Any:
-        """Validate JSON values against expected types.
-
-        Args:
-            param_name: Name of the parameter for error reporting
-            value: The value to validate
-            param_type: The expected parameter type (SegmentType)
-
-        Returns:
-            Any: The validated value (unchanged if valid)
-
-        Raises:
-            ValueError: If the value type doesn't match the expected type
-        """
-        param_type_enum = cls._coerce_segment_type(param_type, param_name=param_name)
-        if param_type_enum is None:
-            return value
-
-        if not param_type_enum.is_valid(value, array_validation=ArrayValidation.ALL):
-            actual_type = type(value).__name__
-            expected_type = cls._expected_type_label(param_type_enum)
-            raise ValueError(f"Expected {expected_type}, got {actual_type}")
-
-        return value
-
-    @classmethod
-    def _coerce_segment_type(cls, param_type: SegmentType | str, *, param_name: str) -> SegmentType | None:
-        if isinstance(param_type, SegmentType):
-            return param_type
-        try:
-            return SegmentType(param_type)
-        except Exception:
-            logger.warning("Unknown parameter type: %s for parameter %s", param_type, param_name)
-            return None
-
-    @staticmethod
-    def _expected_type_label(param_type: SegmentType) -> str:
-        match param_type:
-            case SegmentType.ARRAY_STRING:
-                return "array of strings"
-            case SegmentType.ARRAY_NUMBER:
-                return "array of numbers"
-            case SegmentType.ARRAY_BOOLEAN:
-                return "array of booleans"
-            case SegmentType.ARRAY_OBJECT:
-                return "array of objects"
-            case _:
-                return param_type.value
-
-    @classmethod
-    def _validate_required_headers(cls, headers: dict[str, Any], header_configs: Sequence[WebhookParameter]) -> None:
-        """Validate required headers are present.
-
-        Args:
-            headers: Request headers dictionary
-            header_configs: List of header configuration dictionaries
-
-        Raises:
-            ValueError: If required headers are missing
-        """
-        headers_lower = {k.lower(): v for k, v in headers.items()}
-        headers_sanitized = {cls._sanitize_key(k).lower(): v for k, v in headers.items()}
-        for header_config in header_configs:
-            if header_config.required:
-                header_name = header_config.name
-                sanitized_name = cls._sanitize_key(header_name).lower()
-                if header_name.lower() not in headers_lower and sanitized_name not in headers_sanitized:
-                    raise ValueError(f"Required header missing: {header_name}")
-
-    @classmethod
-    def _validate_http_metadata(cls, webhook_data: RawWebhookDataDict, node_data: WebhookData) -> ValidationResultDict:
-        """Validate HTTP method and content-type.
-
-        Args:
-            webhook_data: Extracted webhook data containing method and headers
-            node_data: Node configuration containing expected method and content-type
-
-        Returns:
-            dict[str, Any]: Validation result with 'valid' key and optional 'error' key
-        """
-        # Validate HTTP method
-        configured_method = node_data.method.value.upper()
-        request_method = webhook_data["method"].upper()
-        if configured_method != request_method:
-            return cls._validation_error(f"HTTP method mismatch. Expected {configured_method}, got {request_method}")
-
-        # Validate Content-type
-        configured_content_type = node_data.content_type.value.lower()
-        request_content_type = cls._extract_content_type(webhook_data["headers"])
-
-        if configured_content_type != request_content_type:
-            return cls._validation_error(
-                f"Content-type mismatch. Expected {configured_content_type}, got {request_content_type}"
-            )
-
-        return {"valid": True}
-
-    @classmethod
-    def _extract_content_type(cls, headers: dict[str, Any]) -> str:
-        """Extract and normalize content-type from headers.
-
-        Args:
-            headers: Request headers dictionary
-
-        Returns:
-            str: Normalized content-type (main type without parameters)
-        """
-        content_type = headers.get("Content-Type", "").lower()
-        if not content_type:
-            content_type = headers.get("content-type", "application/json").lower()
-        # Extract the main content type (ignore parameters like boundary)
-        return content_type.split(";")[0].strip()
-
-    @classmethod
-    def _validation_error(cls, error_message: str) -> ValidationResultDict:
-        """Create a standard validation error response.
-
-        Args:
-            error_message: The error message to include
-
-        Returns:
-            dict[str, Any]: Validation error response with 'valid' and 'error' keys
-        """
-        return {"valid": False, "error": error_message}
-
-    @classmethod
-    def _can_convert_to_number(cls, value: str) -> bool:
-        """Check if a string can be converted to a number."""
-        try:
-            float(value)
-            return True
-        except ValueError:
-            return False
-
-    @classmethod
-    def build_workflow_inputs(cls, webhook_data: RawWebhookDataDict) -> WorkflowInputsDict:
-        """Construct workflow inputs payload from webhook data.
-
-        Args:
-            webhook_data: Processed webhook data containing headers, query params, and body
-
-        Returns:
-            dict[str, Any]: Workflow inputs formatted for execution
-        """
-        return {
-            "webhook_data": webhook_data,
-            "webhook_headers": webhook_data.get("headers", {}),
-            "webhook_query_params": webhook_data.get("query_params", {}),
-            "webhook_body": webhook_data.get("body", {}),
-        }
-
-    @classmethod
     def trigger_workflow_execution(
-        cls, webhook_trigger: WorkflowWebhookTrigger, webhook_data: RawWebhookDataDict
-    ) -> None:
-        """Trigger execution via the runtime.
+        cls, webhook_trigger: WorkflowWebhookTrigger, webhook_data: RawWebhookDataDict, *, app: App
+    ) -> TriggerRunResult:
+        """Resolve the tenant owner and run one session via the shared bridge.
 
-        TODO: Route to AgentForge runtime when ready.
-        Exit condition: AgentForge runtime supports webhook-triggered agent execution.
+        The controller already resolved ``app`` (via ``get_webhook_trigger``); this
+        method resolves the tenant owner inside one short DB session, builds the
+        ``TriggerContext`` (webhook payload as business text, webhook identifiers as
+        metadata), and hands the bridge a synchronous blocking run. No Celery
+        delivery is involved, so ``celery_meta`` stays ``None``.
         """
-        raise NotImplementedError("Legacy workflow execution removed; awaiting AgentForge runtime integration")
+        with session_factory.create_session() as session:
+            owner = _resolve_tenant_owner(session, app.tenant_id)
+
+        context = TriggerContext(
+            trigger_type="webhook",
+            text=json.dumps(webhook_data, ensure_ascii=False),
+            metadata={
+                "webhook_id": webhook_trigger.webhook_id,
+                "method": webhook_data.get("method", ""),
+                "content_type": webhook_data.get("headers", {}).get("Content-Type", ""),
+                "triggered_at": naive_utc_now().isoformat(),
+            },
+            session_id=None,
+            timeout=dify_config.WEBHOOK_TRIGGER_TIMEOUT,
+        )
+
+        return build_system_triggered_session_service().run(app, owner, context, celery_meta=None)
 
     @classmethod
-    def generate_webhook_response(cls, node_config: NodeConfigDict) -> tuple[dict[str, Any], int]:
-        """Generate HTTP response based on node configuration.
+    def generate_webhook_response(cls, result: TriggerRunResult) -> tuple[dict[str, Any], int]:
+        """Map a bridge run result to a synchronous HTTP response.
 
-        Args:
-            node_config: Node configuration containing response settings
-
-        Returns:
-            tuple[dict[str, Any], int]: Response data and HTTP status code
+        Succeeded runs return 200 with the answer and session identifiers; a failed
+        run returns 500 carrying the terminal error payload. No node configuration is
+        involved.
         """
-        node_data = WebhookData.model_validate(node_config["data"], from_attributes=True)
+        if result.status == "succeeded":
+            body = {
+                "status": "success",
+                "answer": result.answer,
+                "session_id": result.session_id,
+                "run_id": result.run_id,
+            }
+            return body, 200
 
-        # Get configured status code and response body
-        status_code = node_data.status_code
-        response_body = node_data.response_body
-
-        # Parse response body as JSON if it's valid JSON, otherwise return as text
-        try:
-            if response_body:
-                try:
-                    response_data = (
-                        json.loads(response_body)
-                        if response_body.strip().startswith(("{", "["))
-                        else {"message": response_body}
-                    )
-                except json.JSONDecodeError:
-                    response_data = {"message": response_body}
-            else:
-                response_data = {"status": "success", "message": "Webhook processed successfully"}
-        except:
-            response_data = {"message": response_body or "Webhook processed successfully"}
-
-        return response_data, status_code
-
-    @classmethod
-    def sync_webhook_relationships(cls, app: App, workflow: Any) -> None:
-        """Stub: legacy workflow-graph webhook record sync.
-
-        The node-id-keyed sync sourced webhook records from the workflow graph's
-        webhook nodes. AgentForge has no workflow graph, so the trigger source owns
-        webhook record provisioning directly against ``app_id``/``webhook_id``.
-
-        Exit condition: webhook-trigger-agent replaces this with agent-mode record
-        provisioning.
-        """
-        raise NotImplementedError("Legacy workflow graph webhook sync removed; awaiting AgentForge runtime integration")
+        return {"status": "failed", "error": result.error}, 500
 
     @classmethod
     def generate_webhook_id(cls) -> str:

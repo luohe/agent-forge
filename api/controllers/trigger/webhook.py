@@ -1,40 +1,74 @@
-"""Legacy workflow-graph webhook trigger controller (stubbed).
+"""Agent-mode inbound webhook trigger routes.
 
-The published ``/webhook`` and debug ``/webhook-debug`` routes executed the
-workflow graph via ``WebhookService.trigger_workflow_execution``, which is now
-stubbed. Their node-config sourcing (validation rules, response body and
-status, debug pool keys) all depended on ``WorkflowWebhookTrigger.node_id`` —
-a column dropped because AgentForge has no workflow graph.
+Two routes reverse a ``webhook_id`` to the owning app, extract the inbound
+payload, run one synchronous Agent Session via the shared system-triggered
+bridge, then map the result to an HTTP response.
 
-Exit condition: webhook-trigger-agent rebuilds agent-mode request ingestion
-(principal construction + env + audit), replacing these routes directly.
+The routes are thin adapters: resolving, execution, and response mapping live
+in ``WebhookService``. The debug route only relaxes the ``AppTrigger`` enabled
+check so a not-yet-published trigger can be exercised during configuration.
 """
 
-from controllers.trigger import bp
+import logging
 
-_NOT_IMPLEMENTED_MESSAGE = (
-    "Legacy webhook workflow execution removed; awaiting AgentForge runtime integration"
-)
+from flask import jsonify
+from werkzeug.exceptions import RequestEntityTooLarge
+
+from controllers.trigger import bp
+from services.errors.app import QuotaExceededError
+from services.trigger.webhook_service import WebhookService
+
+logger = logging.getLogger(__name__)
 
 
 @bp.route("/webhook/<string:webhook_id>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 def handle_webhook(webhook_id: str):
-    """Legacy published webhook route (stub).
+    """Published inbound webhook route.
 
-    Exit condition: replaced by the agent-mode webhook ingestion of
-    webhook-trigger-agent.
+    Ensures the trigger is enabled and not rate-limited, extracts the request
+    payload, runs a blocking Agent Session, and returns the terminal result.
     """
-    raise NotImplementedError(_NOT_IMPLEMENTED_MESSAGE)
+    try:
+        webhook_trigger, app = WebhookService.get_webhook_trigger(webhook_id)
+    except QuotaExceededError as e:
+        return jsonify({"status": "failed", "error": str(e)}), 429
+    except ValueError as e:
+        return jsonify({"status": "failed", "error": str(e)}), 404
+
+    try:
+        webhook_data = WebhookService.extract_webhook_data(webhook_trigger)
+    except RequestEntityTooLarge:
+        raise
+    except ValueError as e:
+        return jsonify({"status": "failed", "error": str(e)}), 400
+
+    result = WebhookService.trigger_workflow_execution(webhook_trigger, webhook_data, app=app)
+    body, status = WebhookService.generate_webhook_response(result)
+    return jsonify(body), status
 
 
 @bp.route("/webhook-debug/<string:webhook_id>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 def handle_webhook_debug(webhook_id: str):
-    """Legacy webhook debug route (stub).
+    """Debug inbound webhook route.
 
-    The Variable Inspector debug channel is superseded by the Agent Engine debug
-    system. Exit condition: removed once agent-mode trigger debugging lands.
+    Same ingestion as ``handle_webhook``, but resolves the trigger in debug mode
+    (no ``AppTrigger`` enabled/rate-limit check) to support configuration testing.
     """
-    raise NotImplementedError(_NOT_IMPLEMENTED_MESSAGE)
+    try:
+        webhook_trigger, app = WebhookService.get_webhook_trigger(webhook_id, is_debug=True)
+    except ValueError as e:
+        return jsonify({"status": "failed", "error": str(e)}), 404
+
+    try:
+        webhook_data = WebhookService.extract_webhook_data(webhook_trigger)
+    except RequestEntityTooLarge:
+        raise
+    except ValueError as e:
+        return jsonify({"status": "failed", "error": str(e)}), 400
+
+    result = WebhookService.trigger_workflow_execution(webhook_trigger, webhook_data, app=app)
+    body, status = WebhookService.generate_webhook_response(result)
+    return jsonify(body), status
 
 
 __all__ = ["handle_webhook", "handle_webhook_debug"]
