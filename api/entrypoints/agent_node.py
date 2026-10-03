@@ -216,10 +216,6 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
     from configs import dify_config
     from core.agent_sdk.node.model_proxy.adapters.docker_identity import DockerContainerIdentityResolver
     from core.agent_sdk.node.model_proxy.adapters.litellm_messages import LiteLLMMessagesAdapter
-    from core.agent_sdk.node.model_proxy.adapters.plugin_runtime import (
-        PluginRuntimeInvocationResolver,
-        PluginRuntimeMessagesAdapter,
-    )
     from core.agent_sdk.node.model_proxy.adapters.sql_credentials import SqlCredentialRepository
     from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
     from core.agent_sdk.node.model_proxy.adapters.ssrf_litellm import create_ssrf_litellm_handler
@@ -251,14 +247,6 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
             first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
             http_handler=http_handler,
         ),
-        plugin_invocation_resolver=PluginRuntimeInvocationResolver(
-            session_factory=SessionFactory.create_session,
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
-        ),
-        plugin_adapter=(plugin_adapter := PluginRuntimeMessagesAdapter(
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY,
-            first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
-        )),
         request_body_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES,
         stream_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS,
         response_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES,
@@ -269,7 +257,6 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
 
     async def close_model_adapters(_app: web.Application) -> None:
         await http_handler.close()
-        await plugin_adapter.close()
 
     app.on_cleanup.append(close_model_adapters)
     return app

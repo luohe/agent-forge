@@ -57,7 +57,7 @@ class FakeTransport:
     def get(self, url: str) -> object:
         self.get_calls.append(url)
         if url.endswith("/messages"):
-            return [{"id": "u-1", "role": "user", "content": "hi", "created_at": 1}]
+            return [{"id": "u-1", "role": "user", "content": "hi"}]
         return [{"session_id": "s1", "title": "Chat", "updated_at": 10}]
 
     def get_raw(self, url: str, *, if_none_match: str | None = None):
@@ -172,10 +172,10 @@ def test_inject_message_posts_and_returns_ack() -> None:
 def test_stop_posts_control_call() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.stop(_key(), "s1", run_id="run-1")
+    result = client.stop(_key(), "s1", run_id="run-1", client_message_id="message-1")
     assert result == {"accepted": True}
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
-    assert transport.posted[0][1] == {"run_id": "run-1"}
+    assert transport.posted[0][1] == {"client_message_id": "message-1", "run_id": "run-1"}
 
 
 def test_ensure_posts_to_ensure_endpoint() -> None:

@@ -140,7 +140,7 @@ class FakeSessionReader:
 
     def __init__(self) -> None:
         self.sessions = [{"session_id": "s1", "title": "Chat", "updated_at": 10}]
-        self.messages = {"s1": [{"id": "u-1", "role": "user", "content": "hi", "created_at": 1}]}
+        self.messages = {"s1": [{"id": "u-1", "role": "user", "content": "hi"}]}
 
     async def list_sessions(self) -> list[dict]:
         return self.sessions

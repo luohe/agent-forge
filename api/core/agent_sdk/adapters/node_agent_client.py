@@ -128,8 +128,12 @@ class NodeAgentClient:
             {"instance_id": instance_id, "generation": generation},
         )
 
-    def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]:
-        body = {"run_id": run_id} if run_id is not None else {}
+    def stop(
+        self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None, client_message_id: str
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"client_message_id": client_message_id}
+        if run_id is not None:
+            body["run_id"] = run_id
         return self._transport.post(self._url(key, f"/sessions/{session_id}/stop"), body)
 
     def resolve_interaction(

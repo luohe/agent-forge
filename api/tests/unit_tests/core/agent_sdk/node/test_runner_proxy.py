@@ -203,9 +203,16 @@ def test_inject_message_posts_to_messages_endpoint() -> None:
 def test_stop_calls_runner_stop_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49202")
-        result = await proxy.stop(_key(), "s1", run_id="run-1")
+        result = await proxy.stop(_key(), "s1", run_id="run-1", client_message_id="message-1")
         assert result == {"ok": True}
-        assert client.json_calls == [("POST", "http://127.0.0.1:49202", "/sessions/s1/stop", {"run_id": "run-1"})]
+        assert client.json_calls == [
+            (
+                "POST",
+                "http://127.0.0.1:49202",
+                "/sessions/s1/stop",
+                {"client_message_id": "message-1", "run_id": "run-1"},
+            )
+        ]
 
     asyncio.run(run())
 

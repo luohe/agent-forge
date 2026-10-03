@@ -219,13 +219,12 @@ POST /sessions/{session_id}/close         # disconnect Client，不删文件 →
   "id": "sdk_uuid 或平台消息 id",
   "role": "user | assistant",
   "content": "文本",
-  "created_at": 0,
   "run_id": "可空",
   "tool_events": []
 }
 ```
 
-正文来源为 Claude SDK `get_session_messages` 对唯一 Claude Transcript 的投影；平台不解析私有会话文件格式。Claude Transcript 是全项目唯一消息源：用户/助手消息、工具调用与结果、上下文及 resume 所需记录不得写入 SessionStore、PostgreSQL fallback、旧 `Conversation` / `Message` 或其他恢复副本；Transcript 丢失、损坏或不兼容时必须明确报错，不得从其他消息持久层兜底。当前投影仅聚合同一 `message.id` 的记录；工具调用可形成 `content=""` 的 tool-only assistant row，`created_at` 当前固定为 `0`。
+正文来源为 Claude SDK `get_session_messages` 对唯一 Claude Transcript 的投影；平台不解析私有会话文件格式。Claude Transcript 是全项目唯一消息源：用户/助手消息、工具调用与结果、上下文及 resume 所需记录不得写入 SessionStore、PostgreSQL fallback、旧 `Conversation` / `Message` 或其他恢复副本；Transcript 丢失、损坏或不兼容时必须明确报错，不得从其他消息持久层兜底。当前投影仅聚合同一 `message.id` 的记录；工具调用可形成 `content=""` 的 tool-only assistant row。官方 `SessionMessage` 没有每条消息的时间，响应不包含 `created_at`。
 
 ## 7. AppInstance 数据契约摘要
 

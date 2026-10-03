@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from core.agent_sdk.node.model_proxy.provider_capabilities import (
     CredentialScope,
-    ProviderCapability,
     canonical_plugin_id,
     canonical_provider,
     provider_capability,
@@ -121,11 +120,6 @@ _PROVIDER_CREDENTIAL_TYPES = frozenset({"provider", "provider_credential", "prov
 _MODEL_CREDENTIAL_TYPES = frozenset({"model", "provider_model", "model_credential", "model-credential"})
 
 
-def _model_provider_capability(config: AgentSoulConfig) -> ProviderCapability | None:
-    model = config.model
-    return provider_capability(model.model_provider) if model is not None else None
-
-
 def _canonicalize_model_identity(config: AgentSoulConfig) -> None:
     model = config.model
     if model is None:
@@ -173,21 +167,12 @@ def _current_credential_pointer(
 
 
 def _freeze_current_credential_ref(*, session: Session, tenant_id: str, config: AgentSoulConfig) -> None:
-    """Resolve an omitted ref from the platform's current provider/model pointers.
-
-    Built-in adapters declare a preferred and allowed scope order. A dynamically
-    configured provider without an adapter may still be saved and published, so
-    both platform pointer kinds are considered until runtime adapter support lands.
-    """
+    """Resolve an omitted ref from the current model pointer, then the provider pointer."""
     model = config.model
     if model is None or "credential_ref" in model.model_fields_set:
         return
     provider = model.model_provider.strip()
-    capability = _model_provider_capability(config)
-    scopes = (
-        capability.credential_scopes if capability is not None else (CredentialScope.MODEL, CredentialScope.PROVIDER)
-    )
-    for scope in scopes:
+    for scope in (CredentialScope.MODEL, CredentialScope.PROVIDER):
         pointer = _current_credential_pointer(
             session=session, tenant_id=tenant_id, provider=provider, model=model.model, scope=scope
         )
@@ -207,11 +192,8 @@ def _validate_credential_ref(*, session: Session, tenant_id: str, config: AgentS
         raise ModelCredentialUnavailableError("credential_ref type, id, and provider are required")
     if provider != model.model_provider.strip():
         raise ModelCredentialUnavailableError("model credential_ref provider must match model_provider")
-    capability = _model_provider_capability(config)
     provider_names = _provider_storage_names(provider)
     if ref.type in _PROVIDER_CREDENTIAL_TYPES:
-        if capability is not None and CredentialScope.PROVIDER not in capability.credential_scopes:
-            raise ModelCredentialUnavailableError("unsupported model credential_ref type")
         exists = session.scalar(
             select(ProviderCredential.id).where(
                 ProviderCredential.id == ref.id,
@@ -220,8 +202,6 @@ def _validate_credential_ref(*, session: Session, tenant_id: str, config: AgentS
             )
         )
     elif ref.type in _MODEL_CREDENTIAL_TYPES:
-        if capability is not None and CredentialScope.MODEL not in capability.credential_scopes:
-            raise ModelCredentialUnavailableError("unsupported model credential_ref type")
         exists = session.scalar(
             select(ProviderModelCredential.id).where(
                 ProviderModelCredential.id == ref.id,

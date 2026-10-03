@@ -36,10 +36,10 @@ def project_messages(rows: list[dict[str, Any]]) -> list[SessionMessageView]:
                 id=row.get("id") or row.get("sdk_uuid", ""),
                 role=row.get("role", "assistant"),
                 content=row.get("content", ""),
-                created_at=row.get("created_at", 0),
                 run_id=row.get("run_id"),
                 tool_events=row.get("tool_events", []),
                 attachments=row.get("attachments", []),
+                info=row.get("info") or [],
             )
         )
     return views

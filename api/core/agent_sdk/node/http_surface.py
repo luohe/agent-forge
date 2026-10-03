@@ -85,7 +85,9 @@ class _RunnerProxyLike(Protocol):
     async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> RunnerEventStream: ...
     async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> RunnerEventStream: ...
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
-    async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]: ...
+    async def stop(
+        self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None, client_message_id: str
+    ) -> dict[str, Any]: ...
     async def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
     ) -> Any: ...
@@ -541,10 +543,17 @@ async def _events(request: web.Request) -> web.StreamResponse:
 async def _stop(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
     body = await request.json() if request.can_read_body else {}
-    if not isinstance(body, dict) or (body.get("run_id") is not None and not isinstance(body["run_id"], str)):
+    client_message_id = body.get("client_message_id") if isinstance(body, dict) else None
+    if (
+        not isinstance(body, dict)
+        or not isinstance(client_message_id, str)
+        or (body.get("run_id") is not None and not isinstance(body["run_id"], str))
+    ):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     try:
-        result = await _proxy(request.app).stop(key, session_id, run_id=body.get("run_id"))
+        result = await _proxy(request.app).stop(
+            key, session_id, run_id=body.get("run_id"), client_message_id=client_message_id
+        )
     except RunnerNotReachableError:
         return _container_gone_response()
     return web.json_response(result)

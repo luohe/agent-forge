@@ -28,6 +28,7 @@
 | [`dev/reformat`](dev/reformat) | 代码格式化与静态检查：`lint-imports` + `ruff check --fix` + `ruff format` + `dotenv-linter` + `pyrefly` | 提交前 |
 | [`dev/ty-check`](dev/ty-check) | 运行 `ty` 类型检查（`uv run --directory api --dev ty check`） | 类型验证 |
 | [`dev/pyrefly-check-local`](dev/pyrefly-check-local) | 本地 `pyrefly` 类型检查，支持只检查指定路径（如 `dev/pyrefly-check-local api/services/xxx.py`） | 类型验证 |
+| [`dev/build-agent-app`](dev/build-agent-app) | 构建 Agent App 运行时镜像 `agentforge-app:latest`；自动注入 PyPI 镜像源+超时放宽，构建后还原 `api/Dockerfile` | `dev/start-agent-node` 的前置 |
 
 ### 长服务（需用户明确要求才启动）
 
@@ -47,8 +48,16 @@ Agent preview 会话（`/agents/<id>/configure` 的预览面板）走「浏览�
 **前置：先构建 App 运行时镜像**（Node Agent 为每个 app 拉起的容器用它，默认 tag `agentforge-app:latest`）：
 
 ```bash
+# 推荐方式：用封装脚本，自动注入国内 PyPI 镜像源 + 超时放宽，构建完自动还原 Dockerfile
+dev/build-agent-app
+
+# 或手动（注意：国内网络下 uv 默认走 PyPI，拉 91MB 的 claude-agent-sdk 容易超时；
+# 若要换源需把 UV_INDEX_URL 内联到 RUN 命令前，--build-arg 会被静默丢弃，
+# 因为 api/Dockerfile 没声明对应 ARG）
 docker build -f api/Dockerfile --target agent-runner -t agentforge-app:latest .
 ```
+
+> **为什么有 `dev/build-agent-app`**：`api/Dockerfile` 的 `RUN uv sync`（第 28/154 行）没有声明 `UV_INDEX_URL` 的 `ARG`，所以 `docker build --build-arg UV_INDEX_URL=...` 会被 Docker 静默丢弃，`uv` 仍走默认 PyPI，国内网络拉 `claude-agent-sdk`(91MB) 必然超时。脚本把镜像源 + `UV_HTTP_TIMEOUT=300` 内联注入 `RUN` 命令前，不依赖 `ARG`；用 `trap` 保证无论成败都还原 Dockerfile，不污染仓库。可用 `PYPI_MIRROR=` / `TAG=` / `UV_HTTP_TIMEOUT=` 环境变量覆盖默认值。
 
 **dev 默认（脚本内置，可用 shell 环境变量覆盖）：**
 

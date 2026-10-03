@@ -16,7 +16,7 @@
 ## 上线前检查
 
 - 独立 Gateway entrypoint、配置和环境文件已移除，不存在残留端口/健康检查。
-- LiteLLM 仅为 Node 进程内嵌、由当前 Anthropic adapter 直接调用的 Python 依赖，不部署独立服务；每个已注册 Provider adapter 均须锁定依赖并完成回归。
+- LiteLLM 仅为 Node 进程内嵌、只由 Aihubmix 适配调用的 Python 依赖，不部署独立服务，也不把其他 Provider 送进 Dify 模型沙箱。
 - model proxy 配置开启；internal bridge 为 `internal=true`、`bridge`。
 - Agent 容器创建在该 bridge，且无 Provider key/auth/上游 URL、无 tenant private-key mount。
 - Node control token 与 Runner token 不同；control token 未注入容器。
@@ -31,7 +31,7 @@
 1. 备份并核对 tenant private-key storage，不导出到 Agent 容器。
 2. 为灰度 Node 配置 DB/Redis/storage 最小权限与 internal bridge。
 3. 开启 model proxy，仅调度测试租户/测试 App。
-4. 执行官方 Anthropic stream/tool task 与零 secret 负向测试。
+4. 执行 Aihubmix stream/tool task、非 Aihubmix 拒绝，以及零 secret 负向测试。
 5. 观察 4xx/5xx、Provider latency、active streams、timeout/cancel、DB pool、FD/内存。
 6. 逐 Node 扩大调度；每批检查旧 snapshot 阻断与实例重建率。
 

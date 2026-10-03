@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from core.agent_sdk.node.model_proxy.contracts import ProviderCredential, RuntimeModel
 from core.agent_sdk.node.model_proxy.errors import CredentialUnavailableError, UnsafeEndpointError
-from core.agent_sdk.node.model_proxy.provider_capabilities import CredentialScope
 from core.helper import encrypter
 from core.helper.ssrf_proxy import validate_outbound_url
 from core.tools.errors import ToolSSRFError
@@ -20,9 +19,9 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider import ProviderCredential as ProviderCredentialRecord
 from models.provider import ProviderModelCredential
 
-from .provider_credentials import BUILTIN_ANTHROPIC_PROVIDER, ProviderCredentialAdapterRegistry
+from .provider_credentials import ProviderCredentialAdapterRegistry
 
-__all__ = ["BUILTIN_ANTHROPIC_PROVIDER", "SqlCredentialRepository"]
+__all__ = ["SqlCredentialRepository"]
 
 _PROVIDER_TYPES = frozenset({"provider", "provider_credential", "provider-credential"})
 _MODEL_TYPES = frozenset({"model", "provider_model", "model_credential", "model-credential"})
@@ -50,18 +49,13 @@ class SqlCredentialRepository:
         provider_adapter = self._registry.get(runtime.provider)
         aliases = provider_adapter.aliases
         with self._session_factory() as session:
-            if (
-                runtime.credential_type in _PROVIDER_TYPES
-                and CredentialScope.PROVIDER in provider_adapter.credential_scopes
-            ):
+            if runtime.credential_type in _PROVIDER_TYPES:
                 statement = select(ProviderCredentialRecord.encrypted_config).where(
                     ProviderCredentialRecord.id == runtime.credential_ref,
                     ProviderCredentialRecord.tenant_id == runtime.tenant_id,
                     ProviderCredentialRecord.provider_name.in_(aliases),
                 )
-            elif (
-                runtime.credential_type in _MODEL_TYPES and CredentialScope.MODEL in provider_adapter.credential_scopes
-            ):
+            elif runtime.credential_type in _MODEL_TYPES:
                 statement = select(ProviderModelCredential.encrypted_config).where(
                     ProviderModelCredential.id == runtime.credential_ref,
                     ProviderModelCredential.tenant_id == runtime.tenant_id,
@@ -80,7 +74,7 @@ class SqlCredentialRepository:
             raise CredentialUnavailableError("credential payload is invalid") from error
         if not isinstance(values, dict):
             raise CredentialUnavailableError("credential payload must be an object")
-        credential = provider_adapter.adapt(runtime.tenant_id, values, encrypter.decrypt_token)
+        credential = provider_adapter.adapt(runtime.tenant_id, values, encrypter.decrypt_token, model=runtime.model)
         if credential.api_base is not None:
             try:
                 validate_outbound_url(credential.api_base)

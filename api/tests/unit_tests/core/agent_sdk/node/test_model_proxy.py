@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import httpx
@@ -12,21 +14,27 @@ from core.agent_sdk.node.model_proxy.adapters.litellm_messages import LiteLLMMes
 from core.agent_sdk.node.model_proxy.adapters.ssrf_litellm import SSRFLiteLLMAsyncHTTPHandler
 from core.agent_sdk.node.model_proxy.contracts import (
     ProviderCredential,
-    ProviderRoute,
     RuntimeModel,
     RuntimePhysicalIdentity,
     RuntimeRole,
 )
 from core.agent_sdk.node.model_proxy.errors import (
+    CredentialUnavailableError,
+    IdentityResolutionError,
+    InvalidModelRequestError,
+    ModelCapabilityError,
     ProviderAuthenticationError,
+    ProviderFailureError,
     ProviderOverloadedError,
     ProviderPermissionError,
     ProviderRateLimitError,
     ProviderRequestError,
     ProviderTimeoutError,
+    ProviderUnsupportedError,
+    RuntimeModelUnavailableError,
     UnsafeEndpointError,
 )
-from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
+from core.agent_sdk.node.model_proxy.http_surface import _error, create_model_proxy_app
 
 
 def _physical() -> RuntimePhysicalIdentity:
@@ -43,7 +51,7 @@ def _runtime() -> RuntimeModel:
         3,
         "snapshot-1",
         "fingerprint",
-        "langgenius/anthropic/anthropic",
+        "langgenius/aihubmix/aihubmix",
         "claude-sonnet-4",
         "provider",
         "cred-1",
@@ -205,48 +213,63 @@ def test_litellm_adapter_overrides_route_and_streams_standard_sse() -> None:
     assert observed["model"] == "claude-sonnet-4"
     assert observed["custom_llm_provider"] == "anthropic"
     assert observed["api_key"] == "secret"
+    assert observed["max_tokens"] == 10
+    assert observed["extra_headers"] == {"APP-Code": "Dify2025"}
+    assert observed["drop_params"] is True
+    assert observed["num_retries"] == 0
 
 
-@pytest.mark.parametrize(
-    ("route", "expected_call"),
-    [(ProviderRoute.CHAT_COMPLETIONS, "chat"), (ProviderRoute.RESPONSES, "responses")],
-)
-def test_litellm_adapter_routes_each_protocol_per_call(route, expected_call) -> None:
+def test_litellm_adapter_keeps_anthropic_beta_beside_app_code() -> None:
     observed: dict[str, object] = {}
 
-    async def default_call(**_kwargs):
-        raise AssertionError("native Anthropic call must not be used")
-
-    async def chat_call(**kwargs):
-        observed.update(call="chat", kwargs=kwargs)
-        return {"type": "message", "id": "chat"}
-
-    async def responses_call(**kwargs):
-        observed.update(call="responses", kwargs=kwargs)
-        return {"type": "message", "id": "responses"}
+    async def call(**kwargs):
+        observed.update(kwargs)
+        return {"type": "message", "id": "msg"}
 
     async def run():
-        adapter = LiteLLMMessagesAdapter(chat_call=chat_call, responses_call=responses_call)
+        adapter = LiteLLMMessagesAdapter(call=call)
         response = await adapter.messages(
             runtime=_runtime(),
-            credential=ProviderCredential(
-                "secret",
-                "openai",
-                provider_options={"organization": "org"},
-                route=route,
-            ),
-            payload={"model": "attacker", "max_tokens": 10, "messages": [], "stream": False},
+            credential=ProviderCredential("secret"),
+            payload={
+                "max_tokens": 1,
+                "messages": [],
+                "extra_headers": {"anthropic-beta": "interleaved-thinking-2025-05-14"},
+            },
         )
         await response.close()
 
     asyncio.run(run())
-    assert observed["call"] == expected_call
-    kwargs = observed["kwargs"]
-    assert isinstance(kwargs, dict)
-    assert kwargs["model"] == "claude-sonnet-4"
-    assert kwargs["custom_llm_provider"] == "openai"
-    assert kwargs["api_key"] == "secret"
-    assert kwargs["organization"] == "org"
+    assert observed["extra_headers"] == {
+        "anthropic-beta": "interleaved-thinking-2025-05-14",
+        "APP-Code": "Dify2025",
+    }
+
+
+def test_litellm_adapter_leaves_token_limit_for_litellm_and_drops_unsupported_params() -> None:
+    observed: dict[str, object] = {}
+
+    async def call(**kwargs):
+        observed.update(kwargs)
+        return {"type": "message", "id": "msg"}
+
+    async def run():
+        adapter = LiteLLMMessagesAdapter(call=call)
+        response = await adapter.messages(
+            runtime=replace(_runtime(), model="GLM-5.2"),
+            credential=ProviderCredential("secret", "openai"),
+            payload={"max_tokens": 10, "messages": [], "thinking": {"type": "adaptive"}},
+        )
+        await response.close()
+
+    asyncio.run(run())
+    assert observed["custom_llm_provider"] == "openai"
+    assert observed["max_tokens"] == 10
+    assert "max_completion_tokens" not in observed
+    assert observed["drop_params"] is True
+    assert observed["num_retries"] == 0
+    assert observed["thinking"] == {"type": "adaptive"}
+    assert "client" not in observed
 
 
 def test_litellm_adapter_injects_shared_client_and_requires_proxy_for_custom_endpoint() -> None:
@@ -289,6 +312,55 @@ def test_litellm_adapter_injects_shared_client_and_requires_proxy_for_custom_end
         await response.close()
 
     asyncio.run(run())
+
+
+def test_litellm_adapter_binds_gemini_handler_and_openai_http_session() -> None:
+    import litellm
+
+    previous_session = litellm.aclient_session
+    observed: dict[str, object] = {}
+    session = object()
+
+    class Handler:
+        proxy_configured = True
+        client = session
+
+        async def close(self) -> None:
+            pass
+
+    async def call(**kwargs):
+        observed.clear()
+        observed.update(kwargs)
+        observed["aclient_session"] = litellm.aclient_session
+        return {"id": "msg", "type": "message"}
+
+    async def run():
+        handler = Handler()
+        adapter = LiteLLMMessagesAdapter(call=call, http_handler=handler)
+        gemini = await adapter.messages(
+            runtime=replace(_runtime(), model="gemini-2.5-pro"),
+            credential=ProviderCredential("secret", "gemini", api_base="https://gateway.example/gemini"),
+            payload={"max_tokens": 1, "messages": []},
+        )
+        await gemini.close()
+        assert observed["client"] is handler
+        assert observed["custom_llm_provider"] == "gemini"
+        assert observed["aclient_session"] is previous_session
+
+        openai = await adapter.messages(
+            runtime=replace(_runtime(), model="GLM-5.2"),
+            credential=ProviderCredential("secret", "openai", api_base="https://gateway.example/v1"),
+            payload={"max_tokens": 1, "messages": []},
+        )
+        await openai.close()
+        assert "client" not in observed
+        assert observed["custom_llm_provider"] == "openai"
+        assert observed["aclient_session"] is session
+
+    try:
+        asyncio.run(run())
+    finally:
+        litellm.aclient_session = previous_session
 
 
 def test_litellm_adapter_maps_litellm_timeout_without_eager_runtime_import() -> None:
@@ -530,21 +602,22 @@ def test_http_proxy_uses_peer_identity_and_rejects_server_kwargs() -> None:
                 "/v1/messages", json={"model": "x", "max_tokens": 1, "messages": [], "api_key": "stolen"}
             )
             assert bad.status == 400
-            unknown_top_level = await client.post(
-                "/v1/messages", json={"model": "x", "max_tokens": 1, "messages": [], "unknown": True}
-            )
-            assert unknown_top_level.status == 400
-            assert (await unknown_top_level.json())["error"]["type"] == "model_invalid_request"
-            unknown_nested = await client.post(
+            forwarded = await client.post(
                 "/v1/messages",
                 json={
                     "model": "x",
                     "max_tokens": 1,
-                    "messages": [{"role": "user", "content": [{"type": "text", "text": "hi", "unknown": True}]}],
+                    "messages": [{"role": "user", "content": [{"type": "compaction", "content": "summary"}]}],
+                    "future_field": True,
                 },
             )
-            assert unknown_nested.status == 400
-            assert (await unknown_nested.json())["error"]["type"] == "model_invalid_request"
+            assert forwarded.status == 200
+            injected_headers = await client.post(
+                "/v1/messages",
+                json={"model": "x", "max_tokens": 1, "messages": [], "extra_headers": {"anthropic-beta": "x"}},
+            )
+            assert injected_headers.status == 400
+            assert (await injected_headers.json())["error"]["type"] == "model_invalid_request"
             forged = await client.post(
                 "/v1/messages",
                 json={"model": "x", "max_tokens": 1, "messages": []},
@@ -553,3 +626,176 @@ def test_http_proxy_uses_peer_identity_and_rejects_server_kwargs() -> None:
             assert forged.status == 400
 
     asyncio.run(run())
+
+
+# --- TC-U1: forwarded header 变体（大小写、多值） ---
+class _NoCall:
+    async def resolve(self, *_args, **_kwargs):
+        raise AssertionError("must not be called")
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"forwarded": "for=1.2.3.4"},
+        {"X-Forwarded-For": "1.2.3.4"},
+        {"X-Real-Ip": "1.2.3.4"},
+        {"x-forwarded-for": "1.2.3.4, 5.6.7.8"},
+        {"FORWARDED": "for=1.2.3.4;proto=https"},
+    ],
+)
+def test_http_proxy_rejects_forwarded_header_variants(headers) -> None:
+    async def call(**_kwargs):
+        raise AssertionError("adapter must not be called")
+
+    async def run():
+        app = create_model_proxy_app(
+            identity_resolver=_NoCall(),
+            model_resolver=_NoCall(),
+            credential_repository=_NoCall(),
+            adapter=LiteLLMMessagesAdapter(call=call),
+            request_body_limit_bytes=1024,
+        )
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post(
+                "/v1/messages", json={"model": "x", "max_tokens": 1, "messages": []}, headers=headers
+            )
+            assert response.status == 400
+            assert (await response.json())["error"]["type"] == "model_invalid_request"
+
+    asyncio.run(run())
+
+
+def test_forward_protocol_headers_copies_only_anthropic_beta() -> None:
+    from core.agent_sdk.node.model_proxy.http_surface import _forward_protocol_headers
+
+    payload: dict = {}
+    _forward_protocol_headers(
+        SimpleNamespace(headers={"anthropic-beta": " prompt-caching-2024-07-31 ", "authorization": "secret"}),
+        payload,
+    )
+    assert payload == {"extra_headers": {"anthropic-beta": "prompt-caching-2024-07-31"}}
+
+    with pytest.raises(InvalidModelRequestError):
+        _forward_protocol_headers(SimpleNamespace(headers={"anthropic-beta": "a\nb"}), {})
+
+
+# --- TC-U2: 缺失 transport peer 返回 401 ---
+def test_http_proxy_rejects_missing_transport_peer() -> None:
+    async def call(**_kwargs):
+        raise AssertionError("adapter must not be called")
+
+    async def run():
+        from core.agent_sdk.node.model_proxy import http_surface
+
+        request = SimpleNamespace(headers={}, transport=None, app={})
+        response = await http_surface._messages(request)
+        assert response.status == 401
+        assert json.loads(response.body)["error"]["type"] == "model_runtime_identity_unavailable"
+
+    asyncio.run(run())
+
+
+# --- TC-U7: 默认路径调用前收紧 LiteLLM SDK ---
+def test_litellm_adapter_configures_sdk_before_default_call(monkeypatch) -> None:
+    import os
+
+    import litellm
+
+    captured = {}
+
+    class FakeStream:
+        async def __aiter__(self):
+            async def values():
+                yield b'{"type":"message_stop"}'
+            return values()
+
+        async def aclose(self):
+            pass
+
+    async def fake_anthropic_messages(**kwargs):
+        captured["suppress_debug_info"] = litellm.suppress_debug_info
+        captured["redact_messages_in_exceptions"] = litellm.redact_messages_in_exceptions
+        captured["use_chat_completions"] = litellm.use_chat_completions_url_for_anthropic_messages
+        captured["num_retries"] = kwargs["num_retries"]
+        return FakeStream()
+
+    monkeypatch.setattr(litellm, "anthropic_messages", fake_anthropic_messages)
+
+    async def run():
+        adapter = LiteLLMMessagesAdapter(call=None)
+        response = await adapter.messages(
+            runtime=_runtime(),
+            credential=ProviderCredential("secret"),
+            payload={"max_tokens": 1, "messages": [], "stream": True},
+        )
+        await response.close()
+
+    asyncio.run(run())
+    assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "true"
+    assert os.environ["LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS"] == "true"
+    assert captured["suppress_debug_info"] is True
+    assert captured["redact_messages_in_exceptions"] is True
+    assert captured["use_chat_completions"] is True
+    assert captured["num_retries"] == 0
+
+
+def test_send_model_message_rejects_non_aihubmix_provider() -> None:
+    from core.agent_sdk.node.model_proxy.use_case import SendModelMessage
+
+    class Identity:
+        async def resolve(self, _source_ip):
+            return _physical()
+
+    class RuntimeResolver:
+        async def resolve(self, _identity):
+            return replace(_runtime(), provider="langgenius/openai/openai")
+
+    class Credentials:
+        async def resolve(self, _runtime):
+            raise AssertionError("credentials must not be read")
+
+    class Adapter:
+        async def messages(self, **_kwargs):
+            raise AssertionError("litellm must not be called")
+
+    async def run():
+        use_case = SendModelMessage(
+            identity_resolver=Identity(),
+            model_resolver=RuntimeResolver(),
+            credential_repository=Credentials(),
+            adapter=Adapter(),
+        )
+        with pytest.raises(ProviderUnsupportedError):
+            await use_case.execute(source_ip="127.0.0.1", payload={})
+
+    asyncio.run(run())
+
+
+# --- TC-U8: 错误响应不泄露敏感信息 ---
+@pytest.mark.parametrize(
+    "error_cls",
+    [
+        InvalidModelRequestError,
+        IdentityResolutionError,
+        RuntimeModelUnavailableError,
+        CredentialUnavailableError,
+        ProviderUnsupportedError,
+        ModelCapabilityError,
+        UnsafeEndpointError,
+        ProviderRequestError,
+        ProviderAuthenticationError,
+        ProviderPermissionError,
+        ProviderRateLimitError,
+        ProviderTimeoutError,
+        ProviderOverloadedError,
+        ProviderFailureError,
+    ],
+)
+def test_model_proxy_error_message_never_leaks_sensitive_detail(error_cls) -> None:
+    error = error_cls("tenant-1 credential-abc https://secret.upstream/v1 raw-body-leak")
+    response = _error(error)
+    body = json.loads(response.body)
+    assert body == {"type": "error", "error": {"type": error.code, "message": error.code}}
+    assert "tenant-1" not in error.code
+    assert "credential-abc" not in error.code

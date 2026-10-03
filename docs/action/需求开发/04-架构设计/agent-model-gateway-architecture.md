@@ -24,7 +24,7 @@ Agent container ─ internal bridge ─> Node model listener
                                        │ exact credential_ref lookup
                                        │ tenant RSA decrypt
                                        v
-                              Provider adapter（当前 Anthropic 直接依赖 LiteLLM）
+                              Provider adapter（只有 Aihubmix 依赖 LiteLLM）
                                        │ Provider secret only here
                                        v
                                   Upstream Provider
@@ -35,8 +35,8 @@ Agent container ─ internal bridge ─> Node model listener
 - HTTP surface 只处理传输、限制、错误映射。
 - identity adapter 依赖 Docker detail，输出中性 physical identity。
 - runtime model resolver 依赖数据库，输出当前授权模型，不接收客户端 tenant/app 参数。
-- credential repository 由运行时模型中的 tenant/provider/ref 精确解析；动态插件凭据走 `ProviderConfiguration` 受信路径。
-- 内置 Provider adapter 依赖 LiteLLM SDK；动态 Provider adapter 依赖 `PluginModelRuntime`，内层 contract 不依赖任一实现类型。
+- credential repository 只在 Aihubmix 路径上按 tenant/provider/ref 精确解析。
+- Provider adapter 只依赖 LiteLLM SDK。非 Aihubmix 在进入 adapter 前拒绝。
 - 容器运行时 adapter 只注入代理连接信息并阻止 Provider secret fallback。
 
 依赖方向是 HTTP/DB/Docker/LiteLLM 细节指向 model-proxy contract；业务授权不进入容器或 Provider SDK。

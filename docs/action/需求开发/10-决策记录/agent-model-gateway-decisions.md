@@ -37,15 +37,15 @@
 
 ## ADR-5：Provider 通过 adapter 扩展
 
-**决策**：网关核心支持多 Provider adapter；共享纯 policy capability registry 当前仅注册 Anthropic、OpenAI、Azure OpenAI、Gemini、DeepSeek 的 canonical name 与真实短名称 aliases，保存、发布与凭据 adapter 共用该范围。没有仓库历史值证据的 plugin alias 与 `:latest` alias 不兼容，未注册 Provider 稳定拒绝。新原生协议（如 OpenAI Responses）仍必须提供独立协议 adapter、凭据解析和兼容矩阵。
+**决策**：LiteLLM 只适配 Aihubmix 的 `api_key`、`api_url`、`api_url_custom`。模型名只决定 provider 和 api_base。所有请求调用 `litellm.anthropic_messages`，由 LiteLLM 转换协议并按 `drop_params` 丢掉目标接口不支持的参数。OpenAI 兼容地址使用 `use_chat_completions_url_for_anthropic_messages`，避免被送进 Responses API。Capability registry 只保留 Aihubmix 的短名称。Anthropic、OpenAI、Azure OpenAI、Gemini、DeepSeek 不再做字段适配，也不再保留保存用的短名和凭据范围。
 
-**后果**：身份、Snapshot、`credential_ref` 和资源限制可复用；已注册 Provider 可使用当前 Anthropic Messages 兼容调用面，但不得据此宣称其原生协议已经开放或完成真实 Provider 验收。
+**后果**：身份、Snapshot、`credential_ref` 和资源限制可复用。只有 Aihubmix 进入 LiteLLM；其他已登记供应商在模型代理返回 `model_provider_unsupported`。
 
 ## ADR-6：保存可省略 credential_ref，Snapshot 必须完整
 
-**决策**：保存输入可省略 ref，由后端按共享纯 policy Provider capability registry 中 `credential_scopes` 的声明顺序解析并固化；Anthropic/OpenAI 为 model→provider，Azure OpenAI 仅 model，Gemini/DeepSeek 仅 provider。显式 ref 与发布时 ref 都必须属于该 Provider 支持的 scope。Snapshot 必须保存 ref type/id/provider；发布和运行按 tenant/provider/ref 精确查询，不枚举、不 fallback。
+**决策**：保存输入可省略 ref，由后端按 model→provider 固化。只有 Aihubmix 登记短名称。其他 Provider 必须以三段 canonical id 保存，并接受 model 与 provider 两类凭据。Snapshot 必须保存 ref type/id/provider；发布和运行按 tenant/provider/ref 精确查询，不枚举、不 fallback。
 
-**后果**：保存服务不依赖具体 Provider adapter，但与运行 adapter 共用同一 capability/scope 策略；凭据切换产生新 snapshot并触发实例漂移重建，scope 不支持、无受支持的当前指针或凭据删除均 fail closed。
+**后果**：保存服务不依赖 LiteLLM adapter。运行时只有 Aihubmix 进入 LiteLLM。凭据切换产生新 snapshot并触发实例漂移重建，无当前指针或凭据删除均 fail closed。
 
 ## ADR-7：旧 snapshot 不自动迁移
 

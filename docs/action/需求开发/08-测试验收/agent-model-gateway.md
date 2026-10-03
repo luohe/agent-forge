@@ -17,8 +17,8 @@
 - physical identity：唯一 running container、network/endpoint 变化、标签缺失、旧 generation、伪造 forwarded headers。
 - runtime resolver：Node/instance/App/Agent/snapshot 状态、Preview/Published 分支、applied id/fingerprint、缺失/错配 ref。
 - credential repository：provider/model credential、tenant/provider/model/type 隔离、固定字段解密、非法 api_base、无 fallback。
-- adapter：字段 allowlist、服务端覆盖 model/api key/base、stream/non-stream、并发生命周期、错误映射。
-- 动态 Plugin fallback：未知 Provider 按 Snapshot `credential_ref` 精确加载 Provider/Model credential、仅解密 schema secret、current 切换不影响旧 Snapshot；覆盖非流式/流式文本、重复完整及增量 tool arguments 聚合去重、usage、finish reason、取消关闭、专用线程池/有界队列、thinking 与非 auto tool_choice 明确拒绝；已知五类仍选择 LiteLLM。
+- adapter：信封校验、服务端覆盖 model/api key/base、stream/non-stream、并发生命周期、错误映射。
+- 非 Aihubmix Provider 在读取凭据前返回 `model_provider_unsupported`。只有 Aihubmix 选择 LiteLLM。
 - Docker runtime：代理关闭 fail closed、Provider env 拒绝、control token 不进容器、internal bridge 属性。
 - composer/publish：保存省略 ref 时后端固化、Snapshot 完整性、ref 切换创建新 Snapshot、发布再次校验并触发重建。
 
@@ -26,8 +26,8 @@
 
 | 场景 | 预期 | 当前证据 |
 |---|---|---|
-| 官方 Anthropic 非流式 | 返回兼容 JSON | 未完成真实验收 |
-| 官方 Anthropic 流式工具任务 | SSE 完整、工具链可用 | 未完成真实验收 |
+| 非 Aihubmix Provider | 返回 `model_provider_unsupported` | 单元测试已覆盖 |
+| Aihubmix 流式工具任务 | SSE 完整、工具链可用 | 未完成真实验收 |
 | 容器查 env/`/proc`/inspect/log/workspace | 无 Provider secret/真实上游 URL | 未完成真实容器验收 |
 | 容器 A 冒充 B（shared bridge） | 401/403 类稳定拒绝 | 未完成真实网络验收 |
 | 跨租户 credential_ref | 不存在/拒绝且不泄露 | 需 DB 集成测试 |

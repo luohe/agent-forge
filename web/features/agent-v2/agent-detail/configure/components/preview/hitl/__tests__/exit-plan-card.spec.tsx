@@ -51,6 +51,27 @@ describe('ExitPlanCard', () => {
     })
   })
 
+  it('shows the approval actions when the plan text is empty', () => {
+    render(
+      <ExitPlanCard
+        interaction={{ ...pendingPlan, payload: { plan: '' } }}
+        respondInteraction={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.hitl.plan.acceptAutoEdits',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'agentV2.agentDetail.configure.preview.hitl.plan.keepPlanning',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('# Implementation plan')).not.toBeInTheDocument()
+  })
+
   it('returns trimmed feedback while staying in plan mode', async () => {
     const user = userEvent.setup()
     const respondInteraction = vi.fn().mockResolvedValue(undefined)

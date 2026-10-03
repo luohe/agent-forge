@@ -26,11 +26,13 @@ CREDENTIAL_ID = "00000000-0000-0000-0000-000000000006"
 NODE_ID = "node-a"
 
 
-def _config(*, credential_id: str | None = CREDENTIAL_ID, provider: str = "anthropic") -> AgentSoulConfig:
+def _config(
+    *, credential_id: str | None = CREDENTIAL_ID, provider: str = "langgenius/anthropic/anthropic"
+) -> AgentSoulConfig:
     return AgentSoulConfig(
         model=AgentSoulModelConfig(
             plugin_id="langgenius/anthropic",
-            model_provider="anthropic",
+            model_provider="langgenius/anthropic/anthropic",
             model="claude-sonnet-4",
             credential_ref=AgentSoulModelCredentialRef(type="provider", id=credential_id, provider=provider),
         )
@@ -179,6 +181,21 @@ def test_real_sqlite_join_rejects_missing_or_mismatched_credential_ref(
     )
     instance = sqlite_session.get(AgentAppInstance, INSTANCE_ID)
     instance.applied_config_fingerprint = config_fingerprint(snapshot.config_snapshot.model_dump(mode="json"))
+    sqlite_session.commit()
+
+    with pytest.raises(RuntimeModelUnavailableError):
+        _resolve(sqlite_session_factory, identity)
+
+
+# --- TC-U4: PUBLISHED 角色但 active_config_is_published=False 必须拒绝 ---
+def test_real_sqlite_join_rejects_published_role_without_published_snapshot(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    identity = _persist_owner_chain(sqlite_session, role=RuntimeRole.PUBLISHED)
+    # PUBLISHED 角色要求 active_config_is_published=True，这里强制置 False 制造不一致
+    agent = sqlite_session.get(Agent, AGENT_ID)
+    agent.active_config_is_published = False
     sqlite_session.commit()
 
     with pytest.raises(RuntimeModelUnavailableError):

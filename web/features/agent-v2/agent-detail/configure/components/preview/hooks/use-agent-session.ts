@@ -48,6 +48,9 @@ export type PreviewChatMessage = {
   toolInvocations?: ToolInvocation[]
   taskList?: PreviewTask[]
   attachments?: MessageAttachment[]
+  // Official session messages for this row. The thread does not read this;
+  // later UI can.
+  info?: unknown
 }
 
 export type SendMessageInput = {
@@ -143,6 +146,144 @@ function newId(): string {
 // preserved so `<Chat>` renders each user turn directly above its answer. A
 // turn's paired tool_events become toolInvocations so tool cards survive a
 // refresh (same downstream converter as the live stream).
+function applyToolResult(
+  invocations: ToolInvocation[],
+  tool: Extract<SessionStreamEvent['tool'], { kind: 'tool_result' }>,
+): { invocations: ToolInvocation[]; changed: boolean } {
+  let changed = false
+  const next = invocations.map((invocation) => {
+    if (invocation.toolUseId === tool.toolUseId) {
+      changed = true
+      return {
+        ...invocation,
+        result: tool.resultContent,
+        structuredResult: tool.structuredResult,
+        isError: tool.isError,
+        status: tool.isError ? ('error' as const) : ('done' as const),
+      }
+    }
+    if (!invocation.children?.length) return invocation
+    const children = applyToolResult(invocation.children, tool)
+    if (!children.changed) return invocation
+    changed = true
+    return { ...invocation, children: children.invocations }
+  })
+  return { invocations: changed ? next : invocations, changed }
+}
+
+function mergeStreamedContent(historyText: string, liveText: string): string {
+  if (liveText.length === 0) return historyText
+  if (historyText.length === 0 || liveText.startsWith(historyText)) return liveText
+  // The fragment is already in the hydrated text, or it is a replay of the tail.
+  if (historyText.includes(liveText)) return historyText
+  // Live text is everything received after refresh. When it grows, its previous
+  // value is a suffix of history and a prefix of the new live text.
+  const max = Math.min(historyText.length, liveText.length)
+  for (let size = max; size > 0; size--) {
+    if (historyText.endsWith(liveText.slice(0, size)))
+      return historyText.slice(0, historyText.length - size) + liveText
+  }
+  return historyText + liveText
+}
+
+function mergeToolInvocations(
+  historyTools: ToolInvocation[] | undefined,
+  liveTools: ToolInvocation[],
+): ToolInvocation[] {
+  const history = historyTools ?? []
+  if (liveTools.length === 0) return history
+  const liveById = new Map(liveTools.map((tool) => [tool.toolUseId, tool]))
+  const seen = new Set<string>()
+  const merged = history.map((tool) => {
+    const live = liveById.get(tool.toolUseId)
+    if (!live) return tool
+    seen.add(tool.toolUseId)
+    const children = mergeToolInvocations(tool.children, live.children ?? [])
+    return {
+      ...tool,
+      name: live.name || tool.name,
+      args: live.args ?? tool.args,
+      result: live.result !== undefined ? live.result : tool.result,
+      structuredResult:
+        live.structuredResult !== undefined ? live.structuredResult : tool.structuredResult,
+      isError: live.isError ?? tool.isError,
+      status: live.status === 'running' && tool.status !== 'running' ? tool.status : live.status,
+      parentToolUseId: live.parentToolUseId ?? tool.parentToolUseId,
+      childText: live.childText ?? tool.childText,
+      ...(children.length > 0 ? { children } : {}),
+    }
+  })
+  for (const live of liveTools) {
+    if (!seen.has(live.toolUseId)) merged.push(live)
+  }
+  return merged
+}
+
+function patchParentInvocation(
+  invocations: ToolInvocation[],
+  parentToolUseId: string,
+  patch: (parent: ToolInvocation) => ToolInvocation,
+): { invocations: ToolInvocation[]; changed: boolean } {
+  let changed = false
+  const next = invocations.map((invocation) => {
+    if (invocation.toolUseId === parentToolUseId) {
+      changed = true
+      return patch(invocation)
+    }
+    if (!invocation.children?.length) return invocation
+    const children = patchParentInvocation(invocation.children, parentToolUseId, patch)
+    if (!children.changed) return invocation
+    changed = true
+    return { ...invocation, children: children.invocations }
+  })
+  return { invocations: changed ? next : invocations, changed }
+}
+
+function applyChildTool(
+  children: ToolInvocation[],
+  tool: Extract<SessionStreamEvent['tool'], { kind: 'tool_use' }>,
+): ToolInvocation[] {
+  const existing = children.findIndex((child) => child.toolUseId === tool.toolUseId)
+  const next: ToolInvocation = {
+    toolUseId: tool.toolUseId,
+    name: tool.name,
+    args: tool.input,
+    status: 'running',
+  }
+  if (existing < 0) return [...children, next]
+  return children.map((child, index) =>
+    index === existing
+      ? {
+          ...child,
+          name: tool.name,
+          args: tool.input,
+          status: child.status === 'running' ? 'running' : child.status,
+        }
+      : child,
+  )
+}
+
+function stripTopLevelTool(items: PreviewChatMessage[], toolUseId: string) {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]
+    if (
+      !item ||
+      item.role !== 'assistant' ||
+      !item.toolInvocations?.some((tool) => tool.toolUseId === toolUseId)
+    )
+      continue
+    const toolInvocations = item.toolInvocations.filter((tool) => tool.toolUseId !== toolUseId)
+    if (toolInvocations.length === 0 && item.content === '' && !item.attachments?.length) {
+      items.splice(index, 1)
+      continue
+    }
+    items[index] = {
+      ...item,
+      ...(toolInvocations.length > 0 ? { toolInvocations } : { toolInvocations: undefined }),
+    }
+  }
+}
+
 function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
   return messages.map((m) => {
     const toolInvocations = toolEventsToInvocations(m.tool_events)
@@ -165,6 +306,7 @@ function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
       status: 'done',
       ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(m.info !== undefined ? { info: m.info } : {}),
     }
   })
 }
@@ -245,7 +387,8 @@ export function useAgentSession({
     // Keep one ordered transcript. The first visible fragment inserts its
     // Assistant message at that point; later fragments update it in place, so
     // a user message queued mid-run remains after the Assistant output already
-    // visible when it was sent.
+    // visible when it was sent. If Claude absorbs that prompt, message_end
+    // drops the optimistic bubble so the live list matches the transcript.
     setHistory((items) => {
       let changed = false
       const merged = [...items]
@@ -290,9 +433,74 @@ export function useAgentSession({
                 : merged.length
           merged.splice(insertionIndex, 0, projected)
         } else {
-          merged[index] = projected
+          const existing = merged[index]!
+          const toolInvocations = mergeToolInvocations(
+            existing.toolInvocations,
+            message.toolInvocations,
+          )
+          merged[index] = {
+            ...existing,
+            content: mergeStreamedContent(existing.content, message.content),
+            status: message.status,
+            ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
+          }
         }
         changed = true
+      }
+      // A tool result has no assistant message id. After a refresh the Edit
+      // card already lives on the hydrated history row, and the live reducer
+      // has no matching tool_use to pair against, so write the result back by
+      // tool id or that card stays running.
+      if (event.event === 'agent_thought' && event.tool?.kind === 'tool_result') {
+        for (const [index, item] of merged.entries()) {
+          if (item.role !== 'assistant' || !item.toolInvocations?.length) continue
+          const patched = applyToolResult(item.toolInvocations, event.tool)
+          if (!patched.changed) continue
+          merged[index] = { ...item, toolInvocations: patched.invocations }
+          changed = true
+        }
+      }
+      // Subagent output addresses the parent tool. After a refresh that parent
+      // is only on the hydrated row, so write the child back there. A child
+      // tool the live reducer could not nest is dropped once the parent has it.
+      if (event.parentToolUseId) {
+        const parentToolUseId = event.parentToolUseId
+        let attached = false
+        if (event.event === 'message' && event.answer) {
+          const answer = event.answer
+          for (const [index, item] of merged.entries()) {
+            if (item.role !== 'assistant' || !item.toolInvocations?.length) continue
+            const patched = patchParentInvocation(
+              item.toolInvocations,
+              parentToolUseId,
+              (parent) => ({
+                ...parent,
+                childText: (parent.childText ?? '') + answer,
+              }),
+            )
+            if (!patched.changed) continue
+            merged[index] = { ...item, toolInvocations: patched.invocations }
+            attached = true
+          }
+        } else if (event.event === 'agent_thought' && event.tool?.kind === 'tool_use') {
+          const tool = event.tool
+          for (const [index, item] of merged.entries()) {
+            if (item.role !== 'assistant' || !item.toolInvocations?.length) continue
+            const patched = patchParentInvocation(
+              item.toolInvocations,
+              parentToolUseId,
+              (parent) => ({
+                ...parent,
+                children: applyChildTool(parent.children ?? [], tool),
+              }),
+            )
+            if (!patched.changed) continue
+            merged[index] = { ...item, toolInvocations: patched.invocations }
+            attached = true
+          }
+          if (attached) stripTopLevelTool(merged, tool.toolUseId)
+        }
+        if (attached) changed = true
       }
       return changed ? merged : items
     })
@@ -315,8 +523,29 @@ export function useAgentSession({
           )
         }
         break
-      case 'message_end':
+      case 'message_end': {
+        // Claude removes an absorbed mid-turn prompt from the queue instead of
+        // writing it as its own user message. Drop the optimistic bubble so a
+        // refresh of get_session_messages shows the same turns.
+        const endedRunId = event.runId
+        const wasQueued = endedRunId !== null && prev.queuedRunIds.includes(endedRunId)
+        const absorbed = wasQueued || event.raw?.absorbed_mid_turn === true
+        if (endedRunId) {
+          const clientMessageId = runClientMessageIdsRef.current.get(endedRunId)
+          if (clientMessageId) {
+            setHistory((items) =>
+              absorbed
+                ? items.filter((item) => item.clientMessageId !== clientMessageId)
+                : items.map((item) =>
+                    item.clientMessageId === clientMessageId && item.status !== 'done'
+                      ? { ...item, status: 'done' as const }
+                      : item,
+                  ),
+            )
+          }
+        }
         break
+      }
       case 'error':
         if (next.error !== null) {
           setError(next.error)

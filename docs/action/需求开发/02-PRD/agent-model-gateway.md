@@ -39,9 +39,9 @@ Agent 需要调用租户选择的模型，但拥有 Bash、MCP、插件和文件
 ### FR-3 运行时模型访问
 
 - 容器按 Anthropic Messages 协议请求 Node 内嵌代理。
-- 网关核心支持多 Provider adapter；当前 registry 注册 Anthropic、OpenAI、Azure OpenAI、Gemini、DeepSeek 的明确 aliases。Node/adapter 覆盖客户端提交的 model、provider、api_base、api_key，未注册 Provider 稳定拒绝。
-- 支持 JSON 与 SSE；工具调用事件保持 Anthropic 兼容。已注册 Provider 当前均通过该兼容调用面接入。
-- OpenAI Responses 等新的原生协议必须以独立 adapter 与兼容矩阵接入，不改变统一身份、Snapshot 和资源限制。
+- 网关只把 Aihubmix 接到 LiteLLM，并只使用它的 `api_key`、`api_url`、`api_url_custom`。模型名决定 provider 和 api_base，协议转换由 LiteLLM 完成。其他 Provider 由模型代理拒绝，不再接入 Dify 模型沙箱。Node 覆盖客户端提交的 model、provider、api_base、api_key。
+- 支持 JSON 与 SSE；容器侧保持 Anthropic Messages。只有 Aihubmix 进入 LiteLLM，统一调用 `litellm.anthropic_messages`，由 LiteLLM 转换协议并丢掉目标接口不支持的参数。
+- 其他 Provider 不另接原生协议，也不进入 Dify 模型沙箱。身份、Snapshot 和资源限制不变。
 
 ### FR-4 身份与隔离
 
@@ -60,7 +60,7 @@ Agent 需要调用租户选择的模型，但拥有 Bash、MCP、插件和文件
 
 ## 验收标准
 
-- AC-1: 真实容器调用官方 Anthropic 成功，容器内查不到 Provider secret/真实上游 URL。
+- AC-1: 真实容器通过 Aihubmix 调用成功，容器内查不到 Provider secret/真实上游 URL。非 Aihubmix Provider 被模型代理拒绝。
 - AC-2: 跨 tenant/ref/model、旧 generation、停止实例、未发布 Published 请求均拒绝。
 - AC-3: 旧 Snapshot 的运行/发布被阻断；重新保存时后端固化当前有效凭据，无法解析时提示重新选择；切换 ref 后实例使用新 Snapshot。
 - AC-4: 不存在独立 Gateway/LiteLLM 进程、端口、镜像或第二套 token。

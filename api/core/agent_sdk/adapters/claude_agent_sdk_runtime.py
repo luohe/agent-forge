@@ -841,15 +841,16 @@ class _AssistantTurn:
     run_id: str | None
     text: str = ""
     tool_events: list[_ToolEvent] = field(default_factory=list)
+    info: list[dict[str, Any]] = field(default_factory=list)
 
     def to_row(self) -> dict[str, Any]:
         return {
             "id": self.message_id,
             "role": "assistant",
             "content": self.text,
-            "created_at": 0,
             "run_id": self.run_id,
             "tool_events": [event.to_row() for event in self.tool_events],
+            "info": self.info,
         }
 
 
@@ -999,6 +1000,36 @@ def _read_attachment_content(messages: list[Any], message_uuid: str, block_index
     return AttachmentContent(content=content, media_type=media_type, name=name, previewable=previewable)
 
 
+def _public_sdk_message(message: Any) -> dict[str, Any]:
+    """Serialize one official ``SessionMessage`` without enumerating its fields.
+
+    Dataclass fields added by a future SDK release are included automatically.
+    Attachment bytes stay on the attachment endpoint, and thinking ``signature``
+    values stay off the history payload.
+    """
+    if dataclasses.is_dataclass(message) and not isinstance(message, type):
+        payload = dataclasses.asdict(message)
+    else:
+        payload = {key: value for key, value in vars(message).items() if not str(key).startswith("_")}
+    return _redact_sdk_payload(payload)
+
+
+def _redact_sdk_payload(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_redact_sdk_payload(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    block_type = value.get("type")
+    redacted: dict[str, Any] = {}
+    for key, item in value.items():
+        if key == "signature":
+            continue
+        if key == "source" and block_type in {"image", "document"}:
+            continue
+        redacted[key] = _redact_sdk_payload(item)
+    return redacted
+
+
 def _project_user_content(message_uuid: str, content: list[Any]) -> dict[str, Any] | None:
     text_parts: list[str] = []
     attachments: list[dict[str, Any]] = []
@@ -1016,10 +1047,24 @@ def _project_user_content(message_uuid: str, content: list[Any]) -> dict[str, An
                 attachments.append(summary)
     if has_tool_result and not text_parts and not attachments:
         return None
-    row: dict[str, Any] = {"id": message_uuid, "role": "user", "content": "".join(text_parts), "created_at": 0}
+    row: dict[str, Any] = {"id": message_uuid, "role": "user", "content": "".join(text_parts)}
     if attachments:
         row["attachments"] = attachments
     return row
+
+
+def _attach_sdk(
+    turns: dict[str, _AssistantTurn],
+    tool_use_id: str,
+    payload: dict[str, Any],
+    pending: dict[str, list[dict[str, Any]]],
+) -> None:
+    """Hang a folded user ``SessionMessage`` on the assistant turn that owns the tool."""
+    for turn in turns.values():
+        if any(event.tool_use_id == tool_use_id for event in turn.tool_events):
+            turn.info.append(payload)
+            return
+    pending.setdefault(tool_use_id, []).append(payload)
 
 
 def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
@@ -1031,21 +1076,25 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
     - A string user message becomes one user row, except a complete
       ``task-notification`` envelope with required fields, a terminal status, and a
       ``tool-use-id`` found in this history. The public ``SessionMessage`` omits
-      origin, so this is intentionally a strict best-effort classification.
+      origin, so this is intentionally a strict best-effort classification. The
+      notification's official message is still attached to the owning assistant row.
     - A user message whose ``content`` is a list holds ``tool_result`` blocks →
-      not a row of its own; each result is stashed for pairing.
+      not a row of its own; each result is stashed for pairing, and the official
+      message is attached to the assistant row.
     - Adjacent-or-not assistant fragments that share one Anthropic ``message.id``
       collapse into one assistant row (``content`` = joined text, ``tool_events``
-      = its ``tool_use`` blocks). ``thinking`` blocks are dropped (MVP).
+      = its ``tool_use`` blocks). ``thinking`` stays on ``info`` and is not copied
+      into ``content``.
     - Each ``tool_use`` is then paired with its ``tool_result`` by
       ``tool_use_id``, filling ``result``/``is_error`` (``is_error`` None → False).
 
-    ``created_at`` stays 0: the SDK's ``SessionMessage`` no longer carries the
-    transcript's top-level timestamp.
+    ``created_at`` is omitted: ``SessionMessage`` has no per-message timestamp.
+    ``info`` is the official message objects, not a hand-copied field list.
     """
     tool_results: dict[str, tuple[Any, bool]] = {}
     known_tool_use_ids = _known_tool_use_ids(messages)
     turns: dict[str, _AssistantTurn] = {}
+    pending_sdk: dict[str, list[dict[str, Any]]] = {}
     # Rows in emission order; assistant entries are the mutable _AssistantTurn,
     # user entries the finished dict. Converted to plain rows at the end.
     ordered: list[dict[str, Any] | _AssistantTurn] = []
@@ -1053,21 +1102,40 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
     for message in messages:
         raw = message.message
         content = raw.get("content") if isinstance(raw, dict) else raw
+        payload = _public_sdk_message(message)
         if message.type == "user":
             if isinstance(content, str):
-                if _task_notification_tool_use_id(content, known_tool_use_ids) is None:
-                    ordered.append({"id": message.uuid, "role": "user", "content": content, "created_at": 0})
+                tool_use_id = _task_notification_tool_use_id(content, known_tool_use_ids)
+                if tool_use_id is None:
+                    ordered.append({"id": message.uuid, "role": "user", "content": content, "info": [payload]})
+                else:
+                    _attach_sdk(turns, tool_use_id, payload, pending_sdk)
             elif isinstance(content, list):
+                tool_use_ids: list[str] = []
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_result":
+                        tool_use_id = str(block.get("tool_use_id") or "")
+                        tool_use_ids.append(tool_use_id)
                         is_error = block.get("is_error")
-                        tool_results[block.get("tool_use_id", "")] = (
+                        tool_results[tool_use_id] = (
                             block.get("content"),
                             False if is_error is None else bool(is_error),
                         )
                 user_row = _project_user_content(message.uuid, content)
                 if user_row is not None:
+                    user_row["info"] = [payload]
                     ordered.append(user_row)
+                else:
+                    attached: set[int] = set()
+                    for tool_use_id in tool_use_ids:
+                        for turn in turns.values():
+                            if any(event.tool_use_id == tool_use_id for event in turn.tool_events):
+                                if id(turn) not in attached:
+                                    turn.info.append(payload)
+                                    attached.add(id(turn))
+                                break
+                        else:
+                            pending_sdk.setdefault(tool_use_id, []).append(payload)
             continue
 
         # assistant: merge fragments by message.id (falls back to uuid).
@@ -1078,6 +1146,7 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
             turn = _AssistantTurn(message_id=group_key, run_id=message_id)
             turns[group_key] = turn
             ordered.append(turn)
+        turn.info.append(payload)
         if isinstance(content, list):
             for block in content:
                 if not isinstance(block, dict):
@@ -1086,13 +1155,15 @@ def _project_transcript(messages: list[Any]) -> list[dict[str, Any]]:
                 if block_type == "text":
                     turn.text += block.get("text", "")
                 elif block_type == "tool_use":
+                    tool_use_id = str(block.get("id") or "")
                     turn.tool_events.append(
                         _ToolEvent(
-                            tool_use_id=block.get("id", ""),
+                            tool_use_id=tool_use_id,
                             name=block.get("name", ""),
                             args=block.get("input", {}),
                         )
                     )
+                    turn.info.extend(pending_sdk.pop(tool_use_id, []))
         elif isinstance(content, str):
             turn.text += content
 

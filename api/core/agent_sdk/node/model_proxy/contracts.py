@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass, field
-from enum import StrEnum
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
-from graphon.model_runtime.entities.model_entities import ModelFeature
-from graphon.model_runtime.protocols.runtime import ModelRuntime
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,24 +32,15 @@ class RuntimeModel:
     model: str
     credential_type: str
     credential_ref: str
-    plugin_id: str = ""
-
-
-class ProviderRoute(StrEnum):
-    ANTHROPIC_MESSAGES = "anthropic_messages"
-    CHAT_COMPLETIONS = "chat_completions"
-    RESPONSES = "responses"
 
 
 @dataclass(frozen=True, slots=True)
 class ProviderCredential:
-    """Trusted LiteLLM route produced from one exact provider schema."""
+    """Aihubmix credential translated into LiteLLM provider and base URL."""
 
     api_key: str | None
     litellm_provider: str = "anthropic"
     api_base: str | None = None
-    provider_options: Mapping[str, Any] = field(default_factory=dict)
-    route: ProviderRoute = ProviderRoute.ANTHROPIC_MESSAGES
 
 
 class RuntimeIdentityResolver(Protocol):
@@ -67,17 +55,6 @@ class CredentialRepository(Protocol):
     async def resolve(self, runtime: RuntimeModel) -> ProviderCredential: ...
 
 
-@dataclass(frozen=True, slots=True)
-class PluginInvocation:
-    runtime: ModelRuntime
-    credentials: dict[str, Any]
-    features: frozenset[ModelFeature]
-
-
-class PluginInvocationResolver(Protocol):
-    async def resolve(self, runtime: RuntimeModel) -> PluginInvocation: ...
-
-
 class ModelResponse(Protocol):
     content_type: str
     streaming: bool
@@ -90,10 +67,4 @@ class ModelResponse(Protocol):
 class ModelAdapter(Protocol):
     async def messages(
         self, *, runtime: RuntimeModel, credential: ProviderCredential, payload: dict[str, Any]
-    ) -> ModelResponse: ...
-
-
-class PluginModelAdapter(Protocol):
-    async def messages(
-        self, *, runtime: RuntimeModel, invocation: PluginInvocation, payload: dict[str, Any]
     ) -> ModelResponse: ...

@@ -47,7 +47,7 @@ Node → Docker: peer IP 映射唯一 running container + labels
 Node → PostgreSQL: 校验 node/instance/app/agent/snapshot/applied 状态
 Node → credential tables/storage: 精确 ref 查询 + tenant RSA 解密
 Node → LiteLLM SDK: 服务端覆盖 model/provider/api_base/api_key
-Provider adapter → upstream Provider（当前 Anthropic adapter 内嵌调用 LiteLLM）
+Aihubmix → LiteLLM SDK → upstream Provider；非 Aihubmix 在读取凭据前拒绝
 Provider → Node → container: JSON 或 SSE
 Node: 完成/断连/超时后关闭 upstream 并释放限制
 ```

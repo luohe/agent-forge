@@ -12,7 +12,7 @@
 
 ## 集成目标
 
-保持 Claude Agent SDK/CLI 的 Anthropic Messages 调用方式不变，由容器把 `ANTHROPIC_BASE_URL` 指向 Node internal listener；Node 通过 Provider adapter 调上游；当前 Anthropic adapter 直接调用 Node 进程内的 LiteLLM Python 依赖，不引入 LiteLLM Proxy Server 或独立服务。
+保持 Claude Agent SDK/CLI 的 Anthropic Messages 调用方式不变，由容器把 `ANTHROPIC_BASE_URL` 指向 Node internal listener。Node 只把 Aihubmix 交给进程内 LiteLLM，不引入 LiteLLM Proxy Server、独立服务或 Dify 模型沙箱。
 
 ## 客户端契约
 
@@ -20,19 +20,17 @@
 
 ## LiteLLM Adapter
 
-- 当前 Messages adapter 调用 Node 进程内的 `await litellm.anthropic_messages(...)`。
-- 强制使用 Snapshot model、Provider credential adapter 映射出的 `custom_llm_provider`、服务端解密 api_key、校验后的 api_base 和受控 Provider options。
-- 关闭 LiteLLM telemetry/debug info，避免敏感内容外发或日志泄漏。
-- allowlist：messages、max_tokens、stream、system、tools/tool_choice、thinking、temperature、top_k/top_p、stop_sequences、metadata。
+- Aihubmix 只调用 `litellm.anthropic_messages`。协议转换和不受支持参数的丢弃由 LiteLLM 完成；OpenAI 兼容地址通过 `use_chat_completions_url_for_anthropic_messages` 走 Chat Completions。
+- 强制使用 Snapshot model、Aihubmix 凭据映射出的 `custom_llm_provider`、服务端解密 api_key 和校验后的 api_base。
+- 抑制 LiteLLM debug 输出，并打开 `redact_messages_in_exceptions`。请求固定 `num_retries=0`。进程在导入 LiteLLM 前使用本地模型价格表和本地 Anthropic beta header 映射，不拉取这两份远程配置。
+- Node 只校验 `messages` 与 `max_tokens`，并拒绝服务端路由字段。Messages 协议形状由 LiteLLM 校验。
 - 非流式要求可序列化 object；流式统一输出 Anthropic SSE framing。
 
 ## Provider 范围
 
-集成边界支持多个 Provider adapter，共享物理身份、Snapshot、`credential_ref`、限流和错误契约。平台模型与 Provider 是动态配置；Composer 保存与发布不以 adapter registry 作为白名单。Anthropic、OpenAI、Azure OpenAI、Gemini 与 DeepSeek 使用明确 schema 的 LiteLLM adapter；其余动态 Provider 通过现有 `ProviderConfiguration` 获取当前凭据，并由 `PluginModelRuntime` 调用插件，不猜测 credential 字段。
+集成边界共享物理身份、Snapshot、`credential_ref`、限流和错误契约。平台模型与 Provider 是动态配置；Composer 保存与发布不以 LiteLLM adapter 作为白名单。只有 Aihubmix 走 LiteLLM，并且只读它自己的 `api_key` / `api_url` / `api_url_custom`。模型名仍决定供应商和基址：`claude*` 用裸域名和 `anthropic`，`gemini*`（排除 `-nothink` / `-search`）用 `{host}/gemini`，其余用 `{host}/v1` 和 `openai`。这里的 `openai` 是 Chat Completions 协议，基址是 Aihubmix 的 `{host}/v1`，不是 OpenAI 官方端点。`anthropic` 和 `gemini` 把 SSRF handler 作为 `client` 传给 LiteLLM。`openai` 由 LiteLLM 内部的 OpenAI SDK 发请求，SSRF 的 httpx 客户端通过 `litellm.aclient_session` 传入。其余 Provider 在模型代理里返回 `model_provider_unsupported`，不进入 Dify 模型沙箱。
 
-Plugin fallback 在运行前读取插件模型 schema。请求携带 tools 时要求 `tool-call`；流式工具调用还要求 `stream-tool-call`。能力不足返回 `model_capability_unsupported`，Provider/模型 schema 不可用返回 `model_provider_unsupported` 或稳定凭据错误。fallback 转换文本、tool use/tool result、stop、模型参数、usage 与 finish reason，但不宣称所有插件或所有 Anthropic 扩展块完全兼容。
-
-这些内置 Provider 当前复用 LiteLLM 的 Anthropic Messages 兼容调用面，并分别使用显式凭据 schema adapter；这表示“已接入当前 Agent runtime 调用面”，不表示平台只支持这五类 Provider，也不表示其原生协议全部开放。OpenAI Responses 等不同协议仍须使用独立 adapter 和接口契约，不强塞进 Anthropic Messages。
+协议转换不再由模型代理按前缀选择内部 handler。这不表示其他插件的凭据字段已经接到 LiteLLM。
 
 ## 错误与超时
 
@@ -46,10 +44,10 @@ Plugin fallback 在运行前读取插件模型 schema。请求携带 tools 时�
 
 ## 验证矩阵
 
-- 官方 Anthropic：stream/non-stream、system、tool use/tool result、thinking（若模型支持）、客户端取消。
+- Aihubmix：stream/non-stream、system、tool use/tool result、thinking（若模型支持）、客户端取消。非 Aihubmix 返回 `model_provider_unsupported`。
 - 非法输入：未知字段、错误 JSON、缺 messages/max_tokens、客户端伪造 model/provider。
 - 失败：401/429/5xx、连接超时、idle stream、超大响应。
-- 安全：LiteLLM 日志/telemetry无 secret、跨租户 ref 不可用。
+- 安全：LiteLLM 异常不附带消息正文，日志无 secret，跨租户 ref 不可用。
 
 ## 当前状态
 

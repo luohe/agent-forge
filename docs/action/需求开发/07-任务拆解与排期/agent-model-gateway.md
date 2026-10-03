@@ -15,7 +15,7 @@
 - [x] 否决独立 Gateway/LiteLLM 服务和双 token。
 - [x] 将业务模块移入 Node `model_proxy` 边界并移除独立启动面。
 - [x] Node 同进程双 listener；internal bridge fail closed。
-- [x] 建立多 Provider adapter 边界；当前完成 Anthropic adapter，其他协议按独立 adapter 扩展。
+- [x] 模型代理只接 Aihubmix 的 LiteLLM，不接入 Dify 模型沙箱。
 
 ## 阶段 B：配置与数据门禁
 
@@ -30,7 +30,7 @@
 
 - [x] Docker peer identity resolver 与伪造转发头拒绝。
 - [x] 单 JOIN owner-chain resolver，Published 增加发布状态门禁。
-- [x] LiteLLM Anthropic adapter、字段 allowlist、JSON/SSE。
+- [x] Aihubmix LiteLLM 适配、字段 allowlist、JSON/SSE。
 - [x] 请求体、全局/identity/DB 并发限制。
 - [x] 把 stream idle timeout 应用到每次读取。
 - [x] 实现非流式、单事件和累计 stream 响应限制。
@@ -49,7 +49,7 @@
 
 ## 阶段 E：验收与发布
 
-- [ ] 真实官方 Anthropic stream/non-stream/tool task。
+- [ ] 真实 Aihubmix stream/non-stream/tool task；非 Aihubmix 被拒绝。
 - [ ] shared bridge 跨容器、跨租户、旧 generation 攻击测试。
 - [ ] 容器 env、`/proc`、inspect、日志、workspace Provider secret 负向测试。
 - [ ] timeout、断连、限流、超大请求/响应压力测试。

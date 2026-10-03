@@ -15,40 +15,20 @@ class CredentialScope(StrEnum):
 class ProviderCapability:
     canonical_name: str
     aliases: frozenset[str]
-    credential_scopes: tuple[CredentialScope, ...]
 
 
-def _capability(
-    canonical_name: str,
-    *short_aliases: str,
-    credential_scopes: tuple[CredentialScope, ...],
-) -> ProviderCapability:
+def _capability(canonical_name: str, *short_aliases: str) -> ProviderCapability:
     return ProviderCapability(
         canonical_name=canonical_name,
         aliases=frozenset({canonical_name, *short_aliases}),
-        credential_scopes=credential_scopes,
     )
 
 
-# These constants describe the credential schemas with built-in runtime adapters.
-# They are not a save/publish allowlist; platform providers remain dynamically configured.
-BUILTIN_ANTHROPIC_PROVIDER = "langgenius/anthropic/anthropic"
-BUILTIN_OPENAI_PROVIDER = "langgenius/openai/openai"
-BUILTIN_AZURE_OPENAI_PROVIDER = "langgenius/azure_openai/azure_openai"
-BUILTIN_GEMINI_PROVIDER = "langgenius/gemini/google"
-BUILTIN_DEEPSEEK_PROVIDER = "langgenius/deepseek/deepseek"
+# Aihubmix is the only provider sent through LiteLLM. Its short alias is accepted at save time.
+# Other providers must already be a canonical provider id and are rejected by the model proxy.
+BUILTIN_AIHUBMIX_PROVIDER = "langgenius/aihubmix/aihubmix"
 
-_BOTH_CREDENTIAL_SCOPES = (CredentialScope.MODEL, CredentialScope.PROVIDER)
-_PROVIDER_CREDENTIAL_SCOPE = (CredentialScope.PROVIDER,)
-_MODEL_CREDENTIAL_SCOPE = (CredentialScope.MODEL,)
-
-BUILTIN_PROVIDER_CAPABILITIES = (
-    _capability(BUILTIN_ANTHROPIC_PROVIDER, "anthropic", credential_scopes=_BOTH_CREDENTIAL_SCOPES),
-    _capability(BUILTIN_OPENAI_PROVIDER, "openai", credential_scopes=_BOTH_CREDENTIAL_SCOPES),
-    _capability(BUILTIN_AZURE_OPENAI_PROVIDER, "azure_openai", credential_scopes=_MODEL_CREDENTIAL_SCOPE),
-    _capability(BUILTIN_GEMINI_PROVIDER, "google", credential_scopes=_PROVIDER_CREDENTIAL_SCOPE),
-    _capability(BUILTIN_DEEPSEEK_PROVIDER, "deepseek", credential_scopes=_PROVIDER_CREDENTIAL_SCOPE),
-)
+BUILTIN_PROVIDER_CAPABILITIES = (_capability(BUILTIN_AIHUBMIX_PROVIDER, "aihubmix"),)
 
 _PROVIDER_CAPABILITY_BY_ALIAS = {
     alias: capability for capability in BUILTIN_PROVIDER_CAPABILITIES for alias in capability.aliases
@@ -56,8 +36,13 @@ _PROVIDER_CAPABILITY_BY_ALIAS = {
 
 
 def provider_capability(provider: str) -> ProviderCapability | None:
-    """Return built-in adapter metadata, not platform Provider support status."""
+    """Return built-in identity metadata, not platform Provider support status."""
     return _PROVIDER_CAPABILITY_BY_ALIAS.get(provider.strip())
+
+
+def uses_litellm(provider: str) -> bool:
+    """Aihubmix is the only provider whose credentials are sent through LiteLLM."""
+    return provider_capability(provider) is not None
 
 
 def canonical_provider(provider: str) -> str:

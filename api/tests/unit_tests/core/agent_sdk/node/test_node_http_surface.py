@@ -79,7 +79,7 @@ class _FakeEventStream:
 
 class FakeRunnerProxy:
     def __init__(self, order_log: list[str] | None = None) -> None:
-        self.stop_calls: list[tuple[object, str, str | None]] = []
+        self.stop_calls: list[tuple[object, str, str | None, str]] = []
         self.run_calls: list[tuple[object, str, dict]] = []
         self.run_stream: _FakeEventStream | None = None
         self.list_calls: list[str] = []
@@ -129,8 +129,8 @@ class FakeRunnerProxy:
         self.run_stream.run_id = "run-1"
         return self.run_stream
 
-    async def stop(self, key, session_id, run_id=None):
-        self.stop_calls.append((key, session_id, run_id))
+    async def stop(self, key, session_id, run_id=None, client_message_id=""):
+        self.stop_calls.append((key, session_id, run_id, client_message_id))
         return {"accepted": True}
 
     async def resolve_interaction(self, key, session_id, request_id, decision):
@@ -893,6 +893,7 @@ def test_messages_rejects_missing_runtime_identity(tmp_path) -> None:
             await client.close()
 
     asyncio.run(run())
+
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)
         client = TestClient(
@@ -1382,10 +1383,15 @@ def test_stop_calls_runner_stop(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"run_id": "run-1"})
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop",
+                json={"run_id": "run-1", "client_message_id": "message-1"},
+            )
             assert r.status == 200
             assert await r.json() == {"accepted": True}
-            assert proxy.stop_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", "run-1")]
+            assert proxy.stop_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", "run-1", "message-1")
+            ]
         finally:
             await client.close()
 
@@ -1590,7 +1596,9 @@ def test_stop_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"client_message_id": "message-1"}
+            )
             _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()

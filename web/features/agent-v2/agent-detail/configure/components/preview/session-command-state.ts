@@ -260,6 +260,21 @@ function updateAssistantMessage(
   return messages.map((message, messageIndex) => (messageIndex === index ? next : message))
 }
 
+function resumeInFlightRun(state: SessionState, runId: string | null): SessionState {
+  // A refresh misses message_accepted. The next token or tool event still
+  // carries the run id, so adopt that run; otherwise the rest of the reply is
+  // dropped until the next history load.
+  if (state.currentRunId !== null || runId === null) return state
+  return {
+    ...state,
+    currentRunId: runId,
+    isRunning: true,
+    answer: '',
+    toolInvocations: [],
+    error: null,
+  }
+}
+
 function finishAssistantMessages(
   messages: AssistantMessageDraft[],
   event: SessionStreamEvent,
@@ -315,45 +330,58 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
       // A task notification can trigger a new Assistant message after the platform
       // run has ended. It has message_id but no run_id and must remain independent
       // from the prior run's text and tools.
-      if (event.runId !== null && event.runId !== base.currentRunId) return base
-      const assistantMessages = updateAssistantMessage(base.assistantMessages, event)
-      if (event.runId === null) return { ...base, assistantMessages }
+      const active = resumeInFlightRun(base, event.runId)
+      if (event.runId !== null && event.runId !== active.currentRunId) return active
+      const assistantMessages = updateAssistantMessage(active.assistantMessages, event)
+      if (event.runId === null) return { ...active, assistantMessages }
       if (event.parentToolUseId)
         return {
-          ...base,
+          ...active,
           assistantMessages,
           toolInvocations: appendChildText(
-            base.toolInvocations,
+            active.toolInvocations,
             event.parentToolUseId,
             event.answer ?? '',
           ),
         }
       return {
-        ...base,
+        ...active,
         assistantMessages,
-        answer: base.answer + (event.answer ?? ''),
+        answer: active.answer + (event.answer ?? ''),
       }
     }
 
     case 'agent_thought': {
       if (!event.tool) return base
-      if (event.runId !== null && event.runId !== base.currentRunId) return base
       // A runless result is a background-task terminal. It must not mutate a
       // completed Bash card from an earlier platform run.
       if (event.runId === null && event.tool.kind === 'tool_result') return base
-      const assistantMessages = updateAssistantMessage(base.assistantMessages, event)
-      if (event.runId === null) return { ...base, assistantMessages }
+      const active = resumeInFlightRun(base, event.runId)
+      if (event.runId !== null && event.runId !== active.currentRunId) return active
+      const assistantMessages = updateAssistantMessage(active.assistantMessages, event)
+      if (event.runId === null) return { ...active, assistantMessages }
       return {
-        ...base,
+        ...active,
         assistantMessages,
-        toolInvocations: reduceToolEvent(base.toolInvocations, event.tool, event.parentToolUseId),
+        toolInvocations: reduceToolEvent(active.toolInvocations, event.tool, event.parentToolUseId),
       }
     }
 
     case 'message_end': {
       const assistantMessages = finishAssistantMessages(base.assistantMessages, event, 'done')
-      if (event.runId !== base.currentRunId)
+      if (event.runId !== null && event.runId !== base.currentRunId) {
+        // A queued mid-turn Run can end without ever becoming current when Claude
+        // absorbs that prompt into the active turn. Drop it from the queue so the
+        // UI does not keep germinating under the absorbed user bubble.
+        if (base.queuedRunIds.includes(event.runId)) {
+          return {
+            ...base,
+            assistantMessages,
+            queuedRunIds: base.queuedRunIds.filter((id) => id !== event.runId),
+          }
+        }
         return assistantMessages === base.assistantMessages ? base : { ...base, assistantMessages }
+      }
       const [nextRunId, ...remainingRunIds] = base.queuedRunIds
       if (nextRunId) {
         return {
@@ -395,7 +423,7 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
       if (base.pendingInteractions.some((it) => it.requestId === event.interaction!.requestId))
         return base
       return {
-        ...base,
+        ...resumeInFlightRun(base, event.runId),
         pendingInteractions: [
           ...base.pendingInteractions,
           {

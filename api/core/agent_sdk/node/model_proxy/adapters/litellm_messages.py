@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack
 from typing import Any, Protocol, override
 
-from core.agent_sdk.node.model_proxy.contracts import ModelResponse, ProviderCredential, ProviderRoute, RuntimeModel
+from core.agent_sdk.node.model_proxy.contracts import ModelResponse, ProviderCredential, RuntimeModel
 from core.agent_sdk.node.model_proxy.errors import (
     ModelProxyError,
     ProviderAuthenticationError,
@@ -20,6 +20,14 @@ from core.agent_sdk.node.model_proxy.errors import (
     ProviderTimeoutError,
     UnsafeEndpointError,
 )
+
+_AIHUBMIX_APP_CODE = "Dify2025"
+
+
+def _apply_aihubmix_request_kwargs(kwargs: dict[str, Any]) -> None:
+    headers = dict(kwargs.get("extra_headers") or {})
+    headers["APP-Code"] = _AIHUBMIX_APP_CODE
+    kwargs["extra_headers"] = headers
 
 
 def _map_provider_error(error: Exception) -> ModelProxyError:
@@ -104,7 +112,7 @@ class _LiteLLMResponse(ModelResponse):
 
 
 class LiteLLMMessagesAdapter:
-    """Route only trusted model/provider/credential values and hold concurrency for stream lifetime."""
+    """Call LiteLLM's Anthropic Messages entry and hold concurrency for the stream lifetime."""
 
     def __init__(
         self,
@@ -113,8 +121,6 @@ class LiteLLMMessagesAdapter:
         max_identity_concurrency: int = 4,
         first_response_timeout_seconds: float = 30.0,
         call: Callable[..., Awaitable[Any]] | None = None,
-        chat_call: Callable[..., Awaitable[Any]] | None = None,
-        responses_call: Callable[..., Awaitable[Any]] | None = None,
         http_handler: LiteLLMHTTPHandler | None = None,
     ) -> None:
         self._global = asyncio.Semaphore(max_concurrency)
@@ -124,8 +130,6 @@ class LiteLLMMessagesAdapter:
         self._identities_lock = asyncio.Lock()
         self._first_response_timeout_seconds = first_response_timeout_seconds
         self._call = call
-        self._chat_call = chat_call
-        self._responses_call = responses_call
         self._http_handler = http_handler
 
     async def _retain_identity(self, key: tuple[str, str, str, int]) -> asyncio.Semaphore:
@@ -143,6 +147,26 @@ class LiteLLMMessagesAdapter:
             else:
                 self._identity_users[key] = remaining
 
+    def _bind_outbound_client(self, kwargs: dict[str, Any], *, provider: str) -> None:
+        """Give LiteLLM the SSRF client in the shape each provider accepts.
+
+        ``anthropic`` and ``gemini`` take ``client`` as a LiteLLM HTTP handler.
+        ``openai`` is the Chat Completions protocol, not api.openai.com. LiteLLM
+        sends that protocol with the OpenAI SDK, whose ``client`` argument is an
+        SDK client, so the proxy httpx session goes through ``aclient_session``.
+        """
+        if self._http_handler is None:
+            return
+        if provider != "openai":
+            kwargs["client"] = self._http_handler
+            return
+        session = getattr(self._http_handler, "client", None)
+        if session is None:
+            return
+        import litellm
+
+        litellm.aclient_session = session
+
     async def messages(
         self, *, runtime: RuntimeModel, credential: ProviderCredential, payload: dict[str, Any]
     ) -> ModelResponse:
@@ -153,12 +177,13 @@ class LiteLLMMessagesAdapter:
             model=runtime.model,
             custom_llm_provider=credential.litellm_provider,
             api_base=credential.api_base,
-            **credential.provider_options,
         )
         if credential.api_key is not None:
             kwargs["api_key"] = credential.api_key
-        if self._http_handler is not None:
-            kwargs["client"] = self._http_handler
+        kwargs["drop_params"] = True
+        kwargs["num_retries"] = 0
+        self._bind_outbound_client(kwargs, provider=credential.litellm_provider)
+        _apply_aihubmix_request_kwargs(kwargs)
         identity_key = (runtime.tenant_id, runtime.instance_id, runtime.runtime_role.value, runtime.generation)
         identity_sem = await self._retain_identity(identity_key)
         stack = AsyncExitStack()
@@ -171,34 +196,19 @@ class LiteLLMMessagesAdapter:
                 import litellm
 
                 litellm.suppress_debug_info = True
-                litellm.telemetry = False
-                if credential.route is ProviderRoute.CHAT_COMPLETIONS:
-                    if self._chat_call is not None:
-                        call = self._chat_call
-                    else:
-                        from litellm.llms.anthropic.experimental_pass_through.adapters.handler import (
-                            LiteLLMMessagesToCompletionTransformationHandler,
-                        )
-
-                        call = LiteLLMMessagesToCompletionTransformationHandler.async_anthropic_messages_handler
-                elif credential.route is ProviderRoute.RESPONSES:
-                    if self._responses_call is not None:
-                        call = self._responses_call
-                    else:
-                        from litellm.llms.anthropic.experimental_pass_through.responses_adapters.handler import (
-                            LiteLLMMessagesToResponsesAPIHandler,
-                        )
-
-                        call = LiteLLMMessagesToResponsesAPIHandler.async_anthropic_messages_handler
-                else:
-                    call = litellm.anthropic_messages
+                litellm.redact_messages_in_exceptions = True
+                # OpenAI-compatible gateways behind Aihubmix speak Chat Completions.
+                # LiteLLM otherwise sends provider "openai" to the Responses API.
+                litellm.use_chat_completions_url_for_anthropic_messages = True
+                call = litellm.anthropic_messages
             value = await asyncio.wait_for(call(**kwargs), timeout=self._first_response_timeout_seconds)
         except asyncio.CancelledError:
             await stack.aclose()
             raise
         except Exception as error:
             await stack.aclose()
-            raise _map_provider_error(error) from error
+            mapped = _map_provider_error(error)
+            raise mapped from error
         response = _LiteLLMResponse(value, streaming=bool(kwargs.get("stream")))
         original_close = response.close
 
@@ -210,6 +220,3 @@ class LiteLLMMessagesAdapter:
 
         response.close = close_with_limits  # type: ignore[method-assign]
         return response
-
-
-LiteLLMAnthropicAdapter = LiteLLMMessagesAdapter

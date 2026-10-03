@@ -37,7 +37,7 @@
 
 ## Provider 范围
 
-平台模型与 Provider 动态配置决定可保存、发布的范围，内置 capability registry 不是白名单。后端对已有内置 adapter 的 Provider 按其 capability 校验凭据 scope；对尚无内置 adapter 的动态 Provider，按平台当前 `ProviderModel` / `Provider` 指针固化并校验 `credential_ref`，不提前拒绝保存或发布。若运行时仍缺对应 adapter，模型调用阶段返回 `model_provider_unsupported`。
+平台模型与 Provider 动态配置决定可保存、发布的范围，内置 capability registry 不是白名单。保存和发布不因缺少 LiteLLM 适配提前拒绝。省略 ref 时按当前 `ProviderModel`、`Provider` 指针固化。运行时只有 Aihubmix 走 LiteLLM，其余 Provider 由模型代理拒绝，不接入 Dify 模型沙箱。
 
 ## API 依赖
 

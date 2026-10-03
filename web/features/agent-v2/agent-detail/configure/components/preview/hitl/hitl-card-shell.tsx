@@ -11,8 +11,10 @@ export type HitlCardShellProps = {
   errorMessage?: string
   onRetry?: () => void
   retryLabel?: string
-  children: ReactNode
+  children?: ReactNode
   actions: ReactNode
+  /** `row` packs short decisions to the end. `stack` is a full-width form. */
+  actionsLayout?: 'row' | 'stack'
   className?: string
 }
 
@@ -28,13 +30,14 @@ export function HitlCardShell({
   retryLabel,
   children,
   actions,
+  actionsLayout = 'row',
   className,
 }: HitlCardShellProps) {
   return (
     <section
       aria-label={title}
       className={cn(
-        'overflow-hidden rounded-xl border border-divider-regular bg-background-default shadow-lg shadow-shadow-shadow-5',
+        'min-w-0 overflow-hidden rounded-xl border border-divider-regular bg-background-default shadow-lg shadow-shadow-shadow-5',
         className,
       )}
     >
@@ -61,7 +64,7 @@ export function HitlCardShell({
           ) : null}
         </div>
       </div>
-      <div className="border-t border-divider-subtle px-4 py-3">{children}</div>
+      {children ? <div className="border-t border-divider-subtle px-4 py-3">{children}</div> : null}
       {errorMessage ? (
         <div
           role="alert"
@@ -79,7 +82,14 @@ export function HitlCardShell({
           ) : null}
         </div>
       ) : null}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-divider-subtle bg-background-section px-4 py-2.5">
+      <div
+        className={cn(
+          'border-t border-divider-subtle px-4 py-2.5',
+          actionsLayout === 'stack'
+            ? 'flex w-full flex-col gap-2 bg-background-default py-3'
+            : 'flex flex-wrap justify-end gap-2 bg-background-section',
+        )}
+      >
         {actions}
       </div>
     </section>

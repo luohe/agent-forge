@@ -158,10 +158,14 @@ class RunnerProxy:
         path = f"/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content{query}"
         return await self._runtime_client(key).request_bytes(base_url, path)
 
-    async def stop(self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None) -> dict[str, Any]:
+    async def stop(
+        self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None, client_message_id: str
+    ) -> dict[str, Any]:
         """Ask the Runner to stop the optionally identified active run."""
         base_url = await self._base_url(key)
-        body = {"run_id": run_id} if run_id is not None else {}
+        body: dict[str, Any] = {"client_message_id": client_message_id}
+        if run_id is not None:
+            body["run_id"] = run_id
         return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
 
     async def resolve_interaction(

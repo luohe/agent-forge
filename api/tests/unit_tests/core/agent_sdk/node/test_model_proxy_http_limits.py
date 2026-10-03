@@ -29,7 +29,7 @@ def _runtime() -> RuntimeModel:
         3,
         "snapshot-1",
         "fingerprint",
-        "anthropic",
+        "langgenius/aihubmix/aihubmix",
         "claude-sonnet-4",
         "provider",
         "cred-1",

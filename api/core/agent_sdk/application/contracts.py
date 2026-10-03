@@ -250,10 +250,13 @@ class SessionMessageView(BaseModel):
     id: str
     role: MessageRole
     content: str
-    created_at: int
     run_id: str | None = None
     tool_events: list[dict[str, Any]] = Field(default_factory=list)
     attachments: list[dict[str, Any]] = Field(default_factory=list)
+    # Official session messages that produced this row, serialized as-is
+    # except redacted attachment bytes and thinking signatures. New SDK fields
+    # arrive here without a per-field projection.
+    info: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RuntimeRef(BaseModel):

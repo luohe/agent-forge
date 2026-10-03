@@ -59,10 +59,11 @@ describe('HITL payload parsing', () => {
     })
   })
 
-  it('requires a non-empty plan', () => {
+  it('keeps an empty plan so the approval actions can still render', () => {
     expect(getExitPlanPayload(interaction('exit_plan', { plan: '# Plan' }))).toEqual({
       plan: '# Plan',
     })
-    expect(getExitPlanPayload(interaction('exit_plan', { plan: '' }))).toBeNull()
+    expect(getExitPlanPayload(interaction('exit_plan', { plan: '' }))).toEqual({ plan: '' })
+    expect(getExitPlanPayload(interaction('exit_plan', {}))).toEqual({ plan: '' })
   })
 })

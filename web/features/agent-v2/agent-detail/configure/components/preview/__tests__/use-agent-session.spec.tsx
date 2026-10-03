@@ -30,6 +30,8 @@ function evt(
     systemType: overrides.systemType,
     systemData: overrides.systemData,
     runtimeState: overrides.runtimeState,
+    interaction: overrides.interaction,
+    interactionResolved: overrides.interactionResolved,
     neutral: overrides.neutral ?? false,
     raw: overrides.raw ?? {},
   }
@@ -304,6 +306,82 @@ describe('useAgentSession', () => {
     ])
   })
 
+  it('drops an absorbed mid-turn user message so the live list matches the transcript', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+    })
+    const firstClientMessageId = result.current.messages[0]!.clientMessageId
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'm1',
+          answer: 'listing files…',
+        }),
+      )
+    })
+    await act(async () => {
+      await result.current.sendMessage({ text: 'read hello.js', attachments: [], uploadIds: [] })
+    })
+    const secondClientMessageId = result.current.messages.at(-1)!.clientMessageId
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r2',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 2,
+          runId: 'r1',
+          messageId: 'm1',
+          answer: ' hello.js contents',
+        }),
+      )
+    })
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'listing files… hello.js contents' },
+      { role: 'user', content: 'read hello.js' },
+    ])
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_end',
+          sequence: 1,
+          runId: 'r2',
+          code: 'completed',
+          raw: { absorbed_mid_turn: true },
+        }),
+      )
+    })
+
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'listing files… hello.js contents' },
+    ])
+    expect(result.current.messages.some((item) => item.content === 'read hello.js')).toBe(false)
+    expect(result.current.isRunning).toBe(true)
+  })
+
   it('preserves message_id order for multiple Assistant messages in one run', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
@@ -441,6 +519,207 @@ describe('useAgentSession', () => {
     expect(streaming?.toolInvocations).toEqual([
       { toolUseId: 'tu-1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
     ])
+  })
+
+  it('appends a refreshed continuation onto the same assistant message and keeps its tool', async () => {
+    const getSession = vi.fn(async () => ({
+      instanceStatus: 'ready' as const,
+      messages: [
+        {
+          id: 'msg-1',
+          role: 'assistant',
+          content: 'Hello',
+          tool_events: [{ tool_use_id: 'edit-1', name: 'Edit', args: { file_path: 'hello.js' } }],
+          attachments: [
+            {
+              block_index: 0,
+              kind: 'image' as const,
+              name: 'a.png',
+              media_type: 'image/png',
+              size: 1,
+              previewable: true,
+              downloadable: true,
+            },
+          ],
+        },
+      ] as ProjectedMessage[],
+    }))
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(result.current.messages[0]?.content).toBe('Hello'))
+
+    act(() => {
+      captured.onEvent(
+        evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'msg-1', answer: ' world' }),
+      )
+    })
+    expect(result.current.messages[0]).toMatchObject({
+      id: 'msg-1',
+      content: 'Hello world',
+      status: 'streaming',
+    })
+    expect(result.current.messages[0]?.toolInvocations?.[0]).toMatchObject({
+      toolUseId: 'edit-1',
+      status: 'running',
+    })
+    expect(result.current.messages[0]?.attachments).toHaveLength(1)
+
+    act(() => {
+      captured.onEvent(
+        evt({ event: 'message', sequence: 2, runId: 'r1', messageId: 'msg-1', answer: '!' }),
+      )
+    })
+    expect(result.current.messages).toHaveLength(1)
+    expect(result.current.messages[0]?.content).toBe('Hello world!')
+  })
+
+  it('nests subagent output under the hydrated parent tool', async () => {
+    const getSession = vi.fn(async () => ({
+      instanceStatus: 'ready' as const,
+      messages: [
+        {
+          id: 'msg-task',
+          role: 'assistant',
+          content: '',
+          tool_events: [{ tool_use_id: 'task-1', name: 'Task', args: {} }],
+        },
+      ] as ProjectedMessage[],
+    }))
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() =>
+      expect(result.current.messages[0]?.toolInvocations?.[0]?.toolUseId).toBe('task-1'),
+    )
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'msg-child',
+          parentToolUseId: 'task-1',
+          answer: 'sub says hi',
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 2,
+          runId: 'r1',
+          messageId: 'msg-child-tool',
+          parentToolUseId: 'task-1',
+          tool: {
+            kind: 'tool_use',
+            toolUseId: 'sub-read',
+            name: 'Read',
+            input: { file_path: '/x' },
+          },
+        }),
+      )
+    })
+
+    expect(result.current.messages).toHaveLength(1)
+    expect(result.current.messages[0]?.toolInvocations?.[0]).toMatchObject({
+      toolUseId: 'task-1',
+      childText: 'sub says hi',
+      children: [{ toolUseId: 'sub-read', name: 'Read', status: 'running' }],
+    })
+    expect(
+      result.current.messages[0]?.toolInvocations?.some((tool) => tool.toolUseId === 'sub-read'),
+    ).toBe(false)
+  })
+
+  it('keeps a child tool visible when its parent is not in history', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'msg-child-tool',
+          parentToolUseId: 'task-missing',
+          tool: {
+            kind: 'tool_use',
+            toolUseId: 'sub-read',
+            name: 'Read',
+            input: { file_path: '/x' },
+          },
+        }),
+      )
+    })
+
+    expect(result.current.messages.at(-1)?.toolInvocations).toEqual([
+      { toolUseId: 'sub-read', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+    ])
+  })
+
+  it('closes a hydrated running tool when its result arrives after refresh', async () => {
+    const getSession = vi.fn(async () => ({
+      instanceStatus: 'ready' as const,
+      messages: [
+        {
+          id: 'msg-edit',
+          role: 'assistant',
+          content: 'editing',
+          tool_events: [{ tool_use_id: 'edit-1', name: 'Edit', args: { file_path: 'hello.js' } }],
+        },
+      ] as ProjectedMessage[],
+    }))
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() =>
+      expect(result.current.messages[0]?.toolInvocations?.[0]?.status).toBe('running'),
+    )
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'interaction_required',
+          runId: 'r1',
+          sequence: 40,
+          interaction: {
+            requestId: 'ir-1',
+            kind: 'tool_permission',
+            takeoverPrincipal: null,
+            configFingerprint: 'cf',
+            payload: { tool_name: 'Edit' },
+          },
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'agent_thought',
+          sequence: 41,
+          runId: 'r1',
+          messageId: null,
+          tool: { kind: 'tool_result', toolUseId: 'edit-1', resultContent: 'ok', isError: false },
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 42,
+          runId: 'r1',
+          messageId: 'msg-after',
+          answer: 'done editing',
+        }),
+      )
+    })
+
+    expect(
+      result.current.messages.find((message) => message.id === 'msg-edit')?.toolInvocations?.[0],
+    ).toMatchObject({
+      toolUseId: 'edit-1',
+      name: 'Edit',
+      status: 'done',
+      result: 'ok',
+    })
+    expect(result.current.messages.some((message) => message.content === 'done editing')).toBe(true)
   })
 
   it('freezes tool invocations into the finished turn so they persist after the run ends', async () => {
@@ -755,7 +1034,12 @@ describe('useAgentSession', () => {
       instanceStatus: 'ready',
       messages: [
         { id: 'm1', role: 'user', content: 'earlier question' },
-        { id: 'm2', role: 'assistant', content: 'earlier answer' },
+        {
+          id: 'm2',
+          role: 'assistant',
+          content: 'earlier answer',
+          info: [{ type: 'assistant', message: { model: 'claude-opus-4-8' } }],
+        },
       ],
     }))
     const { transport } = createFakeTransport({ getSession })
@@ -765,6 +1049,9 @@ describe('useAgentSession', () => {
     expect(result.current.messages).toMatchObject([
       { role: 'user', content: 'earlier question' },
       { role: 'assistant', content: 'earlier answer' },
+    ])
+    expect(result.current.messages[1]?.info).toEqual([
+      { type: 'assistant', message: { model: 'claude-opus-4-8' } },
     ])
     expect(getSession).toHaveBeenCalledWith('prior-session')
   })

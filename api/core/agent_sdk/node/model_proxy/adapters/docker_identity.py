@@ -14,6 +14,9 @@ _APP = "agentforge-app"
 _ROLE = "agentforge-runtime-role"
 _INSTANCE = "agentforge-instance-id"
 _GENERATION = "agentforge-runtime-generation"
+# Docker Desktop macOS uses host.docker.internal, so the Node sees loopback instead of
+# the container's bridge IP. Fall back to the unique running member of the proxy network.
+_LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +58,7 @@ class DockerContainerIdentityResolver:
                 self._by_ip.pop(source_ip, None)
 
     def _resolve_blocking(self, source_ip: str) -> _Binding:
+        loopback = source_ip in _LOOPBACK_PEERS
         matches: list[_Binding] = []
         for container in self._client.containers.list(all=False, filters={"network": self._network}):
             container.reload()
@@ -62,7 +66,9 @@ class DockerContainerIdentityResolver:
             if (attrs.get("State") or {}).get("Status") != "running":
                 continue
             endpoint = ((attrs.get("NetworkSettings") or {}).get("Networks") or {}).get(self._network) or {}
-            if endpoint.get("IPAddress") != source_ip:
+            if not loopback and endpoint.get("IPAddress") != source_ip:
+                continue
+            if loopback and not endpoint.get("IPAddress"):
                 continue
             labels = getattr(container, "labels", {}) or {}
             try:
@@ -89,7 +95,13 @@ class DockerContainerIdentityResolver:
             return None
         attrs = getattr(container, "attrs", {}) or {}
         endpoint = ((attrs.get("NetworkSettings") or {}).get("Networks") or {}).get(self._network) or {}
-        if (attrs.get("State") or {}).get("Status") != "running" or endpoint.get("IPAddress") != source_ip:
+        loopback = source_ip in _LOOPBACK_PEERS
+        if (attrs.get("State") or {}).get("Status") != "running":
+            return None
+        if loopback:
+            if not endpoint.get("IPAddress"):
+                return None
+        elif endpoint.get("IPAddress") != source_ip:
             return None
         labels = getattr(container, "labels", {}) or {}
         try:

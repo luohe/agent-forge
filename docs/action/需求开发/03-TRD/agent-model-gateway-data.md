@@ -45,8 +45,8 @@ model_settings
 
 - provider credential：按 `id + tenant_id + provider_name` 精确查 `ProviderCredential`。
 - model credential：额外按 `model_name + ModelType.LLM` 精确查 `ProviderModelCredential`。
-- Provider 查询由共享纯 policy 的 capability registry 与统一 ref 契约约束，Composer service 不依赖具体 adapter。当前仅注册 Anthropic、OpenAI、Azure OpenAI、Gemini、DeepSeek 的 canonical name 与真实短名称 alias；未注册 alias 在保存和发布时稳定拒绝。
-- 各 schema adapter 只解密其固定 key 字段并读取对应 endpoint/options：Anthropic `anthropic_api_key`/`anthropic_api_url`，OpenAI `openai_api_key`/`openai_api_base`，Azure OpenAI 在此基础上读取 `api_version`，Gemini `google_api_key`/`google_base_url`，DeepSeek `api_key`/`endpoint_url`。
+- Provider 查询由共享纯 policy 的 capability registry 与统一 ref 契约约束，Composer service 不依赖具体 adapter。Registry 只登记 Aihubmix 的 canonical name 与短名称 `aihubmix`。其他 Provider 必须以三段 canonical id 保存，并同时接受 model 与 provider 两类凭据。
+- LiteLLM 只适配 Aihubmix。凭据只读 `api_key`、`api_url`、`api_url_custom`。模型名决定 provider 和 api_base：`claude*` 为 `anthropic` 加裸域名，`gemini*`（排除 `-nothink`/`-search`）为 `gemini` 加 `{host}/gemini`，其余为 `openai` 加 `{host}/v1`。协议转换由 `litellm.anthropic_messages` 完成。其他 Provider 不进入 LiteLLM，模型代理直接拒绝。
 - 禁止枚举租户全部凭据、按名称猜测、读取默认凭据或跨 provider fallback。
 
 ## 旧 Snapshot 迁移

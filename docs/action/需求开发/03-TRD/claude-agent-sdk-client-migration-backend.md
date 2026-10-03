@@ -151,7 +151,7 @@ node_id --查 nodes 表 + Redis 在线/水位--> Node.internal_url
 - **删除编排**：`deleting` → 调 Node Agent 删容器与 `/data/agent-apps/{app_id}` → 删 `agent_app_instances` 记录并清理 Redis 易变状态；随 App/tenant 删除流程触发（清理任务扩展见 data TRD 修改清单）。
 - **写事务显式且有界**：状态跃迁与 generation 递增在关系表内完成；对 Node Agent 的外部 I/O 不在打开的事务内进行（先提交状态，再发内网请求，回写结果时带 generation 条件）。
 
-`AgentNodeScheduler.pick_node()`：从 `nodes` 表取 `online` 节点，结合 Redis 上报的磁盘剩余、活跃 App 数、CPU/内存水位综合打分选择；剩余空间低于总量 10% 或低于 20 GB 的节点进入保护状态不参与分配（阈值见 data/infra）。绑定后不因负载变化迁移。Redis 丢失时按“节点待重新心跳”降级，仅调度已重新心跳的节点。
+`AgentNodeScheduler.pick_node()`：从 `nodes` 表取 `online` 节点，结合 Redis 上报的磁盘剩余、活跃 App 数、CPU/内存水位综合打分选择；剩余空间低于总量 10% 或低于 20 GB 的节点进入保护状态不参与分配（阈值见 data/infra）。绑定后不因负载变化迁移。Redis 丢失时按“节点待重新心跳”降级，仅调度已重新心跳的节点。当前创建路径仍使用 `PgNodeScheduler`（按 `updated_at` 取最近一台在线 node），与本段不符，见 [多 node 调度缺陷](../11-系统缺陷/agent-node-scheduler-picks-latest-node.md)。
 
 ### 3. Console API → Node Agent 内网 HTTP 客户端（网关）
 

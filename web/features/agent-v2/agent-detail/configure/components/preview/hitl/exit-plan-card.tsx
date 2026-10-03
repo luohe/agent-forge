@@ -46,20 +46,22 @@ export function ExitPlanCard({ interaction, respondInteraction }: ExitPlanCardPr
       }
       onRetry={response.failed ? response.retry : undefined}
       retryLabel={t(($) => $['agentDetail.configure.preview.hitl.retry'])}
+      actionsLayout="stack"
       actions={
-        <div className="flex w-full flex-col gap-2">
+        <>
           <Button
             variant="primary"
+            className="w-full"
             loading={response.submitting}
             disabled={response.readonly || response.failed}
             onClick={() => void approve('acceptEdits')}
           >
             {t(($) => $['agentDetail.configure.preview.hitl.plan.acceptAutoEdits'])}
           </Button>
-          <Button disabled={disabled} onClick={() => void approve('default')}>
+          <Button className="w-full" disabled={disabled} onClick={() => void approve('default')}>
             {t(($) => $['agentDetail.configure.preview.hitl.plan.acceptManualEdits'])}
           </Button>
-          <Button disabled={disabled} onClick={() => void keepPlanning()}>
+          <Button className="w-full" disabled={disabled} onClick={() => void keepPlanning()}>
             {t(($) => $['agentDetail.configure.preview.hitl.plan.keepPlanning'])}
           </Button>
           <div className="mt-1 border-t border-divider-subtle pt-2">
@@ -69,31 +71,32 @@ export function ExitPlanCard({ interaction, respondInteraction }: ExitPlanCardPr
             >
               {t(($) => $['agentDetail.configure.preview.hitl.plan.feedback'])}
             </label>
-            <div className="flex items-end gap-2">
-              <textarea
-                id={`hitl-plan-feedback-${interaction.requestId}`}
-                value={feedback}
-                disabled={disabled}
-                onChange={(event) => setFeedback(event.target.value)}
-                placeholder={t(
-                  ($) => $['agentDetail.configure.preview.hitl.plan.feedbackPlaceholder'],
-                )}
-                className="min-h-16 min-w-0 flex-1 resize-y rounded-lg border border-divider-regular bg-background-default px-3 py-2 body-sm-regular text-text-primary outline-hidden placeholder:text-text-quaternary focus:border-components-input-border-active"
-              />
-              <Button
-                disabled={disabled || !feedback.trim()}
-                onClick={() => void keepPlanning(feedback.trim())}
-              >
-                {t(($) => $['agentDetail.configure.preview.hitl.plan.sendFeedback'])}
-              </Button>
-            </div>
+            <textarea
+              id={`hitl-plan-feedback-${interaction.requestId}`}
+              value={feedback}
+              disabled={disabled}
+              onChange={(event) => setFeedback(event.target.value)}
+              placeholder={t(
+                ($) => $['agentDetail.configure.preview.hitl.plan.feedbackPlaceholder'],
+              )}
+              className="min-h-16 w-full resize-y rounded-lg border border-divider-regular bg-background-default px-3 py-2 body-sm-regular text-text-primary outline-hidden placeholder:text-text-quaternary focus:border-components-input-border-active"
+            />
+            <Button
+              className="mt-2 w-full"
+              disabled={disabled || !feedback.trim()}
+              onClick={() => void keepPlanning(feedback.trim())}
+            >
+              {t(($) => $['agentDetail.configure.preview.hitl.plan.sendFeedback'])}
+            </Button>
           </div>
-        </div>
+        </>
       }
     >
-      <div className="max-h-60 overflow-y-auto rounded-lg bg-background-section p-3">
-        <Markdown content={payload.plan} className="text-sm! leading-5!" />
-      </div>
+      {payload.plan ? (
+        <div className="max-h-48 min-w-0 overflow-auto">
+          <Markdown content={payload.plan} className="text-sm! leading-5!" />
+        </div>
+      ) : null}
     </HitlCardShell>
   )
 }

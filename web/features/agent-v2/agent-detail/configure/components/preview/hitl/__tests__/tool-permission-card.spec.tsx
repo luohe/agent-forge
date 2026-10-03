@@ -19,6 +19,33 @@ const pendingTool: PendingInteraction = {
 const allowName = 'agentV2.agentDetail.configure.preview.hitl.allow'
 
 describe('ToolPermissionCard', () => {
+  it('shows the file path and hides redacted type summaries', () => {
+    render(
+      <ToolPermissionCard
+        interaction={{
+          ...pendingTool,
+          payload: {
+            tool_name: 'Edit',
+            title: 'Edit',
+            description: 'hello.js',
+            tool_input: {
+              file_path: '/app-data/workspace/hello.js',
+              old_string: '<str>',
+              new_string: '<str>',
+              replace_all: '<bool>',
+            },
+          },
+        }}
+        respondInteraction={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('/app-data/workspace/hello.js')).toBeInTheDocument()
+    expect(screen.queryByText('<str>')).not.toBeInTheDocument()
+    expect(screen.queryByText('<bool>')).not.toBeInTheDocument()
+    expect(screen.queryByText('old_string')).not.toBeInTheDocument()
+  })
+
   it('sends an allow decision', async () => {
     const user = userEvent.setup()
     const respondInteraction = vi.fn().mockResolvedValue(undefined)

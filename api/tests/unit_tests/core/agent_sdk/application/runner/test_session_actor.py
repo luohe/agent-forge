@@ -940,6 +940,44 @@ def test_midturn_message_injected_without_waiting_for_previous_run() -> None:
     asyncio.run(run())
 
 
+def test_absorbed_mid_turn_orphan_run_is_reconciled() -> None:
+    """Claude may absorb a mid-turn prompt into the active turn (no second Result).
+
+    The platform still minted a second run_id on message_accepted; reconcile it
+    from the transcript absorb marker so the Preview UI does not stay germinating.
+    """
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first", client_message_id="c1"))
+        await h.runtime.emit_text("run1")
+        await h.enqueue(user_msg("second", client_message_id="c2"))
+        await h.drain()
+
+        accepted = [e for e in h._events if e.event == "message_accepted"]
+        assert len(accepted) == 2
+        run1, run2 = accepted[0].run_id, accepted[1].run_id
+
+        # Simulate Claude writing absorbed_mid_turn while run1 is still active.
+        h.actor._count_transcript_absorbs = lambda: 1  # type: ignore[method-assign]
+        await h.runtime.emit_tool("t1", name="Bash")
+        await h.drain()
+
+        ends = [e for e in h._events if e.event == "message_end"]
+        assert any(e.run_id == run2 for e in ends)
+        assert list(h.actor._pending_run_ids) == [run1]
+
+        await h.runtime.emit_success_result("done1")
+        events = await h.collect()
+        ends = [e for e in events if e.event == "message_end"]
+        assert sorted(e.run_id for e in ends if e.run_id) == sorted([run1, run2])
+        assert list(h.actor._pending_run_ids) == []
+
+    asyncio.run(run())
+
+
 def test_system_notice_passes_through_as_system_event() -> None:
     """A SdkSystemNotice (init / task_* / rate_limit / ...) is emitted as a
     ``system`` SSE event carrying system_type + data — full passthrough, not
@@ -1195,13 +1233,11 @@ def test_project_messages_maps_to_session_message_view() -> None:
             "id": "u-1",
             "role": "user",
             "content": "hi",
-            "created_at": 10,
         },
         {
             "sdk_uuid": "a-1",
             "role": "assistant",
             "content": "hello",
-            "created_at": 20,
             "run_id": "r-1",
             "tool_events": [{"tool_use_id": "tu-1"}],
         },
@@ -1336,6 +1372,46 @@ def test_stop_cancels_pending_interaction() -> None:
         resolved = _events_by(h._events, "interaction_resolved")
         assert any(e.payload["resolution"] == "cancelled" for e in resolved)
         await h.actor.close()
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
+def test_reconnecting_subscriber_receives_pending_interaction() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        request = InteractionRequest(
+            tool_use_id="tu-1",
+            kind="tool_permission",
+            tool_name="Edit",
+            tool_input={"file_path": "/app-data/workspace/hello.js", "old_string": "secret"},
+            title="Edit",
+            description="hello.js",
+        )
+        handler = h.port.permission_handler
+        assert handler is not None
+        decision_task = asyncio.create_task(handler(request))
+        await h.drain()
+        original = _events_by(h._events, "interaction_required")
+        assert len(original) == 1
+        request_id = original[0].payload["request_id"]
+
+        replay = h.actor.events()
+        assert (await replay.__anext__()).event == "runtime_state"
+        restored = await replay.__anext__()
+        assert restored.event == "interaction_required"
+        assert restored.payload["request_id"] == request_id
+        assert restored.payload["tool_name"] == "Edit"
+        assert restored.payload["description"] == "hello.js"
+        assert restored.payload["tool_input"]["old_string"] == "<str>"
+        assert "secret" not in str(restored.payload)
+        assert restored.sequence > original[0].sequence
+        assert not decision_task.done()
+        await replay.aclose()
+        await h.actor.close()
+        await decision_task
         if h._consumer is not None:
             await h._consumer
 

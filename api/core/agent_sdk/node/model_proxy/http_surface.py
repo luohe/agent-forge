@@ -12,15 +12,12 @@ from pydantic import ValidationError
 from .contracts import (
     CredentialRepository,
     ModelAdapter,
-    PluginInvocationResolver,
-    PluginModelAdapter,
     RuntimeIdentityResolver,
     RuntimeModelResolver,
 )
 from .errors import (
     IdentityResolutionError,
     InvalidModelRequestError,
-    ModelCapabilityError,
     ModelProxyError,
     ModelRequestTooLargeError,
     ProviderFailureError,
@@ -52,8 +49,19 @@ async def _read_bounded(request: web.Request, limit: int) -> bytes:
     return bytes(body)
 
 
+def _forward_protocol_headers(request: web.Request, payload: dict) -> None:
+    """Keep Claude Code's beta selection. Other client headers stay off the upstream call."""
+    beta = request.headers.get("anthropic-beta")
+    if beta is None:
+        return
+    if not beta.strip() or any(char in beta for char in "\r\n") or len(beta) > 1024:
+        raise InvalidModelRequestError("invalid anthropic-beta header")
+    payload["extra_headers"] = {"anthropic-beta": beta.strip()}
+
+
 async def _messages(request: web.Request) -> web.StreamResponse:
-    if any(name.lower() in {"forwarded", "x-forwarded-for", "x-real-ip"} for name in request.headers):
+    header_names = [name.lower() for name in request.headers]
+    if any(name in {"forwarded", "x-forwarded-for", "x-real-ip"} for name in header_names):
         return _error(InvalidModelRequestError("untrusted identity header"))
     peer = request.transport.get_extra_info("peername") if request.transport else None
     if not peer or not isinstance(peer[0], str):
@@ -62,9 +70,8 @@ async def _messages(request: web.Request) -> web.StreamResponse:
         raw = await _read_bounded(request, request.app[_BODY_LIMIT])
         parsed = json.loads(raw)
         validated = MessagesRequest.model_validate(parsed)
-        if validated.has_unsupported_multimodal_content():
-            raise ModelCapabilityError("multimodal content is not supported")
         payload = validated.passthrough_payload()
+        _forward_protocol_headers(request, payload)
         upstream = await request.app[_USE_CASE].execute(source_ip=peer[0], payload=payload)
     except (json.JSONDecodeError, ValidationError, TypeError):
         return _error(InvalidModelRequestError("invalid Messages request"))
@@ -135,20 +142,17 @@ def create_model_proxy_app(
     credential_repository: CredentialRepository,
     adapter: ModelAdapter,
     request_body_limit_bytes: int,
-    plugin_invocation_resolver: PluginInvocationResolver | None = None,
-    plugin_adapter: PluginModelAdapter | None = None,
     stream_timeout_seconds: float = 1200,
     response_limit_bytes: int = 32 * 1024 * 1024,
     stream_event_limit_bytes: int = 1024 * 1024,
 ) -> web.Application:
-    app = web.Application(client_max_size=request_body_limit_bytes)
+    # aiohttp's own cap never runs: this handler reads the body itself.
+    app = web.Application(client_max_size=0)
     app[_USE_CASE] = SendModelMessage(
         identity_resolver=identity_resolver,
         model_resolver=model_resolver,
         credential_repository=credential_repository,
         adapter=adapter,
-        plugin_invocation_resolver=plugin_invocation_resolver,
-        plugin_adapter=plugin_adapter,
     )
     app[_BODY_LIMIT] = request_body_limit_bytes
     app[_STREAM_TIMEOUT] = stream_timeout_seconds

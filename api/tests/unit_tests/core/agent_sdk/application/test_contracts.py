@@ -143,13 +143,13 @@ def test_session_message_view_fields_and_json_round_trip():
         id="sdk-uuid-1",
         role="assistant",
         content="hello",
-        created_at=1723536000,
         run_id="r-1",
         tool_events=[{"tool_use_id": "t-1", "name": "Read"}],
     )
     dumped = view.model_dump()
-    assert set(dumped) == {"id", "role", "content", "created_at", "run_id", "tool_events", "attachments"}
+    assert set(dumped) == {"id", "role", "content", "run_id", "tool_events", "attachments", "info"}
     assert dumped["attachments"] == []
+    assert dumped["info"] == []
     restored = json.loads(json.dumps(dumped))
     assert restored["role"] == "assistant"
     assert restored["tool_events"][0]["tool_use_id"] == "t-1"
@@ -158,7 +158,7 @@ def test_session_message_view_fields_and_json_round_trip():
 def test_session_message_view_run_id_optional_and_tool_events_default_empty():
     from core.agent_sdk.application.contracts import SessionMessageView
 
-    view = SessionMessageView(id="m-1", role="user", content="hi", created_at=0)
+    view = SessionMessageView(id="m-1", role="user", content="hi")
     assert view.run_id is None
     assert view.tool_events == []
 

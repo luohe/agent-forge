@@ -37,7 +37,6 @@
 | `id` | string | 消息 id（sdk_uuid 或平台 id） | 不变 |
 | `role` | `"user"｜"assistant"` | 角色 | 不变 |
 | `content` | string | 同一 `message.id` 分组内 text block 拼接；**tool-only assistant row 当前允许为空串** | 当前事实 |
-| `created_at` | int | **当前固定为 `0`**，尚未投影 transcript 时间戳 | 当前事实 |
 | `run_id` | string \| null | 当前不保证用户/assistant 共享真实回合 ID；不得据此跨 `message.id` 聚合 | 当前事实 |
 | `tool_events` | `ToolEventView[]` | **该回合调用的工具（配对后）** | ✅ 由恒 `[]` 变为实际工具项 |
 
@@ -108,7 +107,6 @@
   "id": "msg_tool_only",
   "role": "assistant",
   "content": "",
-  "created_at": 0,
   "run_id": null,
   "tool_events": [
     { "tool_use_id": "toolu_01", "name": "Read", "args": { "file_path": "hello.txt" }, "result": "hello", "is_error": false }
@@ -146,8 +144,7 @@ transcript JSONL 每行 = 一条 raw record，`type` 分四类：
      - content = 该组 text blocks 拼接；没有 text 但有工具时允许 `""`
      - tool_events = 该组可配对的 tool_use/tool_result
      - run_id = 当前不承诺真实回合关联
-     - created_at = `0`（当前未读取 transcript timestamp）
-   user 提问单独成一条 user SessionMessageView。
+   user 提问单独成一条 user SessionMessageView。响应不包含 `created_at`：官方 `SessionMessage` 没有每条消息的时间。
 4. tool_result 用于回填对应 tool_use；是否产生独立用户可见消息以当前 row builder 为准。
 5. 同一用户回合里若最终文本使用新的 `message.id`，当前会保留为另一条 assistant row，不与前一 tool-only row 合并。
 ```

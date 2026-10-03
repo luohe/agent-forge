@@ -160,8 +160,12 @@ class NodeSessionGateway:
         stream = _call_node(lambda: self._client.open_event_stream(key, session_id))
         return NodeEventSubscription(stream)
 
-    def stop(self, key: RuntimeInstanceKey, target: StopTarget) -> dict[str, Any]:
-        return _call_node(lambda: self._client.stop(key, target.session_id, run_id=target.run_id))
+    def stop(self, key: RuntimeInstanceKey, target: StopTarget, *, client_message_id: str) -> dict[str, Any]:
+        return _call_node(
+            lambda: self._client.stop(
+                key, target.session_id, run_id=target.run_id, client_message_id=client_message_id
+            )
+        )
 
     def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
