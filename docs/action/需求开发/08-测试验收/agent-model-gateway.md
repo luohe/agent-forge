@@ -19,7 +19,7 @@
 - credential repository：provider/model credential、tenant/provider/model/type 隔离、固定字段解密、非法 api_base、无 fallback。
 - adapter：信封校验、服务端覆盖 model/api key/base、stream/non-stream、并发生命周期、错误映射。
 - 非 Aihubmix Provider 在读取凭据前返回 `model_provider_unsupported`。只有 Aihubmix 选择 LiteLLM。
-- Docker runtime：代理关闭 fail closed、Provider env 拒绝、control token 不进容器、internal bridge 属性。
+- Docker runtime：容器始终接入模型代理、Provider env 拒绝、control token 不进容器、internal bridge 属性。
 - composer/publish：保存省略 ref 时后端固化、Snapshot 完整性、ref 切换创建新 Snapshot、发布再次校验并触发重建。
 
 ### 集成与真实验收
@@ -49,8 +49,8 @@
 
 - 请求体超过配置上限。
 - 非流式响应、单 SSE event、累计流超过限制。
-- 同一 identity 超并发、全局超并发、DB 查询并发饱和。
-- 100 次连接取消/超时后无 semaphore、socket、task 泄漏。
+- DB 查询并发饱和。
+- 100 次连接取消/超时后无 socket、task 泄漏。
 - 长流持续有数据时不被 idle timeout 误杀；无数据时按阈值停止。
 
 ## 验收判定

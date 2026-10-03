@@ -43,7 +43,7 @@ RuntimeModel(tenant_id, app_id, agent_id, role, instance_id, generation,
 
 - `stream=false`：Anthropic-compatible JSON，需施加最大响应字节数。
 - `stream=true`：`Content-Type: text/event-stream`，每个事件以 `data:`/`event:` framing 输出；必须有单事件、累计流量和 idle timeout 限制。响应 prepare 后发生代理错误或超时时，在连接仍可写时发送合法 Anthropic `event: error` 后结束，不伪造 `message_stop`。
-- 客户端取消：Node 关闭 upstream iterator，不继续计费式读取，并释放并发槽。
+- 客户端取消：Node 关闭 upstream iterator，不继续计费式读取。
 
 当前代码已实现请求体限制、SSE framing、非流式响应/单事件/累计流量限制，以及逐次流读取 idle timeout；断连和超限行为仍需真实场景验收。
 

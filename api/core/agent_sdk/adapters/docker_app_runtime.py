@@ -95,14 +95,14 @@ class DockerAppRuntime:
         *,
         client: Any,
         image: str,
+        model_proxy_network: str,
+        model_proxy_url: str,
+        model_proxy_default_model: str,
         runner_token: str | None = None,
         default_layer_size: str = _DEFAULT_LAYER_SIZE,
         node_callback_url: str | None = None,
-        model_proxy_network: str | None = None,
         runner_network: str | None = None,
-        model_proxy_url: str | None = None,
         model_proxy_placeholder_auth: str = "agentforge-node-proxy",
-        model_proxy_default_model: str | None = None,
         node_id: str | None = None,
         identity_forget: Any | None = None,
         runner_tokens: RunnerTokenStore | None = None,
@@ -112,6 +112,8 @@ class DockerAppRuntime:
         self._legacy_runner_token = runner_token
         self._runner_tokens = runner_tokens or RunnerTokenStore()
         self._default_layer_size = default_layer_size
+        if not model_proxy_network or not model_proxy_url or not model_proxy_default_model:
+            raise ValueError("model proxy network, url, and logical model are required")
         self._node_callback_url = node_callback_url
         self._model_proxy_network = model_proxy_network
         self._runner_network = runner_network
@@ -147,8 +149,7 @@ class DockerAppRuntime:
         container = self.client.containers.create(
             **self._container_spec(key, instance_id, data_path, generation, runtime_env or {}, runner_token)
         )
-        if self._model_proxy_network:
-            self.client.networks.get(self._model_proxy_network).connect(container)
+        self.client.networks.get(self._model_proxy_network).connect(container)
         container.start()
         return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
 
@@ -276,18 +277,13 @@ class DockerAppRuntime:
         }
         # Completion callbacks remain disabled until a per-instance, generation-bound
         # callback credential replaces the Node control-plane token.
-        if self._model_proxy_url:
-            if not self._model_proxy_default_model:
-                raise ValueError("model proxy logical model is required")
-            platform_env.update(
-                {
-                    "ANTHROPIC_BASE_URL": self._model_proxy_url,
-                    "ANTHROPIC_AUTH_TOKEN": self._model_proxy_placeholder_auth,
-                    "ANTHROPIC_MODEL": self._model_proxy_default_model,
-                }
-            )
-        if not self._model_proxy_url:
-            raise ValueError("Node model proxy must be enabled; provider-secret fallback is forbidden")
+        platform_env.update(
+            {
+                "ANTHROPIC_BASE_URL": self._model_proxy_url,
+                "ANTHROPIC_AUTH_TOKEN": self._model_proxy_placeholder_auth,
+                "ANTHROPIC_MODEL": self._model_proxy_default_model,
+            }
+        )
         forbidden = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"}
         if forbidden.intersection(runtime_env):
             raise ValueError("runtime_env must not contain provider credentials or endpoint overrides")

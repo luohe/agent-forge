@@ -388,20 +388,17 @@ find /workspace /root/.claude -type f 2>/dev/null | xargs grep -liE 'sk-ant|api_
 - 返回 422 `agent_config_not_ready` 或 `model_credential_unavailable`。
 - 不自动推导凭据。
 
-### TC-I10：客户端断连关闭上游并释放 semaphore（AC-5）
+### TC-I10：客户端断连关闭上游（AC-5）
 
 **前置**：流式请求进行中。
 
 **步骤**：
 1. 发起流式 `/v1/messages` 请求。
 2. 首个 SSE event 到达后，客户端关闭连接。
-3. 轮询 adapter 的 `_global._value` 和 `_identities`。
 
 **预期**：
 - Node 检测到 `ConnectionResetError`/`BrokenPipeError`。
 - LiteLLM upstream iterator 被关闭。
-- global semaphore 恢复可用值。
-- identity semaphore 被清理。
 
 ### TC-I11：stream idle timeout 中止无数据流（AC-5）
 
@@ -430,19 +427,17 @@ find /workspace /root/.claude -type f 2>/dev/null | xargs grep -liE 'sk-ant|api_
 - 单事件：返回 200 + `event: error` + `model_provider_failure`，upstream 关闭。
 - 累计：已写入部分后返回 200 + `event: error` + `model_provider_failure`，upstream 关闭。
 
-### TC-I13：并发限制与 semaphore 释放（AC-5）
+### TC-I13：DB 查询并发饱和（AC-5）
 
-**前置**：配置 `max_concurrency=2`。
+**前置**：配置 `AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY=2`。
 
 **步骤**：
-1. 发起 3 个并发流式请求。
-2. 第 3 个应等待。
-3. 关闭第 1 个，观察第 3 个是否获得 semaphore。
+1. 让模型和凭证查询变慢。
+2. 发起超过 2 个同时到达查库阶段的请求。
 
 **预期**：
-- 同时只有 2 个请求进入 adapter。
-- 第 3 个在前两个之一关闭后获得 semaphore。
-- 100 次取消/超时后无 semaphore 泄漏。
+- 同时只有 2 个查库在执行。
+- 模型流转发本身不因节点或容器并发而等待。
 
 ---
 
@@ -594,7 +589,7 @@ import aiohttp
 
 
 async def test_client_disconnect_closes_upstream(node_listener: str) -> None:
-    """客户端中途断连后，Node 应关闭上游并释放 semaphore。"""
+    """客户端中途断连后，Node 应关闭上游。"""
     async with aiohttp.ClientSession() as session:
         # 发起流式请求
         async with session.post(
@@ -608,13 +603,13 @@ async def test_client_disconnect_closes_upstream(node_listener: str) -> None:
 
     # 等待 Node 检测断连并清理
     await asyncio.sleep(1)
-    # 后续请求应能立即获得 semaphore（证明已释放）
+    # 后续请求应能正常转发
     async with session.post(
         f"{node_listener}/v1/messages",
         json={"model": "logical", "max_tokens": 1, "messages": []},
     ) as response:
         assert response.status == 200
-    print("PASS: 断连后 semaphore 已释放")
+    print("PASS: 断连后上游已关闭")
 
 
 async def test_stream_idle_timeout(node_listener: str, idle_threshold: float = 2.0) -> None:

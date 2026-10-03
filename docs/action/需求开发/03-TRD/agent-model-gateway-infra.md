@@ -22,7 +22,7 @@
 
 ## 配置项
 
-`AGENT_NODE_MODEL_PROXY_ENABLED`、bind port、network、logical model、request body limit、stream timeout、global/identity/DB concurrency 均属于 Node 配置。生产必须开启代理；关闭时容器 provision fail closed，不回退 Provider env。
+bind port、network、logical model、request body limit、stream timeout、DB concurrency 均属于 Node 配置。节点始终启动模型代理；容器创建不回退 Provider env。
 
 ## 数据库与 Redis
 
@@ -48,7 +48,7 @@ Node 当前复用 SQLAlchemy/Redis 配置。生产方案要求：
 
 ## 容量与保护
 
-请求体、并发、DB semaphore、响应大小、单 SSE 事件、累计流字节数和 stream idle timeout 已实现并有配置。上线前还需真实验证客户端断连回收、各限制触发行为、identity limiter 生命周期与 file descriptor 上限。
+请求体、DB semaphore、响应大小、单 SSE 事件、累计流字节数和 stream idle timeout 已实现并有配置。模型流转发不再按节点或容器排队。上线前还需真实验证客户端断连回收和各限制触发行为。
 
 ## 当前状态
 

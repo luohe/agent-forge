@@ -69,7 +69,7 @@ active snapshot 是模型选择事实源，instance applied source/fingerprint �
 
 ## 可用性与资源治理
 
-全局与物理 identity 并发限制覆盖完整响应生命周期。DB 查询有独立 semaphore。请求、响应与 idle timeout 已实现有界控制，断连必须关闭上游并释放资源。代理故障只影响本 Node 上实例；避免了中央独立 Gateway 的全局故障域，但要求每 Node 都具备 DB、storage 和 Provider 出站能力。
+DB 查询有独立 semaphore。模型流转发不再按节点或容器排队。请求、响应与 idle timeout 已实现有界控制，断连必须关闭上游。代理故障只影响本 Node 上实例；避免了中央独立 Gateway 的全局故障域，但要求每 Node 都具备 DB、storage 和 Provider 出站能力。
 
 ## 被否决架构
 

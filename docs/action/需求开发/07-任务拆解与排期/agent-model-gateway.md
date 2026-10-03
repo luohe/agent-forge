@@ -31,11 +31,10 @@
 - [x] Docker peer identity resolver 与伪造转发头拒绝。
 - [x] 单 JOIN owner-chain resolver，Published 增加发布状态门禁。
 - [x] Aihubmix LiteLLM 适配、字段 allowlist、JSON/SSE。
-- [x] 请求体、全局/identity/DB 并发限制。
+- [x] 请求体、DB 并发限制。模型流转发不按节点或容器排队。
 - [x] 把 stream idle timeout 应用到每次读取。
 - [x] 实现非流式、单事件和累计 stream 响应限制。
-- [ ] 验证断连取消、上游关闭和 semaphore 释放。
-- [ ] 为 identity limiter 增加有界淘汰/生命周期策略。
+- [ ] 验证断连取消和上游关闭。
 
 ## 阶段 D：凭据与基础设施
 

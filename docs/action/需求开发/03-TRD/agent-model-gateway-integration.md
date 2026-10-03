@@ -36,7 +36,7 @@
 
 输入错误返回稳定 4xx；身份/配置/凭据不可用按不泄露细节的错误码返回；Provider 超时/失败返回 5xx。不得把 Provider 原始异常、URL、credential id 或响应 body直接透给容器。
 
-流式必须以“无数据到达”的 idle timeout 计时，而非固定总时长；客户端断连后关闭 LiteLLM upstream iterator并释放 semaphore。当前代码已用首响应 timeout 包裹上游调用，并对每次流迭代应用 idle timeout；客户端断连释放仍需真实验证。
+流式必须以“无数据到达”的 idle timeout 计时，而非固定总时长；客户端断连后关闭 LiteLLM upstream iterator。当前代码已用首响应 timeout 包裹上游调用，并对每次流迭代应用 idle timeout；客户端断连关闭上游仍需真实验证。
 
 ## 响应限制
 

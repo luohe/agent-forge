@@ -51,9 +51,9 @@ Agent 需要调用租户选择的模型，但拥有 Bash、MCP、插件和文件
 
 ## 非功能需求
 
-- 请求体硬限制；未知字段拒绝；流式 idle timeout；全局及物理实例并发限制。
+- 请求体硬限制；未知字段拒绝；流式 idle timeout；数据库查询并发限制。
 - 已实现响应体、单事件和累计流量限制，避免 Provider 或转换层无界输出；上线前仍需真实压测验证。
-- 客户端断连必须关闭上游流并释放 semaphore。
+- 客户端断连必须关闭上游流。
 - 日志只记录错误码和非敏感定位信息，不记录 payload、secret 或完整响应。
 - Node 生产数据库身份最小权限，至少只能读取 owner chain、snapshot 和目标凭据记录；需要 heartbeat/注册写入时使用拆分连接或经评审的最小读写 role。
 - tenant RSA private key 在 Node 可读取但 Agent 容器不可读取：本地存储只读挂载，远程存储使用受控配置与凭据。

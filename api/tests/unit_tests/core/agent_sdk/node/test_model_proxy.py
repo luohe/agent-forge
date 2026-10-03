@@ -408,7 +408,7 @@ def test_litellm_adapter_maps_real_provider_exceptions(exception_name, expected_
     asyncio.run(run())
 
 
-def test_litellm_adapter_times_out_first_response_and_releases_limits() -> None:
+def test_litellm_adapter_times_out_first_response_and_accepts_the_next_call() -> None:
     calls = 0
 
     async def call(**_kwargs):
@@ -419,12 +419,7 @@ def test_litellm_adapter_times_out_first_response_and_releases_limits() -> None:
         return {"id": "msg", "type": "message"}
 
     async def run():
-        adapter = LiteLLMMessagesAdapter(
-            max_concurrency=1,
-            max_identity_concurrency=1,
-            first_response_timeout_seconds=0.01,
-            call=call,
-        )
+        adapter = LiteLLMMessagesAdapter(first_response_timeout_seconds=0.01, call=call)
         with pytest.raises(ProviderTimeoutError):
             await adapter.messages(
                 runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
@@ -438,7 +433,7 @@ def test_litellm_adapter_times_out_first_response_and_releases_limits() -> None:
     asyncio.run(run())
 
 
-def test_litellm_adapter_releases_limits_when_first_call_is_cancelled() -> None:
+def test_litellm_adapter_propagates_cancellation_of_the_provider_call() -> None:
     entered = asyncio.Event()
 
     async def call(**_kwargs):
@@ -446,7 +441,7 @@ def test_litellm_adapter_releases_limits_when_first_call_is_cancelled() -> None:
         await asyncio.Event().wait()
 
     async def run():
-        adapter = LiteLLMMessagesAdapter(max_concurrency=1, max_identity_concurrency=1, call=call)
+        adapter = LiteLLMMessagesAdapter(call=call)
         task = asyncio.create_task(
             adapter.messages(
                 runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
@@ -456,68 +451,6 @@ def test_litellm_adapter_releases_limits_when_first_call_is_cancelled() -> None:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert adapter._global._value == 1
-        assert adapter._identities == {}
-
-    asyncio.run(run())
-
-
-def test_litellm_adapter_keeps_shared_identity_semaphore_until_all_requests_close() -> None:
-    async def call(**_kwargs):
-        return {"id": "msg", "type": "message"}
-
-    async def run():
-        adapter = LiteLLMMessagesAdapter(call=call)
-        first, second = await asyncio.gather(
-            adapter.messages(
-                runtime=_runtime(),
-                credential=ProviderCredential("secret"),
-                payload={"max_tokens": 1, "messages": []},
-            ),
-            adapter.messages(
-                runtime=_runtime(),
-                credential=ProviderCredential("secret"),
-                payload={"max_tokens": 1, "messages": []},
-            ),
-        )
-        assert len(adapter._identities) == 1
-        await first.close()
-        assert len(adapter._identities) == 1
-        await second.close()
-        assert adapter._identities == {}
-
-    asyncio.run(run())
-
-
-def test_litellm_adapter_reclaims_identity_semaphore_after_each_generation() -> None:
-    async def call(**_kwargs):
-        return {"id": "msg", "type": "message"}
-
-    async def run():
-        adapter = LiteLLMMessagesAdapter(call=call)
-        for generation in range(20):
-            runtime = _runtime()
-            runtime = RuntimeModel(
-                runtime.tenant_id,
-                runtime.app_id,
-                runtime.agent_id,
-                runtime.runtime_role,
-                runtime.instance_id,
-                generation,
-                runtime.snapshot_id,
-                runtime.snapshot_fingerprint,
-                runtime.provider,
-                runtime.model,
-                runtime.credential_type,
-                runtime.credential_ref,
-            )
-            response = await adapter.messages(
-                runtime=runtime,
-                credential=ProviderCredential("secret"),
-                payload={"max_tokens": 1, "messages": []},
-            )
-            await response.close()
-            assert adapter._identities == {}
 
     asyncio.run(run())
 

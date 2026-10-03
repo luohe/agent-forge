@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack
 from typing import Any, Protocol, override
 
 from core.agent_sdk.node.model_proxy.contracts import ModelResponse, ProviderCredential, RuntimeModel
@@ -112,40 +111,18 @@ class _LiteLLMResponse(ModelResponse):
 
 
 class LiteLLMMessagesAdapter:
-    """Call LiteLLM's Anthropic Messages entry and hold concurrency for the stream lifetime."""
+    """Call LiteLLM's Anthropic Messages entry and forward the provider stream."""
 
     def __init__(
         self,
         *,
-        max_concurrency: int = 32,
-        max_identity_concurrency: int = 4,
         first_response_timeout_seconds: float = 30.0,
         call: Callable[..., Awaitable[Any]] | None = None,
         http_handler: LiteLLMHTTPHandler | None = None,
     ) -> None:
-        self._global = asyncio.Semaphore(max_concurrency)
-        self._identity_limit = max_identity_concurrency
-        self._identities: dict[tuple[str, str, str, int], asyncio.Semaphore] = {}
-        self._identity_users: dict[tuple[str, str, str, int], int] = {}
-        self._identities_lock = asyncio.Lock()
         self._first_response_timeout_seconds = first_response_timeout_seconds
         self._call = call
         self._http_handler = http_handler
-
-    async def _retain_identity(self, key: tuple[str, str, str, int]) -> asyncio.Semaphore:
-        async with self._identities_lock:
-            semaphore = self._identities.setdefault(key, asyncio.Semaphore(self._identity_limit))
-            self._identity_users[key] = self._identity_users.get(key, 0) + 1
-            return semaphore
-
-    async def _release_identity(self, key: tuple[str, str, str, int]) -> None:
-        async with self._identities_lock:
-            remaining = self._identity_users.get(key, 1) - 1
-            if remaining <= 0:
-                self._identity_users.pop(key, None)
-                self._identities.pop(key, None)
-            else:
-                self._identity_users[key] = remaining
 
     def _bind_outbound_client(self, kwargs: dict[str, Any], *, provider: str) -> None:
         """Give LiteLLM the SSRF client in the shape each provider accepts.
@@ -184,39 +161,20 @@ class LiteLLMMessagesAdapter:
         kwargs["num_retries"] = 0
         self._bind_outbound_client(kwargs, provider=credential.litellm_provider)
         _apply_aihubmix_request_kwargs(kwargs)
-        identity_key = (runtime.tenant_id, runtime.instance_id, runtime.runtime_role.value, runtime.generation)
-        identity_sem = await self._retain_identity(identity_key)
-        stack = AsyncExitStack()
-        stack.push_async_callback(self._release_identity, identity_key)
-        try:
-            await stack.enter_async_context(self._global)
-            await stack.enter_async_context(identity_sem)
-            call = self._call
-            if call is None:
-                import litellm
+        call = self._call
+        if call is None:
+            import litellm
 
-                litellm.suppress_debug_info = True
-                litellm.redact_messages_in_exceptions = True
-                # OpenAI-compatible gateways behind Aihubmix speak Chat Completions.
-                # LiteLLM otherwise sends provider "openai" to the Responses API.
-                litellm.use_chat_completions_url_for_anthropic_messages = True
-                call = litellm.anthropic_messages
+            litellm.suppress_debug_info = True
+            litellm.redact_messages_in_exceptions = True
+            # OpenAI-compatible gateways behind Aihubmix speak Chat Completions.
+            # LiteLLM otherwise sends provider "openai" to the Responses API.
+            litellm.use_chat_completions_url_for_anthropic_messages = True
+            call = litellm.anthropic_messages
+        try:
             value = await asyncio.wait_for(call(**kwargs), timeout=self._first_response_timeout_seconds)
         except asyncio.CancelledError:
-            await stack.aclose()
             raise
         except Exception as error:
-            await stack.aclose()
-            mapped = _map_provider_error(error)
-            raise mapped from error
-        response = _LiteLLMResponse(value, streaming=bool(kwargs.get("stream")))
-        original_close = response.close
-
-        async def close_with_limits() -> None:
-            try:
-                await original_close()
-            finally:
-                await stack.aclose()
-
-        response.close = close_with_limits  # type: ignore[method-assign]
-        return response
+            raise _map_provider_error(error) from error
+        return _LiteLLMResponse(value, streaming=bool(kwargs.get("stream")))

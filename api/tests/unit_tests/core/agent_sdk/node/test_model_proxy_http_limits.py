@@ -212,7 +212,7 @@ def test_cancelled_request_closes_upstream_and_reraises_cancellation(monkeypatch
     asyncio.run(run())
 
 
-def test_real_aiohttp_disconnect_closes_upstream_and_releases_litellm_semaphore() -> None:
+def test_real_aiohttp_disconnect_closes_upstream() -> None:
     class EndlessStream:
         def __init__(self) -> None:
             self.closed = False
@@ -231,17 +231,15 @@ def test_real_aiohttp_disconnect_closes_upstream_and_releases_litellm_semaphore(
         async def call(**_kwargs):
             return stream
 
-        adapter = LiteLLMMessagesAdapter(max_concurrency=1, max_identity_concurrency=1, call=call)
+        adapter = LiteLLMMessagesAdapter(call=call)
         async with TestClient(TestServer(_app(adapter, response_limit=64 * 1024 * 1024, event_limit=8192))) as client:
             response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1, "stream": True})
             assert await response.content.read(1024)
             response.close()
             for _ in range(100):
-                if stream.closed and adapter._global._value == 1 and not adapter._identities:
+                if stream.closed:
                     break
                 await asyncio.sleep(0.01)
             assert stream.closed
-            assert adapter._global._value == 1
-            assert adapter._identities == {}
 
     asyncio.run(run())

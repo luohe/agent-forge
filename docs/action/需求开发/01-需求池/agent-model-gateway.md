@@ -28,7 +28,7 @@
 - Provider 调用采用可扩展 adapter 边界。当前 capability registry 只登记 Aihubmix 的 canonical name 和短名称；其他 Provider 以三段 canonical id 保存，运行时未接入 LiteLLM 则拒绝。
 - 容器只得到代理地址、逻辑模型名和非秘密占位认证值，不得到 Provider secret 或上游 URL。
 - 保存输入可省略 `credential_ref`，后端必须从当前有效的 model/provider credential 指针解析并固化；持久化 Snapshot、发布和运行时均要求 ref 完整，旧的不完整 Snapshot 不在运行时猜测。
-- 专用 internal Docker bridge、请求体上限、全局/实例并发限制、流式 idle timeout 与断连清理。
+- 专用 internal Docker bridge、请求体上限、数据库查询并发限制、流式 idle timeout 与断连清理。
 
 ## 非目标
 

@@ -46,9 +46,8 @@
 
 ## 限制与清理
 
-- 已有：请求体字节上限、`messages`/`max_tokens` 信封校验与服务端路由字段拒绝、全局/identity semaphore、Provider 调用错误归一化、首响应/stream idle timeout、非流式响应/单 SSE event/累计流字节限制，以及 finally 中关闭 upstream。
-- 待真实验证：客户端断连传播、各限制触发后的错误表现与 semaphore/连接释放。
-- semaphore 必须覆盖完整 stream 生命周期，并在成功、超时、断连、序列化失败时释放。
+- 已有：请求体字节上限、`messages`/`max_tokens` 信封校验与服务端路由字段拒绝、数据库查询并发限制、Provider 调用错误归一化、首响应/stream idle timeout、非流式响应/单 SSE event/累计流字节限制，以及 finally 中关闭 upstream。
+- 待真实验证：客户端断连传播，以及各限制触发后的错误表现与上游连接关闭。
 
 ## 配置与失败策略
 

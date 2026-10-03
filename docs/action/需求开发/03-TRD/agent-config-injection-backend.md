@@ -262,7 +262,7 @@ Node Agent（容器外，节点进程）
 
 - **结构化配置 env**：`AGENT_RUNNER_LAUNCH_CONFIG` 与 App 声明的普通 `env.variables` 继续属于配置注入；平台保留键不可被覆盖。
 - **模型代理 env**：容器仅可获得 Node internal listener 的 `ANTHROPIC_BASE_URL`、非秘密占位 `ANTHROPIC_AUTH_TOKEN` 和逻辑 `ANTHROPIC_MODEL`。`ANTHROPIC_API_KEY`、真实 Provider token 和真实上游 URL 全部禁止。
-- **无 fallback**：Node model proxy 关闭或不可达时容器创建/模型调用 fail closed，不回退 node host env、tenant secret 或平台托管 secret。
+- **无 fallback**：模型代理始终写入容器；代理不可达时模型调用 fail closed，不回退 node host env、tenant secret 或平台托管 secret。
 - 无 DB migration（`AgentConfigSnapshot`/`active_config_*` 列已存在；publish 只是首次写 True）。
 
 ## 验证方式

@@ -93,8 +93,7 @@ def build_node_app(
     layer_size = getattr(dify_config, "AGENT_APP_DEFAULT_LAYER_SIZE", "2G")
 
     docker_client = docker_client or create_docker_client()
-    proxy_enabled = dify_config.AGENT_NODE_MODEL_PROXY_ENABLED
-    if proxy_enabled and model_proxy_gateway is None:
+    if model_proxy_gateway is None:
         gateway = ensure_internal_network(docker_client, dify_config.AGENT_NODE_MODEL_PROXY_NETWORK)
         model_proxy_gateway = f"http://{gateway}:{dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT}"
     runner_tokens = RunnerTokenStore()
@@ -107,10 +106,10 @@ def build_node_app(
         runner_token=runner_token,
         default_layer_size=layer_size,
         node_callback_url=internal_url,
-        model_proxy_network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK if proxy_enabled else None,
+        model_proxy_network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
         runner_network=runner_network,
-        model_proxy_url=model_proxy_gateway if proxy_enabled else None,
-        model_proxy_default_model=dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL if proxy_enabled else None,
+        model_proxy_url=model_proxy_gateway,
+        model_proxy_default_model=dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL,
         node_id=node_id,
         identity_forget=identity_forget,
         runner_tokens=runner_tokens,
@@ -242,8 +241,6 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
             max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
         ),
         adapter=LiteLLMMessagesAdapter(
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_GLOBAL_CONCURRENCY,
-            max_identity_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_IDENTITY_CONCURRENCY,
             first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
             http_handler=http_handler,
         ),
@@ -266,18 +263,13 @@ async def _serve_apps(*, control_token: str) -> None:
     from configs import dify_config
 
     docker_client = create_docker_client()
-    proxy_runner: web.AppRunner | None = None
-    proxy_gateway: str | None = None
-    gateway_ip: str | None = None
-    identity_forget = None
-    if dify_config.AGENT_NODE_MODEL_PROXY_ENABLED:
-        gateway_ip = ensure_internal_network(docker_client, dify_config.AGENT_NODE_MODEL_PROXY_NETWORK)
-        proxy_gateway = dify_config.AGENT_NODE_MODEL_PROXY_URL or (
-            f"http://{gateway_ip}:{dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT}"
-        )
-        proxy_app = build_model_proxy_app(docker_client=docker_client)
-        identity_forget = proxy_app[_MODEL_IDENTITY_FORGET]
-        proxy_runner = web.AppRunner(proxy_app)
+    gateway_ip = ensure_internal_network(docker_client, dify_config.AGENT_NODE_MODEL_PROXY_NETWORK)
+    proxy_gateway = dify_config.AGENT_NODE_MODEL_PROXY_URL or (
+        f"http://{gateway_ip}:{dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT}"
+    )
+    proxy_app = build_model_proxy_app(docker_client=docker_client)
+    identity_forget = proxy_app[_MODEL_IDENTITY_FORGET]
+    proxy_runner = web.AppRunner(proxy_app)
     control_runner = web.AppRunner(
         build_node_app(
             control_token=control_token,
@@ -288,18 +280,14 @@ async def _serve_apps(*, control_token: str) -> None:
     )
     try:
         await control_runner.setup()
-        if proxy_runner is not None:
-            if gateway_ip is None:
-                raise RuntimeError("model proxy gateway address is unavailable")
-            bind_host = dify_config.AGENT_NODE_MODEL_PROXY_BIND_HOST or gateway_ip
-            await proxy_runner.setup()
-            await web.TCPSite(proxy_runner, bind_host, dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT).start()
+        bind_host = dify_config.AGENT_NODE_MODEL_PROXY_BIND_HOST or gateway_ip
+        await proxy_runner.setup()
+        await web.TCPSite(proxy_runner, bind_host, dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT).start()
         await web.TCPSite(control_runner, dify_config.AGENT_NODE_BIND_HOST, dify_config.AGENT_NODE_BIND_PORT).start()
         await asyncio.Event().wait()
     finally:
         try:
-            if proxy_runner is not None:
-                await proxy_runner.cleanup()
+            await proxy_runner.cleanup()
         finally:
             await control_runner.cleanup()
 
