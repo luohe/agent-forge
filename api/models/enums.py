@@ -77,11 +77,17 @@ class AppTriggerStatus(StrEnum):
 
 
 class AppTriggerType(StrEnum):
-    """App Trigger Type Enum"""
+    """App Trigger Type Enum."""
 
     TRIGGER_WEBHOOK = TRIGGER_WEBHOOK_NODE_TYPE
     TRIGGER_SCHEDULE = TRIGGER_SCHEDULE_NODE_TYPE
     TRIGGER_PLUGIN = TRIGGER_PLUGIN_NODE_TYPE
+
+    # Agent-mode audit values, aligned to ``TriggerContext.trigger_type``; the
+    # original ``TRIGGER_*_NODE_TYPE`` constants are stubbed empty, so these
+    # carry the distinguishing literal the audit log needs.
+    WEBHOOK = "webhook"
+    SCHEDULE = "schedule"
 
     # for backward compatibility
     UNKNOWN = "unknown"

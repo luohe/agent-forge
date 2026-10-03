@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -7,11 +8,14 @@ import pytest
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from models.account import AccountStatus, TenantAccountRole
+from models.enums import WorkflowTriggerStatus
 from services.system_triggered_session_service import (
+    CeleryMeta,
     TriggerContext,
     TriggerRunResult,
     _resolve_tenant_owner,
     _system_runtime_request,
+    _write_trigger_log,
 )
 
 
@@ -106,3 +110,93 @@ class TestResolveTenantOwner:
         with pytest.raises(AgentServiceRunError) as exc_info:
             _resolve_tenant_owner(session, "tenant-1")
         assert exc_info.value.code == "principal_unavailable"
+
+
+class TestWriteTriggerLog:
+    def _write(self, *, trigger_type="webhook", run_result=None, celery_meta=None) -> Mock:
+        session = Mock()
+        ctx = TriggerContext(trigger_type=trigger_type, text="hello", metadata={"k": "v"}, timeout=60.0)
+        status = (
+            WorkflowTriggerStatus(run_result.status) if run_result is not None else WorkflowTriggerStatus.SUCCEEDED
+        )
+        log = _write_trigger_log(
+            session,
+            app_model=_app(),
+            account=_account(),
+            trigger_context=ctx,
+            status=status,
+            run_result=run_result,
+            celery_meta=celery_meta,
+        )
+        session.add.assert_called_once_with(log)
+        return log
+
+    def test_successful_webhook_log_stamps_agent_identity(self):
+        result = TriggerRunResult(
+            session_id="session-1", run_id="run-1", status="succeeded", answer="ok", elapsed_time=1.2
+        )
+        log = self._write(
+            run_result=result,
+            celery_meta=CeleryMeta(task_id="task-1", queue_name="celery", retry_count=0),
+        )
+
+        assert log.tenant_id == "tenant-1"
+        assert log.app_id == "app-1"
+        assert log.workflow_id == "app-1"  # agent 无 workflow，签名用 app_id
+        assert log.workflow_run_id is None
+        assert log.session_id == "session-1"
+        assert log.run_id == "run-1"
+        assert log.root_node_id is None
+        assert log.trigger_type.value == "webhook"
+        assert log.status.value == "succeeded"
+        assert log.error is None
+        assert log.queue_name == "celery"
+        assert log.celery_task_id == "task-1"
+        assert log.retry_count == 0
+        assert log.created_by_role.value == "account"
+        assert log.created_by == "account-1"
+        assert log.elapsed_time == 1.2
+        assert log.triggered_at is not None
+        assert log.finished_at is not None
+
+        assert json.loads(log.trigger_metadata) == {"k": "v"}
+        assert json.loads(log.trigger_data) == {"k": "v"}
+        assert json.loads(log.inputs) == {}
+        assert json.loads(log.outputs) == {"answer": "ok"}
+
+    def test_schedule_log_maps_schedule_trigger_type(self):
+        log = self._write(
+            trigger_type="schedule",
+            celery_meta=CeleryMeta(task_id=None, queue_name="schedule", retry_count=1),
+        )
+        assert log.trigger_type.value == "schedule"
+        assert log.queue_name == "schedule"
+        assert log.celery_task_id is None
+        assert log.retry_count == 1
+
+    def test_failed_log_keeps_raw_terminal_payload(self):
+        result = TriggerRunResult(
+            session_id="session-1",
+            run_id="run-1",
+            status="failed",
+            answer="",
+            error='{"code": "provider_error", "status": 502}',
+            elapsed_time=0.5,
+        )
+        log = self._write(
+            run_result=result,
+            celery_meta=CeleryMeta(task_id="task-2", queue_name="celery", retry_count=0),
+        )
+
+        assert log.status.value == "failed"
+        assert log.error == '{"code": "provider_error", "status": 502}'
+
+    def test_new_session_log_has_no_run_result(self):
+        log = self._write(run_result=None, celery_meta=None)
+        assert log.session_id is None
+        assert log.run_id is None
+        assert log.outputs is None
+        assert log.elapsed_time is None
+        assert log.finished_at is None
+        assert log.queue_name == ""
+        assert log.celery_task_id is None

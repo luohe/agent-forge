@@ -13,6 +13,7 @@ follow-on phases.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -20,7 +21,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimePrincipal, RuntimeRequest, RuntimeRole
+from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
+from models.enums import AppTriggerType, CreatorUserRole, WorkflowTriggerStatus
+from models.trigger import WorkflowTriggerLog
 from services.agent_service_api_service import AgentServiceRunError
 
 
@@ -103,8 +107,73 @@ def _resolve_tenant_owner(session: Session, tenant_id: str) -> Account:
     return account
 
 
+@dataclass(frozen=True)
+class CeleryMeta:
+    """Celery delivery identity for one system-triggered session run.
+
+    ``queue_name`` is required (the audit row is non-null); ``task_id`` and
+    ``retry_count`` are only meaningful inside an actual Celery worker. The
+    bridge itself runs synchronously and records whatever the caller observed.
+    """
+
+    task_id: str | None
+    queue_name: str
+    retry_count: int
+
+
+_TRIGGER_TYPE = {
+    "schedule": AppTriggerType.SCHEDULE,
+    "webhook": AppTriggerType.WEBHOOK,
+}
+
+
+def _write_trigger_log(
+    session: Session,
+    *,
+    app_model: Any,
+    account: Account,
+    trigger_context: TriggerContext,
+    status: WorkflowTriggerStatus,
+    run_result: TriggerRunResult | None = None,
+    celery_meta: CeleryMeta | None = None,
+) -> WorkflowTriggerLog:
+    """Persist the audit row for one system-triggered session run.
+
+    An agent has no workflow, so ``workflow_id`` is stamped with the app id for
+    lookup integrity (the ``workflow_trigger_log_workflow_id_idx`` is the only
+    foreign-key-ish index we have). Serialized columns are JSON-encoded text;
+    a failed run keeps its raw terminal payload in ``error``.
+    """
+    log = WorkflowTriggerLog(
+        tenant_id=str(app_model.tenant_id),
+        app_id=str(app_model.id),
+        workflow_id=str(app_model.id),
+        workflow_run_id=None,
+        session_id=run_result.session_id if run_result else trigger_context.session_id,
+        run_id=run_result.run_id if run_result else None,
+        root_node_id=None,
+        trigger_metadata=json.dumps(trigger_context.metadata, ensure_ascii=False),
+        trigger_type=_TRIGGER_TYPE[trigger_context.trigger_type],
+        trigger_data=json.dumps(trigger_context.metadata, ensure_ascii=False),
+        inputs="{}",
+        outputs=json.dumps({"answer": run_result.answer}) if run_result else None,
+        status=status,
+        error=run_result.error if run_result else None,
+        queue_name=celery_meta.queue_name if celery_meta else "",
+        celery_task_id=celery_meta.task_id if celery_meta else None,
+        retry_count=celery_meta.retry_count if celery_meta else 0,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=str(account.id),
+        triggered_at=naive_utc_now(),
+        finished_at=naive_utc_now() if run_result else None,
+        elapsed_time=run_result.elapsed_time if run_result else None,
+    )
+    session.add(log)
+    return log
+
+
 class SystemTriggeredSessionService:
-    """Placeholder facade; the blocking consumer, audit write, and ``run()``
-    orchestration are wired in follow-on phases (阶段 B/C/D)."""
+    """Placeholder facade; the blocking consumer and ``run()`` orchestration are
+    wired in follow-on phases (阶段 D/E)."""
 
     pass

@@ -33,6 +33,8 @@ class WorkflowTriggerLogDict(TypedDict):
     app_id: str
     workflow_id: str
     workflow_run_id: str | None
+    session_id: str | None
+    run_id: str | None
     root_node_id: str | None
     trigger_metadata: Any
     trigger_type: str
@@ -268,6 +270,8 @@ class WorkflowTriggerLog(TypeBase):
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     workflow_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     workflow_run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
+    session_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
+    run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     root_node_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     trigger_metadata: Mapped[str] = mapped_column(LongText, nullable=False)
     trigger_type: Mapped[str] = mapped_column(EnumText(AppTriggerType, length=50), nullable=False)
@@ -311,6 +315,8 @@ class WorkflowTriggerLog(TypeBase):
             "app_id": self.app_id,
             "workflow_id": self.workflow_id,
             "workflow_run_id": self.workflow_run_id,
+            "session_id": self.session_id,
+            "run_id": self.run_id,
             "root_node_id": self.root_node_id,
             "trigger_metadata": json.loads(self.trigger_metadata) if self.trigger_metadata else None,
             "trigger_type": self.trigger_type,
