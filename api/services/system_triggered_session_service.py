@@ -14,18 +14,35 @@ follow-on phases.
 from __future__ import annotations
 
 import json
+import logging
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent_sdk.application.session_runtime.contracts import RuntimePrincipal, RuntimeRequest, RuntimeRole
+from core.agent_sdk.application.session_runtime.contracts import (
+    RuntimeInput,
+    RuntimePrincipal,
+    RuntimeRequest,
+    RuntimeRole,
+    StopTarget,
+)
+from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade, RuntimeRunExecution
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
 from models.enums import AppTriggerType, CreatorUserRole, WorkflowTriggerStatus
 from models.trigger import WorkflowTriggerLog
-from services.agent_service_api_service import AgentServiceRunError
+from services.agent_service_api_service import (
+    AgentServiceRunError,
+    AgentServiceRunTimeoutError,
+    iter_until,
+)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -173,7 +190,145 @@ def _write_trigger_log(
 
 
 class SystemTriggeredSessionService:
-    """Placeholder facade; the blocking consumer and ``run()`` orchestration are
-    wired in follow-on phases (阶段 D/E)."""
+    """System-event → one tenant-scoped, non-interactive Agent Session run.
 
-    pass
+    Orchestrates the five bridge responsibilities around a single blocking run:
+    trusted system principal, ``dontAsk`` injection (via ``response_mode="blocking"``
+    → ``RunExecutionPolicy.blocking()``), TriggerData mapping, blocking consumption,
+    and the audit write. No frontend user, SSE subscriber, or HITL wait.
+    """
+
+    def __init__(
+        self,
+        *,
+        facade: AgentSessionRuntimeFacade,
+        session_factory: Any,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._facade = facade
+        self._session_factory = session_factory
+        self._clock = clock
+
+    def run(
+        self,
+        app_model: Any,
+        account: Account,
+        trigger_context: TriggerContext,
+        *,
+        celery_meta: CeleryMeta | None = None,
+    ) -> TriggerRunResult:
+        start = self._clock()
+        runtime_request = _system_runtime_request(app_model, account)
+        session_id = trigger_context.session_id
+        if session_id is None:
+            session_id = self._facade.create_session(runtime_request).session_id
+
+        deadline = start + trigger_context.timeout
+        execution = self._facade.execute_run(
+            runtime_request,
+            session_id,
+            RuntimeInput(
+                client_message_id=str(uuid4()),
+                text=trigger_context.text,
+                response_mode="blocking",
+            ),
+        )
+
+        try:
+            answer, status = self._consume(execution, deadline)
+            result = TriggerRunResult(
+                session_id=session_id,
+                run_id=execution.run_id,
+                status=status,
+                answer=answer,
+                error=None,
+                elapsed_time=self._clock() - start,
+            )
+        except AgentServiceRunTimeoutError as exc:
+            self._stop_timed_out_run(runtime_request, session_id, execution.run_id)
+            result = self._failed_result(session_id, execution.run_id, exc, self._clock() - start)
+            self._write_audit_and_commit(
+                app_model, account, trigger_context, WorkflowTriggerStatus.FAILED, result, celery_meta
+            )
+            return result
+        except AgentServiceRunError as exc:
+            result = self._failed_result(session_id, execution.run_id, exc, self._clock() - start)
+            self._write_audit_and_commit(
+                app_model, account, trigger_context, WorkflowTriggerStatus.FAILED, result, celery_meta
+            )
+            return result
+        finally:
+            execution.close()
+
+        self._write_audit_and_commit(
+            app_model,
+            account,
+            trigger_context,
+            WorkflowTriggerStatus.SUCCEEDED if status == "succeeded" else WorkflowTriggerStatus.FAILED,
+            result,
+            celery_meta,
+        )
+        return result
+
+    def _consume(self, execution: RuntimeRunExecution, deadline: float) -> tuple[str, str]:
+        answer: list[str] = []
+        for item in iter_until(execution, deadline, self._clock):
+            event = item.event
+            if event is None:
+                continue
+            if event.type == "text":
+                answer.append(str(event.payload.get("answer", "")))
+            elif event.type == "terminal":
+                code = str(event.payload.get("code", "runtime_error"))
+                if code != "completed":
+                    raise AgentServiceRunError(
+                        code,
+                        "Agent run failed.",
+                        int(event.payload.get("status", 500)),
+                        details=event.payload,
+                    )
+                return "".join(answer), "succeeded"
+        raise AgentServiceRunError("runtime_unavailable", "Agent run ended without a terminal event.", 409)
+
+    def _stop_timed_out_run(self, runtime_request: RuntimeRequest, session_id: str, run_id: str) -> None:
+        try:
+            self._facade.stop(
+                runtime_request,
+                StopTarget(session_id=session_id, run_id=run_id),
+                client_message_id=str(uuid4()),
+            )
+        except Exception:
+            logger.exception("Failed to stop timed-out Agent run session_id=%s run_id=%s", session_id, run_id)
+
+    def _failed_result(
+        self, session_id: str, run_id: str, exc: AgentServiceRunError, elapsed: float
+    ) -> TriggerRunResult:
+        return TriggerRunResult(
+            session_id=session_id,
+            run_id=run_id,
+            status="failed",
+            answer="",
+            error=json.dumps(exc.details, ensure_ascii=False) if exc.details else str(exc),
+            elapsed_time=elapsed,
+        )
+
+    def _write_audit_and_commit(
+        self,
+        app_model: Any,
+        account: Account,
+        trigger_context: TriggerContext,
+        status: WorkflowTriggerStatus,
+        run_result: TriggerRunResult,
+        celery_meta: CeleryMeta | None,
+    ) -> None:
+        with self._session_factory.create_session() as session:
+            _write_trigger_log(
+                session,
+                app_model=app_model,
+                account=account,
+                trigger_context=trigger_context,
+                status=status,
+                run_result=run_result,
+                celery_meta=celery_meta,
+            )
+            session.commit()

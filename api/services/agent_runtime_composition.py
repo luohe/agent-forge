@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import NoReturn
 
 import httpx
@@ -150,6 +151,16 @@ def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
         instances=_build_instances(),
         gateways=NodeSessionGatewayFactory(),
         takeover=RedisTakeoverRegistry(redis_client),
+    )
+
+
+def build_system_triggered_session_service():
+    from services.system_triggered_session_service import SystemTriggeredSessionService
+
+    return SystemTriggeredSessionService(
+        facade=build_agent_session_runtime_facade(),
+        session_factory=session_factory,
+        clock=time.monotonic,
     )
 
 

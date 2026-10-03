@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent, RuntimeRole, RuntimeStreamItem
 from models.account import AccountStatus, TenantAccountRole
 from models.enums import WorkflowTriggerStatus
+from services.agent_service_api_service import AgentServiceRunTimeoutError
 from services.system_triggered_session_service import (
     CeleryMeta,
+    SystemTriggeredSessionService,
     TriggerContext,
     TriggerRunResult,
     _resolve_tenant_owner,
@@ -29,6 +31,45 @@ def _app() -> SimpleNamespace:
 
 def _join(role: TenantAccountRole) -> SimpleNamespace:
     return SimpleNamespace(role=role, account_id="account-1", tenant_id="tenant-1")
+
+
+class Execution:
+    def __init__(self, events, run_id="run-1"):
+        self.run_id = run_id
+        self.events = iter(events)
+        self.closed = False
+
+    def __iter__(self):
+        return self.events
+
+    def close(self):
+        self.closed = True
+
+
+def event(kind: str, payload: dict, run_id="run-1"):
+    return RuntimeStreamItem.runtime_event(
+        RuntimeEvent(type=kind, session_id="session-1", run_id=run_id, payload=payload)
+    )
+
+
+def _facade(events=(), run_id="run-1"):
+    facade = Mock()
+    facade.create_session.return_value = SimpleNamespace(session_id="session-1")
+    facade.execute_run.return_value = Execution(events, run_id=run_id)
+    return facade
+
+
+def _db_session():
+    session = MagicMock()
+    return session
+
+
+def _session_factory(db_session=None):
+    db_session = db_session or _db_session()
+    factory = Mock()
+    factory.create_session.return_value = MagicMock()
+    factory.create_session.return_value.__enter__.return_value = db_session
+    return factory, db_session
 
 
 class TestTriggerContext:
@@ -200,3 +241,88 @@ class TestWriteTriggerLog:
         assert log.finished_at is None
         assert log.queue_name == ""
         assert log.celery_task_id is None
+
+
+class TestSystemTriggeredSessionService:
+    def _service(self, facade, factory):
+        return SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+    def _ctx(self, **kwargs):
+        defaults = {"trigger_type": "webhook", "text": "hello", "metadata": {"k": "v"}, "timeout": 60.0}
+        defaults.update(kwargs)
+        return TriggerContext(**defaults)
+
+    def test_successful_run_aggregates_answer_and_writes_audit(self):
+        facade = _facade([event("text", {"answer": "hello "}), event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        result = service.run(_app(), _account(), self._ctx())
+
+        assert result.status == "succeeded"
+        assert result.answer == "hello "
+        assert result.session_id == "session-1"
+        assert result.run_id == "run-1"
+        assert result.error is None
+
+        facade.create_session.assert_called_once()
+        runtime_input = facade.execute_run.call_args.args[2]
+        assert runtime_input.text == "hello"
+        assert runtime_input.response_mode == "blocking"
+
+        assert db_session.commit.called
+        written = db_session.add.call_args.args[0]
+        assert written.status.value == "succeeded"
+
+    def test_reuses_session_when_session_id_provided(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = self._service(facade, factory)
+
+        service.run(_app(), _account(), self._ctx(session_id="session-9"))
+
+        facade.create_session.assert_not_called()
+        assert facade.execute_run.call_args.args[1] == "session-9"
+
+    def test_failed_terminal_returns_failed_and_keeps_details(self):
+        payload = {"code": "provider_error", "status": 502, "message": "sk-secret"}
+        facade = _facade([event("terminal", payload)])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        result = service.run(_app(), _account(), self._ctx())
+
+        assert result.status == "failed"
+        assert result.answer == ""
+        assert "provider_error" in result.error
+
+        written = db_session.add.call_args.args[0]
+        assert written.status.value == "failed"
+        assert "provider_error" in written.error
+
+    def test_timeout_stops_target_run_and_returns_failed(self):
+        class TimedOut:
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise AgentServiceRunTimeoutError()
+
+        execution = Execution(TimedOut(), run_id="run-1")
+        facade = Mock()
+        facade.create_session.return_value = SimpleNamespace(session_id="session-1")
+        facade.execute_run.return_value = execution
+        factory, db_session = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+        result = service.run(_app(), _account(), self._ctx(timeout=10.0))
+
+        assert result.status == "failed"
+        assert result.error is not None
+
+        assert facade.stop.called
+        stop_target = facade.stop.call_args.args[1]
+        assert (stop_target.session_id, stop_target.run_id) == ("session-1", "run-1")
+
+        written = db_session.add.call_args.args[0]
+        assert written.status.value == "failed"
