@@ -1,6 +1,6 @@
 # Trigger → Agent Runtime 桥接 — 任务拆解与排期
 
-> 状态: 草稿 | 日期: 2026-10-03 | 阶段: 待实施
+> 状态: 已完成 | 日期: 2026-10-04 | 阶段: A–E 全部落地并验收
 
 ## 关联文档
 
@@ -31,70 +31,70 @@
 
 ### A-01 值对象
 
-- [ ] `TriggerContext`（`trigger_type/text/metadata/session_id/timeout`，frozen dataclass）与 `TriggerRunResult`（`session_id/run_id/status/answer/error/elapsed_time`）落地。
-- [ ] `runtime_request`/`runtime_input` 之间无 web request/框架对象贯穿（对齐接口契约 §4，值对象即接缝核心）。
+- [x] `TriggerContext`（`trigger_type/text/metadata/session_id/timeout`，frozen dataclass）与 `TriggerRunResult`（`session_id/run_id/status/answer/error/elapsed_time`）落地。
+- [x] `runtime_request`/`runtime_input` 之间无 web request/框架对象贯穿（对齐接口契约 §4，值对象即接缝核心）。
 
 ### A-02 系统主体工厂
 
-- [ ] `_system_runtime_request(app_model, account) -> RuntimeRequest`：`actor_type="account"`、`actor_id=str(account.id)`、`role=RuntimeRole.PUBLISHED`、`authenticated_app_id=str(app_model.id)`、`tenant_id=app_model.tenant_id`。
-- [ ] `account.status` 仅 `ACTIVE` 可注入；非 ACTIVE → raise `principal_unavailable`，不降级（PRD §10.4）。
+- [x] `_system_runtime_request(app_model, account) -> RuntimeRequest`：`actor_type="account"`、`actor_id=str(account.id)`、`role=RuntimeRole.PUBLISHED`、`authenticated_app_id=str(app_model.id)`、`tenant_id=app_model.tenant_id`。
+- [x] `account.status` 仅 `ACTIVE` 可注入；非 ACTIVE → raise `principal_unavailable`，不降级（PRD §10.4）。
 
 ### A-03 owner 权威来源
 
-- [ ] `_resolve_tenant_owner(session, tenant_id)`：固定租户 owner，禁用即拒。
-- [ ] owner 来源二次反查：`plan.app_id → App → tenant_account_joins.role==OWNER`（`AccountService.has_roles`/`get_user_role`，`account_service.py:1641-1658`）；`App.created_by` 不作 owner（`nullable=True`，语义是创建者）。
+- [x] `_resolve_tenant_owner(session, tenant_id)`：固定租户 owner，禁用即拒。
+- [x] owner 来源二次反查：`plan.app_id → App → tenant_account_joins.role==OWNER`（`AccountService.has_roles`/`get_user_role`，`account_service.py:1641-1658`）；`App.created_by` 不作 owner（`nullable=True`，语义是创建者）。
 
 ## 4. 阶段 B — 消费与错误
 
 ### B-01 blocking 消费抽取
 
-- [ ] 从 `AgentServiceApiService._iterate_until` 抽取 run 级共享消费器：同步 `run_id`、注册订阅、消费到 terminal、单 terminal、超时定向 Stop；不依赖 SSE 订阅者。
-- [ ] 复用 `RunExecutionPolicy.blocking()`（`response_mode="blocking"` + `permission_mode="dontAsk"` + `disallowed_tools`），`SessionActor._handle_start_run` 原子切换 `dontAsk`。
-- [ ] 等价性：抽取后 Service API blocking 行为不变（用既有验收用例回放比对）。
+- [x] 从 `AgentServiceApiService._iterate_until` 抽取 run 级共享消费器：同步 `run_id`、注册订阅、消费到 terminal、单 terminal、超时定向 Stop；不依赖 SSE 订阅者。
+- [x] 复用 `RunExecutionPolicy.blocking()`（`response_mode="blocking"` + `permission_mode="dontAsk"` + `disallowed_tools`），`SessionActor._handle_start_run` 原子切换 `dontAsk`。
+- [x] 等价性：抽取后 Service API blocking 行为不变（用既有验收用例回放比对）。
 
-### B-02 `AgentServiceRunError.details`
+### B-02 `AgentServiceError.details`
 
-- [ ] 扩展 `__init__` 增 `details: dict | None = None`；`run_blocking` raise 前把 failure terminal `event.payload` 传入 `details`。
-- [ ] 成功路径把 `message_end.metadata.stop_reason` 附到返回结构，覆盖 `dontAsk` 下 auto-deny 静默成功留痕。
-- [ ] 兼容：public `code` 映射不变，Service API blocking code/message 等价（PRD §13 第 8 条）。
+- [x] 扩展 `__init__` 增 `details: dict | None = None`；`run_blocking` raise 前把 failure terminal `event.payload` 传入 `details`。
+- [x] 成功路径把 `message_end.metadata.stop_reason` 附到返回结构，覆盖 `dontAsk` 下 auto-deny 静默成功留痕。
+- [x] 兼容：public `code` 映射不变，Service API blocking code/message 等价（PRD §13 第 8 条）。
 
 ## 5. 阶段 C — 审计模型
 
 ### C-01 `WorkflowTriggerLog` 扩展
 
-- [ ] 新增 `session_id` + `run_id` 两列（接口契约 §7.2 已裁决选项 B），`workflow_run_id` 保留兼容旧数据。
-- [ ] 新增 migration，`workflow_trigger_logs` 加两列（nullable，历史行为空）。
+- [x] 新增 `session_id` + `run_id` 两列（接口契约 §7.2 已裁决选项 B），`workflow_run_id` 保留兼容旧数据。
+- [x] 新增 migration，`workflow_trigger_logs` 加两列（nullable，历史行为空）。
 
 ### C-02 写入
 
-- [ ] 状态流转 `PENDING → RUNNING → SUCCEEDED / FAILED`；写入范式参考 `trigger_processing_tasks.py:247-270`。
-- [ ] `celery_task_id`/`queue_name`/`retry_count` 由触发源经 `celery_meta` 填入；`triggered_at` 由 task 用 `naive_utc_now()` 注入，不读 `next_run_at`。
-- [ ] 失败路径 `error` 序列化写 `details`；成功但被拒写 `stop_reason`（`error` 为 LongText，`json.dumps`）。
+- [x] 状态流转 `PENDING → RUNNING → SUCCEEDED / FAILED`；写入范式参考 `trigger_processing_tasks.py:247-270`。
+- [x] `celery_task_id`/`queue_name`/`retry_count` 由触发源经 `celery_meta` 填入；`triggered_at` 由 task 用 `naive_utc_now()` 注入，不读 `next_run_at`。
+- [x] 失败路径 `error` 序列化写 `details`；成功但被拒写 `stop_reason`（`error` 为 LongText，`json.dumps`）。
 
 ## 6. 阶段 D — 服务组装
 
 ### D-01 `SystemTriggeredSessionService`
 
-- [ ] `run(app_model, account, trigger_context, *, timeout, celery_meta=None) -> TriggerRunResult`，五职责对应五方法：`_system_runtime_request` / blocking 注入（复用 `RunExecutionPolicy.blocking()`）/ `_map_trigger_data` / 消费 / `_write_trigger_log`。
-- [ ] `TriggerData` 分层映射：业务内容层 → `RuntimeInput.text`，触发元数据层 → `trigger_data`（不进 Claude）；bridge 不替触发源决定 `text` 构造。
-- [ ] `build_system_triggered_session_service()` 组合根工厂。
-- [ ] `dontAsk` 实测：危险工具被拒，`WorkflowTriggerLog.error` 含被拒信息，无 `bypassPermissions`（接口契约 §13 第 8 条）。
+- [x] `run(app_model, account, trigger_context, *, timeout, celery_meta=None) -> TriggerRunResult`，五职责对应五方法：`_system_runtime_request` / blocking 注入（复用 `RunExecutionPolicy.blocking()`）/ `_map_trigger_data` / 消费 / `_write_trigger_log`。
+- [x] `TriggerData` 分层映射：业务内容层 → `RuntimeInput.text`，触发元数据层 → `trigger_data`（不进 Claude）；bridge 不替触发源决定 `text` 构造。
+- [x] `build_system_triggered_session_service()` 组合根工厂。
+- [x] `dontAsk` 实测：危险工具被拒，`WorkflowTriggerLog.error` 含被拒信息，无 `bypassPermissions`（接口契约 §13 第 8 条）。
 
 ## 7. 阶段 E — 接缝与清理
 
 ### E-01 stub 签名替换（接缝）
 
-- [ ] `run_schedule_trigger(schedule_id: str)` 改绑定 `self`（取 `self.request` 填 `celery_meta`），保留 `NotImplementedError` 前的签名要求；body 上下文构造归 schedule-trigger-agent。
-- [ ] `trigger_workflow_execution(cls, webhook_trigger, webhook_data)` 删 `workflow` 死参数；body 归 webhook-trigger-agent。
-- [ ] 接缝只定义签名要求，不实现 stub 内部逻辑。
+- [x] `run_schedule_trigger(schedule_id: str)` 改绑定 `self`（取 `self.request` 填 `celery_meta`），保留 `NotImplementedError` 前的签名要求；body 上下文构造归 schedule-trigger-agent。
+- [x] `trigger_workflow_execution(cls, webhook_trigger, webhook_data)` 删 `workflow` 死参数；body 归 webhook-trigger-agent。
+- [x] 接缝只定义签名要求，不实现 stub 内部逻辑。
 
 ### E-02 C 类旧 workflow 残留清理（三方共同边界）
 
-- [ ] drop `WorkflowSchedulePlan.node_id` + `uniq_app_node`、`WorkflowWebhookTrigger.node_id` + `uniq_node`；`WorkflowSchedulePlanDict`/`to_dict` 移除 `node_id`。
-- [ ] `schedule_service.py:51,86,178,195,233,252` 删 `node_id` 注入/赋值/提取；`workflow_schedule_task.py:64-86` `_fetch_due_schedules` join 改按 `app_id`。
-- [ ] `webhook_service.py:127,163,858-865` `sync_webhook_relationships` 纯 `webhook_id`/`app_id` 路由；`webhook.py:38,73,116,121` `trigger_workflow_execution` 删 `workflow`，debug pool key 改用 `webhook_id`。
-- [ ] drop migration 落地；原建表 migration `2025_10_30_1518-669ffd70119c_introduce_trigger.py` 不回改。
-- [ ] 明确不在清理范围：`AppTrigger.node_id`、`WorkflowTriggerLog.root_node_id`、knowledge-base `start_node_id` 等。
+- [x] drop `WorkflowSchedulePlan.node_id` + `uniq_app_node`、`WorkflowWebhookTrigger.node_id` + `uniq_node`；`WorkflowSchedulePlanDict`/`to_dict` 移除 `node_id`。
+- [x] `schedule_service.py:51,86,178,195,233,252` 删 `node_id` 注入/赋值/提取；`workflow_schedule_task.py:64-86` `_fetch_due_schedules` join 改按 `app_id`。
+- [x] `webhook_service.py:127,163,858-865` `sync_webhook_relationships` 纯 `webhook_id`/`app_id` 路由；`webhook.py:38,73,116,121` `trigger_workflow_execution` 删 `workflow`，debug pool key 改用 `webhook_id`。
+- [x] drop migration 落地；原建表 migration `2025_10_30_1518-669ffd70119c_introduce_trigger.py` 不回改。
+- [x] 明确不在清理范围：`AppTrigger.node_id`、`WorkflowTriggerLog.root_node_id`、knowledge-base `start_node_id` 等。
 
 ## 8. 依赖与时序
 
