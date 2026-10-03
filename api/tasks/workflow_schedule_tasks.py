@@ -10,6 +10,8 @@ Exit condition: AgentForge runtime supports scheduled agent execution.
 from celery import shared_task
 
 
-@shared_task(queue="triggered_workflow_dispatcher")
-def run_schedule_trigger(schedule_id: str) -> None:
+@shared_task(queue="triggered_workflow_dispatcher", bind=True)
+def run_schedule_trigger(self, schedule_id: str) -> None:
+    # Trigger source fills ``celery_meta`` from ``self.request`` (task_id / retries /
+    # delivery_info routing key) before calling the shared session service.
     raise NotImplementedError("Workflow engine removed: schedule trigger execution requires AgentForge runtime")
