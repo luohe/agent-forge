@@ -8,8 +8,8 @@
 - 目标形态: [modules-runtime](../../目标形态/modules-runtime.md)（2. 定时任务调度，:56-165）
 - 共享底座（强依赖）: [trigger-agent-runtime-bridge](./trigger-agent-runtime-bridge.md)（事件触发 Agent Session 的统一入口）
 - 债务来源: [post-deletion-debt](./post-deletion-debt.md)
-- PRD: 待创建
-- TRD: 待创建
+- PRD: [schedule-trigger-agent](../02-PRD/schedule-trigger-agent.md)
+- TRD: [schedule-trigger-agent-backend](../03-TRD/schedule-trigger-agent-backend.md)
 
 ---
 
