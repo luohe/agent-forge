@@ -55,6 +55,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkRuntimePort,
     SdkSystemNotice,
     SdkTextDelta,
+    SdkThinkingDelta,
     SdkToolEvent,
 )
 from core.agent_sdk.permission_modes import (
@@ -686,7 +687,9 @@ class SessionActor:
         except Exception as error:
             await self._fail_run_streams(code="runtime_error", message=str(error))
 
-    async def _project(self, message: SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice) -> None:
+    async def _project(
+        self, message: SdkTextDelta | SdkThinkingDelta | SdkToolEvent | SdkResult | SdkSystemNotice
+    ) -> None:
         # System notices are not tied to a run (init / task_* / rate_limit / ...):
         # emit straight through, unaffected by run bookkeeping or aborting state.
         # Claude Code reports internally-triggered mode transitions (for example,
@@ -766,6 +769,22 @@ class SessionActor:
                 self._run_output_counts[run_id] = self._run_output_counts.get(run_id, 0) + 1
             await self._emit(
                 sse_events.message_delta(
+                    session_id=self._session_id,
+                    run_id=run_id,
+                    sequence=self._next_seq(),
+                    text=message.text,
+                    sdk_session_id=self._sdk_session_id,
+                    sdk_uuid=message.uuid,
+                    message_id=message.message_id,
+                    parent_tool_use_id=message.parent_tool_use_id,
+                )
+            )
+            await self._reconcile_absorbed_runs()
+        elif isinstance(message, SdkThinkingDelta):
+            if run_id is not None:
+                self._run_output_counts[run_id] = self._run_output_counts.get(run_id, 0) + 1
+            await self._emit(
+                sse_events.thinking_delta(
                     session_id=self._session_id,
                     run_id=run_id,
                     sequence=self._next_seq(),

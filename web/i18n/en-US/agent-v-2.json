@@ -245,6 +245,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Pending",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} completed · {{active}} active · {{pending}} pending",
   "agentDetail.configure.preview.taskList.title": "Task list",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Preview",
   "agentDetail.configure.preview.unavailable.description": "The preview environment is starting up or temporarily unavailable. Please try again in a moment.",
   "agentDetail.configure.preview.unavailable.retry": "Retry",

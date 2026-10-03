@@ -44,6 +44,13 @@ def test_accepted_event_becomes_message_accepted() -> None:
     assert wire["client_message_id"] == "c-1"
 
 
+def test_thinking_event_keeps_its_wire_name() -> None:
+    delta = encode_session_event(_event("thinking", {"thinking": "plan", "message_id": "m-1"}))
+
+    assert delta["event"] == "thinking"
+    assert delta["thinking"] == "plan"
+
+
 def test_tool_event_becomes_agent_thought() -> None:
     wire = encode_session_event(_event("tool", {"kind": "tool_use", "tool_use_id": "t-1"}))
 

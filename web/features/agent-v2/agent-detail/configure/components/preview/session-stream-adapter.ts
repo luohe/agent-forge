@@ -11,6 +11,7 @@
 export type SessionStreamEventName =
   | 'message_accepted'
   | 'message'
+  | 'thinking'
   | 'agent_thought'
   | 'message_end'
   | 'message_committed'
@@ -49,6 +50,8 @@ export type SessionStreamEvent = {
   sdkUuid: string | null
   code?: string
   answer?: string
+  // Incremental thinking text from a `thinking` event.
+  thinking?: string
   clientMessageId?: string
   userMessageUuid?: string
   // Structured tool activity, promoted from an `agent_thought` payload.
@@ -168,6 +171,8 @@ export function parseSessionEvent(line: string): SessionStreamEvent | null {
     sdkUuid: typeof payload.sdk_uuid === 'string' ? payload.sdk_uuid : null,
     code,
     answer: typeof payload.answer === 'string' ? payload.answer : undefined,
+    thinking:
+      event === 'thinking' && typeof payload.thinking === 'string' ? payload.thinking : undefined,
     clientMessageId:
       typeof payload.client_message_id === 'string' ? payload.client_message_id : undefined,
     userMessageUuid:

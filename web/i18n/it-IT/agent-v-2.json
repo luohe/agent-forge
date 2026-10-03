@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "In sospeso",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} completate · {{active}} attive · {{pending}} in sospeso",
   "agentDetail.configure.preview.taskList.title": "Elenco attività",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Anteprima",
   "agentDetail.configure.preview.unavailable.description": "L’ambiente di anteprima si sta avviando o è temporaneamente non disponibile. Riprova tra poco.",
   "agentDetail.configure.preview.unavailable.retry": "Riprova",

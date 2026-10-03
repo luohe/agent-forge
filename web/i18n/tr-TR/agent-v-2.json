@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Bekliyor",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} tamamlandı · {{active}} etkin · {{pending}} bekliyor",
   "agentDetail.configure.preview.taskList.title": "Görev listesi",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Önizleme",
   "agentDetail.configure.preview.unavailable.description": "Önizleme ortamı başlatılıyor veya geçici olarak kullanılamıyor. Lütfen birazdan yeniden deneyin.",
   "agentDetail.configure.preview.unavailable.retry": "Yeniden dene",

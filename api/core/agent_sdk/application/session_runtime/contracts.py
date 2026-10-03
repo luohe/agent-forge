@@ -81,6 +81,7 @@ class RuntimeEvent(BaseModel):
         "accepted",
         "committed",
         "text",
+        "thinking",
         "tool",
         "system",
         "terminal",

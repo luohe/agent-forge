@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "대기 중",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} 완료 · {{active}} 진행 중 · {{pending}} 대기 중",
   "agentDetail.configure.preview.taskList.title": "작업 목록",
+  "agentDetail.configure.preview.thinking": "생각",
   "agentDetail.configure.preview.title": "미리보기",
   "agentDetail.configure.preview.unavailable.description": "미리 보기 환경이 시작 중이거나 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
   "agentDetail.configure.preview.unavailable.retry": "다시 시도",

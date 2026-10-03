@@ -36,6 +36,7 @@ _EVENT_TYPES: dict[str, Any] = {
     "message_accepted": "accepted",
     "message_committed": "committed",
     "message": "text",
+    "thinking": "thinking",
     "agent_thought": "tool",
     "message_end": "terminal",
     "error": "terminal",

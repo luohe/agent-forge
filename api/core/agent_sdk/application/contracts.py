@@ -63,6 +63,7 @@ SseEventName = Literal[
     "message_accepted",  # first event, message enqueued
     "message_committed",  # SDK accepted user content and assigned its UUID
     "message",  # answer text delta (only from StreamEvent text_delta), incremental
+    "thinking",  # thinking text delta (StreamEvent thinking_delta), incremental
     "agent_thought",  # tool call / result, correlated by tool_use_id
     "message_end",  # current Run finished (usage/model/stop_reason metadata); Session stays open
     "error",  # failure or neutral Stop (agent_stopped, status=499)

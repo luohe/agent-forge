@@ -1,5 +1,5 @@
 import type { PreviewChatMessage } from '../hooks/use-agent-session'
-import { toThreadMessageLike } from '../preview-message-converter'
+import { PREVIEW_THINKING_TOOL_NAME, toThreadMessageLike } from '../preview-message-converter'
 
 function msg(overrides: Partial<PreviewChatMessage> & { id: string }): PreviewChatMessage {
   return {
@@ -11,6 +11,8 @@ function msg(overrides: Partial<PreviewChatMessage> & { id: string }): PreviewCh
     toolInvocations: overrides.toolInvocations,
     taskList: overrides.taskList,
     attachments: overrides.attachments,
+    info: overrides.info,
+    thinking: overrides.thinking,
   }
 }
 
@@ -213,6 +215,27 @@ describe('toThreadMessageLike', () => {
         artifact: { previewStatus: 'error' },
         isError: true,
       },
+    ])
+  })
+
+  it('places thinking from info ahead of the answer', () => {
+    const out = toThreadMessageLike(
+      msg({
+        id: 'a1',
+        content: 'done',
+        info: [{ message: { content: [{ type: 'thinking', thinking: 'plan the edit' }] } }],
+      }),
+    )
+    expect(out.content).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'thinking:a1',
+        toolName: PREVIEW_THINKING_TOOL_NAME,
+        args: {},
+        result: null,
+        artifact: { kind: 'preview-thinking', thinking: 'plan the edit', streaming: false },
+      },
+      { type: 'text', text: 'done' },
     ])
   })
 

@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "En attente",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} terminées · {{active}} actives · {{pending}} en attente",
   "agentDetail.configure.preview.taskList.title": "Liste des tâches",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Aperçu",
   "agentDetail.configure.preview.unavailable.description": "L’environnement d’aperçu démarre ou est temporairement indisponible. Veuillez réessayer dans un instant.",
   "agentDetail.configure.preview.unavailable.retry": "Réessayer",

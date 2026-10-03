@@ -34,6 +34,8 @@ export type ToolInvocation = {
   parentToolUseId?: string | null
   // Subagent activity nested under a Task/Agent tool call.
   childText?: string
+  // In-progress subagent thinking, accumulated from `thinking` deltas.
+  childThinking?: string
   children?: ToolInvocation[]
 }
 
@@ -77,6 +79,8 @@ export type AssistantMessageDraft = {
   content: string
   toolInvocations: ToolInvocation[]
   status: 'streaming' | 'done' | 'error'
+  // In-progress thinking tail accumulated from `thinking` deltas.
+  thinking: string
 }
 
 export type SessionState = {
@@ -209,6 +213,18 @@ function appendChildText(
   )
 }
 
+function appendChildThinking(
+  invocations: ToolInvocation[],
+  parentToolUseId: string,
+  text: string,
+): ToolInvocation[] {
+  return invocations.map((inv) =>
+    inv.toolUseId === parentToolUseId
+      ? { ...inv, childThinking: (inv.childThinking ?? '') + text }
+      : inv,
+  )
+}
+
 function assistantMessageId(event: SessionStreamEvent): string | null {
   if (event.messageId) return event.messageId
   return event.runId ? `run-${event.runId}` : null
@@ -233,10 +249,29 @@ function updateAssistantMessage(
   const current: AssistantMessageDraft =
     index >= 0
       ? messages[index]!
-      : { id, runId: event.runId, content: '', toolInvocations: [], status: 'streaming' }
+      : {
+          id,
+          runId: event.runId,
+          content: '',
+          toolInvocations: [],
+          status: 'streaming',
+          thinking: '',
+        }
 
   let next = current
-  if (event.event === 'message') {
+  if (event.event === 'thinking') {
+    const text = event.thinking ?? ''
+    next = event.parentToolUseId
+      ? {
+          ...current,
+          toolInvocations: appendChildThinking(
+            current.toolInvocations,
+            event.parentToolUseId,
+            text,
+          ),
+        }
+      : { ...current, thinking: current.thinking + text }
+  } else if (event.event === 'message') {
     if (event.parentToolUseId) {
       next = {
         ...current,
@@ -324,6 +359,23 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
       }
       if (event.runId === base.currentRunId || base.queuedRunIds.includes(event.runId)) return base
       return { ...base, queuedRunIds: [...base.queuedRunIds, event.runId], isRunning: true }
+    }
+
+    case 'thinking': {
+      const active = resumeInFlightRun(base, event.runId)
+      if (event.runId !== null && event.runId !== active.currentRunId) return active
+      const assistantMessages = updateAssistantMessage(active.assistantMessages, event)
+      if (event.runId === null) return { ...active, assistantMessages }
+      if (!event.parentToolUseId) return { ...active, assistantMessages }
+      return {
+        ...active,
+        assistantMessages,
+        toolInvocations: appendChildThinking(
+          active.toolInvocations,
+          event.parentToolUseId,
+          event.thinking ?? '',
+        ),
+      }
     }
 
     case 'message': {

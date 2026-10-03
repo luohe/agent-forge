@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Ожидает",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} выполнено · {{active}} активных · {{pending}} ожидают",
   "agentDetail.configure.preview.taskList.title": "Список задач",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Предпросмотр",
   "agentDetail.configure.preview.unavailable.description": "Среда предпросмотра запускается или временно недоступна. Повторите попытку через мгновение.",
   "agentDetail.configure.preview.unavailable.retry": "Повторить",

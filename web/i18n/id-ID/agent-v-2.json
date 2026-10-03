@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Tertunda",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} selesai · {{active}} aktif · {{pending}} tertunda",
   "agentDetail.configure.preview.taskList.title": "Daftar tugas",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Pratinjau",
   "agentDetail.configure.preview.unavailable.description": "Lingkungan pratinjau sedang dimulai atau sementara tidak tersedia. Coba lagi sebentar lagi.",
   "agentDetail.configure.preview.unavailable.retry": "Coba lagi",

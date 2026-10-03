@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "معلّقة",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} مكتملة · {{active}} نشطة · {{pending}} معلّقة",
   "agentDetail.configure.preview.taskList.title": "قائمة المهام",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "معاينة",
   "agentDetail.configure.preview.unavailable.description": "بيئة المعاينة قيد التشغيل أو غير متوفرة مؤقتًا. يرجى المحاولة مرة أخرى بعد قليل.",
   "agentDetail.configure.preview.unavailable.retry": "إعادة المحاولة",

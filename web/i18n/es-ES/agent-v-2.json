@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Pendiente",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} completadas · {{active}} activas · {{pending}} pendientes",
   "agentDetail.configure.preview.taskList.title": "Lista de tareas",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Vista previa",
   "agentDetail.configure.preview.unavailable.description": "El entorno de vista previa se está iniciando o no está disponible temporalmente. Vuelve a intentarlo en un momento.",
   "agentDetail.configure.preview.unavailable.retry": "Reintentar",

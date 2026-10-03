@@ -48,9 +48,10 @@ export type PreviewChatMessage = {
   toolInvocations?: ToolInvocation[]
   taskList?: PreviewTask[]
   attachments?: MessageAttachment[]
-  // Official session messages for this row. The thread does not read this;
-  // later UI can.
+  // Official session messages for this row. Thinking is read from here once
+  // the finished message exists. `thinking` is only the in-progress tail.
   info?: unknown
+  thinking?: string
 }
 
 export type SendMessageInput = {
@@ -210,6 +211,7 @@ function mergeToolInvocations(
       status: live.status === 'running' && tool.status !== 'running' ? tool.status : live.status,
       parentToolUseId: live.parentToolUseId ?? tool.parentToolUseId,
       childText: live.childText ?? tool.childText,
+      childThinking: live.childThinking !== undefined ? live.childThinking : tool.childThinking,
       ...(children.length > 0 ? { children } : {}),
     }
   })
@@ -393,12 +395,18 @@ export function useAgentSession({
       let changed = false
       const merged = [...items]
       for (const [messageIndex, message] of next.assistantMessages.entries()) {
-        if (message.content === '' && message.toolInvocations.length === 0) continue
+        if (
+          message.content === '' &&
+          message.toolInvocations.length === 0 &&
+          message.thinking === ''
+        )
+          continue
         const projected: PreviewChatMessage = {
           id: message.id,
           role: 'assistant',
           content: message.content,
           status: message.status,
+          thinking: message.thinking,
           ...(message.toolInvocations.length > 0
             ? { toolInvocations: message.toolInvocations }
             : {}),
@@ -442,6 +450,7 @@ export function useAgentSession({
             ...existing,
             content: mergeStreamedContent(existing.content, message.content),
             status: message.status,
+            thinking: message.thinking,
             ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
           }
         }

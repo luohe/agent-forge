@@ -80,6 +80,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkRuntimePort,
     SdkSystemNotice,
     SdkTextDelta,
+    SdkThinkingDelta,
     SdkToolEvent,
 )
 from core.agent_sdk.permission_modes import SdkPermissionMode, SessionPermissionMode, is_available_permission_mode
@@ -421,6 +422,17 @@ class SdkMessageTranslator:
         if event.get("type") == "message_start":
             inner = event.get("message")
             self._stream_message_id = inner.get("id") if isinstance(inner, dict) else None
+        thinking = _extract_thinking_delta(message.event)
+        if thinking is not None:
+            return [
+                SdkThinkingDelta(
+                    text=thinking,
+                    uuid=message.uuid,
+                    sdk_session_id=message.session_id,
+                    message_id=self._stream_message_id,
+                    parent_tool_use_id=message.parent_tool_use_id,
+                )
+            ]
         text = _extract_text_delta(message.event)
         if text is None:
             return []
@@ -498,6 +510,20 @@ class SdkMessageTranslator:
                 sdk_session_id=message.session_id,
             )
         ]
+
+
+def _extract_thinking_delta(event: dict[str, Any]) -> str | None:
+    """Pull incremental thinking from a raw Anthropic ``content_block_delta`` event.
+
+    ``signature_delta`` is ignored. The signature never crosses the wire.
+    """
+    if event.get("type") != "content_block_delta":
+        return None
+    delta = event.get("delta")
+    if not isinstance(delta, dict) or delta.get("type") != "thinking_delta":
+        return None
+    text = delta.get("thinking")
+    return text if isinstance(text, str) and text else None
 
 
 def _extract_text_delta(event: dict[str, Any]) -> str | None:

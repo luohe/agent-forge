@@ -27,6 +27,7 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     TextBlock,
+    ThinkingBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -43,6 +44,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkResult,
     SdkTextDelta,
+    SdkThinkingDelta,
     SdkToolEvent,
 )
 
@@ -331,6 +333,54 @@ def test_partial_delta_maps_to_text_delta_with_uuid_and_session() -> None:
     assert msg.text == "hi"
     assert msg.uuid == "se-9"
     assert msg.sdk_session_id == "sdk-42"
+
+
+def test_thinking_delta_is_forwarded_and_signature_delta_is_dropped() -> None:
+    translator = SdkMessageTranslator()
+    start = StreamEvent(
+        uuid="se-1",
+        session_id="sdk-1",
+        event={"type": "message_start", "message": {"id": "msg-1"}},
+    )
+    thinking = StreamEvent(
+        uuid="se-2",
+        session_id="sdk-1",
+        event={
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": "plan"},
+        },
+    )
+    signature = StreamEvent(
+        uuid="se-3",
+        session_id="sdk-1",
+        event={
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "signature_delta", "signature": "secret"},
+        },
+    )
+    translator.translate(start)
+    out = translator.translate(thinking)
+    assert translator.translate(signature) == []
+    assert len(out) == 1
+    assert isinstance(out[0], SdkThinkingDelta)
+    assert out[0].text == "plan"
+    assert out[0].message_id == "msg-1"
+
+
+def test_complete_assistant_message_does_not_reemit_thinking() -> None:
+    translator = SdkMessageTranslator()
+    message = AssistantMessage(
+        content=[ThinkingBlock(thinking="plan the edit", signature="secret"), TextBlock(text="done")],
+        model="glm",
+        session_id="sdk-1",
+        uuid="am-9",
+        message_id="msg-9",
+    )
+    out = translator.translate(message)
+    assert not any(isinstance(item, SdkThinkingDelta) for item in out)
+    assert [item.text for item in out if isinstance(item, SdkTextDelta)] == ["done"]
 
 
 def test_tool_use_block_maps_to_tool_event() -> None:

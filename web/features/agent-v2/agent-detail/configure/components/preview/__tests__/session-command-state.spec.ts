@@ -18,6 +18,7 @@ function evt(
     sdkUuid: overrides.sdkUuid ?? null,
     code: overrides.code,
     answer: overrides.answer,
+    thinking: overrides.thinking,
     clientMessageId: overrides.clientMessageId,
     tool: overrides.tool,
     messageId: overrides.messageId ?? null,
@@ -518,6 +519,7 @@ describe('reduceSessionState', () => {
       content: 'background done',
       toolInvocations: [],
       status: 'streaming',
+      thinking: '',
     })
   })
 
@@ -841,5 +843,19 @@ describe('reduceSessionState — HITL interactions and runtime state', () => {
       availablePermissionModes: ['default', 'plan'],
       availableModels: ['claude-sonnet-5'],
     })
+  })
+
+  it('appends thinking deltas onto the assistant message', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0 }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'thinking', sequence: 1, messageId: 'm1', thinking: 'plan' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'thinking', sequence: 2, messageId: 'm1', thinking: ' the edit' }),
+    )
+    expect(s.assistantMessages[0]).toMatchObject({ id: 'm1', thinking: 'plan the edit' })
   })
 })

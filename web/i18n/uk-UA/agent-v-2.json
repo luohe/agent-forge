@@ -244,6 +244,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Очікує",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} виконано · {{active}} активних · {{pending}} очікують",
   "agentDetail.configure.preview.taskList.title": "Список завдань",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Перегляд",
   "agentDetail.configure.preview.unavailable.description": "Середовище попереднього перегляду запускається або тимчасово недоступне. Повторіть спробу за мить.",
   "agentDetail.configure.preview.unavailable.retry": "Повторити",

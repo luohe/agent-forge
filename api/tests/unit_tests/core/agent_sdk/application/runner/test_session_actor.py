@@ -27,6 +27,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkResult,
     SdkSystemNotice,
     SdkTextDelta,
+    SdkThinkingDelta,
     SdkToolEvent,
 )
 from core.agent_sdk.application.runner.session_actor import _PING, SessionActor
@@ -64,7 +65,9 @@ class FakeRuntimeSession:
                 item = await self._queue.get()
                 if item is self._closed:
                     return
-                assert isinstance(item, (SdkTextDelta, SdkToolEvent, SdkResult, SdkSystemNotice))
+                assert isinstance(
+                    item, (SdkTextDelta, SdkThinkingDelta, SdkToolEvent, SdkResult, SdkSystemNotice)
+                )
                 yield item
 
         return _gen()
@@ -99,6 +102,22 @@ class FakeRuntimeSession:
             SdkTextDelta(
                 text=text,
                 uuid=uuid,
+                sdk_session_id="sdk-123",
+                message_id=message_id,
+                parent_tool_use_id=parent_tool_use_id,
+            )
+        )
+
+    async def emit_thinking(
+        self,
+        text: str,
+        *,
+        message_id: str | None = None,
+        parent_tool_use_id: str | None = None,
+    ) -> None:
+        await self._queue.put(
+            SdkThinkingDelta(
+                text=text,
                 sdk_session_id="sdk-123",
                 message_id=message_id,
                 parent_tool_use_id=parent_tool_use_id,
@@ -754,6 +773,25 @@ def test_message_events_are_incremental_deltas() -> None:
         events = await h.collect()
         deltas = [e.payload["answer"] for e in events if e.event == "message"]
         assert deltas == ["Hel", "lo"]
+
+    asyncio.run(run())
+
+
+def test_thinking_deltas_are_forwarded() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("think"))
+        await h.runtime.emit_thinking("Let", message_id="msg-1")
+        await h.runtime.emit_thinking(" me", message_id="msg-1")
+        await h.runtime.emit_success_result("ok")
+
+        events = await h.collect()
+        thinking = [event.payload["thinking"] for event in events if event.event == "thinking"]
+        assert thinking == ["Let", " me"]
+        assert not any(event.event == "message_info" for event in events)
+        assert any(event.event == "message_end" for event in events)
 
     asyncio.run(run())
 

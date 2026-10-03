@@ -105,6 +105,29 @@ def message_delta(
     )
 
 
+def thinking_delta(
+    *,
+    session_id: str,
+    run_id: str | None,
+    sequence: int,
+    text: str,
+    sdk_session_id: str | None = None,
+    sdk_uuid: str | None = None,
+    message_id: str | None = None,
+    parent_tool_use_id: str | None = None,
+) -> SseEvent:
+    """Incremental assistant thinking (from a single ``thinking_delta``)."""
+    return SseEvent(
+        event="thinking",
+        session_id=session_id,
+        sdk_session_id=sdk_session_id,
+        run_id=run_id,
+        sequence=sequence,
+        sdk_uuid=sdk_uuid,
+        payload={"thinking": text, "message_id": message_id, "parent_tool_use_id": parent_tool_use_id},
+    )
+
+
 def agent_thought(
     *,
     session_id: str,

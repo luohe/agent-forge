@@ -146,6 +146,7 @@ GET /console/api/agent/{agent_id}/preview/sessions/{session_id}/events
 ```text
 message_accepted   # 首事件，消息已入队
 message            # answer 文本增量（只来自 StreamEvent text_delta）
+thinking           # 思考增量（只来自 StreamEvent thinking_delta）；signature_delta 不转发。完整 AssistantMessage 不再另发一份
 agent_thought      # 工具调用/结果，关联键 tool_use_id
 message_end        # 当前 Run 成功结束（usage/model/stop_reason 等 metadata），Session 不结束
 error              # 失败或中性 Stop（agent_stopped，status=499）
@@ -153,6 +154,8 @@ system             # init、rate-limit、conversation-reset、hook、mirror-erro
 ```
 
 - `answer` 为增量，非累计；完整 AssistantMessage.TextBlock 与 ResultMessage.result 不重复追加。
+- `thinking` 为增量，实时回复只靠这些增量显示。子代理（带 `parent_tool_use_id`）的思考挂在父工具卡片上。刷新后的历史思考从 `info` 读取，不从这条实时事件补。
+- SDK 原始消息与翻译结果尚未逐字段对账，见 [翻译层对账缺陷](../11-系统缺陷/agent-session-sdk-translation-gap.md)。
 - 当前无 SSE replay：断线期间事件不会补发，`sequence` 也不能作为跨 actor 的续传游标；客户端在 Actor 重建或后续实现 history hydration 时必须重置已见 sequence 水位。
 - 当前无自动 hydration：前端建立/重建 events 连接不会自动调用历史接口合并缺失消息；需要显式刷新/读取 history，且仍不等价于事件 replay。
 - Session SSE 是独立订阅通道，不再是“每个 Run 绑定发起 POST 响应”的流。
