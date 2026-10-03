@@ -1408,6 +1408,10 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Maximum schedules to dispatch per tick (0=unlimited, circuit breaker)",
         default=0,
     )
+    SCHEDULE_TRIGGER_TIMEOUT: int = Field(
+        description="Total timeout in seconds for a single system-triggered scheduled Agent run",
+        default=600,
+    )
 
     # API token last_used_at batch update
     ENABLE_API_TOKEN_LAST_USED_UPDATE_TASK: bool = Field(

@@ -236,6 +236,13 @@ def init_app(app: DifyApp) -> Celery:
             "schedule": timedelta(minutes=dify_config.TRIGGER_PROVIDER_REFRESH_INTERVAL),
         }
 
+    if dify_config.ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK:
+        imports.append("schedule.workflow_schedule_task")
+        beat_schedule["poll_workflow_schedules"] = {
+            "task": "schedule.workflow_schedule_task.poll_workflow_schedules",
+            "schedule": timedelta(minutes=dify_config.WORKFLOW_SCHEDULE_POLLER_INTERVAL),
+        }
+
     if dify_config.ENABLE_API_TOKEN_LAST_USED_UPDATE_TASK:
         imports.append("schedule.update_api_token_last_used_task")
         beat_schedule["batch_update_api_token_last_used"] = {

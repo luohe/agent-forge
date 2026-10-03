@@ -1,24 +1,16 @@
-import json
 import logging
 from datetime import datetime
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.trigger.constants import TRIGGER_SCHEDULE_NODE_TYPE
 from core.workflow.nodes.trigger_schedule.entities import (
     ScheduleConfig,
     SchedulePlanUpdate,
-    TriggerScheduleNodeData,
     VisualConfig,
 )
 from core.workflow.nodes.trigger_schedule.exc import ScheduleConfigError, ScheduleNotFoundError
-from graphon.entities.graph_config import NodeConfigDict
 from libs.schedule_utils import calculate_next_run_at, convert_12h_to_24h
-from models.account import Account, TenantAccountJoin
 from models.trigger import WorkflowSchedulePlan
-from models.workflow import Workflow
-from services.errors.account import AccountNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -115,34 +107,6 @@ class ScheduleService:
         session.flush()
 
     @staticmethod
-    def get_tenant_owner(tenant_id: str, *, session: Session) -> Account:
-        """
-        Returns an account to execute scheduled workflows on behalf of the tenant.
-        Prioritizes owner over admin to ensure proper authorization hierarchy.
-        """
-        result = session.execute(
-            select(TenantAccountJoin)
-            .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.role == "owner")
-            .limit(1)
-        ).scalar_one_or_none()
-
-        if not result:
-            # Owner may not exist in some tenant configurations, fallback to admin
-            result = session.execute(
-                select(TenantAccountJoin)
-                .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.role == "admin")
-                .limit(1)
-            ).scalar_one_or_none()
-
-        if result:
-            account = session.get(Account, result.account_id)
-            if not account:
-                raise AccountNotFoundError(f"Account not found: {result.account_id}")
-            return account
-        else:
-            raise AccountNotFoundError(f"Account not found for tenant: {tenant_id}")
-
-    @staticmethod
     def update_next_run_at(schedule_id: str, *, session: Session) -> datetime:
         """
         Advances the schedule to its next execution time after a successful trigger.
@@ -161,91 +125,6 @@ class ScheduleService:
         schedule.next_run_at = next_run_at
         session.flush()
         return next_run_at
-
-    @staticmethod
-    def to_schedule_config(node_config: NodeConfigDict) -> ScheduleConfig:
-        """
-        Converts user-friendly visual schedule settings to cron expression.
-        Maintains consistency with frontend UI expectations while supporting croniter's extended syntax.
-        """
-        node_data = TriggerScheduleNodeData.model_validate(node_config["data"], from_attributes=True)
-        mode = node_data.mode
-        timezone = node_data.timezone
-
-        cron_expression = None
-        if mode == "cron":
-            cron_expression = node_data.cron_expression
-            if not cron_expression:
-                raise ScheduleConfigError("Cron expression is required for cron mode")
-        elif mode == "visual":
-            frequency = str(node_data.frequency or "")
-            if not frequency:
-                raise ScheduleConfigError("Frequency is required for visual mode")
-            visual_config = VisualConfig.model_validate(node_data.visual_config or {})
-            cron_expression = ScheduleService.visual_to_cron(frequency=frequency, visual_config=visual_config)
-            if not cron_expression:
-                raise ScheduleConfigError("Cron expression is required for visual mode")
-        else:
-            raise ScheduleConfigError(f"Invalid schedule mode: {mode}")
-        return ScheduleConfig(cron_expression=cron_expression, timezone=timezone)
-
-    @staticmethod
-    def extract_schedule_config(workflow: Workflow) -> ScheduleConfig | None:
-        """
-        Extracts schedule configuration from workflow graph.
-
-        Searches for the first schedule trigger node in the workflow and converts
-        its configuration (either visual or cron mode) into a unified ScheduleConfig.
-
-        Args:
-            workflow: The workflow containing the graph definition
-
-        Returns:
-            ScheduleConfig if a valid schedule node is found, None if no schedule node exists
-
-        Raises:
-            ScheduleConfigError: If graph parsing fails or schedule configuration is invalid
-
-        Note:
-            Currently only returns the first schedule node found.
-            Multiple schedule nodes in the same workflow are not supported.
-        """
-        try:
-            graph_data = workflow.graph_dict
-        except (json.JSONDecodeError, TypeError, AttributeError) as e:
-            raise ScheduleConfigError(f"Failed to parse workflow graph: {e}")
-
-        if not graph_data:
-            raise ScheduleConfigError("Workflow graph is empty")
-
-        nodes = graph_data.get("nodes", [])
-        for node in nodes:
-            node_data = node.get("data", {})
-
-            if node_data.get("type") != TRIGGER_SCHEDULE_NODE_TYPE:
-                continue
-
-            trigger_data = TriggerScheduleNodeData.model_validate(node_data)
-            mode = trigger_data.mode
-            timezone = trigger_data.timezone
-
-            cron_expression = None
-            if mode == "cron":
-                cron_expression = trigger_data.cron_expression
-                if not cron_expression:
-                    raise ScheduleConfigError("Cron expression is required for cron mode")
-            elif mode == "visual":
-                frequency = trigger_data.frequency
-                if not frequency:
-                    raise ScheduleConfigError("Frequency is required for visual mode")
-                visual_config = VisualConfig.model_validate(trigger_data.visual_config or {})
-                cron_expression = ScheduleService.visual_to_cron(frequency, visual_config)
-            else:
-                raise ScheduleConfigError(f"Invalid schedule mode: {mode}")
-
-            return ScheduleConfig(cron_expression=cron_expression, timezone=timezone)
-
-        return None
 
     @staticmethod
     def visual_to_cron(frequency: str, visual_config: VisualConfig) -> str:

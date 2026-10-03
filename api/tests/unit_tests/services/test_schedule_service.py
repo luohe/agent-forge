@@ -1,16 +1,11 @@
-import json
 import unittest
 from datetime import UTC, datetime
-from typing import Any
-from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from core.trigger.constants import TRIGGER_SCHEDULE_NODE_TYPE
 from core.workflow.nodes.trigger_schedule.entities import VisualConfig
 from core.workflow.nodes.trigger_schedule.exc import ScheduleConfigError
 from libs.schedule_utils import calculate_next_run_at, convert_12h_to_24h
-from models.workflow import Workflow, WorkflowType
 from services.trigger.schedule_service import ScheduleService
 
 
@@ -150,9 +145,9 @@ class TestVisualToCron(unittest.TestCase):
 
     def test_visual_to_cron_hourly_no_minute(self):
         """Test converting hourly with no on_minute specified."""
-        visual_config = VisualConfig()  # on_minute defaults to 0
-        result = ScheduleService.visual_to_cron("hourly", visual_config)
-        assert result == "0 * * * *"  # Should use default value 0
+        visual_config = VisualConfig()  # on_minute defaults to None; hourly needs an explicit minute
+        with pytest.raises(ScheduleConfigError, match="on_minute is required for hourly schedules"):
+            ScheduleService.visual_to_cron("hourly", visual_config)
 
     def test_visual_to_cron_daily_no_time(self):
         """Test converting daily with no time specified."""
@@ -320,80 +315,6 @@ class TestParseTime(unittest.TestCase):
             convert_12h_to_24h("10:30 XM")
 
 
-class TestExtractScheduleConfig(unittest.TestCase):
-    """Test cases for extracting schedule configuration from workflow."""
-
-    def test_extract_schedule_config_with_cron_mode(self):
-        """Test extracting schedule config in cron mode."""
-        workflow = Mock(spec=Workflow)
-        workflow.graph_dict = {
-            "nodes": [
-                {
-                    "id": "schedule-node",
-                    "data": {
-                        "type": "trigger-schedule",
-                        "mode": "cron",
-                        "cron_expression": "0 10 * * *",
-                        "timezone": "America/New_York",
-                    },
-                }
-            ]
-        }
-
-        config = ScheduleService.extract_schedule_config(workflow)
-
-        assert config is not None
-        assert config.cron_expression == "0 10 * * *"
-        assert config.timezone == "America/New_York"
-
-    def test_extract_schedule_config_with_visual_mode(self):
-        """Test extracting schedule config in visual mode."""
-        workflow = Mock(spec=Workflow)
-        workflow.graph_dict = {
-            "nodes": [
-                {
-                    "id": "schedule-node",
-                    "data": {
-                        "type": "trigger-schedule",
-                        "mode": "visual",
-                        "frequency": "daily",
-                        "visual_config": {"time": "10:30 AM"},
-                        "timezone": "UTC",
-                    },
-                }
-            ]
-        }
-
-        config = ScheduleService.extract_schedule_config(workflow)
-
-        assert config is not None
-        assert config.cron_expression == "30 10 * * *"
-        assert config.timezone == "UTC"
-
-    def test_extract_schedule_config_no_schedule_node(self):
-        """Test extracting config when no schedule node exists."""
-        workflow = Mock(spec=Workflow)
-        workflow.graph_dict = {
-            "nodes": [
-                {
-                    "id": "other-node",
-                    "data": {"type": "llm"},
-                }
-            ]
-        }
-
-        config = ScheduleService.extract_schedule_config(workflow)
-        assert config is None
-
-    def test_extract_schedule_config_invalid_graph(self):
-        """Test extracting config with invalid graph data."""
-        workflow = Mock(spec=Workflow)
-        workflow.graph_dict = None
-
-        with pytest.raises(ScheduleConfigError, match="Workflow graph is empty"):
-            ScheduleService.extract_schedule_config(workflow)
-
-
 class TestScheduleWithTimezone(unittest.TestCase):
     """Test cases for schedule with timezone handling."""
 
@@ -492,112 +413,6 @@ class TestScheduleWithTimezone(unittest.TestCase):
         assert summer_next is not None
         # 10 AM EDT = 14:00 UTC
         assert summer_next.hour == 14
-
-
-def _workflow(**kwargs: Any) -> Workflow:
-    graph_dict = kwargs.pop("graph_dict", {})
-    workflow = Workflow.new(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        type=WorkflowType.WORKFLOW,
-        version="draft",
-        graph=json.dumps(graph_dict),
-        features="{}",
-        created_by="account-1",
-        environment_variables=[],
-        conversation_variables=[],
-        rag_pipeline_variables=[],
-    )
-    for key, value in kwargs.items():
-        setattr(workflow, key, value)
-    return workflow
-
-
-def test_to_schedule_config_should_build_from_cron_mode() -> None:
-    # Arrange
-    node_config: dict[str, Any] = {
-        "id": "node-1",
-        "data": {
-            "mode": "cron",
-            "cron_expression": "0 12 * * *",
-            "timezone": "Asia/Kolkata",
-        },
-    }
-
-    # Act
-    result = ScheduleService.to_schedule_config(node_config=node_config)
-
-    # Assert
-    assert result.cron_expression == "0 12 * * *"
-    assert result.timezone == "Asia/Kolkata"
-
-
-def test_to_schedule_config_should_raise_for_cron_mode_without_expression() -> None:
-    # Arrange
-    node_config = {"id": "node-1", "data": {"mode": "cron", "cron_expression": ""}}
-
-    # Act / Assert
-    with pytest.raises(ScheduleConfigError, match="Cron expression is required for cron mode"):
-        ScheduleService.to_schedule_config(node_config=node_config)
-
-
-def test_to_schedule_config_should_build_from_visual_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange
-    node_config = {
-        "id": "node-1",
-        "data": {
-            "mode": "visual",
-            "frequency": "daily",
-            "visual_config": {"time": "9:30 AM"},
-            "timezone": "UTC",
-        },
-    }
-    monkeypatch.setattr(ScheduleService, "visual_to_cron", MagicMock(return_value="30 9 * * *"))
-
-    # Act
-    result = ScheduleService.to_schedule_config(node_config=node_config)
-
-    # Assert
-    assert result.cron_expression == "30 9 * * *"
-
-
-def test_to_schedule_config_should_raise_for_invalid_mode() -> None:
-    # Arrange
-    node_config = {"id": "node-1", "data": {"mode": "manual"}}
-
-    # Act / Assert
-    with pytest.raises(ScheduleConfigError, match="Invalid schedule mode: manual"):
-        ScheduleService.to_schedule_config(node_config=node_config)
-
-
-def test_extract_schedule_config_should_raise_when_graph_is_empty() -> None:
-    # Arrange
-    workflow = _workflow(graph_dict={})
-
-    # Act / Assert
-    with pytest.raises(ScheduleConfigError, match="Workflow graph is empty"):
-        ScheduleService.extract_schedule_config(workflow=workflow)
-
-
-def test_extract_schedule_config_should_raise_when_mode_invalid() -> None:
-    # Arrange
-    workflow = _workflow(
-        graph_dict={
-            "nodes": [
-                {
-                    "id": "schedule-1",
-                    "data": {
-                        "type": TRIGGER_SCHEDULE_NODE_TYPE,
-                        "mode": "invalid",
-                    },
-                }
-            ]
-        }
-    )
-
-    # Act / Assert
-    with pytest.raises(ScheduleConfigError, match="Invalid schedule mode: invalid"):
-        ScheduleService.extract_schedule_config(workflow=workflow)
 
 
 if __name__ == "__main__":

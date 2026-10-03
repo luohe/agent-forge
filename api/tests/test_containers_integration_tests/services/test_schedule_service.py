@@ -6,14 +6,13 @@ from uuid import uuid4
 
 import pytest
 from events.event_handlers.sync_workflow_schedule_when_app_published import sync_schedule_from_workflow
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, SchedulePlanUpdate
 from core.workflow.nodes.trigger_schedule.exc import ScheduleNotFoundError
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.trigger import WorkflowSchedulePlan
-from services.errors.account import AccountNotFoundError
 from services.trigger.schedule_service import ScheduleService
 
 
@@ -221,56 +220,6 @@ class TestScheduleServiceIntegration:
                 session=db_session_with_containers,
                 schedule_id=str(uuid4()),
             )
-
-    def test_get_tenant_owner_returns_owner_account(self, db_session_with_containers: Session):
-        owner, tenant = ScheduleServiceIntegrationFactory.create_account_with_tenant(
-            db_session_with_containers,
-            role=TenantAccountRole.OWNER,
-        )
-
-        result = ScheduleService.get_tenant_owner(
-            session=db_session_with_containers,
-            tenant_id=tenant.id,
-        )
-
-        assert result.id == owner.id
-
-    def test_get_tenant_owner_falls_back_to_admin(self, db_session_with_containers: Session):
-        admin, tenant = ScheduleServiceIntegrationFactory.create_account_with_tenant(
-            db_session_with_containers,
-            role=TenantAccountRole.ADMIN,
-        )
-
-        result = ScheduleService.get_tenant_owner(
-            session=db_session_with_containers,
-            tenant_id=tenant.id,
-        )
-
-        assert result.id == admin.id
-
-    def test_get_tenant_owner_raises_when_account_record_missing(self, db_session_with_containers: Session):
-        _account, tenant = ScheduleServiceIntegrationFactory.create_account_with_tenant(db_session_with_containers)
-        db_session_with_containers.execute(delete(TenantAccountJoin))
-        missing_account_id = str(uuid4())
-        join = TenantAccountJoin(
-            tenant_id=tenant.id,
-            account_id=missing_account_id,
-            role=TenantAccountRole.OWNER,
-            current=True,
-        )
-        db_session_with_containers.add(join)
-        db_session_with_containers.commit()
-
-        with pytest.raises(AccountNotFoundError, match=missing_account_id):
-            ScheduleService.get_tenant_owner(session=db_session_with_containers, tenant_id=tenant.id)
-
-    def test_get_tenant_owner_raises_when_no_owner_or_admin_found(self, db_session_with_containers: Session):
-        _account, tenant = ScheduleServiceIntegrationFactory.create_account_with_tenant(db_session_with_containers)
-        db_session_with_containers.execute(delete(TenantAccountJoin))
-        db_session_with_containers.commit()
-
-        with pytest.raises(AccountNotFoundError, match=tenant.id):
-            ScheduleService.get_tenant_owner(session=db_session_with_containers, tenant_id=tenant.id)
 
     def test_update_next_run_at_updates_persisted_value(self, db_session_with_containers: Session):
         _account, tenant = ScheduleServiceIntegrationFactory.create_account_with_tenant(db_session_with_containers)
