@@ -1011,10 +1011,17 @@ class ProviderConfiguration(BaseModel):
                             tenant_id=self.tenant_id, token=original_credentials[key]
                         )
 
-        model_provider_factory = self.get_model_provider_factory()
-        validated_credentials = model_provider_factory.model_credentials_validate(
-            provider=self.provider.provider, model_type=model_type, model=model, credentials=credentials
-        )
+        from core.agent_sdk.node.model_proxy.availability import validate_litellm_model_credentials
+        from core.agent_sdk.node.model_proxy.provider_capabilities import uses_litellm
+
+        if model_type == ModelType.LLM and uses_litellm(self.provider.provider):
+            validate_litellm_model_credentials(tenant_id=self.tenant_id, model=model, credentials=credentials)
+            validated_credentials = credentials
+        else:
+            model_provider_factory = self.get_model_provider_factory()
+            validated_credentials = model_provider_factory.model_credentials_validate(
+                provider=self.provider.provider, model_type=model_type, model=model, credentials=credentials
+            )
 
         for key, value in validated_credentials.items():
             if key in provider_credential_secret_variables and isinstance(value, str):

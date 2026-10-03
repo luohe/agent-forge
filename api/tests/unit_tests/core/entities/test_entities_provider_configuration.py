@@ -1272,6 +1272,47 @@ def test_validate_custom_model_credentials_supports_hidden_reuse_and_sessionless
     assert validated == {"region": "us"}
 
 
+def test_validate_custom_model_credentials_probes_aihubmix_llm_through_litellm() -> None:
+    configuration = _build_provider_configuration(provider_name="langgenius/aihubmix/aihubmix")
+    configuration.provider.model_credential_schema = ModelCredentialSchema(
+        model=FieldModelSchema(label=I18nObject(en_US="Model")),
+        credential_form_schemas=[
+            CredentialFormSchema(
+                variable="api_key",
+                label=I18nObject(en_US="API Key"),
+                type=FormType.SECRET_INPUT,
+            )
+        ],
+    )
+    credentials = {"api_key": "plain", "api_url": "https://gateway.example"}
+
+    with patch("core.agent_sdk.node.model_proxy.availability.validate_litellm_model_credentials") as probe:
+        with patch("core.entities.provider_configuration.encrypter.encrypt_token", return_value="enc-new"):
+            with patch("core.entities.provider_configuration.create_plugin_model_assembly") as assembly:
+                validated = configuration.validate_custom_model_credentials(
+                    model_type=ModelType.LLM,
+                    model="GLM-5.2",
+                    credentials=credentials,
+                )
+    probe.assert_called_once_with(tenant_id="tenant-1", model="GLM-5.2", credentials=credentials)
+    assembly.assert_not_called()
+    assert validated == {"api_key": "enc-new", "api_url": "https://gateway.example"}
+
+    mock_factory = Mock()
+    mock_factory.model_credentials_validate.return_value = {"api_key": "plain"}
+    with patch(
+        "core.entities.provider_configuration.create_plugin_model_assembly",
+        return_value=SimpleNamespace(model_runtime=Mock(), model_provider_factory=mock_factory),
+    ):
+        with patch("core.entities.provider_configuration.encrypter.encrypt_token", return_value="enc-new"):
+            configuration.validate_custom_model_credentials(
+                model_type=ModelType.TEXT_EMBEDDING,
+                model="embed",
+                credentials={"api_key": "plain"},
+            )
+    mock_factory.model_credentials_validate.assert_called_once()
+
+
 def test_create_update_delete_custom_model_credential_flow() -> None:
     configuration = _build_provider_configuration()
     session = Mock()

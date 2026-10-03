@@ -111,7 +111,10 @@ def test_provider_capability_registers_only_aihubmix_aliases() -> None:
         ("gpt-5.6-sol", "openai", "https://gateway.example/v1"),
         ("o3-pro", "openai", "https://gateway.example/v1"),
         ("gemini-2.5-pro", "gemini", "https://gateway.example/gemini"),
+        ("Gemini-3-Flash-Preview-joybuilder", "gemini", "https://gateway.example/gemini"),
+        ("Claude-Sonnet-4", "anthropic", "https://gateway.example"),
         ("gemini-2.5-pro-nothink", "openai", "https://gateway.example/v1"),
+        ("Gemini-2.5-Pro-NoThink", "openai", "https://gateway.example/v1"),
         ("gemini-2.5-search", "openai", "https://gateway.example/v1"),
     ],
 )

@@ -60,11 +60,14 @@ def aihubmix_target(model: str, host: str) -> tuple[str, str]:
     """Return LiteLLM provider and api_base for one Aihubmix model name.
 
     The installed plugin hosts Claude on the bare host, Gemini under /gemini, and
-    every other name under /v1. Protocol conversion stays inside LiteLLM.
+    every other name under /v1. Prefix and suffix checks use the lowercased name.
+    The original model string is what gets sent upstream. Protocol conversion
+    stays inside LiteLLM.
     """
-    if model.startswith("claude"):
+    normalized = model.lower()
+    if normalized.startswith("claude"):
         return "anthropic", host
-    if model.startswith("gemini") and not (model.endswith("-nothink") or model.endswith("-search")):
+    if normalized.startswith("gemini") and not (normalized.endswith("-nothink") or normalized.endswith("-search")):
         return "gemini", f"{host}/gemini"
     return "openai", f"{host}/v1"
 
