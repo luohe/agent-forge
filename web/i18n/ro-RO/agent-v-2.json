@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "În așteptare",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} finalizate · {{active}} active · {{pending}} în așteptare",
   "agentDetail.configure.preview.taskList.title": "Listă de sarcini",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Previzualizare",
   "agentDetail.configure.preview.unavailable.description": "Mediul de previzualizare pornește sau este temporar indisponibil. Încearcă din nou într-o clipă.",
   "agentDetail.configure.preview.unavailable.retry": "Reîncearcă",

@@ -2,7 +2,7 @@
 
 > 状态: 已完成（第一刀） | 日期: 2026-08-30 | 更新: 2026-09-02
 >
-> 第一刀（L1/L2 结构化注入）已交付，commit `c423f095`。非第一刀项已拆为独立需求：permission/HITL/限流 → [agent-permission-hitl](./agent-permission-hitl.md)；发布数据层/provider 校验 → [agent-publish-data-layer](./agent-publish-data-layer.md)；L3 文件能力 → [agent-workspace-files](./agent-workspace-files.md)。
+> 第一刀（L1/L2 结构化注入）已交付，commit `c423f095`。其中“模型凭据经容器 env 注入”只是当时的过渡实现，现已由 [Agent Node 内嵌模型代理](./agent-model-gateway.md) 取代，不能继续作为目标态或安全完成项。非第一刀项已拆为独立需求：permission/HITL/限流 → [agent-permission-hitl](./agent-permission-hitl.md)；发布数据层/provider 校验 → [agent-publish-data-layer](./agent-publish-data-layer.md)；L3 文件能力 → [agent-workspace-files](./agent-workspace-files.md)。
 
 ## 关联文档
 
@@ -21,7 +21,7 @@
 
 ## 一句话
 
-让容器化的 Claude Agent 运行时**真正作为「这个 agent」运行**——第一刀已把 `AgentSoulConfig` 的 L1/L2 结构化配置（人设、模型、租户凭证、工具选择、运行参数与明文 env）接入容器，替代此前的“裸 Claude Code 运行时”。独立 HITL/permission、Publish 与 L3 文件能力不属于该完成口径。
+让容器化的 Claude Agent 运行时**真正作为「这个 agent」运行**——第一刀已把 `AgentSoulConfig` 的人设、模型选择、工具选择、运行参数与普通明文 env 接入容器。模型 Provider 凭据不再属于配置注入容器的目标态，改由 Node 根据 snapshot 的 `credential_ref` 在容器外解析。独立 HITL/permission、Publish 与 L3 文件能力不属于该完成口径。
 
 ## 优先级
 
@@ -42,7 +42,7 @@
 
 对 `AgentSoulConfig` 全部 24 项配置逐项确认了取舍。完整决策见 ADR。第一刀边界：
 
-- **第一刀已做**：L1/L2 结构化注入（人设、模型、租户凭证、当前工具选择、max_turns、effort）+ env.variables + 对应前端工具选择/采样参数收敛。这里的“工具选择”是当时配置字段的接线；当前 runtime 仍把最终集合同时写入 `tools` 与 `allowed_tools` 并固定 bypass，其语义拆分与 permission/HITL 归独立需求。
+- **第一刀已做**：L1/L2 结构化注入（人设、模型选择、当前工具选择、max_turns、effort）+ env.variables + 对应前端工具选择/采样参数收敛。当时落地的租户凭据 env 通道已由 Node 内嵌模型代理替代，不再计作安全目标态。这里的“工具选择”是当时配置字段的接线；当前 runtime 仍把最终集合同时写入 `tools` 与 `allowed_tools` 并固定 bypass，其语义拆分与 permission/HITL 归独立需求。
 - **第一刀明确排除**：permission/HITL（含 AskUserQuestion / ExitPlanMode 解禁）、Publish 数据层/role-aware resolver、L3 路线二文件能力。System/rate-limit notice 后端已有部分实现，但全链路闭环仍由独立需求核验。
 - **独立后续工程**：Dify 工具桥接（→ [agent-tool-bridge](./agent-tool-bridge.md)）、RAG 检索工具（→ [agent-rag-retrieval-tool](./agent-rag-retrieval-tool.md)）、cli_tools 自动安装（→ [agent-cli-tools-provisioning](./agent-cli-tools-provisioning.md)）、agent 密钥库（→ [agent-secret-store](./agent-secret-store.md)）。
 - **对外开放前必做**：目录快照、跨用户隔离、网络出口隔离、HITL 审批 UI、平台托管+额度扣减。
@@ -50,6 +50,6 @@
 
 ## 退出条件
 
-- 容器化 preview 运行时已按第一刀范围接收人设、模型、租户凭证、工具选择、运行参数与明文 env，不再是裸运行时。
+- 容器化 preview 运行时已按第一刀范围接收人设、模型选择、工具选择、运行参数与普通明文 env，不再是裸运行时。
 - 第一刀结构化配置注入已在新容器链复现；这不等价于 HITL、Publish、L3 文件能力已完成。
-- node 级共享 key 风险已通过 per-tenant/per-App 凭证管道收敛；permission 仍固定 `bypassPermissions`，并与 `tools == allowed_tools` 的语义拆分一起由 [agent-permission-hitl](./agent-permission-hitl.md) 承接。
+- Provider 凭据必须由 [Agent Node 内嵌模型代理](./agent-model-gateway.md) 在容器外按 tenant 与显式 `credential_ref` 解析，容器保持零 Provider secret；permission 仍固定 `bypassPermissions`，并与 `tools == allowed_tools` 的语义拆分一起由 [agent-permission-hitl](./agent-permission-hitl.md) 承接。

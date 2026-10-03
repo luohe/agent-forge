@@ -254,7 +254,9 @@ class AgentSessionRuntimeFacade:
         self._ownership.require(identity, request.principal, target.session_id)
         instance = self._require_instance(identity)
         try:
-            result = self._gateway(instance).stop(instance.key, target)
+            result = self._gateway(instance).stop(
+                instance.key, target, client_message_id=client_message_id
+            )
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None

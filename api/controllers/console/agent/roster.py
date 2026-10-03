@@ -8,7 +8,7 @@ stay thin: parse input, call the roster service, serialize or translate errors.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from flask import request
@@ -26,6 +26,7 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
+    ModelCredentialUnavailableHTTPError,
     UnsupportedRuntimeConfigHTTPError,
 )
 from controllers.console.app.app import AppDetailSiteResponse
@@ -48,6 +49,7 @@ from models import Account, App
 from models.agent_config_entities import AgentSoulConfig
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
+    ModelCredentialUnavailableError,
     RosterAgentNotFoundError,
     UnsupportedRuntimeConfigError,
     get_composer,
@@ -83,8 +85,10 @@ class AgentAppCreatePayload(BaseModel):
 
 
 class ComposerSavePayload(BaseModel):
+    # Keep the generated request contract compact; save_composer validates the
+    # complete AgentSoulConfig and translates structural failures to business 422.
     agent_soul: dict[str, Any] = Field(..., description="Agent Soul configuration to persist")
-    variant: str = Field(default="agent_app", description="Composer variant; P0 only supports agent_app")
+    variant: Literal["agent_app"] = Field(default="agent_app", description="Composer variant")
 
 
 class RosterAgentResponse(ResponseModel):
@@ -426,6 +430,8 @@ class RosterAgentComposerApi(Resource):
                 raise NotFound("Agent not found")
             except UnsupportedRuntimeConfigError as exc:
                 raise UnsupportedRuntimeConfigHTTPError(str(exc))
+            except ModelCredentialUnavailableError as exc:
+                raise ModelCredentialUnavailableHTTPError(str(exc))
             except AgentConfigNotReadyError as exc:
                 raise AgentConfigNotReadyHTTPError(str(exc))
             # A newly-activated version must rebuild the bound App's container so
@@ -468,6 +474,8 @@ class RosterAgentPublishApi(Resource):
                 )
             except RosterAgentNotFoundError:
                 raise NotFound("Agent not found")
+            except ModelCredentialUnavailableError as exc:
+                raise ModelCredentialUnavailableHTTPError(str(exc))
             except AgentConfigNotReadyError as exc:
                 raise AgentConfigNotReadyHTTPError(str(exc))
             # Always rebuild the published container after a successful publish
@@ -477,9 +485,7 @@ class RosterAgentPublishApi(Resource):
             # must always be rebuilt to run the current snapshot. A redundant
             # rebuild is harmless (C6 drift no-ops when applied == desired). Resolve
             # the app under the tenant owner chain; never trust a client app id.
-            app = resolve_runtime_app(
-                session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id)
-            )
+            app = resolve_runtime_app(session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id))
             publish_app_id = app.id if app is not None else None
         if publish_app_id is not None:
             refresh_agent_app_instance_config_task.delay(publish_app_id, "published")

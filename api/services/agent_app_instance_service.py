@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from sqlalchemy import and_, or_, update
 from sqlalchemy.exc import IntegrityError
@@ -75,14 +75,19 @@ class ResolvedInstance:
 
 
 class _RedisStateLike(Protocol):
-    def clear_app_runtime_sync(self, key: RuntimeInstanceKey) -> None: ...
+    def clear_app_runtime_sync(
+        self,
+        app_id: str | RuntimeInstanceKey,
+        runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
+    ) -> None: ...
 
 
 class _RuntimeLike(Protocol): ...
 
 
 class _PickedNodeLike(Protocol):
-    node_id: str
+    @property
+    def node_id(self) -> str: ...
 
 
 class _SchedulerLike(Protocol):
@@ -171,7 +176,7 @@ class AgentAppInstanceService:
         with self._session_factory() as session:
             result = session.execute(update(AgentAppInstance).where(*conditions).values(**values))
             session.commit()
-            return result.rowcount == 1
+            return cast(Any, result).rowcount == 1
 
     def claim_generation(
         self,
@@ -216,7 +221,7 @@ class AgentAppInstanceService:
                 )
             )
             session.commit()
-            return next_generation if result.rowcount == 1 else None
+            return next_generation if cast(Any, result).rowcount == 1 else None
 
     def get_instance(
         self,

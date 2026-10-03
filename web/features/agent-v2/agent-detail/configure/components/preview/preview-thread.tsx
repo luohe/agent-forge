@@ -34,6 +34,7 @@ import { FileDiffCard } from './file-diff-view'
 import {
   PREVIEW_ATTACHMENT_DATA_NAME,
   PREVIEW_TASK_LIST_TOOL_NAME,
+  PREVIEW_THINKING_TOOL_NAME,
 } from './preview-message-converter'
 
 // Assistant text part → Dify Markdown. `useMessagePartText` yields the current
@@ -182,6 +183,12 @@ function getToolStatus({ artifact, isError, result }: ToolCallMessagePartProps):
   return result === undefined ? 'running' : 'done'
 }
 
+function subagentThinking(result: unknown): string {
+  if (typeof result !== 'object' || result === null) return ''
+  const thinking = (result as { subagent?: { thinking?: unknown } }).subagent?.thinking
+  return typeof thinking === 'string' ? thinking : ''
+}
+
 export function ToolCallPart(props: ToolCallMessagePartProps) {
   const { toolName, args, result, isError } = props
   const status = getToolStatus(props)
@@ -190,6 +197,7 @@ export function ToolCallPart(props: ToolCallMessagePartProps) {
   const summary = getToolSummary(presentation, args)
   const showDetails =
     (!presentation.compact || status === 'error') && (hasArgs || status !== 'running')
+  const nestedThinking = subagentThinking(result)
 
   return (
     <div
@@ -197,6 +205,9 @@ export function ToolCallPart(props: ToolCallMessagePartProps) {
       data-error={isError ? 'true' : 'false'}
       className="group/tool min-w-0 body-xs-regular text-text-tertiary"
     >
+      {nestedThinking ? (
+        <ThinkingCard text={nestedThinking} streaming={status === 'running'} />
+      ) : null}
       <div className="flex min-w-0 items-baseline gap-1.5 body-sm-medium text-text-primary">
         <span className="shrink-0">{toolName}</span>
         {summary ? (
@@ -256,6 +267,47 @@ function TimelineRow({ dot, children }: { dot: TimelineDot; children: React.Reac
 
 function getTimelineDot(props: ToolCallMessagePartProps): TimelineDot {
   return getToolStatus(props)
+}
+
+function ThinkingCard({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const label = streaming ? 'Thinking...' : 'Thought'
+  return (
+    <details className="group mb-2">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] leading-5 font-normal text-text-tertiary select-none marker:content-none [&::-webkit-details-marker]:hidden">
+        {label}
+        <svg
+          aria-hidden
+          className="size-3 shrink-0 transition-transform duration-200 group-open:rotate-90"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+        </svg>
+      </summary>
+      <div className="mt-1 text-[13px] leading-5 font-normal whitespace-pre-wrap text-text-tertiary">
+        {text}
+      </div>
+    </details>
+  )
+}
+
+function thinkingFromArtifact(artifact: unknown): { text: string; streaming: boolean } | null {
+  if (typeof artifact !== 'object' || artifact === null) return null
+  const value = artifact as { kind?: unknown; thinking?: unknown; streaming?: unknown }
+  if (value.kind !== 'preview-thinking' || typeof value.thinking !== 'string' || !value.thinking)
+    return null
+  return { text: value.thinking, streaming: value.streaming === true }
+}
+
+function TimelineThinkingPart({ artifact }: ToolCallMessagePartProps) {
+  const thinking = thinkingFromArtifact(artifact)
+  if (!thinking) return null
+  return (
+    <TimelineRow dot={thinking.streaming ? 'running' : 'text'}>
+      <ThinkingCard text={thinking.text} streaming={thinking.streaming} />
+    </TimelineRow>
+  )
 }
 
 function TimelineTextPart() {
@@ -512,6 +564,7 @@ function AssistantMessage() {
               by_name: {
                 Edit: TimelineEditToolCallPart,
                 [PREVIEW_TASK_LIST_TOOL_NAME]: TimelineTaskListPart,
+                [PREVIEW_THINKING_TOOL_NAME]: TimelineThinkingPart,
               },
               Fallback: TimelineToolCallPart,
             },

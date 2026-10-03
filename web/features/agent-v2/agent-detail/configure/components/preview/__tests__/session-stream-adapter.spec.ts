@@ -17,6 +17,13 @@ describe('parseSessionEvent', () => {
     })
   })
 
+  it('parses a thinking delta', () => {
+    const delta = parseSessionEvent(
+      'data: {"event":"thinking","session_id":"s","run_id":"r","sequence":1,"message_id":"m1","thinking":"plan"}',
+    )
+    expect(delta).toMatchObject({ event: 'thinking', thinking: 'plan', messageId: 'm1' })
+  })
+
   it('parses a message delta and exposes answer', () => {
     const e = parseSessionEvent(
       'data: {"event":"message","session_id":"s","run_id":"r","sequence":1,"answer":"hi"}',

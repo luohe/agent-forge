@@ -10,9 +10,11 @@ file URLs can be resolved through DB + storage before falling back to this SSRF
 client.
 """
 
+import ipaddress
 import logging
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -67,6 +69,42 @@ class UnsupportedResponseEncodingError(ResponseLimitError):
 
 request_error = httpx.RequestError
 max_retries_exceeded_error = MaxRetriesExceededError
+
+
+def validate_outbound_url(url: str) -> str:
+    """Validate URL structure and reject explicit non-public IP literals.
+
+    DNS resolution is deliberately left to the SSRF proxy, which enforces the
+    destination policy at connection time and is not vulnerable to DNS rebinding.
+    """
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ToolSSRFError("Outbound URL is invalid")
+    try:
+        _ = parsed.port
+    except ValueError as error:
+        raise ToolSSRFError("Outbound URL port is invalid") from error
+    try:
+        ip = ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        return url
+    if not ip.is_global:
+        raise ToolSSRFError("Outbound URL contains a non-public IP address")
+    return url
+
+
+def is_ssrf_proxy_configured() -> bool:
+    """Return whether outbound requests can be forced through a complete proxy route."""
+    return bool(
+        dify_config.SSRF_PROXY_ALL_URL or (dify_config.SSRF_PROXY_HTTP_URL and dify_config.SSRF_PROXY_HTTPS_URL)
+    )
 
 
 def _create_proxy_mounts(verify: bool) -> dict[str, httpx.HTTPTransport]:

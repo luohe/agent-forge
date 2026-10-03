@@ -408,7 +408,7 @@ def test_stop_targets_current_session_run() -> None:
 
     assert result.accepted is True
     assert result.run_id == "run-a"
-    gateway.stop.assert_called_once_with(_instance().key, target)
+    gateway.stop.assert_called_once_with(_instance().key, target, client_message_id="message-a")
 
 
 # --- C6 端2: transparent config-drift refresh -------------------------------

@@ -12,6 +12,7 @@ emits, projected to a neutral form so the actor's state machine never touches SD
 types:
 
 - ``SdkTextDelta``   incremental assistant text (StreamEvent text_delta)
+- ``SdkThinkingDelta`` incremental assistant thinking (StreamEvent thinking_delta)
 - ``SdkToolEvent``   a tool call or tool result, correlated by ``tool_use_id``
 - ``SdkResult``      a run's terminal message, ``status`` success | aborted | failed
 """
@@ -40,6 +41,17 @@ class SdkTextDelta:
     # The parent Task/Agent tool_use id when this text originates inside a
     # subagent; None for main-agent output. The front-end uses it to nest
     # subagent activity under its spawning tool call.
+    parent_tool_use_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SdkThinkingDelta:
+    """Incremental assistant thinking for the current run (maps to SSE ``thinking``)."""
+
+    text: str
+    uuid: str | None = None
+    sdk_session_id: str | None = None
+    message_id: str | None = None
     parent_tool_use_id: str | None = None
 
 
@@ -98,7 +110,7 @@ class SdkSystemNotice:
 
 
 # The neutral SDK message union the SessionActor reads.
-SdkMessage = SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice
+SdkMessage = SdkTextDelta | SdkThinkingDelta | SdkToolEvent | SdkResult | SdkSystemNotice
 
 
 InteractionKind = Literal["tool_permission", "ask_question", "exit_plan"]

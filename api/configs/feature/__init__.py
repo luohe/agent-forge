@@ -15,6 +15,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
+from .agent_model_proxy import AgentModelProxyConfig
 from .hosted_service import HostedServiceConfig
 
 
@@ -1666,9 +1667,10 @@ class AgentNodeConfig(BaseSettings):
 
 class FeatureConfig(
     # place the configs in alphabet order
+    AgentModelProxyConfig,
+    AgentNodeConfig,
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
-    AgentNodeConfig,
     BillingConfig,
     CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,

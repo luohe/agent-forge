@@ -34,6 +34,8 @@ export type ToolInvocation = {
   parentToolUseId?: string | null
   // Subagent activity nested under a Task/Agent tool call.
   childText?: string
+  // In-progress subagent thinking, accumulated from `thinking` deltas.
+  childThinking?: string
   children?: ToolInvocation[]
 }
 
@@ -79,6 +81,8 @@ export type AssistantMessageDraft = {
   content: string
   toolInvocations: ToolInvocation[]
   status: 'streaming' | 'done' | 'error'
+  // In-progress thinking tail accumulated from `thinking` deltas.
+  thinking: string
 }
 
 export type SessionState = {
@@ -211,6 +215,18 @@ function appendChildText(
   )
 }
 
+function appendChildThinking(
+  invocations: ToolInvocation[],
+  parentToolUseId: string,
+  text: string,
+): ToolInvocation[] {
+  return invocations.map((inv) =>
+    inv.toolUseId === parentToolUseId
+      ? { ...inv, childThinking: (inv.childThinking ?? '') + text }
+      : inv,
+  )
+}
+
 function assistantMessageId(event: SessionStreamEvent): string | null {
   if (event.messageId) return event.messageId
   return event.runId ? `run-${event.runId}` : null
@@ -235,10 +251,29 @@ function updateAssistantMessage(
   const current: AssistantMessageDraft =
     index >= 0
       ? messages[index]!
-      : { id, runId: event.runId, content: '', toolInvocations: [], status: 'streaming' }
+      : {
+          id,
+          runId: event.runId,
+          content: '',
+          toolInvocations: [],
+          status: 'streaming',
+          thinking: '',
+        }
 
   let next = current
-  if (event.event === 'message') {
+  if (event.event === 'thinking') {
+    const text = event.thinking ?? ''
+    next = event.parentToolUseId
+      ? {
+          ...current,
+          toolInvocations: appendChildThinking(
+            current.toolInvocations,
+            event.parentToolUseId,
+            text,
+          ),
+        }
+      : { ...current, thinking: current.thinking + text }
+  } else if (event.event === 'message') {
     if (event.parentToolUseId) {
       next = {
         ...current,
@@ -260,6 +295,21 @@ function updateAssistantMessage(
 
   if (index < 0) return [...messages, next]
   return messages.map((message, messageIndex) => (messageIndex === index ? next : message))
+}
+
+function resumeInFlightRun(state: SessionState, runId: string | null): SessionState {
+  // A refresh misses message_accepted. The next token or tool event still
+  // carries the run id, so adopt that run; otherwise the rest of the reply is
+  // dropped until the next history load.
+  if (state.currentRunId !== null || runId === null) return state
+  return {
+    ...state,
+    currentRunId: runId,
+    isRunning: true,
+    answer: '',
+    toolInvocations: [],
+    error: null,
+  }
 }
 
 function finishAssistantMessages(
@@ -313,49 +363,79 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
       return { ...base, queuedRunIds: [...base.queuedRunIds, event.runId], isRunning: true }
     }
 
+    case 'thinking': {
+      const active = resumeInFlightRun(base, event.runId)
+      if (event.runId !== null && event.runId !== active.currentRunId) return active
+      const assistantMessages = updateAssistantMessage(active.assistantMessages, event)
+      if (event.runId === null) return { ...active, assistantMessages }
+      if (!event.parentToolUseId) return { ...active, assistantMessages }
+      return {
+        ...active,
+        assistantMessages,
+        toolInvocations: appendChildThinking(
+          active.toolInvocations,
+          event.parentToolUseId,
+          event.thinking ?? '',
+        ),
+      }
+    }
+
     case 'message': {
       // A task notification can trigger a new Assistant message after the platform
       // run has ended. It has message_id but no run_id and must remain independent
       // from the prior run's text and tools.
-      if (event.runId !== null && event.runId !== base.currentRunId) return base
-      const assistantMessages = updateAssistantMessage(base.assistantMessages, event)
-      if (event.runId === null) return { ...base, assistantMessages }
+      const active = resumeInFlightRun(base, event.runId)
+      if (event.runId !== null && event.runId !== active.currentRunId) return active
+      const assistantMessages = updateAssistantMessage(active.assistantMessages, event)
+      if (event.runId === null) return { ...active, assistantMessages }
       if (event.parentToolUseId)
         return {
-          ...base,
+          ...active,
           assistantMessages,
           toolInvocations: appendChildText(
-            base.toolInvocations,
+            active.toolInvocations,
             event.parentToolUseId,
             event.answer ?? '',
           ),
         }
       return {
-        ...base,
+        ...active,
         assistantMessages,
-        answer: base.answer + (event.answer ?? ''),
+        answer: active.answer + (event.answer ?? ''),
       }
     }
 
     case 'agent_thought': {
       if (!event.tool) return base
-      if (event.runId !== null && event.runId !== base.currentRunId) return base
       // A runless result is a background-task terminal. It must not mutate a
       // completed Bash card from an earlier platform run.
       if (event.runId === null && event.tool.kind === 'tool_result') return base
-      const assistantMessages = updateAssistantMessage(base.assistantMessages, event)
-      if (event.runId === null) return { ...base, assistantMessages }
+      const active = resumeInFlightRun(base, event.runId)
+      if (event.runId !== null && event.runId !== active.currentRunId) return active
+      const assistantMessages = updateAssistantMessage(active.assistantMessages, event)
+      if (event.runId === null) return { ...active, assistantMessages }
       return {
-        ...base,
+        ...active,
         assistantMessages,
-        toolInvocations: reduceToolEvent(base.toolInvocations, event.tool, event.parentToolUseId),
+        toolInvocations: reduceToolEvent(active.toolInvocations, event.tool, event.parentToolUseId),
       }
     }
 
     case 'message_end': {
       const assistantMessages = finishAssistantMessages(base.assistantMessages, event, 'done')
-      if (event.runId !== base.currentRunId)
+      if (event.runId !== null && event.runId !== base.currentRunId) {
+        // A queued mid-turn Run can end without ever becoming current when Claude
+        // absorbs that prompt into the active turn. Drop it from the queue so the
+        // UI does not keep germinating under the absorbed user bubble.
+        if (base.queuedRunIds.includes(event.runId)) {
+          return {
+            ...base,
+            assistantMessages,
+            queuedRunIds: base.queuedRunIds.filter((id) => id !== event.runId),
+          }
+        }
         return assistantMessages === base.assistantMessages ? base : { ...base, assistantMessages }
+      }
       const [nextRunId, ...remainingRunIds] = base.queuedRunIds
       if (nextRunId) {
         return {
@@ -397,7 +477,7 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
       if (base.pendingInteractions.some((it) => it.requestId === event.interaction!.requestId))
         return base
       return {
-        ...base,
+        ...resumeInFlightRun(base, event.runId),
         pendingInteractions: [
           ...base.pendingInteractions,
           {

@@ -1284,6 +1284,26 @@ describe('PreviewThread composer', () => {
 })
 
 describe('PreviewThread markdown', () => {
+  it('renders thinking from info above the answer', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: 'done',
+            info: [{ message: { content: [{ type: 'thinking', thinking: 'plan the edit' }] } }],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('Thought')).toBeInTheDocument()
+    const thinking = screen.getByText('plan the edit')
+    expect(thinking.closest('details')).not.toHaveAttribute('open')
+    expect(screen.queryByText(/\(0\.0s\)/)).toBeNull()
+    expect(screen.getByTestId('preview-markdown')).toHaveAttribute('data-content', 'done')
+  })
+
   it('renders assistant text through the Dify Markdown stack', () => {
     render(
       <ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: '# Title\n\n- item' }]} />,

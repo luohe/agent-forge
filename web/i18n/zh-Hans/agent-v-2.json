@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "待处理",
   "agentDetail.configure.preview.taskList.summary": "已完成 {{completed}}/{{total}} · 进行中 {{active}} · 待处理 {{pending}}",
   "agentDetail.configure.preview.taskList.title": "任务清单",
+  "agentDetail.configure.preview.thinking": "思考",
   "agentDetail.configure.preview.title": "预览",
   "agentDetail.configure.preview.unavailable.description": "预览环境正在启动或暂时不可用，请稍后重试。",
   "agentDetail.configure.preview.unavailable.retry": "重试",

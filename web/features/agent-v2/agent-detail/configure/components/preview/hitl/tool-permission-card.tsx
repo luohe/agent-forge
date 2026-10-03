@@ -11,6 +11,15 @@ export type ToolPermissionCardProps = {
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
 }
 
+const TYPE_SUMMARY = /^<[^>\s]+>$/
+
+function visibleToolInput(input: Record<string, string>) {
+  return Object.entries(input).filter(([, value]) => {
+    const text = value.trim()
+    return text.length > 0 && !TYPE_SUMMARY.test(text)
+  })
+}
+
 export function ToolPermissionCard({ interaction, respondInteraction }: ToolPermissionCardProps) {
   const { t } = useTranslation('agentV2')
   const payload = getToolPermissionPayload(interaction)
@@ -24,6 +33,7 @@ export function ToolPermissionCard({ interaction, respondInteraction }: ToolPerm
       : t(($) => $['agentDetail.configure.preview.hitl.authorityTransferred'])
   const respond = (behavior: 'allow' | 'deny', interrupt = false) =>
     response.respond({ kind: 'tool_permission', behavior, interrupt })
+  const visibleInput = visibleToolInput(payload.toolInput)
 
   return (
     <HitlCardShell
@@ -57,24 +67,35 @@ export function ToolPermissionCard({ interaction, respondInteraction }: ToolPerm
         </>
       }
     >
-      {payload.blockedPath ? (
-        <div className="mb-2 flex items-center gap-1.5 body-xs-regular text-text-warning">
-          <span aria-hidden className="i-ri-folder-warning-line size-3.5" />
-          <span className="break-all">{payload.blockedPath}</span>
-        </div>
-      ) : null}
-      {Object.keys(payload.toolInput).length > 0 ? (
-        <dl className="max-h-36 overflow-y-auto rounded-lg bg-background-section p-2.5 font-mono text-xs leading-5">
-          {Object.entries(payload.toolInput).map(([key, value]) => (
-            <div key={key} className="grid grid-cols-[minmax(5rem,auto)_1fr] gap-3">
-              <dt className="text-text-tertiary">{key}</dt>
-              <dd className="min-w-0 break-all text-text-secondary">{value}</dd>
+      {payload.blockedPath || visibleInput.length > 0 ? (
+        <>
+          {payload.blockedPath ? (
+            <div className="mb-2 flex items-center gap-1.5 body-xs-regular text-text-warning">
+              <span aria-hidden className="i-ri-folder-warning-line size-3.5" />
+              <span className="break-all">{payload.blockedPath}</span>
             </div>
-          ))}
-        </dl>
-      ) : (
-        <p className="body-xs-regular text-text-tertiary">{payload.toolName}</p>
-      )}
+          ) : null}
+          {visibleInput.length > 0 ? <ToolPermissionDetails entries={visibleInput} /> : null}
+        </>
+      ) : null}
     </HitlCardShell>
+  )
+}
+
+function ToolPermissionDetails({ entries }: { entries: [string, string][] }) {
+  const only = entries.length === 1 ? entries[0] : undefined
+  if (only && (only[0] === 'file_path' || only[0] === 'path')) {
+    return <p className="font-mono text-xs leading-5 break-all text-text-secondary">{only[1]}</p>
+  }
+
+  return (
+    <dl className="space-y-2 font-mono text-xs leading-5">
+      {entries.map(([key, value]) => (
+        <div key={key} className="min-w-0">
+          <dt className="text-text-tertiary">{key}</dt>
+          <dd className="break-all whitespace-pre-wrap text-text-secondary">{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }

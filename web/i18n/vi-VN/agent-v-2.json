@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Đang chờ",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} đã hoàn thành · {{active}} đang thực hiện · {{pending}} đang chờ",
   "agentDetail.configure.preview.taskList.title": "Danh sách công việc",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Xem trước",
   "agentDetail.configure.preview.unavailable.description": "Môi trường xem trước đang khởi động hoặc tạm thời không khả dụng. Vui lòng thử lại sau giây lát.",
   "agentDetail.configure.preview.unavailable.retry": "Thử lại",

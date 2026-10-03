@@ -562,6 +562,83 @@ describe('agent composer store conversions', () => {
     ])
   })
 
+  it('should clear the previous credential reference when the model selection changes', () => {
+    const publishConfig = formStateToAgentSoulConfig({
+      baseConfig: {
+        model: {
+          model: 'claude-sonnet-4',
+          model_provider: 'anthropic',
+          plugin_id: 'langgenius/anthropic',
+          credential_ref: {
+            id: 'old-model-credential',
+            provider: 'anthropic',
+            type: 'model',
+          },
+        },
+      },
+      formState: defaultAgentSoulConfigFormState,
+      currentModel: {
+        provider: 'anthropic',
+        model: 'claude-opus-4',
+      },
+    })
+
+    expect(publishConfig.model?.credential_ref).toBeUndefined()
+    expect(JSON.parse(JSON.stringify(publishConfig)).model).not.toHaveProperty('credential_ref')
+  })
+
+  it('should clear the previous credential reference when the provider changes', () => {
+    const publishConfig = formStateToAgentSoulConfig({
+      baseConfig: {
+        model: {
+          model: 'claude-sonnet-4',
+          model_provider: 'legacy-anthropic',
+          plugin_id: 'legacy/anthropic',
+          credential_ref: {
+            id: 'old-provider-credential',
+            provider: 'legacy-anthropic',
+            type: 'provider',
+          },
+        },
+      },
+      formState: defaultAgentSoulConfigFormState,
+      currentModel: {
+        provider: 'anthropic',
+        model: 'claude-sonnet-4',
+      },
+    })
+
+    expect(publishConfig.model?.credential_ref).toBeUndefined()
+  })
+
+  it('should preserve the credential reference when the model selection is unchanged', () => {
+    const publishConfig = formStateToAgentSoulConfig({
+      baseConfig: {
+        model: {
+          model: 'claude-sonnet-4',
+          model_provider: 'anthropic',
+          plugin_id: 'langgenius/anthropic',
+          credential_ref: {
+            id: 'current-model-credential',
+            provider: 'anthropic',
+            type: 'model',
+          },
+        },
+      },
+      formState: defaultAgentSoulConfigFormState,
+      currentModel: {
+        provider: 'anthropic',
+        model: 'claude-sonnet-4',
+      },
+    })
+
+    expect(publishConfig.model?.credential_ref).toEqual({
+      id: 'current-model-credential',
+      provider: 'anthropic',
+      type: 'model',
+    })
+  })
+
   it('should derive model plugin_id from the selected provider when publishing', () => {
     const publishConfig = formStateToAgentSoulConfig({
       baseConfig: {

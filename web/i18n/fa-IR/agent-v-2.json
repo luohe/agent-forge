@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "در انتظار",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} تکمیل‌شده · {{active}} فعال · {{pending}} در انتظار",
   "agentDetail.configure.preview.taskList.title": "فهرست وظایف",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "پیش‌نمایش",
   "agentDetail.configure.preview.unavailable.description": "محیط پیش‌نمایش در حال راه‌اندازی یا موقتاً در دسترس نیست. لطفاً کمی بعد دوباره تلاش کنید.",
   "agentDetail.configure.preview.unavailable.retry": "تلاش دوباره",

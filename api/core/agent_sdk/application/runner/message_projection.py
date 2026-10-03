@@ -42,6 +42,7 @@ def project_message(row: dict[str, Any]) -> SessionMessageView:
         run_id=row.get("run_id"),
         tool_events=row.get("tool_events", []),
         attachments=row.get("attachments", []),
+        info=row.get("info") or [],
     )
 
 

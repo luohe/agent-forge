@@ -1,0 +1,66 @@
+#!/bin/bash
+# 构建 Agent App 运行时镜像（agentforge-app:latest）。
+#
+# 用途: dev/start-agent-node 为每个 agent app 拉起的容器用此镜像。
+#       是 Agent preview / App 容器运行时的前置依赖。
+#
+# 为什么需要这个脚本:
+#   api/Dockerfile 的 RUN uv sync 没有声明 UV_INDEX_URL 的 ARG，
+#   --build-arg 会被 Docker 静默丢弃，uv 走默认 PyPI，
+#   国内网络拉 claude-agent-sdk(91MB) 必然超时。
+#   本脚本把镜像源 + 超时内联注入 RUN 命令前，不依赖 ARG，
+#   构建完无论成败都自动还原 Dockerfile，不污染仓库。
+#
+# 用法:
+#   dev/build-agent-app                      # 默认清华源
+#   PYPI_MIRROR=https://mirrors.ustc.edu.cn/pypi/simple dev/build-agent-app
+#   TAG=agentforge-app:dev dev/build-agent-app  # 自定义 tag
+
+set -euo pipefail
+
+SCRIPT_DIR="$(dirname "$(realpath "$0")")"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
+
+TAG="${TAG:-agentforge-app:latest}"
+PYPI_MIRROR="${PYPI_MIRROR:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
+DOCKERFILE="api/Dockerfile"
+BACKUP="/tmp/Dockerfile.agent-build.bak"
+LOG="${LOG:-/tmp/dify-agent-image.log}"
+
+INJ="RUN UV_INDEX_URL=${PYPI_MIRROR} UV_DEFAULT_INDEX=${PYPI_MIRROR} UV_HTTP_TIMEOUT=${TIMEOUT} uv sync --frozen --no-dev --no-editable"
+
+echo "[$(date '+%H:%M:%S')] 构建 ${TAG} (mirror=${PYPI_MIRROR}, timeout=${TIMEOUT}s)" | tee "$LOG"
+echo "[$(date '+%H:%M:%S')] 备份 ${DOCKERFILE} -> ${BACKUP}" | tee -a "$LOG"
+cp "${DOCKERFILE}" "${BACKUP}"
+
+# 还原函数：无论成败都恢复 Dockerfile
+restore() {
+  cp "${BACKUP}" "${DOCKERFILE}"
+  echo "[$(date '+%H:%M:%S')] ${DOCKERFILE} 已还原" | tee -a "$LOG"
+}
+trap restore EXIT
+
+# 注入镜像源到两处 uv sync（带/不带 --only-group runner）
+# 不写 --only-group 的那处（packages 段, 主镜像）这次不触发，但顺手处理保持一致。
+perl -0pi -e "s{RUN uv sync --frozen --no-dev --no-editable(?! --only-group)}{${INJ}}g; s{RUN uv sync --frozen --no-dev --no-editable --only-group runner}{${INJ} --only-group runner}" "${DOCKERFILE}"
+
+echo "[$(date '+%H:%M:%S')] 注入后 diff:" | tee -a "$LOG"
+diff "${BACKUP}" "${DOCKERFILE}" | tee -a "$LOG" || true
+
+echo "[$(date '+%H:%M:%S')] 开始 docker build --target agent-runner -t ${TAG} ..." | tee -a "$LOG"
+if docker build -f "${DOCKERFILE}" --target agent-runner -t "${TAG}" . >>"${LOG}" 2>&1; then
+  trap - EXIT
+  restore
+  echo "BUILD_SUCCESS" >>"${LOG}"
+  docker images "${TAG}" --format "✅ 新镜像: {{.ID}} {{.CreatedSince}} {{.Size}}" | tee -a "$LOG"
+  echo "[$(date '+%H:%M:%S')] 构建成功: ${TAG}" | tee -a "$LOG"
+else
+  BUILD_EXIT=$?
+  trap - EXIT
+  restore
+  echo "BUILD_FAILED" >>"${LOG}"
+  echo "❌ 构建失败 (exit=${BUILD_EXIT})，见 ${LOG}" | tee -a "$LOG"
+  exit "${BUILD_EXIT}"
+fi

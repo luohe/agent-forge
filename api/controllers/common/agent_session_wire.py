@@ -89,6 +89,7 @@ _EVENT_NAME: dict[str, str] = {
     "accepted": "message_accepted",
     "committed": "message_committed",
     "text": "message",
+    "thinking": "thinking",
     "tool": "agent_thought",
     "system": "system",
     "interaction_required": "interaction_required",

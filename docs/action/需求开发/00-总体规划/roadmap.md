@@ -60,8 +60,10 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 |---|---|---|---|
 | [agent-app-runtime-release-gate](../01-需求池/agent-app-runtime-release-gate.md) | 草稿 | P1 | Preview 功能主体已实现；目标环境真实 E2E、容器规格、storage-opt 配额、节点不可用场景均待执行，未通过前不得宣称发布完成 |
 | [agent-service-api](../01-需求池/agent-service-api.md) | 已确认 | **P0** | 复用 Dify App API Key 外壳，接入 Published Claude Agent Runtime；同一 Run 同时支持 blocking JSON 与 streaming SSE，blocking 使用 `dontAsk` |
+| [agent-model-gateway](../01-需求池/agent-model-gateway.md) | 进行中 | **P0** | Agent Node 同进程独立 internal listener；LiteLLM 是 Node 内嵌直接依赖而非服务；容器零 Provider secret，保存时后端固化完整 `credential_ref`，运行按物理容器身份授权；Provider 通过 adapter 扩展，当前实现 Anthropic |
 | [remove-legacy-agent-runtime](../01-需求池/remove-legacy-agent-runtime.md) | 已完成（代码删除）| P1 | 2026-09-03、commit `8bca5a5f` 删除旧全局 Worker + Redis 队列 + CLI subprocess + 三个旧 chat 端点；**主聊天切 app-runtime 与 release gate 均未完成**，见 [执行记录](../99-归档/remove-legacy-agent-runtime-execution.md) |
 | [agent-endpoint-change-error-feedback](../01-需求池/agent-endpoint-change-error-feedback.md) | 草稿 | P1 | 换错端点/凭证后运行期发消息连不通的错误反馈（区分配置类失败，避免"无响应"）；session 失效链路已闭环拆出 |
+| [agent-session-management](../01-需求池/agent-session-management.md) | 已确认 | P1 | MVP 新增轻量 Session Catalog、精确 Group/active Session 菜单、未读与 Group/Archived 权威计数；顶部 New session → Ungrouped，支持按组新建/建组入组/加组/移出组；手动归档与 14 天无活动批处理 CAS 自动归档均清组，restore → Ungrouped；物理删除仅在 Archived 入口，删除 Catalog + 唯一 Transcript、不删 Workspace；`last_activity_at` 仅由 SDK metadata/成功 run 同步，业务 status 不从 SDK 推断；平台 ID = SDK ID，不建设消息副本或 reorder/group reorder |
 
 ### 通用分区 · 第二期可用性（配置注入第一刀拆出）
 
@@ -107,7 +109,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 
 ## 基础设施路线（roadmap 级，非单一需求池条目）
 
-> **完整 Session 管理**（列表/标题/删除 UI/TTL/过期清理/分享/分支/审计）是触发器接入等后续能力的方向性前置，待需要时在 app-runtime（容器内本地文件 Session）基础上重新立项为独立需求。最小多轮 Session + 同节点 resume 已由迁移主线落地。
+> **Session 列表管理已正式立项**为 [agent-session-management](../01-需求池/agent-session-management.md)：MVP 建设轻量 Catalog、稳定分页、标题搜索、精确菜单、未读和分组计数。Group 菜单仅 `Start new session in this group / New group / Rename group / Delete group`；active Session 菜单仅 `Resume / New group from session / Add to group / Remove from group / Mark as unread / Archive`。顶部 New session 固定进入 Ungrouped；Mark unread 即时更新，open/Resume 成功标 read。Session 支持手动归档与 14 天无活动的调度批处理 CAS 自动归档，归档清组，restore 固定进入 Ungrouped；物理删除仅保留在 Archived 入口，删除 Catalog 与唯一 Transcript、不删除 Workspace。`last_activity_at` 仅由 SDK metadata/成功 run 同步，业务 status 不从 SDK 推断。平台 ID 直接等于 SDK ID，Transcript 是消息唯一来源；不建设 binding、SessionStore/PG fallback、消息副本、mutation fence、active-run lease、拖拽 reorder 或 group reorder。
 
 ---
 
@@ -120,7 +122,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 | 知识 | Skills（可复用知识单元）、Rules（路径敏感指令）、Memory（跨会话记忆）|
 | 能力 | LSP、Hooks |
 | 编排 | Agent Teams（多代理协作）、Dynamic Workflows（JS 脚本并行）、Ultracode |
-| 通用 | Commands（编排入口）、Agents 编辑器（专职子代理）、Claude 兼容模型代理（Anthropic-compatible proxy）|
+| 通用 | Commands（编排入口）、Agents 编辑器（专职子代理）；多 Agent 模型网关已从远期愿景转入 [agent-model-gateway](../01-需求池/agent-model-gateway.md) 正式需求 |
 | 分发 | Plugins、Marketplace |
 
 ---

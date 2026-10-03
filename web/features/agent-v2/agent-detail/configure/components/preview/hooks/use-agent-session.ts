@@ -49,6 +49,8 @@ export type PreviewChatMessage = {
   toolInvocations?: ToolInvocation[]
   taskList?: PreviewTask[]
   attachments?: MessageAttachment[]
+  info?: unknown
+  thinking?: string
 }
 
 export type SendMessageInput = {
@@ -172,6 +174,7 @@ function projectMessage(
     status,
     ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
     ...(attachments.length > 0 ? { attachments } : {}),
+    ...(m.info !== undefined ? { info: m.info } : {}),
   }
 }
 
@@ -337,12 +340,18 @@ export function useAgentSession({
       let changed = false
       const merged = [...items]
       for (const [messageIndex, message] of next.assistantMessages.entries()) {
-        if (message.content === '' && message.toolInvocations.length === 0) continue
+        if (
+          message.content === '' &&
+          message.toolInvocations.length === 0 &&
+          message.thinking === ''
+        )
+          continue
         const projected: PreviewChatMessage = {
           id: message.id,
           role: 'assistant',
           content: message.content,
           status: message.status,
+          thinking: message.thinking,
           ...(message.toolInvocations.length > 0
             ? { toolInvocations: message.toolInvocations }
             : {}),
@@ -422,23 +431,31 @@ export function useAgentSession({
           })
         }
         break
-      case 'message_end':
+      case 'message_end': {
         // A successful SDK result is authoritative even when transcript
         // enrichment missed its bounded window. Do not leave the optimistic user
         // row saying "sending"; reconnect/history will replace it when available.
-        if (event.runId) {
-          const clientMessageId = runClientMessageIdsRef.current.get(event.runId)
+        // Claude removes an absorbed mid-turn prompt from the queue instead of
+        // writing it as its own user message. Drop that optimistic bubble.
+        const endedRunId = event.runId
+        const wasQueued = endedRunId !== null && prev.queuedRunIds.includes(endedRunId)
+        const absorbed = wasQueued || event.raw?.absorbed_mid_turn === true
+        if (endedRunId) {
+          const clientMessageId = runClientMessageIdsRef.current.get(endedRunId)
           if (clientMessageId) {
             setHistory((items) =>
-              items.map((item) =>
-                item.clientMessageId === clientMessageId && item.status === 'sending'
-                  ? { ...item, status: 'done' }
-                  : item,
-              ),
+              absorbed
+                ? items.filter((item) => item.clientMessageId !== clientMessageId)
+                : items.map((item) =>
+                    item.clientMessageId === clientMessageId && item.status === 'sending'
+                      ? { ...item, status: 'done' }
+                      : item,
+                  ),
             )
           }
         }
         break
+      }
       case 'error':
         if (next.error !== null) {
           setError(next.error)

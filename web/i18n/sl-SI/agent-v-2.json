@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Čakajoče",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} dokončanih · {{active}} aktivnih · {{pending}} čakajočih",
   "agentDetail.configure.preview.taskList.title": "Seznam opravil",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Predogled",
   "agentDetail.configure.preview.unavailable.description": "Okolje predogleda se zaganja ali je začasno nedosegljivo. Poskusite znova čez trenutek.",
   "agentDetail.configure.preview.unavailable.retry": "Poskusi znova",

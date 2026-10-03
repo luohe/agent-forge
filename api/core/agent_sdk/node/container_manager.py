@@ -199,6 +199,12 @@ class ContainerManager:
             await self._runtime.destroy(cached.ref.runtime_id)
             return cached.data_path
 
+    def runtime_identity(self, key: RuntimeInstanceKey) -> tuple[str, int] | None:
+        cached = self._refs.get(key)
+        if cached is None:
+            return None
+        return cached.instance_id, cached.generation
+
     async def self_check(self, key: RuntimeInstanceKey) -> RuntimeStatus | None:
         cached = self._refs.get(key)
         if cached is None:

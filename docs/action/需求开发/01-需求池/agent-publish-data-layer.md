@@ -70,7 +70,7 @@
    - 本期两者仍可路由同一容器（路径甲），但请求、缓存键与配置解析必须认识 role，避免未来引入双实例时破坏性返工。
 
 5. **provider 配置期校验**
-   - 非 Anthropic provider 在保存/发布校验期返回明确业务错误，不拖到容器 ensure 才失败。
+   - 当前过渡态继续拒绝非 Anthropic provider；[agent-model-gateway](./agent-model-gateway.md) 落地后，改为校验目标 Runtime、协议、逻辑模型投影和兼容等级，不再按 Provider 名称硬编码。
 
 ### 不做
 
@@ -90,7 +90,7 @@
 - Python controller、OpenAPI 源、generated Agent ORPC、前端 Publish mutation 四方一致，契约可重新生成。
 - Save 只更新 live draft；Publish 才生成 immutable snapshot 并更新 published 指针/状态。
 - Preview 解析 live draft，Published 解析冻结 snapshot；存在唯一 role-aware resolver，并有租户边界测试。
-- 非 Anthropic provider 在配置/发布期被明确拒绝。
+- 当前过渡态下非 Anthropic provider 在配置/发布期被明确拒绝；模型网关落地后，以 Runtime 兼容性和投影就绪状态替代该硬编码判断。
 - 文档、单测和浏览器验证能证明“点击 Publish 后 published 请求读取的是该冻结版本”，而非仅按钮反馈成功。
 
 ## 待决策

@@ -5,14 +5,17 @@ from unittest.mock import Mock
 
 import pytest
 from flask import Flask
+from pydantic import ValidationError
 from werkzeug.exceptions import NotFound
 
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
+    ModelCredentialUnavailableHTTPError,
     UnsupportedRuntimeConfigHTTPError,
 )
 from controllers.console.agent.roster import (
+    ComposerSavePayload,
     RosterAgentComposerApi,
     RosterAgentDetailApi,
     RosterAgentListApi,
@@ -22,6 +25,7 @@ from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentSta
 from models.model import App
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
+    ModelCredentialUnavailableError,
     RosterAgentNotFoundError,
     UnsupportedRuntimeConfigError,
 )
@@ -298,6 +302,11 @@ def test_get_composer_missing_agent_is_not_found(app: Flask, monkeypatch: pytest
             unwrap(api.get)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
 
 
+def test_composer_payload_rejects_unknown_variant() -> None:
+    with pytest.raises(ValidationError):
+        ComposerSavePayload.model_validate({"variant": "workflow", "agent_soul": {}})
+
+
 def test_put_composer_unreachable_agent_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     # PUT on an unreachable/cross-tenant agent must return 404 like GET, not a
     # 422 config-not-ready.
@@ -329,6 +338,36 @@ def test_put_composer_not_ready_returns_422(app: Flask, monkeypatch: pytest.Monk
 
     assert exc_info.value.code == 422
     assert exc_info.value.error_code == "agent_config_not_ready"
+
+
+@pytest.mark.parametrize(
+    ("service_error", "http_error", "code"),
+    [
+        (
+            ModelCredentialUnavailableError("credential invalid"),
+            ModelCredentialUnavailableHTTPError,
+            "model_credential_unavailable",
+        ),
+    ],
+)
+def test_put_composer_maps_model_errors_to_stable_codes(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    service_error: Exception,
+    http_error: type[Exception],
+    code: str,
+) -> None:
+    monkeypatch.setattr("controllers.console.agent.roster.save_composer", Mock(side_effect=service_error))
+    api = RosterAgentComposerApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer", method="PUT", json=payload):
+        with pytest.raises(http_error) as exc_info:
+            unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert exc_info.value.code == 422
+    assert exc_info.value.error_code == code
 
 
 def test_put_composer_unsupported_config_returns_422(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -520,6 +559,38 @@ def test_post_publish_not_ready_returns_422(app: Flask, monkeypatch: pytest.Monk
     assert exc_info.value.code == 422
     assert exc_info.value.error_code == "agent_config_not_ready"
     delay.assert_not_called()  # nothing published → no provision
+
+
+@pytest.mark.parametrize(
+    ("service_error", "http_error", "code"),
+    [
+        (
+            ModelCredentialUnavailableError("credential unavailable"),
+            ModelCredentialUnavailableHTTPError,
+            "model_credential_unavailable",
+        ),
+    ],
+)
+def test_post_publish_maps_model_errors_to_stable_codes(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    service_error: Exception,
+    http_error: type[Exception],
+    code: str,
+) -> None:
+    monkeypatch.setattr("controllers.console.agent.roster.publish_agent", Mock(side_effect=service_error))
+    delay = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        with pytest.raises(http_error) as exc_info:
+            unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert exc_info.value.code == 422
+    assert exc_info.value.error_code == code
+    delay.assert_not_called()
 
 
 def test_post_publish_unreachable_agent_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

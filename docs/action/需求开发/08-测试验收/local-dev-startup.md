@@ -28,6 +28,7 @@
 | [`dev/reformat`](dev/reformat) | 代码格式化与静态检查：`lint-imports` + `ruff check --fix` + `ruff format` + `dotenv-linter` + `pyrefly` | 提交前 |
 | [`dev/ty-check`](dev/ty-check) | 运行 `ty` 类型检查（`uv run --directory api --dev ty check`） | 类型验证 |
 | [`dev/pyrefly-check-local`](dev/pyrefly-check-local) | 本地 `pyrefly` 类型检查，支持只检查指定路径（如 `dev/pyrefly-check-local api/services/xxx.py`） | 类型验证 |
+| [`dev/build-agent-app`](dev/build-agent-app) | 构建 Agent App 运行时镜像 `agentforge-app:latest`；自动注入 PyPI 镜像源+超时放宽，构建后还原 `api/Dockerfile` | `dev/start-agent-node` 的前置 |
 
 ### 长服务（需用户明确要求才启动）
 
@@ -47,8 +48,16 @@ Agent preview 会话（`/agents/<id>/configure` 的预览面板）走「浏览�
 **前置：先构建 App 运行时镜像**（Node Agent 为每个 app 拉起的容器用它，默认 tag `agentforge-app:latest`）：
 
 ```bash
+# 推荐方式：用封装脚本，自动注入国内 PyPI 镜像源 + 超时放宽，构建完自动还原 Dockerfile
+dev/build-agent-app
+
+# 或手动（注意：国内网络下 uv 默认走 PyPI，拉 91MB 的 claude-agent-sdk 容易超时；
+# 若要换源需把 UV_INDEX_URL 内联到 RUN 命令前，--build-arg 会被静默丢弃，
+# 因为 api/Dockerfile 没声明对应 ARG）
 docker build -f api/Dockerfile --target agent-runner -t agentforge-app:latest .
 ```
+
+> **为什么有 `dev/build-agent-app`**：`api/Dockerfile` 的 `RUN uv sync`（第 28/154 行）没有声明 `UV_INDEX_URL` 的 `ARG`，所以 `docker build --build-arg UV_INDEX_URL=...` 会被 Docker 静默丢弃，`uv` 仍走默认 PyPI，国内网络拉 `claude-agent-sdk`(91MB) 必然超时。脚本把镜像源 + `UV_HTTP_TIMEOUT=300` 内联注入 `RUN` 命令前，不依赖 `ARG`；用 `trap` 保证无论成败都还原 Dockerfile，不污染仓库。可用 `PYPI_MIRROR=` / `TAG=` / `UV_HTTP_TIMEOUT=` 环境变量覆盖默认值。
 
 **dev 默认（脚本内置，可用 shell 环境变量覆盖）：**
 
@@ -59,10 +68,11 @@ docker build -f api/Dockerfile --target agent-runner -t agentforge-app:latest .
 | `AGENT_NODE_BIND_HOST` / `AGENT_NODE_BIND_PORT` | `127.0.0.1` / `8100` | 绑定 loopback（G-12：不暴露公网） |
 | `AGENT_APP_IMAGE` | `agentforge-app:latest` | 每个 app 容器的镜像 |
 | `AGENT_NODE_APPS_ROOT` | `$HOME/.agentforge/agent-apps` | 每个 app 的 `{workspace,claude}` 宿主目录（须在 Docker Desktop 共享路径内） |
-| `AGENT_RUNNER_TOKEN` | `dev-runner-token` | 容器内 Runner(:8080) 的 per-container Bearer；生产必须覆盖 |
 | `AGENT_NODE_CONTROL_TOKEN` | `dev-node-control-token` | API、Worker 与 Node Agent 之间的本地控制面凭证；三个启动脚本共同加载 `dev/_agent-node-control-token`，调用方已导出的值优先 |
 
-**凭证（关键）：** 容器内 Claude 通过 `api/.env` 的 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` 访问 Anthropic。脚本会 `--no-override` 加载 `api/.env`，并**刻意 unset shell 里已注入的 `ANTHROPIC_*`**——因为本地 Claude 代理（如 DongCC）常把 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` 导入当前 shell，而容器内的 `127.0.0.1` 是容器自身 loopback、不是宿主代理，SDK 调用会挂起不流。所以 preview 要能出字，`api/.env` 里必须配好一对可用的 `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`（成对，混用会认证到错误网关）。
+Runner credential 不再提供部署级示例值；Node 按 App instance 与 generation 自动生成并仅注入目标容器。`dev/start-agent-node` 不再导出失效的 `AGENT_RUNNER_TOKEN`。
+
+**凭证（关键）：** Agent 容器不再读取或继承 `api/.env`/启动 shell 中的 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、真实 `ANTHROPIC_BASE_URL` 等 Provider key 或真实上游 URL；启动脚本也不再把这些变量作为容器凭据说明或导出。容器只持 Node 模型代理地址、逻辑模型名和无权限占位认证值；Node 从当前完整 Snapshot 的 `credential_ref` 解析并解密 Provider 凭据。保存输入可省略 ref，但后端必须在写入 Snapshot 前固化；运行时不会猜测默认凭据。
 
 **Docker socket（macOS）：** 脚本在 `DOCKER_HOST` 未设时自动解析当前 docker context 的 endpoint（Docker Desktop 的 socket 不在 `/var/run/docker.sock`）。需要 Docker Desktop 正在运行。
 

@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "लंबित",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} पूर्ण · {{active}} सक्रिय · {{pending}} लंबित",
   "agentDetail.configure.preview.taskList.title": "कार्य सूची",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "पूर्वावलोकन",
   "agentDetail.configure.preview.unavailable.description": "पूर्वावलोकन वातावरण शुरू हो रहा है या अस्थायी रूप से अनुपलब्ध है। कृपया कुछ ही क्षण में पुनः प्रयास करें।",
   "agentDetail.configure.preview.unavailable.retry": "पुनः प्रयास करें",

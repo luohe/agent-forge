@@ -96,6 +96,7 @@ export function getAskQuestionPayload(interaction: PendingInteraction): AskQuest
 
 export function getExitPlanPayload(interaction: PendingInteraction): ExitPlanPayload | null {
   if (interaction.kind !== 'exit_plan') return null
-  const plan = stringValue(interaction.payload.plan)
-  return plan ? { plan } : null
+  // ExitPlanMode can be waiting with an empty tool input. The approval actions
+  // still have to render; only the plan body is optional.
+  return { plan: stringValue(interaction.payload.plan) ?? '' }
 }

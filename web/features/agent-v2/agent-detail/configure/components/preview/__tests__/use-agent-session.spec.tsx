@@ -38,6 +38,7 @@ function evt(
     tool: overrides.tool,
     messageId: overrides.messageId ?? null,
     parentToolUseId: overrides.parentToolUseId ?? null,
+    thinking: overrides.thinking,
     systemType: overrides.systemType,
     systemData: overrides.systemData,
     runtimeState: overrides.runtimeState,
@@ -112,6 +113,24 @@ describe('useAgentSession', () => {
     expect(result.current.messages.at(-1)).toMatchObject({ role: 'user', content: 'hi' })
     expect(result.current.isRunning).toBe(true)
     expect(result.current.canSend).toBe(true)
+  })
+
+  it('shows a thinking-only fragment before any answer text arrives', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hi', attachments: [], uploadIds: [] })
+    })
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0 }))
+      captured.onEvent(evt({ event: 'thinking', sequence: 1, messageId: 'm1', thinking: 'plan' }))
+    })
+    expect(result.current.messages.at(-1)).toMatchObject({
+      id: 'm1',
+      role: 'assistant',
+      content: '',
+      thinking: 'plan',
+    })
   })
 
   it.each([

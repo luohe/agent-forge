@@ -63,6 +63,7 @@ SseEventName = Literal[
     "message_accepted",  # first event, message enqueued
     "message_committed",  # SDK accepted user content and assigned its UUID
     "message",  # answer text delta (only from StreamEvent text_delta), incremental
+    "thinking",  # thinking text delta (StreamEvent thinking_delta), incremental
     "agent_thought",  # tool call / result, correlated by tool_use_id
     "message_end",  # current Run finished (usage/model/stop_reason metadata); Session stays open
     "error",  # failure or neutral Stop (agent_stopped, status=499)
@@ -250,10 +251,14 @@ class SessionMessageView(BaseModel):
     id: str
     role: MessageRole
     content: str
-    created_at: int
+    created_at: int = 0
     run_id: str | None = None
     tool_events: list[dict[str, Any]] = Field(default_factory=list)
     attachments: list[dict[str, Any]] = Field(default_factory=list)
+    # Official session messages that produced this row, serialized as-is
+    # except redacted attachment bytes and thinking signatures. New SDK fields
+    # arrive here without a per-field projection.
+    info: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RuntimeRef(BaseModel):

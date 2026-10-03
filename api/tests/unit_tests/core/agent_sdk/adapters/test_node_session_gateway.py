@@ -318,10 +318,13 @@ def test_stop_uses_target_session_id_and_other_reads_delegate() -> None:
     client = FakeNodeClient()
     gateway = NodeSessionGateway(client)
 
-    assert gateway.stop(_key(), StopTarget(session_id="session-target", run_id="run-a")) == {"accepted": True}
+    assert (
+        gateway.stop(_key(), StopTarget(session_id="session-target", run_id="run-a"), client_message_id="message-1")
+        == {"accepted": True}
+    )
     assert gateway.list_sessions(_key()) == [{"session_id": "session-a"}]
     assert gateway.history(_key(), "session-a") == [{"role": "user", "content": "hello"}]
-    client.stop.assert_called_once_with(_key(), "session-target", run_id="run-a")
+    client.stop.assert_called_once_with(_key(), "session-target", run_id="run-a", client_message_id="message-1")
     client.list_sessions.assert_called_once_with(_key())
     client.get_messages.assert_called_once_with(_key(), "session-a")
 
@@ -421,7 +424,7 @@ def test_node_connection_failure_maps_to_instance_unavailable(operation: str, er
         if operation == "subscribe":
             return gateway.subscribe(_key(), "session-a")
         if operation == "stop":
-            return gateway.stop(_key(), StopTarget(session_id="session-a"))
+            return gateway.stop(_key(), StopTarget(session_id="session-a"), client_message_id="message-1")
         if operation == "list_sessions":
             return gateway.list_sessions(_key())
         if operation == "history":
@@ -474,7 +477,7 @@ def test_runner_container_gone_is_mapped_to_runtime_fault(operation: str) -> Non
         if operation == "send":
             return gateway.send(_key(), "session-a", runtime_input, **_send_identity())
         if operation == "stop":
-            return gateway.stop(_key(), StopTarget(session_id="session-a"))
+            return gateway.stop(_key(), StopTarget(session_id="session-a"), client_message_id="message-1")
         if operation == "list_sessions":
             return gateway.list_sessions(_key())
         return gateway.history(_key(), "session-a")

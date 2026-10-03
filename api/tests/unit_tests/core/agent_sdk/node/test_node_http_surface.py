@@ -79,7 +79,7 @@ class _FakeEventStream:
 
 class FakeRunnerProxy:
     def __init__(self, order_log: list[str] | None = None) -> None:
-        self.stop_calls: list[tuple[object, str, str | None]] = []
+        self.stop_calls: list[tuple[object, str, str | None, str]] = []
         self.run_calls: list[tuple[object, str, dict]] = []
         self.run_stream: _FakeEventStream | None = None
         self.list_calls: list[str] = []
@@ -129,8 +129,8 @@ class FakeRunnerProxy:
         self.run_stream.run_id = "run-1"
         return self.run_stream
 
-    async def stop(self, key, session_id, run_id=None):
-        self.stop_calls.append((key, session_id, run_id))
+    async def stop(self, key, session_id, run_id=None, client_message_id=""):
+        self.stop_calls.append((key, session_id, run_id, client_message_id))
         return {"accepted": True}
 
     async def resolve_interaction(self, key, session_id, request_id, decision):
@@ -585,7 +585,7 @@ def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "ANTHROPIC_API_KEY": "sk-x"}
+            env = {"AGENT_RUNNER_MODEL": "claude-opus-4-5", "AGENT_RUNNER_LAUNCH_CONFIG": "{}"}
             r = await client.post(
                 "/nodes/apps/app-1/roles/preview/ensure",
                 json={
@@ -599,6 +599,32 @@ def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
             assert manager.ensured_env == [env]
         finally:
             await client.close()
+
+    asyncio.run(run())
+
+
+def test_ensure_rejects_any_unapproved_or_secret_runtime_env(tmp_path) -> None:
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        async with TestClient(TestServer(app), headers={"Authorization": "Bearer control-secret"}) as client:
+            for name in (
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_AUTH_TOKEN",
+                "ANTHROPIC_BASE_URL",
+                "AGENT_NODE_CONTROL_TOKEN",
+                "MY_SECRET",
+            ):
+                response = await client.post(
+                    "/nodes/apps/app-1/roles/preview/ensure",
+                    json={
+                        "instance_id": "instance-1",
+                        "generation": 3,
+                        "local_data_path": str(tmp_path / "app-1"),
+                        "runtime_env": {name: "forbidden"},
+                    },
+                )
+                assert response.status == 400
+            assert manager.ensured_env == []
 
     asyncio.run(run())
 
@@ -838,6 +864,77 @@ def test_messages_with_attachment_contract_fences_runtime_identity(tmp_path) -> 
             assert stale.status == 409
             assert await stale.json() == {"code": "stale_runtime_instance"}
             assert len(proxy.inject_calls) == 1
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_messages_accepts_runtime_identity_from_body(tmp_path) -> None:
+    # api 的 node_agent_client.inject_message 把运行时实例标识放进 body 而不是 query。
+    # 当 body 带 upload_ids 键（即使为空）时，/messages 走附件 fence 路径，需要从 body
+    # 取 instance_id/generation 来定位容器数据目录，否则误报 runtime_identity_required。
+    async def run() -> None:
+        app, manager, proxy = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages",
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "tenant_id": "tenant-1",
+                    "client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    "upload_ids": [],
+                    "text": "hi",
+                },
+            )
+            assert r.status == 200
+            assert (await r.json())["accepted"] is True
+            assert len(proxy.inject_calls) == 1
+            key, session_id, runner_body = proxy.inject_calls[0]
+            assert key == RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+            assert session_id == "s1"
+            assert runner_body["client_message_id"] == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            assert runner_body["text"] == "hi"
+            assert runner_body["attachments"] == []
+            assert runner_body["claim_id"] is None
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_messages_rejects_missing_runtime_identity_on_attachment_fence(tmp_path) -> None:
+    # body 走附件 fence 路径但既无 query 也无 body 的 instance_id/generation 时，
+    # 仍应返回 400 runtime_identity_required（保护性回归）。
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/messages",
+                json={
+                    "tenant_id": "tenant-1",
+                    "client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    "upload_ids": [],
+                    "text": "hi",
+                },
+            )
+            assert r.status == 400
+            assert (await r.json())["code"] == "runtime_identity_required"
         finally:
             await client.close()
 
@@ -1416,7 +1513,8 @@ def test_stop_preserves_runner_run_not_active_conflict(tmp_path) -> None:
         await client.start_server()
         try:
             response = await client.post(
-                "/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"run_id": "stale-run"}
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop",
+                json={"run_id": "stale-run", "client_message_id": "message-1"},
             )
             assert response.status == 409
             assert await response.json() == {"code": "run_not_active"}
@@ -1436,10 +1534,15 @@ def test_stop_calls_runner_stop(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"run_id": "run-1"})
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop",
+                json={"run_id": "run-1", "client_message_id": "message-1"},
+            )
             assert r.status == 200
             assert await r.json() == {"accepted": True}
-            assert proxy.stop_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", "run-1")]
+            assert proxy.stop_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1", "run-1", "message-1")
+            ]
         finally:
             await client.close()
 
@@ -1650,7 +1753,9 @@ def test_stop_returns_409_container_gone_when_not_reachable(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/s1/stop")
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop", json={"client_message_id": "message-1"}
+            )
             _assert_container_gone_409(r.status, await r.json())
         finally:
             await client.close()
@@ -1718,6 +1823,24 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_INTERNAL_URL", None, raising=False)
     with pytest.raises(SystemExit):
         agent_node.build_node_app(runner_token="tok", control_token="control-secret")
+
+
+def test_entrypoint_initializes_storage_and_redis_extensions(monkeypatch) -> None:
+    from entrypoints import agent_node
+
+    app = object()
+    create_app = Mock(return_value=app)
+    redis_init = Mock()
+    storage_init = Mock()
+    monkeypatch.setattr("app_factory.create_flask_app_with_configs", create_app)
+    monkeypatch.setattr("extensions.ext_redis.init_app", redis_init)
+    monkeypatch.setattr("extensions.ext_storage.init_app", storage_init)
+
+    agent_node._initialize_node_extensions()
+
+    create_app.assert_called_once_with()
+    redis_init.assert_called_once_with(app)
+    storage_init.assert_called_once_with(app)
 
 
 def test_entrypoint_sample_resources_shape(tmp_path) -> None:

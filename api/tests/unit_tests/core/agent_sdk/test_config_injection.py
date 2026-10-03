@@ -40,19 +40,20 @@ def _model(model: str = "claude-opus-4-5") -> AgentSoulModelConfig:
 # --- build_runtime_env -------------------------------------------------------
 
 
-def test_runtime_env_carries_model_key_and_url() -> None:
+def test_runtime_env_carries_model_without_credentials() -> None:
     config = AgentSoulConfig(model=_model("claude-opus-4-5"))
-    env = build_runtime_env(config=config, api_key="sk-ant-xyz", api_url="https://proxy.internal")
+    env = build_runtime_env(config=config)
     assert env[RUNTIME_ENV_MODEL] == "claude-opus-4-5"
-    assert env["ANTHROPIC_API_KEY"] == "sk-ant-xyz"
-    assert env["ANTHROPIC_BASE_URL"] == "https://proxy.internal"
+    assert "ANTHROPIC_API_KEY" not in env
+    assert "ANTHROPIC_AUTH_TOKEN" not in env
+    assert "ANTHROPIC_BASE_URL" not in env
 
 
 def test_runtime_env_omits_base_url_when_no_url() -> None:
     config = AgentSoulConfig(model=_model())
-    env = build_runtime_env(config=config, api_key="sk-ant-xyz", api_url=None)
+    env = build_runtime_env(config=config)
     assert "ANTHROPIC_BASE_URL" not in env
-    assert env["ANTHROPIC_API_KEY"] == "sk-ant-xyz"
+    assert "ANTHROPIC_API_KEY" not in env
 
 
 def test_runtime_env_injects_declared_env_variables() -> None:
@@ -65,7 +66,7 @@ def test_runtime_env_injects_declared_env_variables() -> None:
             ]
         ),
     )
-    env = build_runtime_env(config=config, api_key="k", api_url=None)
+    env = build_runtime_env(config=config)
     assert env["FOO"] == "bar"
     assert env["TOKEN_LIMIT"] == "42"  # non-string values are stringified for the shell
 
@@ -75,7 +76,7 @@ def test_runtime_env_env_variable_falls_back_to_default() -> None:
         model=_model(),
         env=AgentSoulEnvConfig(variables=[AgentEnvVariableConfig(name="REGION", default="cn-north")]),
     )
-    env = build_runtime_env(config=config, api_key="k", api_url=None)
+    env = build_runtime_env(config=config)
     assert env["REGION"] == "cn-north"
 
 
@@ -89,7 +90,7 @@ def test_runtime_env_skips_unnamed_or_valueless_variables() -> None:
             ]
         ),
     )
-    env = build_runtime_env(config=config, api_key="k", api_url=None)
+    env = build_runtime_env(config=config)
     assert "EMPTY" not in env
     assert "orphan-no-name" not in env.values()
 
@@ -106,8 +107,8 @@ def test_runtime_env_never_lets_user_variable_override_credentials() -> None:
             ]
         ),
     )
-    env = build_runtime_env(config=config, api_key="sk-real", api_url=None)
-    assert env["ANTHROPIC_API_KEY"] == "sk-real"
+    env = build_runtime_env(config=config)
+    assert "ANTHROPIC_API_KEY" not in env
     assert env[RUNTIME_ENV_MODEL] == "claude-opus-4-5"
 
 
@@ -119,7 +120,7 @@ def test_runtime_env_embeds_launch_config_json() -> None:
         prompt=AgentSoulPromptConfig(system_prompt="You are a payroll expert."),
         sdk=AgentSoulSdkConfig(allowed_tools=["Read"], max_turns=30, effort="low", permission_mode="plan"),
     )
-    env = build_runtime_env(config=config, api_key="k", api_url=None)
+    env = build_runtime_env(config=config)
     launch = json.loads(env[RUNTIME_ENV_LAUNCH_CONFIG])
     assert launch == {
         "system_prompt_append": "You are a payroll expert.",
@@ -136,7 +137,7 @@ def test_runtime_env_launch_config_is_declared_env_safe() -> None:
         model=_model(),
         env=AgentSoulEnvConfig(variables=[AgentEnvVariableConfig(env_name=RUNTIME_ENV_LAUNCH_CONFIG, value="hijack")]),
     )
-    env = build_runtime_env(config=config, api_key="k", api_url=None)
+    env = build_runtime_env(config=config)
     assert env[RUNTIME_ENV_LAUNCH_CONFIG] != "hijack"
     json.loads(env[RUNTIME_ENV_LAUNCH_CONFIG])  # still valid JSON, not the injected string
 

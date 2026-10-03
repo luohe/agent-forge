@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Oczekujące",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} ukończono · {{active}} aktywne · {{pending}} oczekujące",
   "agentDetail.configure.preview.taskList.title": "Lista zadań",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Podgląd",
   "agentDetail.configure.preview.unavailable.description": "Środowisko podglądu uruchamia się lub jest tymczasowo niedostępne. Spróbuj ponownie za chwilę.",
   "agentDetail.configure.preview.unavailable.retry": "Ponów",

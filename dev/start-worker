@@ -82,6 +82,10 @@ SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 source "$SCRIPT_DIR/_agent-node-control-token"
 cd "$SCRIPT_DIR/../api"
 
+# Dev fallback: keep in sync with dev/start-agent-node and dev/start-api.
+# Production MUST set AGENT_NODE_CONTROL_TOKEN explicitly (no secure default).
+export AGENT_NODE_CONTROL_TOKEN="${AGENT_NODE_CONTROL_TOKEN:-dev-node-control-token}"
+
 if [[ -n "${ENV_FILE}" ]]; then
   if [[ ! -f "${ENV_FILE}" ]]; then
     echo "Env file ${ENV_FILE} not found"

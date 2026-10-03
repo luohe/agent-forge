@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 import uuid
 from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from core.agent_sdk.application.contracts import (
@@ -54,6 +56,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkRuntimePort,
     SdkSystemNotice,
     SdkTextDelta,
+    SdkThinkingDelta,
     SdkToolEvent,
 )
 from core.agent_sdk.permission_modes import (
@@ -196,6 +199,13 @@ class SessionActor:
         self._pending_inputs: deque[SendMessageCommand] = deque()
         self._aborting_run_ids: set[str] = set()
         self._closed = False
+        # Mid-turn injects create a second pending Run, but Claude Code may
+        # ``absorbed_mid_turn`` that prompt into the active turn (no second
+        # ResultMessage). Track per-run output and transcript absorb markers so
+        # those orphaned Runs can be terminated instead of leaving the UI on
+        # "germinating" forever with the answer attributed to the prior Run.
+        self._run_output_counts: dict[str, int] = {}
+        self._reconciled_absorb_count = 0
 
         # Set whenever no run is in flight (``_pending_run_ids`` empty). A graceful
         # drain (before a config-save container rebuild) awaits this to know the
@@ -292,6 +302,8 @@ class SessionActor:
         queue: asyncio.Queue[SseEvent | object] = asyncio.Queue()
         self._subscribers.add(queue)
         queue.put_nowait(self._runtime_state_event())
+        for event in self._pending_interaction_events():
+            queue.put_nowait(event)
         if self._closed:
             queue.put_nowait(_EVENTS_DONE)
 
@@ -461,7 +473,36 @@ class SessionActor:
         run_id = run_id or uuid.uuid4().hex
         self._pending_run_ids.append(run_id)
         self._pending_inputs.append(command)
+        self._run_output_counts.setdefault(run_id, 0)
         self._idle_event.clear()  # a run is now in flight; drain must wait for it
+        # #region agent log
+        _dbg_payload = __import__("json").dumps(
+            {
+                "sessionId": "e87eb6",
+                "hypothesisId": "M",
+                "location": "session_actor.py:_handle_message",
+                "message": "message_accepted pending snapshot",
+                "data": {
+                    "run_id": run_id,
+                    "pending_count": len(self._pending_run_ids),
+                    "pending_run_ids": list(self._pending_run_ids),
+                    "client_message_id": command.client_message_id,
+                },
+                "timestamp": int(time.time() * 1000),
+            },
+            ensure_ascii=False,
+        )
+        for _dbg in (
+            "/app-data/workspace/.debug-e87eb6.log",
+            "/Users/xiazhiqiang14/o2o/dify/.cursor/debug-e87eb6.log",
+        ):
+            try:
+                with open(_dbg, "a", encoding="utf-8") as _f:
+                    _f.write(_dbg_payload + "\n")
+                break
+            except Exception:
+                continue
+        # #endregion
         await self._emit(
             sse_events.message_accepted(
                 session_id=self._session_id,
@@ -590,6 +631,29 @@ class SessionActor:
     async def _emit_runtime_state(self) -> None:
         await self._emit(self._runtime_state_event())
 
+    def _pending_interaction_events(self) -> list[SseEvent]:
+        """Re-send open HITL requests to a subscriber that missed the live frame.
+
+        A refresh drops the browser's event stream. The run is still blocked
+        inside ``can_use_tool``, so the new subscriber must see the same pending
+        request or the user can neither approve it nor move the session forward.
+        Each replay uses a fresh sequence: the reloaded client has an empty
+        watermark and would drop a repeated older sequence.
+        """
+        return [
+            sse_events.interaction_required(
+                session_id=self._session_id,
+                run_id=pending.run_id,
+                sequence=self._next_seq(),
+                request_id=pending.request_id,
+                interaction_kind=pending.request.kind,
+                payload=_interaction_payload(pending.request),
+                config_fingerprint=pending.config_fingerprint,
+                sdk_session_id=self._sdk_session_id,
+            )
+            for pending in self._interactions.pending()
+        ]
+
     def _runtime_state_event(self) -> SseEvent:
         return sse_events.runtime_state(
             session_id=self._session_id,
@@ -620,7 +684,9 @@ class SessionActor:
         except Exception as error:
             await self._fail_run_streams(code="runtime_error", message=str(error))
 
-    async def _project(self, message: SdkTextDelta | SdkToolEvent | SdkResult | SdkSystemNotice) -> None:
+    async def _project(
+        self, message: SdkTextDelta | SdkThinkingDelta | SdkToolEvent | SdkResult | SdkSystemNotice
+    ) -> None:
         # System notices are not tied to a run (init / task_* / rate_limit / ...):
         # emit straight through, unaffected by run bookkeeping or aborting state.
         # Claude Code reports internally-triggered mode transitions (for example,
@@ -686,6 +752,10 @@ class SessionActor:
                 await self._report_completion(user_input, committed=committed)
                 self._pending_inputs.popleft()
             await self._finish_run(message, result_run_id, aborting, consumes_pending_run)
+            # A human Result closes one Claude turn. Mid-turn prompts that Claude
+            # absorbed into that turn never get their own Result — reconcile now.
+            if consumes_pending_run:
+                await self._reconcile_absorbed_runs()
             return
 
         aborting = run_id in self._aborting_run_ids
@@ -695,6 +765,8 @@ class SessionActor:
             return
 
         if isinstance(message, SdkTextDelta):
+            if run_id is not None:
+                self._run_output_counts[run_id] = self._run_output_counts.get(run_id, 0) + 1
             await self._emit(
                 sse_events.message_delta(
                     session_id=self._session_id,
@@ -707,7 +779,26 @@ class SessionActor:
                     parent_tool_use_id=message.parent_tool_use_id,
                 )
             )
+            await self._reconcile_absorbed_runs()
+        elif isinstance(message, SdkThinkingDelta):
+            if run_id is not None:
+                self._run_output_counts[run_id] = self._run_output_counts.get(run_id, 0) + 1
+            await self._emit(
+                sse_events.thinking_delta(
+                    session_id=self._session_id,
+                    run_id=run_id,
+                    sequence=self._next_seq(),
+                    text=message.text,
+                    sdk_session_id=self._sdk_session_id,
+                    sdk_uuid=message.uuid,
+                    message_id=message.message_id,
+                    parent_tool_use_id=message.parent_tool_use_id,
+                )
+            )
+            await self._reconcile_absorbed_runs()
         elif isinstance(message, SdkToolEvent):
+            if run_id is not None:
+                self._run_output_counts[run_id] = self._run_output_counts.get(run_id, 0) + 1
             await self._emit(
                 sse_events.agent_thought(
                     session_id=self._session_id,
@@ -725,6 +816,7 @@ class SessionActor:
                     parent_tool_use_id=message.parent_tool_use_id,
                 )
             )
+            await self._reconcile_absorbed_runs()
 
     async def _finish_run(
         self, result: SdkResult, run_id: str | None, aborting: bool, consumes_pending_run: bool
@@ -780,10 +872,121 @@ class SessionActor:
         # pending run (if any) becomes the head the reader attributes to.
         if consumes_pending_run and run_id is not None and self._pending_run_ids and self._pending_run_ids[0] == run_id:
             self._pending_run_ids.popleft()
+            self._run_output_counts.pop(run_id, None)
         # Autonomous turns never make a pending user Run idle. Only signal after a
         # user-bound result consumed the final FIFO entry (or no Run ever existed).
         if consumes_pending_run and not self._pending_run_ids:
             self._idle_event.set()
+
+    async def _reconcile_absorbed_runs(self) -> None:
+        """Terminate pending Runs whose prompts Claude absorbed into an earlier turn.
+
+        Mid-turn ``send`` creates a second platform Run, but Claude Code may write
+        ``queue-operation``/``absorbed_mid_turn`` and never emit a second
+        ResultMessage. Without this reconciliation the absorbed Run stays the FIFO
+        head (or remains queued) forever — the Preview UI shows the prior answer
+        above the new user bubble stuck on germinating.
+        """
+        if len(self._pending_run_ids) <= 1 and self._reconciled_absorb_count == 0:
+            # Still check when only the head remains after a Result promoted an
+            # absorbed orphan that never produced output.
+            if not self._pending_run_ids:
+                return
+        try:
+            absorb_total = await asyncio.to_thread(self._count_transcript_absorbs)
+        except Exception:
+            logger.exception("Failed to read absorb markers for session %s", self._session_id)
+            return
+        pending_absorbs = absorb_total - self._reconciled_absorb_count
+        if pending_absorbs <= 0:
+            return
+        # #region agent log
+        _dbg_payload = __import__("json").dumps(
+            {
+                "sessionId": "e87eb6",
+                "hypothesisId": "M",
+                "location": "session_actor.py:_reconcile_absorbed_runs",
+                "message": "reconciling absorbed mid-turn runs",
+                "data": {
+                    "absorb_total": absorb_total,
+                    "pending_absorbs": pending_absorbs,
+                    "pending_run_ids": list(self._pending_run_ids),
+                    "run_output_counts": dict(self._run_output_counts),
+                },
+                "timestamp": int(time.time() * 1000),
+            },
+            ensure_ascii=False,
+        )
+        for _dbg in (
+            "/app-data/workspace/.debug-e87eb6.log",
+            "/Users/xiazhiqiang14/o2o/dify/.cursor/debug-e87eb6.log",
+        ):
+            try:
+                with open(_dbg, "a", encoding="utf-8") as _f:
+                    _f.write(_dbg_payload + "\n")
+                break
+            except Exception:
+                continue
+        # #endregion
+        for _ in range(pending_absorbs):
+            orphan_index = self._find_absorbed_orphan_index()
+            if orphan_index is None:
+                break
+            await self._complete_absorbed_orphan(orphan_index)
+            self._reconciled_absorb_count += 1
+
+    def _find_absorbed_orphan_index(self) -> int | None:
+        """Prefer the newest zero-output pending Run (the mid-turn inject)."""
+        if not self._pending_run_ids:
+            return None
+        # Walk from the tail so an active head that is still streaming is kept.
+        for index in range(len(self._pending_run_ids) - 1, -1, -1):
+            run_id = self._pending_run_ids[index]
+            if self._run_output_counts.get(run_id, 0) == 0:
+                # Never absorb-finish the sole head while it is the only pending
+                # run AND we have not observed a Result that would have promoted
+                # it — except when it became head after a prior Result with zero
+                # output (index 0 with siblings already gone).
+                if index == 0 and len(self._pending_run_ids) == 1:
+                    return 0
+                if index > 0:
+                    return index
+        return None
+
+    async def _complete_absorbed_orphan(self, index: int) -> None:
+        run_id = self._pending_run_ids[index]
+        user_input = self._pending_inputs[index]
+        del self._pending_run_ids[index]
+        del self._pending_inputs[index]
+        self._run_output_counts.pop(run_id, None)
+        await self._report_completion(user_input, committed=True)
+        await self._emit(
+            sse_events.message_end(
+                session_id=self._session_id,
+                run_id=run_id,
+                sequence=self._next_seq(),
+                metadata={"code": sse_events.COMPLETED_CODE, "absorbed_mid_turn": True},
+                sdk_session_id=self._sdk_session_id,
+            )
+        )
+        if not self._pending_run_ids:
+            self._idle_event.set()
+
+    def _count_transcript_absorbs(self) -> int:
+        """Count ``absorbed_mid_turn`` markers in the Claude session transcript."""
+        config = Path(os.environ.get("CLAUDE_CONFIG_DIR", "/app-data/claude"))
+        projects = config / "projects"
+        if not projects.is_dir():
+            return 0
+        total = 0
+        for path in projects.glob(f"*/{self._session_id}.jsonl"):
+            try:
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    if "absorbed_mid_turn" in line:
+                        total += 1
+            except OSError:
+                continue
+        return total
 
     # -- helpers --------------------------------------------------------------
 

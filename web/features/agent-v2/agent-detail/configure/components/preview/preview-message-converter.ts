@@ -14,12 +14,14 @@
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import type { PreviewChatMessage } from './hooks/use-agent-session'
 import type { ToolInvocation } from './session-command-state'
+import { displayedThinking } from './thinking'
 
 type MessagePart = Extract<ThreadMessageLike['content'], readonly unknown[]>[number]
 type ToolCallArgs = Extract<MessagePart, { type: 'tool-call' }>['args']
 
 export const PREVIEW_TASK_LIST_TOOL_NAME = '__preview_task_list__'
 export const PREVIEW_ATTACHMENT_DATA_NAME = 'preview-attachment'
+export const PREVIEW_THINKING_TOOL_NAME = '__preview_thinking__'
 
 type PreviewToolArtifact = {
   previewStatus: ToolInvocation['status']
@@ -34,14 +36,17 @@ type PreviewToolArtifact = {
 // activity is visible under the parent tool card (assistant-ui parts are flat,
 // so the subagent is surfaced through the result rather than a nested part).
 function toToolCallPart(inv: ToolInvocation): MessagePart {
+  const subagentThinking = inv.childThinking ?? ''
   const hasSubagent =
     (inv.childText !== undefined && inv.childText !== '') ||
+    subagentThinking !== '' ||
     (inv.children !== undefined && inv.children.length > 0)
   const result = hasSubagent
     ? {
         ...(inv.result !== undefined ? { result: inv.result } : {}),
         subagent: {
           ...(inv.childText ? { text: inv.childText } : {}),
+          ...(subagentThinking ? { thinking: subagentThinking } : {}),
           ...(inv.children && inv.children.length > 0
             ? {
                 tools: inv.children.map((c) => ({
@@ -71,24 +76,43 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
   }
 }
 
+function thinkingPart(message: PreviewChatMessage): MessagePart | null {
+  if (message.role !== 'assistant') return null
+  const thinking = displayedThinking(message)
+  if (!thinking) return null
+  return {
+    type: 'tool-call',
+    toolCallId: `thinking:${message.id}`,
+    toolName: PREVIEW_THINKING_TOOL_NAME,
+    args: {},
+    result: null,
+    artifact: { kind: 'preview-thinking', thinking, streaming: message.status === 'streaming' },
+  }
+}
+
 export function toThreadMessageLike(message: PreviewChatMessage): ThreadMessageLike {
   const tools = message.toolInvocations ?? []
   const attachments = message.attachments ?? []
-  if (tools.length === 0 && !message.taskList?.length && attachments.length === 0) {
+  const thinking = thinkingPart(message)
+  if (tools.length === 0 && !message.taskList?.length && attachments.length === 0 && !thinking) {
     return {
       id: message.id,
       role: message.role,
       content: [{ type: 'text', text: message.content }],
     }
   }
-  // Tools run to produce the answer, so their parts precede the answer text.
+  // Thinking comes first, then the tools that run to produce the answer.
   // An empty answer (tool still running, no text yet) contributes no text part
   // so the message does not render a blank trailing line.
-  const parts: MessagePart[] = attachments.map((attachment) => ({
-    type: 'data',
-    name: PREVIEW_ATTACHMENT_DATA_NAME,
-    data: { attachment, messageId: message.id },
-  }))
+  const parts: MessagePart[] = []
+  if (thinking) parts.push(thinking)
+  parts.push(
+    ...attachments.map((attachment) => ({
+      type: 'data' as const,
+      name: PREVIEW_ATTACHMENT_DATA_NAME,
+      data: { attachment, messageId: message.id },
+    })),
+  )
   parts.push(...tools.map(toToolCallPart))
   if (message.taskList && message.taskList.length > 0) {
     parts.push({

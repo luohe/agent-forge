@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "Ausstehend",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} erledigt · {{active}} aktiv · {{pending}} ausstehend",
   "agentDetail.configure.preview.taskList.title": "Aufgabenliste",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Vorschau",
   "agentDetail.configure.preview.unavailable.description": "Die Vorschauumgebung startet gerade oder ist vorübergehend nicht verfügbar. Bitte versuchen Sie es gleich erneut.",
   "agentDetail.configure.preview.unavailable.retry": "Erneut versuchen",

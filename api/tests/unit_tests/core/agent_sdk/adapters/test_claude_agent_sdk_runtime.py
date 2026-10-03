@@ -27,6 +27,7 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     TextBlock,
+    ThinkingBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -44,6 +45,7 @@ from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserI
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkResult,
     SdkTextDelta,
+    SdkThinkingDelta,
     SdkToolEvent,
 )
 
@@ -332,6 +334,54 @@ def test_partial_delta_maps_to_text_delta_with_uuid_and_session() -> None:
     assert msg.text == "hi"
     assert msg.uuid == "se-9"
     assert msg.sdk_session_id == "sdk-42"
+
+
+def test_thinking_delta_is_forwarded_and_signature_delta_is_dropped() -> None:
+    translator = SdkMessageTranslator()
+    start = StreamEvent(
+        uuid="se-1",
+        session_id="sdk-1",
+        event={"type": "message_start", "message": {"id": "msg-1"}},
+    )
+    thinking = StreamEvent(
+        uuid="se-2",
+        session_id="sdk-1",
+        event={
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": "plan"},
+        },
+    )
+    signature = StreamEvent(
+        uuid="se-3",
+        session_id="sdk-1",
+        event={
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "signature_delta", "signature": "secret"},
+        },
+    )
+    translator.translate(start)
+    out = translator.translate(thinking)
+    assert translator.translate(signature) == []
+    assert len(out) == 1
+    assert isinstance(out[0], SdkThinkingDelta)
+    assert out[0].text == "plan"
+    assert out[0].message_id == "msg-1"
+
+
+def test_complete_assistant_message_does_not_reemit_thinking() -> None:
+    translator = SdkMessageTranslator()
+    message = AssistantMessage(
+        content=[ThinkingBlock(thinking="plan the edit", signature="secret"), TextBlock(text="done")],
+        model="glm",
+        session_id="sdk-1",
+        uuid="am-9",
+        message_id="msg-9",
+    )
+    out = translator.translate(message)
+    assert not any(isinstance(item, SdkThinkingDelta) for item in out)
+    assert [item.text for item in out if isinstance(item, SdkTextDelta)] == ["done"]
 
 
 def test_tool_use_block_maps_to_tool_event() -> None:
@@ -1194,7 +1244,22 @@ def test_session_reader_projects_mixed_user_content_without_source_data(monkeypa
             "id": "550e8400-e29b-41d4-a716-446655440000",
             "role": "user",
             "content": "分析这些文件",
-            "created_at": 0,
+            "info": [
+                {
+                    "type": "user",
+                    "uuid": "550e8400-e29b-41d4-a716-446655440000",
+                    "message": {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "分析"},
+                            {"type": "image"},
+                            {"type": "text", "text": "这些文件"},
+                            {"type": "document", "title": "../../report\r\n.pdf"},
+                            {"type": "document", "title": "notes.txt"},
+                        ],
+                    },
+                }
+            ],
             "attachments": [
                 {
                     "block_index": 1,
@@ -1310,14 +1375,25 @@ def test_session_reader_projects_plain_text_turn(monkeypatch) -> None:
             _hist_assistant("a-1", "msg-A", [_text_block("hello")]),
         ],
     )
-    assert rows[0] == {"id": "u-1", "role": "user", "content": "hi", "created_at": 0}
+    assert rows[0] == {
+        "id": "u-1",
+        "role": "user",
+        "content": "hi",
+        "info": [{"type": "user", "uuid": "u-1", "message": {"role": "user", "content": "hi"}}],
+    }
     assert rows[1] == {
         "id": "msg-A",
         "role": "assistant",
         "content": "hello",
-        "created_at": 0,
         "run_id": "msg-A",
         "tool_events": [],
+        "info": [
+            {
+                "type": "assistant",
+                "uuid": "a-1",
+                "message": {"role": "assistant", "id": "msg-A", "content": [{"type": "text", "text": "hello"}]},
+            }
+        ],
     }
 
 
@@ -1487,12 +1563,16 @@ def test_session_reader_pairs_single_tool_into_tool_events(monkeypatch) -> None:
         ],
     )
     assert len(rows) == 3
-    assert rows[0] == {"id": "u-1", "role": "user", "content": "读取文件", "created_at": 0}
+    assert rows[0] == {
+        "id": "u-1",
+        "role": "user",
+        "content": "读取文件",
+        "info": [{"type": "user", "uuid": "u-1", "message": {"role": "user", "content": "读取文件"}}],
+    }
     assert rows[1] == {
         "id": "msg-A",
         "role": "assistant",
         "content": "",
-        "created_at": 0,
         "run_id": "msg-A",
         "tool_events": [
             {
@@ -1502,6 +1582,25 @@ def test_session_reader_pairs_single_tool_into_tool_events(monkeypatch) -> None:
                 "result": "hello auto dify",
                 "is_error": False,
             }
+        ],
+        "info": [
+            {
+                "type": "assistant",
+                "uuid": "a-1",
+                "message": {
+                    "role": "assistant",
+                    "id": "msg-A",
+                    "content": [{"type": "tool_use", "id": "tu-X", "name": "Read", "input": {"file_path": "/x"}}],
+                },
+            },
+            {
+                "type": "user",
+                "uuid": "u-2",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "tu-X", "content": "hello auto dify"}],
+                },
+            },
         ],
     }
     assert rows[2]["content"] == "文件内容是 hello auto dify"
@@ -1595,6 +1694,7 @@ def test_session_reader_hides_strict_matching_task_notification_and_keeps_reply(
     assert [row["role"] for row in rows] == ["assistant", "assistant"]
     assert rows[-1]["content"] == "后续回复"
     assert "result" not in rows[0]["tool_events"][0]
+    assert rows[0]["info"][1]["message"]["content"] == _task_notification("task-1", "tu-bg", "completed")
 
 
 def test_session_reader_preserves_task_notification_like_text(monkeypatch) -> None:
@@ -1616,15 +1716,30 @@ def test_session_reader_preserves_task_notification_like_text(monkeypatch) -> No
     assert [row["content"] for row in rows if row["role"] == "user"] == contents
 
 
-def test_session_reader_drops_thinking_blocks(monkeypatch) -> None:
-    rows = _read_messages(
-        monkeypatch,
+def test_session_reader_passes_sdk_message_through_and_omits_missing_created_at(monkeypatch) -> None:
+    """Unknown official message keys survive; display text stays the joined answer."""
+    assistant = _hist_assistant(
+        "a-1",
+        "msg-A",
         [
-            _hist_assistant("a-1", "msg-A", [_thinking_block("secret reasoning"), _text_block("visible answer")]),
+            {"type": "thinking", "thinking": "secret reasoning", "signature": "sig-secret"},
+            _text_block("visible answer"),
         ],
     )
+    assistant.message["model"] = "claude-opus-4-8"
+    assistant.message["usage"] = {"output_tokens": 12}
+    assistant.message["stop_reason"] = "end_turn"
+    assistant.message["vendor_extension"] = {"keep": True}
+    rows = _read_messages(monkeypatch, [assistant])
+    assert "created_at" not in rows[0]
     assert rows[0]["content"] == "visible answer"
-    assert "secret" not in rows[0]["content"]
+    message = rows[0]["info"][0]["message"]
+    assert message["model"] == "claude-opus-4-8"
+    assert message["usage"] == {"output_tokens": 12}
+    assert message["stop_reason"] == "end_turn"
+    assert message["vendor_extension"] == {"keep": True}
+    assert message["content"][0]["thinking"] == "secret reasoning"
+    assert "signature" not in message["content"][0]
 
 
 # --- HITL: interactive permission mode, tool split, can_use_tool binding ------

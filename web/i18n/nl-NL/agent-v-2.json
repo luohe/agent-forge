@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "In afwachting",
   "agentDetail.configure.preview.taskList.summary": "{{completed}}/{{total}} voltooid · {{active}} actief · {{pending}} in afwachting",
   "agentDetail.configure.preview.taskList.title": "Takenlijst",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "Voorbeeld",
   "agentDetail.configure.preview.unavailable.description": "De voorbeeldomgeving start op of is tijdelijk niet beschikbaar. Probeer het zo opnieuw.",
   "agentDetail.configure.preview.unavailable.retry": "Opnieuw proberen",

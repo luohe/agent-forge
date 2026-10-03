@@ -251,6 +251,7 @@
   "agentDetail.configure.preview.taskList.status.pending": "รอดำเนินการ",
   "agentDetail.configure.preview.taskList.summary": "เสร็จแล้ว {{completed}}/{{total}} · กำลังดำเนินการ {{active}} · รอดำเนินการ {{pending}}",
   "agentDetail.configure.preview.taskList.title": "รายการงาน",
+  "agentDetail.configure.preview.thinking": "Thinking",
   "agentDetail.configure.preview.title": "แสดงตัวอย่าง",
   "agentDetail.configure.preview.unavailable.description": "สภาพแวดล้อมตัวอย่างกำลังเริ่มทำงานหรือใช้งานไม่ได้ชั่วคราว โปรดลองอีกครั้งในอีกสักครู่",
   "agentDetail.configure.preview.unavailable.retry": "ลองอีกครั้ง",

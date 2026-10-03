@@ -17,7 +17,8 @@ Container spec (Global Constraints, hardening):
   ``docker.sock`` mount.
 - resources: 2 GB memory, 1 CPU, 256 PIDs, default-layer ``storage_opt.size``
   write ceiling.
-- network: publish 8080 to a random ``127.0.0.1`` host port only.
+- network: keep the default egress bridge, additionally join the proxy-only bridge,
+  and publish 8080 to a random ``127.0.0.1`` host port for host-mode Nodes.
 - env: per-container Bearer token, Provider credentials (injected at runtime,
   never persisted), and the cwd / CLAUDE_CONFIG_DIR / HOME / TMPDIR /
   XDG_CACHE_HOME / PATH / pip / npm targets that keep Bash-installed deps runnable.
@@ -26,11 +27,13 @@ Container spec (Global Constraints, hardening):
 
 from __future__ import annotations
 
+from secrets import token_urlsafe
 from typing import Any
 
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
-from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
+from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.container_manager import IndexedContainer
+from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
 
 # Container-internal fixed paths (Task 0 freeze / G-11 / G-9).
 _WORKSPACE_MOUNT = "/app-data/workspace"
@@ -59,6 +62,31 @@ _DEFAULT_LAYER_SIZE = "2G"  # default writable layer write ceiling (storage-opt)
 _RUNTIME_BACKEND = "docker"
 
 
+class RunnerTokenStore:
+    """Node-memory-only credentials scoped to one physical runtime generation."""
+
+    def __init__(self) -> None:
+        self._tokens: dict[tuple[str, str, int], str] = {}
+
+    def issue(self, key: RuntimeInstanceKey, instance_id: str, generation: int) -> str:
+        identity_prefix = (key.role.value, instance_id)
+        self._tokens = {
+            token_key: value for token_key, value in self._tokens.items() if token_key[:2] != identity_prefix
+        }
+        token = token_urlsafe(48)
+        self._tokens[(*identity_prefix, generation)] = token
+        return token
+
+    def get(self, key: RuntimeInstanceKey, instance_id: str, generation: int) -> str:
+        try:
+            return self._tokens[(key.role.value, instance_id, generation)]
+        except KeyError as error:
+            raise RuntimeError("Runner credential is unavailable for runtime generation") from error
+
+    def revoke(self, identity: RuntimePhysicalIdentity) -> None:
+        self._tokens.pop((identity.runtime_role.value, identity.instance_id, identity.generation), None)
+
+
 class DockerAppRuntime:
     """Docker-backed :class:`AppRuntime`: one hardened container per App."""
 
@@ -67,19 +95,33 @@ class DockerAppRuntime:
         *,
         client: Any,
         image: str,
-        runner_token: str,
-        provider_env: dict[str, str] | None = None,
+        model_proxy_network: str,
+        model_proxy_url: str,
+        model_proxy_default_model: str,
+        runner_token: str | None = None,
         default_layer_size: str = _DEFAULT_LAYER_SIZE,
         node_callback_url: str | None = None,
-        node_control_token: str | None = None,
+        runner_network: str | None = None,
+        model_proxy_placeholder_auth: str = "agentforge-node-proxy",
+        node_id: str | None = None,
+        identity_forget: Any | None = None,
+        runner_tokens: RunnerTokenStore | None = None,
     ) -> None:
         self.client = client
         self._image = image
-        self._runner_token = runner_token
-        self._provider_env = dict(provider_env or {})
+        self._legacy_runner_token = runner_token
+        self._runner_tokens = runner_tokens or RunnerTokenStore()
         self._default_layer_size = default_layer_size
+        if not model_proxy_network or not model_proxy_url or not model_proxy_default_model:
+            raise ValueError("model proxy network, url, and logical model are required")
         self._node_callback_url = node_callback_url
-        self._node_control_token = node_control_token
+        self._model_proxy_network = model_proxy_network
+        self._runner_network = runner_network
+        self._model_proxy_url = model_proxy_url
+        self._model_proxy_placeholder_auth = model_proxy_placeholder_auth
+        self._model_proxy_default_model = model_proxy_default_model
+        self._node_id = node_id
+        self._identity_forget = identity_forget
 
     async def ensure_instance(
         self,
@@ -103,9 +145,11 @@ class DockerAppRuntime:
         container control vars (see :meth:`_environment`).
         """
         self._ensure_mount_sources(data_path)
+        runner_token = self._runner_tokens.issue(key, instance_id, generation)
         container = self.client.containers.create(
-            **self._container_spec(key, instance_id, data_path, generation, runtime_env or {})
+            **self._container_spec(key, instance_id, data_path, generation, runtime_env or {}, runner_token)
         )
+        self.client.networks.get(self._model_proxy_network).connect(container)
         container.start()
         return RuntimeRef(runtime_backend=_RUNTIME_BACKEND, runtime_id=container.id)
 
@@ -116,7 +160,13 @@ class DockerAppRuntime:
         self.client.containers.get(runtime_id).stop()
 
     async def destroy(self, runtime_id: str) -> None:
-        self.client.containers.get(runtime_id).remove(force=True)
+        container = self.client.containers.get(runtime_id)
+        identity = _container_identity(container, self._node_id)
+        container.remove(force=True)
+        if identity is not None:
+            self._runner_tokens.revoke(identity)
+            if self._identity_forget is not None:
+                self._identity_forget(identity)
 
     async def inspect(self, runtime_id: str) -> RuntimeStatus:
         container = self.client.containers.get(runtime_id)
@@ -125,7 +175,7 @@ class DockerAppRuntime:
         state = attrs.get("State", {})
         running = state.get("Status") == "running"
         healthy = _health_bit(state)
-        endpoint = _loopback_endpoint(attrs)
+        endpoint = _network_endpoint(attrs, self._runner_network) or _loopback_endpoint(attrs)
         return RuntimeStatus(runtime_id=runtime_id, running=running, healthy=healthy, endpoint=endpoint)
 
     # -- spec -----------------------------------------------------------------
@@ -159,8 +209,9 @@ class DockerAppRuntime:
         data_path: str,
         generation: int,
         runtime_env: dict[str, str],
+        runner_token: str,
     ) -> dict[str, Any]:
-        return {
+        spec: dict[str, Any] = {
             "image": self._image,
             "name": f"agentforge-{key.app_id}-{key.role.value}",
             "detach": True,
@@ -174,7 +225,7 @@ class DockerAppRuntime:
             "storage_opt": {"size": self._default_layer_size},
             "mounts": self._mounts(data_path),
             "ports": {_RUNNER_PORT: ("127.0.0.1", None)},  # random loopback host port
-            "environment": self._environment(key, instance_id, generation, runtime_env),
+            "environment": self._environment(key, instance_id, generation, runtime_env, runner_token),
             "labels": {
                 _APP_LABEL: key.app_id,
                 _ROLE_LABEL: key.role.value,
@@ -183,6 +234,9 @@ class DockerAppRuntime:
             },
             "log_config": {"type": "json-file", "config": {"max-size": "10m", "max-file": "3"}},
         }
+        if self._runner_network:
+            spec["network"] = self._runner_network
+        return spec
 
     def _mounts(self, data_path: str) -> list[Any]:
         from docker.types import Mount
@@ -195,14 +249,19 @@ class DockerAppRuntime:
         ]
 
     def _environment(
-        self, key: RuntimeInstanceKey, instance_id: str, generation: int, runtime_env: dict[str, str]
+        self,
+        key: RuntimeInstanceKey,
+        instance_id: str,
+        generation: int,
+        runtime_env: dict[str, str],
+        runner_token: str,
     ) -> dict[str, str]:
         # Platform-owned container control vars: the Runner boot contract and the
         # hardened paths. Laid down LAST so neither the node-level provider_env nor
         # a tenant's per-agent runtime_env can overwrite them.
         platform_env = {
             "MODE": "agent_runner",  # entrypoint.sh dispatches this to the in-container Runner
-            "AGENT_RUNNER_TOKEN": self._runner_token,
+            "AGENT_RUNNER_TOKEN": runner_token,
             "AGENT_RUNTIME_APP_ID": key.app_id,
             "AGENT_RUNTIME_ROLE": key.role.value,
             "AGENT_RUNTIME_INSTANCE_ID": instance_id,
@@ -216,27 +275,76 @@ class DockerAppRuntime:
             "NPM_CONFIG_CACHE": f"{_RUNTIME_DIR}/cache/npm",
             "PATH": f"{_RUNTIME_DIR}/bin:{_VENV_BIN}:/usr/local/bin:/usr/bin:/bin",
         }
-        if self._node_callback_url:
-            platform_env["AGENT_NODE_CALLBACK_URL"] = self._node_callback_url
-        if self._node_control_token:
-            platform_env["AGENT_NODE_CONTROL_TOKEN"] = self._node_control_token
-        env: dict[str, str] = {}
-        # Node-level provider credentials (fallback), then the per-agent increment
-        # (tenant key/model/declared vars) which overrides the shared node key,
-        # then the platform vars which nothing may override.
-        env.update(self._provider_env)
-        # Auth is mutually exclusive: ANTHROPIC_API_KEY (x-api-key) vs
-        # ANTHROPIC_AUTH_TOKEN (bearer). When the per-agent increment supplies one
-        # kind, drop the node-level fallback of the OTHER kind — otherwise both
-        # would coexist in the container and the CLI's choice is undefined
-        # (e.g. a tenant gateway token beside a stale host x-api-key).
-        if "ANTHROPIC_AUTH_TOKEN" in runtime_env:
-            env.pop("ANTHROPIC_API_KEY", None)
-        elif "ANTHROPIC_API_KEY" in runtime_env:
-            env.pop("ANTHROPIC_AUTH_TOKEN", None)
-        env.update(runtime_env)
+        # Completion callbacks remain disabled until a per-instance, generation-bound
+        # callback credential replaces the Node control-plane token.
+        platform_env.update(
+            {
+                "ANTHROPIC_BASE_URL": self._model_proxy_url,
+                "ANTHROPIC_AUTH_TOKEN": self._model_proxy_placeholder_auth,
+                "ANTHROPIC_MODEL": self._model_proxy_default_model,
+            }
+        )
+        forbidden = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"}
+        if forbidden.intersection(runtime_env):
+            raise ValueError("runtime_env must not contain provider credentials or endpoint overrides")
+        env = dict(runtime_env)
         env.update(platform_env)
         return env
+
+
+def _container_identity(container: Any, node_id: str | None) -> RuntimePhysicalIdentity | None:
+    if not node_id:
+        return None
+    labels = getattr(container, "labels", {}) or {}
+    try:
+        return RuntimePhysicalIdentity(
+            node_id=node_id,
+            app_id=labels[_APP_LABEL],
+            runtime_role=RuntimeRole(labels[_ROLE_LABEL]),
+            instance_id=labels[_INSTANCE_LABEL],
+            generation=int(labels[_GENERATION_LABEL]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def detect_container_network(client: Any, *, excluded_network: str) -> str | None:
+    """Return this process container's first non-proxy Docker network, if any."""
+    import socket
+
+    try:
+        container = client.containers.get(socket.gethostname())
+        container.reload()
+    except Exception:
+        return None
+    networks = ((getattr(container, "attrs", {}) or {}).get("NetworkSettings") or {}).get("Networks") or {}
+    for name in networks:
+        if name == excluded_network:
+            continue
+        network = client.networks.get(name)
+        network.reload()
+        if not (getattr(network, "attrs", {}) or {}).get("Internal", False):
+            return str(name)
+    return None
+
+
+def ensure_internal_network(client: Any, network_name: str) -> str:
+    """Idempotently ensure the proxy-only internal bridge and return its gateway IP."""
+    try:
+        network = client.networks.get(network_name)
+    except Exception as error:
+        if error.__class__.__name__ != "NotFound":
+            raise
+        network = client.networks.create(network_name, driver="bridge", internal=True, check_duplicate=True)
+    network.reload()
+    attrs = getattr(network, "attrs", {}) or {}
+    if not attrs.get("Internal") or attrs.get("Driver") != "bridge":
+        raise RuntimeError(f"Docker network {network_name} is not an internal bridge")
+    configurations = (attrs.get("IPAM") or {}).get("Config") or []
+    gateways = [item.get("Gateway") for item in configurations if isinstance(item, dict) and item.get("Gateway")]
+    if len(gateways) != 1:
+        raise RuntimeError(f"Docker network {network_name} must have exactly one gateway")
+    return str(gateways[0])
 
 
 def _health_bit(state: dict[str, Any]) -> bool | None:
@@ -245,6 +353,14 @@ def _health_bit(state: dict[str, Any]) -> bool | None:
     if not status:
         return None
     return status == "healthy"
+
+
+def _network_endpoint(attrs: dict[str, Any], network_name: str | None) -> str | None:
+    if not network_name:
+        return None
+    endpoint = ((attrs.get("NetworkSettings") or {}).get("Networks") or {}).get(network_name) or {}
+    address = endpoint.get("IPAddress")
+    return f"{address}:8080" if address else None
 
 
 def _loopback_endpoint(attrs: dict[str, Any]) -> str | None:
@@ -330,8 +446,10 @@ class DockerContainerCleaner:
     containers are, so a restart rebuilds cleanly without orphaned containers.
     """
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, identity_forget: Any | None = None, node_id: str | None = None) -> None:
         self._client = client
+        self._identity_forget = identity_forget
+        self._node_id = node_id
 
     async def remove_labelled(self) -> list[str]:
         import asyncio
@@ -341,7 +459,10 @@ class DockerContainerCleaner:
     def _remove_labelled_blocking(self) -> list[str]:
         removed: list[str] = []
         for container in self._client.containers.list(all=True, filters={"label": _APP_LABEL}):
-            app_id = (container.labels or {}).get(_APP_LABEL, container.id)
+            raw_app_id = (container.labels or {}).get(_APP_LABEL, container.id)
+            identity = _container_identity(container, self._node_id)
             container.remove(force=True)
-            removed.append(app_id)
+            if identity is not None and self._identity_forget is not None:
+                self._identity_forget(identity)
+            removed.append(str(raw_app_id))
         return removed

@@ -18,6 +18,7 @@ function evt(
     sdkUuid: overrides.sdkUuid ?? null,
     code: overrides.code,
     answer: overrides.answer,
+    thinking: overrides.thinking,
     clientMessageId: overrides.clientMessageId,
     tool: overrides.tool,
     messageId: overrides.messageId ?? null,
@@ -84,6 +85,20 @@ describe('reduceSessionState', () => {
     expect(s.answer).toBe('')
   })
 
+  it('message_end for a queued run drops it without clearing the active run', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r2' }))
+    expect(s.queuedRunIds).toEqual(['r2'])
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message_end', sequence: 1, runId: 'r2', code: 'completed' }),
+    )
+    expect(s.currentRunId).toBe('r1')
+    expect(s.queuedRunIds).toEqual([])
+    expect(s.isRunning).toBe(true)
+  })
+
   it('queues a second accepted run without replacing the active run output', () => {
     let s = createInitialSessionState()
     s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
@@ -142,6 +157,21 @@ describe('reduceSessionState', () => {
     expect(s.currentRunId).toBeNull()
     expect(s.answer).toBe('done') // session content retained
     expect(s.sessionId).toBe('s')
+  })
+
+  it('adopts an in-flight run when a reloaded page receives its next token', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', sequence: 8, runId: 'r1', messageId: 'm1', answer: 'more' }),
+    )
+    expect(s.currentRunId).toBe('r1')
+    expect(s.isRunning).toBe(true)
+    expect(s.answer).toBe('more')
+    expect(s.assistantMessages[0]).toMatchObject({ id: 'm1', content: 'more' })
+    s = reduceSessionState(s, evt({ event: 'message_end', sequence: 9, runId: 'r1' }))
+    expect(s.isRunning).toBe(false)
+    expect(s.currentRunId).toBeNull()
   })
 
   it('drops late output from a run other than the active one', () => {
@@ -489,6 +519,7 @@ describe('reduceSessionState', () => {
       content: 'background done',
       toolInvocations: [],
       status: 'streaming',
+      thinking: '',
     })
   })
 
@@ -697,6 +728,39 @@ describe('reduceSessionState — HITL interactions and runtime state', () => {
     ...overrides,
   })
 
+  it('resumes the in-flight run on a reloaded interaction_required so later tokens render', () => {
+    // Refresh: no message_accepted, so the reducer has no current run.
+    let s = createInitialSessionState()
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'interaction_required',
+        runId: 'r1',
+        sequence: 40,
+        interaction: interaction('ir-1'),
+      }),
+    )
+    expect(s.currentRunId).toBe('r1')
+    expect(s.isRunning).toBe(true)
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'interaction_resolved',
+        runId: 'r1',
+        sequence: 41,
+        interactionResolved: { requestId: 'ir-1', resolution: 'allowed', resolvedBy: 'account:u1' },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'message', runId: 'r1', sequence: 42, messageId: 'm1', answer: 'edited' }),
+    )
+    expect(s.assistantMessages).toMatchObject([
+      { id: 'm1', content: 'edited', status: 'streaming' },
+    ])
+    expect(s.answer).toBe('edited')
+  })
+
   it('adds a pending interaction on interaction_required', () => {
     const s = createInitialSessionState()
     const next = reduceSessionState(
@@ -793,5 +857,19 @@ describe('reduceSessionState — HITL interactions and runtime state', () => {
       availablePermissionModes: ['default', 'plan'],
       availableModels: ['claude-sonnet-5'],
     })
+  })
+
+  it('appends thinking deltas onto the assistant message', () => {
+    let s = createInitialSessionState()
+    s = reduceSessionState(s, evt({ event: 'message_accepted', sequence: 0 }))
+    s = reduceSessionState(
+      s,
+      evt({ event: 'thinking', sequence: 1, messageId: 'm1', thinking: 'plan' }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'thinking', sequence: 2, messageId: 'm1', thinking: ' the edit' }),
+    )
+    expect(s.assistantMessages[0]).toMatchObject({ id: 'm1', thinking: 'plan the edit' })
   })
 })

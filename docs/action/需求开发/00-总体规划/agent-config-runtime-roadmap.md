@@ -39,6 +39,7 @@
 - [agent-workspace-files](../01-需求池/agent-workspace-files.md) — 工作目录文件 CRUD/编辑器，母需求 edit-publish-frontend；管 workspace 而非 `.claude` 配置目录。`config_skills`/`config_files`/`files`/`config_note` 走"路线二（容器活文件）"，能力壳借它，但配置目录接入的归属待定。
 - [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md) — 发布线（P0），仅 C-4 provider 配置期校验沾边。
 - [agent-runtime-network-quota-hardening](../01-需求池/agent-runtime-network-quota-hardening.md) — 对外开放前安全加固线。
+- [agent-model-gateway](../01-需求池/agent-model-gateway.md) — Agent Node 内嵌模型代理与 Provider 凭据隔离；不属于 `env.secret_refs` 字段接入，以 internal listener + Provider adapter（当前 Anthropic adapter 直接依赖进程内 LiteLLM）取代模型 key 明文注入容器。
 
 ### 明确不做（决策已定，非缺口）
 
@@ -88,7 +89,8 @@ permission-hitl (P0, 架构级)
 
 builtin-tool-governance (P1a) ── 独立，可与 P0 并行
 model-settings (P1b, 新立)   ── 独立，成本最低
-secret-store (P3c)           ── 与 mcp 同批（共用凭证注入通道）
+secret-store (P3c)           ── 管 Agent 业务密钥；不得默认沿用明文容器 env
+agent-model-gateway (P0, Node 内嵌) ── 物理容器身份 + Snapshot 完整 credential_ref，Provider secret 仅在 Node 解密
 ```
 
 ## 6. 完成定义

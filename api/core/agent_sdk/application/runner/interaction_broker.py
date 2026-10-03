@@ -156,6 +156,10 @@ class InteractionBroker:
     def get(self, request_id: str) -> PendingInteraction | None:
         return self._pending.get(request_id)
 
+    def pending(self) -> list[PendingInteraction]:
+        """Open interactions in arrival order, for a reconnecting subscriber."""
+        return list(self._pending.values())
+
     def has_pending(self, run_id: str | None = None) -> bool:
         """Whether any interaction is pending (optionally for a specific run)."""
         if run_id is None:

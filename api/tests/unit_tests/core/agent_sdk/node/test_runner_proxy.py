@@ -1,7 +1,7 @@
 """Unit tests for RunnerProxy (Task 14) — App→Runner endpoint resolution.
 
-One Node hosts many App containers on random loopback ports, so the proxy must
-resolve ``app_id`` to the right ``127.0.0.1:{port}`` before relaying. These tests
+One Node hosts many App containers, so the proxy must resolve ``app_id`` to the
+host-loopback or Docker-network endpoint before relaying. These tests
 drive it with a fake locator (ContainerManager-shaped) and a fake client so the
 resolution, the ensure-before-reach ordering, and the not-reachable fault are
 asserted without Docker or the network.
@@ -18,9 +18,13 @@ from core.agent_sdk.node.runner_proxy import RunnerNotReachableError, RunnerProx
 
 
 class FakeLocator:
-    def __init__(self, *, endpoint: str | None) -> None:
+    def __init__(self, *, endpoint: str | None, instance_id: str = "instance-1", generation: int = 1) -> None:
         self._endpoint = endpoint
+        self._identity = (instance_id, generation)
         self.ensured: list[tuple[str, str, str]] = []
+
+    def runtime_identity(self, _key: RuntimeInstanceKey) -> tuple[str, int] | None:
+        return self._identity if self._endpoint is not None else None
 
     async def ensure(self, app_id: str, node_id: str, data_path: str) -> Any:
         self.ensured.append((app_id, node_id, data_path))
@@ -162,6 +166,30 @@ def test_base_url_never_ensures_only_self_checks() -> None:
     asyncio.run(run())
 
 
+def test_proxy_selects_client_by_role_instance_and_generation() -> None:
+    async def run() -> None:
+        locator = FakeLocator(endpoint="127.0.0.1:49206", instance_id="instance-9", generation=4)
+        selected: list[tuple[RuntimeInstanceKey, str, int]] = []
+        client = FakeClient()
+
+        def client_for_runtime(key: RuntimeInstanceKey, instance_id: str, generation: int) -> FakeClient:
+            selected.append((key, instance_id, generation))
+            return client
+
+        proxy = RunnerProxy(
+            client=None,
+            locator=locator,
+            node_id="node-a",
+            apps_root="/data/agent-apps",
+            client_for_runtime=client_for_runtime,
+        )
+        await proxy.inject_message(_key(RuntimeRole.PUBLISHED), "s1", {"text": "hi"})
+
+        assert selected == [(_key(RuntimeRole.PUBLISHED), "instance-9", 4)]
+
+    asyncio.run(run())
+
+
 def test_inject_message_posts_to_messages_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49206")
@@ -175,7 +203,7 @@ def test_inject_message_posts_to_messages_endpoint() -> None:
 def test_stop_calls_runner_stop_endpoint() -> None:
     async def run() -> None:
         proxy, _, client = _proxy("127.0.0.1:49202")
-        result = await proxy.stop(_key(), "s1", run_id="run-1")
+        result = await proxy.stop(_key(), "s1", run_id="run-1", client_message_id="message-1")
         assert result == {"ok": True}
         method, base_url, path, body = client.json_calls[0]
         assert (method, base_url, path) == ("POST", "http://127.0.0.1:49202", "/sessions/s1/stop")
