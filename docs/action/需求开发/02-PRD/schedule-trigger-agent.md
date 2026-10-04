@@ -92,6 +92,7 @@ worker (MODE=worker)
 - **调度配置能力**：cron 五字段 + 时区；可视化 hourly/daily/weekly/monthly → cron（复用 `visual_to_cron`）。
 - **并发与熔断**：沿用 `FOR UPDATE SKIP LOCKED` 防多 worker 重复；`WORKFLOW_SCHEDULE_MAX_DISPATCH_PER_TICK` 熔断；`WORKFLOW_SCHEDULE_POLLER_BATCH_SIZE` 批量取数。
 - **CRUD 与开关**：定时计划创建/更新/删除落 `WorkflowSchedulePlan`；启用/禁用落 `AppTrigger.status`。
+- **前端配置入口（本轮补回）**：console 后端补齐定时计划 CRUD + 启停接口；前端补齐 schedule 计划列表、创建（可视化/手动 cron）、编辑、启停开关 UI。`AppTrigger.node_id` 前端映射随 `AppTrigger` 契约重建一并归还（见共享接缝）。
 
 ### 5.2 旧 workflow 遗留对齐（随接缝一并）
 
@@ -99,12 +100,13 @@ worker (MODE=worker)
 
 1. `ScheduleService.get_tenant_owner` 的 **admin fallback** → 改为固定 owner、禁用即拒（对齐 bridge 契约 §3.2）。deep：schedule 侧不再单独持有 owner 解析，改用 `_resolve_tenant_owner`。
 2. `ScheduleService.to_schedule_config` / `extract_schedule_config` 的 **graph 依赖**（`NodeConfigDict` / `TriggerScheduleNodeData` / 已清空的 `TRIGGER_SCHEDULE_NODE_TYPE = ""`）→ 脱离 workflow-graph 语义，改为接收纯 `ScheduleConfig`（cron_expression / timezone）值对象；`extract_schedule_config` 在 Agent 模式下无消费者，标记废弃（删除或保留 stub）。这一项是前述 3 failed 测试的根因。
-3. `AppTrigger` 的 `node_id` 前端映射不在本轮（另一表，需求池 §11.3 / bridge TRD C 类已明确排除）。
+3. `AppTrigger.node_id` 前端映射：原「不在本轮」排除项**取消**，本轮随 `AppTrigger` 契约重建一并处理——`node_id` 去非空约束、前端契约去掉 `node_id`、改用 `trigger.id` 作为启停状态键（见 `trigger-frontend-entry-decisions` 与共享接缝）。
 
 ### 5.3 交给 TRD 探索决定
 
 - 目标形态 §2.4「AI 自适应轮询（Agent 自主决定下次间隔）」是否纳入首版，还是仅固定 cron。
 - `next_run_at` 推进与夏令时/时区边界精确语义。
+- 前端 schedule 创建/编辑的交互形态（独立 modal 还是卡片内联面板），由 frontend TRD 结合 `how-to-write-component` 落地。
 
 ### 5.4 明确不做（本次）
 
@@ -113,6 +115,7 @@ worker (MODE=worker)
 - 完整消息流留存、独立审计投影、脱敏管线、可配置保留期（对齐 bridge 简单方案）。
 - 系统触发会话人工接管放宽。
 - 租户级定时计划配额（§10 决策 3 明确不进本次）。
+- plugin 触发源的创建 UI（`WorkflowPluginTrigger` 创建入口不在本轮，下轮单独做）。
 
 ## 6. 超时语义
 
@@ -185,6 +188,9 @@ worker (MODE=worker)
 6. 每次定时触发有 `WorkflowTriggerLog`，状态 PENDING → RUNNING → SUCCEEDED/FAILED，含 session_id/run_id。
 7. Service API blocking 行为不回归（bridge 交付，本需求不受影响）；plugin stub 未误改。
 8. `to_schedule_config` 脱离 graph 依赖；`extract_schedule_config` 全库消费者扫描后删除或保留 stub；3 个既有 failed 测试的处理路径明确。
+9. console 后端提供定时计划 CRUD + 启停接口（列表/创建/更新/删除/启停），按 `app_id + current_tenant_id` 双重限定 owner chain。
+10. `AppTrigger` 契约重建：`node_id` 去非空约束、前端契约去掉 `node_id`；schedule 计划创建/启停时落 `AppTrigger` 行（`status=ENABLED`）。
+11. 前端补齐 schedule 计划列表、创建/编辑、启停开关 UI；开关打到后端 `/apps/{id}/trigger-enable` 不再 404。
 
 ## 12. 后续需求
 
@@ -200,5 +206,6 @@ worker (MODE=worker)
 ## 相关决策
 
 - [ADR: schedule-trigger-agent-decisions](../10-决策记录/schedule-trigger-agent-decisions.md)（§10 接缝裁决）
+- [ADR: trigger-frontend-entry-decisions](../10-决策记录/trigger-frontend-entry-decisions.md)（前端入口收窄：AppTrigger 重建、schedule 计划 UI 归属）
 - [ADR: trigger-agent-runtime-bridge-decisions](../10-决策记录/trigger-agent-runtime-bridge-decisions.md)（底座接缝）
 - [ADR: agent-service-api-decisions](../10-决策记录/agent-service-api-decisions.md)（blocking / `dontAsk` 范式本源）

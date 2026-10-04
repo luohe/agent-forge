@@ -94,6 +94,7 @@ webhook 是**第二个**、也是**带入站攻击面**的接入方：外部系�
 - **入站 parsing**：复用 `WebhookService.extract_webhook_data`（5 种 content-type）+ `_validate_content_length`（请求体大小限制）+ `get_webhook_trigger`（enabled/rate_limited 校验）。
 - **controller 重写**：`handle_webhook` / `handle_webhook_debug` 从 stub 改为薄 adapter——反查、执行、响应序列化；不承载业务编排。
 - **同步响应**：沿用 `generate_webhook_response` 语义返回合理响应（见 TRD §响应映射；不再依赖已删的 node_config）。
+- **URL 生成与展示（本轮补回）**：console 后端补齐 `WorkflowWebhookTrigger` 创建逻辑（生成唯一 `webhook_id` → `webhook_url`/`webhook_debug_url`）+ 启停接口；前端补齐 webhook URL 生成/展示/复制 + 启停开关 UI。`AppTrigger.node_id` 前端映射随 `AppTrigger` 契约重建一并归还（见共享接缝）。
 
 ### 5.2 旧 workflow 遗留对齐（随接缝一并）
 
@@ -173,6 +174,9 @@ webhook 是**第二个**、也是**带入站攻击面**的接入方：外部系�
 6. 每次入站触发有 `WorkflowTriggerLog`，含 session_id/run_id；`trigger_type` 落 `webhook`。
 7. 未启用/超配额/超大请求被正确拒绝并返回合理响应码；不受 `celery_meta=None` 影响（queue_name 落空串）。
 8. `extract_and_validate_webhook_data` / `sync_webhook_relationships` 连同死事件处理族（`sync_webhook_when_app_created` / `update_app_triggers_when_app_published_workflow_updated`）与两个死信号删除后无 ImportError；`WebhookTriggerData` 零引用后一并删除；无生产消费者遗留。
+9. console 后端提供 webhook 创建/URL 生成/启停接口，按 `app_id + current_tenant_id` 双重限定 owner chain；返回 `webhook_url`/`webhook_debug_url`。
+10. `AppTrigger` 契约重建：`node_id` 去非空约束、前端契约去掉 `node_id`；webhook 创建时落 `AppTrigger` 行（`status=ENABLED`）。
+11. 前端补齐 webhook URL 生成/展示/复制 + 启停开关 UI；死代码 `fetchWebhookUrl` 替换为指向新建 console 接口的服务层方法。
 
 ## 12. 后续需求
 
@@ -187,5 +191,6 @@ webhook 是**第二个**、也是**带入站攻击面**的接入方：外部系�
 ## 相关决策
 
 - [ADR: webhook-trigger-agent-decisions](../10-决策记录/webhook-trigger-agent-decisions.md)（§10 接缝与安全边界裁决）
+- [ADR: trigger-frontend-entry-decisions](../10-决策记录/trigger-frontend-entry-decisions.md)（前端入口收窄：AppTrigger 重建、webhook URL 生成/展示归属）
 - [ADR: trigger-agent-runtime-bridge-decisions](../10-决策记录/trigger-agent-runtime-bridge-decisions.md)（底座接缝）
 - [ADR: schedule-trigger-agent-decisions](../10-决策记录/schedule-trigger-agent-decisions.md)（第一个接入方，owner/text/超时范式参照）
