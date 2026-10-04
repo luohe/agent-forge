@@ -24,6 +24,7 @@ const mockCreateSchedule = vi.fn()
 const mockCreateWebhook = vi.fn()
 const mockUpdateSchedule = vi.fn()
 const mockDeleteSchedule = vi.fn()
+const mockDeleteWebhook = vi.fn()
 let mockTriggers: Array<{
   id: string
   title: string
@@ -59,6 +60,10 @@ vi.mock('@/service/use-tools', () => ({
   }),
   useDeleteSchedule: () => ({
     mutateAsync: mockDeleteSchedule,
+    isPending: false,
+  }),
+  useDeleteWebhook: () => ({
+    mutateAsync: mockDeleteWebhook,
     isPending: false,
   }),
 }))

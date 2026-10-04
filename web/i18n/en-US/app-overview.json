@@ -120,6 +120,7 @@
   "overview.triggerInfo.cronExpression": "Cron expression",
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete",
+  "overview.triggerInfo.deleteWebhook": "Delete",
   "overview.triggerInfo.editSchedule": "Edit",
   "overview.triggerInfo.explanation": "Workflow trigger management",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

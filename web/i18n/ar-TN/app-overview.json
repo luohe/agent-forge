@@ -120,6 +120,7 @@
   "overview.triggerInfo.cronExpression": "تعبير Cron",
   "overview.triggerInfo.cronPlaceholder": "مثال 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "حذف",
+  "overview.triggerInfo.deleteWebhook": "حذف",
   "overview.triggerInfo.editSchedule": "تعديل",
   "overview.triggerInfo.explanation": "إدارة مشغلات سير العمل",
   "overview.triggerInfo.generateWebhook": "إنشاء عنوان Webhook",

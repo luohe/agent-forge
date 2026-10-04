@@ -16,6 +16,7 @@ from controllers.console.app.trigger import (
     AppTriggerEnableController,
     AppTriggerListController,
     AppWebhookTriggerController,
+    AppWebhookTriggerItemController,
     _serialize_trigger,
 )
 from core.workflow.nodes.trigger_schedule.exc import (
@@ -357,3 +358,49 @@ class TestWebhookController:
         ):
             with pytest.raises(NotFound):
                 method(api, "tenant-1", "user-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+
+class TestWebhookItemController:
+    def test_delete_webhook_removes_trigger(self):
+        api = AppWebhookTriggerItemController()
+        method = unwrap(api.delete)
+
+        with (
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
+            patch(f"{_GMT}.WebhookService.delete_webhook_trigger", return_value=True) as delete_webhook,
+            patch(f"{_GMT}.db.session") as session,
+            patch(f"{_GMT}.db.session.commit") as commit,
+        ):
+            result, status = method(
+                api,
+                "tenant-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                webhook_id="webhook-1",
+            )
+
+        assert status == 204
+        delete_webhook.assert_called_once_with(
+            webhook_id="webhook-1",
+            app_id="app-1",
+            tenant_id="tenant-1",
+            session=session,
+        )
+        commit.assert_called_once()
+
+    def test_delete_webhook_missing_raises_not_found(self):
+        api = AppWebhookTriggerItemController()
+        method = unwrap(api.delete)
+
+        with (
+            patch(f"{_GMT}.WebhookService.delete_webhook_trigger", return_value=False) as delete_webhook,
+            patch(f"{_GMT}.db.session.commit") as commit,
+        ):
+            with pytest.raises(NotFound):
+                method(
+                    api,
+                    "tenant-1",
+                    app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                    webhook_id="webhook-1",
+                )
+
+        commit.assert_not_called()

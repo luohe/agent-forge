@@ -23,6 +23,7 @@ import {
   useCreateSchedule,
   useCreateWebhook,
   useDeleteSchedule,
+  useDeleteWebhook,
   useInvalidateAppTriggers,
   useUpdateSchedule,
   useUpdateTriggerStatus,
@@ -173,8 +174,14 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
   const { mutateAsync: createWebhook, isPending: creatingWebhook } = useCreateWebhook()
   const { mutateAsync: updateSchedule } = useUpdateSchedule()
   const { mutateAsync: deleteSchedule } = useDeleteSchedule()
+  const { mutateAsync: deleteWebhook } = useDeleteWebhook()
   const invalidateAppTriggers = useInvalidateAppTriggers()
-  const { data: triggerPlugins } = useAllTriggerPlugins()
+  // The plugin-provider list is only needed to draw a `trigger-plugin` icon; a webhook/schedule
+  // trigger has no provider, and that endpoint is currently a dead stub, so only query once we
+  // actually see a plugin-type trigger in the list (which never happens for these two kinds).
+  const hasPluginTrigger =
+    triggersResponse?.data?.some((t) => t.trigger_type === 'trigger-plugin') ?? false
+  const { data: triggerPlugins } = useAllTriggerPlugins(hasPluginTrigger)
 
   // Zustand store for trigger status sync
   const { setTriggerStatus, setTriggerStatuses } = useTriggerStatusStore()
@@ -288,6 +295,17 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
     }
   }
 
+  const onDeleteWebhook = async (trigger: AppTrigger) => {
+    if (!canEditApp) return
+    try {
+      await deleteWebhook({ appId, webhookId: trigger.source_id ?? trigger.id })
+      invalidateAppTriggers(appId)
+      onToggleResult?.(null)
+    } catch (error) {
+      onToggleResult?.(error as Error)
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="w-full max-w-full rounded-xl border-t border-l-[0.5px] border-effects-highlight">
@@ -339,6 +357,11 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
                       {trigger.webhook_url}
                     </span>
                     <CopyFeedback content={trigger.webhook_url} />
+                    {canEditApp && (
+                      <Button variant="ghost" size="small" onClick={() => onDeleteWebhook(trigger)}>
+                        {t(($) => $['overview.triggerInfo.deleteWebhook'], { ns: 'appOverview' })}
+                      </Button>
+                    )}
                   </div>
                 )}
                 {trigger.trigger_type === 'trigger-schedule' && (

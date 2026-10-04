@@ -400,3 +400,13 @@ export const useCreateWebhook = () => {
     },
   })
 }
+
+export const useDeleteWebhook = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'delete-webhook'],
+    mutationFn: (payload: { appId: string; webhookId: string }) => {
+      const { appId, webhookId } = payload
+      return del<void>(`/apps/${appId}/triggers/webhook/${webhookId}`)
+    },
+  })
+}

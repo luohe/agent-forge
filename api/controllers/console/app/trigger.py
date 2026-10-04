@@ -351,6 +351,33 @@ class AppWebhookTriggerController(Resource):
         return _serialize_trigger(trigger, webhook=webhook, schedule=None), 201
 
 
+@console_ns.route("/apps/<uuid:app_id>/triggers/webhook/<uuid:webhook_id>")
+class AppWebhookTriggerItemController(Resource):
+    @console_ns.doc("delete_webhook_trigger")
+    @console_ns.doc(description="Delete a webhook trigger for an application")
+    @console_ns.doc(params={"app_id": "Application ID", "webhook_id": "Webhook trigger ID"})
+    @console_ns.response(204, "Webhook trigger deleted")
+    @console_ns.response(404, "Webhook not found")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def delete(self, current_tenant_id: str, app_model: App, webhook_id: UUID):
+        deleted = WebhookService.delete_webhook_trigger(
+            webhook_id=str(webhook_id),
+            app_id=app_model.id,
+            tenant_id=current_tenant_id,
+            session=db.session,
+        )
+        if not deleted:
+            raise NotFound("Webhook not found")
+        db.session.commit()
+        return "", 204
+
+
 def _find_trigger_by_source(tenant_id: str, app_id: str, source_id: str) -> AppTrigger | None:
     return db.session.scalar(
         select(AppTrigger)

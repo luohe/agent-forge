@@ -461,3 +461,41 @@ class WebhookService:
             session=session,
         )
         return webhook_trigger
+
+    @classmethod
+    def delete_webhook_trigger(
+        cls, *, webhook_id: str, app_id: str, tenant_id: str, session: Session
+    ) -> bool:
+        """Delete a webhook trigger row and its backing ``AppTrigger`` status row.
+
+        The ``webhook_id`` here is the ``WorkflowWebhookTrigger.id`` (the ``StringUUID``
+        primary key that ``AppTrigger.source_id`` points at), not the 24-char URL slug
+        stored in ``webhook_id``. Both rows are scoped to the owning tenant and app; the
+        caller owns the transaction and commits.
+
+        Returns:
+            True if the webhook row was found and deleted, False otherwise.
+        """
+        webhook = session.scalar(
+            select(WorkflowWebhookTrigger).where(
+                WorkflowWebhookTrigger.id == webhook_id,
+                WorkflowWebhookTrigger.tenant_id == tenant_id,
+                WorkflowWebhookTrigger.app_id == app_id,
+            )
+        )
+        if not webhook:
+            return False
+
+        trigger = session.scalar(
+            select(AppTrigger).where(
+                AppTrigger.tenant_id == tenant_id,
+                AppTrigger.app_id == app_id,
+                AppTrigger.trigger_type == AppTriggerType.WEBHOOK,
+                AppTrigger.source_id == webhook_id,
+            )
+        )
+        if trigger is not None:
+            session.delete(trigger)
+        session.delete(webhook)
+        session.flush()
+        return True
