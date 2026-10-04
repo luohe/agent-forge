@@ -123,9 +123,14 @@ def _serialize_trigger(
     return payload
 
 
-def _load_webhook(app_id: str) -> WorkflowWebhookTrigger | None:
+def _load_webhook(tenant_id: str, app_id: str) -> WorkflowWebhookTrigger | None:
     return db.session.scalar(
-        select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.app_id == app_id).limit(1)
+        select(WorkflowWebhookTrigger)
+        .where(
+            WorkflowWebhookTrigger.tenant_id == tenant_id,
+            WorkflowWebhookTrigger.app_id == app_id,
+        )
+        .limit(1)
     )
 
 
@@ -160,11 +165,12 @@ class AppTriggerListController(Resource):
     @account_initialization_required
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_VIEW_LAYOUT)
+    @with_current_tenant_id
     @get_app_model
-    def get(self, app_model: App):
-        triggers = AppTriggerService.list_triggers(app_model.tenant_id, app_model.id)
-        webhook = _load_webhook(app_model.id)
-        schedules = {s.id: s for s in _load_schedules(app_model.tenant_id, app_model.id)}
+    def get(self, current_tenant_id: str, app_model: App):
+        triggers = AppTriggerService.list_triggers(current_tenant_id, app_model.id)
+        webhook = _load_webhook(current_tenant_id, app_model.id)
+        schedules = {s.id: s for s in _load_schedules(current_tenant_id, app_model.id)}
         data = [
             _serialize_trigger(
                 trigger,
@@ -197,7 +203,7 @@ class AppTriggerEnableController(Resource):
         trigger = AppTriggerService.update_status(current_tenant_id, payload.trigger_id, status)
         if trigger is None:
             raise NotFound("Trigger not found")
-        webhook = _load_webhook(app_model.id)
+        webhook = _load_webhook(current_tenant_id, app_model.id)
         schedule = (
             _load_schedule(current_tenant_id, app_model.id, trigger.source_id)
             if trigger.source_id
@@ -322,8 +328,8 @@ class AppWebhookTriggerController(Resource):
     @setup_required
     @edit_permission_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
-    @with_current_tenant_id
     @with_current_user_id
+    @with_current_tenant_id
     @get_app_model
     def post(self, current_tenant_id: str, current_user_id: str, app_model: App):
         webhook = WebhookService.create_webhook_trigger(

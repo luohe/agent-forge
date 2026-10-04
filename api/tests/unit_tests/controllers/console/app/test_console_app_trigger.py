@@ -120,12 +120,13 @@ class TestListController:
             patch(
                 f"{_GMT}.AppTriggerService.list_triggers",
                 return_value=[webhook_trigger, schedule_trigger],
-            ),
-            patch(f"{_GMT}._load_webhook", return_value=_webhook_row()),
-            patch(f"{_GMT}._load_schedules", return_value=[_schedule_row()]),
+            ) as list_triggers,
+            patch(f"{_GMT}._load_webhook", return_value=_webhook_row()) as load_webhook,
+            patch(f"{_GMT}._load_schedules", return_value=[_schedule_row()]) as load_schedules,
         ):
             result = method(
                 api,
+                "tenant-1",
                 app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
             )
 
@@ -133,6 +134,9 @@ class TestListController:
         assert result["data"][1]["cron_expression"] == "0 12 * * *"
         assert result["data"][0]["trigger_type"] == "trigger-webhook"
         assert result["data"][1]["trigger_type"] == "trigger-schedule"
+        list_triggers.assert_called_once_with("tenant-1", "app-1")
+        load_webhook.assert_called_once_with("tenant-1", "app-1")
+        load_schedules.assert_called_once_with("tenant-1", "app-1")
 
 
 class TestEnableController:
