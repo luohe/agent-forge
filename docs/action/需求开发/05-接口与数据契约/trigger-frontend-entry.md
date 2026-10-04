@@ -31,11 +31,11 @@
 | 项 | 状态 |
 |---|---|
 | 触发源运行时执行链路（schedule/webhook 接 bridge） | 已实现（前两轮） |
-| `AppTrigger` / `WorkflowSchedulePlan` / `WorkflowWebhookTrigger` 表结构 | 已存在（数据模型完整） |
+| `AppTrigger` / `WorkflowSchedulePlan` / `WorkflowWebhookTrigger` 表结构 | 已实现（`AppTrigger.source_id` 承接 source 引用，迁移 `6b0bb9333db6`） |
 | `ScheduleService` CRUD（create/update/delete） | 已实现（`schedule_service.py`） |
-| `WebhookService.create_webhook_trigger` 创建逻辑 | **待实现**（本轮） |
-| Console 路由（`/apps/{id}/triggers`、`/trigger-enable`、schedule/webhook 子资源） | **待实现**（本轮） |
-| `AppTrigger.node_id` 非空约束 | **待移除**（本轮改为 nullable） |
+| `WebhookService.create_webhook_trigger` 创建逻辑 | 已实现（`webhook_service.py`） |
+| Console 路由（`/apps/{id}/triggers`、`/trigger-enable`、schedule/webhook 子资源） | 已实现（`controllers/console/app/trigger.py`） |
+| `AppTrigger.node_id` 非空约束 | 已移除（`node_id` → `source_id`） |
 
 ## 3. 认证与租户边界
 
@@ -122,8 +122,12 @@
 
 ## 9. OpenAPI 与客户端影响
 
-- Console 路由非 `/openapi/v1` surface，不套用 OAuth/`ErrorBody`/分页 envelope。
-- 前端使用生成式 `consoleQuery` / `consoleClient`（`@/service/client`）承载本契约调用，不改手写 REST helper（对齐 web/CLAUDE.md）。
+- Console 路由为手写 flask-restx `@console_ns.route` + `register_schema_models`（对齐
+  `mcp_server.py` 样板），不套用 OAuth/`ErrorBody`/分页 envelope，也不走 ORPC
+  generated contract 生成链路。
+- 前端对应沿用 `use-tools.ts` 已有的手写 `get`/`post`/`put`/`del` helper（`useAppTriggers` /
+  `useUpdateTriggerStatus` 同源），不脱离该 surface 新引 generated `consoleClient`——
+  后者只覆盖走 ORPC contract 的 surface（如 `use-triggers.ts` 的 trigger-provider 订阅）。
 
 ## 10. 验证矩阵
 

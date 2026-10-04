@@ -22,18 +22,23 @@ CRUD 路由、`AppTrigger` 行从未写入、前端开关打到 404、webhook UR
 
 ## 范围决策
 
-### 决策 1：启停状态承载 = 重建 `AppTrigger`（去 `node_id`）
+### 决策 1：启停状态承载 = 重建 `AppTrigger`（`node_id` → `source_id`）
 
 - **结论**：重建 `AppTrigger` 作为 schedule/webhook 触发源的启停状态唯一承载；`node_id`
-  去掉非空约束（`nullable=False` → `nullable=True`），前端契约去掉 `node_id` 字段。
-- **Why**：`AppTrigger.node_id` 用 `nullable=False` 却在 bridge 阶段已失去写入来源（
-  `phase E-02` 清掉 node_id 写入路径、`TRIGGER_*_NODE_TYPE` 清空），全库零 `AppTrigger(`
-  构造点。二者自相矛盾，且 Agent 模式无 workflow graph，`node_id` 已无业务语义。
+  去掉，改为 `source_id`（`StringUUID`，nullable，带 `app_trigger_source_idx` 索引）指向具体
+  source 行（`WorkflowSchedulePlan.id` / `WorkflowWebhookTrigger.id`，plugin 下轮
+  `WorkflowPluginTrigger.id`）；前端契约去掉 `node_id`。
+- **Why**：`AppTrigger.node_id` 用 `nullable=False` 却在 bridge 阶段已失去写入来源，
+  且 Agent 模式无 workflow graph，`node_id` 已无业务语义。但纯删 `node_id` 会让 `AppTrigger`
+  失去与具体 source 的关联——一个 app 多个 schedule 时，`tenant_id + app_id + trigger_type`
+  无法区分彼此，启停会交叉。故用 `source_id` 承接原 `node_id` 的「source 引用」职责，
+  使每个 source 一行 AppTrigger、启停/删除一一对应。
 - **How to apply**：
-  - `AppTrigger.node_id` 仅 `WorkflowPluginTrigger` 等需要映射时可选填写（本轮 plugin 不进）。
+  - `AppTrigger.source_id` nullable；schedule/webhook 创建时同步落 AppTrigger 行
+    （`status=ENABLED`，`source_id=对应 source id`），启停只改该行状态。
   - 前端 `use-tools.ts` 的 `AppTrigger` 类型去掉 `node_id`；`trigger-card.tsx` 改用
-    `trigger.id` 作为 Zustand status map 的 key。
-  - schedule/webhook 创建时同步落 `AppTrigger` 行（`status=ENABLED`），启停只改该行状态。
+    `trigger.id` 作为 Zustand status map 的 key（`source_id` 不需要前端感知）。
+  - 迁移 `6b0bb9333db6` drop `node_id` + add `source_id`（含 `app_trigger_source_idx` 索引）。
 
 ### 决策 2：前端范围 = 完整（列表 + 创建 + 启停 + URL 展示）
 
@@ -84,6 +89,35 @@ CRUD 路由、`AppTrigger` 行从未写入、前端开关打到 404、webhook UR
   `enabled/disabled/unauthorized`，两者不全；启停 UI 只有开/关二态，无需新增第三态。
 - **How to apply**：前端 `status === 'enabled' ? enabled : disabled` 的判断扩展为
   `enabled` 之外一律 disabled，不改后端枚举。
+
+### 决策 7：`trigger_type` 字面量 = DB/审计无前缀 + API 层映射给前端
+
+- **结论**：`AppTrigger.trigger_type` 存 **无前缀** 字面量 `"webhook"` / `"schedule"`，
+  与 bridge 审计日志 `_TRIGGER_TYPE` 已用的 `AppTriggerType.WEBHOOK="webhook"` /
+  `SCHEDULE="schedule"` 完全一致；只在 console controller 序列化层把 response 的
+  `trigger_type` 映射成前端期望的 `"trigger-webhook"` / `"trigger-schedule"`。
+- **Why**：
+  - `TRIGGER_WEBHOOK_NODE_TYPE` / `TRIGGER_SCHEDULE_NODE_TYPE` / `TRIGGER_PLUGIN_NODE_TYPE`
+    三者都因「待 Agent Engine 对接」被清空成空串 `""`，导致 `AppTriggerType.TRIGGER_*`
+    三成员全是 `""`，无法区分来源，且三处 runtime 过滤点（`get_webhook_trigger`、schedule
+    poller join、plugin 日志写）交叉匹配成潜在 bug。
+  - `AppTriggerType.WEBHOOK` / `SCHEDULE` 已经是非空、自洽、且 bridge 审计已在用，
+    直接复用即可，不必恢复 workflow 语义的 `TRIGGER_*_NODE_TYPE` 常量。
+  - `trigger-` 前缀是旧 workflow 引擎 UI 枚举残留，不应反哺存储层；presentation 差异由
+    controller 边界单向翻译。
+- **How to apply**：
+  - 恢复 `AppTriggerType.TRIGGER_WEBHOOK` 不可作为身份（仍为空串），改用
+    `AppTriggerType.WEBHOOK` / `SCHEDULE` 作为 `AppTrigger.trigger_type` 的写入与比较值。
+  - 本轮改两处 runtime 过滤点：`get_webhook_trigger` 的
+    `trigger_type == AppTriggerType.TRIGGER_WEBHOOK` → `WEBHOOK`、schedule poller join 的
+    `TRIGGER_SCHEDULE` → `SCHEDULE`。
+  - plugin 审计日志写入点（`trigger_processing_tasks.py::_write_plugin_trigger_error_log` 的
+    `trigger_type=AppTriggerType.TRIGGER_PLUGIN`）本轮**不动**——plugin 触发源无创建入口、
+    无 runtime 链路，`TRIGGER_PLUGIN` 空串归下轮 plugin 触发源一并处理。
+  - controller list 返回时做 `webhook → "trigger-webhook"`、`schedule → "trigger-schedule"`
+    的单向映射；前端类型 `'trigger-webhook' | 'trigger-schedule' | 'trigger-plugin'` 不变。
+  - `AppTriggerType.TRIGGER_WEBHOOK/SCHEDULE/PLUGIN` 空串常量本身保持 stub 定位（俟 Agent
+    Engine 对接后再定是否给值），本轮不恢复。
 
 ## 边界（不在本轮）
 
