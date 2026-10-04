@@ -1,0 +1,349 @@
+from __future__ import annotations
+
+import datetime
+from inspect import unwrap
+from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
+
+import pytest
+from flask import Flask
+from werkzeug.exceptions import BadRequest, NotFound
+
+from controllers.console import console_ns
+from controllers.console.app.trigger import (
+    AppScheduleTriggerController,
+    AppScheduleTriggerItemController,
+    AppTriggerEnableController,
+    AppTriggerListController,
+    AppWebhookTriggerController,
+    _serialize_trigger,
+)
+from core.workflow.nodes.trigger_schedule.exc import (
+    ScheduleConfigError,
+    ScheduleNotFoundError,
+)
+from models.enums import AppTriggerStatus, AppTriggerType
+
+_GMT = "controllers.console.app.trigger"
+_UTC = datetime.datetime(2026, 1, 1, 0, 0, tzinfo=datetime.UTC)
+
+
+def _trigger_row(**overrides) -> SimpleNamespace:
+    fields = {
+        "id": "trigger-1",
+        "tenant_id": "tenant-1",
+        "app_id": "app-1",
+        "trigger_type": AppTriggerType.WEBHOOK.value,
+        "title": "webhook-1",
+        "source_id": "webhook-1",
+        "provider_name": "acme",
+        "status": AppTriggerStatus.ENABLED,
+        "created_at": _UTC,
+        "updated_at": _UTC,
+    }
+    fields.update(overrides)
+    return SimpleNamespace(**fields)
+
+
+def _webhook_row(**overrides) -> SimpleNamespace:
+    fields = {
+        "id": "webhook-1",
+        "webhook_url": "https://example.com/wh/1",
+        "webhook_debug_url": "https://example.com/wh/1/debug",
+    }
+    fields.update(overrides)
+    return SimpleNamespace(**fields)
+
+
+def _schedule_row(**overrides) -> SimpleNamespace:
+    fields = {
+        "id": "schedule-1",
+        "cron_expression": "0 12 * * *",
+        "timezone": "Asia/Shanghai",
+        "next_run_at": _UTC,
+    }
+    fields.update(overrides)
+    return SimpleNamespace(**fields)
+
+
+class TestSerializeTrigger:
+    def test_wire_prefix_and_webhook_fields(self):
+        payload = _serialize_trigger(
+            _trigger_row(),
+            webhook=_webhook_row(),
+            schedule=None,
+        )
+        assert payload["trigger_type"] == "trigger-webhook"
+        assert payload["webhook_url"] == "https://example.com/wh/1"
+        assert payload["webhook_debug_url"] == "https://example.com/wh/1/debug"
+        assert "cron_expression" not in payload
+
+    def test_schedule_fields_and_next_run_at(self):
+        payload = _serialize_trigger(
+            _trigger_row(trigger_type=AppTriggerType.SCHEDULE.value, source_id="schedule-1"),
+            webhook=None,
+            schedule=_schedule_row(),
+        )
+        assert payload["trigger_type"] == "trigger-schedule"
+        assert payload["cron_expression"] == "0 12 * * *"
+        assert payload["timezone"] == "Asia/Shanghai"
+        assert payload["next_run_at"] == int(_UTC.timestamp())
+        assert "webhook_url" not in payload
+
+    def test_unknown_type_passthrough_and_null_timestamps(self):
+        payload = _serialize_trigger(
+            _trigger_row(
+                trigger_type="plugin",
+                created_at=None,
+                updated_at=None,
+            ),
+            webhook=None,
+            schedule=None,
+        )
+        assert payload["trigger_type"] == "plugin"
+        assert payload["created_at"] is None
+        assert payload["updated_at"] is None
+
+
+class TestListController:
+    def test_joins_webhook_and_schedule_by_source_id(self):
+        api = AppTriggerListController()
+        method = unwrap(api.get)
+        webhook_trigger = _trigger_row(id="t-webhook", source_id="webhook-1")
+        schedule_trigger = _trigger_row(
+            id="t-schedule",
+            trigger_type=AppTriggerType.SCHEDULE.value if False else AppTriggerType.SCHEDULE.value,
+            source_id="schedule-1",
+        )
+
+        with (
+            patch(
+                f"{_GMT}.AppTriggerService.list_triggers",
+                return_value=[webhook_trigger, schedule_trigger],
+            ),
+            patch(f"{_GMT}._load_webhook", return_value=_webhook_row()),
+            patch(f"{_GMT}._load_schedules", return_value=[_schedule_row()]),
+        ):
+            result = method(
+                api,
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+            )
+
+        assert result["data"][0]["webhook_url"] == "https://example.com/wh/1"
+        assert result["data"][1]["cron_expression"] == "0 12 * * *"
+        assert result["data"][0]["trigger_type"] == "trigger-webhook"
+        assert result["data"][1]["trigger_type"] == "trigger-schedule"
+
+
+class TestEnableController:
+    def test_enable_returns_serialized_trigger(self):
+        api = AppTriggerEnableController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"trigger_id": "trigger-1", "enable_trigger": True}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(
+                f"{_GMT}.AppTriggerService.update_status",
+                return_value=_trigger_row(),
+            ) as update_status,
+            patch(f"{_GMT}._load_webhook", return_value=None),
+            patch(f"{_GMT}._load_schedule", return_value=None),
+        ):
+            result = method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+        update_status.assert_called_once_with("tenant-1", "trigger-1", AppTriggerStatus.ENABLED)
+        assert result["trigger_type"] == "trigger-webhook"
+
+    def test_enable_raises_not_found_when_missing(self):
+        api = AppTriggerEnableController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"trigger_id": "missing", "enable_trigger": False}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.AppTriggerService.update_status", return_value=None),
+        ):
+            with pytest.raises(NotFound):
+                method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+
+class TestScheduleCreateController:
+    def test_create_schedule_writes_trigger_and_commits(self):
+        api = AppScheduleTriggerController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"cron_expression": "0 12 * * *", "timezone": "Asia/Shanghai"}
+        schedule = _schedule_row()
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.create_schedule", return_value=schedule) as create_schedule,
+            patch(f"{_GMT}.db.session.flush") as flush,
+            patch(f"{_GMT}.AppTriggerService.create_trigger", return_value=_trigger_row()) as create_trigger,
+            patch(f"{_GMT}.db.session.commit") as commit,
+        ):
+            result, status = method(
+                api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1")
+            )
+
+        assert status == 201
+        assert result["cron_expression"] == "0 12 * * *"
+        create_trigger.assert_called_once()
+        create_trigger_kwargs = create_trigger.call_args.kwargs
+        assert create_trigger_kwargs["trigger_type"] == AppTriggerType.SCHEDULE
+        assert create_trigger_kwargs["source_id"] == "schedule-1"
+        assert create_trigger_kwargs["status"] == AppTriggerStatus.ENABLED
+        flush.assert_called_once()
+        commit.assert_called_once()
+
+    def test_create_schedule_bad_config_raises_400(self):
+        api = AppScheduleTriggerController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"cron_expression": "bad", "timezone": "UTC"}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(
+                f"{_GMT}.ScheduleService.create_schedule",
+                side_effect=ScheduleConfigError(),
+            ),
+        ):
+            with pytest.raises(BadRequest):
+                method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+
+class TestScheduleItemController:
+    def test_update_schedule_returns_trigger(self):
+        api = AppScheduleTriggerItemController()
+        method = unwrap(api.put)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"cron_expression": "1 2 * * *"}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.update_schedule", return_value=_schedule_row()),
+            patch(f"{_GMT}.db.session.commit"),
+            patch(f"{_GMT}._find_trigger_by_source", return_value=_trigger_row()),
+        ):
+            result = method(
+                api,
+                "tenant-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                schedule_id="schedule-1",
+            )
+
+        assert result["trigger_type"] == "trigger-webhook"
+
+    def test_update_missing_schedule_raises_not_found(self):
+        api = AppScheduleTriggerItemController()
+        method = unwrap(api.put)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"cron_expression": "1 2 * * *"}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.update_schedule", side_effect=ScheduleNotFoundError()),
+        ):
+            with pytest.raises(NotFound):
+                method(
+                    api,
+                    "tenant-1",
+                    app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                    schedule_id="schedule-1",
+                )
+
+    def test_delete_schedule_removes_trigger(self):
+        api = AppScheduleTriggerItemController()
+        method = unwrap(api.delete)
+
+        with (
+            patch(f"{_GMT}.ScheduleService.delete_schedule"),
+            patch(f"{_GMT}._find_trigger_by_source", return_value=_trigger_row()),
+            patch(f"{_GMT}.db.session.delete") as delete,
+            patch(f"{_GMT}.db.session.commit") as commit,
+        ):
+            result, status = method(
+                api,
+                "tenant-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                schedule_id="schedule-1",
+            )
+
+        assert status == 204
+        delete.assert_called_once()
+        commit.assert_called_once()
+
+    def test_delete_schedule_skips_missing_trigger(self):
+        api = AppScheduleTriggerItemController()
+        method = unwrap(api.delete)
+
+        with (
+            patch(f"{_GMT}.ScheduleService.delete_schedule"),
+            patch(f"{_GMT}._find_trigger_by_source", return_value=None),
+            patch(f"{_GMT}.db.session.delete") as delete,
+            patch(f"{_GMT}.db.session.commit") as commit,
+        ):
+            result, status = method(
+                api,
+                "tenant-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                schedule_id="schedule-1",
+            )
+
+        assert status == 204
+        delete.assert_not_called()
+        commit.assert_called_once()
+
+
+class TestWebhookController:
+    def test_create_webhook_returns_serialized_trigger(self):
+        api = AppWebhookTriggerController()
+        method = unwrap(api.post)
+        webhook = _webhook_row()
+
+        with (
+            patch(f"{_GMT}.WebhookService.create_webhook_trigger", return_value=webhook) as create,
+            patch(f"{_GMT}.db.session.commit"),
+            patch(f"{_GMT}._find_trigger_by_source", return_value=_trigger_row()),
+        ):
+            result, status = method(
+                api,
+                "tenant-1",
+                "user-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+            )
+
+        assert status == 201
+        create.assert_called_once()
+        assert create.call_args.kwargs["app_id"] == "app-1"
+        assert create.call_args.kwargs["tenant_id"] == "tenant-1"
+        assert create.call_args.kwargs["created_by"] == "user-1"
+        assert result["webhook_url"] == "https://example.com/wh/1"
+
+    def test_create_webhook_not_found_raises(self):
+        api = AppWebhookTriggerController()
+        method = unwrap(api.post)
+
+        with (
+            patch(f"{_GMT}.WebhookService.create_webhook_trigger", return_value=_webhook_row()),
+            patch(f"{_GMT}.db.session.commit"),
+            patch(f"{_GMT}._find_trigger_by_source", return_value=None),
+        ):
+            with pytest.raises(NotFound):
+                method(api, "tenant-1", "user-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))

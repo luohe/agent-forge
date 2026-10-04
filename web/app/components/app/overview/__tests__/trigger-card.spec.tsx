@@ -30,6 +30,9 @@ let mockTriggers: Array<{
   trigger_type: string
   status: string
   provider_name?: string
+  cron_expression?: string
+  timezone?: string
+  webhook_url?: string
 }> = []
 let mockIsLoading = false
 
@@ -96,6 +99,41 @@ vi.mock('@langgenius/dify-ui/switch', () => ({
       onClick={() => !disabled && onCheckedChange(!checked)}
     >
       Switch
+    </button>
+  ),
+}))
+
+vi.mock('@langgenius/dify-ui/dialog', () => ({
+  Dialog: ({ children, open }: { children: React.ReactNode; open?: boolean }) =>
+    open === false ? null : <>{children}</>,
+  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogPortal: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
+
+vi.mock('@langgenius/dify-ui/input', () => ({
+  Input: ({
+    value,
+    onChange,
+    placeholder,
+  }: {
+    value?: string
+    onChange?: (e: { target: { value: string } }) => void
+    placeholder?: string
+  }) => (
+    <input
+      value={value ?? ''}
+      placeholder={placeholder}
+      onChange={(e) => onChange?.({ target: { value: e.target.value } })}
+    />
+  ),
+}))
+
+vi.mock('@/app/components/base/copy-feedback', () => ({
+  default: ({ content }: { content: string }) => (
+    <button type="button" data-testid="copy-feedback" data-content={content}>
+      CopyFeedback
     </button>
   ),
 }))
@@ -427,6 +465,139 @@ describe('TriggerCard', () => {
         'trigger-1': 'enabled',
         'trigger-2': 'disabled',
       })
+    })
+  })
+
+  describe('Create Schedule', () => {
+    beforeEach(() => {
+      mockCreateSchedule.mockResolvedValue({})
+    })
+
+    it('should open the schedule form and create on submit', async () => {
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+
+      fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.createSchedule/ }))
+
+      const cronInput = screen.getByPlaceholderText(/cronPlaceholder/)
+      fireEvent.change(cronInput, { target: { value: '0 12 * * *' } })
+
+      fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
+
+      await waitFor(() => {
+        expect(mockCreateSchedule).toHaveBeenCalledWith({
+          appId: 'test-app-id',
+          cronExpression: '0 12 * * *',
+          timezone: 'UTC',
+        })
+        expect(mockInvalidateAppTriggers).toHaveBeenCalledWith('test-app-id')
+      })
+    })
+  })
+
+  describe('Edit Schedule', () => {
+    beforeEach(() => {
+      mockTriggers = [
+        {
+          id: 'schedule-1',
+          title: 'Schedule Trigger',
+          trigger_type: 'trigger-schedule',
+          status: 'enabled',
+          cron_expression: '0 12 * * *',
+          timezone: 'UTC',
+        },
+      ]
+      mockUpdateSchedule.mockResolvedValue({})
+    })
+
+    it('should update the schedule with the edited cron expression', async () => {
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+
+      fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.editSchedule/ }))
+
+      const cronInput = screen.getByPlaceholderText(/cronPlaceholder/)
+      fireEvent.change(cronInput, { target: { value: '0 0 * * *' } })
+
+      fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
+
+      await waitFor(() => {
+        expect(mockUpdateSchedule).toHaveBeenCalledWith({
+          appId: 'test-app-id',
+          scheduleId: 'schedule-1',
+          cronExpression: '0 0 * * *',
+          timezone: 'UTC',
+        })
+      })
+    })
+  })
+
+  describe('Delete Schedule', () => {
+    beforeEach(() => {
+      mockTriggers = [
+        {
+          id: 'schedule-1',
+          title: 'Schedule Trigger',
+          trigger_type: 'trigger-schedule',
+          status: 'enabled',
+        },
+      ]
+      mockDeleteSchedule.mockResolvedValue({})
+    })
+
+    it('should delete the schedule on delete click', async () => {
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+
+      fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.deleteSchedule/ }))
+
+      await waitFor(() => {
+        expect(mockDeleteSchedule).toHaveBeenCalledWith({
+          appId: 'test-app-id',
+          scheduleId: 'schedule-1',
+        })
+        expect(mockInvalidateAppTriggers).toHaveBeenCalledWith('test-app-id')
+      })
+    })
+  })
+
+  describe('Create Webhook', () => {
+    beforeEach(() => {
+      mockCreateWebhook.mockResolvedValue({})
+    })
+
+    it('should create a webhook trigger on click', async () => {
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /overview\.triggerInfo\.generateWebhook/ }),
+      )
+
+      await waitFor(() => {
+        expect(mockCreateWebhook).toHaveBeenCalledWith({ appId: 'test-app-id' })
+        expect(mockInvalidateAppTriggers).toHaveBeenCalledWith('test-app-id')
+      })
+    })
+  })
+
+  describe('Webhook URL Display', () => {
+    beforeEach(() => {
+      mockTriggers = [
+        {
+          id: 'trigger-1',
+          title: 'Webhook Trigger',
+          trigger_type: 'trigger-webhook',
+          status: 'enabled',
+          webhook_url: 'https://example.com/wh/1',
+        },
+      ]
+    })
+
+    it('should display the webhook url and wire it into the copy control', () => {
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+
+      expect(screen.getByText('https://example.com/wh/1')).toBeInTheDocument()
+      expect(screen.getByTestId('copy-feedback')).toHaveAttribute(
+        'data-content',
+        'https://example.com/wh/1',
+      )
     })
   })
 })
