@@ -1,8 +1,6 @@
 'use client'
 import type { TriggerWithProvider } from '@/app/components/workflow-shared/block-selector/types'
-import type { AppDetailResponse } from '@/models/app'
 import type { AppTrigger } from '@/service/use-tools'
-import type { AppSSO } from '@/types/app'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -33,8 +31,16 @@ import { useAllTriggerPlugins } from '@/service/use-triggers'
 import { canFindTool } from '@/utils'
 import { getAppACLCapabilities } from '@/utils/permission'
 
+type TriggerCardAppInfo = {
+  id: string
+  mode?: string
+  permission_keys?: readonly string[] | null
+  maintainer?: string | null
+}
+
 type ITriggerCardProps = {
-  appInfo: AppDetailResponse & Partial<AppSSO>
+  appInfo: TriggerCardAppInfo
+  appId?: string
   onToggleResult?: (err: Error | null, message?: I18nKeysByPrefix<'common', 'actionMsg.'>) => void
 }
 
@@ -146,10 +152,10 @@ function ScheduleFormDialog({
   )
 }
 
-function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
+function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITriggerCardProps) {
   const { t } = useTranslation()
   const docLink = useDocLink()
-  const appId = appInfo.id
+  const appId = injectedAppId ?? appInfo.id
   const currentUserId = useAtomValue(userProfileIdAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canEditApp = React.useMemo(

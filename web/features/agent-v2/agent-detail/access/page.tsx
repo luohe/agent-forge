@@ -3,6 +3,7 @@
 import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import TriggerCard from '@/app/components/app/overview/trigger-card'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
@@ -66,6 +67,9 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
               agentId={agentId}
               isLoading={agentQuery.isPending}
             />
+            {agentQuery.data?.app_id && (
+              <TriggerCard appInfo={agentQuery.data} appId={agentQuery.data.app_id} />
+            )}
           </div>
         </div>
       </ScrollArea>
