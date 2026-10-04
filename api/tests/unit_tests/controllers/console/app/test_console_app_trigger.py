@@ -125,7 +125,7 @@ class TestListController:
                 f"{_GMT}.AppTriggerService.list_triggers",
                 return_value=[webhook_trigger, schedule_trigger],
             ) as list_triggers,
-            patch(f"{_GMT}._load_webhook", return_value=_webhook_row()) as load_webhook,
+            patch(f"{_GMT}._load_webhooks", return_value=[_webhook_row()]) as load_webhooks,
             patch(f"{_GMT}._load_schedules", return_value=[_schedule_row()]) as load_schedules,
         ):
             result = method(
@@ -139,8 +139,37 @@ class TestListController:
         assert result["data"][0]["trigger_type"] == "trigger-webhook"
         assert result["data"][1]["trigger_type"] == "trigger-schedule"
         list_triggers.assert_called_once_with("tenant-1", "app-1")
-        load_webhook.assert_called_once_with("tenant-1", "app-1")
+        load_webhooks.assert_called_once_with("tenant-1", "app-1")
         load_schedules.assert_called_once_with("tenant-1", "app-1")
+
+    def test_joins_multiple_webhooks_by_source_id(self):
+        api = AppTriggerListController()
+        method = unwrap(api.get)
+        webhook_a = _trigger_row(id="t-a", source_id="webhook-a")
+        webhook_b = _trigger_row(id="t-b", source_id="webhook-b")
+
+        with (
+            patch(
+                f"{_GMT}.AppTriggerService.list_triggers",
+                return_value=[webhook_a, webhook_b],
+            ),
+            patch(
+                f"{_GMT}._load_webhooks",
+                return_value=[
+                    _webhook_row(id="webhook-a", webhook_url="https://example.com/wh/a"),
+                    _webhook_row(id="webhook-b", webhook_url="https://example.com/wh/b"),
+                ],
+            ),
+            patch(f"{_GMT}._load_schedules", return_value=[]),
+        ):
+            result = method(
+                api,
+                "tenant-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+            )
+
+        assert result["data"][0]["webhook_url"] == "https://example.com/wh/a"
+        assert result["data"][1]["webhook_url"] == "https://example.com/wh/b"
 
 
 class TestEnableController:
@@ -159,15 +188,17 @@ class TestEnableController:
                 return_value=_trigger_row(),
             ) as update_status,
             patch(f"{_GMT}.db.session.get", return_value=_trigger_row(source_id="webhook-1")) as session_get,
-            patch(f"{_GMT}._load_webhook", return_value=None),
+            patch(f"{_GMT}._load_webhooks", return_value=[_webhook_row()]) as load_webhooks,
             patch(f"{_GMT}._load_schedule", return_value=None),
         ):
             result = method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
 
         update_status.assert_called_once_with("tenant-1", "trigger-1", AppTriggerStatus.ENABLED)
         session_get.assert_called_once_with(AppTrigger, "trigger-1")
+        load_webhooks.assert_called_once_with("tenant-1", "app-1")
         assert result["trigger_type"] == "trigger-webhook"
         assert result["source_id"] == "webhook-1"
+        assert result["webhook_url"] == "https://example.com/wh/1"
 
     def test_enable_raises_not_found_when_missing(self):
         api = AppTriggerEnableController()

@@ -126,14 +126,14 @@ def _serialize_trigger(
     return payload
 
 
-def _load_webhook(tenant_id: str, app_id: str) -> WorkflowWebhookTrigger | None:
-    return db.session.scalar(
-        select(WorkflowWebhookTrigger)
-        .where(
-            WorkflowWebhookTrigger.tenant_id == tenant_id,
-            WorkflowWebhookTrigger.app_id == app_id,
-        )
-        .limit(1)
+def _load_webhooks(tenant_id: str, app_id: str) -> list[WorkflowWebhookTrigger]:
+    return list(
+        db.session.scalars(
+            select(WorkflowWebhookTrigger).where(
+                WorkflowWebhookTrigger.tenant_id == tenant_id,
+                WorkflowWebhookTrigger.app_id == app_id,
+            )
+        ).all()
     )
 
 
@@ -172,12 +172,12 @@ class AppTriggerListController(Resource):
     @get_app_model
     def get(self, current_tenant_id: str, app_model: App):
         triggers = AppTriggerService.list_triggers(current_tenant_id, app_model.id)
-        webhook = _load_webhook(current_tenant_id, app_model.id)
+        webhooks = {w.id: w for w in _load_webhooks(current_tenant_id, app_model.id)}
         schedules = {s.id: s for s in _load_schedules(current_tenant_id, app_model.id)}
         data = [
             _serialize_trigger(
                 trigger,
-                webhook=webhook if (webhook and webhook.id == trigger.source_id) else None,
+                webhook=webhooks.get(trigger.source_id),
                 schedule=schedules.get(trigger.source_id),
             )
             for trigger in triggers
@@ -209,13 +209,13 @@ class AppTriggerEnableController(Resource):
         # update_status commits inside its own session and detaches the row, leaving
         # every attribute expired; use the client-supplied id to re-fetch fresh.
         trigger = db.session.get(AppTrigger, payload.trigger_id)
-        webhook = _load_webhook(current_tenant_id, app_model.id)
+        webhooks = {w.id: w for w in _load_webhooks(current_tenant_id, app_model.id)}
         schedule = (
             _load_schedule(current_tenant_id, app_model.id, trigger.source_id)
             if trigger.source_id
             else None
         )
-        return _serialize_trigger(trigger, webhook=webhook, schedule=schedule)
+        return _serialize_trigger(trigger, webhook=webhooks.get(trigger.source_id), schedule=schedule)
 
 
 @console_ns.route("/apps/<uuid:app_id>/triggers/schedule")
