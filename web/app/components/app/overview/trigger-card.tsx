@@ -4,11 +4,15 @@ import type { AppDetailResponse } from '@/models/app'
 import type { AppTrigger } from '@/service/use-tools'
 import type { AppSSO } from '@/types/app'
 import type { I18nKeysByPrefix } from '@/types/i18n'
+import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Input } from '@langgenius/dify-ui/input'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
+import CopyFeedback from '@/app/components/base/copy-feedback'
 import BlockIcon from '@/app/components/workflow-shared/block-icon'
 import { useTriggerStatusStore } from '@/app/components/workflow-shared/store/trigger-status'
 import { BlockEnum } from '@/app/components/workflow-shared/types'
@@ -18,7 +22,11 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import {
   useAppTriggers,
+  useCreateSchedule,
+  useCreateWebhook,
+  useDeleteSchedule,
   useInvalidateAppTriggers,
+  useUpdateSchedule,
   useUpdateTriggerStatus,
 } from '@/service/use-tools'
 import { useAllTriggerPlugins } from '@/service/use-triggers'
@@ -73,6 +81,71 @@ const getTriggerIcon = (trigger: AppTrigger, triggerPlugins: TriggerWithProvider
   )
 }
 
+type ScheduleFormProps = {
+  open: boolean
+  onClose: () => void
+  onSubmit: (cronExpression: string, timezone: string) => Promise<void>
+  initialCron?: string
+  initialTimezone?: string
+  isPending: boolean
+}
+
+function ScheduleFormDialog({
+  open,
+  onClose,
+  onSubmit,
+  initialCron = '',
+  initialTimezone = 'UTC',
+  isPending,
+}: ScheduleFormProps) {
+  const { t } = useTranslation()
+  const [cronExpression, setCronExpression] = React.useState(initialCron)
+  const [timezone, setTimezone] = React.useState(initialTimezone)
+
+  const handleSubmit = async () => {
+    await onSubmit(cronExpression, timezone)
+  }
+
+  const canSubmit = cronExpression.trim().length > 0 && !isPending
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="sm:max-w-md">
+        <div className="flex flex-col gap-4">
+          <div className="system-md-semibold text-text-primary">
+            {t(($) => $['overview.triggerInfo.cronExpression'], { ns: 'appOverview' })}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Input
+              value={cronExpression}
+              onChange={(e) => setCronExpression(e.target.value)}
+              placeholder={t(($) => $['overview.triggerInfo.cronPlaceholder'], {
+                ns: 'appOverview',
+              })!}
+            />
+            <div className="system-xs-regular text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.timezone'], { ns: 'appOverview' })}
+            </div>
+            <Input
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              placeholder="UTC"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+            <Button disabled={!canSubmit} onClick={handleSubmit}>
+              {t(($) => $['operation.save'], { ns: 'common' })}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
   const { t } = useTranslation()
   const docLink = useDocLink()
@@ -90,6 +163,10 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
   )
   const { data: triggersResponse, isLoading } = useAppTriggers(appId)
   const { mutateAsync: updateTriggerStatus } = useUpdateTriggerStatus()
+  const { mutateAsync: createSchedule, isPending: creatingSchedule } = useCreateSchedule()
+  const { mutateAsync: createWebhook, isPending: creatingWebhook } = useCreateWebhook()
+  const { mutateAsync: updateSchedule } = useUpdateSchedule()
+  const { mutateAsync: deleteSchedule } = useDeleteSchedule()
   const invalidateAppTriggers = useInvalidateAppTriggers()
   const { data: triggerPlugins } = useAllTriggerPlugins()
 
@@ -99,13 +176,18 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
   const triggers = React.useMemo(() => triggersResponse?.data || [], [triggersResponse?.data])
   const triggerCount = triggers.length
 
+  const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false)
+  const [editingSchedule, setEditingSchedule] = React.useState<AppTrigger | null>(null)
+  const [editingCron, setEditingCron] = React.useState('')
+  const [editingTimezone, setEditingTimezone] = React.useState('UTC')
+
   // Sync trigger statuses to Zustand store when data loads initially or after API calls
   React.useEffect(() => {
     if (triggers.length > 0) {
       const statusMap = triggers.reduce(
         (acc, trigger) => {
           // Map API status to EntryNodeStatus: only 'enabled' shows green, others show gray
-          acc[trigger.node_id] = trigger.status === 'enabled' ? 'enabled' : 'disabled'
+          acc[trigger.id] = trigger.status === 'enabled' ? 'enabled' : 'disabled'
           return acc
         },
         {} as Record<string, 'enabled' | 'disabled'>,
@@ -122,7 +204,7 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
     try {
       // Immediately update Zustand store for real-time UI sync
       const newStatus = enabled ? 'enabled' : 'disabled'
-      setTriggerStatus(trigger.node_id, newStatus)
+      setTriggerStatus(trigger.id, newStatus)
 
       await updateTriggerStatus({
         appId,
@@ -136,9 +218,66 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
     } catch (error) {
       // Rollback Zustand store state on error
       const rollbackStatus = enabled ? 'disabled' : 'enabled'
-      setTriggerStatus(trigger.node_id, rollbackStatus)
+      setTriggerStatus(trigger.id, rollbackStatus)
 
       // Error toast notification
+      onToggleResult?.(error as Error)
+    }
+  }
+
+  const onCreateWebhook = async () => {
+    if (!canEditApp) return
+    try {
+      await createWebhook({ appId })
+      invalidateAppTriggers(appId)
+      onToggleResult?.(null)
+    } catch (error) {
+      onToggleResult?.(error as Error)
+    }
+  }
+
+  const onOpenCreateSchedule = () => {
+    setEditingSchedule(null)
+    setEditingCron('')
+    setEditingTimezone('UTC')
+    setScheduleDialogOpen(true)
+  }
+
+  const onOpenEditSchedule = (trigger: AppTrigger) => {
+    setEditingSchedule(trigger)
+    setEditingCron(trigger.cron_expression || '')
+    setEditingTimezone(trigger.timezone || 'UTC')
+    setScheduleDialogOpen(true)
+  }
+
+  const onSubmitSchedule = async (cronExpression: string, timezone: string) => {
+    if (!canEditApp) return
+    try {
+      if (editingSchedule) {
+        await updateSchedule({
+          appId,
+          scheduleId: editingSchedule.id,
+          cronExpression,
+          timezone,
+        })
+      } else {
+        await createSchedule({ appId, cronExpression, timezone })
+      }
+      invalidateAppTriggers(appId)
+      setScheduleDialogOpen(false)
+      onToggleResult?.(null)
+    } catch (error) {
+      onToggleResult?.(error as Error)
+    }
+  }
+
+  const onDeleteSchedule = async (trigger: AppTrigger) => {
+    if (!canEditApp) return
+    try {
+      await deleteSchedule({ appId, scheduleId: trigger.id })
+      invalidateAppTriggers(appId)
+      onToggleResult?.(null)
+    } catch (error) {
       onToggleResult?.(error as Error)
     }
   }
@@ -188,6 +327,38 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
                     {trigger.title}
                   </div>
                 </div>
+                {trigger.trigger_type === 'trigger-webhook' && trigger.webhook_url && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="max-w-[160px] truncate system-xs-regular text-text-tertiary">
+                      {trigger.webhook_url}
+                    </span>
+                    <CopyFeedback content={trigger.webhook_url} />
+                  </div>
+                )}
+                {trigger.trigger_type === 'trigger-schedule' && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {canEditApp && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          onClick={() => onOpenEditSchedule(trigger)}
+                        >
+                          {t(($) => $['overview.triggerInfo.editSchedule'], { ns: 'appOverview' })}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          onClick={() => onDeleteSchedule(trigger)}
+                        >
+                          {t(($) => $['overview.triggerInfo.deleteSchedule'], {
+                            ns: 'appOverview',
+                          })}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="flex shrink-0 items-center">
                   <div
                     className={`${trigger.status === 'enabled' ? 'text-text-success' : 'text-text-warning'} system-xs-semibold-uppercase whitespace-nowrap`}
@@ -209,6 +380,22 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
           </div>
         )}
 
+        {triggerCount > 0 && canEditApp && (
+          <div className="flex flex-col gap-2 p-3">
+            <Button variant="ghost" size="small" onClick={onOpenCreateSchedule}>
+              {t(($) => $['overview.triggerInfo.createSchedule'], { ns: 'appOverview' })}
+            </Button>
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={onCreateWebhook}
+              disabled={creatingWebhook}
+            >
+              {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
+            </Button>
+          </div>
+        )}
+
         {triggerCount === 0 && (
           <div className="p-3">
             <div className="system-xs-regular leading-4 text-text-tertiary">
@@ -222,8 +409,33 @@ function TriggerCard({ appInfo, onToggleResult }: ITriggerCardProps) {
                 {t(($) => $['overview.triggerInfo.learnAboutTriggers'], { ns: 'appOverview' })}
               </Link>
             </div>
+            {canEditApp && (
+              <div className="mt-3 flex flex-col gap-2">
+                <Button variant="ghost" size="small" onClick={onOpenCreateSchedule}>
+                  {t(($) => $['overview.triggerInfo.createSchedule'], { ns: 'appOverview' })}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  onClick={onCreateWebhook}
+                  disabled={creatingWebhook}
+                >
+                  {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
+                </Button>
+              </div>
+            )}
           </div>
         )}
+
+        <ScheduleFormDialog
+          key={`${scheduleDialogOpen}-${editingSchedule?.id ?? 'new'}`}
+          open={scheduleDialogOpen}
+          onClose={() => setScheduleDialogOpen(false)}
+          onSubmit={onSubmitSchedule}
+          initialCron={editingCron}
+          initialTimezone={editingTimezone}
+          isPending={creatingSchedule}
+        />
       </div>
     </div>
   )

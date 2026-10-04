@@ -68,7 +68,7 @@ def _fetch_due_schedules(session: Session) -> list[WorkflowSchedulePlan]:
                 AppTrigger,
                 and_(
                     AppTrigger.app_id == WorkflowSchedulePlan.app_id,
-                    AppTrigger.trigger_type == AppTriggerType.TRIGGER_SCHEDULE,
+                    AppTrigger.trigger_type == AppTriggerType.SCHEDULE,
                 ),
             )
             .where(

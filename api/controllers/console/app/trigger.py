@@ -1,0 +1,351 @@
+"""Console endpoints for configuring an app's trigger sources.
+
+These routes expose the enable/disable surface and the schedule/webhook creation
+paths that frontend ``trigger-card`` consumes. They are thin adapters: they parse
+transport input, delegate to ``AppTriggerService`` / ``ScheduleService`` /
+``WebhookService``, and serialize the ``AppTrigger`` row (plus joined webhook URL /
+schedule plan fields) back to the client.
+
+``AppTrigger.trigger_type`` is stored without the ``trigger-`` prefix (``"webhook"``/
+``"schedule"``); the prefix is added only here for the wire contract. ``AppTrigger``
+carries a ``source_id`` pointing at the owning source row, so each source has an
+independent enable/disable status.
+"""
+
+from typing import Any
+from uuid import UUID
+
+from flask_restx import Resource
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from werkzeug.exceptions import BadRequest, NotFound
+
+from controllers.common.schema import register_schema_models
+from controllers.console import console_ns
+from controllers.console.app.wraps import get_app_model
+from controllers.console.wraps import (
+    RBACPermission,
+    RBACResourceScope,
+    account_initialization_required,
+    edit_permission_required,
+    rbac_permission_required,
+    setup_required,
+    with_current_tenant_id,
+    with_current_user_id,
+)
+from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, SchedulePlanUpdate
+from core.workflow.nodes.trigger_schedule.exc import ScheduleConfigError, ScheduleNotFoundError
+from extensions.ext_database import db
+from fields.base import ResponseModel
+from libs.helper import to_timestamp
+from libs.login import login_required
+from models.enums import AppTriggerStatus, AppTriggerType
+from models.model import App
+from models.trigger import AppTrigger, WorkflowSchedulePlan, WorkflowWebhookTrigger
+from services.trigger.app_trigger_service import AppTriggerService
+from services.trigger.schedule_service import ScheduleService
+from services.trigger.webhook_service import WebhookService
+
+# trigger_type wire literals (prefixed) vs. stored literals (unprefixed).
+_WIRE_TRIGGER_TYPE = {
+    AppTriggerType.WEBHOOK.value: "trigger-webhook",
+    AppTriggerType.SCHEDULE.value: "trigger-schedule",
+}
+
+
+class TriggerEnablePayload(BaseModel):
+    trigger_id: str = Field(..., description="Trigger ID")
+    enable_trigger: bool = Field(..., description="Whether to enable the trigger")
+
+
+class ScheduleCreatePayload(BaseModel):
+    cron_expression: str = Field(..., description="Five-field cron expression")
+    timezone: str = Field(default="UTC", description="Timezone for cron evaluation")
+
+
+class ScheduleUpdatePayload(BaseModel):
+    cron_expression: str | None = Field(default=None, description="Five-field cron expression")
+    timezone: str | None = Field(default=None, description="Timezone for cron evaluation")
+
+
+class AppTriggerResponse(ResponseModel):
+    id: str
+    trigger_type: str
+    title: str
+    provider_name: str | None = None
+    status: AppTriggerStatus
+    created_at: int | None = None
+    updated_at: int | None = None
+    # webhook source
+    webhook_url: str | None = None
+    webhook_debug_url: str | None = None
+    # schedule source
+    cron_expression: str | None = None
+    timezone: str | None = None
+    next_run_at: int | None = None
+
+
+register_schema_models(
+    console_ns,
+    TriggerEnablePayload,
+    ScheduleCreatePayload,
+    ScheduleUpdatePayload,
+    AppTriggerResponse,
+)
+
+
+def _serialize_trigger(
+    trigger: AppTrigger,
+    *,
+    webhook: WorkflowWebhookTrigger | None,
+    schedule: WorkflowSchedulePlan | None,
+) -> dict[str, Any]:
+    """Build the wire representation for one AppTrigger, adding joined source fields."""
+    payload: dict[str, Any] = {
+        "id": trigger.id,
+        "trigger_type": _WIRE_TRIGGER_TYPE.get(trigger.trigger_type, trigger.trigger_type),
+        "title": trigger.title,
+        "provider_name": trigger.provider_name,
+        "status": trigger.status,
+        "created_at": to_timestamp(trigger.created_at) if trigger.created_at else None,
+        "updated_at": to_timestamp(trigger.updated_at) if trigger.updated_at else None,
+    }
+
+    if webhook is not None:
+        payload["webhook_url"] = webhook.webhook_url or None
+        payload["webhook_debug_url"] = webhook.webhook_debug_url or None
+
+    if schedule is not None:
+        payload["cron_expression"] = schedule.cron_expression
+        payload["timezone"] = schedule.timezone
+        payload["next_run_at"] = to_timestamp(schedule.next_run_at) if schedule.next_run_at else None
+
+    return payload
+
+
+def _load_webhook(app_id: str) -> WorkflowWebhookTrigger | None:
+    return db.session.scalar(
+        select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.app_id == app_id).limit(1)
+    )
+
+
+def _load_schedule(tenant_id: str, app_id: str, schedule_id: str | None = None) -> WorkflowSchedulePlan | None:
+    query = select(WorkflowSchedulePlan).where(
+        WorkflowSchedulePlan.tenant_id == tenant_id,
+        WorkflowSchedulePlan.app_id == app_id,
+    )
+    if schedule_id is not None:
+        query = query.where(WorkflowSchedulePlan.id == schedule_id)
+    return db.session.scalar(query.limit(1))
+
+
+def _load_schedules(tenant_id: str, app_id: str) -> list[WorkflowSchedulePlan]:
+    return list(
+        db.session.scalars(
+            select(WorkflowSchedulePlan).where(
+                WorkflowSchedulePlan.tenant_id == tenant_id,
+                WorkflowSchedulePlan.app_id == app_id,
+            )
+        ).all()
+    )
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers")
+class AppTriggerListController(Resource):
+    @console_ns.doc("list_app_triggers")
+    @console_ns.doc(description="List all trigger sources for an application")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(200, "Triggers retrieved successfully", console_ns.models[AppTriggerResponse.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_VIEW_LAYOUT)
+    @get_app_model
+    def get(self, app_model: App):
+        triggers = AppTriggerService.list_triggers(app_model.tenant_id, app_model.id)
+        webhook = _load_webhook(app_model.id)
+        schedules = {s.id: s for s in _load_schedules(app_model.tenant_id, app_model.id)}
+        data = [
+            _serialize_trigger(
+                trigger,
+                webhook=webhook if (webhook and webhook.id == trigger.source_id) else None,
+                schedule=schedules.get(trigger.source_id),
+            )
+            for trigger in triggers
+        ]
+        return {"data": data}
+
+
+@console_ns.route("/apps/<uuid:app_id>/trigger-enable")
+class AppTriggerEnableController(Resource):
+    @console_ns.doc("update_app_trigger_status")
+    @console_ns.doc(description="Enable or disable a trigger source")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.expect(console_ns.models[TriggerEnablePayload.__name__])
+    @console_ns.response(200, "Trigger status updated", console_ns.models[AppTriggerResponse.__name__])
+    @console_ns.response(404, "Trigger not found")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def post(self, current_tenant_id: str, app_model: App):
+        payload = TriggerEnablePayload.model_validate(console_ns.payload or {})
+        status = AppTriggerStatus.ENABLED if payload.enable_trigger else AppTriggerStatus.DISABLED
+        trigger = AppTriggerService.update_status(current_tenant_id, payload.trigger_id, status)
+        if trigger is None:
+            raise NotFound("Trigger not found")
+        webhook = _load_webhook(app_model.id)
+        schedule = (
+            _load_schedule(current_tenant_id, app_model.id, trigger.source_id)
+            if trigger.source_id
+            else None
+        )
+        return _serialize_trigger(trigger, webhook=webhook, schedule=schedule)
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/schedule")
+class AppScheduleTriggerController(Resource):
+    @console_ns.doc("create_schedule_trigger")
+    @console_ns.doc(description="Create a schedule trigger for an application")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.expect(console_ns.models[ScheduleCreatePayload.__name__])
+    @console_ns.response(201, "Schedule trigger created", console_ns.models[AppTriggerResponse.__name__])
+    @console_ns.response(400, "Invalid schedule configuration")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def post(self, current_tenant_id: str, app_model: App):
+        payload = ScheduleCreatePayload.model_validate(console_ns.payload or {})
+        config = ScheduleConfig(cron_expression=payload.cron_expression, timezone=payload.timezone)
+        try:
+            schedule = ScheduleService.create_schedule(
+                current_tenant_id,
+                app_model.id,
+                config,
+                session=db.session,
+            )
+        except ScheduleConfigError as exc:
+            raise BadRequest(str(exc)) from exc
+
+        schedule_id = schedule.id
+        db.session.flush()
+        trigger = AppTriggerService.create_trigger(
+            tenant_id=current_tenant_id,
+            app_id=app_model.id,
+            trigger_type=AppTriggerType.SCHEDULE,
+            title=config.cron_expression,
+            source_id=schedule_id,
+            status=AppTriggerStatus.ENABLED,
+            session=db.session,
+        )
+        db.session.commit()
+        return _serialize_trigger(trigger, webhook=None, schedule=schedule), 201
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/schedule/<uuid:schedule_id>")
+class AppScheduleTriggerItemController(Resource):
+    @console_ns.doc("update_schedule_trigger")
+    @console_ns.doc(description="Update a schedule trigger for an application")
+    @console_ns.doc(params={"app_id": "Application ID", "schedule_id": "Schedule plan ID"})
+    @console_ns.expect(console_ns.models[ScheduleUpdatePayload.__name__])
+    @console_ns.response(200, "Schedule trigger updated", console_ns.models[AppTriggerResponse.__name__])
+    @console_ns.response(404, "Schedule not found")
+    @console_ns.response(400, "Invalid schedule configuration")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def put(self, current_tenant_id: str, app_model: App, schedule_id: UUID):
+        payload = ScheduleUpdatePayload.model_validate(console_ns.payload or {})
+        updates = SchedulePlanUpdate(
+            cron_expression=payload.cron_expression,
+            timezone=payload.timezone,
+        )
+        try:
+            schedule = ScheduleService.update_schedule(
+                str(schedule_id),
+                updates,
+                session=db.session,
+            )
+        except ScheduleNotFoundError as exc:
+            raise NotFound(str(exc)) from exc
+        except ScheduleConfigError as exc:
+            raise BadRequest(str(exc)) from exc
+        db.session.commit()
+        trigger = _find_trigger_by_source(current_tenant_id, app_model.id, str(schedule_id))
+        if trigger is None:
+            raise NotFound("Trigger not found")
+        return _serialize_trigger(trigger, webhook=None, schedule=schedule)
+
+    @console_ns.doc("delete_schedule_trigger")
+    @console_ns.doc(description="Delete a schedule trigger for an application")
+    @console_ns.doc(params={"app_id": "Application ID", "schedule_id": "Schedule plan ID"})
+    @console_ns.response(204, "Schedule trigger deleted")
+    @console_ns.response(404, "Schedule not found")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def delete(self, current_tenant_id: str, app_model: App, schedule_id: UUID):
+        try:
+            ScheduleService.delete_schedule(str(schedule_id), session=db.session)
+        except ScheduleNotFoundError as exc:
+            raise NotFound(str(exc)) from exc
+        trigger = _find_trigger_by_source(current_tenant_id, app_model.id, str(schedule_id))
+        if trigger is not None:
+            db.session.delete(trigger)
+        db.session.commit()
+        return "", 204
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/webhook")
+class AppWebhookTriggerController(Resource):
+    @console_ns.doc("create_webhook_trigger")
+    @console_ns.doc(description="Generate a webhook URL for an application")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(201, "Webhook trigger created", console_ns.models[AppTriggerResponse.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @with_current_user_id
+    @get_app_model
+    def post(self, current_tenant_id: str, current_user_id: str, app_model: App):
+        webhook = WebhookService.create_webhook_trigger(
+            app_id=app_model.id,
+            tenant_id=current_tenant_id,
+            created_by=current_user_id,
+            session=db.session,
+        )
+        db.session.commit()
+        trigger = _find_trigger_by_source(current_tenant_id, app_model.id, webhook.id)
+        if trigger is None:
+            raise NotFound("Trigger not found")
+        return _serialize_trigger(trigger, webhook=webhook, schedule=None), 201
+
+
+def _find_trigger_by_source(tenant_id: str, app_id: str, source_id: str) -> AppTrigger | None:
+    return db.session.scalar(
+        select(AppTrigger)
+        .where(
+            AppTrigger.tenant_id == tenant_id,
+            AppTrigger.app_id == app_id,
+            AppTrigger.source_id == source_id,
+        )
+        .limit(1)
+    )

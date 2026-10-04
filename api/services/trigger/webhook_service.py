@@ -31,6 +31,7 @@ from services.system_triggered_session_service import (
     TriggerRunResult,
     _resolve_tenant_owner,
 )
+from services.trigger.app_trigger_service import AppTriggerService
 
 try:
     import magic
@@ -85,7 +86,7 @@ class WebhookService:
                     .where(
                         AppTrigger.tenant_id == webhook_trigger.tenant_id,
                         AppTrigger.app_id == webhook_trigger.app_id,
-                        AppTrigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK,
+                        AppTrigger.trigger_type == AppTriggerType.WEBHOOK,
                     )
                     .limit(1)
                 )
@@ -418,3 +419,45 @@ class WebhookService:
         """
         # Generate 24-character random string
         return secrets.token_urlsafe(18)[:24]  # token_urlsafe gives base64url, take first 24 chars
+
+    @classmethod
+    def create_webhook_trigger(
+        cls, *, app_id: str, tenant_id: str, created_by: str, session: Session
+    ) -> WorkflowWebhookTrigger:
+        """Create a webhook trigger and its backing ``AppTrigger`` status row.
+
+        Generates a unique ``webhook_id``, persists the ``WorkflowWebhookTrigger``,
+        and writes an ``AppTrigger`` (``trigger_type=WEBHOOK``, ``status=ENABLED``)
+        so the enable/disable surface and the runtime ``get_webhook_trigger`` gate
+        share the same authority row. Both rows are flushed on the caller's session;
+        the caller commits.
+
+        Args:
+            app_id: Owning app
+            tenant_id: Owning tenant
+            created_by: Current account ID
+            session: Transaction session the caller owns
+
+        Returns:
+            The persisted ``WorkflowWebhookTrigger`` (with ``webhook_url`` cached property).
+        """
+        webhook_id = cls.generate_webhook_id()
+        webhook_trigger = WorkflowWebhookTrigger(
+            app_id=app_id,
+            tenant_id=tenant_id,
+            webhook_id=webhook_id,
+            created_by=created_by,
+        )
+        session.add(webhook_trigger)
+        session.flush()
+
+        AppTriggerService.create_trigger(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            trigger_type=AppTriggerType.WEBHOOK,
+            title=webhook_id,
+            source_id=webhook_trigger.id,
+            status=AppTriggerStatus.ENABLED,
+            session=session,
+        )
+        return webhook_trigger

@@ -449,9 +449,10 @@ class AppTrigger(TypeBase):
     - app_id (uuid) App ID
     - trigger_type (string) Type: webhook, schedule, plugin
     - title (string) Trigger title
-
+    - source_id (string) Optional owning source row id
+      (WorkflowSchedulePlan / WorkflowWebhookTrigger / WorkflowPluginTrigger)
+    - provider_name (string) Optional plugin provider name
     - status (string) Status: enabled, disabled, unauthorized, error
-    - node_id (string) Optional workflow node ID
     - created_at (timestamp) Creation time
     - updated_at (timestamp) Last update time
     """
@@ -460,6 +461,7 @@ class AppTrigger(TypeBase):
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="app_trigger_pkey"),
         sa.Index("app_trigger_tenant_app_idx", "tenant_id", "app_id"),
+        sa.Index("app_trigger_source_idx", "source_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -467,9 +469,9 @@ class AppTrigger(TypeBase):
     )
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    node_id: Mapped[str | None] = mapped_column(String(64), nullable=False)
     trigger_type: Mapped[str] = mapped_column(EnumText(AppTriggerType, length=50), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     provider_name: Mapped[str | None] = mapped_column(String(255), nullable=True, server_default="", default="")
     status: Mapped[str] = mapped_column(
         EnumText(AppTriggerStatus, length=50), nullable=False, default=AppTriggerStatus.ENABLED

@@ -67,6 +67,7 @@ from .app import (
     ops_trace,
     site,
     statistic,
+    trigger,
 )
 
 # Import auth controllers
@@ -191,6 +192,7 @@ __all__ = [
     "tags",
     "tool_providers",
     "trial",
+    "trigger",
     "trigger_providers",
     "version",
     "website",

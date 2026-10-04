@@ -293,12 +293,17 @@ export type AppTrigger = {
   id: string
   trigger_type: 'trigger-webhook' | 'trigger-schedule' | 'trigger-plugin'
   title: string
-  node_id: string
-  provider_name: string
-  icon: string
-  status: 'enabled' | 'disabled' | 'unauthorized'
-  created_at: string
-  updated_at: string
+  provider_name: string | null
+  status: 'enabled' | 'disabled' | 'unauthorized' | 'rate_limited'
+  created_at: number | null
+  updated_at: number | null
+  // webhook source fields
+  webhook_url?: string | null
+  webhook_debug_url?: string | null
+  // schedule source fields
+  cron_expression?: string | null
+  timezone?: string | null
+  next_run_at?: number | null
 }
 
 export const useAppTriggers = (
@@ -332,6 +337,63 @@ export const useUpdateTriggerStatus = () => {
           trigger_id: triggerId,
           enable_trigger: enableTrigger,
         },
+      })
+    },
+  })
+}
+
+export const useCreateSchedule = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'create-schedule'],
+    mutationFn: (payload: { appId: string; cronExpression: string; timezone?: string }) => {
+      const { appId, cronExpression, timezone } = payload
+      return post<AppTrigger>(`/apps/${appId}/triggers/schedule`, {
+        body: {
+          cron_expression: cronExpression,
+          timezone,
+        },
+      })
+    },
+  })
+}
+
+export const useUpdateSchedule = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'update-schedule'],
+    mutationFn: (payload: {
+      appId: string
+      scheduleId: string
+      cronExpression?: string
+      timezone?: string
+    }) => {
+      const { appId, scheduleId, cronExpression, timezone } = payload
+      return put<AppTrigger>(`/apps/${appId}/triggers/schedule/${scheduleId}`, {
+        body: {
+          cron_expression: cronExpression,
+          timezone,
+        },
+      })
+    },
+  })
+}
+
+export const useDeleteSchedule = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'delete-schedule'],
+    mutationFn: (payload: { appId: string; scheduleId: string }) => {
+      const { appId, scheduleId } = payload
+      return del<void>(`/apps/${appId}/triggers/schedule/${scheduleId}`)
+    },
+  })
+}
+
+export const useCreateWebhook = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'create-webhook'],
+    mutationFn: (payload: { appId: string }) => {
+      const { appId } = payload
+      return post<AppTrigger>(`/apps/${appId}/triggers/webhook`, {
+        body: {},
       })
     },
   })

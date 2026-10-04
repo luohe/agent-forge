@@ -8,7 +8,6 @@ import type {
   TracingStatus,
   UpdateAppModelConfigResponse,
   UpdateAppSiteCodeResponse,
-  WebhookTriggerResponse,
 } from '@/models/app'
 import type { CommonResponse } from '@/models/common'
 import type { AppIconType, AppModeEnum, ModelConfig } from '@/types/app'
@@ -266,20 +265,6 @@ export const updateTracingStatus = ({
 }
 
 // Webhook Trigger
-export const fetchWebhookUrl = ({
-  appId,
-  nodeId,
-}: {
-  appId: string
-  nodeId: string
-}): Promise<WebhookTriggerResponse> => {
-  return get<WebhookTriggerResponse>(
-    `apps/${appId}/workflows/triggers/webhook`,
-    { params: { node_id: nodeId } },
-    { silent: true },
-  )
-}
-
 export const fetchTracingConfig = ({
   appId,
   provider,

@@ -20,9 +20,12 @@ vi.mock('@/app/components/workflow-shared/store/trigger-status', () => ({
 
 const mockUpdateTriggerStatus = vi.fn()
 const mockInvalidateAppTriggers = vi.fn()
+const mockCreateSchedule = vi.fn()
+const mockCreateWebhook = vi.fn()
+const mockUpdateSchedule = vi.fn()
+const mockDeleteSchedule = vi.fn()
 let mockTriggers: Array<{
   id: string
-  node_id: string
   title: string
   trigger_type: string
   status: string
@@ -39,6 +42,22 @@ vi.mock('@/service/use-tools', () => ({
     mutateAsync: mockUpdateTriggerStatus,
   }),
   useInvalidateAppTriggers: () => mockInvalidateAppTriggers,
+  useCreateSchedule: () => ({
+    mutateAsync: mockCreateSchedule,
+    isPending: false,
+  }),
+  useCreateWebhook: () => ({
+    mutateAsync: mockCreateWebhook,
+    isPending: false,
+  }),
+  useUpdateSchedule: () => ({
+    mutateAsync: mockUpdateSchedule,
+    isPending: false,
+  }),
+  useDeleteSchedule: () => ({
+    mutateAsync: mockDeleteSchedule,
+    isPending: false,
+  }),
 }))
 
 vi.mock('@/service/use-triggers', () => ({
@@ -160,14 +179,12 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Webhook Trigger',
           trigger_type: 'trigger-webhook',
           status: 'enabled',
         },
         {
           id: 'trigger-2',
-          node_id: 'node-2',
           title: 'Schedule Trigger',
           trigger_type: 'trigger-schedule',
           status: 'disabled',
@@ -220,7 +237,6 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Test Trigger',
           trigger_type: 'trigger-webhook',
           status: 'disabled',
@@ -250,7 +266,7 @@ describe('TriggerCard', () => {
       fireEvent.click(switchBtn)
 
       await waitFor(() => {
-        expect(mockSetTriggerStatus).toHaveBeenCalledWith('node-1', 'enabled')
+        expect(mockSetTriggerStatus).toHaveBeenCalledWith('trigger-1', 'enabled')
       })
     })
 
@@ -286,7 +302,7 @@ describe('TriggerCard', () => {
       fireEvent.click(switchBtn)
 
       await waitFor(() => {
-        expect(mockSetTriggerStatus).toHaveBeenCalledWith('node-1', 'disabled')
+        expect(mockSetTriggerStatus).toHaveBeenCalledWith('trigger-1', 'disabled')
         expect(mockOnToggleResult).toHaveBeenCalledWith(error)
       })
     })
@@ -297,7 +313,6 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Webhook',
           trigger_type: 'trigger-webhook',
           status: 'enabled',
@@ -314,7 +329,6 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Schedule',
           trigger_type: 'trigger-schedule',
           status: 'enabled',
@@ -331,7 +345,6 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Plugin',
           trigger_type: 'trigger-plugin',
           status: 'enabled',
@@ -351,7 +364,6 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Test Trigger',
           trigger_type: 'trigger-webhook',
           status: 'enabled',
@@ -368,7 +380,6 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Test Trigger',
           trigger_type: 'trigger-webhook',
           status: 'enabled',
@@ -398,14 +409,12 @@ describe('TriggerCard', () => {
       mockTriggers = [
         {
           id: 'trigger-1',
-          node_id: 'node-1',
           title: 'Test',
           trigger_type: 'trigger-webhook',
           status: 'enabled',
         },
         {
           id: 'trigger-2',
-          node_id: 'node-2',
           title: 'Test 2',
           trigger_type: 'trigger-schedule',
           status: 'disabled',
@@ -415,8 +424,8 @@ describe('TriggerCard', () => {
       render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
 
       expect(mockSetTriggerStatuses).toHaveBeenCalledWith({
-        'node-1': 'enabled',
-        'node-2': 'disabled',
+        'trigger-1': 'enabled',
+        'trigger-2': 'disabled',
       })
     })
   })
