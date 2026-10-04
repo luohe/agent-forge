@@ -76,6 +76,8 @@ class AppTriggerResponse(ResponseModel):
     status: AppTriggerStatus
     created_at: int | None = None
     updated_at: int | None = None
+    # owning source row id (schedule plan / webhook / plugin trigger)
+    source_id: str | None = None
     # webhook source
     webhook_url: str | None = None
     webhook_debug_url: str | None = None
@@ -109,6 +111,7 @@ def _serialize_trigger(
         "status": trigger.status,
         "created_at": to_timestamp(trigger.created_at) if trigger.created_at else None,
         "updated_at": to_timestamp(trigger.updated_at) if trigger.updated_at else None,
+        "source_id": trigger.source_id,
     }
 
     if webhook is not None:

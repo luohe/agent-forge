@@ -76,6 +76,7 @@ class TestSerializeTrigger:
         assert payload["trigger_type"] == "trigger-webhook"
         assert payload["webhook_url"] == "https://example.com/wh/1"
         assert payload["webhook_debug_url"] == "https://example.com/wh/1/debug"
+        assert payload["source_id"] == "webhook-1"
         assert "cron_expression" not in payload
 
     def test_schedule_fields_and_next_run_at(self):
@@ -88,6 +89,7 @@ class TestSerializeTrigger:
         assert payload["cron_expression"] == "0 12 * * *"
         assert payload["timezone"] == "Asia/Shanghai"
         assert payload["next_run_at"] == int(_UTC.timestamp())
+        assert payload["source_id"] == "schedule-1"
         assert "webhook_url" not in payload
 
     def test_unknown_type_passthrough_and_null_timestamps(self):
