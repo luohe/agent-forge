@@ -262,7 +262,7 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
       if (editingSchedule) {
         await updateSchedule({
           appId,
-          scheduleId: editingSchedule.id,
+          scheduleId: editingSchedule.source_id ?? editingSchedule.id,
           cronExpression,
           timezone,
         })
@@ -280,7 +280,7 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
   const onDeleteSchedule = async (trigger: AppTrigger) => {
     if (!canEditApp) return
     try {
-      await deleteSchedule({ appId, scheduleId: trigger.id })
+      await deleteSchedule({ appId, scheduleId: trigger.source_id ?? trigger.id })
       invalidateAppTriggers(appId)
       onToggleResult?.(null)
     } catch (error) {

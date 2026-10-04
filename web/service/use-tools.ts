@@ -297,6 +297,8 @@ export type AppTrigger = {
   status: 'enabled' | 'disabled' | 'unauthorized' | 'rate_limited'
   created_at: number | null
   updated_at: number | null
+  // owning source row id (schedule plan / webhook / plugin trigger)
+  source_id?: string | null
   // webhook source fields
   webhook_url?: string | null
   webhook_debug_url?: string | null
