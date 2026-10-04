@@ -23,6 +23,7 @@ from core.workflow.nodes.trigger_schedule.exc import (
     ScheduleNotFoundError,
 )
 from models.enums import AppTriggerStatus, AppTriggerType
+from models.trigger import AppTrigger
 
 _GMT = "controllers.console.app.trigger"
 _UTC = datetime.datetime(2026, 1, 1, 0, 0, tzinfo=datetime.UTC)
@@ -156,13 +157,16 @@ class TestEnableController:
                 f"{_GMT}.AppTriggerService.update_status",
                 return_value=_trigger_row(),
             ) as update_status,
+            patch(f"{_GMT}.db.session.get", return_value=_trigger_row(source_id="webhook-1")) as session_get,
             patch(f"{_GMT}._load_webhook", return_value=None),
             patch(f"{_GMT}._load_schedule", return_value=None),
         ):
             result = method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
 
         update_status.assert_called_once_with("tenant-1", "trigger-1", AppTriggerStatus.ENABLED)
+        session_get.assert_called_once_with(AppTrigger, "trigger-1")
         assert result["trigger_type"] == "trigger-webhook"
+        assert result["source_id"] == "webhook-1"
 
     def test_enable_raises_not_found_when_missing(self):
         api = AppTriggerEnableController()

@@ -206,6 +206,9 @@ class AppTriggerEnableController(Resource):
         trigger = AppTriggerService.update_status(current_tenant_id, payload.trigger_id, status)
         if trigger is None:
             raise NotFound("Trigger not found")
+        # update_status commits inside its own session and detaches the row, leaving
+        # every attribute expired; use the client-supplied id to re-fetch fresh.
+        trigger = db.session.get(AppTrigger, payload.trigger_id)
         webhook = _load_webhook(current_tenant_id, app_model.id)
         schedule = (
             _load_schedule(current_tenant_id, app_model.id, trigger.source_id)
