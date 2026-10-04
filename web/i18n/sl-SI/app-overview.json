@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "Izbriši",
+  "overview.triggerInfo.deleteWebhookConfirm": "Ali ste prepričani, da želite izbrisati ta spletni kavelj?",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "Upravljanje sprožilcev poteka dela",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

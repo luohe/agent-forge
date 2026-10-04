@@ -2,11 +2,21 @@
 import type { TriggerWithProvider } from '@/app/components/workflow-shared/block-selector/types'
 import type { AppTrigger } from '@/service/use-tools'
 import type { I18nKeysByPrefix } from '@/types/i18n'
+import {
+  AlertDialog,
+  AlertDialogActions,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { RiDeleteBinLine } from '@remixicon/react'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -193,6 +203,7 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
   const [editingSchedule, setEditingSchedule] = React.useState<AppTrigger | null>(null)
   const [editingCron, setEditingCron] = React.useState('')
   const [editingTimezone, setEditingTimezone] = React.useState('UTC')
+  const [webhookDeleteTarget, setWebhookDeleteTarget] = React.useState<AppTrigger | null>(null)
 
   // Sync trigger statuses to Zustand store when data loads initially or after API calls
   React.useEffect(() => {
@@ -295,14 +306,22 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
     }
   }
 
-  const onDeleteWebhook = async (trigger: AppTrigger) => {
+  const onDeleteWebhook = (trigger: AppTrigger) => {
     if (!canEditApp) return
+    setWebhookDeleteTarget(trigger)
+  }
+
+  const onConfirmDeleteWebhook = async () => {
+    if (!webhookDeleteTarget) return
+    const trigger = webhookDeleteTarget
     try {
       await deleteWebhook({ appId, webhookId: trigger.source_id ?? trigger.id })
       invalidateAppTriggers(appId)
       onToggleResult?.(null)
     } catch (error) {
       onToggleResult?.(error as Error)
+    } finally {
+      setWebhookDeleteTarget(null)
     }
   }
 
@@ -358,7 +377,13 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
                     </span>
                     <CopyFeedback content={trigger.webhook_url} />
                     {canEditApp && (
-                      <Button variant="ghost" size="small" onClick={() => onDeleteWebhook(trigger)}>
+                      <Button
+                        variant="ghost"
+                        size="small"
+                        className="gap-1 text-text-tertiary"
+                        onClick={() => onDeleteWebhook(trigger)}
+                      >
+                        <RiDeleteBinLine className="size-3.5" />
                         {t(($) => $['overview.triggerInfo.deleteWebhook'], { ns: 'appOverview' })}
                       </Button>
                     )}
@@ -465,6 +490,30 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
           initialTimezone={editingTimezone}
           isPending={creatingSchedule}
         />
+
+        <AlertDialog
+          open={!!webhookDeleteTarget}
+          onOpenChange={(open) => !open && setWebhookDeleteTarget(null)}
+        >
+          <AlertDialogContent>
+            <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
+              <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+                {t(($) => $['overview.triggerInfo.deleteWebhook'], { ns: 'appOverview' })}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.deleteWebhookConfirm'], { ns: 'appOverview' })}
+              </AlertDialogDescription>
+            </div>
+            <AlertDialogActions>
+              <AlertDialogCancelButton>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton onClick={onConfirmDeleteWebhook}>
+                {t(($) => $['operation.confirm'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogActions>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   )

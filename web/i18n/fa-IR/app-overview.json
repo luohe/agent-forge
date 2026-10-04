@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "حذف",
+  "overview.triggerInfo.deleteWebhookConfirm": "آیا مطمئن هستید که می‌خواهید این وب‌هوک را حذف کنید؟",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "مدیریت فعال‌سازی جریان کاری",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

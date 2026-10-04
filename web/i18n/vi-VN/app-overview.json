@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "Xóa",
+  "overview.triggerInfo.deleteWebhookConfirm": "Bạn có chắc chắn muốn xóa webhook này?",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "Quản lý kích hoạt quy trình làm việc",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

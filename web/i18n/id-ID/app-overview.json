@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "Hapus",
+  "overview.triggerInfo.deleteWebhookConfirm": "Yakin ingin menghapus webhook ini?",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "Manajemen pemicu alur kerja",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

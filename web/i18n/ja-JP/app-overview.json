@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "削除",
+  "overview.triggerInfo.deleteWebhookConfirm": "このWebhookを削除しますか？",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "ワークフロートリガー管理",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

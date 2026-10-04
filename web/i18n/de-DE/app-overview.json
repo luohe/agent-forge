@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "Löschen",
+  "overview.triggerInfo.deleteWebhookConfirm": "Möchten Sie diesen Webhook wirklich löschen?",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "Verwaltung von Workflow-Triggern",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",

@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "مثال 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "حذف",
   "overview.triggerInfo.deleteWebhook": "حذف",
+  "overview.triggerInfo.deleteWebhookConfirm": "هل أنت متأكد من حذف هذا الويبهوك؟",
   "overview.triggerInfo.editSchedule": "تعديل",
   "overview.triggerInfo.explanation": "إدارة مشغلات سير العمل",
   "overview.triggerInfo.generateWebhook": "إنشاء عنوان Webhook",

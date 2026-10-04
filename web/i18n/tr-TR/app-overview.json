@@ -121,6 +121,7 @@
   "overview.triggerInfo.cronPlaceholder": "e.g. 0 12 * * *",
   "overview.triggerInfo.deleteSchedule": "Delete schedule",
   "overview.triggerInfo.deleteWebhook": "Sil",
+  "overview.triggerInfo.deleteWebhookConfirm": "Bu webhook'u silmek istediğinizden emin misiniz?",
   "overview.triggerInfo.editSchedule": "Edit schedule",
   "overview.triggerInfo.explanation": "İş akışı tetikleyici yönetimi",
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",
