@@ -20,6 +20,15 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
@@ -39,16 +48,19 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import {
   useAppTriggers,
+  useCreatePluginTrigger,
   useCreateSchedule,
   useCreateWebhook,
+  useDeletePluginTrigger,
   useDeleteSchedule,
   useDeleteWebhook,
   useInvalidateAppTriggers,
+  useUpdatePluginTrigger,
   useUpdateSchedule,
   useUpdateTriggerStatus,
   useUpdateWebhook,
 } from '@/service/use-tools'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { useAllTriggerPlugins, useTriggerSubscriptions } from '@/service/use-triggers'
 import { canFindTool } from '@/utils'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { getBrowserTimezone } from '@/utils/timezone'
@@ -523,6 +535,176 @@ function SurfaceCopyButton({ content }: { content: string }) {
   )
 }
 
+// Derive the console `/trigger-provider/<provider>` route identifier from a trigger provider
+// list entry: `<plugin_id>/<provider name>` (e.g. "langgenius/github/github"). The backend
+// `TriggerProviderID` parses exactly this `organization/plugin/provider` form.
+const triggerProviderRouteId = (provider: TriggerWithProvider) =>
+  provider.plugin_id ? `${provider.plugin_id}/${provider.name}` : provider.name
+
+type PluginTriggerSubmitValue = {
+  subscriptionId: string
+  prompt: string
+}
+
+type PluginTriggerFormProps = {
+  open: boolean
+  onClose: () => void
+  onSubmit: (value: PluginTriggerSubmitValue) => Promise<void>
+  providers: TriggerWithProvider[]
+  initialSubscriptionId?: string
+  initialProviderName?: string
+  initialPrompt?: string
+  isPending: boolean
+}
+
+function PluginTriggerDialog({
+  open,
+  onClose,
+  onSubmit,
+  providers,
+  initialSubscriptionId = '',
+  initialProviderName = '',
+  initialPrompt = '',
+  isPending,
+}: PluginTriggerFormProps) {
+  const { t } = useTranslation()
+  const [subscriptionId, setSubscriptionId] = React.useState(initialSubscriptionId)
+  const [prompt, setPrompt] = React.useState(initialPrompt)
+  const [promptError, setPromptError] = React.useState(false)
+
+  // Selected provider route id. In edit mode the bound trigger's `provider_name` already holds
+  // this exact string; in create mode it starts empty until the user picks a provider.
+  const [providerRouteId, setProviderRouteId] = React.useState(initialProviderName)
+
+  const { data: subscriptions } = useTriggerSubscriptions(
+    providerRouteId,
+    open && !!providerRouteId,
+  )
+
+  const handleProviderChange = (nextRouteId: string) => {
+    setProviderRouteId(nextRouteId)
+    setSubscriptionId('')
+  }
+
+  const handleSubmit = async () => {
+    const prompt_ = prompt.trim()
+    if (!subscriptionId) {
+      setPromptError(true)
+      return
+    }
+    if (!prompt_) {
+      setPromptError(true)
+      return
+    }
+    setPromptError(false)
+    await onSubmit({ subscriptionId, prompt: prompt_ })
+  }
+
+  const canSubmit = !isPending && !!subscriptionId && prompt.trim().length > 0
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="sm:max-w-md">
+        <div className="flex flex-col gap-4">
+          <div className="system-md-semibold text-text-primary">
+            {t(($) => $['overview.triggerInfo.pluginTriggerTitle'], { ns: 'appOverview' })}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label className="block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.pluginProviderLabel'], { ns: 'appOverview' })}
+            </label>
+            <Select value={providerRouteId} onValueChange={(v) => handleProviderChange(v ?? '')}>
+              <SelectTrigger className="w-full">
+                <SelectValue
+                  placeholder={t(($) => $['overview.triggerInfo.pluginProviderPlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                />
+              </SelectTrigger>
+              <SelectContent popupClassName="w-[354px]">
+                {providers.map((provider) => (
+                  <SelectItem key={provider.id} value={triggerProviderRouteId(provider)}>
+                    <SelectItemText>{provider.name}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label className="block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.pluginSubscriptionLabel'], { ns: 'appOverview' })}
+            </label>
+            <Select value={subscriptionId} onValueChange={(v) => setSubscriptionId(v ?? '')}>
+              <SelectTrigger className="w-full">
+                <SelectValue
+                  placeholder={t(($) => $['overview.triggerInfo.pluginSubscriptionPlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                />
+              </SelectTrigger>
+              <SelectContent popupClassName="w-[354px]">
+                {(subscriptions ?? []).map((sub) => (
+                  <SelectItem key={sub.id} value={sub.id}>
+                    <SelectItemText>{sub.name}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+                {!subscriptions?.length && (
+                  <div className="px-3 py-2 system-xs-regular text-text-tertiary">
+                    {t(($) => $['overview.triggerInfo.pluginSubscriptionEmpty'], {
+                      ns: 'appOverview',
+                    })}
+                  </div>
+                )}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
+            <label className="block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
+            </label>
+            <div className="flex flex-col gap-1">
+              <span className="system-xs-regular text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.pluginPromptTip'], { ns: 'appOverview' })}
+              </span>
+            </div>
+            <Textarea
+              value={prompt}
+              onValueChange={(value) => {
+                setPrompt(value)
+                setPromptError(false)
+              }}
+              rows={4}
+              placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
+                ns: 'appOverview',
+              })}
+              className={cn(promptError && 'border-components-input-border-destructive')}
+            />
+            {promptError && (
+              <span className="system-xs-regular text-text-destructive">
+                {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
+              </span>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+            <Button disabled={!canSubmit} onClick={handleSubmit}>
+              {t(($) => $['operation.save'], { ns: 'common' })}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function TriggerCard({
   appInfo,
   appId: injectedAppId,
@@ -553,13 +735,16 @@ function TriggerCard({
   const { mutateAsync: updateWebhook, isPending: updatingWebhook } = useUpdateWebhook()
   const { mutateAsync: deleteSchedule } = useDeleteSchedule()
   const { mutateAsync: deleteWebhook } = useDeleteWebhook()
+  const { mutateAsync: createPluginTrigger, isPending: creatingPluginTrigger } =
+    useCreatePluginTrigger()
+  const { mutateAsync: updatePluginTrigger, isPending: updatingPluginTrigger } =
+    useUpdatePluginTrigger()
+  const { mutateAsync: deletePluginTrigger } = useDeletePluginTrigger()
   const invalidateAppTriggers = useInvalidateAppTriggers()
-  // The plugin-provider list is only needed to draw a `trigger-plugin` icon; a webhook/schedule
-  // trigger has no provider, and that endpoint is currently a dead stub, so only query once we
-  // actually see a plugin-type trigger in the list (which never happens for these two kinds).
-  const hasPluginTrigger =
-    triggersResponse?.data?.some((t) => t.trigger_type === 'trigger-plugin') ?? false
-  const { data: triggerPlugins } = useAllTriggerPlugins(hasPluginTrigger)
+  // The plugin-provider list feeds two things: the `trigger-plugin` icon lookup, and the
+  // "create plugin trigger" subscription-picker. The trigger-provider endpoint is now live (see
+  // plugin-trigger-agent recovery), so query it as soon as the app can edit triggers.
+  const { data: triggerPlugins } = useAllTriggerPlugins(canEditApp)
 
   // Zustand store for trigger status sync
   const { setTriggerStatus, setTriggerStatuses } = useTriggerStatusStore()
@@ -575,6 +760,8 @@ function TriggerCard({
   const [webhookDeleteTarget, setWebhookDeleteTarget] = React.useState<AppTrigger | null>(null)
   const [webhookFormOpen, setWebhookFormOpen] = React.useState(false)
   const [editingWebhook, setEditingWebhook] = React.useState<AppTrigger | null>(null)
+  const [pluginDialogOpen, setPluginDialogOpen] = React.useState(false)
+  const [editingPlugin, setEditingPlugin] = React.useState<AppTrigger | null>(null)
 
   // Sync trigger statuses to Zustand store when data loads initially or after API calls
   React.useEffect(() => {
@@ -728,6 +915,48 @@ function TriggerCard({
     }
   }
 
+  const onOpenCreatePluginTrigger = () => {
+    setEditingPlugin(null)
+    setPluginDialogOpen(true)
+  }
+
+  const onOpenEditPluginTrigger = (trigger: AppTrigger) => {
+    setEditingPlugin(trigger)
+    setPluginDialogOpen(true)
+  }
+
+  const onSubmitPluginTrigger = async (value: { subscriptionId: string; prompt: string }) => {
+    if (!canEditApp) return
+    const { subscriptionId, prompt } = value
+    try {
+      if (editingPlugin) {
+        await updatePluginTrigger({
+          appId,
+          triggerId: editingPlugin.id,
+          prompt,
+        })
+      } else {
+        await createPluginTrigger({ appId, subscriptionId, prompt })
+      }
+      invalidateAppTriggers(appId)
+      setPluginDialogOpen(false)
+      onToggleResult?.(null)
+    } catch (error) {
+      onToggleResult?.(error as Error)
+    }
+  }
+
+  const onDeletePluginTrigger = async (trigger: AppTrigger) => {
+    if (!canEditApp) return
+    try {
+      await deletePluginTrigger({ appId, triggerId: trigger.id })
+      invalidateAppTriggers(appId)
+      onToggleResult?.(null)
+    } catch (error) {
+      onToggleResult?.(error as Error)
+    }
+  }
+
   if (isLoading) {
     if (surfaceStyle) {
       return (
@@ -775,11 +1004,14 @@ function TriggerCard({
               {triggers.map((trigger) => {
                 const isWebhook = trigger.trigger_type === 'trigger-webhook'
                 const isSchedule = trigger.trigger_type === 'trigger-schedule'
+                const isPlugin = trigger.trigger_type === 'trigger-plugin'
                 const infoText = isWebhook
                   ? trigger.webhook_url
                   : isSchedule
                     ? trigger.cron_expression
-                    : ''
+                    : isPlugin
+                      ? (trigger.provider_name ?? '')
+                      : ''
                 return (
                   <div key={trigger.id} className="flex w-full items-center gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -807,7 +1039,7 @@ function TriggerCard({
                               </>
                             )}
                             {isWebhook && <SurfaceCopyButton content={trigger.webhook_url ?? ''} />}
-                            {canEditApp && (isSchedule || isWebhook) && (
+                            {canEditApp && (isSchedule || isWebhook || isPlugin) && (
                               <>
                                 <span className="mx-1.5 h-3.5 w-px shrink-0 bg-divider-regular" />
                                 <Button
@@ -819,14 +1051,18 @@ function TriggerCard({
                                       $[
                                         isSchedule
                                           ? 'overview.triggerInfo.editSchedule'
-                                          : 'overview.triggerInfo.editWebhook'
+                                          : isWebhook
+                                            ? 'overview.triggerInfo.editWebhook'
+                                            : 'overview.triggerInfo.editPluginTrigger'
                                       ],
                                     { ns: 'appOverview' },
                                   )}
                                   onClick={() =>
                                     isSchedule
                                       ? onOpenEditSchedule(trigger)
-                                      : onOpenEditWebhook(trigger)
+                                      : isWebhook
+                                        ? onOpenEditWebhook(trigger)
+                                        : onOpenEditPluginTrigger(trigger)
                                   }
                                 >
                                   <span aria-hidden className="i-ri-edit-line size-4" />
@@ -840,14 +1076,18 @@ function TriggerCard({
                                       $[
                                         isSchedule
                                           ? 'overview.triggerInfo.deleteSchedule'
-                                          : 'overview.triggerInfo.deleteWebhook'
+                                          : isWebhook
+                                            ? 'overview.triggerInfo.deleteWebhook'
+                                            : 'overview.triggerInfo.deletePluginTrigger'
                                       ],
                                     { ns: 'appOverview' },
                                   )}
                                   onClick={() =>
                                     isSchedule
                                       ? onDeleteSchedule(trigger)
-                                      : onDeleteWebhook(trigger)
+                                      : isWebhook
+                                        ? onDeleteWebhook(trigger)
+                                        : onDeletePluginTrigger(trigger)
                                   }
                                 >
                                   <span aria-hidden className="i-ri-delete-bin-line size-4" />
@@ -926,6 +1166,16 @@ function TriggerCard({
               <span aria-hidden className="i-ri-webhook-line size-4" />
               {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
             </Button>
+            <Button
+              variant="secondary"
+              size="medium"
+              className="gap-1.5 px-3"
+              onClick={onOpenCreatePluginTrigger}
+              disabled={creatingPluginTrigger}
+            >
+              <span aria-hidden className="i-ri-plug-2-line size-4" />
+              {t(($) => $['overview.triggerInfo.createPluginTrigger'], { ns: 'appOverview' })}
+            </Button>
           </div>
         )}
 
@@ -953,6 +1203,18 @@ function TriggerCard({
           initialPrompt={editingWebhook?.prompt ?? ''}
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
+        />
+
+        <PluginTriggerDialog
+          key={`plugin-${pluginDialogOpen}-${editingPlugin?.id ?? 'new'}`}
+          open={pluginDialogOpen}
+          onClose={() => setPluginDialogOpen(false)}
+          onSubmit={onSubmitPluginTrigger}
+          providers={triggerPlugins ?? []}
+          initialSubscriptionId={editingPlugin?.source_id ?? ''}
+          initialProviderName={editingPlugin?.provider_name ?? ''}
+          initialPrompt={editingPlugin?.prompt ?? ''}
+          isPending={creatingPluginTrigger || updatingPluginTrigger}
         />
 
         <AlertDialog
@@ -1068,6 +1330,38 @@ function TriggerCard({
                     )}
                   </div>
                 )}
+                {trigger.trigger_type === 'trigger-plugin' && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {trigger.provider_name && (
+                      <span className="max-w-[160px] truncate system-xs-regular text-text-tertiary">
+                        {trigger.provider_name}
+                      </span>
+                    )}
+                    {canEditApp && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          onClick={() => onOpenEditPluginTrigger(trigger)}
+                        >
+                          {t(($) => $['overview.triggerInfo.editPluginTrigger'], {
+                            ns: 'appOverview',
+                          })}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          onClick={() => onDeletePluginTrigger(trigger)}
+                        >
+                          <RiDeleteBinLine className="size-3.5" />
+                          {t(($) => $['overview.triggerInfo.deletePluginTrigger'], {
+                            ns: 'appOverview',
+                          })}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="flex shrink-0 items-center">
                   <div
                     className={`${trigger.status === 'enabled' ? 'text-text-success' : 'text-text-warning'} system-xs-semibold-uppercase whitespace-nowrap`}
@@ -1101,6 +1395,14 @@ function TriggerCard({
               disabled={creatingWebhook}
             >
               {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
+            </Button>
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={onOpenCreatePluginTrigger}
+              disabled={creatingPluginTrigger}
+            >
+              {t(($) => $['overview.triggerInfo.createPluginTrigger'], { ns: 'appOverview' })}
             </Button>
           </div>
         )}
@@ -1160,6 +1462,18 @@ function TriggerCard({
           initialPrompt={editingWebhook?.prompt ?? ''}
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
+        />
+
+        <PluginTriggerDialog
+          key={`plugin-${pluginDialogOpen}-${editingPlugin?.id ?? 'new'}`}
+          open={pluginDialogOpen}
+          onClose={() => setPluginDialogOpen(false)}
+          onSubmit={onSubmitPluginTrigger}
+          providers={triggerPlugins ?? []}
+          initialSubscriptionId={editingPlugin?.source_id ?? ''}
+          initialProviderName={editingPlugin?.provider_name ?? ''}
+          initialPrompt={editingPlugin?.prompt ?? ''}
+          isPending={creatingPluginTrigger || updatingPluginTrigger}
         />
 
         <AlertDialog

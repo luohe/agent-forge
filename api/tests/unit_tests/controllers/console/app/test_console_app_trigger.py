@@ -102,14 +102,14 @@ class TestSerializeTrigger:
     def test_unknown_type_passthrough_and_null_timestamps(self):
         payload = _serialize_trigger(
             _trigger_row(
-                trigger_type="plugin",
+                trigger_type="unknown-type",
                 created_at=None,
                 updated_at=None,
             ),
             webhook=None,
             schedule=None,
         )
-        assert payload["trigger_type"] == "plugin"
+        assert payload["trigger_type"] == "unknown-type"
         assert payload["created_at"] is None
         assert payload["updated_at"] is None
 

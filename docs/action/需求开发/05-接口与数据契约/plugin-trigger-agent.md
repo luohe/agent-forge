@@ -49,6 +49,7 @@ plugin 自身**无新增 endpoint**：`/workspaces/current/trigger-provider` 与
 - `AppTriggerType` 新增 `PLUGIN = "plugin"`（§4）。
 - 回取 `core/trigger/`（provider / manager / entities / utils）+ `trigger_service.py`（§5）。
 - 反查改造 + 派发改造（§6）。
+- 订阅→agent 绑定 surface（§6.4）：新增 `PluginTriggerService` + console `POST/PUT/DELETE /apps/<id>/triggers/plugin` 路由，把租户侧 `TriggerSubscription` 绑定到 agent（落 `AppTrigger(trigger_type=PLUGIN, source_id=订阅, provider_name, prompt)`）。
 
 ### 兼容保留项（不改，保护行为不回归）
 
@@ -97,7 +98,7 @@ PLUGIN = "plugin"   # 仿 WEB = "webhook" / SCHEDULE = "schedule"；对齐 Trigg
 |---|---|---|
 | drop `workflow_plugin_triggers` | DROP TABLE | `TriggerSubscriptionOperatorService.get_subscriber_triggers` 反查目标改变（§6） |
 | `AppTriggerType.PLUGIN = "plugin"` | 枚举成员（无 DDL） | `_TRIGGER_TYPE` map 新增映射 |
-| 无 `AppTrigger` 列变更 | — | `source_id` / `provider_name` / `trigger_type` 已存在 |
+| `AppTrigger.prompt` | ADD COLUMN（`Text`, nullable, default `""`） | 每 agent 绑定一份可编辑提示词模板（§6.2 派发时 `{{event.xxx}}` 填充） |
 
 ---
 
@@ -197,6 +198,23 @@ _TRIGGER_TYPE = {
 }
 ```
 
+### 6.4 订阅→agent 绑定 surface（console）
+
+plugin 触发源没有独立 source 行——`TriggerSubscription` 租户侧已存在（工作区 trigger-provider surface 创建）。绑定只是写一条 `AppTrigger(trigger_type=PLUGIN)` 行，把订阅「接到」某个 agent。§6.1 反查的正是这张绑定表，未绑定则反查恒空、事件永不派发。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | `/console/api/apps/{app_id}/triggers/plugin` | 绑定订阅→agent（`subscription_id` + `prompt` 必填） |
+| PUT | `/console/api/apps/{app_id}/triggers/plugin/{trigger_id}` | 更新绑定 `prompt`/`title`（部分更新） |
+| DELETE | `/console/api/apps/{app_id}/triggers/plugin/{trigger_id}` | 解绑（删 `AppTrigger` 行，订阅保留） |
+
+- **归属校验**：`subscription_id` 以 `TriggerSubscription.tenant_id == current_tenant_id` 回查重建归属（不信任前端 id）；`trigger_id` 以 `AppTrigger.tenant_id + app_id + trigger_type==PLUGIN` 三重限定。
+- **serialize**：plugin 绑定的 `prompt` 直接读 `AppTrigger.prompt`（无独立 source 行 join）；`provider_name` 从 `AppTrigger.provider_name`（绑定写入 `subscription.provider_id`）。
+- **wire literal**：`_WIRE_TRIGGER_TYPE` 新增 `AppTriggerType.PLUGIN.value → "trigger-plugin"`，前端契约沿用 `trigger_type: 'trigger-plugin'`。
+- **prompt 时机**：绑定一次写入、后续可 `PUT` 更新（用户已确认该策略）。
+
+新增 `PluginTriggerService`（`api/services/trigger/plugin_trigger_service.py`）：`bind_subscription` / `update_binding` / `unbind_subscription`，均接受 caller 会话、flush 不 commit。
+
 ---
 
 ## 7. OpenAPI 与客户端影响
@@ -215,6 +233,7 @@ _TRIGGER_TYPE = {
 | 落点改造 | `dispatch_triggered_workflows` 反查 `AppTrigger`（非 `WorkflowPluginTrigger`）；一订阅→多 agent 各 run 一次 |
 | 底座接缝 | `_TRIGGER_TYPE` 含 plugin；`TriggerContext(trigger_type="plugin")` 走通 `run()` |
 | 模板填充 | `{{event.xxx}}` 从 `invoke_response.variables` 填充，`text` 非裸 JSON |
+| 绑定 surface | `PluginTriggerService` bind/update/unbind 单测全绿；console 三路由租户归属校验 + 序列化 `prompt`/`provider_name` |
 | 删表 | drop `workflow_plugin_triggers` 后 `sync_plugin_trigger_relationships` 无引用残留 |
 | 回归 | schedule/webhook 底座不回归；`PluginTriggerClient` integration 不受影响 |
 

@@ -488,3 +488,54 @@ export const useDeleteWebhook = () => {
     },
   })
 }
+
+export const useCreatePluginTrigger = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'create-plugin-trigger'],
+    mutationFn: (payload: {
+      appId: string
+      subscriptionId: string
+      title?: string
+      prompt: string
+    }) => {
+      const { appId, subscriptionId, title, prompt } = payload
+      return post<AppTrigger>(`/apps/${appId}/triggers/plugin`, {
+        body: {
+          subscription_id: subscriptionId,
+          title,
+          prompt,
+        },
+      })
+    },
+  })
+}
+
+export const useUpdatePluginTrigger = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'update-plugin-trigger'],
+    mutationFn: (payload: {
+      appId: string
+      triggerId: string
+      title?: string
+      prompt?: string
+    }) => {
+      const { appId, triggerId, title, prompt } = payload
+      return put<AppTrigger>(`/apps/${appId}/triggers/plugin/${triggerId}`, {
+        body: {
+          title,
+          prompt,
+        },
+      })
+    },
+  })
+}
+
+export const useDeletePluginTrigger = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'delete-plugin-trigger'],
+    mutationFn: (payload: { appId: string; triggerId: string }) => {
+      const { appId, triggerId } = payload
+      return del<void>(`/apps/${appId}/triggers/plugin/${triggerId}`)
+    },
+  })
+}
