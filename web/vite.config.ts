@@ -78,6 +78,7 @@ export default defineConfig(({ mode }) => {
       ? {
           optimizeDeps: {
             exclude: ['@tanstack/react-query'],
+            include: ['debug'],
           },
           server: {
             port: 3000,
