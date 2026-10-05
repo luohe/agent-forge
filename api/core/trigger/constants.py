@@ -1,15 +1,17 @@
-"""
-TODO: 对接 Agent Engine (Node.js:5050)
-trigger constants 将由 Agent Engine 事件系统替代。
-当前为 stub，保留常量定义避免 import 报错。
-"""
+from typing import Final
 
-TRIGGER_PLUGIN_NODE_TYPE = ""
-TRIGGER_SCHEDULE_NODE_TYPE = ""
-TRIGGER_WEBHOOK_NODE_TYPE = ""
-TRIGGER_NODE_TYPES: list[str] = []
+TRIGGER_WEBHOOK_NODE_TYPE: Final[str] = "trigger-webhook"
+TRIGGER_SCHEDULE_NODE_TYPE: Final[str] = "trigger-schedule"
+TRIGGER_PLUGIN_NODE_TYPE: Final[str] = "trigger-plugin"
+
+TRIGGER_NODE_TYPES: Final[frozenset[str]] = frozenset(
+    (
+        TRIGGER_WEBHOOK_NODE_TYPE,
+        TRIGGER_SCHEDULE_NODE_TYPE,
+        TRIGGER_PLUGIN_NODE_TYPE,
+    )
+)
 
 
 def is_trigger_node_type(node_type: str) -> bool:
-    """Stub: 判断是否为 trigger 节点类型，待 Agent Engine 对接后移除"""
-    return False
+    return node_type in TRIGGER_NODE_TYPES
