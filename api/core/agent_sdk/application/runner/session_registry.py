@@ -11,15 +11,27 @@ SDK sessions for the same id.
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor
 
+logger = logging.getLogger(__name__)
+
 
 class SessionRegistry:
-    """Lazily creates and caches one :class:`SessionActor` per Session id."""
+    """Lazily creates and caches one :class:`SessionActor` per Session id.
+
+    Reclamation is background-driven: a single scheduler task (see
+    :meth:`start_reclaim_scheduler`) wakes opportunistically — not on a fixed
+    interval — when some actor is due (idle past ``idle_reclaim_seconds``) to be
+    swept. Actors notify it of state transitions (a run ending, a subscriber
+    disconnecting) via ``notify_state_change``, so the task recomputes its
+    next deadline instead of poll-looping over a live-growing actor map.
+    """
 
     def __init__(
         self,
@@ -36,6 +48,8 @@ class SessionRegistry:
         self._stuck_reclaim_seconds = stuck_reclaim_seconds
         self._actors: dict[str, SessionActor] = {}
         self._lock = asyncio.Lock()
+        self._reclaim_event = asyncio.Event()
+        self._reclaim_task: asyncio.Task[None] | None = None
 
     async def get_or_create(self, session_id: str) -> SessionActor:
         """Return the existing actor for ``session_id`` or start a new one."""
@@ -49,9 +63,11 @@ class SessionRegistry:
                 options=self._options_factory(session_id),
                 completion_callback=self._completion_callback,
                 close_callback=self.close,
+                state_change_callback=self.notify_state_change,
             )
             await actor.start()
             self._actors[session_id] = actor
+            self.notify_state_change()
             return actor
 
     def get(self, session_id: str) -> SessionActor | None:
@@ -59,11 +75,21 @@ class SessionRegistry:
         return self._actors.get(session_id)
 
     async def close(self, session_id: str) -> None:
-        """Close and drop one Session's actor (idle release / explicit close)."""
+        """Close and drop one Session's actor (idle release / explicit close).
+
+        The actor entry is only removed once its SDK subprocess is actually
+        freed. A transient ``disconnect()`` failure leaves the actor in the map
+        (its teardown already ran) so a later :meth:`reap_idle` sweep retries the
+        disconnect rather than orphaning the CLI process.
+        """
         async with self._lock:
-            actor = self._actors.pop(session_id, None)
-        if actor is not None:
-            await actor.close()
+            actor = self._actors.get(session_id)
+        if actor is None:
+            return
+        await actor.close()
+        if actor.is_disconnected:
+            async with self._lock:
+                self._actors.pop(session_id, None)
 
     async def close_all(self) -> None:
         """Close every actor (node shutdown)."""
@@ -72,6 +98,93 @@ class SessionRegistry:
             self._actors.clear()
         for actor in actors:
             await actor.close()
+
+    def notify_state_change(self) -> None:
+        """Wake the reclaim scheduler so it recomputes the nearest deadline.
+
+        Called by actors when their reclamation eligibility changes (a run
+        settles, a subscriber disconnects, a session is created/dropped). It is
+        a cheap ``Event.set`` — the scheduler task decides what (if anything)
+        is actually due. Safe to call from any task; no locking (the scheduler
+        re-reads the actor map on each wake).
+        """
+        self._reclaim_event.set()
+
+    def start_reclaim_scheduler(self) -> None:
+        """Launch the background reclaim task once (idempotent)."""
+        if self._reclaim_task is not None and not self._reclaim_task.done():
+            return
+        self._reclaim_task = asyncio.create_task(self._reclaim_scheduler_loop())
+
+    async def stop_reclaim_scheduler(self) -> None:
+        """Cancel the reclaim task (node shutdown); no-op if never started."""
+        task = self._reclaim_task
+        if task is None:
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        self._reclaim_task = None
+
+    async def _reclaim_scheduler_loop(self) -> None:
+        """Semi-lazy reclaim loop: sleep until the nearest eligible deadline.
+
+        There is no fixed heart-beat. Each iteration computes the earliest
+        moment at least one actor becomes drain-eligible (settled, no live
+        subscriber, idle long enough) and waits until then — or until a state
+        transition calls :meth:`notify_state_change` and wakes it early to
+        recompute. Idle maps therefore cost nothing until an actor is actually
+        due, and a burst of transitions coalesces into a single re-scan rather
+        than a per-second poll.
+        """
+        while True:
+            try:
+                deadline = self._next_reclaim_deadline()
+                if deadline is None:
+                    # Nothing is due and nothing is drain-eligible: park until a
+                    # state change signals a new candidate.
+                    self._reclaim_event.clear()
+                    await self._reclaim_event.wait()
+                    continue
+                timeout = max(0.0, deadline - time.monotonic())
+                self._reclaim_event.clear()
+                try:
+                    await asyncio.wait_for(self._reclaim_event.wait(), timeout=timeout)
+                except TimeoutError:
+                    # Deadline elapsed without an intervening state change: sweep.
+                    await self.reap_idle()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # A single bad sweep must never kill the scheduler.
+                logger.exception("reclaim scheduler iteration failed")
+
+    def _next_reclaim_deadline(self) -> float | None:
+        """Earliest ``monotonic`` instant an actor becomes drain-eligible.
+
+        Only idle-eligible actors (settled, no active run/service run, no
+        subscriber) set a deadline — ``idle_seconds`` counts down to
+        ``idle_reclaim_seconds``. Stuck in-flight runs also bound the sweep via
+        ``stuck_reclaim_seconds`` so the task wakes to force-close them.
+        Returns ``None`` when no actor has a bounded deadline (nothing worth
+        scheduling absent a later state change).
+        """
+        earliest: float | None = None
+        now = time.monotonic()
+        for actor in self._actors.values():
+            if actor.has_active_run:
+                threshold = self._stuck_reclaim_seconds
+            elif actor.has_active_service_run or actor.subscriber_count > 0:
+                continue
+            else:
+                threshold = self._idle_reclaim_seconds
+            remaining = threshold - actor.idle_seconds
+            due_at = now + max(0.0, remaining)
+            if earliest is None or due_at < earliest:
+                earliest = due_at
+        return earliest
 
     async def drain_all(self, timeout: float) -> int:
         """Gracefully drain every live actor's in-flight run; keep the actors.
@@ -116,15 +229,48 @@ class SessionRegistry:
         Returns the number of sessions closed. ``close`` is idempotent (``_closed``).
         """
         victims: list[str] = []
+        logger.info(
+            "reap scan: actors=%d idle_threshold=%.0fs stuck_threshold=%.0fs",
+            len(self._actors),
+            self._idle_reclaim_seconds,
+            self._stuck_reclaim_seconds,
+        )
         for sid, actor in self._actors.items():
+            idle = actor.idle_seconds
+            active_run = actor.has_active_run
+            service_run = actor.has_active_service_run
+            subscribers = actor.subscriber_count
             if actor.has_active_run:
-                if actor.idle_seconds >= self._stuck_reclaim_seconds:
+                reason = "stuck" if idle >= self._stuck_reclaim_seconds else "running"
+                if idle >= self._stuck_reclaim_seconds:
                     victims.append(sid)
+                logger.info(
+                    "reap scan sid=%s idle=%.1fs active_run=%s -> %s",
+                    sid, idle, active_run, reason,
+                )
                 continue
             if actor.has_active_service_run or actor.subscriber_count > 0:
+                logger.info(
+                    "reap scan sid=%s idle=%.1fs active_run=%s service_run=%s subscribers=%d -> keep",
+                    sid, idle, active_run, service_run, subscribers,
+                )
                 continue
             if actor.idle_seconds >= self._idle_reclaim_seconds:
                 victims.append(sid)
+                logger.info(
+                    "reap scan sid=%s idle=%.1fs -> VICTIM (settled+idle)",
+                    sid, idle,
+                )
+            else:
+                logger.info(
+                    "reap scan sid=%s idle=%.1fs -> keep (below idle threshold)",
+                    sid, idle,
+                )
         for sid in victims:
+            logger.info("reap close sid=%s", sid)
             await self.close(sid)
+        if victims:
+            logger.info("reap closed %d session(s): %s", len(victims), victims)
+        else:
+            logger.info("reap: no victims this pass")
         return len(victims)

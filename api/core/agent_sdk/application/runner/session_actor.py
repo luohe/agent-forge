@@ -29,7 +29,7 @@ import os
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -121,6 +121,11 @@ CompletionCallback = Callable[[MessageCompletion], Awaitable[None]]
 # the actor from ``_actors`` without the actor holding a registry reference.
 CloseCallback = Callable[[str], Awaitable[None]]
 
+# Invoked synchronously when the actor's reclamation eligibility may have changed
+# (a run settles, a subscriber disconnects) so the registry's semi-lazy scheduler
+# can recompute its next deadline. Fire-and-forget; must not block the caller.
+StateChangeCallback = Callable[[], None]
+
 
 _QueuedCommand = SendMessageCommand | StopCommand | _ControlCommand | _PendingControl | _StartRun
 
@@ -149,12 +154,14 @@ class SessionActor:
         completion_callback: CompletionCallback | None = None,
         run_queue_size: int = 256,
         close_callback: CloseCallback | None = None,
+        state_change_callback: StateChangeCallback | None = None,
     ) -> None:
         self._session_id = session_id
         self._runtime_port = runtime
         self._options = options
         self._completion_callback = completion_callback
         self._close_callback = close_callback
+        self._state_change = state_change_callback
 
         self._commands: asyncio.Queue[_QueuedCommand] = asyncio.Queue()
         # Per-subscriber broadcast: each events() subscription gets its own queue,
@@ -206,6 +213,12 @@ class SessionActor:
         self._pending_inputs: deque[SendMessageCommand] = deque()
         self._aborting_run_ids: set[str] = set()
         self._closed = False
+        # ``_closed`` marks teardown (coroutines cancelled, HITL settled, stream
+        # ended); ``_disconnected`` separately marks that the SDK CLI subprocess
+        # has actually been freed. A ``disconnect()`` failure leaves ``_closed``
+        # set but ``_disconnected`` false, so a later scheduler sweep can retry
+        # the disconnect without re-running teardown (see :meth:`close`).
+        self._disconnected = False
         # True once a run declares this session "ephemeral" (use-and-discard): the
         # actor self-recycles at the run's terminal instead of lingering idle.
         self._ephemeral = False
@@ -300,7 +313,7 @@ class SessionActor:
         if self._writer_task is None or self._writer_task.done():
             raise RuntimeControlError("runtime command writer is unavailable")
 
-    def events(self, ping_interval: float | None = None) -> AsyncIterator[SseEvent | object]:
+    def events(self, ping_interval: float | None = None) -> AsyncGenerator[SseEvent | object, None]:
         """One subscriber's SSE event stream; ends after :meth:`close`.
 
         Each call registers its own queue and fans out from :meth:`_emit`, so
@@ -322,7 +335,7 @@ class SessionActor:
         if self._closed:
             queue.put_nowait(_EVENTS_DONE)
 
-        async def _gen() -> AsyncIterator[SseEvent | object]:
+        async def _gen() -> AsyncGenerator[SseEvent | object, None]:
             try:
                 while True:
                     if ping_interval is None:
@@ -339,6 +352,8 @@ class SessionActor:
                     yield item
             finally:
                 self._subscribers.discard(queue)
+                if self._state_change is not None:
+                    self._state_change()
 
         return _gen()
 
@@ -379,10 +394,21 @@ class SessionActor:
         return bool(self._pending_run_ids)
 
     async def close(self) -> None:
-        """Tear down coroutines and the SDK session; end the event stream."""
+        """Tear down coroutines and the SDK session; end the event stream.
+
+        Idempotent but retryable at the SDK layer: the teardown pass runs once
+        (guarded by ``_closed``), while the SDK ``disconnect()`` is re-attempted
+        by any later call if a prior attempt failed (``_disconnected`` still
+        false). This lets the semi-lazy scheduler reclaim the CLI subprocess on a
+        subsequent sweep instead of leaving it orphaned after a transient
+        disconnect error.
+        """
         if self._closed:
+            if self._session is not None and not self._disconnected:
+                await self._disconnect_sdk()
             return
         self._closed = True
+        logger.info("actor close: sid=%s begin", self._session_id)
         # Settle every pending HITL future before tearing the client down, so no
         # callback coroutine is left awaiting a decision that can never arrive
         # (决策 8). Emitted as runtime_lost so onlookers converge.
@@ -403,10 +429,36 @@ class SessionActor:
         if self._reader_task is not None:
             self._reader_task.cancel()
         await self._fail_run_streams(code="runtime_lost", message="Runtime session closed")
-        if self._session is not None:
-            await self._session.disconnect()
+        await self._disconnect_sdk()
         for queue in list(self._subscribers):
             await queue.put(_EVENTS_DONE)
+        logger.info("actor close: sid=%s done", self._session_id)
+
+    async def _disconnect_sdk(self) -> None:
+        """Free the SDK CLI subprocess; record success in ``_disconnected``.
+
+        Failure is logged but does not strand the actor: ``_disconnected`` stays
+        false and ``_last_active`` is reset so the actor's idle clock starts
+        counting a fresh reclaim window, giving a later scheduler sweep a natural
+        backoff before it calls :meth:`close` again to retry.
+        """
+        if self._session is None:
+            self._disconnected = True
+            return
+        logger.info("actor close: sid=%s disconnecting SDK session (kills CLI subprocess)", self._session_id)
+        try:
+            await self._session.disconnect()
+        except Exception:
+            logger.exception("actor close: sid=%s disconnect failed, will retry", self._session_id)
+            self._last_active = time.monotonic()
+            return
+        self._disconnected = True
+        logger.info("actor close: sid=%s disconnected", self._session_id)
+
+    @property
+    def is_disconnected(self) -> bool:
+        """True once the SDK CLI subprocess has been freed (``disconnect`` done)."""
+        return self._disconnected
 
     @property
     def run_subscriber_count(self) -> int:
@@ -864,6 +916,11 @@ class SessionActor:
         # user-bound result consumed the final FIFO entry (or no Run ever existed).
         if consumes_pending_run and not self._pending_run_ids:
             self._idle_event.set()
+            # The run settled and (for non-ephemeral actors) the session is now
+            # drain-eligible: wake the reclaim scheduler so it can start counting
+            # this actor's idle toward the reclaim threshold.
+            if self._state_change is not None:
+                self._state_change()
         # Ephemeral sessions recycle at the terminal regardless of outcome
         # (success / failed / aborted all converge here). ``_finish_run`` runs on
         # the actor's reader/writer coroutine, and ``close()`` cancels both of
@@ -874,11 +931,26 @@ class SessionActor:
         if self._ephemeral and not self._closed:
 
             async def _self_recycle() -> None:
+                logger.info("ephemeral self-recycle: sid=%s begin", self._session_id)
                 await self.close()
-                if self._close_callback is not None:
+                # Drop the actor only once the SDK subprocess is actually freed.
+                # If disconnect() failed (``_disconnected`` false) we keep the entry
+                # in the map so the semi-lazy scheduler retries on a later sweep
+                # instead of orphaning the CLI process.
+                if self.is_disconnected and self._close_callback is not None:
                     await self._close_callback(self._session_id)
+                logger.info(
+                    "ephemeral self-recycle: sid=%s done (disconnected=%s)",
+                    self._session_id,
+                    self.is_disconnected,
+                )
 
             self._recycle_task = asyncio.create_task(_self_recycle())
+            logger.info(
+                "ephemeral self-recycle: sid=%s scheduled (status=%s)",
+                self._session_id,
+                result.status,
+            )
 
     async def _reconcile_absorbed_runs(self) -> None:
         """Terminate pending Runs whose prompts Claude absorbed into an earlier turn.

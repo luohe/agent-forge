@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -92,8 +92,8 @@ class FakeActor:
             raise self.resolve_error
         self.resolved.append(command)
 
-    def events(self, ping_interval: float | None = None) -> AsyncIterator[SseEvent]:
-        async def _gen() -> AsyncIterator[SseEvent]:
+    def events(self, ping_interval: float | None = None) -> AsyncGenerator[SseEvent, None]:
+        async def _gen() -> AsyncGenerator[SseEvent, None]:
             for event in self._events:
                 yield event
 

@@ -179,7 +179,7 @@ XDG_CACHE_HOME=/app-data/runtime/cache
 
 - 每个 Session 独占一个 `ClaudeSDKClient`（依据官方源码：一个 Client 一个 transport、一个子进程、一个 output reader、一份 resume 上下文）。
 - 同一 App 容器内多个 Session 可并行创建 Client，共享 workspace 与 claude 目录。
-- **目标态**曾设定 Session Client 空闲 5 分钟 disconnect；**当前没有后台 idle sweep**，不会仅因超时自动执行该回收。
+- 后台回收已落地：由半惰性调度器（单 Task + Event）按 `idle_reclaim_seconds`（默认 30s，env 覆盖）回收 settled 且无 SSE 订阅者的 session，`stuck_reclaim_seconds`（600s）兜卡死 run。详见 [ADR: Session 进程级回收](../10-决策记录/agent-session-reclaim-decisions.md)。
 - Client、Run 状态仅存在 Agent Runner 内存；容器重启后按请求重建，崩溃时未完成 Run 视为中断。当前 resume 直接使用平台 `session_id`。
 
 ### 6.2 输入与 Stop

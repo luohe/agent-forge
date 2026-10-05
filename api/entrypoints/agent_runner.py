@@ -46,7 +46,9 @@ _LAUNCH_CONFIG_ENV = "AGENT_RUNNER_LAUNCH_CONFIG"
 # Session reclamation thresholds (seconds), overridable per-container via env.
 _IDLE_RECLAIM_ENV = "AGENT_RUNNER_IDLE_RECLAIM_SECONDS"
 _STUCK_RECLAIM_ENV = "AGENT_RUNNER_STUCK_RECLAIM_SECONDS"
-_IDLE_RECLAIM_DEFAULT = 300.0
+# Idle threshold lowered for end-to-end reclamation verification: sessions that
+# settle and stay quiet ~30s are reclaimed instead of the default 5 minutes.
+_IDLE_RECLAIM_DEFAULT = 30.0
 _STUCK_RECLAIM_DEFAULT = 600.0
 
 
@@ -165,11 +167,29 @@ def build_app() -> web.Application:
         stuck_reclaim_seconds=_env_float(_STUCK_RECLAIM_ENV, _STUCK_RECLAIM_DEFAULT),
     )
     session_reader = ClaudeSdkSessionReader(directory=workspace)
-    return create_runner_app(registry=registry, token=token, session_reader=session_reader)
+    app = create_runner_app(registry=registry, token=token, session_reader=session_reader)
+    # Reclamation is background-driven: a single semi-lazy scheduler task sweeps
+    # settled-and-idle sessions once they pass the idle threshold. Start it with
+    # the app and cancel it on shutdown so no orphaned task survives teardown.
+    # Both aiohttp signals await their handlers, so these are trimmed to
+    # empty async thunks wrapping the registry's non-coroutine start/stop calls.
+    async def _start(_app: web.Application) -> None:
+        registry.start_reclaim_scheduler()
+
+    async def _stop(_app: web.Application) -> None:
+        await registry.stop_reclaim_scheduler()
+
+    app.on_startup.append(_start)
+    app.on_cleanup.append(_stop)
+    return app
 
 
 def main() -> None:
     port = int(os.environ.get("AGENT_RUNNER_PORT", str(_DEFAULT_PORT)))
+    # The Runner is the App container's sole process, logged to stdout (captured
+    # by the Node Agent). No handler is configured anywhere else, so install a
+    # visible INFO stream for the reclamation diagnostics below.
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     # Bind all interfaces inside the container; the Node Agent maps this to a
     # random 127.0.0.1 host port (contract §5), so it is not publicly exposed.
     web.run_app(build_app(), host="0.0.0.0", port=port)

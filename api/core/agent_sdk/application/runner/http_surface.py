@@ -33,7 +33,7 @@ Protocol, whose concrete implementation lives behind the adapter boundary.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
 
 from aiohttp import web
@@ -109,7 +109,7 @@ class _ActorLike(Protocol):
     async def start_run(self, command: SendMessageCommand) -> RunExecution: ...
     async def execute_control(self, command: SetPermissionModeCommand | SetModelCommand) -> None: ...
     async def resolve_interaction(self, command: ResolveInteractionCommand) -> None: ...
-    def events(self, ping_interval: float | None = None) -> AsyncIterator[object]: ...
+    def events(self, ping_interval: float | None = None) -> AsyncGenerator[object, None]: ...
     async def stop(self, run_id: str | None = None) -> None: ...
     async def close(self) -> None: ...
 
@@ -171,10 +171,6 @@ async def _post_run(request: web.Request) -> web.StreamResponse:
     command = ExecuteRunCommand.model_validate(await request.json())
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = await registry.get_or_create(session_id)
-    # Opportunistic reclamation (no background timer): before starting a new run,
-    # sweep any settled-idle or stuck sessions so webhook/schedule crashes don't
-    # accumulate orphaned SDK subprocesses.
-    await registry.reap_idle()
     try:
         execution = await actor.start_run(command)
     except SessionBusyError as error:
@@ -195,9 +191,6 @@ async def _post_run(request: web.Request) -> web.StreamResponse:
             await _write_event(response, event)
     finally:
         await execution.events.aclose()
-        # Second reclamation point: as this run converges, sweep any sessions that
-        # have since gone idle/stuck so low-frequency triggers don't hold orphans.
-        await registry.reap_idle()
     await response.write_eof()
     return response
 
@@ -227,12 +220,20 @@ async def _get_events(request: web.Request) -> web.StreamResponse:
     await response.prepare(request)
 
     events = actor.events(ping_interval=ping_interval)
-    await _pump_all_events(response, events)
+    try:
+        await _pump_all_events(response, events)
+    finally:
+        # Close the generator even when the client drops mid-stream (write raise
+        # ClientConnectionResetError): otherwise the generator's own finally —
+        # which unregisters the subscriber and fires notify_state_change — never
+        # runs, the subscriber count stays >0, and the reclaim scheduler leaves
+        # the session parked forever.
+        await events.aclose()
     await response.write_eof()
     return response
 
 
-async def _pump_all_events(response: web.StreamResponse, events: AsyncIterator[object]) -> None:
+async def _pump_all_events(response: web.StreamResponse, events: AsyncGenerator[object, None]) -> None:
     """Forward every event of the session (no run filtering) until the stream ends.
 
     The generator yields ``_PING`` on idle so the heartbeat does not require the
