@@ -95,6 +95,7 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 | [trigger-agent-runtime-bridge](../01-需求池/trigger-agent-runtime-bridge.md) | 草稿 | P1（第二期后）| 事件触发 Agent Session 统一底座；**依赖 Session 持久化** |
 | [schedule-trigger-agent](../01-需求池/schedule-trigger-agent.md) | 草稿 | P1（第二期后）| **依赖 trigger 桥接**；重注册 Beat poller + run_schedule_trigger 唤起会话 |
 | [webhook-trigger-agent](../01-需求池/webhook-trigger-agent.md) | 草稿 | P1（第二期后）| **依赖 trigger 桥接**；入站 webhook 唤起会话 + 鉴权/配额 |
+| [plugin-trigger-agent](../01-需求池/plugin-trigger-agent.md) | 进行中 | P1（第二期后）| **依赖 trigger 桥接**；复用原 Dify 插件触发生态（第三方事件源+订阅+OAuth）→ Agent Session；文档阶段（PRD/ADR/TRD/契约/拆解）已完成，进入编码 |
 
 ### 运行分区 · 后续工程（配置注入 ADR 明确"独立后续"）
 
