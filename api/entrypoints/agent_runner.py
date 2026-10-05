@@ -173,6 +173,7 @@ def build_app() -> web.Application:
     # the app and cancel it on shutdown so no orphaned task survives teardown.
     # Both aiohttp signals await their handlers, so these are trimmed to
     # empty async thunks wrapping the registry's non-coroutine start/stop calls.
+
     async def _start(_app: web.Application) -> None:
         registry.start_reclaim_scheduler()
 

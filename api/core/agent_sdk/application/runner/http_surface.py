@@ -33,7 +33,7 @@ Protocol, whose concrete implementation lives behind the adapter boundary.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
 
 from aiohttp import web
