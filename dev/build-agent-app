@@ -50,7 +50,9 @@ echo "[$(date '+%H:%M:%S')] 注入后 diff:" | tee -a "$LOG"
 diff "${BACKUP}" "${DOCKERFILE}" | tee -a "$LOG" || true
 
 echo "[$(date '+%H:%M:%S')] 开始 docker build --target agent-runner -t ${TAG} ..." | tee -a "$LOG"
-if docker build -f "${DOCKERFILE}" --target agent-runner -t "${TAG}" . >>"${LOG}" 2>&1; then
+# --progress=plain：逐行输出，终端可滚动看到每层 RUN 进度；
+# 经 tee 落档日志也不会像默认 tty 进度条那样刷成一行 \r。
+if docker build --progress=plain -f "${DOCKERFILE}" --target agent-runner -t "${TAG}" . 2>&1 | tee -a "${LOG}"; then
   trap - EXIT
   restore
   echo "BUILD_SUCCESS" >>"${LOG}"

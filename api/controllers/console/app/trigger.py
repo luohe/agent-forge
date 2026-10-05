@@ -12,7 +12,7 @@ carries a ``source_id`` pointing at the owning source row, so each source has an
 independent enable/disable status.
 """
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from flask_restx import Resource
@@ -33,7 +33,7 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user_id,
 )
-from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, SchedulePlanUpdate
+from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, SchedulePlanUpdate, VisualConfig
 from core.workflow.nodes.trigger_schedule.exc import ScheduleConfigError, ScheduleNotFoundError
 from extensions.ext_database import db
 from fields.base import ResponseModel
@@ -59,13 +59,28 @@ class TriggerEnablePayload(BaseModel):
 
 
 class ScheduleCreatePayload(BaseModel):
-    cron_expression: str = Field(..., description="Five-field cron expression")
+    # cron mode: authoritative raw expression
+    cron_expression: str | None = Field(default=None, description="Five-field cron expression")
     timezone: str = Field(default="UTC", description="Timezone for cron evaluation")
+    # user-authored trigger title (falls back to the resolved cron expression when empty)
+    title: str | None = Field(default=None, description="Schedule trigger title")
+    # visual mode: resolved server-side into a cron expression via ScheduleService.visual_to_cron
+    mode: Literal['cron', 'visual'] = Field(default='cron', description="Authoring surface")
+    frequency: Literal['hourly', 'daily', 'weekly', 'monthly'] | None = Field(
+        default=None, description="Visual-mode frequency"
+    )
+    visual_config: VisualConfig | None = Field(default=None, description="Visual-mode settings")
 
 
 class ScheduleUpdatePayload(BaseModel):
     cron_expression: str | None = Field(default=None, description="Five-field cron expression")
     timezone: str | None = Field(default=None, description="Timezone for cron evaluation")
+    title: str | None = Field(default=None, description="Schedule trigger title")
+    mode: Literal['cron', 'visual'] = Field(default='cron', description="Authoring surface")
+    frequency: Literal['hourly', 'daily', 'weekly', 'monthly'] | None = Field(
+        default=None, description="Visual-mode frequency"
+    )
+    visual_config: VisualConfig | None = Field(default=None, description="Visual-mode settings")
 
 
 class AppTriggerResponse(ResponseModel):
@@ -84,6 +99,9 @@ class AppTriggerResponse(ResponseModel):
     # schedule source
     cron_expression: str | None = None
     timezone: str | None = None
+    mode: str | None = None
+    frequency: str | None = None
+    visual_config: dict[str, Any] | None = None
     next_run_at: int | None = None
 
 
@@ -121,9 +139,33 @@ def _serialize_trigger(
     if schedule is not None:
         payload["cron_expression"] = schedule.cron_expression
         payload["timezone"] = schedule.timezone
+        payload["mode"] = schedule.mode
+        payload["frequency"] = schedule.frequency
+        payload["visual_config"] = schedule.visual_config
         payload["next_run_at"] = to_timestamp(schedule.next_run_at) if schedule.next_run_at else None
 
     return payload
+
+
+def _resolve_cron_expression(
+    mode: str,
+    cron_expression: str | None,
+    frequency: str | None,
+    visual_config: VisualConfig | None,
+) -> str:
+    """Turn a payload's authoring input into a single authoritative cron expression.
+
+    Cron mode trusts the raw expression. Visual mode delegates to
+    ``ScheduleService.visual_to_cron`` so cron semantics (``L`` last-day, weekday
+    mapping, 12h->24h) stay in the domain service rather than the adapter.
+    """
+    if mode == "visual":
+        if not frequency or visual_config is None:
+            raise BadRequest("visual mode requires frequency and visual_config")
+        return ScheduleService.visual_to_cron(frequency, visual_config)
+    if not cron_expression:
+        raise BadRequest("cron mode requires cron_expression")
+    return cron_expression
 
 
 def _load_webhooks(tenant_id: str, app_id: str) -> list[WorkflowWebhookTrigger]:
@@ -235,7 +277,19 @@ class AppScheduleTriggerController(Resource):
     @get_app_model
     def post(self, current_tenant_id: str, app_model: App):
         payload = ScheduleCreatePayload.model_validate(console_ns.payload or {})
-        config = ScheduleConfig(cron_expression=payload.cron_expression, timezone=payload.timezone)
+        cron_expression = _resolve_cron_expression(
+            payload.mode,
+            payload.cron_expression,
+            payload.frequency,
+            payload.visual_config,
+        )
+        config = ScheduleConfig(
+            cron_expression=cron_expression,
+            timezone=payload.timezone,
+            mode=payload.mode,
+            frequency=payload.frequency,
+            visual_config=payload.visual_config.model_dump() if payload.visual_config else None,
+        )
         try:
             schedule = ScheduleService.create_schedule(
                 current_tenant_id,
@@ -252,7 +306,7 @@ class AppScheduleTriggerController(Resource):
             tenant_id=current_tenant_id,
             app_id=app_model.id,
             trigger_type=AppTriggerType.SCHEDULE,
-            title=config.cron_expression,
+            title=payload.title or config.cron_expression,
             source_id=schedule_id,
             status=AppTriggerStatus.ENABLED,
             session=db.session,
@@ -279,9 +333,25 @@ class AppScheduleTriggerItemController(Resource):
     @get_app_model
     def put(self, current_tenant_id: str, app_model: App, schedule_id: UUID):
         payload = ScheduleUpdatePayload.model_validate(console_ns.payload or {})
+        # Mirror create: resolve authoring input to a single cron string, but keep
+        # update's partial semantics — only overwrite a field when the payload names it.
+        if payload.mode == "visual":
+            cron_expression = _resolve_cron_expression(
+                payload.mode,
+                payload.cron_expression,
+                payload.frequency,
+                payload.visual_config,
+            )
+            timezone = payload.timezone
+        else:
+            cron_expression = payload.cron_expression
+            timezone = payload.timezone
         updates = SchedulePlanUpdate(
-            cron_expression=payload.cron_expression,
-            timezone=payload.timezone,
+            cron_expression=cron_expression,
+            timezone=timezone,
+            mode=payload.mode,
+            frequency=payload.frequency,
+            visual_config=payload.visual_config.model_dump() if payload.visual_config else None,
         )
         try:
             schedule = ScheduleService.update_schedule(
@@ -293,10 +363,13 @@ class AppScheduleTriggerItemController(Resource):
             raise NotFound(str(exc)) from exc
         except ScheduleConfigError as exc:
             raise BadRequest(str(exc)) from exc
-        db.session.commit()
+        # A user-authored title overwrites the trigger-owner row title.
         trigger = _find_trigger_by_source(current_tenant_id, app_model.id, str(schedule_id))
         if trigger is None:
             raise NotFound("Trigger not found")
+        if payload.title is not None:
+            trigger.title = payload.title
+        db.session.commit()
         return _serialize_trigger(trigger, webhook=None, schedule=schedule)
 
     @console_ns.doc("delete_schedule_trigger")

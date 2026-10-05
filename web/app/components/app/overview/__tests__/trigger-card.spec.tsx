@@ -78,6 +78,11 @@ vi.mock('@/utils', () => ({
   canFindTool: () => false,
 }))
 
+vi.mock('@/utils/timezone', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/timezone')>()
+  return { ...actual, getBrowserTimezone: () => 'UTC' }
+})
+
 vi.mock('@/app/components/workflow-shared/block-icon', () => ({
   default: ({ type }: { type: string }) => (
     <div data-testid="block-icon" data-type={type}>
@@ -483,18 +488,45 @@ describe('TriggerCard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.createSchedule/ }))
 
-      const cronInput = screen.getByPlaceholderText(/cronPlaceholder/)
+      // Switch from the default visual mode to cron mode.
+      fireEvent.click(screen.getByRole('button', { name: /useCronExpression/ }))
+
+      const cronInput = screen.getByPlaceholderText('0 0 * * *')
       fireEvent.change(cronInput, { target: { value: '0 12 * * *' } })
 
       fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
 
       await waitFor(() => {
-        expect(mockCreateSchedule).toHaveBeenCalledWith({
-          appId: 'test-app-id',
-          cronExpression: '0 12 * * *',
-          timezone: 'UTC',
-        })
+        expect(mockCreateSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appId: 'test-app-id',
+            mode: 'cron',
+            cronExpression: '0 12 * * *',
+            timezone: 'UTC',
+          }),
+        )
         expect(mockInvalidateAppTriggers).toHaveBeenCalledWith('test-app-id')
+      })
+    })
+
+    it('should create a visual-mode schedule with default daily config', async () => {
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+
+      fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.createSchedule/ }))
+
+      // Defaults to visual mode + daily frequency; submit without further changes.
+      fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
+
+      await waitFor(() => {
+        expect(mockCreateSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appId: 'test-app-id',
+            mode: 'visual',
+            frequency: 'daily',
+            timezone: 'UTC',
+            visualConfig: { time: '12:00 AM' },
+          }),
+        )
       })
     })
   })
@@ -519,18 +551,24 @@ describe('TriggerCard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.editSchedule/ }))
 
-      const cronInput = screen.getByPlaceholderText(/cronPlaceholder/)
+      // Switch from the default visual mode to cron mode.
+      fireEvent.click(screen.getByRole('button', { name: /useCronExpression/ }))
+
+      const cronInput = screen.getByPlaceholderText('0 0 * * *')
       fireEvent.change(cronInput, { target: { value: '0 0 * * *' } })
 
       fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
 
       await waitFor(() => {
-        expect(mockUpdateSchedule).toHaveBeenCalledWith({
-          appId: 'test-app-id',
-          scheduleId: 'schedule-1',
-          cronExpression: '0 0 * * *',
-          timezone: 'UTC',
-        })
+        expect(mockUpdateSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appId: 'test-app-id',
+            scheduleId: 'schedule-1',
+            mode: 'cron',
+            cronExpression: '0 0 * * *',
+            timezone: 'UTC',
+          }),
+        )
       })
     })
   })

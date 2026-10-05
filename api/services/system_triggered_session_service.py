@@ -216,6 +216,7 @@ class SystemTriggeredSessionService:
         trigger_context: TriggerContext,
         *,
         celery_meta: CeleryMeta | None = None,
+        log_failure: bool = True,
     ) -> TriggerRunResult:
         start = self._clock()
         runtime_request = _system_runtime_request(app_model, account)
@@ -247,15 +248,17 @@ class SystemTriggeredSessionService:
         except AgentServiceRunTimeoutError as exc:
             self._stop_timed_out_run(runtime_request, session_id, execution.run_id)
             result = self._failed_result(session_id, execution.run_id, exc, self._clock() - start)
-            self._write_audit_and_commit(
-                app_model, account, trigger_context, WorkflowTriggerStatus.FAILED, result, celery_meta
-            )
+            if log_failure:
+                self._write_audit_and_commit(
+                    app_model, account, trigger_context, WorkflowTriggerStatus.FAILED, result, celery_meta
+                )
             return result
         except AgentServiceRunError as exc:
             result = self._failed_result(session_id, execution.run_id, exc, self._clock() - start)
-            self._write_audit_and_commit(
-                app_model, account, trigger_context, WorkflowTriggerStatus.FAILED, result, celery_meta
-            )
+            if log_failure:
+                self._write_audit_and_commit(
+                    app_model, account, trigger_context, WorkflowTriggerStatus.FAILED, result, celery_meta
+                )
             return result
         finally:
             execution.close()

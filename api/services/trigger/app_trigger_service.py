@@ -25,10 +25,12 @@ class AppTriggerService:
         """List all triggers bound to one app within a tenant."""
         with sessionmaker(bind=db.engine)() as session:
             triggers = session.scalars(
-                select(AppTrigger).where(
+                select(AppTrigger)
+                .where(
                     AppTrigger.tenant_id == tenant_id,
                     AppTrigger.app_id == app_id,
                 )
+                .order_by(AppTrigger.created_at, AppTrigger.id)
             ).all()
             return list(triggers)
 

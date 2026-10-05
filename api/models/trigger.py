@@ -528,6 +528,14 @@ class WorkflowSchedulePlan(TypeBase):
 
     # Schedule control
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Visual-mode authoring metadata, kept as first-class state so an existing
+    # schedule can be edited back into the visual form (mirrors Dify storing these
+    # on the schedule node's payload rather than deriving them from cron).
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="cron", server_default="cron")
+    frequency: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+    visual_config: Mapped[Any | None] = mapped_column(sa.JSON, nullable=True, default=None)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )

@@ -1,4 +1,9 @@
 'use client'
+import type {
+  ScheduleFrequency,
+  ScheduleMode,
+  ScheduleTriggerPayload,
+} from './schedule-trigger/types'
 import type { TriggerWithProvider } from '@/app/components/workflow-shared/block-selector/types'
 import type { AppTrigger } from '@/service/use-tools'
 import type { I18nKeysByPrefix } from '@/types/i18n'
@@ -12,15 +17,18 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { RiDeleteBinLine } from '@remixicon/react'
+import { useClipboard } from 'foxact/use-clipboard'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import CopyFeedback from '@/app/components/base/copy-feedback'
+import TimePicker from '@/app/components/base/date-and-time-picker/time-picker'
 import BlockIcon from '@/app/components/workflow-shared/block-icon'
 import { useTriggerStatusStore } from '@/app/components/workflow-shared/store/trigger-status'
 import { BlockEnum } from '@/app/components/workflow-shared/types'
@@ -41,6 +49,14 @@ import {
 import { useAllTriggerPlugins } from '@/service/use-triggers'
 import { canFindTool } from '@/utils'
 import { getAppACLCapabilities } from '@/utils/permission'
+import { getBrowserTimezone } from '@/utils/timezone'
+import FrequencySelector from './schedule-trigger/components/frequency-selector'
+import ModeToggle from './schedule-trigger/components/mode-toggle'
+import MonthlyDaysSelector from './schedule-trigger/components/monthly-days-selector'
+import NextExecutionTimes from './schedule-trigger/components/next-execution-times'
+import OnMinuteSelector from './schedule-trigger/components/on-minute-selector'
+import TimezoneSelector from './schedule-trigger/components/timezone-selector'
+import WeekdaySelector from './schedule-trigger/components/weekday-selector'
 
 type TriggerCardAppInfo = {
   id: string
@@ -52,6 +68,7 @@ type TriggerCardAppInfo = {
 type ITriggerCardProps = {
   appInfo: TriggerCardAppInfo
   appId?: string
+  variant?: 'surface'
   onToggleResult?: (err: Error | null, message?: I18nKeysByPrefix<'common', 'actionMsg.'>) => void
 }
 
@@ -98,57 +115,216 @@ const getTriggerIcon = (trigger: AppTrigger, triggerPlugins: TriggerWithProvider
   )
 }
 
+type ScheduleSubmitValue = {
+  title: string
+  mode: ScheduleMode
+  cronExpression?: string
+  timezone: string
+  frequency?: ScheduleFrequency
+  visualConfig?: ScheduleTriggerPayload['visual_config']
+}
+
 type ScheduleFormProps = {
   open: boolean
   onClose: () => void
-  onSubmit: (cronExpression: string, timezone: string) => Promise<void>
+  onSubmit: (value: ScheduleSubmitValue) => Promise<void>
+  initialTitle?: string
+  initialMode?: ScheduleMode
+  initialFrequency?: ScheduleFrequency
+  initialVisualConfig?: ScheduleTriggerPayload['visual_config']
   initialCron?: string
   initialTimezone?: string
   isPending: boolean
 }
 
+const DEFAULT_VISUAL_CONFIG = {
+  time: '12:00 AM',
+  weekdays: ['sun'],
+  on_minute: 0,
+  monthly_days: [1],
+} as const satisfies ScheduleTriggerPayload['visual_config']
+
 function ScheduleFormDialog({
   open,
   onClose,
   onSubmit,
+  initialTitle = '',
+  initialMode = 'visual',
+  initialFrequency = 'daily',
+  initialVisualConfig,
   initialCron = '',
   initialTimezone = 'UTC',
   isPending,
 }: ScheduleFormProps) {
   const { t } = useTranslation()
+  const [title, setTitle] = React.useState(initialTitle)
+  const [mode, setMode] = React.useState<ScheduleMode>(initialMode)
   const [cronExpression, setCronExpression] = React.useState(initialCron)
   const [timezone, setTimezone] = React.useState(initialTimezone)
+  const [frequency, setFrequency] = React.useState<ScheduleFrequency>(initialFrequency)
+  const [visualConfig, setVisualConfig] = React.useState<
+    NonNullable<ScheduleTriggerPayload['visual_config']>
+  >({
+    ...DEFAULT_VISUAL_CONFIG,
+    ...initialVisualConfig,
+  })
 
-  const handleSubmit = async () => {
-    await onSubmit(cronExpression, timezone)
+  const handleModeChange = (next: ScheduleMode) => setMode(next)
+
+  const handleFrequencyChange = (next: ScheduleFrequency) => {
+    setFrequency(next)
+    if (next === 'hourly') setVisualConfig((prev) => ({ ...prev, on_minute: prev.on_minute ?? 0 }))
   }
 
-  const canSubmit = cronExpression.trim().length > 0 && !isPending
+  const buildVisualConfig = (): NonNullable<ScheduleTriggerPayload['visual_config']> => {
+    switch (frequency) {
+      case 'hourly':
+        return { on_minute: visualConfig.on_minute ?? 0 }
+      case 'daily':
+        return { time: visualConfig.time }
+      case 'weekly':
+        return { time: visualConfig.time, weekdays: visualConfig.weekdays ?? ['sun'] }
+      case 'monthly':
+        return { time: visualConfig.time, monthly_days: visualConfig.monthly_days ?? [1] }
+    }
+  }
+
+  const handleSubmit = async () => {
+    const timezone_ = timezone.trim() || 'UTC'
+    const title_ = title.trim() || ''
+    if (mode === 'cron') {
+      await onSubmit({
+        title: title_,
+        mode,
+        cronExpression: cronExpression.trim(),
+        timezone: timezone_,
+      })
+    } else {
+      await onSubmit({
+        title: title_,
+        mode,
+        timezone: timezone_,
+        frequency,
+        visualConfig: buildVisualConfig(),
+      })
+    }
+  }
+
+  // For live preview + submit gating, expose the data currently being authored.
+  const previewPayload: ScheduleTriggerPayload = React.useMemo(() => {
+    const timezone_ = timezone.trim() || 'UTC'
+    if (mode === 'cron')
+      return { mode, cron_expression: cronExpression.trim(), timezone: timezone_ }
+    return { mode, frequency, timezone: timezone_, visual_config: buildVisualConfig() }
+  }, [mode, cronExpression, timezone, frequency, visualConfig])
+
+  const canSubmit = !isPending
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <div className="flex flex-col gap-4">
-          <div className="system-md-semibold text-text-primary">
-            {t(($) => $['overview.triggerInfo.cronExpression'], { ns: 'appOverview' })}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Input
-              value={cronExpression}
-              onChange={(e) => setCronExpression(e.target.value)}
-              placeholder={t(($) => $['overview.triggerInfo.cronPlaceholder'], {
-                ns: 'appOverview',
-              })!}
-            />
-            <div className="system-xs-regular text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.timezone'], { ns: 'appOverview' })}
+          <div className="flex items-center justify-between">
+            <div className="system-md-semibold text-text-primary">
+              {t(($) => $['nodes.triggerSchedule.title'], { ns: 'workflow' })}
             </div>
+            <ModeToggle mode={mode} onChange={handleModeChange} />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label className="mb-2 block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
+            </label>
             <Input
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              placeholder="UTC"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t(($) => $['overview.triggerInfo.scheduleTitlePlaceholder'], {
+                ns: 'appOverview',
+              })}
             />
           </div>
+
+          {mode === 'visual' && (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                    {t(($) => $['nodes.triggerSchedule.frequencyLabel'], { ns: 'workflow' })}
+                  </label>
+                  <FrequencySelector frequency={frequency} onChange={handleFrequencyChange} />
+                </div>
+                <div className="col-span-2">
+                  {frequency === 'hourly' ? (
+                    <OnMinuteSelector
+                      value={visualConfig.on_minute}
+                      onChange={(value) =>
+                        setVisualConfig((prev) => ({ ...prev, on_minute: value }))
+                      }
+                    />
+                  ) : (
+                    <>
+                      <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                        {t(($) => $['nodes.triggerSchedule.time'], { ns: 'workflow' })}
+                      </label>
+                      <TimePicker
+                        notClearable
+                        timezone={timezone || 'UTC'}
+                        value={visualConfig.time || '12:00 AM'}
+                        triggerFullWidth
+                        onChange={(time) => {
+                          if (time)
+                            setVisualConfig((prev) => ({ ...prev, time: time.format('h:mm A') }))
+                        }}
+                        onClear={() => setVisualConfig((prev) => ({ ...prev, time: '12:00 AM' }))}
+                        placeholder={t(($) => $['nodes.triggerSchedule.selectTime'], {
+                          ns: 'workflow',
+                        })}
+                        showTimezone
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {frequency === 'weekly' && (
+                <WeekdaySelector
+                  selectedDays={visualConfig.weekdays ?? []}
+                  onChange={(days) => setVisualConfig((prev) => ({ ...prev, weekdays: days }))}
+                />
+              )}
+
+              {frequency === 'monthly' && (
+                <MonthlyDaysSelector
+                  selectedDays={visualConfig.monthly_days ?? [1]}
+                  onChange={(days) => setVisualConfig((prev) => ({ ...prev, monthly_days: days }))}
+                />
+              )}
+            </div>
+          )}
+
+          {mode === 'cron' && (
+            <div className="flex flex-col gap-2">
+              <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                {t(($) => $['nodes.triggerSchedule.cronExpression'], { ns: 'workflow' })}
+              </label>
+              <Input
+                value={cronExpression}
+                onChange={(e) => setCronExpression(e.target.value)}
+                placeholder="0 0 * * *"
+                className="font-mono"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2">
+            <label className="mb-2 block text-xs font-medium text-text-tertiary">
+              {t(($) => $['nodes.triggerSchedule.timezone'], { ns: 'workflow' })}
+            </label>
+            <TimezoneSelector value={timezone} onChange={setTimezone} />
+          </div>
+
+          <NextExecutionTimes data={previewPayload} />
+
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
@@ -163,10 +339,39 @@ function ScheduleFormDialog({
   )
 }
 
-function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITriggerCardProps) {
+function SurfaceCopyButton({ content }: { content: string }) {
+  const { t: tCommon } = useTranslation('common')
+  const { copied, copy } = useClipboard({ timeout: 2000 })
+
+  return (
+    <Button
+      variant="ghost"
+      size="small"
+      className="size-6 shrink-0 px-0 text-text-tertiary hover:text-text-secondary"
+      aria-label={
+        copied ? tCommon(($) => $['operation.copied']) : tCommon(($) => $['operation.copy'])
+      }
+      onClick={() => copy(content)}
+    >
+      <span
+        aria-hidden
+        className={cn(copied ? 'i-ri-check-line' : 'i-ri-file-copy-line', 'size-4')}
+      />
+    </Button>
+  )
+}
+
+function TriggerCard({
+  appInfo,
+  appId: injectedAppId,
+  variant,
+  onToggleResult,
+}: ITriggerCardProps) {
   const { t } = useTranslation()
+  const { t: tAgentV2 } = useTranslation('agentV2')
   const docLink = useDocLink()
   const appId = injectedAppId ?? appInfo.id
+  const surfaceStyle = variant === 'surface'
   const currentUserId = useAtomValue(userProfileIdAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canEditApp = React.useMemo(
@@ -202,7 +407,7 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
   const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false)
   const [editingSchedule, setEditingSchedule] = React.useState<AppTrigger | null>(null)
   const [editingCron, setEditingCron] = React.useState('')
-  const [editingTimezone, setEditingTimezone] = React.useState('UTC')
+  const [editingTimezone, setEditingTimezone] = React.useState(() => getBrowserTimezone() ?? 'UTC')
   const [webhookDeleteTarget, setWebhookDeleteTarget] = React.useState<AppTrigger | null>(null)
 
   // Sync trigger statuses to Zustand store when data loads initially or after API calls
@@ -263,7 +468,7 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
   const onOpenCreateSchedule = () => {
     setEditingSchedule(null)
     setEditingCron('')
-    setEditingTimezone('UTC')
+    setEditingTimezone(getBrowserTimezone() ?? 'UTC')
     setScheduleDialogOpen(true)
   }
 
@@ -274,18 +479,26 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
     setScheduleDialogOpen(true)
   }
 
-  const onSubmitSchedule = async (cronExpression: string, timezone: string) => {
+  const onSubmitSchedule = async (value: ScheduleSubmitValue) => {
     if (!canEditApp) return
+    const { title, mode, cronExpression, timezone, frequency, visualConfig } = value
+    const schedulePayload = {
+      appId,
+      title,
+      mode,
+      cronExpression,
+      timezone,
+      frequency,
+      visualConfig,
+    }
     try {
       if (editingSchedule) {
         await updateSchedule({
-          appId,
+          ...schedulePayload,
           scheduleId: editingSchedule.source_id ?? editingSchedule.id,
-          cronExpression,
-          timezone,
         })
       } else {
-        await createSchedule({ appId, cronExpression, timezone })
+        await createSchedule(schedulePayload)
       }
       invalidateAppTriggers(appId)
       setScheduleDialogOpen(false)
@@ -326,6 +539,15 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
   }
 
   if (isLoading) {
+    if (surfaceStyle) {
+      return (
+        <article className="w-full rounded-xl border border-components-panel-border bg-components-panel-bg shadow-xs">
+          <div className="px-4 pt-4 pb-4">
+            <div className="h-6 w-full animate-pulse rounded-sm bg-components-input-bg-normal"></div>
+          </div>
+        </article>
+      )
+    }
     return (
       <div className="w-full max-w-full rounded-xl border-t border-l-[0.5px] border-effects-highlight">
         <div className="rounded-xl bg-background-default">
@@ -334,6 +556,219 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
           </div>
         </div>
       </div>
+    )
+  }
+
+  // surface variant: align with AccessSurfaceCard shell used by ServiceApi/WebApp cards on agent-v2 access page.
+  if (surfaceStyle) {
+    return (
+      <article className="w-full rounded-xl border border-components-panel-border bg-components-panel-bg shadow-xs">
+        <div className="px-4 pt-4 pb-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="flex min-w-48 flex-1 items-center gap-2">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-state-accent-solid text-text-primary-on-surface">
+                <span aria-hidden className="i-custom-vender-workflow-trigger-all size-4" />
+              </span>
+              <h3 className="truncate system-md-semibold text-text-secondary">
+                {t(($) => $['overview.triggerInfo.title'], { ns: 'appOverview' })}
+              </h3>
+              {triggerCount > 0 && (
+                <span className="inline-flex items-center rounded-md bg-components-badge-bg-gray-soft px-1.5 code-xs-regular text-text-tertiary">
+                  {triggerCount}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {triggerCount > 0 && (
+            <div className="mt-3 flex flex-col gap-3">
+              {triggers.map((trigger) => {
+                const isWebhook = trigger.trigger_type === 'trigger-webhook'
+                const isSchedule = trigger.trigger_type === 'trigger-schedule'
+                const infoText = isWebhook
+                  ? trigger.webhook_url
+                  : isSchedule
+                    ? trigger.cron_expression
+                    : ''
+                return (
+                  <div key={trigger.id} className="flex w-full items-center gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="shrink-0">
+                        {getTriggerIcon(trigger, triggerPlugins || [])}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate system-sm-medium text-text-secondary">
+                          {trigger.title}
+                        </div>
+                        {infoText && (
+                          <div className="mt-1 flex h-8 min-w-0 items-center rounded-lg bg-components-input-bg-normal px-2">
+                            <span
+                              className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary"
+                              translate="no"
+                            >
+                              {infoText}
+                            </span>
+                            {isSchedule && trigger.timezone && (
+                              <>
+                                <span className="mx-1.5 h-3.5 w-px shrink-0 bg-divider-regular" />
+                                <span className="shrink-0 system-xs-regular text-text-tertiary">
+                                  {trigger.timezone}
+                                </span>
+                              </>
+                            )}
+                            {isWebhook && <SurfaceCopyButton content={trigger.webhook_url ?? ''} />}
+                            {canEditApp && (isSchedule || isWebhook) && (
+                              <>
+                                <span className="mx-1.5 h-3.5 w-px shrink-0 bg-divider-regular" />
+                                {isSchedule && (
+                                  <Button
+                                    variant="ghost"
+                                    size="small"
+                                    className="size-6 shrink-0 px-0 text-text-tertiary hover:text-text-secondary"
+                                    aria-label={t(($) => $['overview.triggerInfo.editSchedule'], {
+                                      ns: 'appOverview',
+                                    })}
+                                    onClick={() => onOpenEditSchedule(trigger)}
+                                  >
+                                    <span aria-hidden className="i-ri-edit-line size-4" />
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="ghost"
+                                  size="small"
+                                  className="size-6 shrink-0 px-0 text-text-tertiary hover:text-text-secondary"
+                                  aria-label={t(
+                                    ($) =>
+                                      $[
+                                        isSchedule
+                                          ? 'overview.triggerInfo.deleteSchedule'
+                                          : 'overview.triggerInfo.deleteWebhook'
+                                      ],
+                                    { ns: 'appOverview' },
+                                  )}
+                                  onClick={() =>
+                                    isSchedule
+                                      ? onDeleteSchedule(trigger)
+                                      : onDeleteWebhook(trigger)
+                                  }
+                                >
+                                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex h-8 shrink-0 items-center gap-3 self-end">
+                      <span
+                        className={`inline-flex items-center gap-1 system-xs-semibold-uppercase whitespace-nowrap ${
+                          trigger.status === 'enabled'
+                            ? 'text-util-colors-green-green-700'
+                            : 'text-text-tertiary'
+                        }`}
+                      >
+                        <StatusDot
+                          size="small"
+                          status={trigger.status === 'enabled' ? 'success' : 'disabled'}
+                        />
+                        {trigger.status === 'enabled'
+                          ? tAgentV2(($) => $['agentDetail.access.status.inService'])
+                          : tAgentV2(($) => $['agentDetail.access.status.outOfService'])}
+                      </span>
+                      <Switch
+                        checked={trigger.status === 'enabled'}
+                        onCheckedChange={(enabled) => onToggleTrigger(trigger, enabled)}
+                        disabled={!canEditApp}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          {triggerCount === 0 && (
+            <div className="mt-3">
+              <div className="system-xs-regular leading-4 text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.triggerStatusDescription'], {
+                  ns: 'appOverview',
+                })}{' '}
+                <Link
+                  href={docLink('/use-dify/nodes/trigger/overview')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-text-accent hover:underline"
+                >
+                  {t(($) => $['overview.triggerInfo.learnAboutTriggers'], { ns: 'appOverview' })}
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {canEditApp && (
+          <div className="flex min-h-16 flex-wrap items-center gap-2 border-t border-divider-subtle px-4 py-4">
+            <Button
+              variant="secondary"
+              size="medium"
+              className="gap-1.5 px-3"
+              onClick={onOpenCreateSchedule}
+            >
+              <span aria-hidden className="i-ri-time-line size-4" />
+              {t(($) => $['overview.triggerInfo.createSchedule'], { ns: 'appOverview' })}
+            </Button>
+            <Button
+              variant="secondary"
+              size="medium"
+              className="gap-1.5 px-3"
+              onClick={onCreateWebhook}
+              disabled={creatingWebhook}
+            >
+              <span aria-hidden className="i-ri-webhook-line size-4" />
+              {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
+            </Button>
+          </div>
+        )}
+
+        <ScheduleFormDialog
+          key={`${scheduleDialogOpen}-${editingSchedule?.id ?? 'new'}`}
+          open={scheduleDialogOpen}
+          onClose={() => setScheduleDialogOpen(false)}
+          onSubmit={onSubmitSchedule}
+          initialTitle={editingSchedule?.title ?? ''}
+          initialMode={editingSchedule?.mode ?? 'visual'}
+          initialFrequency={editingSchedule?.frequency ?? 'daily'}
+          initialVisualConfig={editingSchedule?.visual_config ?? undefined}
+          initialCron={editingCron}
+          initialTimezone={editingTimezone}
+          isPending={creatingSchedule}
+        />
+
+        <AlertDialog
+          open={!!webhookDeleteTarget}
+          onOpenChange={(open) => !open && setWebhookDeleteTarget(null)}
+        >
+          <AlertDialogContent>
+            <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
+              <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+                {t(($) => $['overview.triggerInfo.deleteWebhook'], { ns: 'appOverview' })}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.deleteWebhookConfirm'], { ns: 'appOverview' })}
+              </AlertDialogDescription>
+            </div>
+            <AlertDialogActions>
+              <AlertDialogCancelButton>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton onClick={onConfirmDeleteWebhook}>
+                {t(($) => $['operation.confirm'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogActions>
+          </AlertDialogContent>
+        </AlertDialog>
+      </article>
     )
   }
 
@@ -486,6 +921,10 @@ function TriggerCard({ appInfo, appId: injectedAppId, onToggleResult }: ITrigger
           open={scheduleDialogOpen}
           onClose={() => setScheduleDialogOpen(false)}
           onSubmit={onSubmitSchedule}
+          initialTitle={editingSchedule?.title ?? ''}
+          initialMode={editingSchedule?.mode ?? 'visual'}
+          initialFrequency={editingSchedule?.frequency ?? 'daily'}
+          initialVisualConfig={editingSchedule?.visual_config ?? undefined}
           initialCron={editingCron}
           initialTimezone={editingTimezone}
           isPending={creatingSchedule}

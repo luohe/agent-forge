@@ -305,6 +305,14 @@ export type AppTrigger = {
   // schedule source fields
   cron_expression?: string | null
   timezone?: string | null
+  mode?: 'cron' | 'visual' | null
+  frequency?: 'hourly' | 'daily' | 'weekly' | 'monthly' | null
+  visual_config?: {
+    on_minute?: number
+    time?: string
+    weekdays?: string[]
+    monthly_days?: (number | 'last')[]
+  } | null
   next_run_at?: number | null
 }
 
@@ -347,12 +355,29 @@ export const useUpdateTriggerStatus = () => {
 export const useCreateSchedule = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'create-schedule'],
-    mutationFn: (payload: { appId: string; cronExpression: string; timezone?: string }) => {
-      const { appId, cronExpression, timezone } = payload
+    mutationFn: (payload: {
+      appId: string
+      title?: string
+      mode?: 'cron' | 'visual'
+      cronExpression?: string
+      timezone?: string
+      frequency?: 'hourly' | 'daily' | 'weekly' | 'monthly'
+      visualConfig?: {
+        on_minute?: number
+        time?: string
+        weekdays?: string[]
+        monthly_days?: (number | 'last')[]
+      }
+    }) => {
+      const { appId, title, mode, cronExpression, timezone, frequency, visualConfig } = payload
       return post<AppTrigger>(`/apps/${appId}/triggers/schedule`, {
         body: {
+          title,
+          mode,
           cron_expression: cronExpression,
           timezone,
+          frequency,
+          visual_config: visualConfig,
         },
       })
     },
@@ -365,14 +390,28 @@ export const useUpdateSchedule = () => {
     mutationFn: (payload: {
       appId: string
       scheduleId: string
+      title?: string
+      mode?: 'cron' | 'visual'
       cronExpression?: string
       timezone?: string
+      frequency?: 'hourly' | 'daily' | 'weekly' | 'monthly'
+      visualConfig?: {
+        on_minute?: number
+        time?: string
+        weekdays?: string[]
+        monthly_days?: (number | 'last')[]
+      }
     }) => {
-      const { appId, scheduleId, cronExpression, timezone } = payload
+      const { appId, scheduleId, title, mode, cronExpression, timezone, frequency, visualConfig } =
+        payload
       return put<AppTrigger>(`/apps/${appId}/triggers/schedule/${scheduleId}`, {
         body: {
+          title,
+          mode,
           cron_expression: cronExpression,
           timezone,
+          frequency,
+          visual_config: visualConfig,
         },
       })
     },

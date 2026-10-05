@@ -16,6 +16,9 @@ class ScheduleConfig(BaseModel):
 
     cron_expression: str
     timezone: str = "UTC"
+    mode: str = "cron"
+    frequency: str | None = None
+    visual_config: dict[str, Any] | None = None
 
 
 class SchedulePlanUpdate(BaseModel):
@@ -23,6 +26,9 @@ class SchedulePlanUpdate(BaseModel):
 
     cron_expression: str | None = None
     timezone: str | None = None
+    mode: str | None = None
+    frequency: str | None = None
+    visual_config: dict[str, Any] | None = None
 
 
 class VisualConfig(BaseModel):

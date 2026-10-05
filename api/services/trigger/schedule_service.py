@@ -42,6 +42,9 @@ class ScheduleService:
             app_id=app_id,
             cron_expression=config.cron_expression,
             timezone=config.timezone,
+            mode=config.mode,
+            frequency=config.frequency,
+            visual_config=config.visual_config,
             next_run_at=next_run_at,
         )
 
@@ -80,6 +83,15 @@ class ScheduleService:
         if updates.timezone is not None:
             schedule.timezone = updates.timezone
             time_fields_updated = True
+
+        if updates.mode is not None:
+            schedule.mode = updates.mode
+
+        if updates.frequency is not None:
+            schedule.frequency = updates.frequency
+
+        if updates.visual_config is not None:
+            schedule.visual_config = updates.visual_config
 
         if time_fields_updated:
             schedule.next_run_at = calculate_next_run_at(

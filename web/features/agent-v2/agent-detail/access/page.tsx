@@ -68,7 +68,11 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
               isLoading={agentQuery.isPending}
             />
             {agentQuery.data?.app_id && (
-              <TriggerCard appInfo={agentQuery.data} appId={agentQuery.data.app_id} />
+              <TriggerCard
+                appInfo={agentQuery.data}
+                appId={agentQuery.data.app_id}
+                variant="surface"
+              />
             )}
           </div>
         </div>

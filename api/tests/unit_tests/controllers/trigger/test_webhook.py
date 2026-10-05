@@ -39,38 +39,24 @@ def _webhook_data():
         "headers": {"Content-Type": "application/json"},
         "query_params": {},
         "body": {"k": "v"},
-        "files": {},
     }
-
-
-def _result(status="succeeded"):
-    from services.system_triggered_session_service import TriggerRunResult
-
-    return TriggerRunResult(
-        session_id="session-1",
-        run_id="run-1",
-        status=status,
-        answer="ok" if status == "succeeded" else "",
-        error=None if status == "succeeded" else '{"code": "provider_error"}',
-        elapsed_time=0.1,
-    )
 
 
 class TestHandleWebhook:
     @patch.object(WebhookService, "trigger_workflow_execution")
     @patch.object(WebhookService, "extract_webhook_data")
     @patch.object(WebhookService, "get_webhook_trigger")
-    def test_success_maps_to_200(self, get_trigger, extract, trigger_exec, client):
+    def test_success_dispatches_and_returns_202(self, get_trigger, extract, trigger_exec, client):
         get_trigger.return_value = (_webhook_trigger(), _app())
         extract.return_value = _webhook_data()
-        trigger_exec.return_value = _result()
+        trigger_exec.return_value = None
 
         resp = client.post("/triggers/webhook/webhook-1", json={"k": "v"})
 
         get_trigger.assert_called_once_with("webhook-1")
-        assert resp.status_code == 200
-        assert resp.get_json()["status"] == "success"
-        assert resp.get_json()["session_id"] == "session-1"
+        trigger_exec.assert_called_once()
+        assert resp.status_code == 202
+        assert resp.get_json()["status"] == "accepted"
 
     @patch.object(WebhookService, "trigger_workflow_execution")
     @patch.object(WebhookService, "extract_webhook_data")
@@ -102,9 +88,9 @@ class TestHandleWebhookDebug:
     def test_debug_skips_enabled_check(self, get_trigger, extract, trigger_exec, client):
         get_trigger.return_value = (_webhook_trigger(), _app())
         extract.return_value = _webhook_data()
-        trigger_exec.return_value = _result()
+        trigger_exec.return_value = None
 
         resp = client.post("/triggers/webhook-debug/webhook-1", json={"k": "v"})
 
         get_trigger.assert_called_once_with("webhook-1", is_debug=True)
-        assert resp.status_code == 200
+        assert resp.status_code == 202

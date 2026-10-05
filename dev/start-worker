@@ -106,7 +106,7 @@ if [[ -z "${QUEUES}" ]]; then
 
   # The legacy workflow execution queues were removed with the Dify workflow engine.
   # Keep only queues owned by the remaining platform services.
-  QUEUES="dataset,dataset_summary,priority_dataset,priority_pipeline,pipeline,mail,ops_trace,app_deletion,plugin,conversation,schedule_poller,schedule_executor,trigger_refresh_executor,retention,agent_app"
+  QUEUES="dataset,dataset_summary,priority_dataset,priority_pipeline,pipeline,mail,ops_trace,app_deletion,plugin,conversation,schedule_poller,schedule_executor,trigger_refresh_executor,triggered_workflow_dispatcher,retention,agent_app"
 
   echo "No queues specified, using edition-based defaults: ${QUEUES}"
 else
