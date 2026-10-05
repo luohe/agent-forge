@@ -7,91 +7,38 @@ to avoid blocking the main request thread.
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+import re
+from collections.abc import Mapping
+from typing import Any
 
 from celery import shared_task
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.db.session_factory import session_factory
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.entities.request import TriggerInvokeEventResponse
 from core.plugin.impl.exc import PluginInvokeError
-from core.trigger.constants import TRIGGER_PLUGIN_NODE_TYPE
 from core.trigger.debug.event_bus import TriggerDebugEventBus
 from core.trigger.debug.events import PluginTriggerDebugEvent, build_plugin_pool_key
 from core.trigger.entities.entities import TriggerProviderEntity
 from core.trigger.provider import PluginTriggerProviderController
 from core.trigger.trigger_manager import TriggerManager
 from enums.quota_type import QuotaType
-from graphon.enums import WorkflowExecutionStatus
-from models.enums import (
-    AppTriggerType,
-    CreatorUserRole,
-    EndUserType,
-    WorkflowRunTriggeredFrom,
-    WorkflowTriggerStatus,
-)
-from models.model import App, EndUser
+from models import App
 from models.provider_ids import TriggerProviderID
-from models.trigger import TriggerSubscription, WorkflowPluginTrigger, WorkflowTriggerLog
-from models.workflow import Workflow, WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun
-from services.end_user_service import EndUserService
+from models.trigger import AppTrigger, TriggerSubscription
+from services.agent_runtime_composition import build_system_triggered_session_service
 from services.errors.app import QuotaExceededError
 from services.quota_service import QuotaService, unlimited
+from services.system_triggered_session_service import (
+    AgentServiceRunError,
+    TriggerContext,
+    _resolve_tenant_owner,
+)
 from services.trigger.app_trigger_service import AppTriggerService
 from services.trigger.trigger_provider_service import TriggerProviderService
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from services.trigger.trigger_subscription_operator_service import TriggerSubscriptionOperatorService
-
-if TYPE_CHECKING:
-    pass
-
-
-# Stub types for removed workflow modules
-class PluginTriggerMetadata:
-    """Stub for removed services.workflow.entities.PluginTriggerMetadata"""
-
-    def __init__(self, **kwargs: Any) -> None:
-        for k, v in kwargs.items():
-            setattr(self, k, v)
-
-    def model_dump_json(self) -> str:
-        import json
-
-        return json.dumps(dict(self.__dict__))
-
-
-class PluginTriggerData:
-    """Stub for removed services.workflow.entities.PluginTriggerData"""
-
-    def __init__(self, **kwargs: Any) -> None:
-        for k, v in kwargs.items():
-            setattr(self, k, v)
-
-    def model_dump_json(self) -> str:
-        import json
-
-        return json.dumps(dict(self.__dict__))
-
-
-class PluginTriggerDispatchData:
-    """Stub for removed services.workflow.entities.PluginTriggerDispatchData"""
-
-    @classmethod
-    def model_validate(cls, data: Any) -> "PluginTriggerDispatchData":
-        obj = cls()
-        if isinstance(data, dict):
-            for k, v in data.items():
-                setattr(obj, k, v)
-        return obj
-
-    def __init__(self, **kwargs: Any) -> None:
-        for k, v in kwargs.items():
-            setattr(self, k, v)
-
 
 logger = logging.getLogger(__name__)
 
@@ -142,133 +89,24 @@ def dispatch_trigger_debug_event(
         return 0
 
 
-def _get_published_workflows_by_app_ids(
-    session: Session, subscribers: Sequence[WorkflowPluginTrigger]
-) -> Mapping[str, Workflow]:
-    """Get current published workflows through apps.workflow_id."""
-    app_ids = {trigger.app_id for trigger in subscribers}
-    tenant_ids = {trigger.tenant_id for trigger in subscribers}
-    if not app_ids or not tenant_ids:
-        return {}
-
-    workflows = session.scalars(
-        select(Workflow)
-        .join(App, App.workflow_id == Workflow.id)
-        .where(
-            App.id.in_(app_ids),
-            App.tenant_id.in_(tenant_ids),
-            App.workflow_id.isnot(None),
-            Workflow.app_id == App.id,
-            Workflow.tenant_id == App.tenant_id,
-            Workflow.version != Workflow.VERSION_DRAFT,
-        )
-    ).all()
-    return {w.app_id: w for w in workflows}
+_EVENT_TEMPLATE_RE = re.compile(r"\{\{\s*event\.([\w.-]+)\s*\}\}")
 
 
-def _record_trigger_failure_log(
-    *,
-    session: Session,
-    workflow: Workflow,
-    plugin_trigger: WorkflowPluginTrigger,
-    subscription: TriggerSubscription,
-    trigger_metadata: PluginTriggerMetadata,
-    end_user: EndUser | None,
-    error_message: str,
-    event_name: str,
-    request_id: str,
-) -> None:
+def _render_prompt_template(template: str, variables: Mapping[str, Any]) -> str:
+    """Fill ``{{event.xxx}}`` placeholders from the event's ``variables``.
+
+    Each placeholder name is looked up as a top-level key of ``variables``
+    (nesting is not modelled; provider events are flat). A missing key is left
+    as-is rather than blanked, so a stale template never silently loses text.
     """
-    Persist a workflow run, workflow app log, and trigger log entry for failed trigger invocations.
-    """
-    now = datetime.now(UTC)
-    if end_user:
-        created_by_role = CreatorUserRole.END_USER
-        created_by = end_user.id
-    else:
-        created_by_role = CreatorUserRole.ACCOUNT
-        created_by = subscription.user_id
+    def _replace(match: re.Match) -> str:
+        key = match.group(1)
+        value = variables.get(key, None)
+        if value is None:
+            return match.group(0)
+        return str(value)
 
-    failure_inputs = {
-        "event_name": event_name,
-        "subscription_id": subscription.id,
-        "request_id": request_id,
-        "plugin_trigger_id": plugin_trigger.id,
-    }
-
-    workflow_run = WorkflowRun(
-        tenant_id=workflow.tenant_id,
-        app_id=workflow.app_id,
-        workflow_id=workflow.id,
-        type=workflow.type,
-        triggered_from=WorkflowRunTriggeredFrom.PLUGIN.value,
-        version=workflow.version,
-        graph=workflow.graph,
-        inputs=json.dumps(failure_inputs),
-        status=WorkflowExecutionStatus.FAILED.value,
-        outputs="{}",
-        error=error_message,
-        elapsed_time=0.0,
-        total_tokens=0,
-        total_steps=0,
-        created_by_role=created_by_role,
-        created_by=created_by,
-        created_at=now,
-        finished_at=now,
-        exceptions_count=0,
-    )
-    session.add(workflow_run)
-    session.flush()
-
-    workflow_app_log = WorkflowAppLog(
-        tenant_id=workflow.tenant_id,
-        app_id=workflow.app_id,
-        workflow_id=workflow.id,
-        workflow_run_id=workflow_run.id,
-        created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
-        created_by_role=created_by_role,
-        created_by=created_by,
-    )
-    session.add(workflow_app_log)
-
-    dispatcher_queue_name = "workflow_engine_removed"
-
-    trigger_data = PluginTriggerData(
-        app_id=plugin_trigger.app_id,
-        tenant_id=subscription.tenant_id,
-        workflow_id=workflow.id,
-        root_node_id=plugin_trigger.node_id,
-        inputs={},
-        trigger_metadata=trigger_metadata,
-        plugin_id=subscription.provider_id,
-        endpoint_id=subscription.endpoint_id,
-    )
-
-    trigger_log = WorkflowTriggerLog(
-        tenant_id=workflow.tenant_id,
-        app_id=workflow.app_id,
-        workflow_id=workflow.id,
-        workflow_run_id=workflow_run.id,
-        root_node_id=plugin_trigger.node_id,
-        trigger_metadata=trigger_metadata.model_dump_json(),
-        trigger_type=AppTriggerType.TRIGGER_PLUGIN,
-        trigger_data=trigger_data.model_dump_json(),
-        inputs=json.dumps({}),
-        status=WorkflowTriggerStatus.FAILED,
-        error=error_message,
-        queue_name=dispatcher_queue_name,
-        retry_count=0,
-        created_by_role=created_by_role,
-        created_by=created_by,
-        triggered_at=now,
-        finished_at=now,
-        elapsed_time=0.0,
-        total_tokens=0,
-        outputs=None,
-        celery_task_id=None,
-    )
-    session.add(trigger_log)
-    session.commit()
+    return _EVENT_TEMPLATE_RE.sub(_replace, template)
 
 
 def dispatch_triggered_workflow(
@@ -277,178 +115,139 @@ def dispatch_triggered_workflow(
     event_name: str,
     request_id: str,
 ) -> int:
-    """Process triggered workflows.
+    """Dispatch a plugin trigger event to the bound Agent sessions.
 
-    Args:
-        subscription: The trigger subscription
-        event: The trigger entity that was activated
-        request_id: The ID of the stored request in storage system
+    One subscription broadcasts to every enabled agent binding (``AppTrigger``
+    row with ``trigger_type=plugin``). For each binding this task:
+
+    1. resolves the owning app and tenant owner,
+    2. invokes the provider trigger event to obtain ``variables`` + ``cancelled``,
+    3. renders the binding's editable ``prompt`` template against those variables,
+    4. builds a ``TriggerContext(trigger_type="plugin")`` and runs one blocking
+       Agent Session via the shared bridge.
     """
     request = TriggerHttpRequestCachingService.get_request(request_id)
     payload = TriggerHttpRequestCachingService.get_payload(request_id)
 
-    subscribers: list[WorkflowPluginTrigger] = TriggerSubscriptionOperatorService.get_subscriber_triggers(
-        tenant_id=subscription.tenant_id, subscription_id=subscription.id, event_name=event_name
+    subscribers: list[AppTrigger] = TriggerSubscriptionOperatorService.get_subscriber_triggers(
+        tenant_id=subscription.tenant_id, subscription_id=subscription.id
     )
     if not subscribers:
         logger.warning(
-            "No workflows found for trigger event '%s' in subscription '%s'",
+            "No bound agents for trigger event '%s' in subscription '%s'",
             event_name,
             subscription.id,
         )
         return 0
 
-    dispatched_count = 0
     provider_controller: PluginTriggerProviderController = TriggerManager.get_trigger_provider(
         tenant_id=subscription.tenant_id, provider_id=TriggerProviderID(subscription.provider_id)
     )
     trigger_entity: TriggerProviderEntity = provider_controller.entity
 
-    # Ensure expire_on_commit is set to False to remain workflows available
-    with session_factory.create_session() as session:
-        workflows: Mapping[str, Workflow] = _get_published_workflows_by_app_ids(session, subscribers)
-
-    end_users: Mapping[str, EndUser] = EndUserService.create_end_user_batch(
-        type=EndUserType.TRIGGER,
-        tenant_id=subscription.tenant_id,
-        app_ids=[plugin_trigger.app_id for plugin_trigger in subscribers],
-        user_id=user_id,
-    )
-
-    for plugin_trigger in subscribers:
-        workflow: Workflow | None = workflows.get(plugin_trigger.app_id)
-        if not workflow:
-            logger.error(
-                "Workflow not found for app %s",
-                plugin_trigger.app_id,
-            )
-            continue
-
-        event_node = None
-        for node_id, node_config in workflow.walk_nodes(TRIGGER_PLUGIN_NODE_TYPE):
-            if node_id == plugin_trigger.node_id:
-                event_node = node_config
-                break
-
-        if not event_node:
-            logger.error("Trigger event node not found for app %s", plugin_trigger.app_id)
-            continue
-
-        trigger_metadata = PluginTriggerMetadata(
-            plugin_unique_identifier=provider_controller.plugin_unique_identifier or "",
-            endpoint_id=subscription.endpoint_id,
-            provider_id=subscription.provider_id,
-            event_name=event_name,
-            icon_filename=trigger_entity.identity.icon or "",
-            icon_dark_filename=trigger_entity.identity.icon_dark or "",
-        )
-
+    # One scope per binding: quota is reserved per tenant, then each binding
+    # invokes the provider and runs its own session. Reusing the same request +
+    # payload + provider entity across bindings avoids repeated decryption.
+    dispatched_count = 0
+    for app_trigger in subscribers:
         quota_charge = unlimited()
         try:
             quota_charge = QuotaService.reserve(QuotaType.TRIGGER, subscription.tenant_id)
         except QuotaExceededError:
             AppTriggerService.mark_tenant_triggers_rate_limited(subscription.tenant_id)
-            logger.info("Tenant %s rate limited, skipping plugin trigger %s", subscription.tenant_id, plugin_trigger.id)
+            logger.info(
+                "Tenant %s rate limited, skipping plugin trigger %s", subscription.tenant_id, app_trigger.id
+            )
             return dispatched_count
 
-        # TriggerEventNodeData was removed with the workflow engine.
-        # Parse the event_node dict directly to extract parameters.
-        node_data_dict: dict = event_node if isinstance(event_node, dict) else {}
-        invoke_response: TriggerInvokeEventResponse | None = None
-
         with session_factory.create_session() as session:
+            app_model = session.get(App, app_trigger.app_id)
+            if app_model is None:
+                quota_charge.refund()
+                logger.error("App gone for plugin trigger %s (app %s)", app_trigger.id, app_trigger.app_id)
+                continue
             try:
-                # Resolve parameters from the raw node config
-                raw_params = node_data_dict.get("parameters", {})
-                resolved_params = {}
-                if isinstance(raw_params, dict):
-                    resolved_params = raw_params
-                invoke_response = TriggerManager.invoke_trigger_event(
-                    tenant_id=subscription.tenant_id,
-                    user_id=user_id,
-                    provider_id=TriggerProviderID(subscription.provider_id),
-                    event_name=event_name,
-                    parameters=resolved_params,
-                    credentials=subscription.credentials,
-                    credential_type=CredentialType.of(subscription.credential_type),
-                    subscription=subscription.to_entity(),
-                    request=request,
-                    payload=payload,
-                )
-            except PluginInvokeError as e:
-                quota_charge.refund()
-
-                error_message = e.to_user_friendly_error(plugin_name=trigger_entity.identity.name)
-                try:
-                    end_user = end_users.get(plugin_trigger.app_id)
-                    _record_trigger_failure_log(
-                        session=session,
-                        workflow=workflow,
-                        plugin_trigger=plugin_trigger,
-                        subscription=subscription,
-                        trigger_metadata=trigger_metadata,
-                        end_user=end_user,
-                        error_message=error_message,
-                        event_name=event_name,
-                        request_id=request_id,
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to record trigger failure log for app %s",
-                        plugin_trigger.app_id,
-                    )
-                continue
-            except Exception:
-                quota_charge.refund()
-
-                logger.exception(
-                    "Failed to invoke trigger event for app %s",
-                    plugin_trigger.app_id,
-                )
-                continue
-
-            if invoke_response is not None and invoke_response.cancelled:
-                quota_charge.refund()
-
-                logger.info(
-                    "Trigger ignored for app %s with trigger event %s",
-                    plugin_trigger.app_id,
-                    event_name,
-                )
-                continue
-
-            # Create trigger data for async execution
-            trigger_data = PluginTriggerData(
-                app_id=plugin_trigger.app_id,
-                tenant_id=subscription.tenant_id,
-                workflow_id=workflow.id,
-                root_node_id=plugin_trigger.node_id,
-                plugin_id=subscription.provider_id,
-                endpoint_id=subscription.endpoint_id,
-                inputs=invoke_response.variables,
-                trigger_metadata=trigger_metadata,
-            )
-
-            # Trigger async workflow
-            try:
-                end_user = end_users.get(plugin_trigger.app_id)
-                if not end_user:
-                    raise ValueError(f"End user not found for app {plugin_trigger.app_id}")
-
-                raise NotImplementedError("Workflow engine removed")
-            except NotImplementedError:
+                owner = _resolve_tenant_owner(session, app_model.tenant_id)
+            except AgentServiceRunError as exc:
                 quota_charge.refund()
                 logger.warning(
-                    "Workflow engine removed, cannot trigger workflow for app %s",
-                    plugin_trigger.app_id,
+                    "No tenant owner for plugin trigger %s (tenant %s): %s",
+                    app_trigger.id,
+                    app_model.tenant_id,
+                    exc,
                 )
-            except Exception:
-                quota_charge.refund()
+                continue
 
-                logger.exception(
-                    "Failed to trigger workflow for app %s",
-                    plugin_trigger.app_id,
-                )
+        try:
+            invoke_response: TriggerInvokeEventResponse = TriggerManager.invoke_trigger_event(
+                tenant_id=subscription.tenant_id,
+                user_id=user_id,
+                provider_id=TriggerProviderID(subscription.provider_id),
+                event_name=event_name,
+                parameters={},
+                credentials=subscription.credentials,
+                credential_type=CredentialType.of(subscription.credential_type),
+                subscription=subscription.to_entity(),
+                request=request,
+                payload=payload,
+            )
+        except PluginInvokeError as exc:
+            quota_charge.refund()
+            logger.exception(
+                "Plugin invoke failed for app %s (event %s): %s",
+                app_trigger.app_id,
+                event_name,
+                exc.to_user_friendly_error(plugin_name=trigger_entity.identity.name),
+            )
+            continue
+        except Exception:
+            quota_charge.refund()
+            logger.exception("Failed to invoke trigger event for app %s", app_trigger.app_id)
+            continue
+
+        if invoke_response.cancelled:
+            quota_charge.refund()
+            logger.info(
+                "Trigger ignored for app %s with trigger event %s", app_trigger.app_id, event_name
+            )
+            continue
+
+        variables = dict(invoke_response.variables or {})
+        text = _render_prompt_template(app_trigger.prompt or "", variables)
+        if not text.strip():
+            # A bound agent without a prompt falls back to the raw event payload,
+            # so a blank template never yields an empty Agent input.
+            text = json.dumps(variables, ensure_ascii=False)
+
+        context = TriggerContext(
+            trigger_type="plugin",
+            text=text,
+            metadata={
+                "provider_id": subscription.provider_id,
+                "endpoint_id": subscription.endpoint_id,
+                "event_name": event_name,
+                "subscription_id": subscription.id,
+                "event_variables": variables,
+            },
+            session_id=None,
+            timeout=dify_config.PLUGIN_TRIGGER_TIMEOUT,
+        )
+
+        try:
+            result = build_system_triggered_session_service().run(app_model, owner, context)
+        except Exception:
+            quota_charge.refund()
+            logger.exception("Failed to run Agent session for plugin trigger %s", app_trigger.id)
+            continue
+
+        dispatched_count += 1
+        logger.info(
+            "Dispatched plugin trigger %s to app %s: session %s (%s)",
+            app_trigger.id,
+            app_trigger.app_id,
+            result.session_id,
+            result.status,
+        )
 
     return dispatched_count
 
@@ -506,15 +305,15 @@ def dispatch_triggered_workflows_async(
     Returns:
         dict: Execution result with status and dispatched trigger count
     """
-    dispatch_params: PluginTriggerDispatchData = PluginTriggerDispatchData.model_validate(dispatch_data)
-    user_id = dispatch_params.user_id
-    tenant_id = dispatch_params.tenant_id
-    endpoint_id = dispatch_params.endpoint_id
-    provider_id = dispatch_params.provider_id
-    subscription_id = dispatch_params.subscription_id
-    timestamp = dispatch_params.timestamp
-    events = dispatch_params.events
-    request_id = dispatch_params.request_id
+    dispatch_params: Mapping[str, Any] = dispatch_data
+    user_id = dispatch_params["user_id"]
+    tenant_id = dispatch_params["tenant_id"]
+    endpoint_id = dispatch_params["endpoint_id"]
+    provider_id = dispatch_params["provider_id"]
+    subscription_id = dispatch_params["subscription_id"]
+    timestamp = dispatch_params["timestamp"]
+    events = dispatch_params["events"]
+    request_id = dispatch_params["request_id"]
 
     try:
         logger.info(

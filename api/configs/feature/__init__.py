@@ -1416,6 +1416,10 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Total timeout in seconds for a single system-triggered webhook Agent run",
         default=600,
     )
+    PLUGIN_TRIGGER_TIMEOUT: int = Field(
+        description="Total timeout in seconds for a single system-triggered plugin Agent run",
+        default=600,
+    )
 
     # API token last_used_at batch update
     ENABLE_API_TOKEN_LAST_USED_UPDATE_TASK: bool = Field(

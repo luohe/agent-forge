@@ -55,7 +55,7 @@ class TriggerContext:
     means first create; a non-None value reuses that session for a follow-up run.
     """
 
-    trigger_type: Literal["schedule", "webhook"]
+    trigger_type: Literal["schedule", "webhook", "plugin"]
     text: str
     metadata: dict[str, Any]
     session_id: str | None = None
@@ -141,6 +141,7 @@ class CeleryMeta:
 _TRIGGER_TYPE = {
     "schedule": AppTriggerType.SCHEDULE,
     "webhook": AppTriggerType.WEBHOOK,
+    "plugin": AppTriggerType.PLUGIN,
 }
 
 

@@ -87,7 +87,6 @@ def app_model(
     from models.trigger import (
         AppTrigger,
         TriggerSubscription,
-        WorkflowPluginTrigger,
         WorkflowSchedulePlan,
         WorkflowTriggerLog,
         WorkflowWebhookTrigger,
@@ -97,7 +96,6 @@ def app_model(
     db_session_with_containers.execute(delete(WorkflowTriggerLog).where(WorkflowTriggerLog.app_id == app.id))
     db_session_with_containers.execute(delete(WorkflowSchedulePlan).where(WorkflowSchedulePlan.app_id == app.id))
     db_session_with_containers.execute(delete(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.app_id == app.id))
-    db_session_with_containers.execute(delete(WorkflowPluginTrigger).where(WorkflowPluginTrigger.app_id == app.id))
     db_session_with_containers.execute(delete(AppTrigger).where(AppTrigger.app_id == app.id))
     db_session_with_containers.execute(delete(TriggerSubscription).where(TriggerSubscription.tenant_id == tenant.id))
     db_session_with_containers.execute(delete(Workflow).where(Workflow.app_id == app.id))

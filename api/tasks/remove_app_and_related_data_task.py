@@ -43,7 +43,7 @@ from models import (
     WorkflowSchedulePlan,
 )
 from models.tools import WorkflowToolProvider
-from models.trigger import WorkflowPluginTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
+from models.trigger import WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import (
     ConversationVariable,
@@ -91,7 +91,6 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
         _delete_conversation_variables(app_id=app_id)
         _delete_draft_variables(app_id)
         _delete_app_triggers(tenant_id, app_id)
-        _delete_workflow_plugin_triggers(tenant_id, app_id)
         _delete_workflow_webhook_triggers(tenant_id, app_id)
         _delete_workflow_schedule_plans(tenant_id, app_id)
         _delete_workflow_trigger_logs(tenant_id, app_id)
@@ -783,22 +782,6 @@ def _delete_app_triggers(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_app_trigger,
         "app trigger",
-    )
-
-
-def _delete_workflow_plugin_triggers(tenant_id: str, app_id: str):
-    def del_plugin_trigger(session, trigger_id: str):
-        session.execute(
-            delete(WorkflowPluginTrigger)
-            .where(WorkflowPluginTrigger.id == trigger_id)
-            .execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from workflow_plugin_triggers where tenant_id=:tenant_id and app_id=:app_id limit 1000""",
-        {"tenant_id": tenant_id, "app_id": app_id},
-        del_plugin_trigger,
-        "workflow plugin trigger",
     )
 
 

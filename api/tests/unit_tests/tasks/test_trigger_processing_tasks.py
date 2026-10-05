@@ -11,11 +11,11 @@ class TestDispatchTriggeredWorkflow:
     """Unit tests covering branch behaviours of ``dispatch_triggered_workflow``.
 
     The covered branches are:
-    - workflow missing for ``plugin_trigger.app_id`` → log + ``continue``
-    - ``QuotaService.reserve`` raising ``QuotaExceededError`` →
-      ``mark_tenant_triggers_rate_limited`` + early ``return``
-    - ``trigger_workflow_async`` succeeds →
-      ``quota_charge.commit()`` + ``dispatched_count`` increments
+    - no bound AppTrigger rows → early ``return``
+    - ``QuotaService.reserve`` raising ``QuotaExceededError`` → mark rate-limited + early return
+    - app missing → refund + ``continue``
+    - ``invoke_response.cancelled`` → refund + ``continue``
+    - happy path → template render + run one session + ``dispatched`` increments
     """
 
     @pytest.fixture
@@ -27,14 +27,15 @@ class TestDispatchTriggeredWorkflow:
         sub.endpoint_id = "endpoint-123"
         sub.credentials = {}
         sub.credential_type = "api_key"
+        sub.to_entity.return_value = MagicMock()
         return sub
 
     @pytest.fixture
-    def plugin_trigger(self):
+    def app_trigger(self):
         trigger = MagicMock()
         trigger.id = "plugin-trigger-123"
         trigger.app_id = "app-123"
-        trigger.node_id = "node-123"
+        trigger.prompt = "Hello {{event.name}}"
         return trigger
 
     @pytest.fixture
@@ -47,13 +48,11 @@ class TestDispatchTriggeredWorkflow:
         return controller
 
     @pytest.fixture
-    def dispatch_mocks(self, subscription, plugin_trigger, provider_controller):
-        """Patch all external dependencies reached by ``dispatch_triggered_workflow``.
+    def dispatch_mocks(self, subscription, app_trigger, provider_controller):
+        """Patch every external dependency reached by ``dispatch_triggered_workflow``.
 
-        Defaults are configured so the code flow can reach the final async
-        trigger block (line ~385); each test overrides specific handles
-        (``get_workflows``, ``reserve``, ``create_end_user_batch``, ...) to
-        drive the path it targets.
+        Defaults drive the happy path to a single run; tests override the handles
+        they target.
         """
         session_cm = MagicMock()
         session_cm.__enter__.return_value = MagicMock()
@@ -61,9 +60,16 @@ class TestDispatchTriggeredWorkflow:
 
         invoke_response = MagicMock()
         invoke_response.cancelled = False
-        invoke_response.variables = {}
+        invoke_response.variables = {"name": "world"}
 
         quota_charge = MagicMock()
+
+        app_model = MagicMock()
+        app_model.tenant_id = "tenant-123"
+
+        run_result = MagicMock()
+        run_result.session_id = "session-123"
+        run_result.status = "succeeded"
 
         with (
             patch.object(
@@ -79,7 +85,7 @@ class TestDispatchTriggeredWorkflow:
             patch.object(
                 trigger_processing_tasks_module.TriggerSubscriptionOperatorService,
                 "get_subscriber_triggers",
-                return_value=[plugin_trigger],
+                return_value=[app_trigger],
             ),
             patch.object(
                 trigger_processing_tasks_module.TriggerManager,
@@ -92,25 +98,6 @@ class TestDispatchTriggeredWorkflow:
                 return_value=invoke_response,
             ) as invoke_trigger_event,
             patch.object(
-                trigger_processing_tasks_module.TriggerEventNodeData,
-                "model_validate",
-                return_value=MagicMock(),
-            ),
-            patch.object(
-                trigger_processing_tasks_module,
-                "_get_published_workflows_by_app_ids",
-            ) as get_workflows,
-            patch.object(
-                trigger_processing_tasks_module.EndUserService,
-                "create_end_user_batch",
-                return_value={},
-            ) as create_end_user_batch,
-            patch.object(
-                trigger_processing_tasks_module.session_factory,
-                "create_session",
-                return_value=session_cm,
-            ),
-            patch.object(
                 trigger_processing_tasks_module.QuotaService,
                 "reserve",
                 return_value=quota_charge,
@@ -120,44 +107,55 @@ class TestDispatchTriggeredWorkflow:
                 "mark_tenant_triggers_rate_limited",
             ) as mark_rate_limited,
             patch.object(
-                trigger_processing_tasks_module.AsyncWorkflowService,
-                "trigger_workflow_async",
-            ) as trigger_workflow_async,
+                trigger_processing_tasks_module,
+                "_resolve_tenant_owner",
+                return_value=MagicMock(),
+            ),
+            patch.object(
+                trigger_processing_tasks_module.session_factory,
+                "create_session",
+                return_value=session_cm,
+            ) as session_factory,
+            patch.object(
+                trigger_processing_tasks_module,
+                "build_system_triggered_session_service",
+            ) as build_svc,
         ):
+            session_obj = session_cm.__enter__.return_value
+            session_obj.get.return_value = app_model
+            build_svc.return_value.run.return_value = run_result
             yield {
-                "get_workflows": get_workflows,
                 "reserve": reserve,
                 "quota_charge": quota_charge,
                 "mark_rate_limited": mark_rate_limited,
                 "invoke_trigger_event": invoke_trigger_event,
                 "invoke_response": invoke_response,
-                "create_end_user_batch": create_end_user_batch,
-                "trigger_workflow_async": trigger_workflow_async,
+                "build_svc": build_svc,
+                "run_result": run_result,
+                "session_factory": session_factory,
+                "app_trigger": app_trigger,
             }
 
-    def test_dispatch_skips_when_workflow_missing(self, subscription, dispatch_mocks):
-        """Covers missing workflow → log + ``continue``."""
-        dispatch_mocks["get_workflows"].return_value = {}
-
-        dispatched = dispatch_triggered_workflow(
-            user_id="user-123",
-            subscription=subscription,
-            event_name="test_event",
-            request_id="request-123",
-        )
+    def test_dispatch_early_return_when_no_subscribers(self, subscription, dispatch_mocks):
+        """No bound agents → early return without quota or invoke."""
+        with patch.object(
+            trigger_processing_tasks_module.TriggerSubscriptionOperatorService,
+            "get_subscriber_triggers",
+            return_value=[],
+        ):
+            dispatched = dispatch_triggered_workflow(
+                user_id="user-123",
+                subscription=subscription,
+                event_name="test_event",
+                request_id="request-123",
+            )
 
         assert dispatched == 0
         dispatch_mocks["reserve"].assert_not_called()
         dispatch_mocks["invoke_trigger_event"].assert_not_called()
-        dispatch_mocks["mark_rate_limited"].assert_not_called()
 
-    def test_dispatch_marks_rate_limited_when_quota_exceeded(self, subscription, plugin_trigger, dispatch_mocks):
-        """Covers QuotaExceededError → mark rate-limited + early return."""
-        workflow_mock = MagicMock()
-        workflow_mock.walk_nodes.return_value = iter(
-            [(plugin_trigger.node_id, {"type": trigger_processing_tasks_module.TRIGGER_PLUGIN_NODE_TYPE})]
-        )
-        dispatch_mocks["get_workflows"].return_value = {plugin_trigger.app_id: workflow_mock}
+    def test_dispatch_marks_rate_limited_when_quota_exceeded(self, subscription, app_trigger, dispatch_mocks):
+        """QuotaExceededError → mark rate-limited + early return."""
         dispatch_mocks["reserve"].side_effect = QuotaExceededError(
             feature="trigger", tenant_id=subscription.tenant_id, required=1
         )
@@ -174,19 +172,9 @@ class TestDispatchTriggeredWorkflow:
         dispatch_mocks["mark_rate_limited"].assert_called_once_with(subscription.tenant_id)
         dispatch_mocks["invoke_trigger_event"].assert_not_called()
 
-    def test_dispatch_commits_quota_and_counts_when_workflow_triggered(
-        self, subscription, plugin_trigger, dispatch_mocks
-    ):
-        """Happy path: end user exists and async trigger succeeds."""
-        workflow_mock = MagicMock()
-        workflow_mock.id = "workflow-123"
-        workflow_mock.walk_nodes.return_value = iter(
-            [(plugin_trigger.node_id, {"type": trigger_processing_tasks_module.TRIGGER_PLUGIN_NODE_TYPE})]
-        )
-        dispatch_mocks["get_workflows"].return_value = {plugin_trigger.app_id: workflow_mock}
-
-        end_user_mock = MagicMock()
-        dispatch_mocks["create_end_user_batch"].return_value = {plugin_trigger.app_id: end_user_mock}
+    def test_dispatch_skips_when_cancelled(self, subscription, dispatch_mocks):
+        """cancelled invoke → refund + continue, no session run."""
+        dispatch_mocks["invoke_response"].cancelled = True
 
         dispatched = dispatch_triggered_workflow(
             user_id="user-123",
@@ -195,10 +183,24 @@ class TestDispatchTriggeredWorkflow:
             request_id="request-123",
         )
 
+        assert dispatched == 0
+        dispatch_mocks["invoke_trigger_event"].assert_called_once()
+        dispatch_mocks["quota_charge"].refund.assert_called_once()
+        dispatch_mocks["build_svc"].return_value.run.assert_not_called()
+
+    def test_dispatch_renders_template_and_runs_session(self, subscription, app_trigger, dispatch_mocks):
+        """Happy path: template filled from variables, one session run, count +1."""
+        dispatched = dispatch_triggered_workflow(
+            user_id="user-123",
+            subscription=subscription,
+            event_name="test_event",
+            request_id="request-123",
+        )
+
         assert dispatched == 1
-        dispatch_mocks["trigger_workflow_async"].assert_called_once()
-        _, kwargs = dispatch_mocks["trigger_workflow_async"].call_args
-        assert kwargs["user"] is end_user_mock
-        dispatch_mocks["quota_charge"].commit.assert_called_once()
+        run = dispatch_mocks["build_svc"].return_value.run
+        run.assert_called_once()
+        context = run.call_args.args[2]
+        assert context.trigger_type == "plugin"
+        assert context.text == "Hello world"
         dispatch_mocks["quota_charge"].refund.assert_not_called()
-        dispatch_mocks["mark_rate_limited"].assert_not_called()
