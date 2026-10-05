@@ -26,7 +26,7 @@ export const fileKey = fileMetadataKey
 export const fileRawKey = (identity: WorkspaceCacheIdentity, path: string, revision: string) =>
   [...workspaceRootKey(identity), 'raw', path, revision] as const
 
-function isPathInSubtree(candidate: string, root: string) {
+export function isPathInSubtree(candidate: string, root: string) {
   return candidate === root || candidate.startsWith(`${root}/`)
 }
 

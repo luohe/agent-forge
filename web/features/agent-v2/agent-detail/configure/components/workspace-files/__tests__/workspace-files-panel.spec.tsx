@@ -471,6 +471,60 @@ describe('WorkspaceFilesPanel', () => {
     ).toBeInTheDocument()
   })
 
+  it('does not resurrect stale children when a directory is recreated under the same name', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    // Delete the archive directory (recursive confirm).
+    const directory = await screen.findByRole('treeitem', { name: 'archive' })
+    fireEvent.contextMenu(directory)
+    await user.click(
+      await screen.findByRole('menuitem', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.delete',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.delete' }),
+    )
+    await waitFor(() => expect(mocks.deleteDirectory).toHaveBeenCalled())
+
+    // After deletion the backend recreates the same-named directory empty: the
+    // root still lists `archive`, but `listDirectory('archive')` no longer
+    // returns the old `nested.md`. If the headless-tree children cache were not
+    // cleared, expanding the recreated directory would surface the stale file.
+    vi.mocked(transport.listDirectory).mockImplementation(async (path: string) => ({
+      entries: path === 'archive' ? [] : path === '' ? entries : [],
+      next_cursor: null,
+      path,
+      truncated: false,
+    }))
+    mocks.createDirectory.mockResolvedValue({
+      mtime: 1,
+      name: 'archive',
+      path: 'archive',
+      revision: '',
+      size: null,
+      type: 'directory' as const,
+    })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.newDirectory',
+      }),
+    )
+    await user.type(
+      screen.getByRole('textbox', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.newDirectory',
+      }),
+      'archive{Enter}',
+    )
+    await waitFor(() => expect(mocks.createDirectory).toHaveBeenCalledWith({ path: 'archive' }))
+
+    // Expanding the recreated directory must not surface the deleted nested.md.
+    await selectEntry(user, 'archive')
+    expect(screen.queryByRole('treeitem', { name: 'nested.md' })).not.toBeInTheDocument()
+  })
+
   it('removes an already missing file from the tree with one friendly error', async () => {
     const user = userEvent.setup()
     mocks.deleteFile.mockRejectedValueOnce(

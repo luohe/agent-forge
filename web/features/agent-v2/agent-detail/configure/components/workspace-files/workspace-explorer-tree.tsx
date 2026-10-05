@@ -23,7 +23,11 @@ import { FileTreeIcon, FileTreeLabel } from '@langgenius/dify-ui/file-tree'
 import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getFileIconType } from '../orchestrate/files/file-icon'
-import { getWorkspaceParentPath, isValidWorkspaceName } from './hooks/use-workspace-files'
+import {
+  getWorkspaceParentPath,
+  isPathInSubtree,
+  isValidWorkspaceName,
+} from './hooks/use-workspace-files'
 
 const ROOT_ID = '__workspace_root__'
 const INDENT = 8
@@ -278,6 +282,22 @@ export function WorkspaceExplorerTree({
   const focusedParentPath = parentPathForEntry(
     focusedPath ? tree.getItemInstance(focusedPath).getItemData() : undefined,
   )
+  // The headless-tree keeps each directory's loaded `childrenIds` list in an
+  // internal ref keyed by item id (the path). Deleting a directory only
+  // re-fetches the *parent's* children list; the deleted directory's own cached
+  // `childrenIds` survive. Recreating a directory under the same path then
+  // resolves to that stale list — ghost files reappear, and clicking one 404s.
+  // Clear only the children cache for the deleted subtree (never its `itemData`,
+  // which would make the still-rendered item reload and report "entry not
+  // found"), then let the parent's own `invalidateChildrenIds` refresh the tree.
+  const clearTreeSubtree = (path: string) => {
+    for (const visibleItem of tree.getItems()) {
+      if (visibleItem.getId() === ROOT_ID || !isPathInSubtree(visibleItem.getId(), path)) continue
+      visibleItem.updateCachedChildrenIds([], true)
+    }
+    tree.getItemInstance(path).updateCachedChildrenIds([], true)
+  }
+
   const reloadTree = async () => {
     setLoadError(undefined)
     const loadedDirectoryIds = tree
@@ -554,6 +574,7 @@ export function WorkspaceExplorerTree({
                           .then(async () => {
                             setFocusedPath(undefined)
                             tree.setSelectedItems([])
+                            if (entry.type === 'directory') clearTreeSubtree(entry.path)
                             await parent?.invalidateChildrenIds(true)
                             setPendingDelete(undefined)
                           })
