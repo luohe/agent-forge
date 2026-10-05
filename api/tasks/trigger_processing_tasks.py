@@ -130,7 +130,7 @@ def dispatch_triggered_workflow(
     payload = TriggerHttpRequestCachingService.get_payload(request_id)
 
     subscribers: list[AppTrigger] = TriggerSubscriptionOperatorService.get_subscriber_triggers(
-        tenant_id=subscription.tenant_id, subscription_id=subscription.id
+        tenant_id=subscription.tenant_id, subscription_id=subscription.id, event_name=event_name
     )
     if not subscribers:
         logger.warning(

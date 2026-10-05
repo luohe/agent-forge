@@ -131,6 +131,8 @@
   "overview.triggerInfo.generateWebhook": "创建 Webhook",
   "overview.triggerInfo.learnAboutTriggers": "了解触发器",
   "overview.triggerInfo.noTriggerAdded": "未添加触发器",
+  "overview.triggerInfo.pluginEventAll": "全部事件",
+  "overview.triggerInfo.pluginEventLabel": "事件",
   "overview.triggerInfo.pluginPromptTip": "触发时给 Agent 的指令，会与触发插件的事件负载拼接。",
   "overview.triggerInfo.pluginProviderLabel": "插件",
   "overview.triggerInfo.pluginProviderPlaceholder": "选择触发插件",

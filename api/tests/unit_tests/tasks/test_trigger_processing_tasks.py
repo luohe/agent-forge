@@ -204,3 +204,24 @@ class TestDispatchTriggeredWorkflow:
         assert context.trigger_type == "plugin"
         assert context.text == "Hello world"
         dispatch_mocks["quota_charge"].refund.assert_not_called()
+
+    def test_dispatch_passes_event_name_to_subscriber_lookup(self, subscription, dispatch_mocks):
+        """The incoming event name is forwarded to the reverse-subscriber lookup so it
+        can filter bindings scoped to that single event."""
+        with patch.object(
+            trigger_processing_tasks_module.TriggerSubscriptionOperatorService,
+            "get_subscriber_triggers",
+            return_value=[dispatch_mocks["app_trigger"]],
+        ) as get_subscriber_triggers:
+            dispatch_triggered_workflow(
+                user_id="user-123",
+                subscription=subscription,
+                event_name="issue.opened",
+                request_id="request-123",
+            )
+
+        get_subscriber_triggers.assert_called_once_with(
+            tenant_id=subscription.tenant_id,
+            subscription_id=subscription.id,
+            event_name="issue.opened",
+        )

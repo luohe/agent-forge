@@ -88,6 +88,42 @@ class TestBindSubscription:
 
         assert create_trigger.call_args.kwargs["title"] == "My Event"
 
+    def test_bind_sets_event_name(self):
+        session = MagicMock()
+        session.scalar.return_value = _subscription()
+
+        with patch(f"{_SVC_PATH}.AppTriggerService.create_trigger") as create_trigger:
+            created = _binding()
+            create_trigger.return_value = created
+            PluginTriggerService.bind_subscription(
+                tenant_id="tenant-1",
+                app_id="app-1",
+                subscription_id="sub-1",
+                prompt="hi",
+                event_name="  issue.opened  ",
+                session=session,
+            )
+
+        assert created.event_name == "issue.opened"  # stripped
+
+    def test_bind_none_event_name_listens_to_all_events(self):
+        session = MagicMock()
+        session.scalar.return_value = _subscription()
+
+        with patch(f"{_SVC_PATH}.AppTriggerService.create_trigger") as create_trigger:
+            created = _binding()
+            create_trigger.return_value = created
+            PluginTriggerService.bind_subscription(
+                tenant_id="tenant-1",
+                app_id="app-1",
+                subscription_id="sub-1",
+                prompt="hi",
+                event_name=None,
+                session=session,
+            )
+
+        assert created.event_name is None
+
     def test_bind_raises_when_subscription_missing(self):
         session = MagicMock()
         session.scalar.return_value = None
@@ -143,6 +179,34 @@ class TestUpdateBinding:
 
         assert trigger.prompt == "{{event.body}}"
         assert trigger.title == "github"
+
+    def test_update_event_name_set_and_clear(self):
+        session = MagicMock()
+        trigger = _binding()
+        session.scalar.return_value = trigger
+
+        PluginTriggerService.update_binding(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            trigger_id="trigger-1",
+            prompt=None,
+            title=None,
+            event_name="issue.opened",
+            session=session,
+        )
+        assert trigger.event_name == "issue.opened"
+
+        # empty event name clears back to "listen to all events"
+        PluginTriggerService.update_binding(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            trigger_id="trigger-1",
+            prompt=None,
+            title=None,
+            event_name="",
+            session=session,
+        )
+        assert trigger.event_name is None
 
     def test_update_raises_when_binding_missing(self):
         session = MagicMock()

@@ -43,7 +43,7 @@ import BlockIcon from '@/app/components/workflow-shared/block-icon'
 import { useTriggerStatusStore } from '@/app/components/workflow-shared/store/trigger-status'
 import { BlockEnum } from '@/app/components/workflow-shared/types'
 import { userProfileIdAtom } from '@/context/account-state'
-import { useDocLink } from '@/context/i18n'
+import { useDocLink, useGetLanguage } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import {
@@ -535,15 +535,60 @@ function SurfaceCopyButton({ content }: { content: string }) {
   )
 }
 
-// Derive the console `/trigger-provider/<provider>` route identifier from a trigger provider
-// list entry: `<plugin_id>/<provider name>` (e.g. "langgenius/github/github"). The backend
-// `TriggerProviderID` parses exactly this `organization/plugin/provider` form.
-const triggerProviderRouteId = (provider: TriggerWithProvider) =>
-  provider.plugin_id ? `${provider.plugin_id}/${provider.name}` : provider.name
+// The console `/trigger-provider/<provider>` route identifier is the provider's `name`, which
+// the backend (`PluginTriggerClient.fetch_trigger_providers`) already mutates into the
+// `organization/plugin/provider` form before serializing to `TriggerProviderApiEntity.name`.
+// `TriggerProviderID` parses exactly this `organization/plugin/provider` form, so passing
+// `provider.name` directly (rather than `${plugin_id}/${name}`) yields the correct 3 segments.
+const triggerProviderRouteId = (provider: TriggerWithProvider) => provider.name
+
+// Human-readable provider label: prefer the localized label, fall back to the provider
+// `name` (which the backend has rewritten into the ``organization/plugin/provider`` route id).
+const triggerProviderLabel = (provider: TriggerWithProvider, language: string) =>
+  provider.label?.[language] || provider.label?.en_US || provider.name
+
+// Resolve the human-readable subscription name for a plugin bound trigger: the trigger's
+// ``source_id`` holds the subscription id, whose name is looked up from the provider's
+// subscription list. Falls back to the provider label when the subscription is not found.
+function PluginTriggerInlineInfo({
+  trigger,
+  triggerPlugins,
+  language,
+}: {
+  trigger: AppTrigger
+  triggerPlugins: TriggerWithProvider[]
+  language: string
+}) {
+  const { t } = useTranslation()
+  const provider = triggerPlugins.find((p) => triggerProviderRouteId(p) === trigger.provider_name)
+  const { data: subscriptions } = useTriggerSubscriptions(
+    trigger.provider_name ?? '',
+    !!trigger.provider_name,
+  )
+
+  const providerLabel =
+    provider?.label?.[language] || provider?.label?.en_US || trigger.provider_name || ''
+  const subscriptionName = subscriptions?.find((s) => s.id === trigger.source_id)?.name ?? ''
+  const eventLabel = trigger.event_name
+    ? provider?.events?.find((e) => e.name === trigger.event_name)?.label?.[language] ||
+      provider?.events?.find((e) => e.name === trigger.event_name)?.label?.en_US ||
+      trigger.event_name
+    : t(($) => $['overview.triggerInfo.pluginEventAll'], { ns: 'appOverview' })
+
+  return (
+    <>
+      {providerLabel && <span>{providerLabel}</span>}
+      {providerLabel && subscriptionName && <span className="text-text-tertiary"> · </span>}
+      {subscriptionName && <span>{subscriptionName}</span>}
+      {eventLabel && <span className="text-text-tertiary"> · {eventLabel}</span>}
+    </>
+  )
+}
 
 type PluginTriggerSubmitValue = {
   subscriptionId: string
   prompt: string
+  eventName: string
 }
 
 type PluginTriggerFormProps = {
@@ -554,8 +599,13 @@ type PluginTriggerFormProps = {
   initialSubscriptionId?: string
   initialProviderName?: string
   initialPrompt?: string
+  initialEventName?: string
   isPending: boolean
 }
+
+// The event option identity: a subscription event is scoped by its raw ``name`` (the
+// backend filters ``AppTrigger.event_name == <incoming event name>`` at dispatch time).
+const triggerEventOptionValue = (eventName: string) => eventName
 
 function PluginTriggerDialog({
   open,
@@ -565,12 +615,15 @@ function PluginTriggerDialog({
   initialSubscriptionId = '',
   initialProviderName = '',
   initialPrompt = '',
+  initialEventName = '',
   isPending,
 }: PluginTriggerFormProps) {
   const { t } = useTranslation()
+  const language = useGetLanguage()
   const [subscriptionId, setSubscriptionId] = React.useState(initialSubscriptionId)
   const [prompt, setPrompt] = React.useState(initialPrompt)
   const [promptError, setPromptError] = React.useState(false)
+  const [eventName, setEventName] = React.useState(initialEventName)
 
   // Selected provider route id. In edit mode the bound trigger's `provider_name` already holds
   // this exact string; in create mode it starts empty until the user picks a provider.
@@ -581,10 +634,37 @@ function PluginTriggerDialog({
     open && !!providerRouteId,
   )
 
+  // The subscription events at play belong to the selected provider (not the subscription).
+  const selectedProvider = providers.find((p) => triggerProviderRouteId(p) === providerRouteId)
+  const providerEvents = selectedProvider?.events ?? []
+
   const handleProviderChange = (nextRouteId: string) => {
     setProviderRouteId(nextRouteId)
     setSubscriptionId('')
+    setEventName('')
   }
+
+  const handleSubscriptionChange = (nextSubscriptionId: string) => {
+    setSubscriptionId(nextSubscriptionId)
+    setEventName('')
+  }
+
+  // Displayed label for the selected provider, resolved by route id (Base UI's implicit
+  // item lookup can miss in edit mode where the value arrives before items register).
+  const selectedProviderLabel = providerRouteId
+    ? (providers.find((p) => triggerProviderRouteId(p) === providerRouteId)?.label?.[language] ??
+      providers.find((p) => triggerProviderRouteId(p) === providerRouteId)?.label?.en_US ??
+      providerRouteId)
+    : ''
+  const selectedSubscriptionLabel = subscriptionId
+    ? ((subscriptions ?? []).find((s) => s.id === subscriptionId)?.name ?? '')
+    : ''
+  const allEventsLabel = t(($) => $['overview.triggerInfo.pluginEventAll'], { ns: 'appOverview' })
+  const selectedEventLabel = eventName
+    ? (providerEvents.find((e) => e.name === eventName)?.label?.[language] ??
+      providerEvents.find((e) => e.name === eventName)?.label?.en_US ??
+      eventName)
+    : allEventsLabel
 
   const handleSubmit = async () => {
     const prompt_ = prompt.trim()
@@ -597,7 +677,7 @@ function PluginTriggerDialog({
       return
     }
     setPromptError(false)
-    await onSubmit({ subscriptionId, prompt: prompt_ })
+    await onSubmit({ subscriptionId, prompt: prompt_, eventName })
   }
 
   const canSubmit = !isPending && !!subscriptionId && prompt.trim().length > 0
@@ -620,12 +700,14 @@ function PluginTriggerDialog({
                   placeholder={t(($) => $['overview.triggerInfo.pluginProviderPlaceholder'], {
                     ns: 'appOverview',
                   })}
-                />
+                >
+                  {selectedProviderLabel}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent popupClassName="w-[354px]">
                 {providers.map((provider) => (
                   <SelectItem key={provider.id} value={triggerProviderRouteId(provider)}>
-                    <SelectItemText>{provider.name}</SelectItemText>
+                    <SelectItemText>{triggerProviderLabel(provider, language)}</SelectItemText>
                     <SelectItemIndicator />
                   </SelectItem>
                 ))}
@@ -637,13 +719,15 @@ function PluginTriggerDialog({
             <label className="block text-xs font-medium text-text-tertiary">
               {t(($) => $['overview.triggerInfo.pluginSubscriptionLabel'], { ns: 'appOverview' })}
             </label>
-            <Select value={subscriptionId} onValueChange={(v) => setSubscriptionId(v ?? '')}>
+            <Select value={subscriptionId} onValueChange={(v) => handleSubscriptionChange(v ?? '')}>
               <SelectTrigger className="w-full">
                 <SelectValue
                   placeholder={t(($) => $['overview.triggerInfo.pluginSubscriptionPlaceholder'], {
                     ns: 'appOverview',
                   })}
-                />
+                >
+                  {selectedSubscriptionLabel}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent popupClassName="w-[354px]">
                 {(subscriptions ?? []).map((sub) => (
@@ -662,6 +746,42 @@ function PluginTriggerDialog({
               </SelectContent>
             </Select>
           </div>
+
+          {providerEvents.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <label className="block text-xs font-medium text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.pluginEventLabel'], { ns: 'appOverview' })}
+              </label>
+              <Select value={eventName} onValueChange={(v) => setEventName(v ?? '')}>
+                <SelectTrigger className="w-full">
+                  <SelectValue
+                    placeholder={t(($) => $['overview.triggerInfo.pluginEventAll'], {
+                      ns: 'appOverview',
+                    })}
+                  >
+                    {selectedEventLabel}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent popupClassName="w-[354px]">
+                  {/* Empty value = listen to every event of the subscription. */}
+                  <SelectItem value="">
+                    <SelectItemText>
+                      {t(($) => $['overview.triggerInfo.pluginEventAll'], { ns: 'appOverview' })}
+                    </SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                  {providerEvents.map((event) => (
+                    <SelectItem key={event.name} value={triggerEventOptionValue(event.name)}>
+                      <SelectItemText>
+                        {event.label?.[language] || event.label?.en_US || event.name}
+                      </SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
             <label className="block text-xs font-medium text-text-tertiary">
@@ -714,6 +834,7 @@ function TriggerCard({
   const { t } = useTranslation()
   const { t: tAgentV2 } = useTranslation('agentV2')
   const docLink = useDocLink()
+  const language = useGetLanguage()
   const appId = injectedAppId ?? appInfo.id
   const surfaceStyle = variant === 'surface'
   const currentUserId = useAtomValue(userProfileIdAtom)
@@ -925,18 +1046,23 @@ function TriggerCard({
     setPluginDialogOpen(true)
   }
 
-  const onSubmitPluginTrigger = async (value: { subscriptionId: string; prompt: string }) => {
+  const onSubmitPluginTrigger = async (value: {
+    subscriptionId: string
+    prompt: string
+    eventName: string
+  }) => {
     if (!canEditApp) return
-    const { subscriptionId, prompt } = value
+    const { subscriptionId, prompt, eventName } = value
     try {
       if (editingPlugin) {
         await updatePluginTrigger({
           appId,
           triggerId: editingPlugin.id,
           prompt,
+          eventName: eventName || null,
         })
       } else {
-        await createPluginTrigger({ appId, subscriptionId, prompt })
+        await createPluginTrigger({ appId, subscriptionId, prompt, eventName: eventName || null })
       }
       invalidateAppTriggers(appId)
       setPluginDialogOpen(false)
@@ -1022,13 +1148,18 @@ function TriggerCard({
                         <div className="truncate system-sm-medium text-text-secondary">
                           {trigger.title}
                         </div>
-                        {infoText && (
+                        {(infoText || isPlugin) && (
                           <div className="mt-1 flex h-8 min-w-0 items-center rounded-lg bg-components-input-bg-normal px-2">
-                            <span
-                              className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary"
-                              translate="no"
-                            >
-                              {infoText}
+                            <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
+                              {isPlugin ? (
+                                <PluginTriggerInlineInfo
+                                  trigger={trigger}
+                                  triggerPlugins={triggerPlugins ?? []}
+                                  language={language}
+                                />
+                              ) : (
+                                <span translate="no">{infoText}</span>
+                              )}
                             </span>
                             {isSchedule && trigger.timezone && (
                               <>
@@ -1214,6 +1345,7 @@ function TriggerCard({
           initialSubscriptionId={editingPlugin?.source_id ?? ''}
           initialProviderName={editingPlugin?.provider_name ?? ''}
           initialPrompt={editingPlugin?.prompt ?? ''}
+          initialEventName={editingPlugin?.event_name ?? ''}
           isPending={creatingPluginTrigger || updatingPluginTrigger}
         />
 
@@ -1334,7 +1466,11 @@ function TriggerCard({
                   <div className="flex shrink-0 items-center gap-1">
                     {trigger.provider_name && (
                       <span className="max-w-[160px] truncate system-xs-regular text-text-tertiary">
-                        {trigger.provider_name}
+                        <PluginTriggerInlineInfo
+                          trigger={trigger}
+                          triggerPlugins={triggerPlugins ?? []}
+                          language={language}
+                        />
                       </span>
                     )}
                     {canEditApp && (
@@ -1473,6 +1609,7 @@ function TriggerCard({
           initialSubscriptionId={editingPlugin?.source_id ?? ''}
           initialProviderName={editingPlugin?.provider_name ?? ''}
           initialPrompt={editingPlugin?.prompt ?? ''}
+          initialEventName={editingPlugin?.event_name ?? ''}
           isPending={creatingPluginTrigger || updatingPluginTrigger}
         />
 

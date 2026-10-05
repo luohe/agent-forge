@@ -432,6 +432,13 @@ class AppTrigger(TypeBase):
     prompt: Mapped[str | None] = mapped_column(
         sa.Text, nullable=True, default="", comment="Editable prompt template for plugin triggers"
     )
+    event_name: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        default=None,
+        comment="Optional plugin event name. NULL listens to every event of the subscription; "
+        "otherwise only the named event triggers this binding.",
+    )
     status: Mapped[str] = mapped_column(
         EnumText(AppTriggerStatus, length=50), nullable=False, default=AppTriggerStatus.ENABLED
     )

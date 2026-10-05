@@ -131,6 +131,8 @@
   "overview.triggerInfo.generateWebhook": "Generate Webhook URL",
   "overview.triggerInfo.learnAboutTriggers": "Dowiedz się o wyzwalaczach",
   "overview.triggerInfo.noTriggerAdded": "Nie dodano wyzwalacza",
+  "overview.triggerInfo.pluginEventAll": "All events",
+  "overview.triggerInfo.pluginEventLabel": "Event",
   "overview.triggerInfo.pluginPromptTip": "The instruction given to the Agent on trigger. It is appended to the event payload from the trigger plugin.",
   "overview.triggerInfo.pluginProviderLabel": "Plugin",
   "overview.triggerInfo.pluginProviderPlaceholder": "Select a trigger plugin",

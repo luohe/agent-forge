@@ -56,6 +56,7 @@ class PluginTriggerService:
         subscription_id: str,
         prompt: str,
         title: str = "",
+        event_name: str | None = None,
         session: Session,
     ) -> AppTrigger:
         """Bind a tenant-owned subscription to an agent as a ``PLUGIN`` AppTrigger row.
@@ -67,6 +68,9 @@ class PluginTriggerService:
         ``prompt`` is the mandatory editable template rendered with ``{{event.xxx}}``
         placeholders on dispatch. ``title`` is the user-authored trigger title; when
         empty it falls back to the subscription name (mirroring schedule/webhook).
+
+        ``event_name`` scopes the binding to a single subscription event; ``None``
+        (default) listens to every event of the subscription.
 
         Raises:
             ValueError: If the subscription is not tenant-owned.
@@ -84,6 +88,7 @@ class PluginTriggerService:
             session=session,
         )
         trigger.prompt = prompt.strip()
+        trigger.event_name = (event_name or "").strip() or None
         session.flush()
         return trigger
 
@@ -96,13 +101,15 @@ class PluginTriggerService:
         trigger_id: str,
         prompt: str | None,
         title: str | None,
+        event_name: str | None = None,
         session: Session,
     ) -> AppTrigger:
-        """Update a bound agent's prompt/title, scoped to tenant + app.
+        """Update a bound agent's prompt/title/event_name, scoped to tenant + app.
 
         ``prompt``/``title`` are optional partial updates (None leaves the field
-        unchanged). Both live on the ``AppTrigger`` row alone — the subscription itself
-        is unchanged.
+        unchanged). ``event_name`` defaults to None (unchanged); pass an empty string
+        to clear it back to "listen to every event". All fields live on the
+        ``AppTrigger`` row alone — the subscription itself is unchanged.
 
         Raises:
             ValueError: If no PLUGIN binding for the agent is found under tenant.
@@ -122,6 +129,8 @@ class PluginTriggerService:
             trigger.prompt = prompt.strip()
         if title is not None:
             trigger.title = title.strip() or trigger.title
+        if event_name is not None:
+            trigger.event_name = (event_name or "").strip() or None
 
         session.flush()
         return trigger

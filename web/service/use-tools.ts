@@ -314,8 +314,10 @@ export type AppTrigger = {
     monthly_days?: (number | 'last')[]
   } | null
   next_run_at?: number | null
-  // trigger prompt (webhook + schedule)
+  // trigger prompt (webhook + schedule + plugin)
   prompt?: string | null
+  // plugin trigger single-event scope (null/absent = listen to all events)
+  event_name?: string | null
 }
 
 export const useAppTriggers = (
@@ -497,13 +499,15 @@ export const useCreatePluginTrigger = () => {
       subscriptionId: string
       title?: string
       prompt: string
+      eventName?: string | null
     }) => {
-      const { appId, subscriptionId, title, prompt } = payload
+      const { appId, subscriptionId, title, prompt, eventName } = payload
       return post<AppTrigger>(`/apps/${appId}/triggers/plugin`, {
         body: {
           subscription_id: subscriptionId,
           title,
           prompt,
+          event_name: eventName || null,
         },
       })
     },
@@ -518,12 +522,14 @@ export const useUpdatePluginTrigger = () => {
       triggerId: string
       title?: string
       prompt?: string
+      eventName?: string | null
     }) => {
-      const { appId, triggerId, title, prompt } = payload
+      const { appId, triggerId, title, prompt, eventName } = payload
       return put<AppTrigger>(`/apps/${appId}/triggers/plugin/${triggerId}`, {
         body: {
           title,
           prompt,
+          ...(eventName !== undefined ? { event_name: eventName || null } : {}),
         },
       })
     },

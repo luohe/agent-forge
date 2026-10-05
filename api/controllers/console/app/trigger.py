@@ -103,11 +103,15 @@ class PluginTriggerCreatePayload(BaseModel):
     subscription_id: str = Field(..., description="Subscription ID to bind")
     title: str | None = Field(default=None, description="Plugin trigger title")
     prompt: str = Field(..., description="Agent instruction template (required)")
+    # optional single-event scope; None listens to every event of the subscription
+    event_name: str | None = Field(default=None, description="Subscription event name to scope to")
 
 
 class PluginTriggerUpdatePayload(BaseModel):
     title: str | None = Field(default=None, description="Plugin trigger title")
     prompt: str | None = Field(default=None, description="Agent instruction template")
+    # partial update: None leaves the field unchanged, "" clears it back to "all events"
+    event_name: str | None = Field(default=None, description="Subscription event name to scope to")
 
 
 class AppTriggerResponse(ResponseModel):
@@ -132,6 +136,8 @@ class AppTriggerResponse(ResponseModel):
     next_run_at: int | None = None
     # trigger prompt (webhook + schedule)
     prompt: str | None = None
+    # plugin binding single-event scope (None = all events)
+    event_name: str | None = None
 
 
 register_schema_models(
@@ -183,6 +189,7 @@ def _serialize_trigger(
         # The plugin binding's prompt lives on the AppTrigger row itself (there is no
         # separate plugin source row to join); provider_name is already on the row.
         payload["prompt"] = trigger.prompt
+        payload["event_name"] = trigger.event_name
 
     return payload
 
@@ -577,6 +584,7 @@ class AppPluginTriggerController(Resource):
                 subscription_id=payload.subscription_id,
                 prompt=_require_prompt(payload.prompt),
                 title=payload.title or "",
+                event_name=payload.event_name,
                 session=db.session,
             )
         except ValueError as exc:
@@ -610,6 +618,7 @@ class AppPluginTriggerItemController(Resource):
                 trigger_id=str(trigger_id),
                 prompt=prompt,
                 title=payload.title,
+                event_name=payload.event_name,
                 session=db.session,
             )
         except ValueError as exc:
