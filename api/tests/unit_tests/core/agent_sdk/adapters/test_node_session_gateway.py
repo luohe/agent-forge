@@ -212,6 +212,7 @@ def test_execute_run_exposes_run_id_and_validated_runtime_items() -> None:
                 "permission_mode": None,
                 "disallowed_tools": [],
             },
+            "ephemeral": False,
         },
     )
     assert client.event_stream.closed is True

@@ -72,6 +72,7 @@ class RuntimeInput(BaseModel):
     attachments: list[AttachmentRef] = Field(default_factory=list, exclude=True)
     metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
     response_mode: Literal["streaming", "blocking"] = "streaming"
+    ephemeral: bool = False
 
 
 class RuntimeEvent(BaseModel):

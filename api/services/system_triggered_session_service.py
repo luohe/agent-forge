@@ -232,6 +232,7 @@ class SystemTriggeredSessionService:
                 client_message_id=str(uuid4()),
                 text=trigger_context.text,
                 response_mode="blocking",
+                ephemeral=True,
             ),
         )
 

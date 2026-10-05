@@ -110,6 +110,7 @@ class RuntimeUserInput(BaseModel):
     attachments: list[RuntimeAttachment] = Field(default_factory=list)
     claim_id: str | None = None
     tenant_id: str | None = None
+    ephemeral: bool = False
 
 
 class SendMessageCommand(RuntimeUserInput):

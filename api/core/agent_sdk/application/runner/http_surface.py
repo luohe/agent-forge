@@ -119,6 +119,7 @@ class _RegistryLike(Protocol):
     def get(self, session_id: str) -> _ActorLike | None: ...
     async def close(self, session_id: str) -> None: ...
     async def drain_all(self, timeout: float) -> int: ...
+    async def reap_idle(self) -> int: ...
 
 
 _Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -170,6 +171,10 @@ async def _post_run(request: web.Request) -> web.StreamResponse:
     command = ExecuteRunCommand.model_validate(await request.json())
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = await registry.get_or_create(session_id)
+    # Opportunistic reclamation (no background timer): before starting a new run,
+    # sweep any settled-idle or stuck sessions so webhook/schedule crashes don't
+    # accumulate orphaned SDK subprocesses.
+    await registry.reap_idle()
     try:
         execution = await actor.start_run(command)
     except SessionBusyError as error:
@@ -190,6 +195,9 @@ async def _post_run(request: web.Request) -> web.StreamResponse:
             await _write_event(response, event)
     finally:
         await execution.events.aclose()
+        # Second reclamation point: as this run converges, sweep any sessions that
+        # have since gone idle/stuck so low-frequency triggers don't hold orphans.
+        await registry.reap_idle()
     await response.write_eof()
     return response
 

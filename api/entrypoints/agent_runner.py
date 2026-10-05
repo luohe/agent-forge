@@ -43,6 +43,24 @@ _DEFAULT_PORT = 8080
 # whitelist, turn/effort caps) as one JSON env var so the whole config crosses the
 # container boundary without a bespoke env name per field.
 _LAUNCH_CONFIG_ENV = "AGENT_RUNNER_LAUNCH_CONFIG"
+# Session reclamation thresholds (seconds), overridable per-container via env.
+_IDLE_RECLAIM_ENV = "AGENT_RUNNER_IDLE_RECLAIM_SECONDS"
+_STUCK_RECLAIM_ENV = "AGENT_RUNNER_STUCK_RECLAIM_SECONDS"
+_IDLE_RECLAIM_DEFAULT = 300.0
+_STUCK_RECLAIM_DEFAULT = 600.0
+
+
+def _env_float(name: str, default: float) -> float:
+    """Tolerantly read a positive float env var; fall back to ``default``."""
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("Ignoring malformed %s=%r", name, raw)
+        return default
+    return value if value > 0 else default
 
 
 def load_launch_config(raw: str | None) -> dict[str, Any] | None:
@@ -68,6 +86,8 @@ def build_registry(
     model: str | None,
     launch_config: dict[str, Any] | None = None,
     completion_callback=None,
+    idle_reclaim_seconds: float = 300.0,
+    stuck_reclaim_seconds: float = 600.0,
 ) -> SessionRegistry:
     """Wire a SessionRegistry whose actors open real SDK sessions for this App."""
     runtime = ClaudeAgentSdkRuntime()
@@ -95,6 +115,8 @@ def build_registry(
         runtime_factory=runtime_factory,
         options_factory=options_factory,
         completion_callback=completion_callback,
+        idle_reclaim_seconds=idle_reclaim_seconds,
+        stuck_reclaim_seconds=stuck_reclaim_seconds,
     )
 
 
@@ -139,6 +161,8 @@ def build_app() -> web.Application:
         model=model,
         launch_config=launch_config,
         completion_callback=completion_callback,
+        idle_reclaim_seconds=_env_float(_IDLE_RECLAIM_ENV, _IDLE_RECLAIM_DEFAULT),
+        stuck_reclaim_seconds=_env_float(_STUCK_RECLAIM_ENV, _STUCK_RECLAIM_DEFAULT),
     )
     session_reader = ClaudeSdkSessionReader(directory=workspace)
     return create_runner_app(registry=registry, token=token, session_reader=session_reader)

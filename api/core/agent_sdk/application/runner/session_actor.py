@@ -117,6 +117,10 @@ class MessageCompletion:
 
 CompletionCallback = Callable[[MessageCompletion], Awaitable[None]]
 
+# Invoked after an ephemeral actor has closed itself, so the registry can drop
+# the actor from ``_actors`` without the actor holding a registry reference.
+CloseCallback = Callable[[str], Awaitable[None]]
+
 
 _QueuedCommand = SendMessageCommand | StopCommand | _ControlCommand | _PendingControl | _StartRun
 
@@ -144,11 +148,13 @@ class SessionActor:
         options: Any = None,
         completion_callback: CompletionCallback | None = None,
         run_queue_size: int = 256,
+        close_callback: CloseCallback | None = None,
     ) -> None:
         self._session_id = session_id
         self._runtime_port = runtime
         self._options = options
         self._completion_callback = completion_callback
+        self._close_callback = close_callback
 
         self._commands: asyncio.Queue[_QueuedCommand] = asyncio.Queue()
         # Per-subscriber broadcast: each events() subscription gets its own queue,
@@ -169,6 +175,7 @@ class SessionActor:
         self._session: RuntimeSession | None = None
         self._writer_task: asyncio.Task[None] | None = None
         self._reader_task: asyncio.Task[None] | None = None
+        self._recycle_task: asyncio.Task[None] | None = None
         self._pending_control_futures: set[asyncio.Future[None]] = set()
 
         self._sequence = 0
@@ -199,6 +206,9 @@ class SessionActor:
         self._pending_inputs: deque[SendMessageCommand] = deque()
         self._aborting_run_ids: set[str] = set()
         self._closed = False
+        # True once a run declares this session "ephemeral" (use-and-discard): the
+        # actor self-recycles at the run's terminal instead of lingering idle.
+        self._ephemeral = False
         # Mid-turn injects create a second pending Run, but Claude Code may
         # ``absorbed_mid_turn`` that prompt into the active turn (no second
         # ResultMessage). Track per-run output and transcript absorb markers so
@@ -244,6 +254,11 @@ class SessionActor:
         if not isinstance(command, ExecuteRunCommand):
             command = ExecuteRunCommand.model_validate(command.model_dump())
         policy = command.execution_policy
+        # A run declaring the session ephemeral marks it for self-recycle at its
+        # terminal. Sticky: once a session is ephemeral it stays so for its
+        # remaining runs (a use-and-discard session never resumes as reusable).
+        if command.ephemeral:
+            self._ephemeral = True
         async with self._run_start_lock:
             if self._active_service_run_id is not None or self.has_active_run or self.has_pending_interactions:
                 raise SessionBusyError("session already has an active run or interaction")
@@ -475,34 +490,6 @@ class SessionActor:
         self._pending_inputs.append(command)
         self._run_output_counts.setdefault(run_id, 0)
         self._idle_event.clear()  # a run is now in flight; drain must wait for it
-        # #region agent log
-        _dbg_payload = __import__("json").dumps(
-            {
-                "sessionId": "e87eb6",
-                "hypothesisId": "M",
-                "location": "session_actor.py:_handle_message",
-                "message": "message_accepted pending snapshot",
-                "data": {
-                    "run_id": run_id,
-                    "pending_count": len(self._pending_run_ids),
-                    "pending_run_ids": list(self._pending_run_ids),
-                    "client_message_id": command.client_message_id,
-                },
-                "timestamp": int(time.time() * 1000),
-            },
-            ensure_ascii=False,
-        )
-        for _dbg in (
-            "/app-data/workspace/.debug-e87eb6.log",
-            "/Users/xiazhiqiang14/o2o/dify/.cursor/debug-e87eb6.log",
-        ):
-            try:
-                with open(_dbg, "a", encoding="utf-8") as _f:
-                    _f.write(_dbg_payload + "\n")
-                break
-            except Exception:
-                continue
-        # #endregion
         await self._emit(
             sse_events.message_accepted(
                 session_id=self._session_id,
@@ -877,6 +864,21 @@ class SessionActor:
         # user-bound result consumed the final FIFO entry (or no Run ever existed).
         if consumes_pending_run and not self._pending_run_ids:
             self._idle_event.set()
+        # Ephemeral sessions recycle at the terminal regardless of outcome
+        # (success / failed / aborted all converge here). ``_finish_run`` runs on
+        # the actor's reader/writer coroutine, and ``close()`` cancels both of
+        # those tasks — so self-close MUST run detached on its own task, or
+        # ``close()`` cancels the very coroutine awaiting it and never returns
+        # (leaving the SDK subprocess alive). The close callback then drops us
+        # from the registry's actor map (Version A: runtime state only, transcript kept).
+        if self._ephemeral and not self._closed:
+
+            async def _self_recycle() -> None:
+                await self.close()
+                if self._close_callback is not None:
+                    await self._close_callback(self._session_id)
+
+            self._recycle_task = asyncio.create_task(_self_recycle())
 
     async def _reconcile_absorbed_runs(self) -> None:
         """Terminate pending Runs whose prompts Claude absorbed into an earlier turn.
@@ -900,34 +902,6 @@ class SessionActor:
         pending_absorbs = absorb_total - self._reconciled_absorb_count
         if pending_absorbs <= 0:
             return
-        # #region agent log
-        _dbg_payload = __import__("json").dumps(
-            {
-                "sessionId": "e87eb6",
-                "hypothesisId": "M",
-                "location": "session_actor.py:_reconcile_absorbed_runs",
-                "message": "reconciling absorbed mid-turn runs",
-                "data": {
-                    "absorb_total": absorb_total,
-                    "pending_absorbs": pending_absorbs,
-                    "pending_run_ids": list(self._pending_run_ids),
-                    "run_output_counts": dict(self._run_output_counts),
-                },
-                "timestamp": int(time.time() * 1000),
-            },
-            ensure_ascii=False,
-        )
-        for _dbg in (
-            "/app-data/workspace/.debug-e87eb6.log",
-            "/Users/xiazhiqiang14/o2o/dify/.cursor/debug-e87eb6.log",
-        ):
-            try:
-                with open(_dbg, "a", encoding="utf-8") as _f:
-                    _f.write(_dbg_payload + "\n")
-                break
-            except Exception:
-                continue
-        # #endregion
         for _ in range(pending_absorbs):
             orphan_index = self._find_absorbed_orphan_index()
             if orphan_index is None:

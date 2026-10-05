@@ -130,6 +130,9 @@ class FakeRegistry:
         if actor is not None:
             await actor.close()
 
+    async def reap_idle(self) -> int:
+        return 0
+
     async def drain_all(self, timeout: float) -> int:
         self.drain_calls.append(timeout)
         return self.drained_count

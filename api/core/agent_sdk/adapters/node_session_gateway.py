@@ -162,6 +162,7 @@ class NodeSessionGateway:
             "text": runtime_input.text,
             "files": self._workspace_files(runtime_input),
             "execution_policy": policy.model_dump(mode="json"),
+            "ephemeral": runtime_input.ephemeral,
         }
         stream = _call_node(lambda: self._client.open_run(key, session_id, body))
         run_id = stream.run_id

@@ -9,6 +9,7 @@ and observable counters (``output_reader_count``, ``send_calls``,
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from collections.abc import AsyncIterator
 
@@ -568,7 +569,75 @@ def test_registry_drain_all_drains_every_actor_and_counts_clean_drains() -> None
     asyncio.run(run())
 
 
-# --- supporting coverage -----------------------------------------------------
+def test_registry_reap_idle_closes_settled_idle_and_stuck_sessions_only() -> None:
+    """reap_idle closes the two reclaimable classes and leaves everyone else.
+
+    * A settled, no-subscriber session quiet >= idle bound -> closed.
+    * An in-flight run whose SDK is silent >= stuck bound -> force-closed.
+    * A settled session with a live subscriber -> kept.
+    * A fresh session that just ran -> kept (below the idle bound).
+    Only ``registry.close`` (not ``actor.close`` alone) drops it from ``_actors``,
+    so the map shrinks by exactly the victim count.
+    """
+
+    async def run() -> None:
+        sessions: dict[str, FakeRuntimeSession] = {}
+
+        def runtime_factory(session_id: str) -> FakeRuntimePort:
+            port = FakeRuntimePort()
+            sessions[session_id] = port.session
+            return port
+
+        registry = SessionRegistry(
+            runtime_factory=runtime_factory,
+            idle_reclaim_seconds=300.0,
+            stuck_reclaim_seconds=600.0,
+        )  # type: ignore[arg-type]
+
+        await registry.get_or_create("idle_quiet")
+        await registry.get_or_create("stuck_inflight")
+        await registry.get_or_create("subscribed")
+        await registry.get_or_create("fresh")
+
+        # Backdate ``_last_active`` so each actor looks idle/stuck by elapsed time
+        # without actually waiting minutes. ``actor.idle_seconds`` reads this.
+        idle_actor = registry.get("idle_quiet")
+        stuck_actor = registry.get("stuck_inflight")
+        sub_actor = registry.get("subscribed")
+        assert idle_actor is not None
+        assert stuck_actor is not None
+        assert sub_actor is not None
+
+        # Settle the idle actor (no run), then make it "quiet" for > idle bound.
+        idle_actor._last_active = time.monotonic() - 400.0
+
+        # Make the stuck actor carry an in-flight run whose SDK went silent for
+        # > stuck bound.
+        await stuck_actor.enqueue(user_msg("go"))
+        await asyncio.sleep(0)
+        assert stuck_actor.has_active_run is True
+        stuck_actor._last_active = time.monotonic() - 700.0
+
+        # The "subscribed" actor and the "fresh" actor both stay below the idle
+        # bound, so neither should be reclaimed (the swept victim set is
+        # idle_quiet + stuck_inflight only).
+        sub_actor._last_active = time.monotonic()  # recently active -> kept
+        fresh_actor = registry.get("fresh")
+        assert fresh_actor is not None
+        fresh_actor._last_active = time.monotonic()
+
+        # Thresholds were injected via the registry constructor; only the
+        # backdated victims qualify.
+        reaped = await registry.reap_idle()
+
+        assert reaped == 2  # idle_quiet + stuck_inflight only
+        assert registry.get("idle_quiet") is None
+        assert registry.get("stuck_inflight") is None
+        assert registry.get("subscribed") is not None
+        assert registry.get("fresh") is not None
+        await registry.close_all()
+
+    asyncio.run(run())
 
 
 def test_single_output_reader_across_multiple_runs() -> None:
@@ -1786,5 +1855,88 @@ def test_close_settles_pending_interactions_as_runtime_lost() -> None:
         assert decision_task.done()
         assert (await decision_task).behavior == "deny"
         assert any(e.event == "interaction_resolved" and e.payload["resolution"] == "runtime_lost" for e in h._events)
+
+    asyncio.run(run())
+
+
+def test_ephemeral_run_self_closes_and_invokes_close_callback() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        closed_ids: list[str] = []
+
+        async def close_callback(session_id: str) -> None:
+            closed_ids.append(session_id)
+
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
+        await actor.start()
+
+        execution = await actor.start_run(
+            ExecuteRunCommand(client_message_id="c1", text="once", ephemeral=True)
+        )
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await port.session.emit_success_result("done")
+        # Let the reader consume the result and _finish_run self-close the actor.
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        assert actor._closed is True
+        assert port.session.disconnect_calls == 1
+        assert closed_ids == ["sess-1"]
+        events = [event async for event in execution.events]
+        assert events[-1].event == "message_end"
+
+    asyncio.run(run())
+
+
+def test_ephemeral_failed_run_also_self_closes() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        closed_ids: list[str] = []
+
+        async def close_callback(session_id: str) -> None:
+            closed_ids.append(session_id)
+
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
+        await actor.start()
+        execution = await actor.start_run(
+            ExecuteRunCommand(client_message_id="c1", text="once", ephemeral=True)
+        )
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await port.session.emit_failed_result()
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        assert actor._closed is True
+        assert port.session.disconnect_calls == 1
+        assert closed_ids == ["sess-1"]
+        assert [event async for event in execution.events][-1].event == "error"
+
+    asyncio.run(run())
+
+
+def test_non_ephemeral_run_stays_open() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        closed_ids: list[str] = []
+
+        async def close_callback(session_id: str) -> None:
+            closed_ids.append(session_id)
+
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
+        await actor.start()
+        execution = await actor.start_run(
+            ExecuteRunCommand(client_message_id="c1", text="keep")  # ephemeral defaults False
+        )
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await port.session.emit_success_result("done")
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+        assert actor._closed is False
+        assert closed_ids == []
+        await actor.close()
 
     asyncio.run(run())
