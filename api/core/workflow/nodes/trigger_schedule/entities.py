@@ -19,6 +19,7 @@ class ScheduleConfig(BaseModel):
     mode: str = "cron"
     frequency: str | None = None
     visual_config: dict[str, Any] | None = None
+    prompt: str = ""
 
 
 class SchedulePlanUpdate(BaseModel):
@@ -29,6 +30,7 @@ class SchedulePlanUpdate(BaseModel):
     mode: str | None = None
     frequency: str | None = None
     visual_config: dict[str, Any] | None = None
+    prompt: str | None = None
 
 
 class VisualConfig(BaseModel):

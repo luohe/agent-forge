@@ -63,7 +63,9 @@ def run_webhook_trigger(self, webhook_id: str, body: dict[str, Any], query_param
             return
         owner = _resolve_tenant_owner(session, app.tenant_id)
 
-    text = json.dumps({"query": dict(query_params), "body": body}, ensure_ascii=False)
+    prompt = webhook_trigger.prompt or ""
+    text = f"{prompt}\n\n" if prompt else ""
+    text += json.dumps({"query": dict(query_params), "body": body}, ensure_ascii=False)
     context = TriggerContext(
         trigger_type="webhook",
         text=text,

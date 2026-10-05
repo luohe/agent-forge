@@ -314,6 +314,8 @@ export type AppTrigger = {
     monthly_days?: (number | 'last')[]
   } | null
   next_run_at?: number | null
+  // trigger prompt (webhook + schedule)
+  prompt?: string | null
 }
 
 export const useAppTriggers = (
@@ -368,8 +370,10 @@ export const useCreateSchedule = () => {
         weekdays?: string[]
         monthly_days?: (number | 'last')[]
       }
+      prompt?: string
     }) => {
-      const { appId, title, mode, cronExpression, timezone, frequency, visualConfig } = payload
+      const { appId, title, mode, cronExpression, timezone, frequency, visualConfig, prompt } =
+        payload
       return post<AppTrigger>(`/apps/${appId}/triggers/schedule`, {
         body: {
           title,
@@ -378,6 +382,7 @@ export const useCreateSchedule = () => {
           timezone,
           frequency,
           visual_config: visualConfig,
+          prompt,
         },
       })
     },
@@ -401,9 +406,19 @@ export const useUpdateSchedule = () => {
         weekdays?: string[]
         monthly_days?: (number | 'last')[]
       }
+      prompt?: string
     }) => {
-      const { appId, scheduleId, title, mode, cronExpression, timezone, frequency, visualConfig } =
-        payload
+      const {
+        appId,
+        scheduleId,
+        title,
+        mode,
+        cronExpression,
+        timezone,
+        frequency,
+        visualConfig,
+        prompt,
+      } = payload
       return put<AppTrigger>(`/apps/${appId}/triggers/schedule/${scheduleId}`, {
         body: {
           title,
@@ -412,6 +427,7 @@ export const useUpdateSchedule = () => {
           timezone,
           frequency,
           visual_config: visualConfig,
+          prompt,
         },
       })
     },
@@ -431,10 +447,33 @@ export const useDeleteSchedule = () => {
 export const useCreateWebhook = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'create-webhook'],
-    mutationFn: (payload: { appId: string }) => {
-      const { appId } = payload
+    mutationFn: (payload: { appId: string; title?: string; prompt?: string }) => {
+      const { appId, title, prompt } = payload
       return post<AppTrigger>(`/apps/${appId}/triggers/webhook`, {
-        body: {},
+        body: {
+          title,
+          prompt,
+        },
+      })
+    },
+  })
+}
+
+export const useUpdateWebhook = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'update-webhook'],
+    mutationFn: (payload: {
+      appId: string
+      webhookId: string
+      title?: string
+      prompt?: string
+    }) => {
+      const { appId, webhookId, title, prompt } = payload
+      return put<AppTrigger>(`/apps/${appId}/triggers/webhook/${webhookId}`, {
+        body: {
+          title,
+          prompt,
+        },
       })
     },
   })

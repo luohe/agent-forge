@@ -241,7 +241,7 @@ class WebhookService:
 
     @classmethod
     def create_webhook_trigger(
-        cls, *, app_id: str, tenant_id: str, created_by: str, session: Session
+        cls, *, app_id: str, tenant_id: str, created_by: str, prompt: str, title: str = "", session: Session
     ) -> WorkflowWebhookTrigger:
         """Create a webhook trigger and its backing ``AppTrigger`` status row.
 
@@ -251,10 +251,16 @@ class WebhookService:
         share the same authority row. Both rows are flushed on the caller's session;
         the caller commits.
 
+        ``prompt`` is the user-authored instruction fed to the Agent on trigger; it is
+        mandatory at the caller boundary. ``title`` is the user-authored trigger title
+        (falls back to ``webhook_id`` when empty, mirroring schedules).
+
         Args:
             app_id: Owning app
             tenant_id: Owning tenant
             created_by: Current account ID
+            prompt: Agent instruction text
+            title: User-authored trigger title
             session: Transaction session the caller owns
 
         Returns:
@@ -265,6 +271,7 @@ class WebhookService:
             app_id=app_id,
             tenant_id=tenant_id,
             webhook_id=webhook_id,
+            prompt=prompt,
             created_by=created_by,
         )
         session.add(webhook_trigger)
@@ -274,11 +281,52 @@ class WebhookService:
             tenant_id=tenant_id,
             app_id=app_id,
             trigger_type=AppTriggerType.WEBHOOK,
-            title=webhook_id,
+            title=title or webhook_id,
             source_id=webhook_trigger.id,
             status=AppTriggerStatus.ENABLED,
             session=session,
         )
+        return webhook_trigger
+
+    @classmethod
+    def update_webhook_trigger(
+        cls, *, webhook_id: str, app_id: str, tenant_id: str, prompt: str | None, title: str | None, session: Session
+    ) -> WorkflowWebhookTrigger:
+        """Update an existing webhook trigger's prompt/title, scoped to tenant+app.
+
+        The ``webhook_id`` here is the ``WorkflowWebhookTrigger.id`` (the ``StringUUID``
+        primary key that ``AppTrigger.source_id`` points at). ``prompt``/``title`` are
+        optional partial updates (None leaves the field unchanged). The title lives on
+        the backing ``AppTrigger`` row (mirroring schedules); prompt lives on the source row.
+
+        Raises:
+            ValueError: If the webhook trigger is not found under the owning tenant/app.
+        """
+        webhook_trigger = session.scalar(
+            select(WorkflowWebhookTrigger).where(
+                WorkflowWebhookTrigger.id == webhook_id,
+                WorkflowWebhookTrigger.app_id == app_id,
+                WorkflowWebhookTrigger.tenant_id == tenant_id,
+            )
+        )
+        if webhook_trigger is None:
+            raise ValueError(f"Webhook trigger not found: {webhook_id}")
+
+        if prompt is not None:
+            webhook_trigger.prompt = prompt
+
+        if title is not None:
+            trigger = session.scalar(
+                select(AppTrigger).where(
+                    AppTrigger.source_id == webhook_id,
+                    AppTrigger.trigger_type == AppTriggerType.WEBHOOK,
+                    AppTrigger.app_id == app_id,
+                )
+            )
+            if trigger is not None:
+                trigger.title = title
+
+        session.flush()
         return webhook_trigger
 
     @classmethod

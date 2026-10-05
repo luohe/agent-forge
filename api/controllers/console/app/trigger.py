@@ -70,6 +70,7 @@ class ScheduleCreatePayload(BaseModel):
         default=None, description="Visual-mode frequency"
     )
     visual_config: VisualConfig | None = Field(default=None, description="Visual-mode settings")
+    prompt: str = Field(..., description="Agent instruction text (required)")
 
 
 class ScheduleUpdatePayload(BaseModel):
@@ -81,6 +82,18 @@ class ScheduleUpdatePayload(BaseModel):
         default=None, description="Visual-mode frequency"
     )
     visual_config: VisualConfig | None = Field(default=None, description="Visual-mode settings")
+    prompt: str | None = Field(default=None, description="Agent instruction text")
+
+
+class WebhookCreatePayload(BaseModel):
+    # user-authored trigger title (falls back to the generated webhook_id when empty)
+    title: str | None = Field(default=None, description="Webhook trigger title")
+    prompt: str = Field(..., description="Agent instruction text (required)")
+
+
+class WebhookUpdatePayload(BaseModel):
+    title: str | None = Field(default=None, description="Webhook trigger title")
+    prompt: str | None = Field(default=None, description="Agent instruction text")
 
 
 class AppTriggerResponse(ResponseModel):
@@ -103,6 +116,8 @@ class AppTriggerResponse(ResponseModel):
     frequency: str | None = None
     visual_config: dict[str, Any] | None = None
     next_run_at: int | None = None
+    # trigger prompt (webhook + schedule)
+    prompt: str | None = None
 
 
 register_schema_models(
@@ -110,6 +125,8 @@ register_schema_models(
     TriggerEnablePayload,
     ScheduleCreatePayload,
     ScheduleUpdatePayload,
+    WebhookCreatePayload,
+    WebhookUpdatePayload,
     AppTriggerResponse,
 )
 
@@ -135,6 +152,7 @@ def _serialize_trigger(
     if webhook is not None:
         payload["webhook_url"] = webhook.webhook_url or None
         payload["webhook_debug_url"] = webhook.webhook_debug_url or None
+        payload["prompt"] = webhook.prompt
 
     if schedule is not None:
         payload["cron_expression"] = schedule.cron_expression
@@ -143,8 +161,22 @@ def _serialize_trigger(
         payload["frequency"] = schedule.frequency
         payload["visual_config"] = schedule.visual_config
         payload["next_run_at"] = to_timestamp(schedule.next_run_at) if schedule.next_run_at else None
+        payload["prompt"] = schedule.prompt
 
     return payload
+
+
+def _require_prompt(prompt: str) -> str:
+    """Enforce the mandatory-prompt invariant at the create boundary.
+
+    The prompt is the user-authored instruction fed to the Agent on trigger. Creation
+    must not accept a blank instruction; whitespace-only input is rejected here rather
+    than left to land in the source row as an empty string.
+    """
+    cleaned = prompt.strip()
+    if not cleaned:
+        raise BadRequest("prompt is required")
+    return cleaned
 
 
 def _resolve_cron_expression(
@@ -289,6 +321,7 @@ class AppScheduleTriggerController(Resource):
             mode=payload.mode,
             frequency=payload.frequency,
             visual_config=payload.visual_config.model_dump() if payload.visual_config else None,
+            prompt=_require_prompt(payload.prompt),
         )
         try:
             schedule = ScheduleService.create_schedule(
@@ -352,6 +385,7 @@ class AppScheduleTriggerItemController(Resource):
             mode=payload.mode,
             frequency=payload.frequency,
             visual_config=payload.visual_config.model_dump() if payload.visual_config else None,
+            prompt=payload.prompt,
         )
         try:
             schedule = ScheduleService.update_schedule(
@@ -411,10 +445,13 @@ class AppWebhookTriggerController(Resource):
     @with_current_tenant_id
     @get_app_model
     def post(self, current_tenant_id: str, current_user_id: str, app_model: App):
+        payload = WebhookCreatePayload.model_validate(console_ns.payload or {})
         webhook = WebhookService.create_webhook_trigger(
             app_id=app_model.id,
             tenant_id=current_tenant_id,
             created_by=current_user_id,
+            prompt=_require_prompt(payload.prompt),
+            title=payload.title or "",
             session=db.session,
         )
         db.session.commit()
@@ -426,6 +463,39 @@ class AppWebhookTriggerController(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/triggers/webhook/<uuid:webhook_id>")
 class AppWebhookTriggerItemController(Resource):
+    @console_ns.doc("update_webhook_trigger")
+    @console_ns.doc(description="Update a webhook trigger's prompt and title")
+    @console_ns.doc(params={"app_id": "Application ID", "webhook_id": "Webhook trigger ID"})
+    @console_ns.expect(console_ns.models[WebhookUpdatePayload.__name__])
+    @console_ns.response(200, "Webhook trigger updated", console_ns.models[AppTriggerResponse.__name__])
+    @console_ns.response(404, "Webhook trigger not found")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def put(self, current_tenant_id: str, app_model: App, webhook_id: UUID):
+        payload = WebhookUpdatePayload.model_validate(console_ns.payload or {})
+        prompt = _require_prompt(payload.prompt) if payload.prompt is not None else None
+        try:
+            webhook = WebhookService.update_webhook_trigger(
+                webhook_id=str(webhook_id),
+                app_id=app_model.id,
+                tenant_id=current_tenant_id,
+                prompt=prompt,
+                title=payload.title,
+                session=db.session,
+            )
+        except ValueError as exc:
+            raise NotFound(str(exc)) from exc
+        db.session.commit()
+        trigger = _find_trigger_by_source(current_tenant_id, app_model.id, str(webhook_id))
+        if trigger is None:
+            raise NotFound("Trigger not found")
+        return _serialize_trigger(trigger, webhook=webhook, schedule=None)
+
     @console_ns.doc("delete_webhook_trigger")
     @console_ns.doc(description="Delete a webhook trigger for an application")
     @console_ns.doc(params={"app_id": "Application ID", "webhook_id": "Webhook trigger ID"})

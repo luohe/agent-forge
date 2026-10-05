@@ -22,6 +22,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { Textarea } from '@langgenius/dify-ui/textarea'
 import { RiDeleteBinLine } from '@remixicon/react'
 import { useClipboard } from 'foxact/use-clipboard'
 import { useAtomValue } from 'jotai'
@@ -45,6 +46,7 @@ import {
   useInvalidateAppTriggers,
   useUpdateSchedule,
   useUpdateTriggerStatus,
+  useUpdateWebhook,
 } from '@/service/use-tools'
 import { useAllTriggerPlugins } from '@/service/use-triggers'
 import { canFindTool } from '@/utils'
@@ -122,6 +124,7 @@ type ScheduleSubmitValue = {
   timezone: string
   frequency?: ScheduleFrequency
   visualConfig?: ScheduleTriggerPayload['visual_config']
+  prompt: string
 }
 
 type ScheduleFormProps = {
@@ -134,6 +137,7 @@ type ScheduleFormProps = {
   initialVisualConfig?: ScheduleTriggerPayload['visual_config']
   initialCron?: string
   initialTimezone?: string
+  initialPrompt?: string
   isPending: boolean
 }
 
@@ -154,6 +158,7 @@ function ScheduleFormDialog({
   initialVisualConfig,
   initialCron = '',
   initialTimezone = 'UTC',
+  initialPrompt = '',
   isPending,
 }: ScheduleFormProps) {
   const { t } = useTranslation()
@@ -162,6 +167,8 @@ function ScheduleFormDialog({
   const [cronExpression, setCronExpression] = React.useState(initialCron)
   const [timezone, setTimezone] = React.useState(initialTimezone)
   const [frequency, setFrequency] = React.useState<ScheduleFrequency>(initialFrequency)
+  const [prompt, setPrompt] = React.useState(initialPrompt)
+  const [promptError, setPromptError] = React.useState(false)
   const [visualConfig, setVisualConfig] = React.useState<
     NonNullable<ScheduleTriggerPayload['visual_config']>
   >({
@@ -192,12 +199,19 @@ function ScheduleFormDialog({
   const handleSubmit = async () => {
     const timezone_ = timezone.trim() || 'UTC'
     const title_ = title.trim() || ''
+    const prompt_ = prompt.trim()
+    if (!prompt_) {
+      setPromptError(true)
+      return
+    }
+    setPromptError(false)
     if (mode === 'cron') {
       await onSubmit({
         title: title_,
         mode,
         cronExpression: cronExpression.trim(),
         timezone: timezone_,
+        prompt: prompt_,
       })
     } else {
       await onSubmit({
@@ -206,6 +220,7 @@ function ScheduleFormDialog({
         timezone: timezone_,
         frequency,
         visualConfig: buildVisualConfig(),
+        prompt: prompt_,
       })
     }
   }
@@ -218,7 +233,7 @@ function ScheduleFormDialog({
     return { mode, frequency, timezone: timezone_, visual_config: buildVisualConfig() }
   }, [mode, cronExpression, timezone, frequency, visualConfig])
 
-  const canSubmit = !isPending
+  const canSubmit = !isPending && prompt.trim().length > 0
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -317,13 +332,160 @@ function ScheduleFormDialog({
           )}
 
           <div className="flex flex-col gap-2">
-            <label className="mb-2 block text-xs font-medium text-text-tertiary">
+            <label className="block text-xs font-medium text-text-tertiary">
               {t(($) => $['nodes.triggerSchedule.timezone'], { ns: 'workflow' })}
             </label>
             <TimezoneSelector value={timezone} onChange={setTimezone} />
           </div>
 
+          <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
+            <label className="block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
+            </label>
+            <div className="flex flex-col gap-1">
+              <span className="system-xs-regular text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.promptTip'], { ns: 'appOverview' })}
+              </span>
+            </div>
+            <Textarea
+              value={prompt}
+              onValueChange={(value) => {
+                setPrompt(value)
+                setPromptError(false)
+              }}
+              rows={4}
+              placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
+                ns: 'appOverview',
+              })}
+              className={cn(
+                'data-invalid:border-components-input-border-destructive',
+                promptError && 'border-components-input-border-destructive',
+              )}
+            />
+            {promptError && (
+              <span className="system-xs-regular text-text-destructive">
+                {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
+              </span>
+            )}
+          </div>
+
           <NextExecutionTimes data={previewPayload} />
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+            <Button disabled={!canSubmit} onClick={handleSubmit}>
+              {t(($) => $['operation.save'], { ns: 'common' })}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type WebhookFormProps = {
+  open: boolean
+  onClose: () => void
+  onSubmit: (value: { title: string; prompt: string }) => Promise<void>
+  initialTitle?: string
+  initialPrompt?: string
+  webhookUrl?: string
+  isPending: boolean
+}
+
+function WebhookFormDialog({
+  open,
+  onClose,
+  onSubmit,
+  initialTitle = '',
+  initialPrompt = '',
+  webhookUrl,
+  isPending,
+}: WebhookFormProps) {
+  const { t } = useTranslation()
+  const [title, setTitle] = React.useState(initialTitle)
+  const [prompt, setPrompt] = React.useState(initialPrompt)
+  const [promptError, setPromptError] = React.useState(false)
+
+  const handleSubmit = async () => {
+    const prompt_ = prompt.trim()
+    if (!prompt_) {
+      setPromptError(true)
+      return
+    }
+    setPromptError(false)
+    await onSubmit({ title: title.trim() || '', prompt: prompt_ })
+  }
+
+  const canSubmit = !isPending && prompt.trim().length > 0
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="sm:max-w-md">
+        <div className="flex flex-col gap-4">
+          <div className="system-md-semibold text-text-primary">
+            {t(($) => $['overview.triggerInfo.webhookTitle'], { ns: 'appOverview' })}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label className="block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
+            </label>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t(($) => $['overview.triggerInfo.webhookTitlePlaceholder'], {
+                ns: 'appOverview',
+              })}
+            />
+          </div>
+
+          {webhookUrl && (
+            <div className="flex flex-col gap-2">
+              <label className="block text-xs font-medium text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.webhookUrlLabel'], { ns: 'appOverview' })}
+              </label>
+              <div
+                className="flex h-8 min-w-0 items-center rounded-lg bg-components-input-bg-normal px-2"
+                translate="no"
+              >
+                <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
+                  {webhookUrl}
+                </span>
+                <SurfaceCopyButton content={webhookUrl} />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
+            <label className="block text-xs font-medium text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
+            </label>
+            <div className="flex flex-col gap-1">
+              <span className="system-xs-regular text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.webhookPromptTip'], { ns: 'appOverview' })}
+              </span>
+            </div>
+            <Textarea
+              value={prompt}
+              onValueChange={(value) => {
+                setPrompt(value)
+                setPromptError(false)
+              }}
+              rows={4}
+              placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
+                ns: 'appOverview',
+              })}
+              className={cn(promptError && 'border-components-input-border-destructive')}
+            />
+            {promptError && (
+              <span className="system-xs-regular text-text-destructive">
+                {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
+              </span>
+            )}
+          </div>
 
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
@@ -388,6 +550,7 @@ function TriggerCard({
   const { mutateAsync: createSchedule, isPending: creatingSchedule } = useCreateSchedule()
   const { mutateAsync: createWebhook, isPending: creatingWebhook } = useCreateWebhook()
   const { mutateAsync: updateSchedule } = useUpdateSchedule()
+  const { mutateAsync: updateWebhook, isPending: updatingWebhook } = useUpdateWebhook()
   const { mutateAsync: deleteSchedule } = useDeleteSchedule()
   const { mutateAsync: deleteWebhook } = useDeleteWebhook()
   const invalidateAppTriggers = useInvalidateAppTriggers()
@@ -408,7 +571,10 @@ function TriggerCard({
   const [editingSchedule, setEditingSchedule] = React.useState<AppTrigger | null>(null)
   const [editingCron, setEditingCron] = React.useState('')
   const [editingTimezone, setEditingTimezone] = React.useState(() => getBrowserTimezone() ?? 'UTC')
+  const [editingPrompt, setEditingPrompt] = React.useState('')
   const [webhookDeleteTarget, setWebhookDeleteTarget] = React.useState<AppTrigger | null>(null)
+  const [webhookFormOpen, setWebhookFormOpen] = React.useState(false)
+  const [editingWebhook, setEditingWebhook] = React.useState<AppTrigger | null>(null)
 
   // Sync trigger statuses to Zustand store when data loads initially or after API calls
   React.useEffect(() => {
@@ -454,21 +620,11 @@ function TriggerCard({
     }
   }
 
-  const onCreateWebhook = async () => {
-    if (!canEditApp) return
-    try {
-      await createWebhook({ appId })
-      invalidateAppTriggers(appId)
-      onToggleResult?.(null)
-    } catch (error) {
-      onToggleResult?.(error as Error)
-    }
-  }
-
   const onOpenCreateSchedule = () => {
     setEditingSchedule(null)
     setEditingCron('')
     setEditingTimezone(getBrowserTimezone() ?? 'UTC')
+    setEditingPrompt('')
     setScheduleDialogOpen(true)
   }
 
@@ -476,12 +632,13 @@ function TriggerCard({
     setEditingSchedule(trigger)
     setEditingCron(trigger.cron_expression || '')
     setEditingTimezone(trigger.timezone || 'UTC')
+    setEditingPrompt(trigger.prompt || '')
     setScheduleDialogOpen(true)
   }
 
   const onSubmitSchedule = async (value: ScheduleSubmitValue) => {
     if (!canEditApp) return
-    const { title, mode, cronExpression, timezone, frequency, visualConfig } = value
+    const { title, mode, cronExpression, timezone, frequency, visualConfig, prompt } = value
     const schedulePayload = {
       appId,
       title,
@@ -490,6 +647,7 @@ function TriggerCard({
       timezone,
       frequency,
       visualConfig,
+      prompt,
     }
     try {
       if (editingSchedule) {
@@ -502,6 +660,38 @@ function TriggerCard({
       }
       invalidateAppTriggers(appId)
       setScheduleDialogOpen(false)
+      onToggleResult?.(null)
+    } catch (error) {
+      onToggleResult?.(error as Error)
+    }
+  }
+
+  const onOpenCreateWebhook = () => {
+    setEditingWebhook(null)
+    setWebhookFormOpen(true)
+  }
+
+  const onOpenEditWebhook = (trigger: AppTrigger) => {
+    setEditingWebhook(trigger)
+    setWebhookFormOpen(true)
+  }
+
+  const onSubmitWebhook = async (value: { title: string; prompt: string }) => {
+    if (!canEditApp) return
+    const { title, prompt } = value
+    try {
+      if (editingWebhook) {
+        await updateWebhook({
+          appId,
+          webhookId: editingWebhook.source_id ?? editingWebhook.id,
+          title,
+          prompt,
+        })
+      } else {
+        await createWebhook({ appId, title, prompt })
+      }
+      invalidateAppTriggers(appId)
+      setWebhookFormOpen(false)
       onToggleResult?.(null)
     } catch (error) {
       onToggleResult?.(error as Error)
@@ -620,19 +810,27 @@ function TriggerCard({
                             {canEditApp && (isSchedule || isWebhook) && (
                               <>
                                 <span className="mx-1.5 h-3.5 w-px shrink-0 bg-divider-regular" />
-                                {isSchedule && (
-                                  <Button
-                                    variant="ghost"
-                                    size="small"
-                                    className="size-6 shrink-0 px-0 text-text-tertiary hover:text-text-secondary"
-                                    aria-label={t(($) => $['overview.triggerInfo.editSchedule'], {
-                                      ns: 'appOverview',
-                                    })}
-                                    onClick={() => onOpenEditSchedule(trigger)}
-                                  >
-                                    <span aria-hidden className="i-ri-edit-line size-4" />
-                                  </Button>
-                                )}
+                                <Button
+                                  variant="ghost"
+                                  size="small"
+                                  className="size-6 shrink-0 px-0 text-text-tertiary hover:text-text-secondary"
+                                  aria-label={t(
+                                    ($) =>
+                                      $[
+                                        isSchedule
+                                          ? 'overview.triggerInfo.editSchedule'
+                                          : 'overview.triggerInfo.editWebhook'
+                                      ],
+                                    { ns: 'appOverview' },
+                                  )}
+                                  onClick={() =>
+                                    isSchedule
+                                      ? onOpenEditSchedule(trigger)
+                                      : onOpenEditWebhook(trigger)
+                                  }
+                                >
+                                  <span aria-hidden className="i-ri-edit-line size-4" />
+                                </Button>
                                 <Button
                                   variant="ghost"
                                   size="small"
@@ -722,7 +920,7 @@ function TriggerCard({
               variant="secondary"
               size="medium"
               className="gap-1.5 px-3"
-              onClick={onCreateWebhook}
+              onClick={onOpenCreateWebhook}
               disabled={creatingWebhook}
             >
               <span aria-hidden className="i-ri-webhook-line size-4" />
@@ -742,7 +940,19 @@ function TriggerCard({
           initialVisualConfig={editingSchedule?.visual_config ?? undefined}
           initialCron={editingCron}
           initialTimezone={editingTimezone}
+          initialPrompt={editingPrompt}
           isPending={creatingSchedule}
+        />
+
+        <WebhookFormDialog
+          key={`webhook-${webhookFormOpen}-${editingWebhook?.id ?? 'new'}`}
+          open={webhookFormOpen}
+          onClose={() => setWebhookFormOpen(false)}
+          onSubmit={onSubmitWebhook}
+          initialTitle={editingWebhook?.title ?? ''}
+          initialPrompt={editingWebhook?.prompt ?? ''}
+          webhookUrl={editingWebhook?.webhook_url ?? undefined}
+          isPending={creatingWebhook || updatingWebhook}
         />
 
         <AlertDialog
@@ -812,15 +1022,25 @@ function TriggerCard({
                     </span>
                     <CopyFeedback content={trigger.webhook_url} />
                     {canEditApp && (
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        className="gap-1 text-text-tertiary"
-                        onClick={() => onDeleteWebhook(trigger)}
-                      >
-                        <RiDeleteBinLine className="size-3.5" />
-                        {t(($) => $['overview.triggerInfo.deleteWebhook'], { ns: 'appOverview' })}
-                      </Button>
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          className="gap-1 text-text-tertiary"
+                          onClick={() => onOpenEditWebhook(trigger)}
+                        >
+                          {t(($) => $['overview.triggerInfo.editWebhook'], { ns: 'appOverview' })}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          className="gap-1 text-text-tertiary"
+                          onClick={() => onDeleteWebhook(trigger)}
+                        >
+                          <RiDeleteBinLine className="size-3.5" />
+                          {t(($) => $['overview.triggerInfo.deleteWebhook'], { ns: 'appOverview' })}
+                        </Button>
+                      </>
                     )}
                   </div>
                 )}
@@ -877,7 +1097,7 @@ function TriggerCard({
             <Button
               variant="ghost"
               size="small"
-              onClick={onCreateWebhook}
+              onClick={onOpenCreateWebhook}
               disabled={creatingWebhook}
             >
               {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
@@ -906,7 +1126,7 @@ function TriggerCard({
                 <Button
                   variant="ghost"
                   size="small"
-                  onClick={onCreateWebhook}
+                  onClick={onOpenCreateWebhook}
                   disabled={creatingWebhook}
                 >
                   {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
@@ -927,7 +1147,19 @@ function TriggerCard({
           initialVisualConfig={editingSchedule?.visual_config ?? undefined}
           initialCron={editingCron}
           initialTimezone={editingTimezone}
+          initialPrompt={editingPrompt}
           isPending={creatingSchedule}
+        />
+
+        <WebhookFormDialog
+          key={`webhook-${webhookFormOpen}-${editingWebhook?.id ?? 'new'}`}
+          open={webhookFormOpen}
+          onClose={() => setWebhookFormOpen(false)}
+          onSubmit={onSubmitWebhook}
+          initialTitle={editingWebhook?.title ?? ''}
+          initialPrompt={editingWebhook?.prompt ?? ''}
+          webhookUrl={editingWebhook?.webhook_url ?? undefined}
+          isPending={creatingWebhook || updatingWebhook}
         />
 
         <AlertDialog

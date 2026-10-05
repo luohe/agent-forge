@@ -15,4 +15,5 @@ export type ScheduleTriggerPayload = {
   cron_expression?: string
   visual_config?: VisualConfig
   timezone?: string
+  prompt?: string
 }

@@ -52,6 +52,7 @@ def _webhook_row(**overrides) -> SimpleNamespace:
         "id": "webhook-1",
         "webhook_url": "https://example.com/wh/1",
         "webhook_debug_url": "https://example.com/wh/1/debug",
+        "prompt": "处理本次触发内容",
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
@@ -63,6 +64,10 @@ def _schedule_row(**overrides) -> SimpleNamespace:
         "cron_expression": "0 12 * * *",
         "timezone": "Asia/Shanghai",
         "next_run_at": _UTC,
+        "prompt": "处理本次触发内容",
+        "mode": "cron",
+        "frequency": None,
+        "visual_config": None,
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
@@ -222,7 +227,7 @@ class TestScheduleCreateController:
         method = unwrap(api.post)
         app = Flask(__name__)
         app.config["TESTING"] = True
-        payload = {"cron_expression": "0 12 * * *", "timezone": "Asia/Shanghai"}
+        payload = {"cron_expression": "0 12 * * *", "timezone": "Asia/Shanghai", "prompt": "处理本次触发内容"}
         schedule = _schedule_row()
 
         with (
@@ -244,6 +249,7 @@ class TestScheduleCreateController:
         assert create_trigger_kwargs["trigger_type"] == AppTriggerType.SCHEDULE
         assert create_trigger_kwargs["source_id"] == "schedule-1"
         assert create_trigger_kwargs["status"] == AppTriggerStatus.ENABLED
+        assert create_schedule.call_args.args[2].prompt == "处理本次触发内容"
         flush.assert_called_once()
         commit.assert_called_once()
 
@@ -252,7 +258,7 @@ class TestScheduleCreateController:
         method = unwrap(api.post)
         app = Flask(__name__)
         app.config["TESTING"] = True
-        payload = {"cron_expression": "bad", "timezone": "UTC"}
+        payload = {"cron_expression": "bad", "timezone": "UTC", "prompt": "处理本次触发内容"}
 
         with (
             app.test_request_context("/", json=payload),
@@ -357,9 +363,14 @@ class TestWebhookController:
     def test_create_webhook_returns_serialized_trigger(self):
         api = AppWebhookTriggerController()
         method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"title": "订单创建", "prompt": "处理本次触发内容"}
         webhook = _webhook_row()
 
         with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
             patch(f"{_GMT}.WebhookService.create_webhook_trigger", return_value=webhook) as create,
             patch(f"{_GMT}.db.session.commit"),
             patch(f"{_GMT}._find_trigger_by_source", return_value=_trigger_row()),
@@ -376,13 +387,34 @@ class TestWebhookController:
         assert create.call_args.kwargs["app_id"] == "app-1"
         assert create.call_args.kwargs["tenant_id"] == "tenant-1"
         assert create.call_args.kwargs["created_by"] == "user-1"
+        assert create.call_args.kwargs["prompt"] == "处理本次触发内容"
+        assert create.call_args.kwargs["title"] == "订单创建"
         assert result["webhook_url"] == "https://example.com/wh/1"
+
+    def test_create_webhook_blank_prompt_raises_bad_request(self):
+        api = AppWebhookTriggerController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"prompt": "   "}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+        ):
+            with pytest.raises(BadRequest):
+                method(api, "tenant-1", "user-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
 
     def test_create_webhook_not_found_raises(self):
         api = AppWebhookTriggerController()
         method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {"prompt": "处理本次触发内容"}
 
         with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
             patch(f"{_GMT}.WebhookService.create_webhook_trigger", return_value=_webhook_row()),
             patch(f"{_GMT}.db.session.commit"),
             patch(f"{_GMT}._find_trigger_by_source", return_value=None),

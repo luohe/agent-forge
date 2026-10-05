@@ -45,6 +45,7 @@ class ScheduleService:
             mode=config.mode,
             frequency=config.frequency,
             visual_config=config.visual_config,
+            prompt=config.prompt,
             next_run_at=next_run_at,
         )
 
@@ -92,6 +93,9 @@ class ScheduleService:
 
         if updates.visual_config is not None:
             schedule.visual_config = updates.visual_config
+
+        if updates.prompt is not None:
+            schedule.prompt = updates.prompt
 
         if time_fields_updated:
             schedule.next_run_at = calculate_next_run_at(

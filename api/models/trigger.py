@@ -62,6 +62,7 @@ class WorkflowSchedulePlanDict(TypedDict):
     cron_expression: str
     timezone: str
     next_run_at: str | None
+    prompt: str
     created_at: str
     updated_at: str
 
@@ -365,6 +366,7 @@ class WorkflowWebhookTrigger(TypeBase):
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     webhook_id: Mapped[str] = mapped_column(String(24), nullable=False)
     created_by: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    prompt: Mapped[str] = mapped_column(String(4096), nullable=False, server_default="", default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
@@ -535,6 +537,7 @@ class WorkflowSchedulePlan(TypeBase):
     mode: Mapped[str] = mapped_column(String(16), nullable=False, default="cron", server_default="cron")
     frequency: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
     visual_config: Mapped[Any | None] = mapped_column(sa.JSON, nullable=True, default=None)
+    prompt: Mapped[str] = mapped_column(String(4096), nullable=False, server_default="", default="")
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
@@ -552,6 +555,7 @@ class WorkflowSchedulePlan(TypeBase):
             "cron_expression": self.cron_expression,
             "timezone": self.timezone,
             "next_run_at": self.next_run_at.isoformat() if self.next_run_at else None,
+            "prompt": self.prompt,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }

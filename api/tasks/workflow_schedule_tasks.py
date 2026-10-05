@@ -48,7 +48,7 @@ def run_schedule_trigger(self, schedule_id: str) -> None:
 
     context = TriggerContext(
         trigger_type="schedule",
-        text="",
+        text=plan.prompt,
         metadata={
             "schedule_id": schedule_id,
             "cron_expression": plan.cron_expression,
