@@ -314,8 +314,10 @@ export type AppTrigger = {
     monthly_days?: (number | 'last')[]
   } | null
   next_run_at?: number | null
-  // trigger prompt (webhook + schedule)
+  // trigger prompt (webhook + schedule + plugin)
   prompt?: string | null
+  // plugin trigger single-event scope (null/absent = listen to all events)
+  event_name?: string | null
 }
 
 export const useAppTriggers = (
@@ -485,6 +487,61 @@ export const useDeleteWebhook = () => {
     mutationFn: (payload: { appId: string; webhookId: string }) => {
       const { appId, webhookId } = payload
       return del<void>(`/apps/${appId}/triggers/webhook/${webhookId}`)
+    },
+  })
+}
+
+export const useCreatePluginTrigger = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'create-plugin-trigger'],
+    mutationFn: (payload: {
+      appId: string
+      subscriptionId: string
+      title?: string
+      prompt: string
+      eventName?: string | null
+    }) => {
+      const { appId, subscriptionId, title, prompt, eventName } = payload
+      return post<AppTrigger>(`/apps/${appId}/triggers/plugin`, {
+        body: {
+          subscription_id: subscriptionId,
+          title,
+          prompt,
+          event_name: eventName || null,
+        },
+      })
+    },
+  })
+}
+
+export const useUpdatePluginTrigger = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'update-plugin-trigger'],
+    mutationFn: (payload: {
+      appId: string
+      triggerId: string
+      title?: string
+      prompt?: string
+      eventName?: string | null
+    }) => {
+      const { appId, triggerId, title, prompt, eventName } = payload
+      return put<AppTrigger>(`/apps/${appId}/triggers/plugin/${triggerId}`, {
+        body: {
+          title,
+          prompt,
+          ...(eventName !== undefined ? { event_name: eventName || null } : {}),
+        },
+      })
+    },
+  })
+}
+
+export const useDeletePluginTrigger = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'delete-plugin-trigger'],
+    mutationFn: (payload: { appId: string; triggerId: string }) => {
+      const { appId, triggerId } = payload
+      return del<void>(`/apps/${appId}/triggers/plugin/${triggerId}`)
     },
   })
 }

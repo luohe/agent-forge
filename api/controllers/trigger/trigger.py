@@ -5,6 +5,7 @@ from flask import jsonify, request
 from werkzeug.exceptions import NotFound
 
 from controllers.trigger import bp
+from services.trigger.trigger_service import TriggerService
 from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderService
 
 logger = logging.getLogger(__name__)
@@ -18,10 +19,19 @@ def trigger_endpoint(endpoint_id: str):
     """
     Handle endpoint trigger calls.
     """
+    # endpoint_id must be UUID
     if not UUID_MATCHER.match(endpoint_id):
         raise NotFound("Invalid endpoint ID")
+    handling_chain = [
+        TriggerService.process_endpoint,
+        TriggerSubscriptionBuilderService.process_builder_validation_endpoint,
+    ]
+    response = None
     try:
-        response = TriggerSubscriptionBuilderService.process_builder_validation_endpoint(endpoint_id, request)
+        for handler in handling_chain:
+            response = handler(endpoint_id, request)
+            if response:
+                break
         if not response:
             logger.info("Endpoint not found for %s", endpoint_id)
             return jsonify({"error": "Endpoint not found"}), 404

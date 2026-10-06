@@ -25,12 +25,13 @@ from constants import HIDDEN_VALUE
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.trigger.entities.entities import Subscription as TriggerSubscriptionEntity
 from models.base import TypeBase
+from models.enums import AppTriggerStatus, AppTriggerType
 from models.provider_ids import TriggerProviderID
 from models.trigger import (
+    AppTrigger,
     TriggerOAuthSystemClient,
     TriggerOAuthTenantClient,
     TriggerSubscription,
-    WorkflowPluginTrigger,
 )
 from services.trigger import trigger_provider_service as service_module
 from services.trigger.trigger_provider_service import TriggerProviderService
@@ -97,7 +98,7 @@ def trigger_db(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Trigge
         sqlite_engine,
         tables=[
             TriggerSubscription.__table__,
-            WorkflowPluginTrigger.__table__,
+            AppTrigger.__table__,
             TriggerOAuthTenantClient.__table__,
             TriggerOAuthSystemClient.__table__,
         ],
@@ -195,29 +196,29 @@ def test_list_subscriptions_masks_and_counts_distinct_apps(
     with trigger_db.session_maker.begin() as session:
         session.add_all(
             [
-                WorkflowPluginTrigger(
-                    app_id=str(uuid4()),
-                    node_id="node-1",
+                AppTrigger(
                     tenant_id=trigger_db.tenant_id,
-                    provider_id=str(trigger_db.provider_id),
-                    event_name="push",
-                    subscription_id=target.id,
-                ),
-                WorkflowPluginTrigger(
                     app_id=str(uuid4()),
-                    node_id="node-2",
+                    title="agent-a",
+                    trigger_type=AppTriggerType.PLUGIN,
+                    source_id=target.id,
+                    status=AppTriggerStatus.ENABLED,
+                ),
+                AppTrigger(
                     tenant_id=trigger_db.tenant_id,
-                    provider_id=str(trigger_db.provider_id),
-                    event_name="push",
-                    subscription_id=target.id,
-                ),
-                WorkflowPluginTrigger(
                     app_id=str(uuid4()),
-                    node_id="foreign",
+                    title="agent-b",
+                    trigger_type=AppTriggerType.PLUGIN,
+                    source_id=target.id,
+                    status=AppTriggerStatus.ENABLED,
+                ),
+                AppTrigger(
                     tenant_id=trigger_db.other_tenant_id,
-                    provider_id=str(trigger_db.provider_id),
-                    event_name="push",
-                    subscription_id=target.id,
+                    app_id=str(uuid4()),
+                    title="foreign",
+                    trigger_type=AppTriggerType.PLUGIN,
+                    source_id=target.id,
+                    status=AppTriggerStatus.ENABLED,
                 ),
             ]
         )

@@ -34,12 +34,13 @@ from core.trigger.utils.encryption import (
 from core.trigger.utils.endpoint import generate_plugin_trigger_endpoint_url
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from models.enums import AppTriggerType
 from models.provider_ids import TriggerProviderID
 from models.trigger import (
+    AppTrigger,
     TriggerOAuthSystemClient,
     TriggerOAuthTenantClient,
     TriggerSubscription,
-    WorkflowPluginTrigger,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,16 +106,17 @@ class TriggerProviderService:
                 return []
             usage_counts = session.execute(
                 select(
-                    WorkflowPluginTrigger.subscription_id,
-                    func.count(func.distinct(WorkflowPluginTrigger.app_id)).label("app_count"),
+                    AppTrigger.source_id,
+                    func.count(func.distinct(AppTrigger.app_id)).label("app_count"),
                 )
                 .where(
-                    WorkflowPluginTrigger.tenant_id == tenant_id,
-                    WorkflowPluginTrigger.subscription_id.in_([s.id for s in subscriptions]),
+                    AppTrigger.tenant_id == tenant_id,
+                    AppTrigger.trigger_type == AppTriggerType.PLUGIN,
+                    AppTrigger.source_id.in_([s.id for s in subscriptions]),
                 )
-                .group_by(WorkflowPluginTrigger.subscription_id)
+                .group_by(AppTrigger.source_id)
             ).all()
-            workflows_in_use_map = {str(row.subscription_id): int(row.app_count) for row in usage_counts}
+            workflows_in_use_map = {str(row.source_id): int(row.app_count) for row in usage_counts}
 
         provider_controller = TriggerManager.get_trigger_provider(tenant_id, provider_id)
         for subscription in subscriptions:

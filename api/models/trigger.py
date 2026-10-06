@@ -393,52 +393,6 @@ class WorkflowWebhookTrigger(TypeBase):
         return generate_webhook_trigger_endpoint(self.webhook_id, True)
 
 
-class WorkflowPluginTrigger(TypeBase):
-    """
-    Workflow Plugin Trigger
-
-    Maps plugin triggers to workflow nodes, similar to WorkflowWebhookTrigger
-
-    Attributes:
-    - id (uuid) Primary key
-    - app_id (uuid) App ID to bind to a specific app
-    - node_id (varchar) Node ID which node in the workflow
-    - tenant_id (uuid) Workspace ID
-    - provider_id (varchar) Plugin provider ID
-    - event_name (varchar) trigger name
-    - subscription_id (varchar) Subscription ID
-    - created_at (timestamp) Creation time
-    - updated_at (timestamp) Last update time
-    """
-
-    __tablename__ = "workflow_plugin_triggers"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="workflow_plugin_trigger_pkey"),
-        sa.Index("workflow_plugin_trigger_tenant_subscription_idx", "tenant_id", "subscription_id", "event_name"),
-        sa.UniqueConstraint("app_id", "node_id", name="uniq_app_node_subscription"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    node_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    provider_id: Mapped[str] = mapped_column(String(512), nullable=False)
-    event_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    subscription_id: Mapped[str] = mapped_column(String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-
 class AppTrigger(TypeBase):
     """
     App Trigger
@@ -452,7 +406,7 @@ class AppTrigger(TypeBase):
     - trigger_type (string) Type: webhook, schedule, plugin
     - title (string) Trigger title
     - source_id (string) Optional owning source row id
-      (WorkflowSchedulePlan / WorkflowWebhookTrigger / WorkflowPluginTrigger)
+      (WorkflowSchedulePlan / WorkflowWebhookTrigger / plugin subscription)
     - provider_name (string) Optional plugin provider name
     - status (string) Status: enabled, disabled, unauthorized, error
     - created_at (timestamp) Creation time
@@ -475,6 +429,16 @@ class AppTrigger(TypeBase):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     source_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     provider_name: Mapped[str | None] = mapped_column(String(255), nullable=True, server_default="", default="")
+    prompt: Mapped[str | None] = mapped_column(
+        sa.Text, nullable=True, default="", comment="Editable prompt template for plugin triggers"
+    )
+    event_name: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        default=None,
+        comment="Optional plugin event name. NULL listens to every event of the subscription; "
+        "otherwise only the named event triggers this binding.",
+    )
     status: Mapped[str] = mapped_column(
         EnumText(AppTriggerStatus, length=50), nullable=False, default=AppTriggerStatus.ENABLED
     )

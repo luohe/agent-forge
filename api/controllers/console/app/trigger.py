@@ -43,6 +43,7 @@ from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App
 from models.trigger import AppTrigger, WorkflowSchedulePlan, WorkflowWebhookTrigger
 from services.trigger.app_trigger_service import AppTriggerService
+from services.trigger.plugin_trigger_service import PluginTriggerService
 from services.trigger.schedule_service import ScheduleService
 from services.trigger.webhook_service import WebhookService
 
@@ -50,6 +51,7 @@ from services.trigger.webhook_service import WebhookService
 _WIRE_TRIGGER_TYPE = {
     AppTriggerType.WEBHOOK.value: "trigger-webhook",
     AppTriggerType.SCHEDULE.value: "trigger-schedule",
+    AppTriggerType.PLUGIN.value: "trigger-plugin",
 }
 
 
@@ -96,6 +98,22 @@ class WebhookUpdatePayload(BaseModel):
     prompt: str | None = Field(default=None, description="Agent instruction text")
 
 
+class PluginTriggerCreatePayload(BaseModel):
+    # the tenant-owned subscription to bind this agent to (TriggerSubscription.id)
+    subscription_id: str = Field(..., description="Subscription ID to bind")
+    title: str | None = Field(default=None, description="Plugin trigger title")
+    prompt: str = Field(..., description="Agent instruction template (required)")
+    # optional single-event scope; None listens to every event of the subscription
+    event_name: str | None = Field(default=None, description="Subscription event name to scope to")
+
+
+class PluginTriggerUpdatePayload(BaseModel):
+    title: str | None = Field(default=None, description="Plugin trigger title")
+    prompt: str | None = Field(default=None, description="Agent instruction template")
+    # partial update: None leaves the field unchanged, "" clears it back to "all events"
+    event_name: str | None = Field(default=None, description="Subscription event name to scope to")
+
+
 class AppTriggerResponse(ResponseModel):
     id: str
     trigger_type: str
@@ -118,6 +136,8 @@ class AppTriggerResponse(ResponseModel):
     next_run_at: int | None = None
     # trigger prompt (webhook + schedule)
     prompt: str | None = None
+    # plugin binding single-event scope (None = all events)
+    event_name: str | None = None
 
 
 register_schema_models(
@@ -127,6 +147,8 @@ register_schema_models(
     ScheduleUpdatePayload,
     WebhookCreatePayload,
     WebhookUpdatePayload,
+    PluginTriggerCreatePayload,
+    PluginTriggerUpdatePayload,
     AppTriggerResponse,
 )
 
@@ -162,6 +184,12 @@ def _serialize_trigger(
         payload["visual_config"] = schedule.visual_config
         payload["next_run_at"] = to_timestamp(schedule.next_run_at) if schedule.next_run_at else None
         payload["prompt"] = schedule.prompt
+
+    if trigger.trigger_type == AppTriggerType.PLUGIN.value:
+        # The plugin binding's prompt lives on the AppTrigger row itself (there is no
+        # separate plugin source row to join); provider_name is already on the row.
+        payload["prompt"] = trigger.prompt
+        payload["event_name"] = trigger.event_name
 
     return payload
 
@@ -531,3 +559,93 @@ def _find_trigger_by_source(tenant_id: str, app_id: str, source_id: str) -> AppT
         )
         .limit(1)
     )
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/plugin")
+class AppPluginTriggerController(Resource):
+    @console_ns.doc("bind_plugin_trigger")
+    @console_ns.doc(description="Bind an existing plugin subscription to the application as a trigger")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.expect(console_ns.models[PluginTriggerCreatePayload.__name__])
+    @console_ns.response(201, "Plugin trigger bound", console_ns.models[AppTriggerResponse.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def post(self, current_tenant_id: str, app_model: App):
+        payload = PluginTriggerCreatePayload.model_validate(console_ns.payload or {})
+        try:
+            trigger = PluginTriggerService.bind_subscription(
+                tenant_id=current_tenant_id,
+                app_id=app_model.id,
+                subscription_id=payload.subscription_id,
+                prompt=_require_prompt(payload.prompt),
+                title=payload.title or "",
+                event_name=payload.event_name,
+                session=db.session,
+            )
+        except ValueError as exc:
+            raise NotFound(str(exc)) from exc
+        db.session.commit()
+        return _serialize_trigger(trigger, webhook=None, schedule=None), 201
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/plugin/<uuid:trigger_id>")
+class AppPluginTriggerItemController(Resource):
+    @console_ns.doc("update_plugin_trigger_binding")
+    @console_ns.doc(description="Update a plugin trigger binding's prompt and title")
+    @console_ns.doc(params={"app_id": "Application ID", "trigger_id": "Plugin binding ID"})
+    @console_ns.expect(console_ns.models[PluginTriggerUpdatePayload.__name__])
+    @console_ns.response(200, "Plugin binding updated", console_ns.models[AppTriggerResponse.__name__])
+    @console_ns.response(404, "Plugin binding not found")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def put(self, current_tenant_id: str, app_model: App, trigger_id: UUID):
+        payload = PluginTriggerUpdatePayload.model_validate(console_ns.payload or {})
+        prompt = _require_prompt(payload.prompt) if payload.prompt is not None else None
+        try:
+            trigger = PluginTriggerService.update_binding(
+                tenant_id=current_tenant_id,
+                app_id=app_model.id,
+                trigger_id=str(trigger_id),
+                prompt=prompt,
+                title=payload.title,
+                event_name=payload.event_name,
+                session=db.session,
+            )
+        except ValueError as exc:
+            raise NotFound(str(exc)) from exc
+        db.session.commit()
+        return _serialize_trigger(trigger, webhook=None, schedule=None)
+
+    @console_ns.doc("unbind_plugin_trigger")
+    @console_ns.doc(description="Unbind a plugin trigger (delete the AppTrigger row, keep the subscription)")
+    @console_ns.doc(params={"app_id": "Application ID", "trigger_id": "Plugin binding ID"})
+    @console_ns.response(204, "Plugin binding removed")
+    @console_ns.response(404, "Plugin binding not found")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @with_current_tenant_id
+    @get_app_model
+    def delete(self, current_tenant_id: str, app_model: App, trigger_id: UUID):
+        removed = PluginTriggerService.unbind_subscription(
+            tenant_id=current_tenant_id,
+            app_id=app_model.id,
+            trigger_id=str(trigger_id),
+            session=db.session,
+        )
+        if not removed:
+            raise NotFound("Plugin binding not found")
+        db.session.commit()
+        return "", 204

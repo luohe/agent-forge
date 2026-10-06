@@ -88,6 +88,7 @@ class AppTriggerType(StrEnum):
     # carry the distinguishing literal the audit log needs.
     WEBHOOK = "webhook"
     SCHEDULE = "schedule"
+    PLUGIN = "plugin"
 
     # for backward compatibility
     UNKNOWN = "unknown"
