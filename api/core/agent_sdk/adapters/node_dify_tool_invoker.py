@@ -65,9 +65,9 @@ class NodeDifyToolInvoker:
                         if response.status < 500:
                             detail = await response.json(content_type=None)
                             return _error_result(f"tool execution rejected (HTTP {response.status}): {detail}")
-            except (TimeoutError, aiohttp.ClientError, asyncio.TimeoutError):
+            except (TimeoutError, aiohttp.ClientError):
                 pass
-            except Exception as exc:  # noqa: BLE001 — malformed response must not take the call down
+            except Exception as exc:
                 logger.warning("tool-call failed (%s): %s", last_status, exc)
                 return _error_result(f"tool execution transport failure: {exc}")
             await asyncio.sleep(0.1 * (2**attempt))

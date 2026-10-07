@@ -229,13 +229,13 @@ def _expand_tools(tools: list[str]) -> list[str]:
         seen.add(name)
         resolved.append(name)
 
-    for tool in tools:
-        _add(tool)
-    for tool in tools:
-        for dependency in _TOOL_DEPENDENCIES.get(tool, ()):
+    for tool_name in tools:
+        _add(tool_name)
+    for tool_name in tools:
+        for dependency in _TOOL_DEPENDENCIES.get(tool_name, ()):
             _add(dependency)
-    for tool in _ALWAYS_ON_TOOLS:
-        _add(tool)
+    for tool_name in _ALWAYS_ON_TOOLS:
+        _add(tool_name)
     return resolved
 
 

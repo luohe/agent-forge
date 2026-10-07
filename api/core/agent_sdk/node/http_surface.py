@@ -504,10 +504,10 @@ async def _tool_call(request: web.Request) -> web.Response:
     asyncio loop never blocks on a synchronous Dify tool body.
     """
     from core.app.entities.app_invoke_entities import InvokeFrom
+    from core.db.session_factory import session_factory
     from core.tools.entities.agent_tool_entity import AgentToolEntity
     from core.tools.entities.tool_entities import ToolProviderType
     from core.tools.tool_manager import ToolManager
-    from core.db.session_factory import session_factory
 
     key = _key(request)
     tenant_id = _resolve_tenant_id_from_app(key.app_id)
@@ -557,7 +557,7 @@ async def _tool_call(request: web.Request) -> web.Response:
 
     try:
         result = await asyncio.to_thread(_execute)
-    except Exception as exc:  # noqa: BLE001 — a tool failure must reach the agent, not 500 the plane
+    except Exception as exc:
         logger.warning("dify tool execution failed (%s/%s/%s): %s", provider_type, provider_id, tool_name, exc)
         return web.json_response(
             {"content": [{"type": "text", "text": f"tool execution failed: {exc}"}], "is_error": True}

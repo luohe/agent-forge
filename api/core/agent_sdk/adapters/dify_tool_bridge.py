@@ -153,7 +153,7 @@ def _entry_tool_names(tenant_id: str, entry: AgentSoulDifyToolConfig) -> list[st
                 tools = list(controller.get_tools())
             case _:
                 raise ValueError(f"unsupported provider type for enumeration: {entry.provider_type}")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("dify_tool_bridge: provider %s tools enumerate failed: %s", provider_id, exc)
         return []
 
@@ -189,7 +189,7 @@ def _resolve_one(
             agent_tool=entity,
             user_id=None,
         )
-    except Exception as exc:  # noqa: BLE001 — per-tool failure degrades, not raises
+    except Exception as exc:
         logger.warning(
             "dify_tool_bridge: skip tool %s/%s (%s): %s",
             provider_id,
@@ -202,7 +202,7 @@ def _resolve_one(
     description = entry.description or _tool_description(tool)
     try:
         json_schema = tool.get_llm_parameters_json_schema()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("dify_tool_bridge: schema for %s failed: %s", tool_name, exc)
         json_schema = {"type": "object", "properties": {}, "required": []}
 
