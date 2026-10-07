@@ -779,6 +779,7 @@ class ToolManager:
                             db_provider=db_provider,
                             decrypt_credentials=False,
                             labels=provider_labels,
+                            session=session,
                         )
                         result_providers[f"api_provider.{user_provider.name}"] = user_provider
 
@@ -815,24 +816,22 @@ class ToolManager:
                 )
                 .limit(1)
             )
-            if provider is not None:
-                session.expunge(provider)
+            if provider is None:
+                raise ToolProviderNotFoundError(f"api provider {provider_id} not found")
 
-        if provider is None:
-            raise ToolProviderNotFoundError(f"api provider {provider_id} not found")
+            auth_type = ApiProviderAuthType.NONE
+            provider_auth_type = provider.credentials.get("auth_type")
+            if provider_auth_type in ("api_key_header", "api_key"):  # backward compatibility
+                auth_type = ApiProviderAuthType.API_KEY_HEADER
+            elif provider_auth_type == "api_key_query":
+                auth_type = ApiProviderAuthType.API_KEY_QUERY
 
-        auth_type = ApiProviderAuthType.NONE
-        provider_auth_type = provider.credentials.get("auth_type")
-        if provider_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-            auth_type = ApiProviderAuthType.API_KEY_HEADER
-        elif provider_auth_type == "api_key_query":
-            auth_type = ApiProviderAuthType.API_KEY_QUERY
-
-        controller = ApiToolProviderController.from_db(
-            provider,
-            auth_type,
-        )
-        controller.load_bundled_tools(provider.tools)
+            controller = ApiToolProviderController.from_db(
+                provider,
+                auth_type,
+                session=session,
+            )
+            controller.load_bundled_tools(provider.tools)
 
         return controller, provider.credentials
 
@@ -891,6 +890,7 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider_obj,
             auth_type,
+            session=db.session,
         )
         # init tool configuration
         encrypter, _ = create_tool_provider_encrypter(

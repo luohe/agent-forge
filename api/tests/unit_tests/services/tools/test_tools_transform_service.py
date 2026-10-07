@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from core.tools.__base.tool import Tool
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
@@ -517,7 +517,9 @@ class TestApiProviderToController:
         with patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
             ctrl_cls.from_db.return_value = MagicMock()
             ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_HEADER)
+        ctrl_cls.from_db.assert_called_once_with(
+            db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_HEADER, session=ANY
+        )
 
     def test_api_key_query_auth(self):
         db_provider = MagicMock()
@@ -525,7 +527,9 @@ class TestApiProviderToController:
         with patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
             ctrl_cls.from_db.return_value = MagicMock()
             ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_QUERY)
+        ctrl_cls.from_db.assert_called_once_with(
+            db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_QUERY, session=ANY
+        )
 
     def test_legacy_api_key_maps_to_header(self):
         db_provider = MagicMock()
@@ -533,7 +537,9 @@ class TestApiProviderToController:
         with patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
             ctrl_cls.from_db.return_value = MagicMock()
             ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_HEADER)
+        ctrl_cls.from_db.assert_called_once_with(
+            db_provider=db_provider, auth_type=ApiProviderAuthType.API_KEY_HEADER, session=ANY
+        )
 
     def test_unknown_auth_defaults_to_none(self):
         db_provider = MagicMock()
@@ -541,4 +547,6 @@ class TestApiProviderToController:
         with patch(f"{MODULE}.ApiToolProviderController") as ctrl_cls:
             ctrl_cls.from_db.return_value = MagicMock()
             ToolTransformService.api_provider_to_controller(db_provider)
-        ctrl_cls.from_db.assert_called_once_with(db_provider=db_provider, auth_type=ApiProviderAuthType.NONE)
+        ctrl_cls.from_db.assert_called_once_with(
+            db_provider=db_provider, auth_type=ApiProviderAuthType.NONE, session=ANY
+        )

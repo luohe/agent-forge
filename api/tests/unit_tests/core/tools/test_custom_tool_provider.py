@@ -27,13 +27,13 @@ def _db_provider() -> SimpleNamespace:
         name="provider-a",
         description="desc",
         icon="icon.svg",
-        user=SimpleNamespace(name="Alice"),
+        user=lambda session=None: SimpleNamespace(name="Alice"),
         tools=[bundle],
     )
 
 
 def test_api_tool_provider_from_db_and_parse_tool_bundle():
-    controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.API_KEY_HEADER)
+    controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.API_KEY_HEADER, session=Mock())
     assert controller.provider_type == ToolProviderType.API
     assert any(c.name == "api_key_value" for c in controller.entity.credentials_schema)
 
@@ -43,15 +43,17 @@ def test_api_tool_provider_from_db_and_parse_tool_bundle():
 
 
 def test_api_tool_provider_from_db_query_auth_and_none_auth():
-    query_controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.API_KEY_QUERY)
+    query_controller = ApiToolProviderController.from_db(
+        _db_provider(), ApiProviderAuthType.API_KEY_QUERY, session=Mock()
+    )
     assert any(c.name == "api_key_query_param" for c in query_controller.entity.credentials_schema)
 
-    none_controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.NONE)
+    none_controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.NONE, session=Mock())
     assert [c.name for c in none_controller.entity.credentials_schema] == ["auth_type"]
 
 
 def test_api_tool_provider_load_get_tools_and_get_tool():
-    controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.NONE)
+    controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.NONE, session=Mock())
     loaded = controller.load_bundled_tools(_db_provider().tools)
     assert len(loaded) == 1
 
