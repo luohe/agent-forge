@@ -57,6 +57,7 @@ _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
+_RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 _WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", int)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
@@ -167,10 +168,58 @@ def _container_gone_response() -> web.Response:
     return web.json_response({"code": "runner_container_gone"}, status=409)
 
 
+def _runner_tokens(app: web.Application) -> Any:
+    return cast(Any, app[_RUNNER_TOKENS_KEY])
+
+
+def _runner_token_path(path: str) -> bool:
+    """Only the two container→Node outbound internal paths use runner-token auth."""
+    return path.endswith("/internal/completions") or path.endswith("/internal/tool-call")
+
+
+@web.middleware
+async def _authenticate_runner_outbound(request: web.Request, handler):
+    """Verify the per-instance RunNet token before the two outbound internal paths parse owner data.
+
+    Reuses the RunnerTokenStore (A1/B2, see the callback-token ADR): the container's
+    outbound token is the same ``AGENT_RUNNER_TOKEN`` injected into its env. The Node
+    asserts that token belongs to this ``instance_id``/``generation`` by asking the
+    same store it already uses to verify Node→container calls, so no third value
+    exists and no separate revocation is needed.
+    """
+    if not _runner_token_path(request.path):
+        return await handler(request)
+    body = await request.json()
+    instance_id, generation = body.get("instance_id"), body.get("generation")
+    if not isinstance(instance_id, str) or not isinstance(generation, int):
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_runner_identity"}), content_type="application/json"
+        )
+    key = _key(request)
+    try:
+        expected = f"Bearer {_runner_tokens(request.app).get(key, instance_id, generation)}"
+    except RuntimeError:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json"
+        ) from None
+    provided = request.headers.get("Authorization", "")
+    if not compare_digest(provided.encode(), expected.encode()):
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"code": "unauthorized"}),
+            content_type="application/json",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await handler(request)
+
+
 @web.middleware
 async def _authenticate_control_plane(request: web.Request, handler):
-    """Authenticate before route handlers parse tenant-owned resource identifiers."""
-    if request.path == "/health":
+    """Authenticate before route handlers parse tenant-owned resource identifiers.
+
+    Health is public; the two internal outbound paths defer to the runner-token
+    middleware instead of the deployment-level control token.
+    """
+    if request.path == "/health" or _runner_token_path(request.path):
         return await handler(request)
     provided = request.headers.get("Authorization", "")
     expected = f"Bearer {request.app[_CONTROL_TOKEN_KEY]}"
@@ -1309,13 +1358,17 @@ def create_node_app(
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, AttachmentScope], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
     control_token: str,
+    runner_tokens: object,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
     if workspace_file_max_bytes < 1:
         raise ValueError("workspace_file_max_bytes must be positive")
     client_max_size = workspace_file_max_bytes * _JSON_BODY_SIZE_MULTIPLIER + _REQUEST_BODY_MARGIN_BYTES
-    app = web.Application(client_max_size=client_max_size, middlewares=[_authenticate_control_plane])
+    app = web.Application(
+        client_max_size=client_max_size,
+        middlewares=[_authenticate_control_plane, _authenticate_runner_outbound],
+    )
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
@@ -1326,6 +1379,7 @@ def create_node_app(
     if attachment_state_store is not None:
         app[_ATTACHMENT_STATE_STORE_KEY] = attachment_state_store
     app[_CONTROL_TOKEN_KEY] = control_token
+    app[_RUNNER_TOKENS_KEY] = runner_tokens
     app[_APPS_ROOT_KEY] = apps_root
 
     app.router.add_get("/health", _health)

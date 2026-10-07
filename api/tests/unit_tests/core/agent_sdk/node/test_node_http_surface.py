@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, Mock
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
+from core.agent_sdk.adapters.docker_app_runtime import RunnerTokenStore
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.http_surface import create_node_app
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
@@ -185,11 +186,13 @@ def _make_app(
     attachment_store_factory=None,
     attachment_state_store=None,
     workspace_file_max_bytes=15 * 1024 * 1024,
+    runner_tokens=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
     manager = FakeContainerManager(order_log=order_log)
     proxy = proxy or FakeRunnerProxy(order_log=order_log)
+    runner_tokens = runner_tokens or RunnerTokenStore()
 
     def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> SecurePosixWorkspaceStore:
         assert data_path is not None
@@ -203,6 +206,7 @@ def _make_app(
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=attachment_state_store,
         control_token="control-secret",
+        runner_tokens=runner_tokens,
         apps_root=str(tmp_root),
         workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
@@ -239,18 +243,19 @@ class FakeCompletionStore:
 def test_internal_completion_consumes_after_identity_and_token_validation(tmp_path) -> None:
     async def run() -> None:
         state = FakeCompletionStore()
-        app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
+        runner_tokens = RunnerTokenStore()
+        token = runner_tokens.issue(_key(), "instance-1", 3)
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state, runner_tokens=runner_tokens)
         _bind(manager, tmp_path)
         client = TestClient(
             TestServer(app),
             loop=asyncio.get_running_loop(),
-            headers={"Authorization": "Bearer control-secret"},
+            headers={"Authorization": f"Bearer {token}"},
         )
         await client.start_server()
         try:
             response = await client.post(
                 "/nodes/apps/app-1/roles/preview/internal/completions",
-                headers={"Authorization": "Bearer control-secret"},
                 json={
                     "instance_id": "instance-1",
                     "generation": 3,
@@ -272,18 +277,19 @@ def test_internal_completion_consumes_after_identity_and_token_validation(tmp_pa
 def test_internal_completion_rejects_stale_instance_without_touching_claim(tmp_path) -> None:
     async def run() -> None:
         state = FakeCompletionStore()
-        app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
+        runner_tokens = RunnerTokenStore()
+        token = runner_tokens.issue(_key(), "instance-1", 3)
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state, runner_tokens=runner_tokens)
         _bind(manager, tmp_path)
         client = TestClient(
             TestServer(app),
             loop=asyncio.get_running_loop(),
-            headers={"Authorization": "Bearer control-secret"},
+            headers={"Authorization": f"Bearer {token}"},
         )
         await client.start_server()
         try:
             response = await client.post(
                 "/nodes/apps/app-1/roles/preview/internal/completions",
-                headers={"Authorization": "Bearer control-secret"},
                 json={
                     "instance_id": "old-instance",
                     "generation": 2,
@@ -305,7 +311,9 @@ def test_internal_completion_rejects_stale_instance_without_touching_claim(tmp_p
 def test_internal_completion_rejects_missing_auth(tmp_path) -> None:
     async def run() -> None:
         state = FakeCompletionStore()
-        app, manager, _ = _make_app(tmp_path, attachment_state_store=state)
+        runner_tokens = RunnerTokenStore()
+        runner_tokens.issue(_key(), "instance-1", 3)
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state, runner_tokens=runner_tokens)
         _bind(manager, tmp_path)
         client = TestClient(TestServer(app), loop=asyncio.get_running_loop())
         await client.start_server()
@@ -319,6 +327,36 @@ def test_internal_completion_rejects_missing_auth(tmp_path) -> None:
             await client.close()
 
     asyncio.run(run())
+
+
+def test_internal_completion_rejects_wrong_runner_token(tmp_path) -> None:
+    async def run() -> None:
+        state = FakeCompletionStore()
+        runner_tokens = RunnerTokenStore()
+        runner_tokens.issue(_key(), "instance-1", 3)
+        app, manager, _ = _make_app(tmp_path, attachment_state_store=state, runner_tokens=runner_tokens)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer wrong-runner-token"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/completions",
+                json={"instance_id": "instance-1", "generation": 3, "outcome": "committed"},
+            )
+            assert response.status == 401
+            assert state.consumed == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
+    return RuntimeInstanceKey(app_id="app-1", role=role)
 
 
 # --- startup cleanup (plan Step 1) -------------------------------------------
@@ -1616,6 +1654,7 @@ def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None
             runner_proxy=NotReachableProxy(),
             file_store_factory=file_store_factory,
             control_token="control-secret",
+            runner_tokens=RunnerTokenStore(),
             apps_root=str(tmp_path),
         )
         client = TestClient(
@@ -1663,6 +1702,7 @@ def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) ->
             runner_proxy=NotReachableProxy(),
             file_store_factory=file_store_factory,
             control_token="control-secret",
+            runner_tokens=RunnerTokenStore(),
             apps_root=str(tmp_path),
         )
         client = TestClient(
@@ -1710,6 +1750,7 @@ def _not_reachable_app(tmp_path, method_name: str):
         runner_proxy=NotReachableProxy(),
         file_store_factory=file_store_factory,
         control_token="control-secret",
+        runner_tokens=RunnerTokenStore(),
         apps_root=str(tmp_path),
     )
 

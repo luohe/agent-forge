@@ -275,8 +275,8 @@ class DockerAppRuntime:
             "NPM_CONFIG_CACHE": f"{_RUNTIME_DIR}/cache/npm",
             "PATH": f"{_RUNTIME_DIR}/bin:{_VENV_BIN}:/usr/local/bin:/usr/bin:/bin",
         }
-        # Completion callbacks remain disabled until a per-instance, generation-bound
-        # callback credential replaces the Node control-plane token.
+        # Provider endpoint/credential overrides. The model proxy uses a placeholder
+        # auth token (not real provider auth); credentials arrive only via runtime_env.
         platform_env.update(
             {
                 "ANTHROPIC_BASE_URL": self._model_proxy_url,
@@ -289,6 +289,11 @@ class DockerAppRuntime:
             raise ValueError("runtime_env must not contain provider credentials or endpoint overrides")
         env = dict(runtime_env)
         env.update(platform_env)
+        # Container→Node outbound callback endpoint (A1/B2: reuses ``AGENT_RUNNER_TOKEN``
+        # as the outbound credential, no third token). Only laid down when a callback
+        # URL is configured so a Node without callbacks never injects a dangling key.
+        if self._node_callback_url:
+            env["AGENT_NODE_CALLBACK_URL"] = self._node_callback_url
         return env
 
 

@@ -143,6 +143,7 @@ def build_node_app(
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=RedisAttachmentUploadStore(redis.from_url(_redis_url(dify_config))),
         control_token=control_token,
+        runner_tokens=runner_tokens,
         apps_root=apps_root,
         workspace_file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
         container_cleaner=cleaner,

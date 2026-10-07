@@ -34,12 +34,16 @@ class NodeDifyToolInvoker:
         node_url: str,
         app_id: str,
         runtime_role: str,
+        instance_id: str,
+        generation: int,
         token: str,
         attempts: int = 3,
         timeout_seconds: float = 60.0,
     ) -> None:
         self._url = f"{node_url.rstrip('/')}/{_TOOL_CALL_PATH.format(app_id=app_id, runtime_role=runtime_role)}"
         self._token = token
+        self._instance_id = instance_id
+        self._generation = generation
         self._attempts = attempts
         self._timeout_seconds = timeout_seconds
 
@@ -51,6 +55,9 @@ class NodeDifyToolInvoker:
             "tool_name": descriptor.get("tool_name"),
             "credential_ref_id": descriptor.get("credential_ref_id"),
             "tool_parameters": args,
+            # Identity for Node-side runner-token verification (A1/B2): no tenant_id.
+            "instance_id": self._instance_id,
+            "generation": self._generation,
         }
         headers = {"Authorization": f"Bearer {self._token}"}
         last_status: int | None = None

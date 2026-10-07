@@ -148,7 +148,7 @@ def build_app() -> web.Application:
             "AGENT_RUNTIME_ROLE",
             "AGENT_RUNTIME_INSTANCE_ID",
             "AGENT_RUNTIME_GENERATION",
-            "AGENT_NODE_CONTROL_TOKEN",
+            "AGENT_RUNNER_TOKEN",
         )
     }
     if all(completion_env.values()):
@@ -158,21 +158,25 @@ def build_app() -> web.Application:
             runtime_role=completion_env["AGENT_RUNTIME_ROLE"] or "",
             instance_id=completion_env["AGENT_RUNTIME_INSTANCE_ID"] or "",
             generation=int(completion_env["AGENT_RUNTIME_GENERATION"] or "0"),
-            token=completion_env["AGENT_NODE_CONTROL_TOKEN"] or "",
+            token=completion_env["AGENT_RUNNER_TOKEN"] or "",
         )
 
     node_url = completion_env["AGENT_NODE_CALLBACK_URL"]
     app_id = completion_env["AGENT_RUNTIME_APP_ID"]
     runtime_role = completion_env["AGENT_RUNTIME_ROLE"]
-    control_token = completion_env["AGENT_NODE_CONTROL_TOKEN"]
+    instance_id = completion_env["AGENT_RUNTIME_INSTANCE_ID"]
+    generation_str = completion_env["AGENT_RUNTIME_GENERATION"]
+    runner_token = completion_env["AGENT_RUNNER_TOKEN"]
     dify_tool_invoker = (
         NodeDifyToolInvoker(
             node_url=node_url or "",
             app_id=app_id or "",
             runtime_role=runtime_role or "",
-            token=control_token or "",
+            instance_id=instance_id or "",
+            generation=int(generation_str) if generation_str else 0,
+            token=runner_token or "",
         )
-        if node_url and app_id and runtime_role and control_token
+        if node_url and app_id and runtime_role and runner_token
         else None
     )
 

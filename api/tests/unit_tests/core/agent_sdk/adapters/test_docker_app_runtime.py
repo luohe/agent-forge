@@ -261,14 +261,18 @@ def test_ensure_instance_binds_loopback_and_injects_env(tmp_path) -> None:
     asyncio.run(run())
 
 
-def test_ensure_instance_injects_node_control_token_for_callbacks(tmp_path) -> None:
+def test_ensure_instance_injects_callback_url_not_control_token(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime(node_callback_url="http://node:8100")
         await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
 
         env = rt.client.containers.created_spec["environment"]
+        # The deployment-level control token must never enter the container.
         assert "AGENT_NODE_CONTROL_TOKEN" not in env
-        assert "AGENT_NODE_CALLBACK_URL" not in env
+        # The Node callback URL is injected so the container can reach the outbound
+        # internal endpoints (tool-call/completions); it forwards the same
+        # AGENT_RUNNER_TOKEN (A1/B2) rather than the control token.
+        assert env["AGENT_NODE_CALLBACK_URL"] == "http://node:8100"
         assert env["AGENT_RUNNER_TOKEN"]
         assert env["AGENT_RUNNER_TOKEN"] != "tok-123"
 
