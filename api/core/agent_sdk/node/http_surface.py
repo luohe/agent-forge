@@ -46,6 +46,7 @@ from core.agent_sdk.application.workspace.errors import (
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError
+from core.tools.entities.tool_entities import ToolInvokeMessage
 
 logger = logging.getLogger(__name__)
 
@@ -452,6 +453,116 @@ async def _completion(request: web.Request) -> web.Response:
             text=json.dumps({"code": "attachment_claim_mismatch"}), content_type="application/json"
         ) from error
     return web.json_response({"completed": True})
+
+
+def _resolve_tenant_id_from_app(app_id: str) -> str | None:
+    """Re-derive the owning tenant from the trusted ``apps`` row (never trust payload)."""
+    from sqlalchemy import select
+
+    from core.db.session_factory import session_factory
+    from models import App
+
+    with session_factory.create_session() as session:
+        return session.scalar(select(App.tenant_id).where(App.id == app_id))
+
+
+def _tool_result_text(messages: list[Any]) -> dict[str, Any]:
+    """Map a consumed ``ToolInvokeMessage`` sequence to the SDK ``{"content":[...]}`` shape.
+
+    Text/JSON become ``text`` content; blob, file and variable messages degrade to
+    explicit markers so a non-text-rich tool still returns a usable artifact name.
+    """
+    content: list[dict[str, str]] = []
+    for message in messages:
+        if message.type == ToolInvokeMessage.MessageType.TEXT:
+            content.append({"type": "text", "text": message.message.text})
+        elif message.type == ToolInvokeMessage.MessageType.JSON:
+            content.append(
+                {"type": "text", "text": json.dumps(message.message.json_object, ensure_ascii=False, default=str)}
+            )
+        elif message.type == ToolInvokeMessage.MessageType.BLOB:
+            content.append({"type": "text", "text": "blob marker (binary payload returned)"})
+        elif message.type == ToolInvokeMessage.MessageType.BLOB_CHUNK:
+            content.append({"type": "text", "text": f"blob chunk marker (id={message.message.id})"})
+        elif message.type == ToolInvokeMessage.MessageType.FILE:
+            content.append({"type": "text", "text": str(message.message)})
+        elif message.type == ToolInvokeMessage.MessageType.VARIABLE:
+            content.append(
+                {"type": "text", "text": f"{message.message.variable_name}: {message.message.variable_value}"}
+            )
+    if not content:
+        content.append({"type": "text", "text": "(tool returned no textual output)"})
+    return {"content": content}
+
+
+async def _tool_call(request: web.Request) -> web.Response:
+    """Execute one Dify tool on behalf of a container's ``@tool`` handler.
+
+    The container forwards the descriptor + call args (no ``tenant_id`` — the
+    owning tenant is re-derived from the trusted ``apps`` row here). The tool is
+    resolved via ``get_agent_tool_runtime`` and invoked in a thread so the Node's
+    asyncio loop never blocks on a synchronous Dify tool body.
+    """
+    from core.app.entities.app_invoke_entities import InvokeFrom
+    from core.tools.entities.agent_tool_entity import AgentToolEntity
+    from core.tools.entities.tool_entities import ToolProviderType
+    from core.tools.tool_manager import ToolManager
+    from core.db.session_factory import session_factory
+
+    key = _key(request)
+    tenant_id = _resolve_tenant_id_from_app(key.app_id)
+    if tenant_id is None:
+        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
+
+    body = await request.json()
+    provider_type = body.get("provider_type")
+    provider_id = body.get("provider_id")
+    tool_name = body.get("tool_name")
+    credential_ref_id = body.get("credential_ref_id")
+    tool_parameters = body.get("tool_parameters")
+    if not all(isinstance(value, str) and value for value in (provider_type, provider_id, tool_name)) or not isinstance(
+        tool_parameters, dict
+    ):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_tool_call"}), content_type="application/json")
+
+    try:
+        agent_tool = AgentToolEntity(
+            provider_type=ToolProviderType(provider_type),
+            provider_id=provider_id,
+            tool_name=tool_name,
+            tool_parameters={},
+            credential_id=credential_ref_id,
+        )
+    except ValueError:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_provider_type"}), content_type="application/json")
+
+    def _execute() -> dict[str, Any]:
+        with session_factory.create_session() as session:
+            tool = ToolManager.get_agent_tool_runtime(
+                tenant_id=tenant_id,
+                app_id=key.app_id,
+                agent_tool=agent_tool,
+                user_id=None,
+                invoke_from=InvokeFrom.DEBUGGER,
+            )
+            messages: list[Any] = []
+            for message in tool.invoke(
+                session=session,
+                user_id="",
+                tool_parameters=tool_parameters,
+                app_id=key.app_id,
+            ):
+                messages.append(message)
+        return _tool_result_text(messages)
+
+    try:
+        result = await asyncio.to_thread(_execute)
+    except Exception as exc:  # noqa: BLE001 — a tool failure must reach the agent, not 500 the plane
+        logger.warning("dify tool execution failed (%s/%s/%s): %s", provider_type, provider_id, tool_name, exc)
+        return web.json_response(
+            {"content": [{"type": "text", "text": f"tool execution failed: {exc}"}], "is_error": True}
+        )
+    return web.json_response(result)
 
 
 async def _runs(request: web.Request) -> web.StreamResponse:
@@ -1225,6 +1336,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)
     app.router.add_post(f"{prefix}/internal/completions", _completion)
+    app.router.add_post(f"{prefix}/internal/tool-call", _tool_call)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/interactions/{{request_id}}/resolve", _resolve_interaction)

@@ -61,6 +61,12 @@
 ## 待澄清问题（进入 PRD 前）
 
 1. **内置工具 provider 目录已空，现在实际从哪加载（插件化？）**——本次核对发现 `PluginToolProviderController` 继承 `BuiltinToolProviderController`，疑似已插件化；需确认「内置桥接」是否就是「插件桥接」的子集，决定三类是否可合并为两类推进。（来自伞需求，本需求承接）
-2. 三类的落地顺序与第一批范围：插件（若与内置同源）优先，还是自定义 API 优先？
+2. 三类的落地顺序与第一批范围：插件（若与内置同源）优先，还是自定义 API 优先？—— 已定：**首期覆盖全部 provider 类型（builtin/api/plugin/mcp），统一走 `get_agent_tool_runtime`**，见 [ADR](#相关决策)。
 3. 自定义 API 工具的网络出口：容器回调 Dify 后端执行时，出口 IP / 超时 / 重试策略是否复用 Dify 现有 `ToolEngine` 约束？
-4. 进程内适配（`@tool` 回调）下，工具 schema（参数定义）如何从 Dify `ToolProviderController` 的 entity 映射到 SDK `@tool` 的参数声明。
+4. 进程内适配（`@tool` 回调）下，工具 schema（参数定义）如何从 Dify `ToolProviderController` 的 entity 映射到 SDK `@tool` 的参数声明？—— 已定：**用 `tool.get_llm_parameters_json_schema()`（仅 LLM 可见参数）**，见同 ADR。
+
+## 相关决策
+
+- [ADR: Dify 工具桥接通道选型（Route ② 进程内 `@tool` + 凭证隔离 + 全部类型 + schema 映射）](../10-决策记录/agent-tool-bridge-decisions.md)（含决策 0 修正：`@tool` 回调在容器内，执行回传 Node）
+- [PRD: Agent Dify 工具桥接](../02-PRD/agent-tool-bridge.md)
+- [TRD: Agent Dify 工具桥接 — 后端](../03-TRD/agent-tool-bridge-backend.md)

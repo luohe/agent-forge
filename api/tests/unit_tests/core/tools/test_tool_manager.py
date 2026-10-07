@@ -219,18 +219,22 @@ def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks():
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
         with patch("core.helper.credential_utils.check_credential_policy_compliance"):
+            session = Mock()
+            session.scalar.return_value = builtin_provider
+            session.expunge = Mock()
             with patch("core.tools.tool_manager.db") as mock_db:
-                mock_db.session.scalar.return_value = builtin_provider
-                encrypter = Mock()
-                encrypter.decrypt.return_value = {"api_key": "secret"}
-                cache = Mock()
-                with patch("core.tools.tool_manager.create_provider_encrypter", return_value=(encrypter, cache)):
-                    result = ToolManager.get_tool_runtime(
-                        provider_type=ToolProviderType.BUILT_IN,
-                        provider_id="time",
-                        tool_name="weekday",
-                        tenant_id="tenant-1",
-                    )
+                mock_db.engine = object()
+                with patch("core.tools.tool_manager.Session", return_value=_cm(session)):
+                    encrypter = Mock()
+                    encrypter.decrypt.return_value = {"api_key": "secret"}
+                    cache = Mock()
+                    with patch("core.tools.tool_manager.create_provider_encrypter", return_value=(encrypter, cache)):
+                        result = ToolManager.get_tool_runtime(
+                            provider_type=ToolProviderType.BUILT_IN,
+                            provider_id="time",
+                            tool_name="weekday",
+                            tenant_id="tenant-1",
+                        )
 
     assert result == "runtime-tool"
     runtime = tool.fork_tool_runtime.call_args.kwargs["runtime"]
@@ -272,7 +276,12 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
     )
     refreshed = SimpleNamespace(credentials={"token": "new"}, expires_at=123456)
 
-    mock_db.session.scalar.return_value = builtin_provider
+    session = Mock()
+    session.scalar.return_value = builtin_provider
+    session.expunge = Mock()
+    session.merge = Mock()
+    mock_db.engine = object()
+
     encrypter = Mock()
     encrypter.decrypt.return_value = {"token": "old"}
     encrypter.encrypt.return_value = {"token": "encrypted"}
@@ -280,39 +289,44 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
     mock_create_provider_encrypter.return_value = (encrypter, cache)
     mock_oauth_handler_cls.return_value.refresh_credentials.return_value = refreshed
 
-    with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
-        result = ToolManager.get_tool_runtime(
-            provider_type=ToolProviderType.BUILT_IN,
-            provider_id="time",
-            tool_name="weekday",
-            tenant_id="tenant-1",
-        )
+    with patch("core.tools.tool_manager.Session", return_value=_cm(session)):
+        with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
+            result = ToolManager.get_tool_runtime(
+                provider_type=ToolProviderType.BUILT_IN,
+                provider_id="time",
+                tool_name="weekday",
+                tenant_id="tenant-1",
+            )
 
     assert result == "runtime-tool"
     assert builtin_provider.expires_at == refreshed.expires_at
     assert builtin_provider.encrypted_credentials == json.dumps({"token": "encrypted"})
-    mock_db.session.commit.assert_called_once()
+    session.commit.assert_called_once()
     cache.delete.assert_called_once()
 
 
 def test_get_tool_runtime_builtin_plugin_provider_deleted_raises():
     plugin_controller = object.__new__(PluginToolProviderController)
     plugin_controller.entity = SimpleNamespace(credentials_schema=[{"name": "k"}], oauth_schema=None)
+    plugin_controller.need_credentials = True
     plugin_controller.get_tool = Mock(return_value=Mock())
     plugin_controller.get_credentials_schema_by_type = Mock(return_value=[])
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
         with patch("core.tools.tool_manager.is_valid_uuid", return_value=True):
+            session = Mock()
+            session.scalar.return_value = None
             with patch("core.tools.tool_manager.db") as mock_db:
-                mock_db.session.scalar.return_value = None
-                with pytest.raises(ToolProviderNotFoundError, match="provider has been deleted"):
-                    ToolManager.get_tool_runtime(
-                        provider_type=ToolProviderType.BUILT_IN,
-                        provider_id="time",
-                        tool_name="weekday",
-                        tenant_id="tenant-1",
-                        credential_id="uuid-id",
-                    )
+                mock_db.engine = object()
+                with patch("core.tools.tool_manager.Session", return_value=_cm(session)):
+                    with pytest.raises(ToolProviderNotFoundError, match="provider has been deleted"):
+                        ToolManager.get_tool_runtime(
+                            provider_type=ToolProviderType.BUILT_IN,
+                            provider_id="time",
+                            tool_name="weekday",
+                            tenant_id="tenant-1",
+                            credential_id="uuid-id",
+                        )
 
 
 def test_get_tool_runtime_api_path():
@@ -699,11 +713,15 @@ def test_get_api_provider_controller_returns_controller_and_credentials():
     controller = Mock()
 
     with patch("core.tools.tool_manager.db") as mock_db:
-        mock_db.session.scalar.return_value = provider
-        with patch(
-            "core.tools.tool_manager.ApiToolProviderController.from_db", return_value=controller
-        ) as mock_from_db:
-            built_controller, credentials = ToolManager.get_api_provider_controller("tenant-1", "api-1")
+        mock_db.engine = object()
+        session = Mock()
+        session.scalar.return_value = provider
+        session.expunge = Mock()
+        with patch("core.tools.tool_manager.Session", return_value=_cm(session)):
+            with patch(
+                "core.tools.tool_manager.ApiToolProviderController.from_db", return_value=controller
+            ) as mock_from_db:
+                built_controller, credentials = ToolManager.get_api_provider_controller("tenant-1", "api-1")
 
     assert built_controller is controller
     assert credentials == provider.credentials
@@ -744,9 +762,12 @@ def test_user_get_api_provider_masks_credentials_and_adds_labels():
 
 def test_get_api_provider_controller_not_found_raises():
     with patch("core.tools.tool_manager.db") as mock_db:
-        mock_db.session.scalar.return_value = None
-        with pytest.raises(ToolProviderNotFoundError, match="api provider missing not found"):
-            ToolManager.get_api_provider_controller("tenant-1", "missing")
+        mock_db.engine = object()
+        session = Mock()
+        session.scalar.return_value = None
+        with patch("core.tools.tool_manager.Session", return_value=_cm(session)):
+            with pytest.raises(ToolProviderNotFoundError, match="api provider missing not found"):
+                ToolManager.get_api_provider_controller("tenant-1", "missing")
 
 
 def test_get_mcp_provider_controller_returns_controller():

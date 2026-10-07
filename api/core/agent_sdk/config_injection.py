@@ -108,6 +108,27 @@ def build_runtime_env(*, config: AgentSoulConfig) -> dict[str, str]:
     return env
 
 
+def attach_dify_tool_descriptors(
+    runtime_env: dict[str, str], descriptors: list[dict[str, object]]
+) -> dict[str, str]:
+    """Bolt resolved Dify tool descriptors into the launch-config JSON blob.
+
+    ``build_runtime_env`` intentionally leaves ``dify_tools`` out of the launch
+    knobs — resolving descriptors needs the DB (``get_agent_tool_runtime``), and
+    :func:`build_launch_options_config` must stay side-effect free. The provisioning
+    path resolves descriptors separately, then calls this pure serializer to merge
+    them into the same ``AGENT_RUNNER_LAUNCH_CONFIG`` JSON field alongside the launch
+    knobs. Descriptors must already be plain dicts (``dataclasses.asdict`` upstream),
+    so this module never depends on the tool bridge.
+    """
+    if not descriptors:
+        return runtime_env
+    launch = json.loads(runtime_env[RUNTIME_ENV_LAUNCH_CONFIG])
+    launch["dify_tools"] = descriptors
+    runtime_env[RUNTIME_ENV_LAUNCH_CONFIG] = json.dumps(launch)
+    return runtime_env
+
+
 def build_launch_options_config(config: AgentSoulConfig) -> LaunchOptionsConfig:
     """Resolve the append-style system prompt, tool whitelist, and SDK caps."""
     system_prompt = config.prompt.system_prompt.strip()

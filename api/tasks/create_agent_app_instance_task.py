@@ -122,6 +122,39 @@ class ResolvedProvisioningConfig:
     applied_config: AppliedConfigIdentity | None
 
 
+def _attach_dify_tools(
+    runtime_env: dict[str, str],
+    app_id: str,
+    tenant_id: str,
+    config: object,
+) -> dict[str, str]:
+    """Resolve the configured Dify tools into descriptors and bolt them into launch config.
+
+    Resolution needs the DB (``get_agent_tool_runtime``) so it cannot live in the
+    side-effect-free ``config_injection`` translators; it is done here, in the Worker
+    that already holds ``app_id``/``tenant_id`` and a live DB session. Descriptor
+    resolution degrades per-tool (skips failures), so an empty/failed set simply
+    leaves the launch config without a ``dify_tools`` field — no tool injection.
+    """
+    import dataclasses
+
+    from core.agent_sdk.adapters.dify_tool_bridge import resolve_dify_tool_descriptors
+    from core.agent_sdk.config_injection import attach_dify_tool_descriptors
+
+    tools = getattr(config, "tools", None)
+    dify_tools = getattr(tools, "dify_tools", None) if tools is not None else None
+    if not dify_tools:
+        return runtime_env
+
+    descriptors = resolve_dify_tool_descriptors(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        dify_tools=dify_tools,
+    )
+    descriptor_dicts = [dataclasses.asdict(d) for d in descriptors]
+    return attach_dify_tool_descriptors(runtime_env, descriptor_dicts)
+
+
 def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvisioningConfig:
     """Resolve env and applied identity atomically from the same snapshot object."""
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
@@ -135,6 +168,7 @@ def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvi
     runtime_env = None
     if config.model is not None and config.model.model:
         runtime_env = build_runtime_env(config=config)
+        runtime_env = _attach_dify_tools(runtime_env, app_id, tenant_id, config)
     else:
         logger.info("resolve_provisioning_config: app %s has no runnable config, bare ensure", app_id)
     return ResolvedProvisioningConfig(

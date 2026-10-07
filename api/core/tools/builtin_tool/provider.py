@@ -14,9 +14,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.entities.provider_entities import ProviderConfig
+from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_provider import ToolProviderController
-from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderType
+from core.tools.entities.tool_entities import ToolLabelEnum, ToolProviderEntity, ToolProviderType
+from core.tools.entities.values import default_tool_label_dict
 
 
 class BuiltinToolProviderController(ToolProviderController["ToolProviderEntity", "Tool | None"]):
@@ -47,9 +50,52 @@ class BuiltinToolProviderController(ToolProviderController["ToolProviderEntity",
     def provider_type(self) -> ToolProviderType:
         return ToolProviderType.BUILT_IN
 
-    def get_credentials_schema_by_type(self, credential_type: Any) -> list[Any]:
-        """Return credential schema filtered by type. Stub raises."""
-        raise NotImplementedError("BuiltinToolProviderController.get_credentials_schema_by_type has been removed")
+    @property
+    def tool_labels(self) -> list[str]:
+        """Return the provider's tool labels as names.
+
+        Restored from the pre-migration implementation; this is the data
+        source for ``tool_labels_manager`` and ``tools_transform_service``,
+        both of which read ``controller.tool_labels``.
+        """
+        tag_enums = self._get_tool_labels()
+        return [default_tool_label_dict[tag].name for tag in tag_enums]
+
+    def _get_tool_labels(self) -> list[ToolLabelEnum]:
+        """Return the provider's declared tags, tolerant of unknown labels."""
+        return list(self.entity.identity.tags or [])
+
+    def get_supported_credential_types(self) -> list[CredentialType]:
+        """Return the credential types this provider accepts.
+
+        Restored from the pre-migration implementation; this is the data source
+        for ``BuiltinToolManageService.get_builtin_tool_provider_credential_info``
+        (``tool-provider/.../credential/info`` endpoint), which binds the UI to
+        a provider asking for credentials.
+        """
+        types: list[CredentialType] = []
+        if self.entity.credentials_schema is not None and len(self.entity.credentials_schema) > 0:
+            types.append(CredentialType.API_KEY)
+        if self.entity.oauth_schema is not None and len(self.entity.oauth_schema.credentials_schema) > 0:
+            types.append(CredentialType.OAUTH2)
+        return types
+
+    def get_credentials_schema_by_type(self, credential_type: CredentialType | str) -> list[ProviderConfig]:
+        """Return the provider's credential schema for the given type.
+
+        Reads ``entity.credentials_schema`` / ``entity.oauth_schema``. Restored
+        from the pre-migration implementation because plugin providers share
+        this class and ``tools_transform_service`` reads it during provider
+        listing.
+        """
+        if isinstance(credential_type, str):
+            credential_type = CredentialType.of(credential_type)
+        if credential_type == CredentialType.OAUTH2:
+            return self.entity.oauth_schema.credentials_schema.copy() if self.entity.oauth_schema else []
+        if credential_type == CredentialType.API_KEY:
+            return self.entity.credentials_schema.copy() if self.entity.credentials_schema else []
+        # UNAUTHORIZED and any future/unknown values expose no credential schema.
+        return []
 
     def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
         """Validate provider credentials. Stub raises."""

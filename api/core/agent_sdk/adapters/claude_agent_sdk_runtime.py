@@ -51,6 +51,7 @@ from claude_agent_sdk import (
     RateLimitEvent,
     ResultError,
     ResultMessage,
+    SdkMcpTool,
     StreamEvent,
     SystemMessage,
     TextBlock,
@@ -58,9 +59,11 @@ from claude_agent_sdk import (
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
+    create_sdk_mcp_server,
     get_session_info,
     get_session_messages,
     list_sessions,
+    tool,
 )
 from claude_agent_sdk.types import HookCallback
 
@@ -272,6 +275,12 @@ class RuntimeLaunchRequest:
     max_turns: int | None = None
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     permission_mode: SessionPermissionMode | None = None
+    # Dify tool bridge: resolved descriptors (plain dicts) carried from the
+    # launch-config JSON, plus an optional container→Node invoker the @tool
+    # handlers call to execute the tool in the backend process. Both are None
+    # when no Dify tools are configured; the container then injects no MCP server.
+    dify_tools: list[dict[str, Any]] | None = None
+    dify_tool_invoker: Callable[[dict[str, Any], dict[str, Any]], Any] | None = None
 
 
 def _resolve_permission_mode(mode: SessionPermissionMode | str | None) -> SessionPermissionMode:
@@ -329,6 +338,14 @@ def build_options(
     tools = _expand_tools(requested)
     mode = _resolve_permission_mode(request.permission_mode)
     allowed = _auto_approved_subset(tools)
+    mcp_servers: dict[str, Any] = {}
+    dify_invoker = request.dify_tool_invoker
+    if request.dify_tools and dify_invoker is not None:
+        dify_tools = _build_dify_sdk_tools(request.dify_tools, dify_invoker)
+        mcp_servers = {"dify_tools": create_sdk_mcp_server("dify_tools", tools=dify_tools)}
+        # Dify tools are auto-approved (ADR 决策 2): a whole-tool allow entry is a
+        # static, non-interceptable approval, matching the "全直接执行" contract.
+        allowed = [*allowed, *(f"mcp__dify_tools__{d['name']}" for d in request.dify_tools)]
     dynamic_tool_gate = _DynamicToolGate()
     system_prompt = _append_system_prompt(request.system_prompt_append)
     options = ClaudeAgentOptions(
@@ -338,6 +355,8 @@ def build_options(
         include_partial_messages=True,
         permission_mode=mode,
         can_use_tool=can_use_tool,
+        mcp_servers=mcp_servers,
+        strict_mcp_config=bool(mcp_servers),
         cwd=request.cwd,
         env=env,
         model=request.model,
@@ -354,6 +373,28 @@ def build_options(
     # crosses the application contract or wire boundary.
     object.__setattr__(options, "_agentforge_dynamic_tool_gate", dynamic_tool_gate)
     return options
+
+
+def _build_dify_sdk_tools(
+    descriptors: list[dict[str, Any]],
+    invoker: Callable[[dict[str, Any], dict[str, Any]], Any],
+) -> list[SdkMcpTool[Any]]:
+    """Wrap resolved Dify tool descriptors as SDK MCP tools (决策 0: 转发 Node)."""
+    sdk_tools: list[SdkMcpTool[Any]] = []
+    for descriptor in descriptors:
+        tool_name = str(descriptor["name"])
+        full_name = f"mcp__dify_tools__{tool_name}"
+        description = str(descriptor["description"] or tool_name)
+        input_schema = descriptor.get("json_schema") or {"type": "object", "properties": {}, "required": []}
+
+        def _make_handler(desc: dict[str, Any]) -> Callable[[dict[str, Any]], Any]:
+            async def _handler(args: dict[str, Any]) -> dict[str, Any]:
+                return await invoker(desc, args)
+
+            return _handler
+
+        sdk_tools.append(tool(full_name, description, input_schema)(_make_handler(descriptor)))
+    return sdk_tools
 
 
 def _append_system_prompt(append: str | None) -> Any:

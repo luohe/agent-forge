@@ -29,6 +29,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
     build_options,
 )
 from core.agent_sdk.adapters.node_completion_reporter import NodeCompletionReporter
+from core.agent_sdk.adapters.node_dify_tool_invoker import NodeDifyToolInvoker
 from core.agent_sdk.application.runner.http_surface import create_runner_app
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
@@ -88,6 +89,7 @@ def build_registry(
     model: str | None,
     launch_config: dict[str, Any] | None = None,
     completion_callback=None,
+    dify_tool_invoker=None,
     idle_reclaim_seconds: float = 300.0,
     stuck_reclaim_seconds: float = 600.0,
 ) -> SessionRegistry:
@@ -110,6 +112,8 @@ def build_registry(
                 max_turns=launch.get("max_turns"),
                 effort=launch.get("effort"),
                 permission_mode=launch.get("permission_mode"),
+                dify_tools=launch.get("dify_tools"),
+                dify_tool_invoker=dify_tool_invoker,
             )
         )
 
@@ -157,12 +161,28 @@ def build_app() -> web.Application:
             token=completion_env["AGENT_NODE_CONTROL_TOKEN"] or "",
         )
 
+    node_url = completion_env["AGENT_NODE_CALLBACK_URL"]
+    app_id = completion_env["AGENT_RUNTIME_APP_ID"]
+    runtime_role = completion_env["AGENT_RUNTIME_ROLE"]
+    control_token = completion_env["AGENT_NODE_CONTROL_TOKEN"]
+    dify_tool_invoker = (
+        NodeDifyToolInvoker(
+            node_url=node_url or "",
+            app_id=app_id or "",
+            runtime_role=runtime_role or "",
+            token=control_token or "",
+        )
+        if node_url and app_id and runtime_role and control_token
+        else None
+    )
+
     registry = build_registry(
         workspace=workspace,
         claude_config_dir=claude_config_dir,
         model=model,
         launch_config=launch_config,
         completion_callback=completion_callback,
+        dify_tool_invoker=dify_tool_invoker,
         idle_reclaim_seconds=_env_float(_IDLE_RECLAIM_ENV, _IDLE_RECLAIM_DEFAULT),
         stuck_reclaim_seconds=_env_float(_STUCK_RECLAIM_ENV, _STUCK_RECLAIM_DEFAULT),
     )

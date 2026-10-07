@@ -72,6 +72,12 @@ Dify 工具桥接被 `agent-config-injection` 显式推迟为「独立后续工�
 ## 待澄清问题（进入 PRD/TRD 前）
 
 1. MCP 作为第一批落地——是否确认（伞需求已按此拆分，PRD 阶段最终确认）。
-2. 路线①（MCP 网关包装）vs 路线②（进程内 `@tool` 回调）：MCP 这一类因 SDK 原生支持外部 MCP server，是否直接用路线①、把 native 三类留给路线②？还是统一一条路线？
-3. `strict_mcp_config` 是否强制开启以杜绝容器读到宿主 MCP 配置？
+2. ~~路线①（MCP 网关包装）vs 路线②（进程内 `@tool` 回调）~~ → **已定：Route ②（进程内 `@tool` + `create_sdk_mcp_server`），统一一条路线**，见 [ADR：Dify 工具桥接通道选型](../10-决策记录/agent-tool-bridge-decisions.md)。
+3. `strict_mcp_config` 是否强制开启以杜绝容器读到宿主 MCP 配置？→ **已定：强制 `True`**，见同 ADR「凭证与多租户边界」。
 4. 租户 MCP 配置的选择粒度：agent 配置时选「哪些 MCP provider 可用」的数据落点（`AgentSoulConfig` 是否需扩字段）。
+
+## 相关决策
+
+- [ADR: Dify 工具桥接通道选型（Route ② 进程内 `@tool` + 凭证隔离 + 全部类型）](../10-决策记录/agent-tool-bridge-decisions.md)（含决策 0 修正：`@tool` 回调在容器内，执行回传 Node）
+- [PRD: Agent Dify 工具桥接](../02-PRD/agent-tool-bridge.md)
+- [TRD: Agent Dify 工具桥接 — 后端](../03-TRD/agent-tool-bridge-backend.md)
