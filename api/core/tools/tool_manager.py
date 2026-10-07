@@ -65,14 +65,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _runtime_engine() -> sa.Engine:
+def runtime_engine() -> sa.Engine:
     """Return the process-local engine for credential reads and OAuth refresh.
 
     Console/Worker run inside a Flask app, so ``db.engine`` is available and keeps
     the existing request-scoped behavior. The Node Agent (no Flask app) has already
     configured :mod:`core.db.session_factory` via ``configure_session_factory`` —
-    this helper falls back to that engine so ``get_tool_runtime`` can rebuild
-    credentials in the Node process without importing a request context.
+    this helper falls back to that engine so credential reads and tool invocation
+    can rebuild state in the Node process without importing a request context.
+
+    Shared across tool execution paths (this module and :mod:`core.tools.mcp_tool.tool`)
+    so a single platform-aware engine lookup backs every ``db.engine`` access that can
+    run in the Node process.
     """
     try:
         return db.engine
@@ -255,7 +259,7 @@ class ToolManager:
                                 BuiltinToolProvider.tenant_id == tenant_id,
                                 BuiltinToolProvider.id == credential_id,
                             )
-                            with Session(_runtime_engine()) as session:
+                            with Session(runtime_engine()) as session:
                                 builtin_provider = session.scalar(builtin_provider_stmt)
                         except Exception as e:
                             builtin_provider = None
@@ -264,7 +268,7 @@ class ToolManager:
                             raise ToolProviderNotFoundError(f"provider has been deleted: {credential_id}")
 
                     if builtin_provider is None:
-                        with Session(_runtime_engine()) as session:
+                        with Session(runtime_engine()) as session:
                             builtin_provider = session.scalar(
                                 sa.select(BuiltinToolProvider)
                                 .where(
@@ -277,7 +281,7 @@ class ToolManager:
                         if builtin_provider is None:
                             raise ToolProviderNotFoundError(f"no default provider for {provider_id}")
                 else:
-                    with Session(_runtime_engine()) as session:
+                    with Session(runtime_engine()) as session:
                         builtin_provider = session.scalar(
                             select(BuiltinToolProvider)
                             .where(
@@ -340,7 +344,7 @@ class ToolManager:
                         encrypter.encrypt(refreshed_credentials.credentials)
                     )
                     builtin_provider.expires_at = refreshed_credentials.expires_at
-                    with Session(_runtime_engine()) as session:
+                    with Session(runtime_engine()) as session:
                         session.merge(builtin_provider)
                         session.commit()
                     decrypted_credentials = refreshed_credentials.credentials
@@ -802,7 +806,7 @@ class ToolManager:
 
         :return: the provider controller, the credentials
         """
-        with Session(_runtime_engine()) as session:
+        with Session(runtime_engine()) as session:
             provider: ApiToolProvider | None = session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -842,7 +846,7 @@ class ToolManager:
 
         :return: the provider controller, the credentials
         """
-        with Session(_runtime_engine()) as session:
+        with Session(runtime_engine()) as session:
             mcp_service = MCPToolManageService(session=session)
             try:
                 provider = mcp_service.get_provider(server_identifier=provider_id, tenant_id=tenant_id)

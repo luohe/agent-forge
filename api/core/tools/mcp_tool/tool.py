@@ -289,12 +289,12 @@ class MCPTool(Tool):
 
         from sqlalchemy.orm import Session
 
-        from extensions.ext_database import db
+        from core.tools.tool_manager import runtime_engine
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
         # Step 1: Load provider entity and credentials in a short-lived session
         # This minimizes database connection hold time
-        with Session(db.engine, expire_on_commit=False) as session:
+        with Session(runtime_engine(), expire_on_commit=False) as session:
             mcp_service = MCPToolManageService(session=session)
             provider_entity = mcp_service.get_provider_entity(self.provider_id, self.tenant_id, by_server_id=True)
 

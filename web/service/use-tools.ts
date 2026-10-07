@@ -102,6 +102,11 @@ export const useCreateMCP = () => {
       icon_type: AppIconType
       icon: string
       icon_background?: string | null
+      server_identifier: string
+      authentication?: {
+        client_id?: string
+        client_secret?: string
+      }
       timeout?: number
       sse_read_timeout?: number
       headers?: Record<string, string>
@@ -126,6 +131,11 @@ export const useUpdateMCP = ({ onSuccess }: { onSuccess?: () => void }) => {
       icon: string
       icon_background?: string | null
       provider_id: string
+      server_identifier: string
+      authentication?: {
+        client_id?: string
+        client_secret?: string
+      }
       timeout?: number
       sse_read_timeout?: number
       headers?: Record<string, string>
