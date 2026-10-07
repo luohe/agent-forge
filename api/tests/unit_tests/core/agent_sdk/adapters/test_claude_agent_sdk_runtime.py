@@ -226,6 +226,33 @@ def test_build_options_applies_agent_tool_whitelist() -> None:
     assert set(o.tools) == {"Read", "Grep"} | set(car._ALWAYS_ON_TOOLS)
 
 
+def test_build_options_registers_dify_tools_with_single_mcp_prefix() -> None:
+    # Regression: the SDK's create_sdk_mcp_server("dify_tools") namespaces each
+    # tool under ``mcp__dify_tools__<bare-name>`` itself, so the @tool name must
+    # stay bare. Over-prefixing produced ``mcp__dify_tools__mcp__dify_tools__<name>``
+    # which no allow entry (single prefix) could match, blocking invocation.
+    async def _invoker(_desc: dict, _args: dict) -> dict:
+        return {"content": [{"type": "text", "text": "ok"}]}
+
+    o = build_options(
+        RuntimeLaunchRequest(
+            session_id="s1",
+            dify_tools=[{"name": "parse", "description": "parse text", "json_schema": {}}],
+            dify_tool_invoker=_invoker,
+        )
+    )
+    # The SDK namespaces each tool under ``mcp__dify_tools__`` from the server
+    # name alone, so the registered @tool names must stay bare.
+    built = car._build_dify_sdk_tools(
+        [{"name": "parse", "description": "parse text", "json_schema": {}}],
+        _invoker,
+    )
+    registered_names = [t.name for t in built]
+    assert registered_names == ["parse"]
+    assert "mcp__dify_tools__parse" in o.allowed_tools
+    assert "mcp__dify_tools__mcp__dify_tools__parse" not in o.allowed_tools
+
+
 def test_build_options_injects_always_on_tools_for_any_whitelist() -> None:
     # Even a single-tool whitelist that names none of the todo tools launches
     # with the full always-on set appended.
