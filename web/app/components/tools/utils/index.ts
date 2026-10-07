@@ -9,8 +9,6 @@ export const getToolType = (type: string) => {
       return ToolType.BuiltIn
     case 'api':
       return ToolType.Custom
-    case 'workflow':
-      return ToolType.Workflow
     case 'mcp':
       return ToolType.MCP
     default:

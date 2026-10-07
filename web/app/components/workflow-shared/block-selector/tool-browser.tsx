@@ -83,7 +83,6 @@ type ToolBrowserProps = {
   tags: ListProps['tags']
   buildInTools: ToolWithProvider[]
   customTools: ToolWithProvider[]
-  workflowTools: ToolWithProvider[]
   mcpTools: ToolWithProvider[]
   onSelect: (type: BlockEnum, tool: ToolDefaultValue) => void
   canNotSelectMultiple?: boolean
@@ -108,7 +107,6 @@ function ToolBrowser({
   canNotSelectMultiple,
   onSelectMultiple,
   buildInTools,
-  workflowTools,
   customTools,
   mcpTools = [],
   selectedTools,
@@ -142,8 +140,8 @@ function ToolBrowser({
     return text.toLowerCase().includes(keywords.toLowerCase())
   }
   const allProviders = useMemo(
-    () => [...buildInTools, ...customTools, ...workflowTools, ...mcpTools],
-    [buildInTools, customTools, workflowTools, mcpTools],
+    () => [...buildInTools, ...customTools, ...mcpTools],
+    [buildInTools, customTools, mcpTools],
   )
   const providerMap = useMemo(() => {
     const map = new Map<string, ToolWithProvider>()
@@ -155,11 +153,9 @@ function ToolBrowser({
   }, [allProviders])
   const tools = useMemo(() => {
     let mergedTools: ToolWithProvider[] = []
-    if (activeTab === ToolType.All)
-      mergedTools = [...buildInTools, ...customTools, ...workflowTools, ...mcpTools]
+    if (activeTab === ToolType.All) mergedTools = [...buildInTools, ...customTools, ...mcpTools]
     if (activeTab === ToolType.BuiltIn) mergedTools = buildInTools
     if (activeTab === ToolType.Custom) mergedTools = customTools
-    if (activeTab === ToolType.Workflow) mergedTools = workflowTools
     if (activeTab === ToolType.MCP) mergedTools = mcpTools
 
     const normalizedSearch = trimmedSearchText.toLowerCase()
@@ -204,16 +200,7 @@ function ToolBrowser({
 
       return acc
     }, [])
-  }, [
-    activeTab,
-    buildInTools,
-    customTools,
-    workflowTools,
-    mcpTools,
-    trimmedSearchText,
-    hasFilter,
-    language,
-  ])
+  }, [activeTab, buildInTools, customTools, mcpTools, trimmedSearchText, hasFilter, language])
 
   const { data: enable_marketplace } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -268,7 +255,6 @@ function ToolBrowser({
   const toolsListTitle = useMemo(() => {
     if (activeTab === ToolType.BuiltIn) return t(($) => $.allToolPlugins, { ns: 'tools' })
     if (activeTab === ToolType.Custom) return t(($) => $.allSwaggerAPIAsTool, { ns: 'tools' })
-    if (activeTab === ToolType.Workflow) return t(($) => $.allWorkflowAsTool, { ns: 'tools' })
     if (activeTab === ToolType.MCP) return t(($) => $.allMCP, { ns: 'tools' })
     return t(($) => $.allTools, { ns: 'tools' })
   }, [activeTab, t])

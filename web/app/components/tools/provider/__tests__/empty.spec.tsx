@@ -16,16 +16,6 @@ describe('Empty', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', href)
   })
 
-  it('links the workflow guide to Studio and the documentation', () => {
-    render(<Empty type={ToolType.Workflow} />)
-
-    expect(screen.getByRole('link', { name: /goToStudio/i })).toHaveAttribute('href', '/apps')
-    expect(screen.getByRole('link', { name: /learnMore/i })).toHaveAttribute(
-      'href',
-      'https://docs.dify.ai/en/self-host/use-dify/workspace/tools#workflow',
-    )
-  })
-
   it('does not offer installation navigation in an agent empty state', () => {
     render(<Empty type={ToolType.Custom} isAgent />)
 

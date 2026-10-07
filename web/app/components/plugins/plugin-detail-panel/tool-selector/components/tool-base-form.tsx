@@ -28,7 +28,7 @@ type ToolBaseFormProps = {
 }
 
 function resolveToolPickerScope(scope?: string): ToolPickerScope {
-  if (scope === 'plugins' || scope === 'custom' || scope === 'workflow') return scope
+  if (scope === 'plugins' || scope === 'custom') return scope
   return 'all'
 }
 

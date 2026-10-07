@@ -1,4 +1,4 @@
-import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type { RosterAgentResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { DatasourceProviderType } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
   ParametersSchema,
@@ -24,7 +24,6 @@ export const ToolType = {
   All: 'all',
   BuiltIn: 'built-in',
   Custom: 'custom',
-  Workflow: 'workflow',
   MCP: 'mcp',
 } as const
 
@@ -97,7 +96,7 @@ export type DataSourceDefaultValue = Omit<PluginCommonDefaultValue, 'provider_id
 }
 
 export type AgentRosterNodeData = Pick<
-  AgentInviteOptionResponse,
+  RosterAgentResponse,
   'description' | 'icon' | 'icon_background' | 'icon_type' | 'id' | 'name' | 'role'
 >
 

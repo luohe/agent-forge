@@ -100,7 +100,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const options = [
     { value: 'builtin', text: t(($) => $['type.builtIn'], { ns: 'tools' }) },
     { value: 'api', text: t(($) => $['type.custom'], { ns: 'tools' }) },
-    { value: 'workflow', text: t(($) => $['type.workflow'], { ns: 'tools' }) },
     { value: 'mcp', text: 'MCP' },
   ]
   const [tagFilterValue, setTagFilterValue] = useState<string[]>([])
@@ -218,10 +217,8 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
                   currentProviderId={currentProviderId}
                   frameClassName={toolListFrameClassName}
                   getTagLabel={getTagLabel}
-                  hasCategoryCollections={activeTabCollectionList.length > 0}
                   isLoading={isCollectionListLoading}
                   useIntegrationsCard={contentInset === 'compact'}
-                  isSearchResultEmpty={isCollectionSearchEmpty}
                   showCreateCard={shouldShowCustomToolCreateCard}
                   onRefreshData={refetch}
                   onSelectProvider={setCurrentProviderId}

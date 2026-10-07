@@ -365,7 +365,6 @@ function AddToolMenu({
           </>
         ) : (
           <ToolPickerContent
-            excludeWorkflowTools
             focusSearchOnMount
             panelClassName="w-full overflow-hidden"
             supportAddCustomTool

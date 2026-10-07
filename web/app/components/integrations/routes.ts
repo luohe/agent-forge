@@ -12,7 +12,7 @@ export const INTEGRATION_SECTION_VALUES = [
 
 export type IntegrationSection = (typeof INTEGRATION_SECTION_VALUES)[number]
 
-export const TOOL_CATEGORY_VALUES = ['builtin', 'api', 'workflow', 'mcp'] as const
+export const TOOL_CATEGORY_VALUES = ['builtin', 'api', 'mcp'] as const
 export type ToolCategory = (typeof TOOL_CATEGORY_VALUES)[number]
 
 export type LegacyToolsSearchParams = Record<string, string | string[] | undefined>

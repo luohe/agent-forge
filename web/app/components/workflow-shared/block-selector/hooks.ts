@@ -121,10 +121,6 @@ export const useToolTabs = (isHideMCPTools?: boolean) => {
       key: ToolType.Custom,
       name: t(($) => $['tabs.customTool'], { ns: 'workflow' }),
     },
-    {
-      key: ToolType.Workflow,
-      name: t(($) => $['tabs.workflowTool'], { ns: 'workflow' }),
-    },
   ]
   if (!isHideMCPTools) {
     tabs.push({

@@ -11,9 +11,7 @@ import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import CustomCreateCard from '@/app/components/tools/provider/custom-create-card'
-import WorkflowToolEmpty from '@/app/components/tools/provider/empty'
 import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
-import { getToolType } from './utils'
 
 const getCollectionPluginIdentity = (collection: Collection) => {
   const [org, ...nameParts] = collection.plugin_id?.split('/').filter(Boolean) ?? []
@@ -70,10 +68,8 @@ export function ToolProviderGrid({
   currentProviderId,
   frameClassName,
   getTagLabel,
-  hasCategoryCollections,
   isLoading,
   useIntegrationsCard,
-  isSearchResultEmpty,
   showCreateCard = true,
   onRefreshData,
   onSelectProvider,
@@ -83,29 +79,21 @@ export function ToolProviderGrid({
   currentProviderId?: string
   frameClassName: string
   getTagLabel: (label: string) => string
-  hasCategoryCollections: boolean
   isLoading: boolean
   useIntegrationsCard?: boolean
-  isSearchResultEmpty: boolean
   showCreateCard?: boolean
   onRefreshData: () => void
   onSelectProvider: (providerId: string) => void
 }) {
-  const showWorkflowEmptyState =
-    activeTab === 'workflow' && !hasCategoryCollections && !isSearchResultEmpty
   const useCustomToolGrid = activeTab === 'api'
   const useThreeColumnIntegrationsGrid = useIntegrationsCard && activeTab !== 'builtin'
   const skeletonVariant = useIntegrationsCard
-    ? activeTab === 'workflow' || activeTab === 'api'
+    ? activeTab === 'api'
       ? 'integrations-labeled'
       : 'integrations-default'
     : 'default'
   const stepByStepTourTarget =
-    activeTab === 'workflow'
-      ? STEP_BY_STEP_TOUR_TARGETS.integrationWorkflowToolGrid
-      : activeTab === 'api'
-        ? STEP_BY_STEP_TOUR_TARGETS.integrationSwaggerToolGrid
-        : undefined
+    activeTab === 'api' ? STEP_BY_STEP_TOUR_TARGETS.integrationSwaggerToolGrid : undefined
 
   return (
     <div
@@ -119,7 +107,6 @@ export function ToolProviderGrid({
               ? 'relative grid w-full shrink-0 grid-cols-1 content-start gap-2 pt-1 pb-4 lg:grid-cols-2'
               : 'relative grid w-full shrink-0 grid-cols-1 content-start gap-2 pt-2 pb-4 sm:grid-cols-2 md:grid-cols-3',
         frameClassName,
-        showWorkflowEmptyState && 'grow',
       )}
     >
       {isLoading ? (
@@ -156,7 +143,7 @@ export function ToolProviderGrid({
                   collection={collection}
                   current={currentProviderId === collection.id}
                   showBuiltInBadge={activeTab === 'builtin' && !collection.plugin_id}
-                  variant={activeTab === 'workflow' || activeTab === 'api' ? 'labeled' : 'default'}
+                  variant={activeTab === 'api' ? 'labeled' : 'default'}
                 />
               ) : (
                 <Card
@@ -176,14 +163,6 @@ export function ToolProviderGrid({
               )}
             </div>
           ))}
-          {showWorkflowEmptyState && (
-            <div
-              className="absolute top-1/2 left-1/2 w-full max-w-[1060px] -translate-x-1/2 -translate-y-1/2 px-6"
-              data-step-by-step-tour-target={stepByStepTourTarget}
-            >
-              <WorkflowToolEmpty type={getToolType(activeTab)} />
-            </div>
-          )}
         </>
       )}
     </div>

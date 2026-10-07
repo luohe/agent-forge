@@ -35,12 +35,7 @@ import ToolPicker from '@/app/components/workflow-shared/block-selector/tool-pic
 import { MAX_TOOLS_NUM } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
 import { useMittContextSelector } from '@/context/mitt-context'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
+import { useAllBuiltInTools, useAllCustomTools, useAllMCPTools } from '@/service/use-tools'
 import { canFindTool } from '@/utils'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import { useFormattingChangedDispatcher } from '../../../debug/hooks'
@@ -53,17 +48,11 @@ const AgentTools: FC = () => {
   const { readonly, modelConfig, setModelConfig } = useContext(ConfigContext)
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
   const collectionList = useMemo(() => {
-    const allTools = [
-      ...(buildInTools || []),
-      ...(customTools || []),
-      ...(workflowTools || []),
-      ...(mcpTools || []),
-    ]
+    const allTools = [...(buildInTools || []), ...(customTools || []), ...(mcpTools || [])]
     return allTools
-  }, [buildInTools, customTools, workflowTools, mcpTools])
+  }, [buildInTools, customTools, mcpTools])
 
   const formattingChangedDispatcher = useFormattingChangedDispatcher()
   const [currentTool, setCurrentTool] = useState<AgentToolWithMoreInfo>(null)

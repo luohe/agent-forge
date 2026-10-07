@@ -22,11 +22,9 @@ import {
   useAllBuiltInTools,
   useAllCustomTools,
   useAllMCPTools,
-  useAllWorkflowTools,
   useInvalidateAllBuiltInTools,
   useInvalidateAllCustomTools,
   useInvalidateAllMCPTools,
-  useInvalidateAllWorkflowTools,
 } from '@/service/use-tools'
 
 type Props = Readonly<{
@@ -40,7 +38,6 @@ type Props = Readonly<{
   ToolPickerContentProps
 
 export type ToolPickerContentProps = Readonly<{
-  excludeWorkflowTools?: boolean
   focusSearchOnMount?: boolean
   panelClassName?: string
   onSelect: (tool: ToolDefaultValue) => void
@@ -50,10 +47,9 @@ export type ToolPickerContentProps = Readonly<{
   selectedTools?: ToolValue[]
 }>
 
-export type ToolPickerScope = 'all' | 'plugins' | 'custom' | 'workflow'
+export type ToolPickerScope = 'all' | 'plugins' | 'custom'
 
 export function ToolPickerContent({
-  excludeWorkflowTools = false,
   focusSearchOnMount = false,
   onSelect,
   onSelectMultiple,
@@ -72,48 +68,34 @@ export function ToolPickerContent({
     select: (s) => s.enable_marketplace,
   })
   const { data: buildInTools } = useAllBuiltInTools()
-  const shouldFetchCustomTools = scope !== 'plugins' && scope !== 'workflow'
+  const shouldFetchCustomTools = scope !== 'plugins'
   const { data: customTools } = useAllCustomTools(shouldFetchCustomTools)
   const invalidateCustomTools = useInvalidateAllCustomTools()
-  const shouldFetchWorkflowTools =
-    !excludeWorkflowTools && scope !== 'plugins' && scope !== 'custom'
-  const { data: workflowTools } = useAllWorkflowTools(shouldFetchWorkflowTools)
   const { data: mcpTools } = useAllMCPTools()
   const invalidateBuiltInTools = useInvalidateAllBuiltInTools()
-  const invalidateWorkflowTools = useInvalidateAllWorkflowTools()
   const invalidateMcpTools = useInvalidateAllMCPTools()
 
   const { plugins: featuredPlugins = [], isLoading: isFeaturedLoading } =
     useFeaturedToolsRecommendations(enable_marketplace)
 
-  const { builtinToolList, customToolList, workflowToolList } = useMemo(() => {
+  const { builtinToolList, customToolList } = useMemo(() => {
     if (scope === 'plugins') {
       return {
         builtinToolList: buildInTools,
         customToolList: [],
-        workflowToolList: [],
       }
     }
     if (scope === 'custom') {
       return {
         builtinToolList: [],
         customToolList: customTools,
-        workflowToolList: [],
-      }
-    }
-    if (scope === 'workflow') {
-      return {
-        builtinToolList: [],
-        customToolList: [],
-        workflowToolList: excludeWorkflowTools ? [] : workflowTools,
       }
     }
     return {
       builtinToolList: buildInTools,
       customToolList: customTools,
-      workflowToolList: excludeWorkflowTools ? [] : workflowTools,
     }
-  }, [scope, buildInTools, customTools, workflowTools, excludeWorkflowTools])
+  }, [scope, buildInTools, customTools])
 
   const handleSelect = (_type: BlockEnum, tool?: ToolDefaultValue) => {
     onSelect(tool!)
@@ -180,7 +162,6 @@ export function ToolPickerContent({
         onSelectMultiple={handleSelectMultiple}
         buildInTools={builtinToolList || []}
         customTools={customToolList || []}
-        workflowTools={workflowToolList || []}
         mcpTools={mcpTools || []}
         selectedTools={selectedTools}
         onTagsChange={setTags}
@@ -190,7 +171,6 @@ export function ToolPickerContent({
         onFeaturedInstallSuccess={async () => {
           invalidateBuiltInTools()
           invalidateCustomTools()
-          if (!excludeWorkflowTools) invalidateWorkflowTools()
           invalidateMcpTools()
         }}
       />

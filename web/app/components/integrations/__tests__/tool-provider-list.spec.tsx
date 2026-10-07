@@ -75,19 +75,6 @@ const createDefaultCollections = () => [
     allow_delete: true,
     labels: ['api', 'tools'],
   },
-  {
-    id: 'workflow-1',
-    name: 'wf-tool',
-    author: 'User',
-    description: { en_US: 'Workflow Tool', zh_Hans: '工作流工具' },
-    icon: { background: '#fff', content: '⚡' },
-    label: { en_US: 'Workflow Tool', zh_Hans: '工作流工具' },
-    type: 'workflow',
-    team_credentials: {},
-    is_team_authorization: false,
-    allow_delete: true,
-    labels: ['productivity', 'utilities'],
-  },
 ]
 
 let mockCollectionData: ReturnType<typeof createDefaultCollections> = []
@@ -240,10 +227,6 @@ vi.mock('@/app/components/tools/provider/detail', () => ({
   ),
 }))
 
-vi.mock('@/app/components/tools/provider/empty', () => ({
-  default: () => <div data-testid="workflow-empty">No workflow tools</div>,
-}))
-
 vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
   default: ({
     detail,
@@ -347,7 +330,6 @@ describe('getToolType', () => {
   it.each([
     ['builtin', ToolType.BuiltIn],
     ['api', ToolType.Custom],
-    ['workflow', ToolType.Workflow],
     ['mcp', ToolType.MCP],
     ['unknown', ToolType.BuiltIn],
   ])('returns correct ToolType for "%s"', (input, expected) => {
@@ -409,22 +391,20 @@ describe('ProviderList', () => {
   })
 
   describe('Tab Navigation', () => {
-    it('renders all four tabs', () => {
+    it('renders all three tabs', () => {
       renderProviderList()
       expect(screen.getByText('tools.type.builtIn')).toBeInTheDocument()
       expect(screen.getByText('tools.type.custom')).toBeInTheDocument()
-      expect(screen.getByText('tools.type.workflow')).toBeInTheDocument()
       expect(screen.getByText('MCP')).toBeInTheDocument()
     })
 
-    it('keeps custom and workflow tabs visible without tool.manage', () => {
+    it('keeps custom tab visible without tool.manage', () => {
       mockConsoleState.workspacePermissionKeys = ['mcp.manage']
 
       renderProviderList()
 
       expect(screen.getByText('tools.type.builtIn')).toBeInTheDocument()
       expect(screen.getByText('tools.type.custom')).toBeInTheDocument()
-      expect(screen.getByText('tools.type.workflow')).toBeInTheDocument()
       expect(screen.getByText('MCP')).toBeInTheDocument()
     })
 
@@ -435,23 +415,22 @@ describe('ProviderList', () => {
 
       expect(screen.getByText('tools.type.builtIn')).toBeInTheDocument()
       expect(screen.getByText('tools.type.custom')).toBeInTheDocument()
-      expect(screen.getByText('tools.type.workflow')).toBeInTheDocument()
       expect(screen.getByText('MCP')).toBeInTheDocument()
     })
 
-    it.each([
-      ['api', 'card-my-api'],
-      ['workflow', 'card-wf-tool'],
-    ] as const)('renders %s category read-only without tool.manage', (category, cardTestId) => {
-      mockConsoleState.workspacePermissionKeys = []
+    it.each([['api', 'card-my-api']] as const)(
+      'renders %s category read-only without tool.manage',
+      (category, cardTestId) => {
+        mockConsoleState.workspacePermissionKeys = []
 
-      renderProviderList({ category })
+        renderProviderList({ category })
 
-      expect(mockUseAllToolProviders).toHaveBeenCalledWith(undefined)
-      expect(screen.getByTestId(cardTestId)).toBeInTheDocument()
-      expect(screen.queryByTestId('custom-create-card')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('toolbar-add-custom-tool')).not.toBeInTheDocument()
-    })
+        expect(mockUseAllToolProviders).toHaveBeenCalledWith(undefined)
+        expect(screen.getByTestId(cardTestId)).toBeInTheDocument()
+        expect(screen.queryByTestId('custom-create-card')).not.toBeInTheDocument()
+        expect(screen.queryByTestId('toolbar-add-custom-tool')).not.toBeInTheDocument()
+      },
+    )
 
     it('switches tab when clicked', () => {
       renderProviderList()
@@ -466,7 +445,6 @@ describe('ProviderList', () => {
       expect(screen.getByTestId('card-google-search')).toBeInTheDocument()
       expect(screen.queryByText('tools.type.builtIn')).not.toBeInTheDocument()
       expect(screen.queryByText('tools.type.custom')).not.toBeInTheDocument()
-      expect(screen.queryByText('tools.type.workflow')).not.toBeInTheDocument()
       expect(screen.queryByText('MCP')).not.toBeInTheDocument()
     })
 
@@ -609,13 +587,10 @@ describe('ProviderList', () => {
       expect(screen.getByTestId('label-filter')).toBeInTheDocument()
     })
 
-    it.each([['api'], ['workflow'], ['mcp']] as const)(
-      'hides label filter for the %s tool page',
-      (category) => {
-        renderProviderList({ category })
-        expect(screen.queryByTestId('label-filter')).not.toBeInTheDocument()
-      },
-    )
+    it.each([['api'], ['mcp']] as const)('hides label filter for the %s tool page', (category) => {
+      renderProviderList({ category })
+      expect(screen.queryByTestId('label-filter')).not.toBeInTheDocument()
+    })
 
     it('renders search input', () => {
       renderProviderList()
@@ -640,7 +615,7 @@ describe('ProviderList', () => {
       ).not.toBeInTheDocument()
     })
 
-    it.each([['mcp'], ['api'], ['workflow']] as const)(
+    it.each([['mcp'], ['api']] as const)(
       'hides plugin update settings on the %s tool page',
       (category) => {
         renderProviderList({ category })
@@ -722,105 +697,6 @@ describe('ProviderList', () => {
     it('uses labeled integrations skeletons in compact custom tool pages', () => {
       mockIsLoadingToolProviders = true
       renderProviderList(undefined, 'api', 'compact')
-
-      expect(screen.getAllByTestId('tool-card-skeleton')[0]).toHaveAttribute(
-        'data-variant',
-        'integrations-labeled',
-      )
-    })
-  })
-
-  describe('Workflow Tab', () => {
-    it('shows workflow collections', () => {
-      renderProviderList({ category: 'workflow' })
-      expect(screen.getByTestId('card-wf-tool')).toBeInTheDocument()
-    })
-
-    it('uses a three-column responsive grid in compact integrations pages', () => {
-      renderProviderList(undefined, 'workflow', 'compact')
-
-      expect(screen.getByTestId('tool-provider-grid')).toHaveClass(
-        'grid',
-        'grid-cols-1',
-        'sm:grid-cols-2',
-        'md:grid-cols-3',
-      )
-      expect(screen.getByTestId('tool-provider-grid')).not.toHaveClass('lg:grid-cols-2')
-      expect(screen.getByTestId('card-wf-tool').parentElement).toHaveClass('min-w-0')
-    })
-
-    it('anchors the Workflow as Tool tour target to the first workflow card', () => {
-      renderProviderList(undefined, 'workflow', 'compact')
-
-      const selector = getStepByStepTourTargetSelector(
-        STEP_BY_STEP_TOUR_TARGETS.integrationWorkflowToolGrid,
-      )
-      const target = document.querySelector(selector)
-
-      expect(target).toBe(screen.getByTestId('card-wf-tool').parentElement)
-      expect(target).not.toBe(screen.getByTestId('tool-provider-grid'))
-    })
-
-    it('does not show the built-in badge on workflow cards', () => {
-      renderProviderList(undefined, 'workflow', 'compact')
-
-      expect(
-        within(screen.getByTestId('card-wf-tool')).queryByText(
-          'dataset.metadata.datasetMetadata.builtIn',
-        ),
-      ).not.toBeInTheDocument()
-    })
-
-    it('shows workflow card author and label tags from collection labels', () => {
-      renderProviderList(undefined, 'workflow', 'compact')
-
-      const card = within(screen.getByTestId('card-wf-tool'))
-      expect(card.getByText('tools.author User')).toBeInTheDocument()
-      expect(card.getByText('productivity')).toBeInTheDocument()
-      expect(card.getByText('utilities')).toBeInTheDocument()
-      expect(card.queryByText(/tools\.mcp\.toolsCount/)).not.toBeInTheDocument()
-    })
-
-    it('shows empty state when no workflow collections exist', () => {
-      mockCollectionData = createDefaultCollections().filter((c) => c.type !== 'workflow')
-      renderProviderList({ category: 'workflow' })
-      expect(screen.getByTestId('workflow-empty')).toBeInTheDocument()
-    })
-
-    it('anchors the Workflow as Tool tour target to the bounded empty state when no workflow collections exist', () => {
-      mockCollectionData = createDefaultCollections().filter((c) => c.type !== 'workflow')
-      renderProviderList(undefined, 'workflow', 'compact')
-
-      const selector = getStepByStepTourTargetSelector(
-        STEP_BY_STEP_TOUR_TARGETS.integrationWorkflowToolGrid,
-      )
-      const target = document.querySelector<HTMLElement>(selector)
-
-      expect(target).not.toBe(screen.getByTestId('tool-provider-grid'))
-      expect(target).toContainElement(screen.getByTestId('workflow-empty'))
-    })
-
-    it('does not show workflow empty state when search has no matches', () => {
-      renderProviderList({ category: 'workflow' })
-      const input = screen.getByRole('searchbox')
-
-      fireEvent.change(input, { target: { value: 'nonexistent' } })
-
-      expect(screen.queryByTestId('card-wf-tool')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('workflow-empty')).not.toBeInTheDocument()
-    })
-
-    it('shows card skeletons instead of empty state while tool providers are loading', () => {
-      mockIsLoadingToolProviders = true
-      mockCollectionData = []
-      renderProviderList({ category: 'workflow' })
-      expect(screen.getAllByTestId('tool-card-skeleton')).toHaveLength(6)
-      expect(screen.queryByTestId('workflow-empty')).not.toBeInTheDocument()
-    })
-
-    it('uses labeled integrations skeletons in compact workflow pages', () => {
-      mockIsLoadingToolProviders = true
-      renderProviderList(undefined, 'workflow', 'compact')
 
       expect(screen.getAllByTestId('tool-card-skeleton')[0]).toHaveAttribute(
         'data-variant',
@@ -1056,7 +932,7 @@ describe('ProviderList', () => {
 
     it('does not initialize marketplace hook outside builtin tools', () => {
       mockEnableMarketplace = true
-      renderProviderList(undefined, 'workflow')
+      renderProviderList(undefined, 'mcp')
       expect(screen.queryByTestId('marketplace')).not.toBeInTheDocument()
       expect(mockUseMarketplace).not.toHaveBeenCalled()
     })
