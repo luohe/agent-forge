@@ -383,7 +383,6 @@ def _build_dify_sdk_tools(
     sdk_tools: list[SdkMcpTool[Any]] = []
     for descriptor in descriptors:
         tool_name = str(descriptor["name"])
-        full_name = f"mcp__dify_tools__{tool_name}"
         description = str(descriptor["description"] or tool_name)
         input_schema = descriptor.get("json_schema") or {"type": "object", "properties": {}, "required": []}
 
@@ -393,7 +392,7 @@ def _build_dify_sdk_tools(
 
             return _handler
 
-        sdk_tools.append(tool(full_name, description, input_schema)(_make_handler(descriptor)))
+        sdk_tools.append(tool(tool_name, description, input_schema)(_make_handler(descriptor)))
     return sdk_tools
 
 

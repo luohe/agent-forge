@@ -12,6 +12,7 @@ This stub satisfies import and inheritance requirements from:
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import Any
 
 from core.entities.provider_entities import ProviderConfig
@@ -30,13 +31,24 @@ class BuiltinToolProviderController(ToolProviderController["ToolProviderEntity",
     logic has been removed.
     """
 
-    need_credentials: bool = False
-
     def __init__(self, entity: ToolProviderEntity | None = None, **kwargs: Any):
         if entity is not None:
             super().__init__(entity)
         # When subclass (PluginToolProviderController) calls with its own init
         # and sets self.entity directly, we skip super().__init__.
+
+    @property
+    def need_credentials(self) -> bool:
+        """Return whether the provider declares any credential type.
+
+        Mirrors :meth:`get_supported_credential_types`: a provider "needs
+        credentials" iff it declares an api-key schema or an oauth schema with
+        credentials. This was previously a hardcoded ``False`` left behind when
+        the yaml-loading provider was stub-out; the hardcode made every
+        credential-bearing provider report "does not need credentials", blocking
+        ``tool-provider/builtin/.../add``.
+        """
+        return bool(self.get_supported_credential_types())
 
     def get_tool(self, tool_name: str) -> Tool | None:
         """Return a tool by name. Stub always returns None."""
@@ -97,6 +109,28 @@ class BuiltinToolProviderController(ToolProviderController["ToolProviderEntity",
         # UNAUTHORIZED and any future/unknown values expose no credential schema.
         return []
 
+    def get_oauth_client_schema(self) -> list[ProviderConfig]:
+        """Return the provider's OAuth client schema (client_id / client_secret / …).
+
+        Restored from the pre-migration implementation; ``PluginToolProviderController``
+        inherits it and the OAuth credential-authorization flow reads it, so its
+        absence previously raised ``AttributeError`` on the OAuth path.
+        """
+        return self.entity.oauth_schema.client_schema.copy() if self.entity.oauth_schema else []
+
+    def validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
+        """Validate the provider credentials.
+
+        Restored from the pre-migration implementation: this is the public
+        entry the ``builtin-tool-provider/.../add`` and ``/update`` flows call.
+        It first validates the credential format against the schema, then
+        delegates the provider-specific validation to :meth:`_validate_credentials`
+        (implemented by ``PluginToolProviderController`` and friends).
+        """
+        self.validate_credentials_format(credentials)
+        self._validate_credentials(user_id, credentials)
+
+    @abstractmethod
     def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
-        """Validate provider credentials. Stub raises."""
+        """Validate provider credentials against the plugin daemon. Subclass hook."""
         raise NotImplementedError("BuiltinToolProviderController._validate_credentials has been removed")

@@ -53,7 +53,6 @@ def _setup_list_providers_from_api_mocks(
     hardcoded_controller: SimpleNamespace,
     plugin_controller: PluginToolProviderController,
     api_controller: SimpleNamespace,
-    workflow_controller: SimpleNamespace,
 ):
     mock_db = Mock()
     mock_db.engine = object()
@@ -83,16 +82,8 @@ def _setup_list_providers_from_api_mocks(
         Mock(return_value=SimpleNamespace(name="api-provider")),
     )
     monkeypatch.setattr(
-        "core.tools.tool_manager.ToolTransformService.workflow_provider_to_controller",
-        Mock(side_effect=[workflow_controller, RuntimeError("deleted app")]),
-    )
-    monkeypatch.setattr(
-        "core.tools.tool_manager.ToolTransformService.workflow_provider_to_user_provider",
-        Mock(return_value=SimpleNamespace(name="workflow-provider")),
-    )
-    monkeypatch.setattr(
         "core.tools.tool_manager.ToolLabelManager.get_tools_labels",
-        Mock(side_effect=[{"api-1": ["search"]}, {"wf-1": ["utility"]}]),
+        Mock(side_effect=[{"api-1": ["search"]}]),
     )
     mock_mcp_service = Mock()
     mock_mcp_service.list_providers.return_value = [SimpleNamespace(name="mcp-provider")]
@@ -307,8 +298,8 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
 
 def test_get_tool_runtime_builtin_plugin_provider_deleted_raises():
     plugin_controller = object.__new__(PluginToolProviderController)
+    # credentials_schema 非空 → need_credentials 属性推导为 True
     plugin_controller.entity = SimpleNamespace(credentials_schema=[{"name": "k"}], oauth_schema=None)
-    plugin_controller.need_credentials = True
     plugin_controller.get_tool = Mock(return_value=Mock())
     plugin_controller.get_credentials_schema_by_type = Mock(return_value=[])
 
@@ -348,34 +339,6 @@ def test_get_tool_runtime_api_path():
                 )
                 == "api-runtime"
             )
-
-
-def test_get_tool_runtime_workflow_path():
-    workflow_provider = SimpleNamespace(tenant_id="tenant-1")
-    workflow_tool = Mock()
-    workflow_tool.fork_tool_runtime.return_value = "wf-runtime"
-    workflow_controller = Mock()
-    workflow_controller.get_tools.return_value = [workflow_tool]
-    session = Mock()
-    session.begin.return_value = _cm(None)
-    session.scalar.return_value = workflow_provider
-
-    with patch("core.tools.tool_manager.db") as mock_db:
-        mock_db.engine = object()
-        with patch("core.tools.tool_manager.Session", return_value=_cm(session)):
-            with patch(
-                "core.tools.tool_manager.ToolTransformService.workflow_provider_to_controller",
-                return_value=workflow_controller,
-            ):
-                assert (
-                    ToolManager.get_tool_runtime(
-                        provider_type=ToolProviderType.WORKFLOW,
-                        provider_id="wf-1",
-                        tool_name="wf",
-                        tenant_id="tenant-1",
-                    )
-                    == "wf-runtime"
-                )
 
 
 def test_get_tool_runtime_plugin_path():
@@ -662,7 +625,7 @@ def test_list_default_builtin_providers_for_postgres_and_mysql():
         assert providers == provider_records
 
 
-def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(monkeypatch: pytest.MonkeyPatch):
+def test_list_providers_from_api_covers_builtin_api_and_mcp(monkeypatch: pytest.MonkeyPatch):
     hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
     plugin_controller = object.__new__(PluginToolProviderController)
     plugin_controller.entity = SimpleNamespace(identity=SimpleNamespace(name="plugin-provider"))
@@ -671,14 +634,9 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(monkeypatch
     api_db_provider_bad = SimpleNamespace(id="api-2")
     api_controller = SimpleNamespace(provider_id="api-1")
 
-    workflow_db_provider_good = SimpleNamespace(id="wf-1")
-    workflow_db_provider_bad = SimpleNamespace(id="wf-2")
-    workflow_controller = SimpleNamespace(provider_id="wf-1")
-
     session = Mock()
     session.scalars.side_effect = [
         SimpleNamespace(all=lambda: [api_db_provider_good, api_db_provider_bad]),
-        SimpleNamespace(all=lambda: [workflow_db_provider_good, workflow_db_provider_bad]),
     ]
 
     _setup_list_providers_from_api_mocks(
@@ -687,12 +645,11 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(monkeypatch
         hardcoded_controller=hardcoded_controller,
         plugin_controller=plugin_controller,
         api_controller=api_controller,
-        workflow_controller=workflow_controller,
     )
     providers = ToolManager.list_providers_from_api(user_id="user-1", tenant_id="tenant-1", typ="")
 
     names = {provider.name for provider in providers}
-    assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
+    assert {"hardcoded", "plugin-provider", "api-provider", "mcp-provider"} <= names
 
 
 def test_get_api_provider_controller_returns_controller_and_credentials():
