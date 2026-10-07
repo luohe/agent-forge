@@ -19,16 +19,24 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseToolProviderType } from '@/app/components/tools/provider-type'
-import { CollectionType } from '@/app/components/tools/types'
 import { ToolPickerContent } from '@/app/components/workflow-shared/block-selector/tool-picker'
-import { useGetLanguage } from '@/context/i18n'
 import {
   addProviderToolsAtom,
   agentComposerToolsAtom,
   setProviderToolCredentialAtom,
 } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-detail/configure/feature-flags'
-import { useAllBuiltInTools, useAllCustomTools, useAllMCPTools } from '@/service/use-tools'
+import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import {
+  getAgentProviderPluginId,
+  getAgentProviderToolDisplayName,
+  getAgentProviderToolIcon,
+  getLocalizedText,
+  getProviderCredentialType,
+  getProviderCredentialVariant,
+  useAgentToolPresentation,
+  useAgentToolProviderCatalog,
+} from '../../../tool-provider-catalog'
 import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
 import { ConfigureSectionAddButton } from '../common/add-button'
 import { ConfigureSectionEmpty } from '../common/empty'
@@ -45,6 +53,12 @@ import {
 import { ProviderToolSettingsDialog } from './provider-tool/dialog'
 import { AgentProviderToolItem } from './provider-tool/item'
 
+type DisplayAgentProviderTool = AgentProviderTool & {
+  isInstalled?: boolean
+}
+
+type DisplayAgentTool = AgentCliTool | DisplayAgentProviderTool
+
 const AgentToolItem = memo(
   ({
     tool,
@@ -54,8 +68,9 @@ const AgentToolItem = memo(
     onDeleteProviderToolAction,
     onEditCliTool,
     onCredentialChange,
+    onPluginInstalled,
   }: {
-    tool: AgentTool
+    tool: DisplayAgentTool
     onConfigureAction: (target: ToolSettingTarget) => void
     onDeleteCliTool: (toolId: string) => void
     onDeleteProviderTool: (toolId: string) => void
@@ -66,6 +81,7 @@ const AgentToolItem = memo(
       credentialId?: string,
       credentialType?: AgentProviderTool['credentialType'],
     ) => void
+    onPluginInstalled: () => void
   }) => {
     const [isExpanded, setIsExpanded] = useState(false)
 
@@ -99,12 +115,14 @@ const AgentToolItem = memo(
       return (
         <AgentProviderToolItem
           tool={tool}
+          isInstalled={tool.isInstalled}
           isExpanded={isExpanded}
           onOpenChange={setIsExpanded}
           onConfigureAction={onConfigureAction}
           onRemoveAction={handleRemoveProviderAction}
           onRemoveProvider={handleRemoveProvider}
           onCredentialChange={handleCredentialChange}
+          onInstall={onPluginInstalled}
         />
       )
     }
@@ -114,47 +132,6 @@ const AgentToolItem = memo(
     )
   },
 )
-
-function useAgentToolProviderMap() {
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const { data: mcpTools } = useAllMCPTools()
-
-  return useMemo(() => {
-    const providers = new Map<string, ToolWithProvider>()
-    const buildInToolList = Array.isArray(buildInTools) ? buildInTools : []
-    const customToolList = Array.isArray(customTools) ? customTools : []
-    const mcpToolList = Array.isArray(mcpTools) ? mcpTools : []
-    const allProviders = [...buildInToolList, ...customToolList, ...mcpToolList]
-
-    allProviders.forEach((provider) => {
-      providers.set(provider.id, provider)
-      providers.set(provider.name, provider)
-      if (provider.plugin_id) {
-        providers.set(provider.plugin_id, provider)
-        providers.set(`${provider.plugin_id}/${provider.name}`, provider)
-      }
-    })
-
-    return providers
-  }, [buildInTools, customTools, mcpTools])
-}
-
-function getLocalizedText(text: Record<string, string> | undefined, language: string) {
-  return text?.[language] ?? text?.en_US ?? text?.zh_Hans
-}
-
-function getProviderCredentialType(
-  provider?: ToolWithProvider,
-): AgentProviderTool['credentialType'] {
-  if (!provider) return undefined
-
-  if (Object.keys(provider.team_credentials ?? {}).length > 0) return 'api-key'
-
-  if (provider.type === CollectionType.builtIn && provider.allow_delete) return 'oauth2'
-
-  return undefined
-}
 
 function getDisplayCredentialType(
   tool: AgentProviderTool,
@@ -168,40 +145,52 @@ function getDisplayCredentialType(
   return tool.credentialType ?? providerCredentialType
 }
 
-function getProviderCredentialVariant(
-  tool: AgentProviderTool,
-  provider: ToolWithProvider,
-  providerCredentialType: AgentProviderTool['credentialType'],
+function useDisplayTools(
+  tools: AgentTool[],
+  providerById: Map<string, ToolWithProvider>,
+  resolvedProviderTypes: Set<AgentProviderTool['providerType']>,
+  toolPresentation: {
+    language: string
+    marketplacePluginById?: ReturnType<typeof useAgentToolPresentation>['marketplacePluginById']
+  },
 ) {
-  if (!providerCredentialType) return 'none' as const
-
-  if (tool.credentialVariant !== 'none') return tool.credentialVariant
-
-  return tool.credentialId || provider.is_team_authorization
-    ? ('authorized' as const)
-    : ('unauthorized' as const)
-}
-
-function useDisplayTools(tools: AgentTool[], providerById: Map<string, ToolWithProvider>) {
-  const language = useGetLanguage()
+  const { language, marketplacePluginById } = toolPresentation
 
   return useMemo(() => {
-    return tools.map((tool) => {
+    return tools.map((tool): DisplayAgentTool => {
       if (tool.kind !== 'provider') return tool
 
       const provider = providerById.get(tool.id) ?? providerById.get(tool.name)
 
-      if (!provider) return tool
+      if (!provider) {
+        const providerPluginId = getAgentProviderPluginId(tool)
+        const marketplacePlugin = marketplacePluginById?.get(providerPluginId)
+
+        return {
+          ...tool,
+          isInstalled: resolvedProviderTypes.has(tool.providerType) ? false : undefined,
+          pluginId: tool.pluginId ?? providerPluginId,
+          pluginUniqueIdentifier:
+            tool.pluginUniqueIdentifier ?? marketplacePlugin?.latest_package_identifier,
+          displayName: getAgentProviderToolDisplayName({
+            language,
+            marketplacePlugin,
+            tool,
+          }),
+          icon: getAgentProviderToolIcon(tool),
+        }
+      }
 
       const providerToolByName = new Map(
-        provider.tools.map((providerTool) => [providerTool.name, providerTool]),
+        (provider.tools ?? []).map((providerTool) => [providerTool.name, providerTool]),
       )
       const providerCredentialType = getProviderCredentialType(provider)
 
       return {
         ...tool,
-        displayName: tool.displayName ?? getLocalizedText(provider.label, language) ?? tool.name,
-        icon: tool.icon ?? provider.icon,
+        isInstalled: true,
+        displayName: getAgentProviderToolDisplayName({ language, provider, tool }),
+        icon: getAgentProviderToolIcon(tool, provider),
         iconDark: tool.iconDark ?? provider.icon_dark,
         providerType: tool.providerType,
         allowDelete: tool.allowDelete ?? provider.allow_delete,
@@ -225,9 +214,9 @@ function useDisplayTools(tools: AgentTool[], providerById: Map<string, ToolWithP
               action.description || getLocalizedText(providerTool.description, language) || '',
           }
         }),
-      } satisfies AgentProviderTool
+      } satisfies DisplayAgentProviderTool
     })
-  }, [language, providerById, tools])
+  }, [language, marketplacePluginById, providerById, resolvedProviderTypes, tools])
 }
 
 function AddToolMenuItem({
@@ -286,7 +275,7 @@ function AddToolMenu({
   const { t } = useTranslation('agentV2')
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<AddToolMenuView>(addToolDefaultView)
-  const providerById = useAgentToolProviderMap()
+  const { providerById } = useAgentToolProviderCatalog()
 
   const openToolPicker = useCallback(() => {
     setView('tool-picker')
@@ -394,7 +383,8 @@ export function AgentTools() {
   const { t } = useTranslation('agentV2')
   const readOnly = useAgentOrchestrateReadOnly()
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
-  const providerById = useAgentToolProviderMap()
+  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
   const tools = useAtomValue(agentComposerToolsAtom)
   const selectedTools = useSelectedProviderTools()
   const addTools = useSetAtom(addProviderToolsAtom)
@@ -424,11 +414,23 @@ export function AgentTools() {
     },
     [setProviderToolCredential],
   )
+  const handlePluginInstalled = useCallback(() => {
+    invalidateInstalledPluginList()
+  }, [invalidateInstalledPluginList])
   const visibleTools = useMemo(
     () => (ENABLE_AGENT_CLI_TOOLS ? tools : tools.filter((tool) => tool.kind !== 'cli')),
     [tools],
   )
-  const displayTools = useDisplayTools(visibleTools, providerById)
+  const toolPresentation = useAgentToolPresentation(visibleTools, {
+    providerById,
+    resolvedProviderTypes,
+  })
+  const displayTools = useDisplayTools(
+    visibleTools,
+    providerById,
+    resolvedProviderTypes,
+    toolPresentation,
+  )
   /*
    * knip-ignore-start
    * Keep this disabled sync logic while backend credential snapshots are being investigated.
@@ -550,6 +552,7 @@ export function AgentTools() {
               onDeleteProviderToolAction={deleteProviderToolAction}
               onEditCliTool={editCliTool}
               onCredentialChange={handleProviderCredentialChange}
+              onPluginInstalled={handlePluginInstalled}
             />
           ))
         )}

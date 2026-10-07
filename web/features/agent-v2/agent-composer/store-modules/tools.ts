@@ -101,6 +101,7 @@ export const addProviderTools = (
       name: selectedTool.provider_name,
       kind: 'provider',
       displayName: selectedTool.provider_show_name,
+      pluginId: selectedTool.plugin_id,
       iconClassName: 'i-custom-public-other-default-tool-icon text-text-tertiary',
       icon: selectedTool.provider_icon,
       iconDark: selectedTool.provider_icon_dark,

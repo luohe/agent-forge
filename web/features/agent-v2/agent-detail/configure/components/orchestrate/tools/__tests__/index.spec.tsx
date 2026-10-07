@@ -28,6 +28,20 @@ const pluginAuthState = vi.hoisted(() => ({
   notAllowCustomCredential: false,
   invalidPluginCredentialInfo: vi.fn(),
 }))
+const pluginInstallState = vi.hoisted(() => ({
+  manifest: undefined as
+    | {
+        label: Record<string, string>
+        latest_package_identifier: string
+      }
+    | undefined,
+  fallbackManifest: undefined as
+    | {
+        latest_package_identifier: string
+      }
+    | undefined,
+  invalidateInstalledPluginList: vi.fn(),
+}))
 
 vi.mock('@/app/components/workflow-shared/block-selector/tool-picker', () => ({
   ToolPickerContent: () => <div>Mock tool picker</div>,
@@ -100,6 +114,44 @@ vi.mock('@/service/use-tools', () => ({
   useAllWorkflowTools: () => ({ data: [] }),
   useAllMCPTools: () => ({ data: [] }),
   useInvalidToolsByType: () => vi.fn(),
+}))
+
+vi.mock('@/service/use-plugins', () => ({
+  useInvalidateInstalledPluginList: () => pluginInstallState.invalidateInstalledPluginList,
+  useFetchPluginsInMarketPlaceByInfo: () => ({ data: undefined }),
+  usePluginManifestInfo: () => ({
+    data: pluginInstallState.manifest
+      ? {
+          data: {
+            plugin: pluginInstallState.manifest,
+          },
+        }
+      : pluginInstallState.fallbackManifest
+        ? {
+            data: {
+              plugin: pluginInstallState.fallbackManifest,
+            },
+          }
+        : undefined,
+  }),
+}))
+
+vi.mock('@/utils/get-icon', () => ({
+  getIconFromMarketPlace: (pluginId: string) => `https://marketplace.example.com/${pluginId}/icon`,
+}))
+
+vi.mock('@/app/components/workflow-shared/nodes/_base/components/install-plugin-button', () => ({
+  InstallPluginButton: ({
+    uniqueIdentifier,
+    onSuccess,
+  }: {
+    uniqueIdentifier: string
+    onSuccess?: () => void
+  }) => (
+    <button type="button" data-unique-identifier={uniqueIdentifier} onClick={() => onSuccess?.()}>
+      workflowAgent.nodes.agent.pluginInstaller.install
+    </button>
+  ),
 }))
 
 const agentToolsDraft = {
@@ -195,6 +247,30 @@ const reflectedUnauthorizedOAuthCredentialTypeDraft = {
       actions: [
         {
           id: 'google-search',
+          name: 'search',
+          toolName: 'search',
+          description: '',
+        },
+      ],
+    },
+  ],
+} satisfies AgentSoulConfigFormState
+
+const reflectedUninstalledPluginDraft = {
+  ...defaultAgentSoulConfigFormState,
+  tools: [
+    {
+      id: 'langgenius/google/google',
+      kind: 'provider',
+      name: 'langgenius/google/google',
+      pluginId: 'langgenius/google',
+      iconClassName: 'i-custom-public-other-default-tool-icon',
+      providerType: 'plugin',
+      credentialType: 'unauthorized',
+      credentialVariant: 'unauthorized',
+      actions: [
+        {
+          id: 'langgenius/google/google:search',
           name: 'search',
           toolName: 'search',
           description: '',
@@ -369,6 +445,8 @@ describe('AgentTools', () => {
     pluginAuthState.canApiKey = false
     pluginAuthState.credentials = []
     pluginAuthState.notAllowCustomCredential = false
+    pluginInstallState.manifest = undefined
+    pluginInstallState.fallbackManifest = undefined
   })
 
   describe('User Interactions', () => {
@@ -671,6 +749,53 @@ describe('AgentTools', () => {
       })
 
       expect(screen.queryByRole('form', { name: 'tool settings' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Uninstalled plugin', () => {
+    it('should show the uninstalled badge when the provider type is loaded but the tool is missing', () => {
+      toolProviderState.builtInTools = []
+      renderAgentTools(reflectedUninstalledPluginDraft)
+
+      expect(
+        screen.getByText('plugin.detailPanel.toolSelector.uninstalledTitle'),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'tools.notAuthorized' })).not.toBeInTheDocument()
+    })
+
+    it('should let users install a missing provider and invalidate the installed list', async () => {
+      const user = userEvent.setup()
+      pluginInstallState.manifest = {
+        label: { en_US: 'Google Tools' },
+        latest_package_identifier: 'langgenius/google:1.0.0@checksum',
+      }
+      renderAgentTools(reflectedUninstalledPluginDraft)
+
+      // Once the manifest resolves, the install button takes over from the badge.
+      const installButton = screen.getByRole('button', {
+        name: 'workflowAgent.nodes.agent.pluginInstaller.install',
+      })
+      expect(installButton).toHaveAttribute(
+        'data-unique-identifier',
+        'langgenius/google:1.0.0@checksum',
+      )
+
+      await user.click(installButton)
+
+      expect(pluginInstallState.invalidateInstalledPluginList).toHaveBeenCalledTimes(1)
+    })
+
+    it('should keep install actionable when marketplace metadata is unavailable', () => {
+      pluginInstallState.fallbackManifest = {
+        latest_package_identifier: 'langgenius/google:0.0.1@fallback',
+      }
+      renderAgentTools(reflectedUninstalledPluginDraft)
+
+      expect(
+        screen.getByRole('button', {
+          name: 'workflowAgent.nodes.agent.pluginInstaller.install',
+        }),
+      ).toHaveAttribute('data-unique-identifier', 'langgenius/google:0.0.1@fallback')
     })
   })
 })
