@@ -386,70 +386,6 @@ describe('useAgentSession', () => {
     }
   })
 
-  it('releases optimistic object URLs once when initial history hydration replaces them', async () => {
-    let resolveSession:
-      | ((value: { instanceStatus: string; messages: ProjectedMessage[] }) => void)
-      | undefined
-    const getSession = vi.fn(
-      () =>
-        new Promise<{ instanceStatus: string; messages: ProjectedMessage[] }>((resolve) => {
-          resolveSession = resolve
-        }),
-    )
-    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-    const { transport } = createFakeTransport({ getSession })
-    const { result, unmount } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
-
-    await act(async () => {
-      await result.current.sendMessage({
-        text: 'photo',
-        uploadIds: ['upload-photo'],
-        attachments: [
-          {
-            kind: 'image',
-            name: 'photo.png',
-            mediaType: 'image/png',
-            size: 2,
-            width: 1,
-            height: 1,
-            previewable: true,
-            downloadable: false,
-            localUrl: 'blob:initial-photo',
-          },
-        ],
-      })
-      resolveSession?.({
-        instanceStatus: 'ready',
-        messages: [
-          {
-            id: 'sdk-user',
-            role: 'user',
-            content: 'photo',
-            created_at: 0,
-            attachments: [
-              {
-                block_index: 0,
-                kind: 'image',
-                name: 'sdk-user-0.png',
-                original_name: 'photo.png',
-                media_type: 'image/png',
-                size: 2,
-                previewable: true,
-                downloadable: true,
-              },
-            ],
-          },
-        ],
-      })
-    })
-
-    expect(revokeObjectURL).toHaveBeenCalledOnce()
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:initial-photo')
-    unmount()
-    expect(revokeObjectURL).toHaveBeenCalledOnce()
-    revokeObjectURL.mockRestore()
-  })
-
   it('preserves an initial runtime state that arrives before history hydration', async () => {
     let resolveSession:
       | ((value: { instanceStatus: string; messages: ProjectedMessage[] }) => void)
@@ -735,6 +671,56 @@ describe('useAgentSession', () => {
       { role: 'user', content: 'first' },
       { role: 'assistant', content: 'first answer' },
       { role: 'user', content: 'second' },
+      { role: 'assistant', content: 'second answer' },
+    ])
+  })
+
+  it('keeps both user bubbles when a mid-turn send repeats identical text', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'same text', attachments: [], uploadIds: [] })
+      await result.current.sendMessage({ text: 'same text', attachments: [], uploadIds: [] })
+    })
+    const [firstClientMessageId, secondClientMessageId] = result.current.messages.map(
+      (message) => message.clientMessageId!,
+    )
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r2',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'first answer' }))
+    })
+
+    act(() => {
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r1', code: 'completed' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r2', answer: 'second answer' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r2', code: 'completed' }))
+    })
+
+    // Identical content across turns must never collapse user bubbles: the two
+    // runs are distinct turns keyed by clientMessageId, not by text.
+    expect(
+      result.current.messages.map((message) => ({ role: message.role, content: message.content })),
+    ).toMatchObject([
+      { role: 'user', content: 'same text' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'same text' },
       { role: 'assistant', content: 'second answer' },
     ])
   })

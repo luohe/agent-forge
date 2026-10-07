@@ -167,9 +167,10 @@ function projectMessage(
     previewable: attachment.previewable,
     downloadable: attachment.downloadable,
   }))
+  const isUser = m.role === 'user'
   return {
     id: typeof m.id === 'string' ? m.id : newId(),
-    role: m.role === 'user' ? 'user' : 'assistant',
+    role: isUser ? 'user' : 'assistant',
     content: typeof m.content === 'string' ? m.content : '',
     status,
     ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
@@ -182,30 +183,32 @@ function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
   return messages.map((message) => projectMessage(message))
 }
 
+// Rebuild the run→user anchor from committed history. Live insertion places an
+// assistant fragment directly after the user bubble that owns its run; that map
+// is otherwise only populated by `message_accepted`, so a reconnect or history
+// hydration (frequent in long sessions) would leave it empty and push the
+// fragment to the array tail. A run's assistant messages follow its user message
+// in projection order, so the most-recent preceding user row is the owner.
+function hydrateRunClientMessageMap(messages: ProjectedMessage[]): Map<string, string> {
+  const map = new Map<string, string>()
+  let lastUserId: string | null = null
+  for (const message of messages) {
+    if (message.role === 'user') {
+      if (typeof message.id === 'string') lastUserId = message.id
+      continue
+    }
+    const runId = message.run_id
+    if (typeof runId === 'string' && runId && lastUserId !== null) map.set(runId, lastUserId)
+  }
+  return map
+}
+
 function projectLiveUserMessage(
   message: SessionUserMessage,
   clientMessageId: string,
   status: PreviewMessageStatus,
 ): PreviewChatMessage {
   return { ...projectMessage(message, status), clientMessageId }
-}
-
-function sameUserContent(left: PreviewChatMessage, right: PreviewChatMessage): boolean {
-  if (left.role !== 'user' || right.role !== 'user' || left.content !== right.content) return false
-  const leftAttachments = left.attachments ?? []
-  const rightAttachments = right.attachments ?? []
-  return (
-    leftAttachments.length === rightAttachments.length &&
-    leftAttachments.every((attachment, index) => {
-      const other = rightAttachments[index]
-      return (
-        other !== undefined &&
-        attachment.name === (other.originalName ?? other.name) &&
-        attachment.mediaType === other.mediaType &&
-        attachment.size === other.size
-      )
-    })
-  )
 }
 
 function replaceWithAuthoritativeHistory(
@@ -220,10 +223,7 @@ function replaceWithAuthoritativeHistory(
   }
   const authoritativeIds = new Set(authoritative.map((message) => message.id))
   const localOnly = items.filter((message) => {
-    const replaced =
-      authoritativeIds.has(message.id) ||
-      (!!message.clientMessageId &&
-        authoritative.some((candidate) => sameUserContent(message, candidate)))
+    const replaced = authoritativeIds.has(message.id)
     if (replaced) onReplaced(message)
     return !replaced
   })
@@ -243,10 +243,7 @@ function upsertUserMessage(
   const next = [...items]
   next[index] = message
   return next.filter(
-    (item, itemIndex) =>
-      itemIndex === index ||
-      item.role !== 'user' ||
-      (item.id !== message.id && item.clientMessageId !== message.clientMessageId),
+    (item, itemIndex) => itemIndex === index || item.role !== 'user' || item.id !== message.id,
   )
 }
 
@@ -712,6 +709,7 @@ export function useAgentSession({
           stopPolling()
           // History is authoritative for committed messages, while active local
           // optimistic turns survive a late hydrate until their commit arrives.
+          runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
           const authoritative = projectHistory(res.messages)
           setHistory((items) =>
             replaceWithAuthoritativeHistory(
@@ -769,6 +767,7 @@ export function useAgentSession({
           .getSession(activeSessionId)
           .then((res) => {
             if (!cancelled) {
+              runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
               const authoritative = projectHistory(res.messages)
               setHistory((items) =>
                 replaceWithAuthoritativeHistory(items, authoritative, true, (message) =>
