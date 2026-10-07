@@ -931,6 +931,28 @@ describe('PreviewThread timeline', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  it('keeps the waiting animation while the run is still in flight even after prose has finished', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: 'here is the answer',
+            toolInvocations: [
+              { toolUseId: 't1', name: 'Read', args: { file_path: '/x' }, status: 'running' },
+            ],
+          },
+        ]}
+        isRunning
+      />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'agentV2.agentDetail.configure.preview.germinating',
+    )
+  })
+
   it('places each assistant part on a timeline node with a state-colored dot', () => {
     const { container } = render(
       <ThreadHarness

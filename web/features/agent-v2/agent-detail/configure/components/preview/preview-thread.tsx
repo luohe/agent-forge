@@ -40,7 +40,8 @@ import {
 // Assistant text part → Dify Markdown. `useMessagePartText` yields the current
 // text part (empty during a tool-only fragment); we pipe its text into the
 // shared Markdown renderer so code blocks, lists and tables render like the
-// rest of the product.
+// rest of the product. An empty text part mounts the "germinating" waiting
+// state via `MessagePartPrimitive.InProgress` — the legacy, per-part mechanism.
 function WaitingForResponse() {
   const { t } = useTranslation('agentV2')
   return (
@@ -64,6 +65,31 @@ function TextPart() {
   const part = useMessagePartText()
   if (part.text === '') return <WaitingForResponse />
   return <Markdown content={part.text} className="text-sm! leading-5!" />
+}
+
+// A standalone germinating indicator rendered as its own timeline row, driven
+// directly by the thread running state (not by a per-part status). It is a
+// fallback for content-bearing messages — the legacy empty-text-part marker
+// (`WaitingForResponse`) already covers the empty-message case, so this only
+// mounts when the message has real prose/tools and the run is still in
+// flight (e.g. prose finished but tools are still executing).
+function GerminatingRow() {
+  const { t } = useTranslation('agentV2')
+  return (
+    <TimelineRow dot="running">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-5 items-center gap-2 text-[14px] leading-5 font-medium text-text-secondary"
+      >
+        <span
+          aria-hidden
+          className="i-ri-sparkling-fill size-3.5 shrink-0 animate-pulse text-text-warning"
+        />
+        <span>{t(($) => $['agentDetail.configure.preview.germinating'])}</span>
+      </div>
+    </TimelineRow>
+  )
 }
 
 // Render a tool value (args object or result) as pretty text: strings pass
@@ -551,6 +577,11 @@ function UserMessage() {
 // an assistant run is stopped. An immediately following assistant fragment keeps
 // that last rail alive, while a user message ends it. Pure CSS, no measurement.
 function AssistantMessage() {
+  const isLast = useAuiState((s) => s.message.isLast)
+  const isRunning = useAuiState((s) => s.thread.isRunning)
+  const hasContent = useAuiState((s) =>
+    s.message.parts.some((part) => part.type === 'text' && part.text !== ''),
+  )
   return (
     <MessagePrimitive.Root
       data-preview-role="assistant"
@@ -570,6 +601,7 @@ function AssistantMessage() {
             },
           }}
         />
+        {isLast && isRunning && hasContent ? <GerminatingRow /> : null}
       </div>
     </MessagePrimitive.Root>
   )
