@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from secrets import token_urlsafe
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
@@ -60,6 +61,13 @@ _PIDS_LIMIT = 256
 _DEFAULT_LAYER_SIZE = "2G"  # default writable layer write ceiling (storage-opt)
 
 _RUNTIME_BACKEND = "docker"
+
+# Control-plane Node URLs may be written against the host's own loopback in
+# dev-hybrid (Node runs as a host process); inside an App container those hosts
+# mean the container itself, so they must translate to the Docker Desktop host
+# gateway before the callback URL reaches the container.
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
+_HOST_GATEWAY = "host.docker.internal"
 
 
 class RunnerTokenStore:
@@ -293,7 +301,9 @@ class DockerAppRuntime:
         # as the outbound credential, no third token). Only laid down when a callback
         # URL is configured so a Node without callbacks never injects a dangling key.
         if self._node_callback_url:
-            env["AGENT_NODE_CALLBACK_URL"] = self._node_callback_url
+            env["AGENT_NODE_CALLBACK_URL"] = container_view_node_url(
+                self._node_callback_url, runner_network=self._runner_network
+            )
         return env
 
 
@@ -331,6 +341,29 @@ def detect_container_network(client: Any, *, excluded_network: str) -> str | Non
         if not (getattr(network, "attrs", {}) or {}).get("Internal", False):
             return str(name)
     return None
+
+
+def container_view_node_url(node_url: str, *, runner_network: str | None) -> str:
+    """Translate a control-plane Node URL into the address an App container reaches.
+
+    The Node's ``AGENT_NODE_INTERNAL_URL`` is written for the control plane (the
+    host-side Console API / worker / same-host processes): on a dedicated node it
+    is an in-bridge IP, and in dev-hybrid it is the host's own loopback
+    (``127.0.0.1``). An App container sits in its own network namespace, so the
+    loopback form points at the container itself, not the host. When the Node runs
+    as a host process (``runner_network is None``) a loopback host must be replaced
+    with Docker Desktop's host gateway before the URL is injected so the container's
+    outbound tool-call / completion callbacks can reach the Node. When the Node is
+    itself a container on the shared runner bridge (``runner_network`` set), the
+    URL already names an address the App container can reach and is passed through.
+    """
+    if runner_network is not None:
+        return node_url
+    parts = urlsplit(node_url)
+    if parts.hostname in _LOOPBACK_HOSTS:
+        netloc = parts.netloc.replace(parts.hostname, _HOST_GATEWAY, 1)
+        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    return node_url
 
 
 def ensure_internal_network(client: Any, network_name: str) -> str:

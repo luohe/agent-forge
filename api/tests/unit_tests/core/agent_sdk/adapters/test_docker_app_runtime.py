@@ -15,6 +15,7 @@ import pytest
 from core.agent_sdk.adapters.docker_app_runtime import (
     DockerAppRuntime,
     RunnerTokenStore,
+    container_view_node_url,
     detect_container_network,
     ensure_internal_network,
 )
@@ -275,6 +276,37 @@ def test_ensure_instance_injects_callback_url_not_control_token(tmp_path) -> Non
         assert env["AGENT_NODE_CALLBACK_URL"] == "http://node:8100"
         assert env["AGENT_RUNNER_TOKEN"]
         assert env["AGENT_RUNNER_TOKEN"] != "tok-123"
+
+    asyncio.run(run())
+
+
+def test_container_view_node_url_passes_through_when_node_is_containerized() -> None:
+    # A dedicated node that is itself a container sits on the shared runner bridge;
+    # its control-plane URL already names an address the App container can reach.
+    assert container_view_node_url("http://10.0.0.12:8100", runner_network="runner") == "http://10.0.0.12:8100"
+    assert container_view_node_url("http://127.0.0.1:8100", runner_network="runner") == "http://127.0.0.1:8100"
+
+
+def test_container_view_node_url_rewrites_loopback_for_host_node() -> None:
+    # dev-hybrid: the Node runs as a host process (no runner_network). A loopback
+    # control-plane URL must become the host gateway so the container reaches the
+    # Node instead of itself.
+    assert container_view_node_url("http://127.0.0.1:8100", runner_network=None) == "http://host.docker.internal:8100"
+    assert container_view_node_url("http://localhost:8100", runner_network=None) == "http://host.docker.internal:8100"
+
+
+def test_container_view_node_url_keeps_non_loopback_host_for_host_node() -> None:
+    # A host Node reached over a real LAN address already works from the container.
+    assert container_view_node_url("http://10.0.0.12:8100", runner_network=None) == "http://10.0.0.12:8100"
+
+
+def test_ensure_instance_rewrites_loopback_callback_url_for_host_node(tmp_path) -> None:
+    async def run() -> None:
+        # runner_network omitted → host-process Node; loopback callback must translate.
+        rt = _runtime(node_callback_url="http://127.0.0.1:8100")
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
+        env = rt.client.containers.created_spec["environment"]
+        assert env["AGENT_NODE_CALLBACK_URL"] == "http://host.docker.internal:8100"
 
     asyncio.run(run())
 
