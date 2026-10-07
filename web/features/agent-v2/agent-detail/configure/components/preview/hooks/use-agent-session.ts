@@ -174,7 +174,7 @@ function projectMessage(
     status,
     ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
     ...(attachments.length > 0 ? { attachments } : {}),
-    ...(m.info !== undefined ? { info: m.info } : {}),
+    ...('info' in m && m.info !== undefined ? { info: m.info } : {}),
   }
 }
 
@@ -436,10 +436,13 @@ export function useAgentSession({
         // enrichment missed its bounded window. Do not leave the optimistic user
         // row saying "sending"; reconnect/history will replace it when available.
         // Claude removes an absorbed mid-turn prompt from the queue instead of
-        // writing it as its own user message. Drop that optimistic bubble.
+        // writing it as its own user message. Drop that optimistic bubble. The
+        // ONLY reliable absorb signal is the backend's `absorbed_mid_turn` flag
+        // (set by `_complete_absorbed_orphan`); "was queued" must not be treated
+        // as absorbed — a normally queued mid-turn message that runs to
+        // completion keeps its user bubble.
         const endedRunId = event.runId
-        const wasQueued = endedRunId !== null && prev.queuedRunIds.includes(endedRunId)
-        const absorbed = wasQueued || event.raw?.absorbed_mid_turn === true
+        const absorbed = event.raw?.absorbed_mid_turn === true
         if (endedRunId) {
           const clientMessageId = runClientMessageIdsRef.current.get(endedRunId)
           if (clientMessageId) {

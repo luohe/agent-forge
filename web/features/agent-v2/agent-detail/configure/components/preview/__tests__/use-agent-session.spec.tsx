@@ -687,6 +687,106 @@ describe('useAgentSession', () => {
     expect(result.current.isRunning).toBe(false)
   })
 
+  it('keeps a mid-turn queued user bubble when its run completes without being absorbed', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
+    })
+    const [firstClientMessageId, secondClientMessageId] = result.current.messages.map(
+      (message) => message.clientMessageId!,
+    )
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      // Second send lands as a queued run while r1 is still streaming.
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r2',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'first answer' }))
+    })
+
+    // r1 ends first (promoting r2 from queued to current), then r2 runs to
+    // completion WITHOUT an absorbed marker: it is a normal queued turn, so its
+    // user bubble must survive message_end.
+    act(() => {
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r1', code: 'completed' }))
+      captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r2', answer: 'second answer' }))
+      captured.onEvent(evt({ event: 'message_end', sequence: 2, runId: 'r2', code: 'completed' }))
+    })
+
+    expect(
+      result.current.messages.map((message) => ({ role: message.role, content: message.content })),
+    ).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'second' },
+      { role: 'assistant', content: 'second answer' },
+    ])
+  })
+
+  it('drops a mid-turn queued user bubble only when the backend flags it absorbed', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
+    })
+    const [firstClientMessageId, secondClientMessageId] = result.current.messages.map(
+      (message) => message.clientMessageId!,
+    )
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r2',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+    })
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_end',
+          sequence: 1,
+          runId: 'r2',
+          code: 'completed',
+          raw: { absorbed_mid_turn: true },
+        }),
+      )
+    })
+
+    expect(result.current.messages).not.toContainEqual(
+      expect.objectContaining({ role: 'user', content: 'second' }),
+    )
+  })
+
   it('commits a stopped run and continues with the next accepted run', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
