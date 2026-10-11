@@ -48,15 +48,6 @@ export const MAIN_NAV_ROUTES = [
     visibility: VISIBLE_TO_ALL,
   },
   {
-    key: 'apps',
-    href: '/apps',
-    labelKey: 'menus.apps',
-    active: (path: string) => isPathUnderRoute(path, '/apps') || isPathUnderRoute(path, '/app'),
-    icon: 'i-custom-vender-main-nav-studio',
-    activeIcon: 'i-custom-vender-main-nav-studio-active',
-    visibility: VISIBLE_TO_ALL,
-  },
-  {
     key: 'agents',
     href: '/agents',
     label: 'Agents',

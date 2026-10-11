@@ -1,7 +1,6 @@
 'use client'
 
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +16,7 @@ import {
 type CreateAppDropdownProps = {
   onCreateBlank: () => void
   onCreateTemplate?: () => void
-  onImportDSL: () => void
+  onImportDSL?: () => void
   stepByStepTourControlledOpen?: boolean
   stepByStepTourTarget?: string
   stepByStepTourHighlightPart?: string
@@ -26,7 +25,6 @@ type CreateAppDropdownProps = {
 export function CreateAppDropdown({
   onCreateBlank,
   onCreateTemplate,
-  onImportDSL,
   stepByStepTourControlledOpen,
   stepByStepTourTarget,
   stepByStepTourHighlightPart,
@@ -91,27 +89,6 @@ export function CreateAppDropdown({
           )}
         </div>
         <div className="h-px bg-divider-subtle" />
-        <div className="py-1">
-          <DropdownMenuItem
-            className={cn(
-              'h-auto items-start gap-1 rounded-lg px-2 py-1.5',
-              'hover:bg-state-base-hover focus:bg-state-base-hover',
-            )}
-            onClick={onImportDSL}
-          >
-            <span className="flex h-5 shrink-0 items-center py-0.5">
-              <span aria-hidden className="i-ri-file-upload-line size-4 text-text-secondary" />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-1">
-              <span className="system-md-regular text-text-secondary">
-                {t(($) => $.importDSL, { ns: 'app' })}
-              </span>
-              <span className="system-xs-regular text-text-tertiary">
-                {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
-              </span>
-            </span>
-          </DropdownMenuItem>
-        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   )
