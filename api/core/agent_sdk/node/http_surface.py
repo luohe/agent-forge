@@ -574,6 +574,9 @@ async def _tool_call(request: web.Request) -> web.Response:
     ):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_tool_call"}), content_type="application/json")
 
+    if provider_type == "DATASET_RETRIEVAL":
+        return await _knowledge_retrieval_call(request, tenant_id, key.app_id, body, tool_parameters)
+
     try:
         agent_tool = AgentToolEntity(
             provider_type=ToolProviderType(provider_type),
@@ -612,6 +615,113 @@ async def _tool_call(request: web.Request) -> web.Response:
             {"content": [{"type": "text", "text": f"tool execution failed: {exc}"}], "is_error": True}
         )
     return web.json_response(result)
+
+
+async def _knowledge_retrieval_call(
+    request: web.Request,
+    tenant_id: str,
+    app_id: str,
+    body: dict[str, Any],
+    tool_parameters: dict[str, Any],
+) -> web.Response:
+    """Execute a ``DATASET_RETRIEVAL`` tool call via ``InnerKnowledgeRetrievalService``.
+
+    The container forwards the fully-serialized set configs (``sets``) plus the
+    model-chosen ``set_name``/``query``. Here the set config is resolved by name,
+    the request contract is assembled, and the in-process service is invoked in a
+    thread (it may run embedding/reranking calls synchronously).
+    """
+    from services.entities.knowledge_retrieval_inner import (
+        InnerKnowledgeRetrieveCaller,
+        InnerKnowledgeRetrieveMetadataFilteringConfig,
+        InnerKnowledgeRetrieveRequest,
+        InnerKnowledgeRetrieveRetrievalConfig,
+    )
+    from services.knowledge_retrieval_inner_service import InnerKnowledgeRetrievalService
+
+    set_name = tool_parameters.get("set_name")
+    query = tool_parameters.get("query")
+    sets = body.get("sets") if isinstance(body.get("sets"), list) else []
+
+    knowledge_set = next((s for s in sets if isinstance(s, dict) and s.get("name") == set_name), None)
+    if knowledge_set is None or not isinstance(query, str) or not query.strip():
+        raise web.HTTPBadRequest(text=json.dumps({"code": "unknown_knowledge_set"}), content_type="application/json")
+
+    dataset_ids = [str(dataset.get("id")) for dataset in knowledge_set.get("datasets", []) if isinstance(dataset, dict)]
+    if not dataset_ids:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "empty_knowledge_set"}), content_type="application/json")
+
+    serialized_retrieval = knowledge_set.get("retrieval") or {}
+
+    def _build_request() -> InnerKnowledgeRetrieveRequest:
+        return InnerKnowledgeRetrieveRequest(
+            caller=InnerKnowledgeRetrieveCaller(
+                tenant_id=tenant_id,
+                user_id="",
+                app_id=app_id,
+                user_from="account",
+                invoke_from="debugger",
+            ),
+            dataset_ids=dataset_ids,
+            query=query,
+            retrieval=InnerKnowledgeRetrieveRetrievalConfig.model_validate(serialized_retrieval),
+            metadata_filtering=InnerKnowledgeRetrieveMetadataFilteringConfig.model_validate(
+                knowledge_set.get("metadata_filtering") or {}
+            ),
+        )
+
+    def _execute() -> dict[str, Any]:
+        from core.db.session_factory import session_factory
+
+        retrieval_request = _build_request()
+        with session_factory.create_session() as session:
+            response = InnerKnowledgeRetrievalService().retrieve(retrieval_request, session=session)
+        return _knowledge_result_text(set_name, query, response.results)
+
+    try:
+        result = await asyncio.to_thread(_execute)
+    except Exception as exc:
+        logger.warning("knowledge retrieval failed (%s): %s", set_name, exc)
+        return web.json_response(
+            {"content": [{"type": "text", "text": f"knowledge retrieval failed: {exc}"}], "is_error": True}
+        )
+    return web.json_response(result)
+
+
+def _knowledge_result_text(set_name: str, query: str, results: list[Any]) -> dict[str, Any]:
+    """Format workflow ``Source`` items into model-visible text (mirrors dify-main).
+
+    Empty results yield the explicit "no results" marker; otherwise a numbered list
+    of ``Title / Dataset / Document / Score / Content`` per item, truncated to a
+    bounded content length so a large retrieval cannot overflow the observation.
+    """
+    if not results:
+        return {"content": [{"type": "text", "text": "No relevant knowledge base results were found."}]}
+
+    lines = [
+        f"Knowledge retrieval results for set '{set_name}':",
+        f"Query: {query}",
+        "Results:",
+    ]
+    for index, source in enumerate(results, start=1):
+        metadata = getattr(source, "metadata", None)
+        dataset_name = getattr(metadata, "dataset_name", "") if metadata is not None else ""
+        document_name = getattr(metadata, "document_name", "") if metadata is not None else ""
+        score = getattr(metadata, "score", 0.0) if metadata is not None else 0.0
+        title = getattr(source, "title", "") or document_name
+        content = getattr(source, "content", None) or ""
+        if len(content) > 2000:
+            content = content[:2000] + "..."
+        lines.append(f"{index}. Title: {title}")
+        lines.append(f"   Dataset: {dataset_name}")
+        lines.append(f"   Document: {document_name}")
+        lines.append(f"   Score: {score:.4f}")
+        lines.append(f"   Content: {content}")
+
+    text = "\n".join(lines)
+    if len(text) > 12000:
+        text = text[:12000] + "..."
+    return {"content": [{"type": "text", "text": text}]}
 
 
 async def _runs(request: web.Request) -> web.StreamResponse:

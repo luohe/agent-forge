@@ -129,6 +129,31 @@ def attach_dify_tool_descriptors(
     return runtime_env
 
 
+def attach_knowledge_runtime(
+    runtime_env: dict[str, str],
+    *,
+    knowledge_tools: list[dict[str, object]],
+    eager_knowledge_queries: list[dict[str, object]],
+) -> dict[str, str]:
+    """Bolt resolved knowledge runtime payloads into the launch-config JSON blob.
+
+    Mirrors :func:`attach_dify_tool_descriptors`: the pure mapping (and its split)
+    lives in the knowledge bridge, and the provisioning path calls this serializer to
+    merge the two plain-dict lists into ``AGENT_RUNNER_LAUNCH_CONFIG`` under their own
+    ``knowledge_tools`` / ``eager_knowledge_queries`` keys. Both are emitted only when
+    non-empty so an unconfigured agent carries no knowledge fields at all.
+    """
+    if not knowledge_tools and not eager_knowledge_queries:
+        return runtime_env
+    launch = json.loads(runtime_env[RUNTIME_ENV_LAUNCH_CONFIG])
+    if knowledge_tools:
+        launch["knowledge_tools"] = knowledge_tools
+    if eager_knowledge_queries:
+        launch["eager_knowledge_queries"] = eager_knowledge_queries
+    runtime_env[RUNTIME_ENV_LAUNCH_CONFIG] = json.dumps(launch)
+    return runtime_env
+
+
 def build_launch_options_config(config: AgentSoulConfig) -> LaunchOptionsConfig:
     """Resolve the append-style system prompt, tool whitelist, and SDK caps."""
     system_prompt = config.prompt.system_prompt.strip()

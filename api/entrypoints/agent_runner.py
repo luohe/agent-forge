@@ -30,6 +30,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
 )
 from core.agent_sdk.adapters.node_completion_reporter import NodeCompletionReporter
 from core.agent_sdk.adapters.node_dify_tool_invoker import NodeDifyToolInvoker
+from core.agent_sdk.adapters.node_knowledge_invoker import NodeKnowledgeInvoker
 from core.agent_sdk.application.runner.http_surface import create_runner_app
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
@@ -90,6 +91,7 @@ def build_registry(
     launch_config: dict[str, Any] | None = None,
     completion_callback=None,
     dify_tool_invoker=None,
+    knowledge_invoker=None,
     idle_reclaim_seconds: float = 300.0,
     stuck_reclaim_seconds: float = 600.0,
 ) -> SessionRegistry:
@@ -114,6 +116,10 @@ def build_registry(
                 permission_mode=launch.get("permission_mode"),
                 dify_tools=launch.get("dify_tools"),
                 dify_tool_invoker=dify_tool_invoker,
+                knowledge_tools=launch.get("knowledge_tools"),
+                knowledge_tool_invoker=knowledge_invoker.search if knowledge_invoker is not None else None,
+                eager_knowledge_queries=launch.get("eager_knowledge_queries"),
+                knowledge_eager_invoker=knowledge_invoker.eager if knowledge_invoker is not None else None,
             )
         )
 
@@ -179,6 +185,18 @@ def build_app() -> web.Application:
         if node_url and app_id and runtime_role and runner_token
         else None
     )
+    knowledge_invoker = (
+        NodeKnowledgeInvoker(
+            node_url=node_url or "",
+            app_id=app_id or "",
+            runtime_role=runtime_role or "",
+            instance_id=instance_id or "",
+            generation=int(generation_str) if generation_str else 0,
+            token=runner_token or "",
+        )
+        if node_url and app_id and runtime_role and runner_token
+        else None
+    )
 
     registry = build_registry(
         workspace=workspace,
@@ -187,6 +205,7 @@ def build_app() -> web.Application:
         launch_config=launch_config,
         completion_callback=completion_callback,
         dify_tool_invoker=dify_tool_invoker,
+        knowledge_invoker=knowledge_invoker,
         idle_reclaim_seconds=_env_float(_IDLE_RECLAIM_ENV, _IDLE_RECLAIM_DEFAULT),
         stuck_reclaim_seconds=_env_float(_STUCK_RECLAIM_ENV, _STUCK_RECLAIM_DEFAULT),
     )

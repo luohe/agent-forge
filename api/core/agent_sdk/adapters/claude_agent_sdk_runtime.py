@@ -32,7 +32,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -281,6 +281,14 @@ class RuntimeLaunchRequest:
     # when no Dify tools are configured; the container then injects no MCP server.
     dify_tools: list[dict[str, Any]] | None = None
     dify_tool_invoker: Callable[[dict[str, Any], dict[str, Any]], Any] | None = None
+    # Knowledge retrieval (knowledge.sets): the unified ``knowledge_base_search``
+    # tool descriptor (generated-query sets) plus its container→Node invoker, and
+    # the eager (user-query) sets with their invoker for session-entry retrieval.
+    # All are None when the agent configures no knowledge sets.
+    knowledge_tools: list[dict[str, Any]] | None = None
+    knowledge_tool_invoker: Callable[[dict[str, Any], dict[str, Any]], Any] | None = None
+    eager_knowledge_queries: list[dict[str, Any]] | None = None
+    knowledge_eager_invoker: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None
 
 
 def _resolve_permission_mode(mode: SessionPermissionMode | str | None) -> SessionPermissionMode:
@@ -321,6 +329,20 @@ class _DynamicToolGate:
         return {}
 
 
+@dataclass(frozen=True)
+class _EagerKnowledgeCarrier:
+    """Private launch-time handle to eager (user-query) knowledge retrieval.
+
+    The eager search is async and must resolve before the SDK session opens (the
+    results live in the system prompt), so ``build_options`` stashes the payload +
+    invoker here rather than running it inline (it is a synchronous translator).
+    :meth:`ClaudeAgentSdkRuntime.open` reads this back and performs the fetch.
+    """
+
+    queries: list[dict[str, Any]] | None = None
+    invoker: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None
+
+
 def build_options(
     request: RuntimeLaunchRequest,
     *,
@@ -346,6 +368,12 @@ def build_options(
         # Dify tools are auto-approved (ADR 决策 2): a whole-tool allow entry is a
         # static, non-interceptable approval, matching the "全直接执行" contract.
         allowed = [*allowed, *(f"mcp__dify_tools__{d['name']}" for d in request.dify_tools)]
+    knowledge_invoker = request.knowledge_tool_invoker
+    if request.knowledge_tools and knowledge_invoker is not None:
+        knowledge_tools = _build_dify_sdk_tools(request.knowledge_tools, knowledge_invoker)
+        mcp_servers["knowledge"] = create_sdk_mcp_server("knowledge", tools=knowledge_tools)
+        # Knowledge retrieval is a read-only RAG lookup: auto-approve like Dify tools.
+        allowed = [*allowed, *(f"mcp__knowledge__{d['name']}" for d in request.knowledge_tools)]
     dynamic_tool_gate = _DynamicToolGate()
     system_prompt = _append_system_prompt(request.system_prompt_append)
     options = ClaudeAgentOptions(
@@ -372,6 +400,14 @@ def build_options(
     # Private adapter state shared with ``_ClaudeRuntimeSession``; this never
     # crosses the application contract or wire boundary.
     object.__setattr__(options, "_agentforge_dynamic_tool_gate", dynamic_tool_gate)
+    # Eager (user-query) knowledge retrieval is async and session-entry-bound, so
+    # its invoker + payload ride the options object to :meth:`ClaudeAgentSdkRuntime.open`,
+    # which fetches the results and bolts them into the system prompt before the SDK
+    # session is created (see ``_resolve_create_or_resume`` / ``_inject_eager_knowledge``).
+    object.__setattr__(options, "_agentforge_eager_knowledge", _EagerKnowledgeCarrier(
+        queries=request.eager_knowledge_queries,
+        invoker=request.knowledge_eager_invoker,
+    ))
     return options
 
 
@@ -406,6 +442,25 @@ def _append_system_prompt(append: str | None) -> Any:
     if not append:
         return None
     return {"type": "preset", "preset": "claude_code", "append": append}
+
+
+def _append_eager_block(system_prompt: Any, text: str) -> Any:
+    """Layer eager-knowledge retrieval results onto an existing system prompt.
+
+    The resolved options carry a preset-form prompt (``{"type": "preset",
+    "preset": "claude_code", "append": ...}``) when the agent configured a persona.
+    Eager results are app-ended to that existing ``append`` rather than replacing
+    it, so the persona and the injected retrieval context coexist. A non-preset
+    prompt (raw string / other shape) is returned unchanged by relegating the eager
+    text to a fresh preset block only when no prompt was set — the caller handles
+    that ``None`` case before reaching here.
+    """
+    if isinstance(system_prompt, dict) and system_prompt.get("type") == "preset":
+        existing = system_prompt.get("append") or ""
+        return {**system_prompt, "append": f"{existing}\n\n{text}".strip()}
+    if isinstance(system_prompt, str):
+        return f"{system_prompt}\n\n{text}"
+    return system_prompt
 
 
 class SdkMessageTranslator:
@@ -1029,6 +1084,10 @@ class ClaudeAgentSdkRuntime:
         resolved = await self._resolve_create_or_resume(session_id, options)
         if permission_handler is not None:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
+        # Eager (user-query) knowledge retrieval: fetch results once and append them
+        # to the system prompt before the SDK session is created. Skipped when the
+        # launch carried no eager queries (or the invoker was absent).
+        resolved = await self._inject_eager_knowledge(session_id, options, resolved)
         client = self._client_factory(resolved)
         await client.connect()
         return _ClaudeRuntimeSession(
@@ -1037,6 +1096,27 @@ class ClaudeAgentSdkRuntime:
             dynamic_tool_gate=dynamic_tool_gate,
             sdk_session_id=session_id,
         )
+
+    async def _inject_eager_knowledge(self, session_id: str, options: Any, resolved: Any) -> Any:
+        carrier = getattr(options, "_agentforge_eager_knowledge", None)
+        if not isinstance(carrier, _EagerKnowledgeCarrier):
+            return resolved
+        queries = carrier.queries or []
+        invoker = carrier.invoker
+        if not queries or invoker is None:
+            return resolved
+        try:
+            text = await invoker(queries)
+        except Exception:
+            logger.warning("eager knowledge retrieval failed for session %s: cannot fetch", session_id)
+            return resolved
+        if not text.strip():
+            return resolved
+        if resolved.system_prompt is not None:
+            block = _append_eager_block(resolved.system_prompt, text)
+            return dataclasses.replace(resolved, system_prompt=block)
+        block = {"type": "preset", "preset": "claude_code", "append": text}
+        return dataclasses.replace(resolved, system_prompt=block)
 
     async def _resolve_create_or_resume(self, session_id: str, options: Any) -> Any:
         """Pick create vs resume for this open, by whether the session already exists.

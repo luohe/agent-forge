@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from models.agent_config_entities import AgentSoulConfig
     from services.agent_app_instance_service import AppliedConfigIdentity, RuntimeLifecycleOperation
 
 import click
@@ -155,6 +156,36 @@ def _attach_dify_tools(
     return attach_dify_tool_descriptors(runtime_env, descriptor_dicts)
 
 
+def _attach_knowledge_tools(
+    runtime_env: dict[str, str],
+    app_id: str,
+    tenant_id: str,
+    config: AgentSoulConfig,
+) -> dict[str, str]:
+    """Map ``knowledge.sets`` into runtime knowledge payloads and bolt them into launch config.
+
+    Unlike ``_attach_dify_tools``, the mapping is pure (``build_knowledge_layer_config`` +
+    ``split_knowledge_runtime`` never touch the DB), so this is a straight serializer call:
+    split the lossless layer into ``knowledge_tools`` + ``eager_knowledge_queries`` and merge
+    both into ``AGENT_RUNNER_LAUNCH_CONFIG``. ``app_id``/``tenant_id`` are accepted for the
+    symmetric call-site shape; the Node re-derives tenant from the trusted ``apps`` row at
+    execution time rather than trusting a forwarded value.
+    """
+    from core.agent_sdk.adapters.knowledge_bridge import (
+        build_knowledge_layer_config,
+        split_knowledge_runtime,
+    )
+    from core.agent_sdk.config_injection import attach_knowledge_runtime
+
+    layer = build_knowledge_layer_config(config)
+    knowledge_tools, eager_knowledge_queries = split_knowledge_runtime(layer)
+    return attach_knowledge_runtime(
+        runtime_env,
+        knowledge_tools=knowledge_tools,
+        eager_knowledge_queries=eager_knowledge_queries,
+    )
+
+
 def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvisioningConfig:
     """Resolve env and applied identity atomically from the same snapshot object."""
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
@@ -169,6 +200,7 @@ def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvi
     if config.model is not None and config.model.model:
         runtime_env = build_runtime_env(config=config)
         runtime_env = _attach_dify_tools(runtime_env, app_id, tenant_id, config)
+        runtime_env = _attach_knowledge_tools(runtime_env, app_id, tenant_id, config)
     else:
         logger.info("resolve_provisioning_config: app %s has no runnable config, bare ensure", app_id)
     return ResolvedProvisioningConfig(
