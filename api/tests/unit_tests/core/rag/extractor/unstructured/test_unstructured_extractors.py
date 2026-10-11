@@ -194,9 +194,22 @@ class TestUnstructuredEmailAndEpub:
 
 
 class TestUnstructuredPPTAndPPTX:
-    def test_ppt_extractor_requires_api_url(self):
-        with pytest.raises(NotImplementedError, match="Unstructured API Url is not configured"):
-            UnstructuredPPTExtractor("/tmp/file.ppt").extract()
+    def test_ppt_extractor_local_partition(self, monkeypatch: pytest.MonkeyPatch):
+        _register_unstructured_packages(monkeypatch)
+        _register_module(
+            monkeypatch,
+            "unstructured.partition.ppt",
+            partition_ppt=lambda filename: [
+                SimpleNamespace(text="A", metadata=SimpleNamespace(page_number=1)),
+                SimpleNamespace(text="B", metadata=SimpleNamespace(page_number=1)),
+                SimpleNamespace(text="skip", metadata=SimpleNamespace(page_number=None)),
+                SimpleNamespace(text="C", metadata=SimpleNamespace(page_number=2)),
+            ],
+        )
+
+        docs = UnstructuredPPTExtractor("/tmp/file.ppt").extract()
+
+        assert [doc.page_content for doc in docs] == ["A\nB", "C"]
 
     def test_ppt_extractor_groups_text_by_page(self, monkeypatch: pytest.MonkeyPatch):
         _register_unstructured_packages(monkeypatch)

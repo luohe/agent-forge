@@ -17,13 +17,22 @@ from extensions.ext_storage import storage
 from services.datasource_provider_service import DatasourceProviderService
 
 # Reuse pooled HTTP clients to avoid creating new connections per request and ease testing.
+# Both clients carry a bounded read/connect timeout so a stalled Jina or
+# adaptive-crawl endpoint fails fast instead of pinning a worker. The values
+# match the floor used in the WaterCrawl PR (#37512). See #39859.
 _jina_http_client: httpx.Client = get_pooled_http_client(
     "website:jinareader",
-    lambda: httpx.Client(limits=httpx.Limits(max_keepalive_connections=50, max_connections=100)),
+    lambda: httpx.Client(
+        timeout=httpx.Timeout(30.0, connect=5.0),
+        limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
+    ),
 )
 _adaptive_http_client: httpx.Client = get_pooled_http_client(
     "website:adaptivecrawl",
-    lambda: httpx.Client(limits=httpx.Limits(max_keepalive_connections=50, max_connections=100)),
+    lambda: httpx.Client(
+        timeout=httpx.Timeout(30.0, connect=5.0),
+        limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
+    ),
 )
 
 
@@ -138,8 +147,10 @@ class CrawlStatusDict(TypedDict):
 class WebsiteService:
     """Service class for website crawling operations using different providers."""
 
-    @classmethod
-    def _get_credentials_and_config(cls, tenant_id: str, provider: str) -> tuple[Any, Any]:
+    def __init__(self, *, providers: DatasourceProviderService) -> None:
+        self._providers = providers
+
+    def _get_credentials_and_config(self, tenant_id: str, provider: str) -> tuple[Any, Any]:
         """Get and validate credentials for a provider."""
         if provider == "firecrawl":
             plugin_id = "langgenius/firecrawl_datasource"
@@ -149,8 +160,7 @@ class WebsiteService:
             plugin_id = "langgenius/jina_datasource"
         else:
             raise ValueError("Invalid provider")
-        datasource_provider_service = DatasourceProviderService()
-        credential = datasource_provider_service.get_datasource_credentials(
+        credential = self._providers.get_datasource_credentials(
             tenant_id=tenant_id,
             provider=provider,
             plugin_id=plugin_id,
@@ -178,19 +188,18 @@ class WebsiteService:
         except ValueError as e:
             raise ValueError(f"Invalid arguments: {e}")
 
-    @classmethod
-    def crawl_url(cls, api_request: WebsiteCrawlApiRequest) -> dict[str, Any]:
+    def crawl_url(self, api_request: WebsiteCrawlApiRequest) -> dict[str, Any]:
         """Crawl a URL using the specified provider with typed request."""
         request = api_request.to_crawl_request()
 
-        api_key, config = cls._get_credentials_and_config(current_user.current_tenant_id, request.provider)
+        api_key, config = self._get_credentials_and_config(current_user.current_tenant_id, request.provider)
 
         if request.provider == "firecrawl":
-            return cls._crawl_with_firecrawl(request=request, api_key=api_key, config=config)
+            return self._crawl_with_firecrawl(request=request, api_key=api_key, config=config)
         elif request.provider == "watercrawl":
-            return cls._crawl_with_watercrawl(request=request, api_key=api_key, config=config)
+            return self._crawl_with_watercrawl(request=request, api_key=api_key, config=config)
         elif request.provider == "jinareader":
-            return cls._crawl_with_jinareader(request=request, api_key=api_key)
+            return self._crawl_with_jinareader(request=request, api_key=api_key)
         else:
             raise ValueError("Invalid provider")
 
@@ -269,23 +278,21 @@ class WebsiteService:
                 raise ValueError("Failed to crawl")
             return {"status": "active", "job_id": response.json().get("data", {}).get("taskId")}
 
-    @classmethod
-    def get_crawl_status(cls, job_id: str, provider: str) -> CrawlStatusDict:
+    def get_crawl_status(self, job_id: str, provider: str) -> CrawlStatusDict:
         """Get crawl status using string parameters."""
         api_request = WebsiteCrawlStatusApiRequest(provider=provider, job_id=job_id)
-        return cls.get_crawl_status_typed(api_request)
+        return self.get_crawl_status_typed(api_request)
 
-    @classmethod
-    def get_crawl_status_typed(cls, api_request: WebsiteCrawlStatusApiRequest) -> CrawlStatusDict:
+    def get_crawl_status_typed(self, api_request: WebsiteCrawlStatusApiRequest) -> CrawlStatusDict:
         """Get crawl status using typed request."""
-        api_key, config = cls._get_credentials_and_config(current_user.current_tenant_id, api_request.provider)
+        api_key, config = self._get_credentials_and_config(current_user.current_tenant_id, api_request.provider)
 
         if api_request.provider == "firecrawl":
-            return cls._get_firecrawl_status(api_request.job_id, api_key, config)
+            return self._get_firecrawl_status(api_request.job_id, api_key, config)
         elif api_request.provider == "watercrawl":
-            return cls._get_watercrawl_status(api_request.job_id, api_key, config)
+            return self._get_watercrawl_status(api_request.job_id, api_key, config)
         elif api_request.provider == "jinareader":
-            return cls._get_jinareader_status(api_request.job_id, api_key)
+            return self._get_jinareader_status(api_request.job_id, api_key)
         else:
             raise ValueError("Invalid provider")
 
@@ -350,16 +357,15 @@ class WebsiteService:
             crawl_status_data["data"] = formatted_data
         return crawl_status_data
 
-    @classmethod
-    def get_crawl_url_data(cls, job_id: str, provider: str, url: str, tenant_id: str) -> dict[str, Any] | None:
-        api_key, config = cls._get_credentials_and_config(tenant_id, provider)
+    def get_crawl_url_data(self, job_id: str, provider: str, url: str, tenant_id: str) -> dict[str, Any] | None:
+        api_key, config = self._get_credentials_and_config(tenant_id, provider)
 
         if provider == "firecrawl":
-            return cls._get_firecrawl_url_data(job_id, url, api_key, config)
+            return self._get_firecrawl_url_data(job_id, url, api_key, config)
         elif provider == "watercrawl":
-            return cls._get_watercrawl_url_data(job_id, url, api_key, config)
+            return self._get_watercrawl_url_data(job_id, url, api_key, config)
         elif provider == "jinareader":
-            return cls._get_jinareader_url_data(job_id, url, api_key)
+            return self._get_jinareader_url_data(job_id, url, api_key)
         else:
             raise ValueError("Invalid provider")
 
@@ -426,16 +432,15 @@ class WebsiteService:
                     return dict(item.get("data", {}))
         return None
 
-    @classmethod
-    def get_scrape_url_data(cls, provider: str, url: str, tenant_id: str, only_main_content: bool) -> dict[str, Any]:
+    def get_scrape_url_data(self, provider: str, url: str, tenant_id: str, only_main_content: bool) -> dict[str, Any]:
         request = ScrapeRequest(provider=provider, url=url, tenant_id=tenant_id, only_main_content=only_main_content)
 
-        api_key, config = cls._get_credentials_and_config(tenant_id=request.tenant_id, provider=request.provider)
+        api_key, config = self._get_credentials_and_config(tenant_id=request.tenant_id, provider=request.provider)
 
         if request.provider == "firecrawl":
-            return cls._scrape_with_firecrawl(request=request, api_key=api_key, config=config)
+            return self._scrape_with_firecrawl(request=request, api_key=api_key, config=config)
         elif request.provider == "watercrawl":
-            return cls._scrape_with_watercrawl(request=request, api_key=api_key, config=config)
+            return self._scrape_with_watercrawl(request=request, api_key=api_key, config=config)
         else:
             raise ValueError("Invalid provider")
 
@@ -448,3 +453,8 @@ class WebsiteService:
     @classmethod
     def _scrape_with_watercrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:
         return dict(WaterCrawlProvider(api_key=api_key, base_url=config.get("base_url")).scrape_url(request.url))
+
+
+def build_website_service() -> WebsiteService:
+    """Build a crawl service on the existing datasource credential store."""
+    return WebsiteService(providers=DatasourceProviderService())

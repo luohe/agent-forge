@@ -48,8 +48,11 @@ class TestHelpers:
             language = None
 
         monkeypatch.setattr(
-            helpers.charset_normalizer, "from_path", lambda _: SimpleNamespace(best=lambda: FakeResult())
+            helpers.charset_normalizer, "from_bytes", lambda _: SimpleNamespace(best=lambda: FakeResult())
         )
 
-        with pytest.raises(RuntimeError, match="Could not detect encoding"):
-            detect_file_encodings("file.txt")
+        with tempfile.NamedTemporaryFile(mode="w+b", suffix=".txt") as temp:
+            temp.write(b"undetectable content")
+            temp.flush()
+            with pytest.raises(RuntimeError, match="Could not detect encoding"):
+                detect_file_encodings(temp.name)

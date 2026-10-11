@@ -272,14 +272,16 @@ class TestBaseIndexProcessor:
 
     def test_download_tool_file_returns_none_when_not_found(self, processor: _ForwardingBaseIndexProcessor) -> None:
         db_session = Mock()
-        db_session.get.return_value = None
+        db_session.scalar.return_value = None
+        user = SimpleNamespace(current_tenant_id="tenant-1")
 
-        assert processor._download_tool_file("tool-id", current_user=Mock(), session=db_session) is None
+        assert processor._download_tool_file("tool-id", current_user=user, session=db_session) is None
 
     def test_download_tool_file_uploads_file_when_found(self, processor: _ForwardingBaseIndexProcessor) -> None:
         tool_file = SimpleNamespace(file_key="k1", name="tool.png", mimetype="image/png")
         db_session = Mock()
-        db_session.get.return_value = tool_file
+        db_session.scalar.return_value = tool_file
+        user = SimpleNamespace(current_tenant_id="tenant-1")
         mock_db = Mock()
         mock_db.engine = Mock()
         upload_result = SimpleNamespace(id="upload-id")
@@ -290,7 +292,7 @@ class TestBaseIndexProcessor:
             patch("services.file_service.FileService") as mock_file_service,
         ):
             mock_file_service.return_value.upload_file.return_value = upload_result
-            result = processor._download_tool_file("tool-id", current_user=Mock(), session=db_session)
+            result = processor._download_tool_file("tool-id", current_user=user, session=db_session)
 
         assert result == "upload-id"
         mock_load.assert_called_once_with("k1")

@@ -154,6 +154,10 @@ services:
       PYTHON_ENV_INIT_TIMEOUT: ${PLUGIN_PYTHON_ENV_INIT_TIMEOUT:-120}
       PLUGIN_MAX_EXECUTION_TIMEOUT: ${PLUGIN_MAX_EXECUTION_TIMEOUT:-600}
       PIP_MIRROR_URL: ${PIP_MIRROR_URL:-}
+      # The daemon's mirror auto-detect picks Aliyun's flat mirror, which lacks
+      # PEP 658 `.whl.metadata` sidecar files (uv 404s on them). Disable
+      # auto-detect so it uses upstream PyPI, which serves `.metadata`.
+      PIP_MIRROR_AUTO_DETECT: ${PIP_MIRROR_AUTO_DETECT:-false}
       PLUGIN_STORAGE_TYPE: ${PLUGIN_STORAGE_TYPE:-local}
       PLUGIN_STORAGE_LOCAL_ROOT: ${PLUGIN_STORAGE_LOCAL_ROOT:-/app/storage}
       PLUGIN_INSTALLED_PATH: ${PLUGIN_INSTALLED_PATH:-plugin}

@@ -7,6 +7,9 @@
 - 需求来源: [agent-config-injection](./agent-config-injection.md)（第一刀「独立后续工程」之一）
 - 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（决策 18 — knowledge.sets/RAG）
 - 相关需求: [agent-tool-bridge](./agent-tool-bridge.md)（工具桥接伞需求；RAG 检索工具与之同批规划但单列，不在其范围内）
+- 架构梳理: [Agent RAG 知识库编排层现状梳理](../04-架构设计/agent-rag-retrieval-tool-topology.md)（编排能力清单 + 接入缺口，2026-10-08）
+- 参考材料: [知识库录入的两种方式](../04-架构设计/agent-rag-retrieval-tool-ingestion.md)（上游普通库与 RAG Pipeline 的录入交互、数据落点和执行链路，2026-10-10）
+- 决策记录: [普通库索引编排迁入](../10-决策记录/agent-rag-retrieval-tool-indexing.md)（迁 `DocumentIndexingService`，前端不改，不影响 Pipeline；向量配额、索引用量、失败原因转写不迁；实现未开始）
 
 ---
 

@@ -918,11 +918,16 @@ class RetrievalService:
     def get_segment_attachment_info(
         cls, dataset_id: str, tenant_id: str, attachment_id: str, session: Session
     ) -> SegmentAttachmentResult | None:
-        upload_file = session.scalar(select(UploadFile).where(UploadFile.id == attachment_id).limit(1))
+        upload_file = session.scalar(
+            select(UploadFile).where(UploadFile.id == attachment_id, UploadFile.tenant_id == tenant_id).limit(1)
+        )
         if upload_file:
             attachment_binding = session.scalar(
                 select(SegmentAttachmentBinding)
-                .where(SegmentAttachmentBinding.attachment_id == upload_file.id)
+                .where(
+                    SegmentAttachmentBinding.attachment_id == upload_file.id,
+                    SegmentAttachmentBinding.tenant_id == tenant_id,
+                )
                 .limit(1)
             )
             if attachment_binding:
@@ -940,16 +945,22 @@ class RetrievalService:
 
     @classmethod
     def get_segment_attachment_infos(
-        cls, attachment_ids: list[str], session: Session
+        cls, attachment_ids: list[str], session: Session, *, tenant_id: str | None = None
     ) -> list[SegmentAttachmentInfoResult]:
         attachment_infos: list[SegmentAttachmentInfoResult] = []
         granted_upload_file_ids: list[str] = []
-        upload_files = session.scalars(select(UploadFile).where(UploadFile.id.in_(attachment_ids))).all()
+        upload_file_query = select(UploadFile).where(UploadFile.id.in_(attachment_ids))
+        if tenant_id is not None:
+            upload_file_query = upload_file_query.where(UploadFile.tenant_id == tenant_id)
+        upload_files = session.scalars(upload_file_query).all()
         if upload_files:
             upload_file_ids = [upload_file.id for upload_file in upload_files]
-            attachment_bindings = session.scalars(
-                select(SegmentAttachmentBinding).where(SegmentAttachmentBinding.attachment_id.in_(upload_file_ids))
-            ).all()
+            binding_query = select(SegmentAttachmentBinding).where(
+                SegmentAttachmentBinding.attachment_id.in_(upload_file_ids)
+            )
+            if tenant_id is not None:
+                binding_query = binding_query.where(SegmentAttachmentBinding.tenant_id == tenant_id)
+            attachment_bindings = session.scalars(binding_query).all()
             attachment_binding_map = {binding.attachment_id: binding for binding in attachment_bindings}
 
             if attachment_bindings:

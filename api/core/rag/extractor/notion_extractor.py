@@ -130,7 +130,11 @@ class NotionExtractor(BaseExtractor):
                             value.append(multi_select["name"])
                     elif type in {"rich_text", "title"}:
                         if len(property_value[type]) > 0:
-                            value = property_value[type][0]["plain_text"]
+                            # Notion may split highlighted/linked headings into multiple rich_text
+                            # segments; join each segment's plain_text to avoid losing content.
+                            value = "".join(
+                                segment.get("plain_text", "") for segment in property_value[type]
+                            )
                         else:
                             value = ""
                     elif type in {"select", "status"}:

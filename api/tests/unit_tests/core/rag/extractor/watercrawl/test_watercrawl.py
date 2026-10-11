@@ -447,43 +447,45 @@ class TestWaterCrawlProvider:
 
 
 class TestWaterCrawlWebExtractor:
-    def test_extract_crawl_and_scrape_modes(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(
-            "core.rag.extractor.watercrawl.extractor.WebsiteService.get_crawl_url_data",
-            lambda job_id, provider, url, tenant_id: {
-                "markdown": "crawl",
-                "source_url": url,
-                "description": "d",
-                "title": "t",
-            },
-        )
-        monkeypatch.setattr(
-            "core.rag.extractor.watercrawl.extractor.WebsiteService.get_scrape_url_data",
-            lambda provider, url, tenant_id, only_main_content: {
-                "markdown": "scrape",
-                "source_url": url,
-                "description": "d",
-                "title": "t",
-            },
-        )
+    def test_extract_crawl_and_scrape_modes(self):
+        crawl_service = MagicMock()
+        crawl_service.get_crawl_url_data.side_effect = lambda job_id, provider, url, tenant_id: {
+            "markdown": "crawl",
+            "source_url": url,
+            "description": "d",
+            "title": "t",
+        }
+        scrape_service = MagicMock()
+        scrape_service.get_scrape_url_data.side_effect = lambda provider, url, tenant_id, only_main_content: {
+            "markdown": "scrape",
+            "source_url": url,
+            "description": "d",
+            "title": "t",
+        }
 
-        crawl_extractor = WaterCrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="crawl")
-        scrape_extractor = WaterCrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="scrape")
+        crawl_extractor = WaterCrawlWebExtractor(
+            "https://example.com", "job-1", "tenant-1", mode="crawl", website_service=crawl_service
+        )
+        scrape_extractor = WaterCrawlWebExtractor(
+            "https://example.com", "job-1", "tenant-1", mode="scrape", website_service=scrape_service
+        )
 
         assert crawl_extractor.extract()[0].page_content == "crawl"
         assert scrape_extractor.extract()[0].page_content == "scrape"
 
-    def test_extract_crawl_returns_empty_when_service_returns_none(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(
-            "core.rag.extractor.watercrawl.extractor.WebsiteService.get_crawl_url_data",
-            lambda job_id, provider, url, tenant_id: None,
-        )
+    def test_extract_crawl_returns_empty_when_service_returns_none(self):
+        website_service = MagicMock()
+        website_service.get_crawl_url_data.return_value = None
 
-        extractor = WaterCrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="crawl")
+        extractor = WaterCrawlWebExtractor(
+            "https://example.com", "job-1", "tenant-1", mode="crawl", website_service=website_service
+        )
 
         assert extractor.extract() == []
 
     def test_extract_unknown_mode_returns_empty(self):
-        extractor = WaterCrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="other")
+        extractor = WaterCrawlWebExtractor(
+            "https://example.com", "job-1", "tenant-1", mode="other", website_service=MagicMock()
+        )
 
         assert extractor.extract() == []

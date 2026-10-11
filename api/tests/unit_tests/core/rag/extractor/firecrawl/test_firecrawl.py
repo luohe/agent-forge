@@ -3,7 +3,7 @@
 import json
 from collections.abc import Mapping
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from pytest_mock import MockerFixture
@@ -366,47 +366,51 @@ class TestFirecrawlApp:
 
 
 class TestFirecrawlWebExtractor:
-    def test_extract_crawl_mode_returns_document(self, mocker: MockerFixture):
-        mocker.patch(
-            "core.rag.extractor.firecrawl.firecrawl_web_extractor.WebsiteService.get_crawl_url_data",
-            return_value={
-                "markdown": "crawl content",
-                "source_url": "https://example.com",
-                "description": "desc",
-                "title": "title",
-            },
-        )
+    def test_extract_crawl_mode_returns_document(self):
+        website_service = Mock()
+        website_service.get_crawl_url_data.return_value = {
+            "markdown": "crawl content",
+            "source_url": "https://example.com",
+            "description": "desc",
+            "title": "title",
+        }
 
-        extractor = FirecrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="crawl")
+        extractor = FirecrawlWebExtractor(
+            "https://example.com", "job-1", "tenant-1", mode="crawl", website_service=website_service
+        )
         docs = extractor.extract()
 
         assert len(docs) == 1
         assert docs[0].page_content == "crawl content"
         assert docs[0].metadata["source_url"] == "https://example.com"
 
-    def test_extract_crawl_mode_with_missing_data_returns_empty(self, mocker: MockerFixture):
-        mocker.patch(
-            "core.rag.extractor.firecrawl.firecrawl_web_extractor.WebsiteService.get_crawl_url_data",
-            return_value=None,
-        )
-
-        extractor = FirecrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="crawl")
-        assert extractor.extract() == []
-
-    def test_extract_scrape_mode_returns_document(self, mocker: MockerFixture):
-        mock_scrape = mocker.patch(
-            "core.rag.extractor.firecrawl.firecrawl_web_extractor.WebsiteService.get_scrape_url_data",
-            return_value={
-                "markdown": "scrape content",
-                "source_url": "https://example.com",
-                "description": "desc",
-                "title": "title",
-            },
-        )
+    def test_extract_crawl_mode_with_missing_data_returns_empty(self):
+        website_service = Mock()
+        website_service.get_crawl_url_data.return_value = None
 
         extractor = FirecrawlWebExtractor(
-            "https://example.com", "job-1", "tenant-1", mode="scrape", only_main_content=False
+            "https://example.com", "job-1", "tenant-1", mode="crawl", website_service=website_service
         )
+        assert extractor.extract() == []
+
+    def test_extract_scrape_mode_returns_document(self):
+        website_service = Mock()
+        website_service.get_scrape_url_data.return_value = {
+            "markdown": "scrape content",
+            "source_url": "https://example.com",
+            "description": "desc",
+            "title": "title",
+        }
+
+        extractor = FirecrawlWebExtractor(
+            "https://example.com",
+            "job-1",
+            "tenant-1",
+            mode="scrape",
+            only_main_content=False,
+            website_service=website_service,
+        )
+        mock_scrape = website_service.get_scrape_url_data
         docs = extractor.extract()
 
         assert len(docs) == 1
@@ -414,5 +418,7 @@ class TestFirecrawlWebExtractor:
         mock_scrape.assert_called_once_with("firecrawl", "https://example.com", "tenant-1", False)
 
     def test_extract_unknown_mode_returns_empty(self):
-        extractor = FirecrawlWebExtractor("https://example.com", "job-1", "tenant-1", mode="unknown")
+        extractor = FirecrawlWebExtractor(
+            "https://example.com", "job-1", "tenant-1", mode="unknown", website_service=Mock()
+        )
         assert extractor.extract() == []

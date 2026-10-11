@@ -171,6 +171,7 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
                 segments = session.scalars(
                     select(DocumentSegment).where(
                         DocumentSegment.dataset_id == dataset.id,
+                        DocumentSegment.tenant_id == dataset.tenant_id,
                         DocumentSegment.index_node_id.in_(node_ids),
                     )
                 ).all()

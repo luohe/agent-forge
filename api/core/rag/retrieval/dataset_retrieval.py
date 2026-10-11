@@ -523,6 +523,8 @@ class DatasetRetrieval:
                             .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)
                             .where(
                                 SegmentAttachmentBinding.segment_id == segment.id,
+                                SegmentAttachmentBinding.tenant_id == tenant_id,
+                                UploadFile.tenant_id == tenant_id,
                             )
                         ).all()
                         if attachments_with_bindings:

@@ -59,7 +59,9 @@ class CSVExtractor(BaseExtractor):
         docs = []
         try:
             # load csv file into pandas dataframe
-            df = pd.read_csv(csvfile, on_bad_lines="skip", **self.csv_args)
+            # Read all cells as strings and keep empty cells as "" instead of NaN so
+            # values like "00123" are preserved and empty cells are not converted to NaN.
+            df = pd.read_csv(csvfile, on_bad_lines="skip", dtype=str, keep_default_na=False, **self.csv_args)
 
             # check source column exists
             if self.source_column and self.source_column not in df.columns:

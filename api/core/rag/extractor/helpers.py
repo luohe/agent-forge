@@ -31,7 +31,10 @@ def detect_file_encodings(file_path: str, timeout: int = 5, sample_size: int = 1
     """
 
     def read_and_detect(filename: str):
-        rst = charset_normalizer.from_path(filename)
+        # Read only a bounded sample so large files do not stall detection.
+        with open(filename, "rb") as f:
+            raw = f.read(sample_size)
+        rst = charset_normalizer.from_bytes(raw)
         best = rst.best()
         if best is None:
             return []

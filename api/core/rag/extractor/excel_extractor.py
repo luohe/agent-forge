@@ -143,7 +143,9 @@ class ExcelExtractor(BaseExtractor):
                     page_content = []
                     for k, v in series_row.items():
                         if pd.notna(v):
-                            page_content.append(f'"{k}":"{v}"')
+                            # Escape quotes like the .xlsx branch so a quoted cell does not split the row.
+                            value = str(v).replace('"', '\\"')
+                            page_content.append(f'"{k}":"{value}"')
                     documents.append(
                         Document(page_content=";".join(page_content), metadata={"source": self._file_path})
                     )

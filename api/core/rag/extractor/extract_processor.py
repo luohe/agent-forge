@@ -84,7 +84,10 @@ class ExtractProcessor:
             if not suffix and suffix != ".":
                 # get content-type
                 if response.headers.get("Content-Type"):
-                    suffix = "." + response.headers.get("Content-Type").split("/")[-1]
+                    # Strip any parameters (e.g. "text/plain; charset=utf-8") so the suffix is
+                    # a clean extension the extractor can dispatch on.
+                    content_type = response.headers.get("Content-Type").split(";")[0].strip()
+                    suffix = "." + content_type.split("/")[-1]
                 else:
                     content_disposition = response.headers.get("Content-Disposition")
                     filename_match = re.search(r'filename="([^"]+)"', content_disposition)
@@ -227,6 +230,9 @@ class ExtractProcessor:
             )
             return extractor.extract()
         elif extract_setting.datasource_type == DatasourceType.WEBSITE:
+            from services.data_source.website_service import build_website_service
+
+            website_service = build_website_service()
             assert extract_setting.website_info is not None, "website_info is required"
             match extract_setting.website_info.provider:
                 case "firecrawl":
@@ -236,6 +242,7 @@ class ExtractProcessor:
                         tenant_id=extract_setting.website_info.tenant_id,
                         mode=extract_setting.website_info.mode,
                         only_main_content=extract_setting.website_info.only_main_content,
+                        website_service=website_service,
                     )
                     return extractor.extract()
                 case "watercrawl":
@@ -245,6 +252,7 @@ class ExtractProcessor:
                         tenant_id=extract_setting.website_info.tenant_id,
                         mode=extract_setting.website_info.mode,
                         only_main_content=extract_setting.website_info.only_main_content,
+                        website_service=website_service,
                     )
                     return extractor.extract()
                 case "jinareader":
@@ -254,6 +262,7 @@ class ExtractProcessor:
                         tenant_id=extract_setting.website_info.tenant_id,
                         mode=extract_setting.website_info.mode,
                         only_main_content=extract_setting.website_info.only_main_content,
+                        website_service=website_service,
                     )
                     return extractor.extract()
                 case _:

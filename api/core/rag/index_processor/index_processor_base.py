@@ -199,7 +199,13 @@ class BaseIndexProcessor(ABC):
 
         # Get unique IDs for database query
         unique_upload_file_ids = list(set(upload_file_id_list))
-        upload_files = session.scalars(select(UploadFile).where(UploadFile.id.in_(unique_upload_file_ids))).all()
+        tenant_id = current_user.current_tenant_id if current_user else None
+        if tenant_id is not None:
+            upload_files = session.scalars(
+                select(UploadFile).where(UploadFile.id.in_(unique_upload_file_ids), UploadFile.tenant_id == tenant_id)
+            ).all()
+        else:
+            upload_files = session.scalars(select(UploadFile).where(UploadFile.id.in_(unique_upload_file_ids))).all()
 
         # Create a mapping from ID to UploadFile for quick lookup
         upload_file_map = {upload_file.id: upload_file for upload_file in upload_files}
@@ -238,6 +244,10 @@ class BaseIndexProcessor(ABC):
 
         MAX_IMAGE_SIZE = dify_config.ATTACHMENT_IMAGE_FILE_SIZE_LIMIT * 1024 * 1024
         DOWNLOAD_TIMEOUT = dify_config.ATTACHMENT_IMAGE_DOWNLOAD_TIMEOUT
+
+        # Only http(s) URLs can be fetched; drop other schemes (data:, file:, relative paths).
+        if urlparse(image_url).scheme not in {"http", "https"}:
+            return None
 
         try:
             # Download with timeout
@@ -311,7 +321,13 @@ class BaseIndexProcessor(ABC):
         """
         from services.file_service import FileService
 
-        tool_file = session.get(ToolFile, tool_file_id)
+        # Scope tool file lookup to the current account's tenant.
+        tenant_id = current_user.current_tenant_id if current_user else None
+        if tenant_id is None:
+            return None
+        tool_file = session.scalar(
+            select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id)
+        )
         if not tool_file:
             return None
         blob = storage.load_once(tool_file.file_key)

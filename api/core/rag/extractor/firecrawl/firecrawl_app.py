@@ -6,6 +6,10 @@ import httpx
 
 from extensions.ext_storage import storage
 
+# Bounded read/connect timeout so a stalled Firecrawl endpoint fails fast instead of
+# pinning a worker. Matches the floor used for Jina and WaterCrawl (#37512).
+_HTTP_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
+
 
 class FirecrawlDocumentData(TypedDict):
     title: str | None
@@ -176,7 +180,7 @@ class FirecrawlApp:
     def _post_request(self, url, data, headers, retries=3, backoff_factor=0.5) -> httpx.Response:
         response: httpx.Response | None = None
         for attempt in range(retries):
-            response = httpx.post(url, headers=headers, json=data)
+            response = httpx.post(url, headers=headers, json=data, timeout=_HTTP_TIMEOUT)
             if response.status_code == 502:
                 time.sleep(backoff_factor * (2**attempt))
             else:
@@ -187,7 +191,7 @@ class FirecrawlApp:
     def _get_request(self, url, headers, retries=3, backoff_factor=0.5) -> httpx.Response:
         response: httpx.Response | None = None
         for attempt in range(retries):
-            response = httpx.get(url, headers=headers)
+            response = httpx.get(url, headers=headers, timeout=_HTTP_TIMEOUT)
             if response.status_code == 502:
                 time.sleep(backoff_factor * (2**attempt))
             else:

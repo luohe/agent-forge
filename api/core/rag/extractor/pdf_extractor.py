@@ -131,6 +131,11 @@ class PdfExtractor(BaseExtractor):
         upload_files = []
         base_url = dify_config.FILES_URL
 
+        # Without a tenant_id, image files cannot be persisted per-tenant, so extract
+        # text-only (e.g. when parsing a PDF fetched from a URL).
+        if not self._tenant_id:
+            return ""
+
         try:
             image_objects = page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,))
             for obj in image_objects:
