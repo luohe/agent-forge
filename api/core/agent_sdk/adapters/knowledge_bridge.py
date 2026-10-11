@@ -339,9 +339,9 @@ def _tool_description(generated_sets: list[DifyKnowledgeSetConfig]) -> str:
 
 
 __all__ = [
+    "KNOWLEDGE_BASE_TOOL_NAME",
     "DifyKnowledgeBaseLayerConfig",
     "DifyKnowledgeSetConfig",
-    "KNOWLEDGE_BASE_TOOL_NAME",
     "build_knowledge_layer_config",
     "split_knowledge_runtime",
 ]

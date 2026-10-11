@@ -7,22 +7,22 @@ pure (no DB, no SDK, no Docker), so they are asserted in isolation.
 
 from __future__ import annotations
 
-from models.agent_config_entities import (
-    AgentKnowledgeMetadataFilteringConfig,
-    AgentKnowledgeMetadataConditions,
-    AgentKnowledgeMetadataCondition,
-    AgentKnowledgeQueryConfig,
-    AgentKnowledgeRetrievalConfig,
-    AgentKnowledgeRerankingModelConfig,
-    AgentKnowledgeSetConfig,
-    AgentKnowledgeWeightedScoreConfig,
-    AgentSoulConfig,
-    AgentSoulKnowledgeConfig,
-)
 from core.agent_sdk.adapters.knowledge_bridge import (
     KNOWLEDGE_BASE_TOOL_NAME,
     build_knowledge_layer_config,
     split_knowledge_runtime,
+)
+from models.agent_config_entities import (
+    AgentKnowledgeMetadataCondition,
+    AgentKnowledgeMetadataConditions,
+    AgentKnowledgeMetadataFilteringConfig,
+    AgentKnowledgeQueryConfig,
+    AgentKnowledgeRerankingModelConfig,
+    AgentKnowledgeRetrievalConfig,
+    AgentKnowledgeSetConfig,
+    AgentKnowledgeWeightedScoreConfig,
+    AgentSoulConfig,
+    AgentSoulKnowledgeConfig,
 )
 
 
