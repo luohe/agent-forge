@@ -73,6 +73,8 @@ class RuntimeInput(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
     response_mode: Literal["streaming", "blocking"] = "streaming"
     ephemeral: bool = False
+    actor_type: Literal["account", "end_user", "service_end_user"] | None = None
+    actor_id: str | None = None
 
 
 class RuntimeEvent(BaseModel):

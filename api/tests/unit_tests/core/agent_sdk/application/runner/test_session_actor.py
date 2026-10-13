@@ -24,6 +24,7 @@ from core.agent_sdk.application.contracts import (
     SseEvent,
     StopCommand,
 )
+from core.agent_sdk.application.runner.knowledge_inject import KnowledgeInjectOutcome, KnowledgeInjectStatus
 from core.agent_sdk.application.runner.message_projection import project_messages, project_sessions
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkMessage,
@@ -189,11 +190,12 @@ class FakeRuntimePort:
         self.session = FakeRuntimeSession()
         self.open_calls = 0
         self.permission_handler = None
+        self.knowledge = KnowledgeInjectOutcome.skipped()
 
-    async def open(self, session_id: str, options: object, permission_handler=None) -> FakeRuntimeSession:
+    async def open(self, session_id: str, options: object, permission_handler=None):
         self.open_calls += 1
         self.permission_handler = permission_handler
-        return self.session
+        return self.session, self.knowledge
 
 
 class ActorHarness:
@@ -747,7 +749,11 @@ def test_blocking_restore_updates_snapshot_and_dontask_notice_stays_private_befo
         await blocking.events.aclose()
         for _ in range(10):
             await asyncio.sleep(0)
-        system_notice = next(event for event in persistent_events if event.event == "system")
+        system_notice = next(
+            event
+            for event in persistent_events
+            if event.event == "system" and not str(event.payload.get("system_type", "")).startswith("knowledge_")
+        )
         assert "permissionMode" not in system_notice.payload["data"]
 
         snapshot_stream = actor.events()
@@ -969,7 +975,14 @@ def test_first_event_is_message_accepted() -> None:
         await h.runtime.emit_success_result("hi")
 
         events = await h.collect()
-        conversational_events = [event for event in events if event.event != "runtime_state"]
+        conversational_events = [
+            event
+            for event in events
+            if event.event != "runtime_state"
+            and not (
+                event.event == "system" and str(event.payload.get("system_type", "")).startswith("knowledge_")
+            )
+        ]
         assert conversational_events[0].event == "message_accepted"
 
     asyncio.run(run())
@@ -1279,10 +1292,58 @@ def test_system_notice_passes_through_as_system_event() -> None:
         await h.runtime.emit_success_result("ok")
 
         events = await h.collect()
-        systems = [e for e in events if e.event == "system"]
+        systems = [
+            e
+            for e in events
+            if e.event == "system" and not str(e.payload.get("system_type", "")).startswith("knowledge_")
+        ]
         assert len(systems) == 1
         assert systems[0].payload["system_type"] == "task_started"
         assert systems[0].payload["data"]["task_id"] == "t-1"
+
+    asyncio.run(run())
+
+
+def test_events_seed_failed_and_skipped_knowledge_after_runtime_state() -> None:
+    async def run() -> None:
+        failed_port = FakeRuntimePort()
+        failed_port.knowledge = KnowledgeInjectOutcome.failed("budget_timeout")
+        failed = SessionActor(session_id="sess-1", runtime=failed_port, options=None)
+        await failed.start()
+        failed_events = []
+        async for event in failed.events():
+            failed_events.append(event)
+            if len(failed_events) == 2:
+                break
+        assert failed_events[0].event == "runtime_state"
+        assert failed_events[1].payload["system_type"] == "knowledge_failed"
+        assert failed_events[1].payload["data"] == {"status": "failed", "reason": "budget_timeout"}
+        await failed.close()
+
+        skipped_port = FakeRuntimePort()
+        skipped_port.knowledge = KnowledgeInjectOutcome(status=KnowledgeInjectStatus.SKIPPED)
+        skipped = SessionActor(session_id="sess-1", runtime=skipped_port, options=None)
+        await skipped.start()
+        skipped_events = []
+        async for event in skipped.events():
+            skipped_events.append(event)
+            if len(skipped_events) == 2:
+                break
+        assert skipped_events[1].payload["system_type"] == "knowledge_none"
+        await skipped.close()
+
+        empty_port = FakeRuntimePort()
+        empty_port.knowledge = KnowledgeInjectOutcome.empty()
+        empty = SessionActor(session_id="sess-1", runtime=empty_port, options=None)
+        await empty.start()
+        empty_events = []
+        async for event in empty.events():
+            empty_events.append(event)
+            if len(empty_events) == 2:
+                break
+        assert empty_events[1].payload["system_type"] == "knowledge_failed"
+        assert empty_events[1].payload["data"]["reason"] == "empty"
+        await empty.close()
 
     asyncio.run(run())
 
@@ -1339,10 +1400,13 @@ def test_events_ping_does_not_terminate_the_stream() -> None:
         await actor.start()
 
         gen = actor.events(ping_interval=0.02)
-        # Every subscription begins with a current runtime snapshot.
+        # Every subscription begins with a current runtime snapshot, then the
+        # eager-knowledge terminal state. Idle pings follow those two frames.
         initial = await gen.__anext__()
         assert isinstance(initial, SseEvent)
         assert initial.event == "runtime_state"
+        knowledge = await gen.__anext__()
+        assert knowledge.payload["system_type"] == "knowledge_none"
         # Idle: the next item must be a ping (not a stream end).
         first = await gen.__anext__()
         assert first is _PING
@@ -1665,6 +1729,39 @@ def test_stop_cancels_pending_interaction() -> None:
     asyncio.run(run())
 
 
+def test_reconnecting_subscriber_sees_knowledge_before_pending_interaction() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        h.port.knowledge = KnowledgeInjectOutcome.injected()
+        await h.start()
+        request = InteractionRequest(
+            tool_use_id="tu-1",
+            kind="tool_permission",
+            tool_name="Bash",
+            tool_input={"command": "ls"},
+        )
+        handler = h.port.permission_handler
+        assert handler is not None
+        decision_task = asyncio.create_task(handler(request))
+        await h.drain()
+
+        replay = h.actor.events()
+        first = await replay.__anext__()
+        second = await replay.__anext__()
+        third = await replay.__anext__()
+        assert first.event == "runtime_state"
+        assert second.payload["system_type"] == "knowledge_ready"
+        assert third.event == "interaction_required"
+        assert first.sequence < second.sequence < third.sequence
+        await replay.aclose()
+        await h.actor.close()
+        await decision_task
+        if h._consumer is not None:
+            await h._consumer
+
+    asyncio.run(run())
+
+
 def test_reconnecting_subscriber_receives_pending_interaction() -> None:
     async def run() -> None:
         h = ActorHarness()
@@ -1687,6 +1784,7 @@ def test_reconnecting_subscriber_receives_pending_interaction() -> None:
 
         replay = h.actor.events()
         assert (await replay.__anext__()).event == "runtime_state"
+        assert (await replay.__anext__()).payload["system_type"] == "knowledge_none"
         restored = await replay.__anext__()
         assert restored.event == "interaction_required"
         assert restored.payload["request_id"] == request_id

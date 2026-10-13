@@ -196,6 +196,9 @@ def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvi
     if snapshot is None:
         return ResolvedProvisioningConfig(runtime_env=None, applied_config=None)
     config = snapshot.config_snapshot
+    from core.rag.embedding.query_embedding_warmup import warm_app_user_query_embeddings
+
+    warm_app_user_query_embeddings(app_id)
     runtime_env = None
     if config.model is not None and config.model.model:
         runtime_env = build_runtime_env(config=config)

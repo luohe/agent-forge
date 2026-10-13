@@ -63,6 +63,7 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
     canSend: true,
     error: null,
     systemNotices: [],
+    knowledgeStatus: { status: 'hidden' },
     pendingInteractions: [],
     runtimeState: null,
     sendMessage: vi.fn(async () => true),

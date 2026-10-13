@@ -107,6 +107,21 @@ class NodeSessionGateway:
     def __init__(self, client: NodeAgentClient) -> None:
         self._client = client
 
+    @staticmethod
+    def _actor_fields(runtime_input: RuntimeInput) -> dict[str, str]:
+        """Project the message's requesting actor into the Node message body.
+
+        ``actor_type``/``actor_id`` are carried as plain optional fields so the
+        Node can record a ``session → actor`` link used for knowledge retrieval
+        (search & eager) — the real requesting identity, never an app owner.
+        """
+        fields: dict[str, str] = {}
+        if runtime_input.actor_type is not None:
+            fields["actor_type"] = runtime_input.actor_type
+        if runtime_input.actor_id is not None:
+            fields["actor_id"] = runtime_input.actor_id
+        return fields
+
     def send(
         self,
         key: RuntimeInstanceKey,
@@ -132,6 +147,7 @@ class NodeSessionGateway:
                 "client_message_id": runtime_input.client_message_id,
                 "text": runtime_input.text,
                 "files": files,
+                **self._actor_fields(runtime_input),
             }
             return _call_node(
                 lambda: self._client.inject_message(
@@ -139,7 +155,12 @@ class NodeSessionGateway:
                 )
             )
         if not instance_id and not runtime_input.upload_ids:
-            body = {"client_message_id": runtime_input.client_message_id, "text": runtime_input.text, "files": []}
+            body = {
+                "client_message_id": runtime_input.client_message_id,
+                "text": runtime_input.text,
+                "files": [],
+                **self._actor_fields(runtime_input),
+            }
             return _call_node(
                 lambda: self._client.inject_message(
                     key, session_id, body, instance_id=instance_id, generation=generation
@@ -150,6 +171,7 @@ class NodeSessionGateway:
             "text": runtime_input.text,
             "upload_ids": runtime_input.upload_ids,
             "tenant_id": tenant_id,
+            **self._actor_fields(runtime_input),
         }
         return _call_node(
             lambda: self._client.inject_message(key, session_id, body, instance_id=instance_id, generation=generation)
@@ -163,6 +185,7 @@ class NodeSessionGateway:
             "files": self._workspace_files(runtime_input),
             "execution_policy": policy.model_dump(mode="json"),
             "ephemeral": runtime_input.ephemeral,
+            **self._actor_fields(runtime_input),
         }
         stream = _call_node(lambda: self._client.open_run(key, session_id, body))
         run_id = stream.run_id
@@ -185,7 +208,14 @@ class NodeSessionGateway:
             )
         return files
 
-    def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> NodeEventSubscription:
+    def subscribe(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        *,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+    ) -> NodeEventSubscription:
         """Open the events SSE eagerly, then hand back a closeable subscription.
 
         The Node round-trip and its status check happen here (synchronously), so a
@@ -194,7 +224,11 @@ class NodeSessionGateway:
         the already-open body, re-framing bytes to neutral stream items, and closes
         the upstream connection on exhaustion or explicit ``close()``.
         """
-        stream = _call_node(lambda: self._client.open_event_stream(key, session_id))
+        stream = _call_node(
+            lambda: self._client.open_event_stream(
+                key, session_id, actor_type=actor_type, actor_id=actor_id
+            )
+        )
         return NodeEventSubscription(stream)
 
     def stop(self, key: RuntimeInstanceKey, target: StopTarget, *, client_message_id: str) -> dict[str, Any]:

@@ -179,6 +179,7 @@ def test_build_options_sets_session_id_and_no_session_store() -> None:
 def test_build_options_injects_claude_config_dir_and_model() -> None:
     o = build_options(RuntimeLaunchRequest(session_id="s1", model="claude-opus-4-5"))
     assert o.env["CLAUDE_CONFIG_DIR"].endswith("/app-data/claude")
+    assert o.env["CLAUDE_CODE_MAX_RETRIES"] == "2"
     assert o.model == "claude-opus-4-5"
 
 
@@ -779,7 +780,7 @@ def test_open_connects_and_send_queries() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
         assert fake.connect_calls == 1
 
         await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
@@ -810,7 +811,7 @@ def test_session_send_normalizes_text_attachment_media_type_in_query_payload(mon
         )
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
 
         await session.send(RuntimeUserInput(client_message_id="message-1", attachments=[attachment]))
 
@@ -861,7 +862,7 @@ def test_session_send_preserves_pdf_and_image_wire_media_types(monkeypatch) -> N
         ]
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
 
         await session.send(RuntimeUserInput(client_message_id="message-1", attachments=attachments))
 
@@ -896,7 +897,7 @@ def test_session_send_rejects_non_utf8_text_attachment(monkeypatch) -> None:
         )
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
 
         with pytest.raises(UnicodeDecodeError):
             await session.send(RuntimeUserInput(client_message_id="message-1", attachments=[attachment]))
@@ -1034,7 +1035,7 @@ def test_session_messages_translate_sdk_stream_to_neutral() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
 
         await fake.feed(_partial_text("Hel"))
         await fake.feed(_partial_text("lo"))
@@ -1056,7 +1057,7 @@ def test_session_messages_does_not_duplicate_terminal_when_result_error_follows_
     async def run() -> None:
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
         await fake.feed(_failed_result())
         await fake.feed(ResultError("request failed", data={"session_id": "sdk-1"}, exit_code=1))
 
@@ -1071,7 +1072,7 @@ def test_session_messages_called_once_per_session() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
 
         await fake.stop_stream()
         _ = [m async for m in session.messages()]
@@ -1804,7 +1805,7 @@ def test_dynamic_tool_gate_denies_only_current_policy_tools() -> None:
 
         runtime = ClaudeAgentSdkRuntime(client_factory=factory)
         options = build_options(RuntimeLaunchRequest(session_id="s1"))
-        session = await runtime.open("s1", options)
+        session, _knowledge = await runtime.open("s1", options)
         gate = captured["options"].hooks["PreToolUse"][0].hooks[0]
 
         assert await gate({"tool_name": "AskUserQuestion"}, None, None) == {}
@@ -1874,7 +1875,7 @@ def test_open_binds_permission_handler_when_initial_mode_is_bypass() -> None:
 
         runtime = ClaudeAgentSdkRuntime(client_factory=factory)
         options = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="bypassPermissions"))
-        session = await runtime.open("s1", options, permission_handler=handler)
+        session, _knowledge = await runtime.open("s1", options, permission_handler=handler)
         await session.set_permission_mode("default")
 
         assert captured["can_use_tool"] is not None
@@ -1951,11 +1952,150 @@ def test_session_set_permission_mode_and_set_model_delegate_to_client() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
         runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
-        session = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
+        session, _knowledge = await runtime.open("s1", build_options(RuntimeLaunchRequest(session_id="s1")))
         await session.set_permission_mode("acceptEdits")
         await session.set_model("claude-opus-5")
         await session.set_model(None)
         assert fake.permission_mode_calls == ["acceptEdits"]
         assert fake.model_calls == ["claude-opus-5", None]
+
+    asyncio.run(run())
+
+
+_EAGER_QUERY = [{"name": "payroll", "query": {"value": "工资"}}]
+
+
+def test_eager_knowledge_timeout_leaves_the_prompt_and_reports_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow(_queries: list[object], _session_id: str) -> str:
+        await asyncio.sleep(30)
+        return "late"
+
+    seen: dict[str, object] = {}
+
+    def factory(options: object) -> FakeClaudeSDKClient:
+        seen["options"] = options
+        return FakeClaudeSDKClient()
+
+    async def run() -> None:
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        request = RuntimeLaunchRequest(
+            session_id="s1",
+            system_prompt_append="stay",
+            eager_knowledge_queries=_EAGER_QUERY,
+            knowledge_eager_invoker=slow,
+        )
+        _session, outcome = await runtime.open("s1", build_options(request))
+        assert outcome.status == "failed"
+        assert outcome.reason == "budget_timeout"
+        opened = seen["options"]
+        assert opened.system_prompt == {"type": "preset", "preset": "claude_code", "append": "stay"}
+
+    monkeypatch.setattr(car, "EAGER_KNOWLEDGE_BUDGET_SECONDS", 0.01)
+    asyncio.run(run())
+
+
+def test_eager_knowledge_rejection_does_not_enter_the_prompt() -> None:
+    async def reject(_queries: list[object], _session_id: str) -> str:
+        raise car.EagerKnowledgeError("rejected")
+
+    seen: dict[str, object] = {}
+
+    def factory(options: object) -> FakeClaudeSDKClient:
+        seen["options"] = options
+        return FakeClaudeSDKClient()
+
+    async def run() -> None:
+        runtime = ClaudeAgentSdkRuntime(client_factory=factory)
+        request = RuntimeLaunchRequest(
+            session_id="s1",
+            system_prompt_append="stay",
+            eager_knowledge_queries=_EAGER_QUERY,
+            knowledge_eager_invoker=reject,
+        )
+        _session, outcome = await runtime.open("s1", build_options(request))
+        assert outcome.status == "failed"
+        assert outcome.reason == "rejected"
+        assert seen["options"].system_prompt == {"type": "preset", "preset": "claude_code", "append": "stay"}
+
+    asyncio.run(run())
+
+
+def test_eager_knowledge_empty_and_success_outcomes() -> None:
+    async def run() -> None:
+        async def blank(_queries: list[object], _session_id: str) -> str:
+            return "  "
+
+        async def hit(_queries: list[object], _session_id: str) -> str:
+            return "工资制度"
+
+        empty_seen: dict[str, object] = {}
+
+        def empty_factory(options: object) -> FakeClaudeSDKClient:
+            empty_seen["options"] = options
+            return FakeClaudeSDKClient()
+
+        empty_runtime = ClaudeAgentSdkRuntime(client_factory=empty_factory)
+        empty_request = RuntimeLaunchRequest(
+            session_id="s1",
+            eager_knowledge_queries=_EAGER_QUERY,
+            knowledge_eager_invoker=blank,
+        )
+        _session, empty = await empty_runtime.open("s1", build_options(empty_request))
+        assert empty.status == "empty"
+        assert empty_seen["options"].system_prompt is None
+
+        hit_seen: dict[str, object] = {}
+
+        def hit_factory(options: object) -> FakeClaudeSDKClient:
+            hit_seen["options"] = options
+            return FakeClaudeSDKClient()
+
+        hit_runtime = ClaudeAgentSdkRuntime(client_factory=hit_factory)
+        hit_request = RuntimeLaunchRequest(
+            session_id="s1",
+            eager_knowledge_queries=_EAGER_QUERY,
+            knowledge_eager_invoker=hit,
+        )
+        _session, injected = await hit_runtime.open("s1", build_options(hit_request))
+        assert injected.status == "injected"
+        assert hit_seen["options"].system_prompt["append"].endswith("工资制度")
+
+    asyncio.run(run())
+
+
+def test_eager_invoker_drops_error_results() -> None:
+    from core.agent_sdk.adapters.node_knowledge_invoker import NodeKnowledgeInvoker
+
+    async def run() -> None:
+        invoker = NodeKnowledgeInvoker(
+            node_url="http://node",
+            app_id="app",
+            runtime_role="preview",
+            instance_id="i",
+            generation=1,
+            token="t",
+        )
+
+        async def rejected(**_kwargs: object) -> dict[str, object]:
+            return {"is_error": True, "content": [{"type": "text", "text": "unknown_session_actor"}]}
+
+        invoker._post = rejected  # type: ignore[method-assign]
+        with pytest.raises(car.EagerKnowledgeError) as error:
+            await invoker.eager(_EAGER_QUERY, "s1")
+        assert error.value.reason == "rejected"
+
+        async def mixed(**_kwargs: object) -> dict[str, object]:
+            name = _kwargs["tool_parameters"]["set_name"]  # type: ignore[index]
+            if name == "bad":
+                return {"is_error": True, "content": [{"type": "text", "text": "unknown_session_actor"}]}
+            return {"content": [{"type": "text", "text": "工资制度"}]}
+
+        invoker._post = mixed  # type: ignore[method-assign]
+        text = await invoker.eager(
+            [{"name": "bad", "query": {"value": "x"}}, {"name": "good", "query": {"value": "工资"}}],
+            "s1",
+        )
+        assert text == "工资制度"
+        assert "unknown_session_actor" not in text
 
     asyncio.run(run())

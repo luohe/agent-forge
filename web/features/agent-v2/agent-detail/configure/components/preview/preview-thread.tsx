@@ -8,6 +8,7 @@
 
 import type { DataMessagePartProps, ToolCallMessagePartProps } from '@assistant-ui/react'
 import type { DraftAttachment, MessageAttachment } from './attachments/types'
+import type { KnowledgeStatus } from './hooks/use-agent-session'
 import type { SessionTransport } from './session-transport'
 import type { PreviewTask } from './task-list-state'
 import {
@@ -42,6 +43,27 @@ import {
 // shared Markdown renderer so code blocks, lists and tables render like the
 // rest of the product. An empty text part mounts the "germinating" waiting
 // state via `MessagePartPrimitive.InProgress` — the legacy, per-part mechanism.
+function KnowledgeStatusLine({ status }: { status: KnowledgeStatus }) {
+  const { t } = useTranslation('agentV2')
+  if (status.status === 'hidden') return null
+  const label =
+    status.status === 'loading'
+      ? t(($) => $['agentDetail.configure.preview.knowledge.loading'])
+      : status.status === 'ready'
+        ? t(($) => $['agentDetail.configure.preview.knowledge.ready'])
+        : t(($) => $['agentDetail.configure.preview.knowledge.failed'])
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mx-auto flex w-full max-w-3xl items-center gap-2 px-4 pb-2 text-[13px] leading-5 text-text-tertiary"
+    >
+      <span aria-hidden className="i-ri-book-open-line size-3.5 shrink-0" />
+      <span>{label}</span>
+    </div>
+  )
+}
+
 function WaitingForResponse() {
   const { t } = useTranslation('agentV2')
   return (
@@ -632,6 +654,7 @@ export type PreviewThreadProps = {
   modelLabel?: string
   effortLabel?: string
   permissionLabel?: string
+  knowledgeStatus?: KnowledgeStatus
   runPending?: boolean
   stopPending?: boolean
   onSubmit?: (message: string) => Promise<void>
@@ -760,6 +783,7 @@ export function PreviewThread({
   modelLabel,
   effortLabel,
   permissionLabel,
+  knowledgeStatus = { status: 'hidden' },
   runPending = false,
   stopPending = false,
   onSubmit,
@@ -844,6 +868,7 @@ export function PreviewThread({
         }}
       >
         <ThreadPrimitive.Viewport className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pt-4 pb-6">
+          <KnowledgeStatusLine status={knowledgeStatus} />
           {emptyState ? <ThreadPrimitive.Empty>{emptyState}</ThreadPrimitive.Empty> : null}
           <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
         </ThreadPrimitive.Viewport>

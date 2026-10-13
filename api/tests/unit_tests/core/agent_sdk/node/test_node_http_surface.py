@@ -17,6 +17,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from core.agent_sdk.adapters.docker_app_runtime import RunnerTokenStore
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from core.agent_sdk.node import http_surface
 from core.agent_sdk.node.http_surface import create_node_app
 from core.agent_sdk.node.runner_proxy import RunnerNotReachableError
 
@@ -187,6 +188,7 @@ def _make_app(
     attachment_state_store=None,
     workspace_file_max_bytes=15 * 1024 * 1024,
     runner_tokens=None,
+    flask_app=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -210,6 +212,7 @@ def _make_app(
         apps_root=str(tmp_root),
         workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
+        flask_app=flask_app,
     )
     return app, manager, proxy
 
@@ -1092,6 +1095,118 @@ def test_events_streams_sse_passthrough_without_finalizing_attachment_claims(tmp
     asyncio.run(run())
 
 
+def test_events_records_actor_before_opening_the_runner_and_keeps_it_while_relaying(tmp_path) -> None:
+    async def run() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+        snapshots: list[object] = []
+
+        class _Proxy(FakeRunnerProxy):
+            def __init__(self) -> None:
+                super().__init__()
+                self.calls = 0
+
+            async def open_events(self, key, session_id):
+                self.calls += 1
+                snapshots.append(dict(app[http_surface._SESSION_ACTOR_KEY]))
+                if self.calls == 1:
+                    started.set()
+                    await release.wait()
+                return _FakeEventStream([b": ping\n\n"])
+
+        proxy = _Proxy()
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            first = asyncio.create_task(
+                client.get(
+                    "/nodes/apps/app-1/roles/preview/sessions/s1/events",
+                    headers={"X-Dify-Actor-Type": "account", "X-Dify-Actor-Id": "user-a"},
+                )
+            )
+            await started.wait()
+            assert snapshots[0] == {("app-1", "preview", "s1"): ("account", "user-a")}
+
+            second = await client.get(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/events",
+                headers={"X-Dify-Actor-Type": "end_user", "X-Dify-Actor-Id": "user-b"},
+            )
+            assert second.status == 200
+            assert app[http_surface._SESSION_ACTOR_KEY][("app-1", "preview", "s1")] == ("account", "user-a")
+
+            release.set()
+            first_response = await first
+            assert first_response.status == 200
+            first_response.release()
+            second.release()
+
+            third = await client.get(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/events",
+                headers={"X-Dify-Actor-Type": "end_user", "X-Dify-Actor-Id": "user-b"},
+            )
+            assert third.status == 200
+            third.release()
+            assert snapshots[-1] == {("app-1", "preview", "s1"): ("end_user", "user-b")}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_events_without_actor_headers_does_not_record_and_a_failed_open_releases_the_relay(tmp_path) -> None:
+    async def run() -> None:
+        class _Proxy(FakeRunnerProxy):
+            def __init__(self) -> None:
+                super().__init__()
+                self.fail = True
+                self.seen: dict[object, object] | None = None
+
+            async def open_events(self, key, session_id):
+                if self.fail:
+                    raise RunnerNotReachableError(key.app_id)
+                self.seen = dict(app[http_surface._SESSION_ACTOR_KEY])
+                return _FakeEventStream([b": ping\n\n"])
+
+        proxy = _Proxy()
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            missing = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
+            assert missing.status == 409
+            assert app[http_surface._SESSION_ACTOR_KEY] == {}
+
+            invalid = await client.get(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/events",
+                headers={"X-Dify-Actor-Type": "stranger", "X-Dify-Actor-Id": "user-a"},
+            )
+            assert invalid.status == 409
+            assert app[http_surface._SESSION_ACTOR_KEY] == {}
+            proxy.fail = False
+
+            opened = await client.get(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/events",
+                headers={"X-Dify-Actor-Type": "service_end_user", "X-Dify-Actor-Id": "user-c"},
+            )
+            assert opened.status == 200
+            opened.release()
+            assert proxy.seen == {("app-1", "preview", "s1"): ("service_end_user", "user-c")}
+            assert app[http_surface._SESSION_EVENT_RELAYS_KEY] == {}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 # --- file upload + delete ----------------------------------------------------
 
 
@@ -1866,20 +1981,23 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
         agent_node.build_node_app(runner_token="tok", control_token="control-secret")
 
 
-def test_entrypoint_initializes_storage_and_redis_extensions(monkeypatch) -> None:
+def test_entrypoint_initializes_database_storage_and_redis_extensions(monkeypatch) -> None:
     from entrypoints import agent_node
 
     app = object()
     create_app = Mock(return_value=app)
+    database_init = Mock()
     redis_init = Mock()
     storage_init = Mock()
     monkeypatch.setattr("app_factory.create_flask_app_with_configs", create_app)
+    monkeypatch.setattr("extensions.ext_database.init_app", database_init)
     monkeypatch.setattr("extensions.ext_redis.init_app", redis_init)
     monkeypatch.setattr("extensions.ext_storage.init_app", storage_init)
 
     agent_node._initialize_node_extensions()
 
     create_app.assert_called_once_with()
+    database_init.assert_called_once_with(app)
     redis_init.assert_called_once_with(app)
     storage_init.assert_called_once_with(app)
 
@@ -1995,6 +2113,95 @@ def test_set_model_forwards_to_proxy(tmp_path) -> None:
             )
             assert r.status == 200
             assert proxy.model_calls[0][2] == {"client_request_id": "c1", "model": "claude-opus-5"}
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_knowledge_retrieval_runs_within_flask_app_context(tmp_path, monkeypatch) -> None:
+    """DATASET_RETRIEVAL must wrap its worker thread in a Flask app context.
+
+    dify's ``DatasetRetrieval`` stack calls ``current_app._get_current_object()``,
+    which has no context in the aiohttp handler thread. The node holds the Flask
+    app created at startup and wraps ``_execute`` in ``flask_app.app_context()``;
+    this test injects a real ``Flask`` instance and asserts the retrieval service
+    is invoked while ``current_app`` is resolvable.
+    """
+    from flask import Flask, current_app
+
+    from core.agent_sdk.node import http_surface
+
+    flask_app = Flask(__name__)
+
+    def _assert_app_context(*args, **kwargs):
+        # Proves we are inside ``flask_app.app_context()``, not a bare worker thread.
+        assert current_app._get_current_object() is flask_app
+        assert kwargs.get("session") is not None
+        # The recorded actor tuple is ``(actor_type, actor_id)``; the handler must
+        # unpack it into ``user_from``/``user_id`` without swapping the two values.
+        caller = args[1].caller
+        assert caller.user_id == "user-1"
+        assert caller.user_from == "account"
+        return Mock(results=[])
+
+    monkeypatch.setattr(
+        "services.knowledge_retrieval_inner_service.InnerKnowledgeRetrievalService.retrieve",
+        _assert_app_context,
+    )
+    monkeypatch.setattr(
+        http_surface,
+        "_resolve_tenant_id_from_app",
+        lambda app_id: "tenant-1",
+    )
+
+    async def scenario() -> None:
+        app, manager, _ = _make_app(tmp_path, flask_app=flask_app)
+        _bind(manager, tmp_path)
+        # Record the session actor so the retrieval resolves its caller (else
+        # ``unknown_session_actor``). Actor is only ever written by the control
+        # plane's message/run entry, never trusted from the tool-call payload.
+        app[http_surface._SESSION_ACTOR_KEY][("app-1", "preview", "s1")] = ("account", "user-1")
+
+        runner_tokens = RunnerTokenStore()
+        token = runner_tokens.issue(_key(), "instance-1", 3)
+        # Unbundle the app's own token store: the middleware verifies the outbound
+        # runner token against the same per-instance token it already holds.
+        app[http_surface._RUNNER_TOKENS_KEY] = runner_tokens
+
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/tool-call",
+                json={
+                    "instance_id": "instance-1",
+                    "generation": 3,
+                    "session_id": "s1",
+                    "provider_type": "DATASET_RETRIEVAL",
+                    "provider_id": "dataset-search",
+                    "tool_name": "knowledge_retrieval",
+                    "tool_parameters": {"set_name": "set-1", "query": "hi"},
+                    "sets": [
+                        {
+                            "name": "set-1",
+                            "datasets": [{"id": "ds-1"}],
+                            "retrieval": {
+                                "mode": "single",
+                                "model": {"provider": "vendor-a", "name": "embed-1", "mode": "embedding"},
+                            },
+                        }
+                    ],
+                },
+            )
+            assert response.status == 200
+            body = await response.json()
+            assert "content" in body
+            assert body.get("is_error") is None
         finally:
             await client.close()
 

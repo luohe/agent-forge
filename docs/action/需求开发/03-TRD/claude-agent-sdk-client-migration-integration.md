@@ -249,7 +249,7 @@ ANTHROPIC_API_KEY / 内部 Token / App ID / 端口   # Node Agent 注入，不�
 
 ```text
 API_TIMEOUT_MS≈120000
-CLAUDE_CODE_MAX_RETRIES≈2
+CLAUDE_CODE_MAX_RETRIES=2
 ```
 
 不再使用：`session_store`、`session_store_flush`、`load_timeout_ms`、`setting_sources=[]`、`strict_mcp_config=True`、`cli_path`、`extra_args`。

@@ -245,6 +245,55 @@ def system_notice(
     )
 
 
+def knowledge_ready(
+    *,
+    session_id: str,
+    sequence: int,
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    """Eager knowledge was written into the system prompt before connect."""
+    return system_notice(
+        session_id=session_id,
+        sequence=sequence,
+        system_type="knowledge_ready",
+        data={"status": "ready"},
+        sdk_session_id=sdk_session_id,
+    )
+
+
+def knowledge_failed(
+    *,
+    session_id: str,
+    sequence: int,
+    reason: str,
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    """Eager knowledge was skipped after a timeout, rejection, or empty result."""
+    return system_notice(
+        session_id=session_id,
+        sequence=sequence,
+        system_type="knowledge_failed",
+        data={"status": "failed", "reason": reason},
+        sdk_session_id=sdk_session_id,
+    )
+
+
+def knowledge_none(
+    *,
+    session_id: str,
+    sequence: int,
+    sdk_session_id: str | None = None,
+) -> SseEvent:
+    """This launch had no eager knowledge to retrieve."""
+    return system_notice(
+        session_id=session_id,
+        sequence=sequence,
+        system_type="knowledge_none",
+        data={"status": "none"},
+        sdk_session_id=sdk_session_id,
+    )
+
+
 def interaction_required(
     *,
     session_id: str,

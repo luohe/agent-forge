@@ -33,6 +33,14 @@ _PROVIDER_TYPE = "DATASET_RETRIEVAL"
 _TOOL_NAME = "knowledge_base_search"
 
 
+class EagerKnowledgeError(Exception):
+    """Every eager set was rejected by the Node. The prompt must stay unchanged."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
+
+
 class NodeKnowledgeInvoker:
     """Forward a knowledge search/eager retrieval to the Node and return formatted text."""
 
@@ -55,30 +63,59 @@ class NodeKnowledgeInvoker:
         self._attempts = attempts
         self._timeout_seconds = timeout_seconds
 
-    async def search(self, descriptor: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    async def search(self, descriptor: dict[str, Any], args: dict[str, Any], session_id: str) -> dict[str, Any]:
         """Resolve one generated-query set by ``set_name`` and return the SDK content contract."""
         return await self._post(
+            session_id=session_id,
             tool_parameters={"set_name": args.get("set_name"), "query": args.get("query")},
             sets=descriptor.get("sets", []),
         )
 
-    async def eager(self, eager_queries: list[dict[str, Any]]) -> str:
+    async def eager(self, eager_queries: list[dict[str, Any]], session_id: str) -> str:
         """Retrieve every user-query set with its fixed ``query.value``; join into one prompt block."""
         blocks: list[str] = []
+        attempted = 0
+        rejected = 0
         for knowledge_set in eager_queries:
             query = (knowledge_set.get("query") or {}).get("value") if knowledge_set.get("query") else None
+            logger.info(
+                "eager knowledge: set=%s query=%r (session=%s)",
+                knowledge_set.get("name"), query, session_id,
+            )
             if not query:
+                logger.warning(
+                    "eager knowledge: skipping set=%s (no query.value)", knowledge_set.get("name")
+                )
                 continue
+            attempted += 1
             result = await self._post(
+                session_id=session_id,
                 tool_parameters={"set_name": knowledge_set.get("name"), "query": query},
                 sets=[knowledge_set],
             )
+            if result.get("is_error"):
+                rejected += 1
+                logger.info(
+                    "eager knowledge: set=%s rejected (session=%s)",
+                    knowledge_set.get("name"), session_id,
+                )
+                continue
             text = _content_text(result)
+            logger.info(
+                "eager knowledge: set=%s -> %d chars",
+                knowledge_set.get("name"), len(text),
+            )
             if text:
                 blocks.append(text)
-        return "\n\n".join(blocks)
+        if blocks:
+            return "\n\n".join(blocks)
+        if attempted and rejected == attempted:
+            raise EagerKnowledgeError("rejected")
+        return ""
 
-    async def _post(self, *, tool_parameters: dict[str, Any], sets: list[dict[str, Any]]) -> dict[str, Any]:
+    async def _post(
+        self, *, session_id: str, tool_parameters: dict[str, Any], sets: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         """POST one knowledge retrieval to the Node; returns its ``{"content":[...]}`` JSON."""
         payload: dict[str, Any] = {
             "provider_type": _PROVIDER_TYPE,
@@ -86,6 +123,9 @@ class NodeKnowledgeInvoker:
             "tool_name": _TOOL_NAME,
             "tool_parameters": tool_parameters,
             "sets": sets,
+            # The session this retrieval belongs to, so the Node can re-derive the
+            # real requesting actor (never forwarded trust for tenant/user identity).
+            "session_id": session_id,
             # Identity for Node-side runner-token verification: no tenant_id.
             "instance_id": self._instance_id,
             "generation": self._generation,
@@ -129,4 +169,4 @@ def _error_result(message: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": message}], "is_error": True}
 
 
-__all__ = ["NodeKnowledgeInvoker"]
+__all__ = ["EagerKnowledgeError", "NodeKnowledgeInvoker"]

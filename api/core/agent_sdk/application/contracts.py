@@ -110,6 +110,8 @@ class RuntimeUserInput(BaseModel):
     attachments: list[RuntimeAttachment] = Field(default_factory=list)
     claim_id: str | None = None
     tenant_id: str | None = None
+    actor_type: Literal["account", "end_user", "service_end_user"] | None = None
+    actor_id: str | None = None
     ephemeral: bool = False
 
 

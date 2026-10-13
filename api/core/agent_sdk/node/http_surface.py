@@ -10,6 +10,7 @@ import re
 import shutil
 import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from typing import Any, Protocol, cast
@@ -60,6 +61,12 @@ _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 _WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", int)
+_SESSION_ACTOR_KEY = web.AppKey("session_actor", object)
+_SESSION_EVENT_RELAYS_KEY = web.AppKey("session_event_relays", object)
+_ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
+_ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
+_ACTOR_ID_HEADER = "X-Dify-Actor-Id"
+_FLASK_APP_KEY = web.AppKey("flask_app", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 _JSON_BODY_SIZE_MULTIPLIER = 6
 _REQUEST_BODY_MARGIN_BYTES = 64 * 1024
@@ -451,6 +458,7 @@ async def _messages(request: web.Request) -> web.Response:
         "attachments": attachments,
         "claim_id": claim.claim_id if claim else None,
     }
+    _record_session_actor(request.app, key, session_id, body)
     try:
         result = await _proxy(request.app).inject_message(key, session_id, runner_body)
     except Exception:
@@ -515,6 +523,91 @@ def _resolve_tenant_id_from_app(app_id: str) -> str | None:
         return session.scalar(select(App.tenant_id).where(App.id == app_id))
 
 
+def _record_session_actor(app: web.Application, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> None:
+    """Record the requesting actor for a session from a trusted message/run body.
+
+    The actor comes from the control plane (already authenticated at the boundary),
+    never from the container. Store keyed by ``(app_id, role, session_id)`` so
+    distinct apps/roles sharing a session id never cross-read. A body without both
+    actor fields is a no-op (legacy message path), leaving any prior actor intact.
+    """
+    actor_type = body.get("actor_type")
+    actor_id = body.get("actor_id")
+    if not isinstance(actor_type, str) or not isinstance(actor_id, str) or not actor_id:
+        logger.warning(
+            "record_session_actor no-op: session=%s key=%s/%s actor_type=%r actor_id=%r",
+            session_id, key.app_id, key.role.value, actor_type, actor_id,
+        )
+        return
+    store = app.get(_SESSION_ACTOR_KEY)
+    if store is None:
+        logger.warning("record_session_actor: no actor store in app")
+        return
+    store[(key.app_id, key.role.value, session_id)] = (actor_type, actor_id)
+    logger.info(
+        "record_session_actor: stored session=%s key=%s/%s actor=%s/%s",
+        session_id, key.app_id, key.role.value, actor_type, actor_id,
+    )
+
+
+def _event_actor_key(key: RuntimeInstanceKey, session_id: str) -> tuple[str, str, str]:
+    return (key.app_id, key.role.value, session_id)
+
+
+def _acquire_event_actor(
+    app: web.Application,
+    key: RuntimeInstanceKey,
+    session_id: str,
+    actor_type: str | None,
+    actor_id: str | None,
+) -> None:
+    """Count this events relay, and record the actor only when it is the first.
+
+    A live relay means the Runner session is still subscribed, so a later opener
+    must not replace the actor mid-turn. When the count is zero the previous
+    session may already have been reaped; this open becomes the actor. The
+    check and the increment happen before the first await, so the event loop
+    cannot interleave another ``_events`` between them.
+    """
+    relays: dict[tuple[str, str, str], int] = app[_SESSION_EVENT_RELAYS_KEY]
+    map_key = _event_actor_key(key, session_id)
+    if (
+        relays.get(map_key, 0) == 0
+        and actor_type in _ACTOR_TYPES
+        and isinstance(actor_id, str)
+        and actor_id
+    ):
+        store = app.get(_SESSION_ACTOR_KEY)
+        if store is not None:
+            store[map_key] = (actor_type, actor_id)
+            logger.info(
+                "record_session_actor: stored session=%s key=%s/%s actor=%s/%s",
+                session_id, key.app_id, key.role.value, actor_type, actor_id,
+            )
+    relays[map_key] = relays.get(map_key, 0) + 1
+
+
+def _release_event_relay(app: web.Application, key: RuntimeInstanceKey, session_id: str) -> None:
+    """Drop one events relay. A failed open must release too, or the slot stays taken."""
+    relays: dict[tuple[str, str, str], int] | None = app.get(_SESSION_EVENT_RELAYS_KEY)
+    if relays is None:
+        return
+    map_key = _event_actor_key(key, session_id)
+    remaining = relays.get(map_key, 0) - 1
+    if remaining <= 0:
+        relays.pop(map_key, None)
+    else:
+        relays[map_key] = remaining
+
+
+def _session_actor(app: web.Application, key: RuntimeInstanceKey, session_id: str) -> tuple[str, str] | None:
+    """Look up the recorded actor for a session (search / eager attribution)."""
+    store = app.get(_SESSION_ACTOR_KEY)
+    if store is None:
+        return None
+    return store.get((key.app_id, key.role.value, session_id))
+
+
 def _tool_result_text(messages: list[Any]) -> dict[str, Any]:
     """Map a consumed ``ToolInvokeMessage`` sequence to the SDK ``{"content":[...]}`` shape.
 
@@ -575,7 +668,7 @@ async def _tool_call(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_tool_call"}), content_type="application/json")
 
     if provider_type == "DATASET_RETRIEVAL":
-        return await _knowledge_retrieval_call(request, tenant_id, key.app_id, body, tool_parameters)
+        return await _knowledge_retrieval_call(request, tenant_id, key, body, tool_parameters)
 
     try:
         agent_tool = AgentToolEntity(
@@ -620,7 +713,7 @@ async def _tool_call(request: web.Request) -> web.Response:
 async def _knowledge_retrieval_call(
     request: web.Request,
     tenant_id: str,
-    app_id: str,
+    key: RuntimeInstanceKey,
     body: dict[str, Any],
     tool_parameters: dict[str, Any],
 ) -> web.Response:
@@ -630,6 +723,12 @@ async def _knowledge_retrieval_call(
     model-chosen ``set_name``/``query``. Here the set config is resolved by name,
     the request contract is assembled, and the in-process service is invoked in a
     thread (it may run embedding/reranking calls synchronously).
+
+    The ``caller`` identity is derived from the session's real requesting actor
+    (dify-main semantics: ``user_id`` is the requesting Account.id / EndUser.id,
+    never the app owner). The actor was recorded at message/run entry from the
+    trusted ``actor_type``/``actor_id`` fields forwarded by the container; it is
+    never read from an untrusted tool-call payload.
     """
     from services.entities.knowledge_retrieval_inner import (
         InnerKnowledgeRetrieveCaller,
@@ -645,22 +744,47 @@ async def _knowledge_retrieval_call(
 
     knowledge_set = next((s for s in sets if isinstance(s, dict) and s.get("name") == set_name), None)
     if knowledge_set is None or not isinstance(query, str) or not query.strip():
+        logger.warning(
+            "knowledge retrieval 400 unknown_knowledge_set: set_name=%r query=%r set_names=%s",
+            set_name, query, [s.get("name") for s in sets if isinstance(s, dict)],
+        )
         raise web.HTTPBadRequest(text=json.dumps({"code": "unknown_knowledge_set"}), content_type="application/json")
 
     dataset_ids = [str(dataset.get("id")) for dataset in knowledge_set.get("datasets", []) if isinstance(dataset, dict)]
     if not dataset_ids:
+        logger.warning(
+            "knowledge retrieval 400 empty_knowledge_set: set=%r datasets=%s",
+            set_name,
+            knowledge_set.get("datasets"),
+        )
         raise web.HTTPBadRequest(text=json.dumps({"code": "empty_knowledge_set"}), content_type="application/json")
 
     serialized_retrieval = knowledge_set.get("retrieval") or {}
+
+    session_id = body.get("session_id")
+    actor = _session_actor(request.app, key, session_id) if isinstance(session_id, str) else None
+    if actor is None:
+        logger.warning(
+            "knowledge retrieval 400 unknown_session_actor: session_id=%r key=%s/%s",
+            session_id, key.app_id, key.role,
+        )
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "unknown_session_actor"}), content_type="application/json"
+        )
+    actor_type, user_id = actor
+    from core.app.entities.app_invoke_entities import InvokeFrom
+
+    user_from = "account" if actor_type == "account" else "end-user"
+    invoke_from = InvokeFrom.DEBUGGER if user_from == "account" else InvokeFrom.SERVICE_API
 
     def _build_request() -> InnerKnowledgeRetrieveRequest:
         return InnerKnowledgeRetrieveRequest(
             caller=InnerKnowledgeRetrieveCaller(
                 tenant_id=tenant_id,
-                user_id="",
-                app_id=app_id,
-                user_from="account",
-                invoke_from="debugger",
+                user_id=user_id,
+                app_id=key.app_id,
+                user_from=user_from,
+                invoke_from=invoke_from,
             ),
             dataset_ids=dataset_ids,
             query=query,
@@ -674,9 +798,16 @@ async def _knowledge_retrieval_call(
         from core.db.session_factory import session_factory
 
         retrieval_request = _build_request()
-        with session_factory.create_session() as session:
-            response = InnerKnowledgeRetrievalService().retrieve(retrieval_request, session=session)
-        return _knowledge_result_text(set_name, query, response.results)
+        flask_app = request.app[_FLASK_APP_KEY]
+        with flask_app.app_context() if flask_app is not None else nullcontext():
+            with session_factory.create_session() as session:
+                response = InnerKnowledgeRetrievalService().retrieve(retrieval_request, session=session)
+        result_text = _knowledge_result_text(set_name, query, response.results)
+        logger.info(
+            "knowledge retrieval set=%s query=%r -> %d result(s)",
+            set_name, query, len(response.results),
+        )
+        return result_text
 
     try:
         result = await asyncio.to_thread(_execute)
@@ -730,6 +861,7 @@ async def _runs(request: web.Request) -> web.StreamResponse:
     body = await request.json()
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
+    _record_session_actor(request.app, key, session_id, body)
     try:
         stream = await _proxy(request.app).open_run(key, session_id, body)
     except RunnerNotReachableError:
@@ -756,22 +888,37 @@ async def _runs(request: web.Request) -> web.StreamResponse:
 
 async def _events(request: web.Request) -> web.StreamResponse:
     key, session_id = _key(request), request.match_info["session_id"]
-    try:
-        stream = await _proxy(request.app).open_events(key, session_id)
-    except RunnerNotReachableError:
-        return _container_gone_response()
-    response = web.StreamResponse(
-        status=200,
-        headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    _acquire_event_actor(
+        request.app,
+        key,
+        session_id,
+        request.headers.get(_ACTOR_TYPE_HEADER),
+        request.headers.get(_ACTOR_ID_HEADER),
     )
     try:
-        await response.prepare(request)
-        async for chunk in stream:
-            await response.write(chunk)
-        await response.write_eof()
+        try:
+            # Fixed user_query prompts are embedded here, before the Runner's
+            # eager budget starts, so the retrieval call reads Redis.
+            from core.rag.embedding.query_embedding_warmup import warm_app_user_query_embeddings
+
+            await asyncio.to_thread(warm_app_user_query_embeddings, key.app_id)
+            stream = await _proxy(request.app).open_events(key, session_id)
+        except RunnerNotReachableError:
+            return _container_gone_response()
+        response = web.StreamResponse(
+            status=200,
+            headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+        try:
+            await response.prepare(request)
+            async for chunk in stream:
+                await response.write(chunk)
+            await response.write_eof()
+        finally:
+            await stream.close()
+        return response
     finally:
-        await stream.close()
-    return response
+        _release_event_relay(request.app, key, session_id)
 
 
 async def _stop(request: web.Request) -> web.Response:
@@ -1469,6 +1616,7 @@ def create_node_app(
     attachment_state_store: object | None = None,
     control_token: str,
     runner_tokens: object,
+    flask_app: object | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -1491,6 +1639,9 @@ def create_node_app(
     app[_CONTROL_TOKEN_KEY] = control_token
     app[_RUNNER_TOKENS_KEY] = runner_tokens
     app[_APPS_ROOT_KEY] = apps_root
+    app[_SESSION_ACTOR_KEY] = {}
+    app[_SESSION_EVENT_RELAYS_KEY] = {}
+    app[_FLASK_APP_KEY] = flask_app
 
     app.router.add_get("/health", _health)
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"

@@ -690,6 +690,36 @@ class TestCacheEmbeddingQuery:
             mock_redis.expire.assert_called_once()
             assert mock_redis.expire.call_args[0][1] == 600
 
+    def test_embed_query_keeps_a_remembered_vector(self, mock_model_instance):
+        cache_embedding = CacheEmbedding(mock_model_instance)
+        vector = np.random.randn(8)
+        normalized = vector / np.linalg.norm(vector)
+        encoded_vector = base64.b64encode(normalized.tobytes()).decode("utf-8")
+
+        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
+            mock_redis.get.return_value = encoded_vector
+            mock_redis.ttl.return_value = -1
+
+            result = cache_embedding.embed_query("将计费系统的设计内容总结出来")
+
+            assert len(result) == 8
+            mock_model_instance.invoke_text_embedding.assert_not_called()
+            mock_redis.expire.assert_not_called()
+
+    def test_remember_query_drops_the_sliding_ttl(self, mock_model_instance):
+        cache_embedding = CacheEmbedding(mock_model_instance)
+        vector = np.ones(4) / 2
+
+        with (
+            patch.object(cache_embedding, "embed_query", return_value=vector.tolist()) as embed_query,
+            patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis,
+        ):
+            assert cache_embedding.remember_query("退货政策") == vector.tolist()
+
+        embed_query.assert_called_once_with("退货政策")
+        mock_redis.persist.assert_called_once()
+        assert mock_redis.persist.call_args[0][0].startswith("openai_text-embedding-ada-002_")
+
     def test_embed_query_nan_handling(self, mock_model_instance):
         """Test handling of NaN values in query embeddings.
 

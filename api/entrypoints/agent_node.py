@@ -40,6 +40,21 @@ _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 _MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
 from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
+# The Flask app instance created during node startup. Knowledge retrieval runs
+# dify's ``DatasetRetrieval`` stack in a worker thread, which needs a Flask app
+# context (``current_app``) that aiohttp handlers do not provide. We hold it here
+# so the retrieval handler can wrap its thread in ``flask_app.app_context()``.
+_flask_app = None
+
+
+def _set_flask_app(app) -> None:
+    global _flask_app
+    _flask_app = app
+
+
+def _get_flask_app():
+    return _flask_app
+
 
 def sample_resources(apps_root: str) -> dict[str, float | int]:
     """Sample host disk/cpu/mem water-marks for the heartbeat (best-effort)."""
@@ -56,13 +71,15 @@ def sample_resources(apps_root: str) -> dict[str, float | int]:
 
 
 def _initialize_node_extensions() -> None:
-    """Initialize process-global storage and Redis adapters required by Node services."""
+    """Initialize process-global storage, Redis and database adapters required by Node services."""
     from app_factory import create_flask_app_with_configs
-    from extensions import ext_redis, ext_storage
+    from extensions import ext_database, ext_redis, ext_storage
 
     flask_app = create_flask_app_with_configs()
+    ext_database.init_app(flask_app)
     ext_redis.init_app(flask_app)
     ext_storage.init_app(flask_app)
+    _set_flask_app(flask_app)
 
 
 def build_node_app(
@@ -147,6 +164,7 @@ def build_node_app(
         apps_root=apps_root,
         workspace_file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
         container_cleaner=cleaner,
+        flask_app=_get_flask_app(),
     )
     _attach_heartbeat(app, node_id=node_id, internal_url=internal_url, apps_root=apps_root)
     return app
@@ -295,8 +313,13 @@ async def _serve_apps(*, control_token: str) -> None:
 
 
 def main() -> None:
+    import logging
+
     from configs import dify_config
 
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+    )
     control_token = os.environ.get("AGENT_NODE_CONTROL_TOKEN") or dify_config.AGENT_NODE_CONTROL_TOKEN
     if not control_token:
         raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")

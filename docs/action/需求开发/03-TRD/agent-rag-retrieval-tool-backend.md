@@ -7,6 +7,7 @@
 - 需求来源: [agent-rag-retrieval-tool](../01-需求池/agent-rag-retrieval-tool.md)
 - 架构梳理: [Agent RAG 知识库编排层现状梳理](../04-架构设计/agent-rag-retrieval-tool-topology.md)
 - 决策记录: [agent-config-injection-decisions](../10-决策记录/agent-config-injection-decisions.md)（决策 18 — knowledge.sets/RAG）
+- 后续时序修复: [eager 的 actor 在 events 打开时写入](../10-决策记录/agent-rag-retrieval-eager-open-actor.md)
 
 ---
 

@@ -194,6 +194,7 @@ class AgentSessionRuntimeFacade:
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
         instance = self._require_instance(identity)
+        runtime_input = self._input_with_actor(runtime_input, request.principal)
         try:
             result = self._gateway(instance).send(
                 instance.key,
@@ -229,6 +230,7 @@ class AgentSessionRuntimeFacade:
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
         instance = self._require_instance(identity)
+        runtime_input = self._input_with_actor(runtime_input, request.principal)
         try:
             source = self._gateway(instance).execute_run(instance.key, session_id, runtime_input)
         except RuntimeContainerGone:
@@ -243,7 +245,12 @@ class AgentSessionRuntimeFacade:
         self._ownership.require(identity, request.principal, session_id)
         instance = self._require_instance(identity)
         try:
-            source = self._gateway(instance).subscribe(instance.key, session_id)
+            source = self._gateway(instance).subscribe(
+                instance.key,
+                session_id,
+                actor_type=request.principal.actor_type,
+                actor_id=request.principal.actor_id,
+            )
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
@@ -393,6 +400,23 @@ class AgentSessionRuntimeFacade:
         if not instance.node_id:
             raise InstanceUnavailable("runtime node is unavailable")
         return self._gateways.for_node(instance.node_id)
+
+    @staticmethod
+    def _input_with_actor(runtime_input: RuntimeInput, principal: RuntimePrincipal) -> RuntimeInput:
+        """Stamp the requesting principal's actor onto an immutable RuntimeInput.
+
+        The actor (``actor_type`` + ``actor_id``) travels with the message to the
+        Node, which re-derives the real requesting identity for knowledge retrieval
+        (audit log + model scoping) the same way dify-main does, rather than
+        inventing an app-owner or fixed account. ``None`` identity only when the
+        input already carries its own (already-stamped) actor, so a re-stamp never
+        overwrites it.
+        """
+        if runtime_input.actor_id:
+            return runtime_input
+        return runtime_input.model_copy(
+            update={"actor_type": principal.actor_type, "actor_id": principal.actor_id}
+        )
 
     @staticmethod
     def _empty_detail(identity: ResolvedRuntimeIdentity, session_id: str, status: str) -> SessionDetail:

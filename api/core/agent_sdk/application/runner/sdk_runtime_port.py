@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from core.agent_sdk.application.contracts import RuntimeUserInput, SessionMessageView
+from core.agent_sdk.application.runner.knowledge_inject import KnowledgeInjectOutcome
 from core.agent_sdk.permission_modes import SdkPermissionMode
 
 
@@ -237,6 +238,6 @@ class SdkRuntimePort(Protocol):
         session_id: str,
         options: Any,
         permission_handler: PermissionHandler | None = None,
-    ) -> RuntimeSession:
-        """Open (or resume) the SDK session and return its channel."""
+    ) -> tuple[RuntimeSession, KnowledgeInjectOutcome]:
+        """Open (or resume) the SDK session and return its channel plus eager-knowledge outcome."""
         ...

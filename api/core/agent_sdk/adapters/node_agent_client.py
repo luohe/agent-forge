@@ -22,13 +22,17 @@ class _Transport(Protocol):
     def stream_post(self, url: str, json: dict[str, Any]) -> Iterator[bytes]: ...
     def open_post_stream(self, url: str, json: dict[str, Any]) -> object: ...
     def stream_get(self, url: str) -> Iterator[bytes]: ...
-    def open_get_stream(self, url: str) -> object: ...
+    def open_get_stream(self, url: str, headers: dict[str, str] | None = None) -> object: ...
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]: ...
     def get(self, url: str) -> Any: ...
     def get_raw(self, url: str, *, if_none_match: str | None = None) -> Any: ...
     def put(self, url: str, json: dict[str, Any]) -> Any: ...
     def delete(self, url: str) -> Any: ...
     def upload(self, url: str, filename: str, content: bytes, *, media_type: str | None = None) -> dict[str, Any]: ...
+
+
+ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
+ACTOR_ID_HEADER = "X-Dify-Actor-Id"
 
 
 class NodeAgentClient:
@@ -69,8 +73,24 @@ class NodeAgentClient:
                 sniffed = self._maybe_sniff(chunk, on_sdk_session_id)
             yield chunk
 
-    def open_event_stream(self, key: RuntimeInstanceKey, session_id: str) -> _EventStream:
-        return cast(_EventStream, self._transport.open_get_stream(self._url(key, f"/sessions/{session_id}/events")))
+    def open_event_stream(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        *,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+    ) -> _EventStream:
+        url = self._url(key, f"/sessions/{session_id}/events")
+        if not actor_type or not actor_id:
+            return cast(_EventStream, self._transport.open_get_stream(url))
+        return cast(
+            _EventStream,
+            self._transport.open_get_stream(
+                url,
+                headers={ACTOR_TYPE_HEADER: actor_type, ACTOR_ID_HEADER: actor_id},
+            ),
+        )
 
     @staticmethod
     def _maybe_sniff(chunk: bytes, on_sdk_session_id: Callable[[str], None]) -> bool:

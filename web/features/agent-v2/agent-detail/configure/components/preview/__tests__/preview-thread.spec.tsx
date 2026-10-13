@@ -917,6 +917,14 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
 })
 
 describe('PreviewThread timeline', () => {
+  it('shows the knowledge status above the transcript before the first reply', () => {
+    render(<ThreadHarness messages={[]} threadProps={{ knowledgeStatus: { status: 'loading' } }} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'agentV2.agentDetail.configure.preview.knowledge.loading',
+    )
+  })
+
   it('shows a waiting animation until the assistant produces its first part', () => {
     render(<ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: '' }]} isRunning />)
 

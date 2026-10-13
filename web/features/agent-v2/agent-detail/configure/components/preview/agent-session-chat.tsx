@@ -228,6 +228,7 @@ export function AgentSessionChat({
     stop,
     refresh,
     systemNotices,
+    knowledgeStatus,
     pendingInteractions,
     runtimeState,
     respondInteraction,
@@ -487,6 +488,7 @@ export function AgentSessionChat({
                 modelLabel={modelLabel}
                 effortLabel={effortLabel}
                 permissionLabel={permissionLabel}
+                knowledgeStatus={knowledgeStatus}
                 stopPending={isStopping}
                 onSubmit={submitMessage}
                 onStop={handleStop}

@@ -163,7 +163,7 @@ class NodeHttpTransport:
             except httpx.RemoteProtocolError:
                 logger.debug("Upstream closed the events stream mid-body (GET %s); ending cleanly", url)
 
-    def open_get_stream(self, url: str) -> NodeHttpStream:
+    def open_get_stream(self, url: str, headers: dict[str, str] | None = None) -> NodeHttpStream:
         """Open the SSE GET connection and check its status BEFORE any body read.
 
         Unlike ``stream_get`` (a lazy generator whose HTTP request only fires on
@@ -175,7 +175,10 @@ class NodeHttpTransport:
         frame intact) and releases the connection on close/exhaustion. The context
         is closed here if the pre-flight check fails, so a rejected open leaks nothing.
         """
-        context = self._client.stream("GET", url, headers=self._headers)
+        merged = dict(self._headers)
+        if headers:
+            merged.update(headers)
+        context = self._client.stream("GET", url, headers=merged)
         response = context.__enter__()
         try:
             _raise_streaming_container_gone_if_signalled(response)

@@ -191,15 +191,32 @@ class CacheEmbedding(Embeddings):
 
         return multimodel_embeddings
 
+    def _query_cache_key(self, text: str) -> str:
+        text_hash = helper.generate_text_hash(text)
+        return f"{self._model_instance.provider}_{self._model_instance.model_name}_{text_hash}"
+
+    def remember_query(self, text: str) -> list[float]:
+        """Embed a configured query and keep the vector until the model or text changes.
+
+        Ad-hoc queries still expire after 600 seconds via :meth:`embed_query`. A fixed
+        ``user_query`` prompt is the same string every session, so this drops the TTL
+        after the vector is stored.
+        """
+        vector = self.embed_query(text)
+        redis_client.persist(self._query_cache_key(text))
+        return vector
+
     @override
     def embed_query(self, text: str) -> list[float]:
         """Embed query text."""
         # use doc embedding cache or store if not exists
-        hash = helper.generate_text_hash(text)
-        embedding_cache_key = f"{self._model_instance.provider}_{self._model_instance.model_name}_{hash}"
+        embedding_cache_key = self._query_cache_key(text)
         embedding = redis_client.get(embedding_cache_key)
         if embedding:
-            redis_client.expire(embedding_cache_key, 600)
+            # A remembered query has no TTL (Redis returns -1). Refreshing it
+            # back to 600 seconds would force the next session to call the model.
+            if redis_client.ttl(embedding_cache_key) != -1:
+                redis_client.expire(embedding_cache_key, 600)
             decoded_embedding = np.frombuffer(base64.b64decode(embedding), dtype="float")
             return [float(x) for x in decoded_embedding]
         try:

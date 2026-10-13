@@ -87,6 +87,31 @@ def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
     return RuntimeInstanceKey(app_id="app-1", role=role)
 
 
+def test_open_event_stream_puts_actor_in_headers_and_not_the_url() -> None:
+    seen: dict[str, object] = {}
+
+    class _Subscription:
+        def __iter__(self):
+            yield b": ping\n\n"
+
+        def close(self) -> None:
+            return None
+
+    def open_get_stream(url: str, headers: dict[str, str] | None = None):
+        seen["url"] = url
+        seen["headers"] = headers
+        return _Subscription()
+
+    transport = FakeTransport()
+    transport.open_get_stream = open_get_stream  # type: ignore[attr-defined]
+
+    _client(transport).open_event_stream(_key(), "s1", actor_type="account", actor_id="acc-1")
+
+    assert seen["url"] == "http://10.0.0.1:8100/nodes/apps/app-1/roles/preview/sessions/s1/events"
+    assert "actor" not in str(seen["url"])
+    assert seen["headers"] == {"X-Dify-Actor-Type": "account", "X-Dify-Actor-Id": "acc-1"}
+
+
 def test_open_event_stream_opens_transport_before_iteration_and_propagates_close() -> None:
     calls: list[str] = []
 

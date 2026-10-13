@@ -1025,6 +1025,9 @@ describe('useAgentSession', () => {
     'task_notification',
     'background_tasks_changed',
     'status',
+    'knowledge_ready',
+    'knowledge_failed',
+    'knowledge_none',
   ])('does not surface %s as a user-visible system notice', async (systemType) => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
@@ -1036,6 +1039,50 @@ describe('useAgentSession', () => {
       )
     })
 
+    expect(result.current.systemNotices).toEqual([])
+  })
+
+  it('shows knowledge loading until the seeded system event settles it', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(result.current.knowledgeStatus).toEqual({ status: 'loading' }))
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'system',
+          runId: null,
+          systemType: 'knowledge_ready',
+          systemData: { status: 'ready' },
+        }),
+      )
+    })
+    expect(result.current.knowledgeStatus).toEqual({ status: 'ready' })
+    expect(result.current.systemNotices).toEqual([])
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'system',
+          runId: null,
+          systemType: 'knowledge_failed',
+          systemData: { status: 'failed', reason: 'budget_timeout' },
+        }),
+      )
+    })
+    expect(result.current.knowledgeStatus).toEqual({ status: 'failed', reason: 'budget_timeout' })
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'system',
+          runId: null,
+          systemType: 'knowledge_none',
+          systemData: { status: 'none' },
+        }),
+      )
+    })
+    expect(result.current.knowledgeStatus).toEqual({ status: 'hidden' })
     expect(result.current.systemNotices).toEqual([])
   })
 

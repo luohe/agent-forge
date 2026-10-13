@@ -73,7 +73,14 @@ class SessionGateway(Protocol):
         generation: int,
         tenant_id: str,
     ) -> CommandAck | dict[str, Any]: ...
-    def subscribe(self, key: RuntimeInstanceKey, session_id: str) -> EventSubscription: ...
+    def subscribe(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        *,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+    ) -> EventSubscription: ...
     def stop(
         self, key: RuntimeInstanceKey, target: StopTarget, *, client_message_id: str
     ) -> CommandAck | dict[str, Any]: ...

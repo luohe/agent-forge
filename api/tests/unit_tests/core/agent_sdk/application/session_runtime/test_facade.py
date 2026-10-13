@@ -342,6 +342,20 @@ def test_events_mid_body_container_gone_heals_and_stops() -> None:
     instances.request_rebuild.assert_called_once_with(_identity())
 
 
+def test_subscribe_events_forwards_principal_actor() -> None:
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    gateway.subscribe.return_value = _FakeSubscription([])
+
+    facade.subscribe_events(_request(), "session-a")
+
+    gateway.subscribe.assert_called_once_with(
+        _instance().key,
+        "session-a",
+        actor_type="account",
+        actor_id="account-a",
+    )
+
+
 def test_events_close_propagates_to_gateway_subscription() -> None:
     facade, _, _, _, _, gateway = _facade(instance=_instance())
     source = _FakeSubscription([])
@@ -367,7 +381,10 @@ def test_execute_run_uses_published_runtime_and_records_takeover_after_start() -
     execution = facade.execute_run(request, "session-a", runtime_input)
 
     assert execution.run_id == "run-a"
-    gateway.execute_run.assert_called_once_with(published_instance.key, "session-a", runtime_input)
+    # The facade stamps the requesting principal's actor onto the immutable input
+    # so knowledge retrieval (search & eager) can be attributed to the real user.
+    stamped = runtime_input.model_copy(update={"actor_type": "account", "actor_id": "account-a"})
+    gateway.execute_run.assert_called_once_with(published_instance.key, "session-a", stamped)
     takeover.record.assert_called_once_with(identity, request.principal, "session-a")
 
 

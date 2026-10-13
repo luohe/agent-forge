@@ -47,6 +47,7 @@ from core.agent_sdk.application.contracts import (
 )
 from core.agent_sdk.application.runner import sse_events
 from core.agent_sdk.application.runner.interaction_broker import InteractionBroker
+from core.agent_sdk.application.runner.knowledge_inject import KnowledgeInjectOutcome, KnowledgeInjectStatus
 from core.agent_sdk.application.runner.message_projection import project_accepted_user_message
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     InteractionDecision,
@@ -229,6 +230,7 @@ class SessionActor:
         # "germinating" forever with the answer attributed to the prior Run.
         self._run_output_counts: dict[str, int] = {}
         self._reconciled_absorb_count = 0
+        self._knowledge = KnowledgeInjectOutcome.skipped()
 
         # Set whenever no run is in flight (``_pending_run_ids`` empty). A graceful
         # drain (before a config-save container rebuild) awaits this to know the
@@ -244,7 +246,7 @@ class SessionActor:
         """Open the SDK session and launch the single writer + reader coroutines."""
         if self._session is not None:
             return
-        self._session = await self._runtime_port.open(
+        self._session, self._knowledge = await self._runtime_port.open(
             self._session_id, self._options, permission_handler=self._permission_handler
         )
         self._reader_task = asyncio.create_task(self._reader_loop(self._session))
@@ -330,6 +332,7 @@ class SessionActor:
         queue: asyncio.Queue[SseEvent | object] = asyncio.Queue()
         self._subscribers.add(queue)
         queue.put_nowait(self._runtime_state_event())
+        queue.put_nowait(self._knowledge_event())
         for event in self._pending_interaction_events():
             queue.put_nowait(event)
         if self._closed:
@@ -692,6 +695,35 @@ class SessionActor:
             )
             for pending in self._interactions.pending()
         ]
+
+    def _knowledge_event(self) -> SseEvent:
+        """Replay the eager-knowledge terminal state for a subscriber that missed open()."""
+        outcome = self._knowledge
+        if outcome.status is KnowledgeInjectStatus.INJECTED:
+            return sse_events.knowledge_ready(
+                session_id=self._session_id,
+                sequence=self._next_seq(),
+                sdk_session_id=self._sdk_session_id,
+            )
+        if outcome.status is KnowledgeInjectStatus.FAILED:
+            return sse_events.knowledge_failed(
+                session_id=self._session_id,
+                sequence=self._next_seq(),
+                reason=outcome.reason or "failed",
+                sdk_session_id=self._sdk_session_id,
+            )
+        if outcome.status is KnowledgeInjectStatus.EMPTY:
+            return sse_events.knowledge_failed(
+                session_id=self._session_id,
+                sequence=self._next_seq(),
+                reason="empty",
+                sdk_session_id=self._sdk_session_id,
+            )
+        return sse_events.knowledge_none(
+            session_id=self._session_id,
+            sequence=self._next_seq(),
+            sdk_session_id=self._sdk_session_id,
+        )
 
     def _runtime_state_event(self) -> SseEvent:
         return sse_events.runtime_state(

@@ -51,6 +51,7 @@ class FakeNodeClient:
         iter_error: Exception | None = None,
     ) -> None:
         self._open_error = open_error
+        self.opened_event_actor: tuple[str | None, str | None] | None = None
         self.event_stream = _FakeEventStream(sse_chunks or [], on_iter_error=iter_error)
         self.event_stream.run_id = "run-a"
         self.open_run = Mock(side_effect=self._open_run)
@@ -76,7 +77,15 @@ class FakeNodeClient:
             raise self._open_error
         return self.event_stream
 
-    def open_event_stream(self, key: RuntimeInstanceKey, session_id: str) -> _FakeEventStream:
+    def open_event_stream(
+        self,
+        key: RuntimeInstanceKey,
+        session_id: str,
+        *,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+    ) -> _FakeEventStream:
+        self.opened_event_actor = (actor_type, actor_id)
         if self._open_error is not None:
             raise self._open_error
         return self.event_stream
@@ -265,6 +274,14 @@ def test_execute_run_close_is_idempotent() -> None:
     execution.close()
 
     client.event_stream.close.assert_called_once_with()
+
+
+def test_subscribe_forwards_actor_to_the_event_stream_open() -> None:
+    client = FakeNodeClient([])
+
+    NodeSessionGateway(client).subscribe(_key(), "session-a", actor_type="end_user", actor_id="user-9")
+
+    assert client.opened_event_actor == ("end_user", "user-9")
 
 
 def test_subscribe_parses_node_sse_and_ignores_comments_and_empty_lines() -> None:
@@ -559,3 +576,62 @@ def test_set_model_delegates_with_client_request_id() -> None:
     gateway = NodeSessionGateway(client)
     gateway.set_model(_key(), "session-a", "claude-opus-5", client_request_id="c1")
     client.set_model.assert_called_once_with(_key(), "session-a", "claude-opus-5", client_request_id="c1")
+
+
+def test_send_stamps_requesting_actor_into_message_body() -> None:
+    client = FakeNodeClient()
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text="hello",
+        actor_type="end_user",
+        actor_id="end-user-42",
+    )
+
+    gateway.send(_key(), "session-a", runtime_input, **_send_identity())
+
+    client.inject_message.assert_called_once_with(
+        _key(),
+        "session-a",
+        {
+            "client_message_id": "message-a",
+            "text": "hello",
+            "upload_ids": [],
+            "tenant_id": "tenant-a",
+            "actor_type": "end_user",
+            "actor_id": "end-user-42",
+        },
+        instance_id="instance-a",
+        generation=3,
+    )
+
+
+def test_execute_run_stamps_requesting_actor_into_run_body() -> None:
+    client = FakeNodeClient([b": ping\n\n"])
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text="hello",
+        actor_type="end_user",
+        actor_id="end-user-42",
+    )
+
+    gateway.execute_run(_key(), "session-a", runtime_input)
+
+    client.open_run.assert_called_once_with(
+        _key(),
+        "session-a",
+        {
+            "client_message_id": "message-a",
+            "text": "hello",
+            "files": [],
+            "actor_type": "end_user",
+            "actor_id": "end-user-42",
+            "execution_policy": {
+                "response_mode": "streaming",
+                "permission_mode": None,
+                "disallowed_tools": [],
+            },
+            "ephemeral": False,
+        },
+    )

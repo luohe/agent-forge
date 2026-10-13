@@ -67,6 +67,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import HookCallback
 
+from core.agent_sdk.adapters.node_knowledge_invoker import EagerKnowledgeError
 from core.agent_sdk.application.attachments.content import (
     AttachmentContent,
     AttachmentContentInvalidError,
@@ -75,6 +76,7 @@ from core.agent_sdk.application.attachments.content import (
     AttachmentContentUnsupportedError,
 )
 from core.agent_sdk.application.contracts import RuntimeAttachment, RuntimeUserInput, SessionMessageView
+from core.agent_sdk.application.runner.knowledge_inject import KnowledgeInjectOutcome
 from core.agent_sdk.application.runner.message_projection import project_message
 from core.agent_sdk.application.runner.sdk_runtime_port import (
     InteractionKind,
@@ -95,6 +97,10 @@ from core.agent_sdk.permission_modes import SdkPermissionMode, SessionPermission
 # the Claude config dir are the two persisted mounts; nothing else is writable.
 WORKSPACE_CWD = "/app-data/workspace"
 CLAUDE_CONFIG_DIR = "/app-data/claude"
+EAGER_KNOWLEDGE_BUDGET_SECONDS = 3.0
+# Claude Code reads this from the subprocess environment. Its own default is 10
+# and it refuses anything above 15. Each retry uses a fresh API timeout.
+CLAUDE_CODE_MAX_RETRIES = "2"
 
 logger = logging.getLogger(__name__)
 
@@ -288,7 +294,7 @@ class RuntimeLaunchRequest:
     knowledge_tools: list[dict[str, Any]] | None = None
     knowledge_tool_invoker: Callable[[dict[str, Any], dict[str, Any]], Any] | None = None
     eager_knowledge_queries: list[dict[str, Any]] | None = None
-    knowledge_eager_invoker: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None
+    knowledge_eager_invoker: Callable[[list[dict[str, Any]], str], Awaitable[str]] | None = None
 
 
 def _resolve_permission_mode(mode: SessionPermissionMode | str | None) -> SessionPermissionMode:
@@ -335,12 +341,15 @@ class _EagerKnowledgeCarrier:
 
     The eager search is async and must resolve before the SDK session opens (the
     results live in the system prompt), so ``build_options`` stashes the payload +
-    invoker here rather than running it inline (it is a synchronous translator).
-    :meth:`ClaudeAgentSdkRuntime.open` reads this back and performs the fetch.
+    invoker + session id here rather than running it inline (it is a synchronous
+    translator). :meth:`ClaudeAgentSdkRuntime.open` reads this back and performs
+    the fetch, forwarding ``session_id`` so the Node can attribute the retrieval
+    to the real requesting actor recorded at message/run entry.
     """
 
     queries: list[dict[str, Any]] | None = None
-    invoker: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None
+    invoker: Callable[[list[dict[str, Any]], str], Awaitable[str]] | None = None
+    session_id: str | None = None
 
 
 def build_options(
@@ -356,6 +365,7 @@ def build_options(
     the SDK client; the SDK mode itself decides whether the callback is invoked.
     """
     env = {"CLAUDE_CONFIG_DIR": request.claude_config_dir, **request.extra_env}
+    env["CLAUDE_CODE_MAX_RETRIES"] = CLAUDE_CODE_MAX_RETRIES
     requested = list(request.allowed_tools) if request.allowed_tools else list(DEFAULT_TOOLS)
     tools = _expand_tools(requested)
     mode = _resolve_permission_mode(request.permission_mode)
@@ -370,7 +380,9 @@ def build_options(
         allowed = [*allowed, *(f"mcp__dify_tools__{d['name']}" for d in request.dify_tools)]
     knowledge_invoker = request.knowledge_tool_invoker
     if request.knowledge_tools and knowledge_invoker is not None:
-        knowledge_tools = _build_dify_sdk_tools(request.knowledge_tools, knowledge_invoker)
+        knowledge_tools = _build_dify_sdk_tools(
+            request.knowledge_tools, knowledge_invoker, session_id=request.session_id
+        )
         mcp_servers["knowledge"] = create_sdk_mcp_server("knowledge", tools=knowledge_tools)
         # Knowledge retrieval is a read-only RAG lookup: auto-approve like Dify tools.
         allowed = [*allowed, *(f"mcp__knowledge__{d['name']}" for d in request.knowledge_tools)]
@@ -407,15 +419,22 @@ def build_options(
     object.__setattr__(options, "_agentforge_eager_knowledge", _EagerKnowledgeCarrier(
         queries=request.eager_knowledge_queries,
         invoker=request.knowledge_eager_invoker,
+        session_id=request.session_id,
     ))
     return options
 
 
 def _build_dify_sdk_tools(
     descriptors: list[dict[str, Any]],
-    invoker: Callable[[dict[str, Any], dict[str, Any]], Any],
+    invoker: Callable[..., Any],
+    session_id: str | None = None,
 ) -> list[SdkMcpTool[Any]]:
-    """Wrap resolved Dify tool descriptors as SDK MCP tools (决策 0: 转发 Node)."""
+    """Wrap resolved Dify tool descriptors as SDK MCP tools (决策 0: 转发 Node).
+
+    ``session_id`` is only supplied for knowledge tools: the knowledge invoker
+    forwards it to the Node so retrieval can be attributed to the real requesting
+    actor (the container has no actor; only ``session_id`` it holds).
+    """
     sdk_tools: list[SdkMcpTool[Any]] = []
     for descriptor in descriptors:
         tool_name = str(descriptor["name"])
@@ -424,7 +443,9 @@ def _build_dify_sdk_tools(
 
         def _make_handler(desc: dict[str, Any]) -> Callable[[dict[str, Any]], Any]:
             async def _handler(args: dict[str, Any]) -> dict[str, Any]:
-                return await invoker(desc, args)
+                if session_id is None:
+                    return await invoker(desc, args)
+                return await invoker(desc, args, session_id)
 
             return _handler
 
@@ -1079,7 +1100,7 @@ class ClaudeAgentSdkRuntime:
         session_id: str,
         options: Any,
         permission_handler: PermissionHandler | None = None,
-    ) -> RuntimeSession:
+    ) -> tuple[RuntimeSession, KnowledgeInjectOutcome]:
         dynamic_tool_gate = getattr(options, "_agentforge_dynamic_tool_gate", None)
         resolved = await self._resolve_create_or_resume(session_id, options)
         if permission_handler is not None:
@@ -1087,36 +1108,73 @@ class ClaudeAgentSdkRuntime:
         # Eager (user-query) knowledge retrieval: fetch results once and append them
         # to the system prompt before the SDK session is created. Skipped when the
         # launch carried no eager queries (or the invoker was absent).
-        resolved = await self._inject_eager_knowledge(session_id, options, resolved)
+        resolved, outcome = await self._inject_eager_knowledge(session_id, options, resolved)
         client = self._client_factory(resolved)
         await client.connect()
-        return _ClaudeRuntimeSession(
-            client,
-            directory=str(getattr(resolved, "cwd", "")) or None,
-            dynamic_tool_gate=dynamic_tool_gate,
-            sdk_session_id=session_id,
+        return (
+            _ClaudeRuntimeSession(
+                client,
+                directory=str(getattr(resolved, "cwd", "")) or None,
+                dynamic_tool_gate=dynamic_tool_gate,
+                sdk_session_id=session_id,
+            ),
+            outcome,
         )
 
-    async def _inject_eager_knowledge(self, session_id: str, options: Any, resolved: Any) -> Any:
+    async def _inject_eager_knowledge(
+        self, session_id: str, options: Any, resolved: Any
+    ) -> tuple[Any, KnowledgeInjectOutcome]:
         carrier = getattr(options, "_agentforge_eager_knowledge", None)
         if not isinstance(carrier, _EagerKnowledgeCarrier):
-            return resolved
+            logger.debug("eager knowledge: no carrier for session %s", session_id)
+            return resolved, KnowledgeInjectOutcome.skipped()
         queries = carrier.queries or []
         invoker = carrier.invoker
         if not queries or invoker is None:
-            return resolved
+            logger.warning(
+                "eager knowledge: skipped for session %s (queries=%d invoker=%s)",
+                session_id, len(queries), invoker is not None,
+            )
+            return resolved, KnowledgeInjectOutcome.skipped()
+        # The invoker forwards ``session_id`` so the Node re-derives the real
+        # requesting actor (recorded at the message/run just before this open).
+        eager_session_id = carrier.session_id or session_id
+        logger.info(
+            "eager knowledge: injecting %d query set(s) for session %s (eager_session_id=%s)",
+            len(queries), session_id, eager_session_id,
+        )
         try:
-            text = await invoker(queries)
+            text = await asyncio.wait_for(
+                invoker(queries, eager_session_id),
+                timeout=EAGER_KNOWLEDGE_BUDGET_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning("eager knowledge timed out for session %s", session_id)
+            return resolved, KnowledgeInjectOutcome.failed("budget_timeout")
+        except EagerKnowledgeError as error:
+            logger.warning("eager knowledge rejected for session %s: %s", session_id, error.reason)
+            return resolved, KnowledgeInjectOutcome.failed(error.reason)
         except Exception:
             logger.warning("eager knowledge retrieval failed for session %s: cannot fetch", session_id)
-            return resolved
+            return resolved, KnowledgeInjectOutcome.failed("failed")
         if not text.strip():
-            return resolved
+            logger.warning(
+                "eager knowledge: empty result for session %s (nothing to inject)", session_id
+            )
+            return resolved, KnowledgeInjectOutcome.empty()
+        logger.info(
+            "eager knowledge: got %d chars for session %s", len(text), session_id
+        )
         if resolved.system_prompt is not None:
             block = _append_eager_block(resolved.system_prompt, text)
-            return dataclasses.replace(resolved, system_prompt=block)
+            logger.info(
+                "eager knowledge: appended to existing system_prompt for session %s",
+                session_id,
+            )
+            return dataclasses.replace(resolved, system_prompt=block), KnowledgeInjectOutcome.injected()
         block = {"type": "preset", "preset": "claude_code", "append": text}
-        return dataclasses.replace(resolved, system_prompt=block)
+        logger.info("eager knowledge: created fresh preset block for session %s", session_id)
+        return dataclasses.replace(resolved, system_prompt=block), KnowledgeInjectOutcome.injected()
 
     async def _resolve_create_or_resume(self, session_id: str, options: Any) -> Any:
         """Pick create vs resume for this open, by whether the session already exists.
