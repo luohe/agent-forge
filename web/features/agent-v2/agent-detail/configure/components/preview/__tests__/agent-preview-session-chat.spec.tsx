@@ -63,7 +63,6 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
     canSend: true,
     error: null,
     systemNotices: [],
-    knowledgeStatus: { status: 'hidden' },
     pendingInteractions: [],
     runtimeState: null,
     sendMessage: vi.fn(async () => true),
@@ -377,6 +376,17 @@ describe('AgentPreviewSessionChat', () => {
         permissionLabel: undefined,
       }),
     )
+  })
+
+  it('shows a knowledge notice in the header banner', () => {
+    sessionState.current = makeSession({
+      systemNotices: [{ id: 'knowledge-1', type: 'knowledge_ready', data: { status: 'ready' } }],
+    })
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.knowledge.ready'),
+    ).toBeInTheDocument()
   })
 
   it('auto-dismisses a system notice from the header banner after a short delay', async () => {

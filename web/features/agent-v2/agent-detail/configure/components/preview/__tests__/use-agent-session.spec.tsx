@@ -1025,8 +1025,6 @@ describe('useAgentSession', () => {
     'task_notification',
     'background_tasks_changed',
     'status',
-    'knowledge_ready',
-    'knowledge_failed',
     'knowledge_none',
   ])('does not surface %s as a user-visible system notice', async (systemType) => {
     const { transport, captured } = createFakeTransport()
@@ -1042,10 +1040,10 @@ describe('useAgentSession', () => {
     expect(result.current.systemNotices).toEqual([])
   })
 
-  it('shows knowledge loading until the seeded system event settles it', async () => {
+  it('records knowledge ready and failed as header notices and skips none', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
-    await waitFor(() => expect(result.current.knowledgeStatus).toEqual({ status: 'loading' }))
+    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
     act(() => {
       captured.onEvent(
@@ -1057,8 +1055,7 @@ describe('useAgentSession', () => {
         }),
       )
     })
-    expect(result.current.knowledgeStatus).toEqual({ status: 'ready' })
-    expect(result.current.systemNotices).toEqual([])
+    expect(result.current.systemNotices).toMatchObject([{ type: 'knowledge_ready' }])
 
     act(() => {
       captured.onEvent(
@@ -1070,7 +1067,10 @@ describe('useAgentSession', () => {
         }),
       )
     })
-    expect(result.current.knowledgeStatus).toEqual({ status: 'failed', reason: 'budget_timeout' })
+    expect(result.current.systemNotices).toMatchObject([
+      { type: 'knowledge_ready' },
+      { type: 'knowledge_failed', data: { reason: 'budget_timeout' } },
+    ])
 
     act(() => {
       captured.onEvent(
@@ -1082,8 +1082,7 @@ describe('useAgentSession', () => {
         }),
       )
     })
-    expect(result.current.knowledgeStatus).toEqual({ status: 'hidden' })
-    expect(result.current.systemNotices).toEqual([])
+    expect(result.current.systemNotices).toHaveLength(2)
   })
 
   it('still surfaces non-background system notices', async () => {

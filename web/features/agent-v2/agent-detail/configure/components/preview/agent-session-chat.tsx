@@ -59,7 +59,14 @@ function getSessionPermissionLabel(systemNotices: PreviewSystemNotice[]): string
 // A short human label for a system notice banner. System notices are secondary
 // info (rate limits, conversation resets); we surface the type in a readable
 // form rather than minting a full i18n key per SDK subtype.
-function describeSystemNotice(notice: PreviewSystemNotice): string {
+function describeSystemNotice(
+  notice: PreviewSystemNotice,
+  t: ReturnType<typeof useTranslation<'agentV2'>>['t'],
+): string {
+  if (notice.type === 'knowledge_ready')
+    return t(($) => $['agentDetail.configure.preview.knowledge.ready'])
+  if (notice.type === 'knowledge_failed')
+    return t(($) => $['agentDetail.configure.preview.knowledge.failed'])
   const label = notice.type
     .replace(/[._]/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase())
@@ -228,7 +235,6 @@ export function AgentSessionChat({
     stop,
     refresh,
     systemNotices,
-    knowledgeStatus,
     pendingInteractions,
     runtimeState,
     respondInteraction,
@@ -467,7 +473,7 @@ export function AgentSessionChat({
                 className="flex items-center gap-1.5 body-xs-regular text-text-tertiary"
               >
                 <span aria-hidden className="i-ri-information-line size-3.5 shrink-0" />
-                <span className="truncate">{describeSystemNotice(notice)}</span>
+                <span className="truncate">{describeSystemNotice(notice, t)}</span>
               </div>
             ))}
           </div>
@@ -488,7 +494,6 @@ export function AgentSessionChat({
                 modelLabel={modelLabel}
                 effortLabel={effortLabel}
                 permissionLabel={permissionLabel}
-                knowledgeStatus={knowledgeStatus}
                 stopPending={isStopping}
                 onSubmit={submitMessage}
                 onStop={handleStop}

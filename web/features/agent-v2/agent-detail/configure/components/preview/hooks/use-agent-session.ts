@@ -78,12 +78,6 @@ export type UseAgentSessionArgs = {
   onSessionIdChange?: (sessionId: string) => void
 }
 
-export type KnowledgeStatus =
-  | { status: 'loading' }
-  | { status: 'ready' }
-  | { status: 'failed'; reason: string }
-  | { status: 'hidden' }
-
 export type UseAgentSessionResult = {
   messages: PreviewChatMessage[]
   instanceStatus: PreviewInstanceStatus
@@ -91,7 +85,6 @@ export type UseAgentSessionResult = {
   canSend: boolean
   error: string | null
   systemNotices: PreviewSystemNotice[]
-  knowledgeStatus: KnowledgeStatus
   // Pending HITL interactions (tool approvals / questions / plan confirmations).
   // The UI renders an operable card only for the current takeover holder.
   pendingInteractions: PendingInteraction[]
@@ -267,8 +260,8 @@ const NON_NOTICE_SYSTEM_TYPES = new Set([
   'task_notification',
   'background_tasks_changed',
   'status',
-  'knowledge_ready',
-  'knowledge_failed',
+  // No eager knowledge was configured. Ready and failed stay visible: they
+  // share the header notice banner with other system notices.
   'knowledge_none',
 ])
 
@@ -293,18 +286,6 @@ export function useAgentSession({
   // are not part of the conversation turns; they are surfaced separately so the
   // UI can show them as transient banners. Full passthrough: never dropped.
   const [systemNotices, setSystemNotices] = useState<PreviewSystemNotice[]>([])
-  // The stored status belongs to one session. A different (or missing) session
-  // derives loading/hidden during render, so opening a session does not write
-  // state from the events effect.
-  const [knowledgeForSession, setKnowledgeForSession] = useState<{
-    sessionId: string
-    status: KnowledgeStatus
-  } | null>(null)
-  const knowledgeStatus: KnowledgeStatus = !sessionId
-    ? { status: 'hidden' }
-    : knowledgeForSession?.sessionId === sessionId
-      ? knowledgeForSession.status
-      : { status: 'loading' }
 
   // Refs let onEvent read the latest run state without re-subscribing the
   // transport callback on every token.
@@ -341,20 +322,6 @@ export function useAgentSession({
     // separately (full passthrough) and do not run them through the reducer.
     if (event.event === 'system') {
       const type = event.systemType ?? 'system'
-      const activeSessionId = sessionIdRef.current
-      if (activeSessionId) {
-        if (type === 'knowledge_ready')
-          setKnowledgeForSession({ sessionId: activeSessionId, status: { status: 'ready' } })
-        else if (type === 'knowledge_failed') {
-          const reason = event.systemData?.reason
-          setKnowledgeForSession({
-            sessionId: activeSessionId,
-            status: { status: 'failed', reason: typeof reason === 'string' ? reason : '' },
-          })
-        } else if (type === 'knowledge_none') {
-          setKnowledgeForSession({ sessionId: activeSessionId, status: { status: 'hidden' } })
-        }
-      }
       if (NON_NOTICE_SYSTEM_TYPES.has(type)) return
       setSystemNotices((items) => [...items, { id: newId(), type, data: event.systemData ?? {} }])
       return
@@ -862,7 +829,6 @@ export function useAgentSession({
     canSend,
     error,
     systemNotices,
-    knowledgeStatus,
     pendingInteractions: runState.pendingInteractions,
     runtimeState: runState.runtimeState,
     sendMessage,
