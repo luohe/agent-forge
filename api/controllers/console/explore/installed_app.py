@@ -82,11 +82,12 @@ def _published_app_filter():
     Keep the list endpoint aligned in SQL so it does not return entries that
     will immediately fail with app_unavailable when opened.
 
-    Agent apps carry neither a published workflow nor an app model config;
-    their published state lives on the ``Agent`` record. They are surfaced when
-    an ACTIVE agent bound to the app has published its active config — the
-    sidebar links them to the ``/agent/{code}`` web share, not the installed-app
-    run page, so the workflow/model-config availability constraints do not apply.
+    Agent apps carry neither a published workflow nor an app model config.
+    They stay listed while a runnable published snapshot exists
+    (``active_config_has_model``). The draft-dirty flag must not hide an app
+    that production is still serving. The sidebar links them to the
+    ``/agent/{code}`` web share, not the installed-app run page, so the
+    workflow/model-config availability constraints do not apply.
     """
     workflow_app_modes = (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)
     has_published_workflow = exists(select(Workflow.id).where(Workflow.id == App.workflow_id))
@@ -94,7 +95,7 @@ def _published_app_filter():
     has_published_agent = exists(
         select(Agent.id).where(
             Agent.app_id == App.id,
-            Agent.active_config_is_published.is_(True),
+            Agent.active_config_has_model.is_(True),
             Agent.status == AgentStatus.ACTIVE,
         )
     )

@@ -121,7 +121,7 @@ def test_resolve_runtime_env_contains_no_provider_secret(monkeypatch: pytest.Mon
     import tasks.create_agent_app_instance_task as task_module
     from core.agent_sdk.config_injection import RUNTIME_ENV_MODEL
 
-    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: _snapshot())
+    monkeypatch.setattr(task_module, "_load_desired_config", lambda app_id, tenant_id, runtime_role: _desired())
     env = task_module.resolve_runtime_env(app_id="app-1", tenant_id="tenant-1")
     assert env is not None
     assert env[RUNTIME_ENV_MODEL] == "claude-opus-4-5"
@@ -130,15 +130,17 @@ def test_resolve_runtime_env_contains_no_provider_secret(monkeypatch: pytest.Mon
     assert "ANTHROPIC_BASE_URL" not in env
 
 
-def _snapshot(agent_id="agent-1", snapshot_id="snap-1", version=7):
-    from types import SimpleNamespace
+def _desired(agent_id="agent-1", snapshot_id="snap-1", version=7):
+    from services.agent_runtime_resolver import DesiredAgentConfig
 
-    return SimpleNamespace(
-        id=snapshot_id,
-        agent_id=agent_id,
-        version=version,
-        config_snapshot=_agent_config(),
-        config_snapshot_dict=_agent_config().model_dump(mode="json"),
+    config = _agent_config()
+    return DesiredAgentConfig(
+        source_kind="draft",
+        source_id=snapshot_id,
+        version=str(version),
+        config=config,
+        config_dict=config.model_dump(mode="json"),
+        transitional=True,
     )
 
 
@@ -161,16 +163,15 @@ def test_resolve_applied_config_fingerprints_the_active_snapshot(monkeypatch: py
     import tasks.create_agent_app_instance_task as task_module
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
 
-    snapshot = _snapshot()
-    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: snapshot)
-    snapshot.config_snapshot = _agent_config()
+    desired = _desired()
+    monkeypatch.setattr(task_module, "_load_desired_config", lambda app_id, tenant_id, runtime_role: desired)
 
     applied = task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9")
 
     assert applied is not None
-    assert applied.source_kind == "active_snapshot"
+    assert applied.source_kind == "draft"
     assert applied.source_id == "snap-1"
-    assert applied.fingerprint == config_fingerprint(snapshot.config_snapshot_dict)
+    assert applied.fingerprint == config_fingerprint(desired.config_dict)
 
 
 def test_resolve_applied_config_is_independent_of_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,9 +180,7 @@ def test_resolve_applied_config_is_independent_of_credentials(monkeypatch: pytes
     # If it went None here, applied(None) != desired(non-None) would loop forever.
     import tasks.create_agent_app_instance_task as task_module
 
-    snapshot = _snapshot()
-    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: snapshot)
-    snapshot.config_snapshot = _agent_config()
+    monkeypatch.setattr(task_module, "_load_desired_config", lambda app_id, tenant_id, runtime_role: _desired())
 
     applied = task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9")
 
@@ -192,7 +191,7 @@ def test_resolve_applied_config_is_independent_of_credentials(monkeypatch: pytes
 def test_resolve_applied_config_returns_none_without_active_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     import tasks.create_agent_app_instance_task as task_module
 
-    monkeypatch.setattr(task_module, "_load_active_snapshot", lambda app_id, tenant_id: None)
+    monkeypatch.setattr(task_module, "_load_desired_config", lambda app_id, tenant_id, runtime_role: None)
 
     assert task_module.resolve_applied_config(app_id="app-1", tenant_id="tenant-9") is None
 
@@ -213,7 +212,7 @@ def test_node_ensure_returns_applied_config_identity(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(
         task_module,
         "resolve_provisioning_config",
-        lambda *, app_id, tenant_id: task_module.ResolvedProvisioningConfig(None, identity),
+        lambda *, app_id, tenant_id, runtime_role: task_module.ResolvedProvisioningConfig(None, identity),
     )
 
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())
@@ -233,7 +232,7 @@ def test_node_ensure_returns_none_when_no_config(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(
         task_module,
         "resolve_provisioning_config",
-        lambda *, app_id, tenant_id: task_module.ResolvedProvisioningConfig(None, None),
+        lambda *, app_id, tenant_id, runtime_role: task_module.ResolvedProvisioningConfig(None, None),
     )
 
     node_ensure = task_module._make_node_ensure(client_factory=lambda node_id: _FakeClient())

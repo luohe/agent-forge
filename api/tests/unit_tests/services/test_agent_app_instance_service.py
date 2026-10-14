@@ -654,7 +654,7 @@ def test_refresh_config_skips_recreate_when_live_fingerprint_matches(session_fac
         runtime=_FakeRuntime(),
         node_ensure=lambda operation: ensured.append(operation.key.app_id),
         node_recreate=lambda operation: destroyed.append(operation.key.app_id),
-        desired_fingerprint=lambda _app_id, _tenant_id: "fingerprint-current",
+        desired_fingerprint=lambda _app_id, _tenant_id, _role: "fingerprint-current",
     )
 
     resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
@@ -686,7 +686,7 @@ def test_refresh_config_still_ensures_unavailable_instance_when_fingerprint_matc
         scheduler=_FakeScheduler(node_id="node-a"),
         node_ensure=lambda operation: ensured.append(operation.key.app_id),
         node_recreate=lambda operation: destroyed.append(operation.key.app_id),
-        desired_fingerprint=lambda _app_id, _tenant_id: "fingerprint-current",
+        desired_fingerprint=lambda _app_id, _tenant_id, _role: "fingerprint-current",
     )
 
     resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")

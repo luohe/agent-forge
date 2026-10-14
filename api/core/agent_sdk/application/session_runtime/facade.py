@@ -376,8 +376,8 @@ class AgentSessionRuntimeFacade:
         """Trigger a background rebuild when a serviceable instance's applied config
         no longer matches the desired one, without disturbing the current request.
 
-        A config save activates a new snapshot, so the desired fingerprint moves
-        ahead of the fingerprint the running container was built with. This asks
+        A draft save or publish moves that role's desired fingerprint ahead of
+        the fingerprint the running container was built with. This asks
         the lifecycle owner to rebuild (which claims a new generation and moves the
         instance to INITIALIZING), while the caller keeps serving this turn from the
         current container — transparent and non-blocking, never a 409.

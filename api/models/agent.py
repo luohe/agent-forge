@@ -203,8 +203,9 @@ class Agent(DefaultFieldsMixin, Base):
         default=False,
         server_default=sa.text("false"),
         comment=(
-            "Whether the normal shared Agent draft has been published into the active config snapshot. "
-            "User-scoped debug drafts do not affect this flag."
+            "Whether the shared draft still matches the published snapshot. "
+            "False means unpublished edits, not that production should stop. "
+            "Production serves active_config_snapshot_id while active_config_has_model is true."
         ),
     )
     status: Mapped[AgentStatus] = mapped_column(

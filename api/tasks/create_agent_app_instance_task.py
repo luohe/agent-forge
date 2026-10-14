@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 import click
 from celery import shared_task
 
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+
 logger = logging.getLogger(__name__)
 
 
@@ -91,33 +93,31 @@ def _resolve_tenant_id(app_id: str) -> str | None:
         return session.scalar(select(App.tenant_id).where(App.id == app_id))
 
 
-def _load_active_snapshot(app_id: str, tenant_id: str):
-    """Load the bound Agent's active ``AgentConfigSnapshot`` row for an app, or None.
+def _load_desired_config(app_id: str, tenant_id: str, runtime_role: RuntimeRole):
+    """Load the config this role's container should run, or None.
 
-    Same owner chain as ``_load_agent_config`` (app → bound agent → active
-    snapshot), but returns the snapshot *row* so callers can read its identity
-    (id) and version alongside the config body. Tenant boundary is enforced by
-    scoping the app lookup to ``tenant_id`` (never trust an ambient value).
+    Published containers read the runnable snapshot. Preview containers read the
+    shared draft, falling back to the snapshot only when no draft exists yet.
     """
     from sqlalchemy import select
 
     from core.db.session_factory import session_factory
     from models import App
-    from models.agent import AgentConfigSnapshot
+    from services.agent_runtime_resolver import load_desired_config
 
     with session_factory.create_session() as session:
         app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))
         if app is None:
             return None
         agent = app.agent_app_binding_with_session(session=session)
-        if agent is None or not agent.active_config_snapshot_id:
+        if agent is None:
             return None
-        return session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+        return load_desired_config(session, tenant_id=tenant_id, agent=agent, runtime_role=runtime_role)
 
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProvisioningConfig:
-    """Runtime env and applied identity derived from one immutable snapshot read."""
+    """Runtime env and applied identity derived from one role's desired config."""
 
     runtime_env: dict[str, str] | None
     applied_config: AppliedConfigIdentity | None
@@ -221,31 +221,35 @@ def release_agent_app_instance_refresh(app_id: str, runtime_role: str) -> None:
     redis_client.delete(_rebuild_lock_key(app_id, runtime_role))
 
 
-def resolve_desired_config_fingerprint(*, app_id: str, tenant_id: str) -> str | None:
-    """Fingerprint of the active snapshot, without building container env.
+def resolve_desired_config_fingerprint(
+    *, app_id: str, tenant_id: str, runtime_role: RuntimeRole = RuntimeRole.PREVIEW
+) -> str | None:
+    """Fingerprint of the role's desired config, without building container env.
 
     Drift no-op compares this with the fingerprint the live instance already
-    applied. Loading the snapshot here must not warm embeddings or talk to the
+    applied. Loading the config here must not warm embeddings or talk to the
     plugin daemon; that work belongs to the rebuild that actually runs.
     """
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
 
-    snapshot = _load_active_snapshot(app_id, tenant_id)
-    if snapshot is None:
+    desired = _load_desired_config(app_id, tenant_id, runtime_role)
+    if desired is None:
         return None
-    return config_fingerprint(snapshot.config_snapshot_dict)
+    return config_fingerprint(desired.config_dict)
 
 
-def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvisioningConfig:
-    """Resolve env and applied identity atomically from the same snapshot object."""
+def resolve_provisioning_config(
+    *, app_id: str, tenant_id: str, runtime_role: RuntimeRole = RuntimeRole.PREVIEW
+) -> ResolvedProvisioningConfig:
+    """Resolve env and applied identity atomically from the role's desired config."""
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
     from core.agent_sdk.config_injection import build_runtime_env
     from services.agent_app_instance_service import AppliedConfigIdentity
 
-    snapshot = _load_active_snapshot(app_id, tenant_id)
-    if snapshot is None:
+    desired = _load_desired_config(app_id, tenant_id, runtime_role)
+    if desired is None:
         return ResolvedProvisioningConfig(runtime_env=None, applied_config=None)
-    config = snapshot.config_snapshot
+    config = desired.config
     from core.rag.embedding.query_embedding_warmup import warm_app_user_query_embeddings
 
     warm_app_user_query_embeddings(app_id)
@@ -259,9 +263,9 @@ def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvi
     return ResolvedProvisioningConfig(
         runtime_env=runtime_env,
         applied_config=AppliedConfigIdentity(
-            source_kind="active_snapshot",
-            source_id=snapshot.id,
-            fingerprint=config_fingerprint(snapshot.config_snapshot_dict),
+            source_kind=desired.source_kind,
+            source_id=desired.source_id,
+            fingerprint=config_fingerprint(desired.config_dict),
         ),
     )
 
@@ -298,7 +302,9 @@ def _make_node_ensure(*, client_factory):
             return None
         tenant_id = _resolve_tenant_id(operation.key.app_id)
         resolved = (
-            resolve_provisioning_config(app_id=operation.key.app_id, tenant_id=tenant_id)
+            resolve_provisioning_config(
+                app_id=operation.key.app_id, tenant_id=tenant_id, runtime_role=operation.key.role
+            )
             if tenant_id
             else ResolvedProvisioningConfig(runtime_env=None, applied_config=None)
         )
@@ -385,8 +391,8 @@ def build_provisioning_instance_service():
         node_ensure=_make_node_ensure(client_factory=client_factory),
         node_recreate=_make_node_recreate(client_factory=client_factory),
         apps_root=dify_config.AGENT_NODE_APPS_ROOT,
-        desired_fingerprint=lambda refresh_app_id, refresh_tenant_id: resolve_desired_config_fingerprint(
-            app_id=refresh_app_id, tenant_id=refresh_tenant_id
+        desired_fingerprint=lambda refresh_app_id, refresh_tenant_id, runtime_role: resolve_desired_config_fingerprint(
+            app_id=refresh_app_id, tenant_id=refresh_tenant_id, runtime_role=runtime_role
         ),
     )
 

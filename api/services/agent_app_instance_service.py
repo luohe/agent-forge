@@ -111,7 +111,7 @@ class AgentAppInstanceService:
         apps_root: str = "/data/agent-apps",
         clock: Callable[[], datetime] = naive_utc_now,
         initializing_lease: timedelta = _DEFAULT_INITIALIZING_LEASE,
-        desired_fingerprint: Callable[[str, str], str | None] | None = None,
+        desired_fingerprint: Callable[[str, str, RuntimeRole], str | None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._redis_state = redis_state
@@ -630,7 +630,7 @@ class AgentAppInstanceService:
         if not applied or self._desired_fingerprint is None:
             return False
         try:
-            desired = self._desired_fingerprint(instance.app_id, tenant_id)
+            desired = self._desired_fingerprint(instance.app_id, tenant_id, instance.runtime_role)
         except Exception:
             logger.exception("desired config fingerprint lookup failed for app %s", instance.app_id)
             return False

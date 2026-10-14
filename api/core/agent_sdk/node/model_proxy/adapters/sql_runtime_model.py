@@ -15,7 +15,7 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.node.model_proxy.contracts import RuntimeModel, RuntimePhysicalIdentity
 from core.agent_sdk.node.model_proxy.errors import RuntimeModelUnavailableError
 from core.agent_sdk.node.model_proxy.provider_capabilities import canonical_provider
-from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
+from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
@@ -60,35 +60,34 @@ class CurrentRuntimeModelResolver:
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
             Agent.status == AgentStatus.ACTIVE,
-            Agent.active_config_has_model.is_(True),
-            AgentConfigSnapshot.id == Agent.active_config_snapshot_id,
-            AgentConfigSnapshot.tenant_id == Agent.tenant_id,
-            AgentConfigSnapshot.agent_id == Agent.id,
         )
         statement = (
-            select(AgentAppInstance, Agent, AgentConfigSnapshot)
+            select(AgentAppInstance, Agent)
             .join(Node, Node.node_id == AgentAppInstance.node_id)
             .join(App, App.id == AgentAppInstance.app_id)
             .join(Agent, (Agent.app_id == App.id) & (Agent.tenant_id == App.tenant_id))
-            .join(AgentConfigSnapshot, AgentConfigSnapshot.id == Agent.active_config_snapshot_id)
             .where(*conditions)
         )
-        if identity.runtime_role is RuntimeRole.PUBLISHED:
-            statement = statement.where(Agent.active_config_is_published.is_(True))
 
         with self._session_factory() as session:
             row = session.execute(statement).one_or_none()
             if row is None:
                 raise RuntimeModelUnavailableError("runtime owner chain is not current")
-            instance, agent, snapshot = row
-            fingerprint = self._fingerprint(snapshot.config_snapshot_dict)
-            if (
-                instance.applied_config_source_kind != "active_snapshot"
-                or instance.applied_config_source_id != snapshot.id
-                or instance.applied_config_fingerprint != fingerprint
-            ):
+            instance, agent = row
+            from services.agent_runtime_resolver import load_desired_config
+
+            desired = load_desired_config(
+                session,
+                tenant_id=instance.tenant_id,
+                agent=agent,
+                runtime_role=identity.runtime_role,
+            )
+            if desired is None:
+                raise RuntimeModelUnavailableError("runtime owner chain is not current")
+            fingerprint = self._fingerprint(desired.config_dict)
+            if instance.applied_config_fingerprint != fingerprint:
                 raise RuntimeModelUnavailableError("runtime configuration is stale")
-            model = snapshot.config_snapshot.model
+            model = desired.config.model if desired.config is not None else None
             ref = model.credential_ref if model is not None else None
             if model is None or ref is None or not ref.id or not ref.type:
                 raise RuntimeModelUnavailableError("active snapshot has no explicit credential_ref")
@@ -102,7 +101,7 @@ class CurrentRuntimeModelResolver:
                 runtime_role=RuntimeRole(instance.runtime_role),
                 instance_id=instance.id,
                 generation=instance.generation,
-                snapshot_id=snapshot.id,
+                snapshot_id=desired.source_id,
                 snapshot_fingerprint=fingerprint,
                 provider=provider,
                 model=model.model.strip(),

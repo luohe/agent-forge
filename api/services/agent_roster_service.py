@@ -18,6 +18,8 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentScope,
     AgentStatus,
@@ -25,6 +27,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelCredentialRef
 from models.model import App, AppMode, InstalledApp
 from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential
+from services.agent_runtime_resolver import load_shared_draft
 
 
 class AgentConfigNotReadyError(Exception):
@@ -243,18 +246,60 @@ def _validate_ready_soul(soul: dict) -> AgentSoulConfig:
     return config
 
 
+def _snapshot_for(session: Session, agent: Agent) -> AgentConfigSnapshot | None:
+    if not agent.active_config_snapshot_id:
+        return None
+    snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+    if snapshot is None or snapshot.tenant_id != agent.tenant_id or snapshot.agent_id != agent.id:
+        return None
+    return snapshot
+
+
+def _config_dict(config: AgentSoulConfig) -> dict:
+    return config.model_dump(mode="json")
+
+
+def _soul_is_runnable(config: AgentSoulConfig) -> bool:
+    return config.model is not None and bool(config.model.model)
+
+
+def _sync_publish_flag(*, agent: Agent, snapshot: AgentConfigSnapshot | None, draft_dict: dict) -> None:
+    """Keep the dirty flag aligned with the draft without moving the published pointer."""
+    agent.active_config_is_published = bool(
+        agent.active_config_has_model
+        and snapshot is not None
+        and snapshot.config_snapshot_dict == draft_dict
+    )
+
+
 def get_composer(*, session: Session, tenant_id: str, agent_id: str) -> dict | None:
-    """Return the current active config and readiness for a roster agent."""
+    """Return the shared draft the composer edits, plus the published snapshot pointer."""
     agent = get_roster_agent(session=session, tenant_id=tenant_id, agent_id=agent_id)
     if agent is None:
         return None
-    snapshot = (
-        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id) if agent.active_config_snapshot_id else None
-    )
+    snapshot = _snapshot_for(session, agent)
+    draft = load_shared_draft(session, tenant_id=tenant_id, agent_id=agent.id)
+    if draft is not None:
+        soul = draft.config_snapshot_dict
+        runnable = _soul_is_runnable(draft.config_snapshot)
+    else:
+        soul = snapshot.config_snapshot_dict if snapshot else {}
+        runnable = _soul_is_runnable(snapshot.config_snapshot) if snapshot is not None else False
     return {
-        "agent_soul": snapshot.config_snapshot_dict if snapshot else {},
+        "agent_soul": soul,
         "active_config_snapshot": ({"id": snapshot.id, "version": snapshot.version} if snapshot else None),
-        "runtime_ready": agent.active_config_has_model,
+        "active_config_is_published": bool(agent.active_config_snapshot_id and agent.active_config_is_published),
+        "draft": ({"id": draft.id, "updated_at": draft.updated_at} if draft is not None else None),
+        "runtime_ready": runnable,
+    }
+
+
+def _save_response(agent: Agent, snapshot: AgentConfigSnapshot | None, *, created: bool) -> dict:
+    return {
+        "snapshot_id": snapshot.id if snapshot is not None else None,
+        "version": snapshot.version if snapshot is not None else None,
+        "runtime_ready": True,
+        "created": created,
     }
 
 
@@ -266,11 +311,11 @@ def save_composer(
     account_id: str,
     soul: dict,
 ) -> dict:
-    """Validate, then atomically create and activate a new immutable snapshot.
+    """Validate and store the shared draft. Does not publish it.
 
-    Locks the agent row, no-ops when the submitted config matches the active
-    snapshot, otherwise creates the next version and flips the active pointer
-    and has_model flag in the same transaction.
+    The published pointer and ``active_config_has_model`` stay put. ``created``
+    is true when the draft content changed, so the caller rebuilds only the
+    preview container.
     """
     # Resource reachability first (404), then content validation (422): an
     # unreachable/cross-tenant agent must not leak through a config error, and a
@@ -284,34 +329,33 @@ def save_composer(
     config = _validate_ready_soul(soul)
     _freeze_current_credential_ref(session=session, tenant_id=tenant_id, config=config)
     _validate_credential_ref(session=session, tenant_id=tenant_id, config=config)
+    draft_dict = _config_dict(config)
+    snapshot = _snapshot_for(session, agent)
+    draft = load_shared_draft(session, tenant_id=tenant_id, agent_id=agent.id)
+    if draft is not None and draft.config_snapshot_dict == draft_dict:
+        return _save_response(agent, snapshot, created=False)
 
-    current = (
-        session.get(AgentConfigSnapshot, agent.active_config_snapshot_id) if agent.active_config_snapshot_id else None
-    )
-    if current is not None and current.config_snapshot_dict == config.model_dump():
-        return {"snapshot_id": current.id, "version": current.version, "runtime_ready": True, "created": False}
-
-    next_version = (
-        session.scalar(select(func.max(AgentConfigSnapshot.version)).where(AgentConfigSnapshot.agent_id == agent.id))
-        or 0
-    ) + 1
-    snapshot = AgentConfigSnapshot(
-        tenant_id=tenant_id,
-        agent_id=agent.id,
-        version=next_version,
-        config_snapshot=config,
-        summary=f"Console save v{next_version}",
-        created_by=account_id,
-    )
-    session.add(snapshot)
-    session.flush()
-
-    agent.active_config_snapshot_id = snapshot.id
-    agent.active_config_has_model = True
+    if draft is None:
+        draft = AgentConfigDraft(
+            tenant_id=tenant_id,
+            agent_id=agent.id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            account_id=None,
+            draft_owner_key="",
+            base_snapshot_id=snapshot.id if snapshot is not None else None,
+            config_snapshot=config,
+            created_by=account_id,
+            updated_by=account_id,
+        )
+        session.add(draft)
+    else:
+        draft.config_snapshot = config
+        draft.updated_by = account_id
+    _sync_publish_flag(agent=agent, snapshot=snapshot, draft_dict=draft_dict)
     agent.updated_by = account_id
     session.commit()
 
-    return {"snapshot_id": snapshot.id, "version": snapshot.version, "runtime_ready": True, "created": True}
+    return _save_response(agent, snapshot, created=True)
 
 
 def _ensure_installed_app(*, session: Session, app: App) -> None:
@@ -341,6 +385,16 @@ def _ensure_installed_app(*, session: Session, app: App) -> None:
     session.flush()
 
 
+def _require_publishable(session: Session, *, tenant_id: str, config: AgentSoulConfig) -> None:
+    if not _soul_is_runnable(config):
+        raise AgentConfigNotReadyError("a runnable configuration is required before publishing")
+    model = config.model
+    credential_ref = model.credential_ref if model is not None else None
+    if credential_ref is None or not credential_ref.id or not credential_ref.type or not credential_ref.provider:
+        raise ModelCredentialUnavailableError("active configuration requires a complete model credential_ref")
+    _validate_credential_ref(session=session, tenant_id=tenant_id, config=config)
+
+
 def publish_agent(
     *,
     session: Session,
@@ -348,20 +402,12 @@ def publish_agent(
     agent_id: str,
     account_id: str,
 ) -> dict:
-    """Mark the agent's active snapshot as the published runtime configuration.
+    """Freeze the shared draft into a new snapshot and point production at it.
 
-    Locks the agent row, requires a runnable active snapshot (a model-bearing
-    snapshot must already be activated by the composer), then flips
-    ``active_config_is_published`` so the published resolver stops failing closed.
-
-    ``published`` is the resulting state (always True on success). ``created``
-    reports whether *this* call flipped the flag false→True; it is for the
-    response/audit only and must NOT gate the container rebuild — the caller
-    always rebuilds the published container because a re-publish after a config
-    change activates a new active snapshot while the flag was already True, and
-    the model carries no "which snapshot was published" field to distinguish
-    that. Re-building an unchanged published container is harmless (C6 drift
-    no-ops when applied == desired).
+    A draft that already matches the runnable published snapshot does not create
+    another version. ``created`` reports whether this call produced a new
+    snapshot. The caller still rebuilds the published container; an unchanged
+    fingerprint makes that rebuild a no-op.
     """
     agent = session.scalars(
         select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id)).with_for_update()
@@ -369,19 +415,44 @@ def publish_agent(
     if agent is None:
         raise RosterAgentNotFoundError("agent not found")
 
-    if not agent.active_config_snapshot_id or not agent.active_config_has_model:
-        raise AgentConfigNotReadyError("a runnable active configuration is required before publishing")
+    draft = load_shared_draft(session, tenant_id=tenant_id, agent_id=agent.id)
+    current = _snapshot_for(session, agent)
+    if draft is not None:
+        config = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
+    elif current is not None:
+        config = current.config_snapshot
+    else:
+        raise AgentConfigNotReadyError("a runnable configuration is required before publishing")
+    _require_publishable(session, tenant_id=tenant_id, config=config)
+    draft_dict = _config_dict(config)
 
-    snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
-    if snapshot is None or snapshot.tenant_id != tenant_id or snapshot.agent_id != agent.id:
-        raise AgentConfigNotReadyError("active configuration snapshot not found")
-    model = snapshot.config_snapshot.model
-    credential_ref = model.credential_ref if model is not None else None
-    if credential_ref is None or not credential_ref.id or not credential_ref.type or not credential_ref.provider:
-        raise ModelCredentialUnavailableError("active configuration requires a complete model credential_ref")
-    _validate_credential_ref(session=session, tenant_id=tenant_id, config=snapshot.config_snapshot)
+    created = False
+    if current is not None and agent.active_config_has_model and current.config_snapshot_dict == draft_dict:
+        snapshot = current
+    else:
+        next_version = (
+            session.scalar(
+                select(func.max(AgentConfigSnapshot.version)).where(AgentConfigSnapshot.agent_id == agent.id)
+            )
+            or 0
+        ) + 1
+        snapshot = AgentConfigSnapshot(
+            tenant_id=tenant_id,
+            agent_id=agent.id,
+            version=next_version,
+            config_snapshot=config,
+            summary=f"Publish v{next_version}",
+            created_by=account_id,
+        )
+        session.add(snapshot)
+        session.flush()
+        agent.active_config_snapshot_id = snapshot.id
+        created = True
+        if draft is not None:
+            draft.base_snapshot_id = snapshot.id
+            draft.updated_by = account_id
 
-    created = not agent.active_config_is_published
+    agent.active_config_has_model = True
     agent.active_config_is_published = True
     agent.updated_by = account_id
 

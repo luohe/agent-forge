@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
@@ -11,7 +12,7 @@ from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRu
 from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
 from core.agent_sdk.node.model_proxy.provider_capabilities import BUILTIN_PROVIDER_CAPABILITIES, CredentialScope
 from graphon.model_runtime.entities.model_entities import ModelType
-from models.agent import Agent, AgentConfigSnapshot
+from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.enums import PermissionEnum
 from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential, ProviderType
@@ -150,6 +151,18 @@ def _add_provider_credential(
     return credential.id
 
 
+def _shared_draft(session: Session, agent: Agent) -> AgentConfigDraft:
+    draft = session.scalar(
+        select(AgentConfigDraft).where(
+            AgentConfigDraft.agent_id == agent.id,
+            AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
+            AgentConfigDraft.draft_owner_key == "",
+        )
+    )
+    assert draft is not None
+    return draft
+
+
 def _ready_soul(credential_id: str = "credential-1") -> dict:
     return {
         "model": {
@@ -162,9 +175,12 @@ def _ready_soul(credential_id: str = "credential-1") -> dict:
     }
 
 
-def test_save_composer_creates_and_activates_snapshot(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_save_composer_writes_draft_without_publishing(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    published_snapshot_id = agent.active_config_snapshot_id
 
     result = agent_roster_service.save_composer(
         session=sqlite_session,
@@ -174,16 +190,17 @@ def test_save_composer_creates_and_activates_snapshot(monkeypatch: pytest.Monkey
         soul=_ready_soul(_add_provider_credential(sqlite_session)),
     )
 
-    assert result["version"] == 2
     assert result["runtime_ready"] is True
-    assert result["created"] is True  # a new version was activated → caller rebuilds the container
-    snapshot = sqlite_session.get(AgentConfigSnapshot, result["snapshot_id"])
-    assert snapshot.config_snapshot.model.model_provider == "langgenius/anthropic/anthropic"
-    assert snapshot.config_snapshot.model.plugin_id == "langgenius/anthropic"
-    assert snapshot.config_snapshot.model.credential_ref.provider == "langgenius/anthropic/anthropic"
+    assert result["created"] is True
+    assert result["snapshot_id"] == published_snapshot_id
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot.model.model_provider == "langgenius/anthropic/anthropic"
+    assert draft.config_snapshot.model.plugin_id == "langgenius/anthropic"
+    assert draft.config_snapshot.model.credential_ref.provider == "langgenius/anthropic/anthropic"
     sqlite_session.refresh(agent)
-    assert agent.active_config_snapshot_id == result["snapshot_id"]
-    assert agent.active_config_has_model is True
+    assert agent.active_config_snapshot_id == published_snapshot_id
+    assert agent.active_config_has_model is False
+    assert agent.active_config_is_published is False
 
 
 def test_switching_only_credential_ref_creates_new_real_snapshot_and_publish_revalidates(
@@ -210,9 +227,11 @@ def test_switching_only_credential_ref_creates_new_real_snapshot_and_publish_rev
     )
 
     assert switched["created"] is True
-    assert switched["snapshot_id"] != first["snapshot_id"]
-    snapshot = sqlite_session.get(AgentConfigSnapshot, switched["snapshot_id"])
-    assert snapshot.config_snapshot.model.credential_ref.id == second_credential
+    assert switched["snapshot_id"] == first["snapshot_id"]
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot.model.credential_ref.id == second_credential
+    sqlite_session.refresh(agent)
+    assert agent.active_config_snapshot_id == first["snapshot_id"]
 
     published = agent_roster_service.publish_agent(
         session=sqlite_session,
@@ -220,7 +239,12 @@ def test_switching_only_credential_ref_creates_new_real_snapshot_and_publish_rev
         agent_id=agent.id,
         account_id="account-1",
     )
-    assert published["snapshot_id"] == switched["snapshot_id"]
+    assert published["snapshot_id"] != switched["snapshot_id"]
+    sqlite_session.refresh(agent)
+    assert agent.active_config_snapshot_id == published["snapshot_id"]
+    assert agent.active_config_has_model is True
+    published_snapshot = sqlite_session.get(AgentConfigSnapshot, published["snapshot_id"])
+    assert published_snapshot.config_snapshot.model.credential_ref.id == second_credential
 
 
 def test_credential_ref_switch_flows_through_real_snapshot_and_runtime_resolver(
@@ -246,7 +270,7 @@ def test_credential_ref_switch_flows_through_real_snapshot_and_runtime_resolver(
         account_id="account-1",
         soul=_ready_soul(new_credential),
     )
-    snapshot = sqlite_session.get(AgentConfigSnapshot, switched["snapshot_id"])
+    draft = _shared_draft(sqlite_session, agent)
     node = Node(node_id="node-switch", status=NodeStatus.ONLINE)
     instance = AgentAppInstance(
         tenant_id="tenant-1",
@@ -256,9 +280,9 @@ def test_credential_ref_switch_flows_through_real_snapshot_and_runtime_resolver(
         status=AppInstanceStatus.RUNNING,
         generation=2,
         local_data_path="/data/switch",
-        applied_config_source_kind="active_snapshot",
-        applied_config_source_id=snapshot.id,
-        applied_config_fingerprint=config_fingerprint(snapshot.config_snapshot_dict),
+        applied_config_source_kind="draft",
+        applied_config_source_id=draft.id,
+        applied_config_fingerprint=config_fingerprint(draft.config_snapshot_dict),
     )
     sqlite_session.add_all([node, instance])
     sqlite_session.commit()
@@ -275,7 +299,7 @@ def test_credential_ref_switch_flows_through_real_snapshot_and_runtime_resolver(
         )
     )
 
-    assert resolved.snapshot_id == switched["snapshot_id"]
+    assert resolved.snapshot_id == draft.id
     assert resolved.credential_ref == new_credential
 
 
@@ -298,7 +322,7 @@ def test_save_composer_freezes_current_provider_credential_when_ref_is_omitted(
     soul = _ready_soul(credential_id)
     soul["model"].pop("credential_ref")
 
-    result = agent_roster_service.save_composer(
+    agent_roster_service.save_composer(
         session=sqlite_session,
         tenant_id="tenant-1",
         agent_id=agent.id,
@@ -306,8 +330,8 @@ def test_save_composer_freezes_current_provider_credential_when_ref_is_omitted(
         soul=soul,
     )
 
-    snapshot = sqlite_session.get(agent_roster_service.AgentConfigSnapshot, result["snapshot_id"])
-    assert snapshot.config_snapshot_dict["model"]["credential_ref"] == {
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot_dict["model"]["credential_ref"] == {
         "type": "provider",
         "id": credential_id,
         "provider": _ANTHROPIC_PROVIDER,
@@ -343,7 +367,7 @@ def test_save_composer_prefers_current_model_credential_when_ref_is_omitted(
     soul = _ready_soul()
     soul["model"].pop("credential_ref")
 
-    result = agent_roster_service.save_composer(
+    agent_roster_service.save_composer(
         session=sqlite_session,
         tenant_id="tenant-1",
         agent_id=agent.id,
@@ -351,8 +375,8 @@ def test_save_composer_prefers_current_model_credential_when_ref_is_omitted(
         soul=soul,
     )
 
-    snapshot = sqlite_session.get(agent_roster_service.AgentConfigSnapshot, result["snapshot_id"])
-    assert snapshot.config_snapshot_dict["model"]["credential_ref"] == {
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot_dict["model"]["credential_ref"] == {
         "type": "model",
         "id": credential.id,
         "provider": _ANTHROPIC_PROVIDER,
@@ -521,7 +545,7 @@ def test_save_composer_freezes_dynamic_provider_model_pointer(
     soul["model"].update(plugin_id="vendor/dynamic", model_provider=provider, model="dynamic-model")
     soul["model"].pop("credential_ref")
 
-    result = agent_roster_service.save_composer(
+    agent_roster_service.save_composer(
         session=sqlite_session,
         tenant_id="tenant-1",
         agent_id=agent.id,
@@ -529,8 +553,8 @@ def test_save_composer_freezes_dynamic_provider_model_pointer(
         soul=soul,
     )
 
-    snapshot = sqlite_session.get(AgentConfigSnapshot, result["snapshot_id"])
-    ref = snapshot.config_snapshot.model.credential_ref
+    draft = _shared_draft(sqlite_session, agent)
+    ref = draft.config_snapshot.model.credential_ref
     assert ref is not None
     assert (ref.type, ref.id, ref.provider) == ("model", credential.id, provider)
 
@@ -676,9 +700,11 @@ def test_publish_agent_marks_active_snapshot_published(
     )
 
     assert result["published"] is True
-    assert result["created"] is True  # first publish flips the flag false→true
-    assert result["snapshot_id"] == saved["snapshot_id"]
-    assert result["version"] == saved["version"]
+    assert result["created"] is True
+    assert result["snapshot_id"] != saved["snapshot_id"]
+    sqlite_session.refresh(agent)
+    assert agent.active_config_snapshot_id == result["snapshot_id"]
+    assert agent.active_config_has_model is True
     _published(sqlite_session, agent)
     assert agent.active_config_is_published is True
     assert agent.updated_by == "account-2"
@@ -694,18 +720,13 @@ def test_publish_agent_accepts_dynamic_plugin_provider(
     soul = _ready_soul(credential_id)
     soul["model"].update(plugin_id="vendor/unknown", model_provider=provider, model="unknown")
     soul["model"]["credential_ref"]["provider"] = provider
-    snapshot = agent_roster_service.AgentConfigSnapshot(
+    agent_roster_service.save_composer(
+        session=sqlite_session,
         tenant_id="tenant-1",
         agent_id=agent.id,
-        version=2,
-        config_snapshot=agent_roster_service.AgentSoulConfig.model_validate(soul),
-        created_by="account-1",
+        account_id="account-1",
+        soul=soul,
     )
-    sqlite_session.add(snapshot)
-    sqlite_session.flush()
-    agent.active_config_snapshot_id = snapshot.id
-    agent.active_config_has_model = True
-    sqlite_session.commit()
 
     result = agent_roster_service.publish_agent(
         session=sqlite_session,
@@ -801,14 +822,20 @@ def test_publish_agent_reports_new_snapshot_after_reconfigure(
     resaved = agent_roster_service.save_composer(
         session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=changed
     )
+    sqlite_session.refresh(agent)
+    assert agent.active_config_is_published is False
+    assert agent.active_config_snapshot_id == resaved["snapshot_id"]
 
     republished = agent_roster_service.publish_agent(
         session=sqlite_session, tenant_id="tenant-1", agent_id=agent.id, account_id="account-1"
     )
 
-    assert republished["snapshot_id"] == resaved["snapshot_id"]
-    assert republished["version"] == resaved["version"]
-    assert republished["published"] is True
+    assert republished["snapshot_id"] != resaved["snapshot_id"]
+    sqlite_session.refresh(agent)
+    assert agent.active_config_snapshot_id == republished["snapshot_id"]
+    assert agent.active_config_is_published is True
+    republished_snapshot = sqlite_session.get(AgentConfigSnapshot, republished["snapshot_id"])
+    assert republished_snapshot.config_snapshot.prompt.system_prompt == "You are a specialist."
 
 
 def test_publish_agent_cross_tenant_raises_not_found(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint as _config_fingerprint
@@ -18,7 +20,90 @@ from core.agent_sdk.application.session_runtime.errors import (
     AgentNotPublished,
     RuntimeTargetNotFound,
 )
-from models.agent import AgentConfigSnapshot
+from models.agent import AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class DesiredAgentConfig:
+    """The config one runtime role should run.
+
+    Preview prefers the shared draft and falls back to the active snapshot only
+    when no draft row exists yet. Published reads the snapshot the publish
+    action pointed at, and only when that snapshot is runnable.
+    """
+
+    source_kind: str
+    source_id: str
+    version: str
+    config: Any
+    config_dict: dict[str, Any]
+    transitional: bool
+
+
+def load_shared_draft(session: Session, *, tenant_id: str, agent_id: str) -> AgentConfigDraft | None:
+    """Return the workspace-shared composer draft, never a per-account build draft."""
+    return session.scalar(
+        select(AgentConfigDraft).where(
+            AgentConfigDraft.tenant_id == tenant_id,
+            AgentConfigDraft.agent_id == agent_id,
+            AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
+            AgentConfigDraft.account_id.is_(None),
+            AgentConfigDraft.draft_owner_key == "",
+        )
+    )
+
+
+def load_desired_config(
+    session: Session, *, tenant_id: str, agent: Any, runtime_role: RuntimeRole
+) -> DesiredAgentConfig | None:
+    """Resolve the config a role's container and model proxy must use.
+
+    ``active_config_is_published`` is the draft-dirty flag. It does not select
+    the published config and must not take a previously published agent offline.
+    """
+    snapshot = _owned_snapshot(session, tenant_id=tenant_id, agent=agent)
+    if runtime_role is RuntimeRole.PUBLISHED:
+        if snapshot is None or not getattr(agent, "active_config_has_model", False):
+            return None
+        return DesiredAgentConfig(
+            source_kind="active_snapshot",
+            source_id=str(snapshot.id),
+            version=str(snapshot.version),
+            config=snapshot.config_snapshot,
+            config_dict=snapshot.config_snapshot_dict,
+            transitional=False,
+        )
+
+    draft = load_shared_draft(session, tenant_id=tenant_id, agent_id=str(agent.id))
+    if draft is not None and draft.tenant_id == tenant_id and draft.agent_id == str(agent.id):
+        return DesiredAgentConfig(
+            source_kind="draft",
+            source_id=str(draft.id),
+            version=str(draft.id),
+            config=draft.config_snapshot,
+            config_dict=draft.config_snapshot_dict,
+            transitional=True,
+        )
+    if snapshot is None:
+        return None
+    return DesiredAgentConfig(
+        source_kind="active_snapshot",
+        source_id=str(snapshot.id),
+        version=str(snapshot.version),
+        config=snapshot.config_snapshot,
+        config_dict=snapshot.config_snapshot_dict,
+        transitional=True,
+    )
+
+
+def _owned_snapshot(session: Session, *, tenant_id: str, agent: Any) -> AgentConfigSnapshot | None:
+    snapshot_id = getattr(agent, "active_config_snapshot_id", None)
+    if not snapshot_id:
+        return None
+    snapshot = session.get(AgentConfigSnapshot, snapshot_id)
+    if snapshot is None or snapshot.tenant_id != tenant_id or snapshot.agent_id != str(agent.id):
+        return None
+    return snapshot
 
 
 class _SessionContext(Protocol):
@@ -63,21 +148,21 @@ class RoleAwareRuntimeResolver:
             if result is None:
                 raise RuntimeTargetNotFound("agent not found")
             agent, app = result
-            snapshot_id = agent.active_config_snapshot_id
-            snapshot = session.get(AgentConfigSnapshot, snapshot_id) if snapshot_id else None
-            if (
-                snapshot is None
-                or snapshot.tenant_id != request.principal.tenant_id
-                or snapshot.agent_id != str(agent.id)
-            ):
+            desired = load_desired_config(
+                session,
+                tenant_id=request.principal.tenant_id,
+                agent=agent,
+                runtime_role=RuntimeRole.PREVIEW,
+            )
+            if desired is None:
                 raise RuntimeTargetNotFound("active Agent config not found")
             config_identity = ConfigIdentity(
                 role=RuntimeRole.PREVIEW,
-                source_kind="active_snapshot",
-                source_id=str(snapshot.id),
-                version=str(snapshot.version),
-                fingerprint=_config_fingerprint(snapshot.config_snapshot_dict),
-                transitional=True,
+                source_kind=desired.source_kind,
+                source_id=desired.source_id,
+                version=desired.version,
+                fingerprint=_config_fingerprint(desired.config_dict),
+                transitional=desired.transitional,
             )
             return ResolvedRuntimeIdentity(
                 tenant_id=request.principal.tenant_id,
@@ -98,21 +183,22 @@ class RoleAwareRuntimeResolver:
             )
             if agent is None:
                 raise RuntimeTargetNotFound("published Agent not found")
-            if not agent.active_config_is_published or not agent.active_config_snapshot_id:
+            if not getattr(agent, "active_config_has_model", False) or not agent.active_config_snapshot_id:
                 raise AgentNotPublished("Agent has no published runtime configuration")
-            snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
-            if (
-                snapshot is None
-                or snapshot.tenant_id != request.principal.tenant_id
-                or snapshot.agent_id != str(agent.id)
-            ):
+            desired = load_desired_config(
+                session,
+                tenant_id=request.principal.tenant_id,
+                agent=agent,
+                runtime_role=RuntimeRole.PUBLISHED,
+            )
+            if desired is None:
                 raise RuntimeTargetNotFound("published Agent config not found")
             config_identity = ConfigIdentity(
                 role=RuntimeRole.PUBLISHED,
                 source_kind="frozen_snapshot",
-                source_id=str(snapshot.id),
-                version=str(snapshot.version),
-                fingerprint=_config_fingerprint(snapshot.config_snapshot_dict),
+                source_id=desired.source_id,
+                version=desired.version,
+                fingerprint=_config_fingerprint(desired.config_dict),
                 transitional=False,
             )
             return ResolvedRuntimeIdentity(

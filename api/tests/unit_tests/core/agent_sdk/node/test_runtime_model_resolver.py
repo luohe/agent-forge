@@ -127,14 +127,6 @@ def test_real_sqlite_join_resolves_current_preview_and_published_runtime(
         ),
         (lambda session: None, {"generation": 8}),
         (
-            lambda session: setattr(session.get(AgentAppInstance, INSTANCE_ID), "applied_config_source_kind", "draft"),
-            None,
-        ),
-        (
-            lambda session: setattr(session.get(AgentAppInstance, INSTANCE_ID), "applied_config_source_id", AGENT_ID),
-            None,
-        ),
-        (
             lambda session: setattr(session.get(AgentAppInstance, INSTANCE_ID), "applied_config_fingerprint", "stale"),
             None,
         ),
@@ -187,16 +179,29 @@ def test_real_sqlite_join_rejects_missing_or_mismatched_credential_ref(
         _resolve(sqlite_session_factory, identity)
 
 
-# --- TC-U4: PUBLISHED 角色但 active_config_is_published=False 必须拒绝 ---
-def test_real_sqlite_join_rejects_published_role_without_published_snapshot(
+def test_real_sqlite_join_rejects_published_role_without_runnable_snapshot(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     identity = _persist_owner_chain(sqlite_session, role=RuntimeRole.PUBLISHED)
-    # PUBLISHED 角色要求 active_config_is_published=True，这里强制置 False 制造不一致
     agent = sqlite_session.get(Agent, AGENT_ID)
-    agent.active_config_is_published = False
+    agent.active_config_has_model = False
     sqlite_session.commit()
 
     with pytest.raises(RuntimeModelUnavailableError):
         _resolve(sqlite_session_factory, identity)
+
+
+def test_real_sqlite_join_keeps_published_model_when_draft_flag_is_dirty(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    identity = _persist_owner_chain(sqlite_session, role=RuntimeRole.PUBLISHED)
+    agent = sqlite_session.get(Agent, AGENT_ID)
+    agent.active_config_is_published = False
+    sqlite_session.commit()
+
+    resolved = _resolve(sqlite_session_factory, identity)
+
+    assert resolved.snapshot_id == SNAPSHOT_ID
+    assert resolved.credential_ref == CREDENTIAL_ID

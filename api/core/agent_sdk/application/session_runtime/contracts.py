@@ -34,7 +34,7 @@ class ConfigIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     role: RuntimeRole
-    source_kind: Literal["active_snapshot", "frozen_snapshot"]
+    source_kind: Literal["active_snapshot", "frozen_snapshot", "draft"]
     source_id: str
     version: str
     fingerprint: str

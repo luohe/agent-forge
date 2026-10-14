@@ -29,6 +29,8 @@ from models import Account, AppStar
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentIconType,
     AgentScope,
@@ -635,6 +637,19 @@ class AppService:
             agent.active_config_snapshot_id = snapshot.id
             agent.active_config_has_model = False
             agent.active_config_is_published = False
+            session.add(
+                AgentConfigDraft(
+                    tenant_id=tenant_id,
+                    agent_id=agent.id,
+                    draft_type=AgentConfigDraftType.DRAFT,
+                    account_id=None,
+                    draft_owner_key="",
+                    base_snapshot_id=snapshot.id,
+                    config_snapshot=AgentSoulConfig(),
+                    created_by=account.id,
+                    updated_by=account.id,
+                )
+            )
 
         session.flush()
 

@@ -153,6 +153,16 @@ class RosterAgentListResponse(ResponseModel):
     page: int
 
 
+class ComposerDraftResponse(ResponseModel):
+    id: str
+    updated_at: int
+
+    @field_validator("updated_at", mode="before")
+    @classmethod
+    def _normalize_timestamp(cls, value: Any) -> Any:
+        return to_timestamp(value)
+
+
 class ComposerResponse(ResponseModel):
     # Structured (not dict[str, Any]) so the exported OpenAPI carries the full
     # AgentSoulConfig shape — including AgentSoulSdkConfig.allowed_tools — and the
@@ -162,6 +172,8 @@ class ComposerResponse(ResponseModel):
     # would degrade the error contract to a raw 400 (see agent-config-injection).
     agent_soul: AgentSoulConfig
     active_config_snapshot: dict[str, Any] | None = None
+    active_config_is_published: bool = False
+    draft: ComposerDraftResponse | None = None
     runtime_ready: bool
 
 
@@ -183,6 +195,7 @@ register_response_schema_models(
     RosterAgentResponse,
     AgentAppDetailResponse,
     RosterAgentListResponse,
+    ComposerDraftResponse,
     ComposerResponse,
     ComposerSaveResponse,
     PublishResponse,
@@ -405,7 +418,7 @@ class RosterAgentComposerApi(Resource):
             return dump_response(ComposerResponse, composer), 200
 
     @console_ns.doc("save_roster_agent_composer")
-    @console_ns.doc(description="Save and activate a new composer configuration for a roster agent")
+    @console_ns.doc(description="Save the shared composer draft without publishing it")
     @console_ns.doc(params={"agent_id": "Agent ID"})
     @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
     @console_ns.response(200, "Composer configuration saved", console_ns.models[ComposerSaveResponse.__name__])
@@ -434,11 +447,8 @@ class RosterAgentComposerApi(Resource):
                 raise ModelCredentialUnavailableHTTPError(str(exc))
             except AgentConfigNotReadyError as exc:
                 raise AgentConfigNotReadyHTTPError(str(exc))
-            # A newly-activated version must rebuild the bound App's container so
-            # the new config env takes effect (a running container keeps the env it
-            # was built with). Resolve the app under the tenant owner chain here,
-            # then fire the async rebuild after the save txn is committed. An
-            # identical save (created=False) activates no new version → no rebuild.
+            # A changed draft rebuilds only the preview container. The published
+            # pointer is unchanged, so production is not rebuilt here.
             if result.get("created"):
                 app = resolve_runtime_app(
                     session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id)
@@ -478,13 +488,9 @@ class RosterAgentPublishApi(Resource):
                 raise ModelCredentialUnavailableHTTPError(str(exc))
             except AgentConfigNotReadyError as exc:
                 raise AgentConfigNotReadyHTTPError(str(exc))
-            # Always rebuild the published container after a successful publish
-            # (not gated on created): a re-publish after a config change activates
-            # a new active snapshot while the flag was already published, and the
-            # model has no field distinguishing that — so the published container
-            # must always be rebuilt to run the current snapshot. A redundant
-            # rebuild is harmless (C6 drift no-ops when applied == desired). Resolve
-            # the app under the tenant owner chain; never trust a client app id.
+            # Always rebuild the published container. created is false when the
+            # draft already matches the published snapshot; the fingerprint check
+            # then no-ops. Resolve the app under the tenant owner chain.
             app = resolve_runtime_app(session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id))
             publish_app_id = app.id if app is not None else None
         if publish_app_id is not None:
