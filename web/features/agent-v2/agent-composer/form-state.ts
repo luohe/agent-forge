@@ -116,6 +116,17 @@ export type AgentCliTool = AgentToolBase & {
 
 export type AgentTool = AgentProviderTool | AgentCliTool
 
+export const CONFIGURED_PERMISSION_MODES = [
+  'default',
+  'acceptEdits',
+  'plan',
+  'auto',
+  'bypassPermissions',
+  'dontAsk',
+] as const
+
+export type ConfiguredPermissionMode = (typeof CONFIGURED_PERMISSION_MODES)[number]
+
 export type AgentSoulConfigFormState = {
   configNote: string
   prompt: string
@@ -127,9 +138,16 @@ export type AgentSoulConfigFormState = {
   knowledgeRetrievals: AgentKnowledgeRetrievalItem[]
   envVariables: EnvVariable[]
   toolSettings: Record<string, Record<string, unknown>>
-  // Claude Code built-in tool whitelist (sdk.allowed_tools). undefined = keep the
-  // container default (full tool set); an explicit list narrows what the agent may use.
+  // Model-visible built-in tools (sdk.allowed_tools, the SDK `tools` option).
+  // undefined = the container default (every visible tool). An explicit list narrows it.
   sdkAllowedTools?: string[]
+  // SDK auto-approve subset (sdk.auto_approved_tools). undefined = derive the
+  // current default from the enabled tools. An explicit list, including [], is
+  // the user's choice among those visible tools.
+  sdkAutoApprovedTools?: string[]
+  // Launch permission mode. undefined keeps the stored value, which defaults to
+  // "default". dontAsk is a saved default for unattended agents.
+  permissionMode?: ConfiguredPermissionMode
 }
 
 export const defaultAgentSoulConfigFormState: AgentSoulConfigFormState = {
@@ -142,4 +160,6 @@ export const defaultAgentSoulConfigFormState: AgentSoulConfigFormState = {
   envVariables: [],
   toolSettings: {},
   sdkAllowedTools: undefined,
+  sdkAutoApprovedTools: undefined,
+  permissionMode: undefined,
 }

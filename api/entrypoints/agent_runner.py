@@ -111,6 +111,7 @@ def build_registry(
                 claude_config_dir=claude_config_dir,
                 system_prompt_append=launch.get("system_prompt_append"),
                 allowed_tools=launch.get("allowed_tools"),
+                auto_approved_tools=launch.get("auto_approved_tools"),
                 max_turns=launch.get("max_turns"),
                 effort=launch.get("effort"),
                 permission_mode=launch.get("permission_mode"),

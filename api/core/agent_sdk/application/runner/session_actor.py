@@ -62,8 +62,8 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
 )
 from core.agent_sdk.permission_modes import (
     AVAILABLE_PERMISSION_MODES,
-    SessionPermissionMode,
-    is_available_permission_mode,
+    LaunchPermissionMode,
+    is_launch_permission_mode,
 )
 
 logger = logging.getLogger(__name__)
@@ -177,7 +177,7 @@ class SessionActor:
         self._run_subscriptions: dict[str, _RunSubscription] = {}
         self._active_service_run_id: str | None = None
         self._active_execution_policy: RunExecutionPolicy | None = None
-        self._previous_permission_mode: SessionPermissionMode | None = None
+        self._previous_permission_mode: LaunchPermissionMode | None = None
         self._run_start_lock = asyncio.Lock()
 
         self._session: RuntimeSession | None = None
@@ -198,7 +198,7 @@ class SessionActor:
         # by SetModel/SetPermissionMode control commands. Seeded from the launch
         # options so the first ``runtime_state`` reflects what the container booted
         # with; the actor only tracks the value it has applied.
-        self._permission_mode: SessionPermissionMode | None = getattr(options, "permission_mode", None)
+        self._permission_mode: LaunchPermissionMode | None = getattr(options, "permission_mode", None)
         self._model: str | None = getattr(options, "model", None)
 
         # Run bookkeeping. The SDK/CLI processes turns strictly sequentially
@@ -1239,10 +1239,10 @@ def _raw_permission_mode_from_notice(message: SdkSystemNotice) -> object | None:
     return None
 
 
-def _permission_mode_from_notice(message: SdkSystemNotice) -> SessionPermissionMode | None:
+def _permission_mode_from_notice(message: SdkSystemNotice) -> LaunchPermissionMode | None:
     """Extract a validated durable permission-mode update from a system notice."""
     candidate = _raw_permission_mode_from_notice(message)
-    return candidate if is_available_permission_mode(candidate) else None
+    return candidate if is_launch_permission_mode(candidate) else None
 
 
 def _interaction_payload(request: InteractionRequest) -> dict[str, Any]:

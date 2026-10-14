@@ -6,7 +6,7 @@ from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator, model_validator
 
-from core.agent_sdk.permission_modes import SessionPermissionMode
+from core.agent_sdk.permission_modes import LaunchPermissionMode
 from core.rag.entities.metadata_entities import ConditionValue, SupportedComparisonOperator
 from core.tools.entities.tool_entities import ToolProviderType
 from core.workflow.file_reference import is_canonical_file_reference
@@ -795,9 +795,18 @@ class AppVariableConfig(BaseModel):
 class AgentSoulSdkConfig(BaseModel):
     """Persistable Agent SDK execution knobs without any secret material.
 
-    ``permission_mode`` uses the same closed product contract for Preview and
-    Published sessions. Secrets (e.g. ``api_key``) MUST NOT be stored here; they
-    are resolved at runtime from the tenant-scoped credential store.
+    ``permission_mode`` is the mode a new session starts in. It includes
+    ``dontAsk`` so an unattended agent can deny unapproved tools without
+    prompting. The live in-chat switcher is a smaller set and does not offer
+    ``dontAsk``. Secrets (e.g. ``api_key``) MUST NOT be stored here; they are
+    resolved at runtime from the tenant-scoped credential store.
+
+    ``allowed_tools`` is the historical name of the model-visible tool set (the
+    SDK ``tools`` option). An empty list means the platform default visible set.
+    ``auto_approved_tools`` is the SDK ``allowed_tools`` subset that runs without
+    a prompt. ``None`` means "derive the current default" (visible tools minus
+    the dangerous set). An explicit list, including an empty one, is the user's
+    choice for those visible tools.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -805,8 +814,9 @@ class AgentSoulSdkConfig(BaseModel):
     max_turns: int = Field(default=200, ge=1, le=1000)
     max_budget_tokens: int | None = Field(default=None, ge=1)
     effort: Literal["low", "medium", "high"] = "high"
-    permission_mode: SessionPermissionMode = "default"
+    permission_mode: LaunchPermissionMode = "default"
     allowed_tools: list[str] = Field(default_factory=list)
+    auto_approved_tools: list[str] | None = None
     disallowed_tools: list[str] = Field(default_factory=list)
 
 

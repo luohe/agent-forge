@@ -128,6 +128,7 @@ def test_runtime_env_embeds_launch_config_json() -> None:
         "max_turns": 30,
         "effort": "low",
         "permission_mode": "plan",
+        "auto_approved_tools": None,
     }
 
 
@@ -175,17 +176,37 @@ def test_launch_config_carries_permission_mode() -> None:
 
 
 def test_launch_config_accepts_all_product_permission_modes() -> None:
-    for mode in ("default", "acceptEdits", "plan", "auto", "bypassPermissions"):
+    for mode in ("default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk"):
         assert AgentSoulSdkConfig(permission_mode=mode).permission_mode == mode
 
 
-def test_launch_config_rejects_unavailable_permission_modes() -> None:
+def test_launch_config_rejects_unknown_permission_modes() -> None:
     import pytest
     from pydantic import ValidationError
 
-    for mode in ("dontAsk",):
-        with pytest.raises(ValidationError):
-            AgentSoulSdkConfig(permission_mode=mode)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        AgentSoulSdkConfig(permission_mode="unknown")  # type: ignore[arg-type]
+
+
+def test_launch_config_carries_dont_ask_and_explicit_auto_approved_tools() -> None:
+    config = AgentSoulConfig(
+        model=_model(),
+        sdk=AgentSoulSdkConfig(permission_mode="dontAsk", auto_approved_tools=["Read", "Bash"]),
+    )
+    launch = build_launch_options_config(config)
+    assert launch.permission_mode == "dontAsk"
+    assert launch.auto_approved_tools == ["Read", "Bash"]
+
+
+def test_launch_config_missing_auto_approved_tools_stays_derived() -> None:
+    launch = build_launch_options_config(AgentSoulConfig(model=_model()))
+    assert launch.auto_approved_tools is None
+
+
+def test_launch_config_keeps_empty_auto_approved_tools() -> None:
+    config = AgentSoulConfig(model=_model(), sdk=AgentSoulSdkConfig(auto_approved_tools=[]))
+    launch = build_launch_options_config(config)
+    assert launch.auto_approved_tools == []
 
 
 def test_launch_config_default_permission_mode_is_carried() -> None:

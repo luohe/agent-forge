@@ -91,7 +91,11 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkThinkingDelta,
     SdkToolEvent,
 )
-from core.agent_sdk.permission_modes import SdkPermissionMode, SessionPermissionMode, is_available_permission_mode
+from core.agent_sdk.permission_modes import (
+    LaunchPermissionMode,
+    SdkPermissionMode,
+    is_launch_permission_mode,
+)
 
 # Container-fixed paths (Global Constraints / Task 0 freeze): the session cwd and
 # the Claude config dir are the two persisted mounts; nothing else is writable.
@@ -263,11 +267,13 @@ class RuntimeLaunchRequest:
     first-phase defaults (DEFAULT_TOOLS, no persona append, SDK-default caps), so
     an unconfigured launch is unchanged.
 
-    ``permission_mode`` is the initial permission mode (决策 5). ``allowed_tools``
-    is a historical name carrying the editor-chosen *model-visible* tool set
-    (mapped to the SDK ``tools`` option), NOT the SDK auto-approve subset. The SDK
-    auto-approve subset always excludes dangerous tools so a later runtime switch
-    from bypass to an interactive mode can still reach ``can_use_tool``.
+    ``permission_mode`` is the initial permission mode, including ``dontAsk``.
+    ``allowed_tools`` is a historical name carrying the editor-chosen
+    *model-visible* tool set (mapped to the SDK ``tools`` option).
+    ``auto_approved_tools`` is the SDK auto-approve subset. ``None`` derives the
+    current default, which excludes dangerous tools so a later switch into an
+    interactive mode can still reach ``can_use_tool``. An explicit list is honored
+    for visible tools, including dangerous ones the user chose to pre-approve.
     """
 
     session_id: str
@@ -278,9 +284,10 @@ class RuntimeLaunchRequest:
     extra_env: dict[str, str] = field(default_factory=dict)
     system_prompt_append: str | None = None
     allowed_tools: list[str] | None = None
+    auto_approved_tools: list[str] | None = None
     max_turns: int | None = None
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
-    permission_mode: SessionPermissionMode | None = None
+    permission_mode: LaunchPermissionMode | None = None
     # Dify tool bridge: resolved descriptors (plain dicts) carried from the
     # launch-config JSON, plus an optional container→Node invoker the @tool
     # handlers call to execute the tool in the backend process. Both are None
@@ -297,10 +304,10 @@ class RuntimeLaunchRequest:
     knowledge_eager_invoker: Callable[[list[dict[str, Any]], str], Awaitable[str]] | None = None
 
 
-def _resolve_permission_mode(mode: SessionPermissionMode | str | None) -> SessionPermissionMode:
+def _resolve_permission_mode(mode: LaunchPermissionMode | str | None) -> LaunchPermissionMode:
     """Resolve and validate the initial mode at the container trust boundary."""
     resolved = mode or "bypassPermissions"
-    if not is_available_permission_mode(resolved):
+    if not is_launch_permission_mode(resolved):
         raise ValueError(f"unsupported permission mode: {resolved}")
     return resolved
 
@@ -314,6 +321,26 @@ def _auto_approved_subset(tools: list[str]) -> list[str]:
     callback instead of remaining shadowed by launch-time configuration.
     """
     return [tool for tool in tools if tool not in _DANGEROUS_TOOLS]
+
+
+def _resolve_auto_approved(tools: list[str], explicit: list[str] | None) -> list[str]:
+    """Resolve the SDK auto-approve list for one launch.
+
+    ``None`` keeps the derived default. An explicit list is the user's choice
+    among visible tools. Hidden tools that are not dangerous (todo tracking and
+    background-task helpers) stay auto-approved, because the editor does not
+    show them. Hidden dangerous tools, such as ``ExitPlanMode``, are included
+    only when the explicit list names them.
+    """
+    if explicit is None:
+        return _auto_approved_subset(tools)
+    chosen = set(explicit)
+    visible = set(DEFAULT_TOOLS)
+    return [
+        tool
+        for tool in tools
+        if tool in chosen or (tool not in visible and tool not in _DANGEROUS_TOOLS)
+    ]
 
 
 class _DynamicToolGate:
@@ -369,7 +396,7 @@ def build_options(
     requested = list(request.allowed_tools) if request.allowed_tools else list(DEFAULT_TOOLS)
     tools = _expand_tools(requested)
     mode = _resolve_permission_mode(request.permission_mode)
-    allowed = _auto_approved_subset(tools)
+    allowed = _resolve_auto_approved(tools, request.auto_approved_tools)
     mcp_servers: dict[str, Any] = {}
     dify_invoker = request.dify_tool_invoker
     if request.dify_tools and dify_invoker is not None:

@@ -409,11 +409,12 @@ export type AgentSoulSandboxConfig = {
 
 export type AgentSoulSdkConfig = {
   allowed_tools?: Array<string>
+  auto_approved_tools?: Array<string> | null
   disallowed_tools?: Array<string>
   effort?: 'high' | 'low' | 'medium'
   max_budget_tokens?: number | null
   max_turns?: number
-  permission_mode?: 'acceptEdits' | 'auto' | 'bypassPermissions' | 'default' | 'plan'
+  permission_mode?: 'acceptEdits' | 'auto' | 'bypassPermissions' | 'default' | 'dontAsk' | 'plan'
 }
 
 export type AgentSoulToolsConfig = {

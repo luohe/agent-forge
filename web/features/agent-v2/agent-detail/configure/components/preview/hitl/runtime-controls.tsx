@@ -29,6 +29,7 @@ const PERMISSION_MODE_ICONS: Record<string, string> = {
   plan: 'i-ri-draft-line',
   auto: 'i-ri-robot-2-line',
   bypassPermissions: 'i-ri-key-2-line',
+  dontAsk: 'i-ri-spam-3-line',
 }
 
 export type RuntimeControlsProps = {
@@ -61,6 +62,7 @@ export function RuntimeControls({
     plan: t(($) => $['agentDetail.configure.preview.hitl.runtime.plan']),
     auto: t(($) => $['agentDetail.configure.preview.hitl.runtime.auto']),
     bypassPermissions: t(($) => $['agentDetail.configure.preview.hitl.runtime.bypassPermissions']),
+    dontAsk: t(($) => $['agentDetail.configure.preview.hitl.runtime.dontAsk']),
   }
   const permissionModeDescriptions: Record<string, string> = {
     default: t(($) => $['agentDetail.configure.preview.hitl.runtime.defaultDescription']),
@@ -70,6 +72,7 @@ export function RuntimeControls({
     bypassPermissions: t(
       ($) => $['agentDetail.configure.preview.hitl.runtime.bypassPermissionsDescription'],
     ),
+    dontAsk: t(($) => $['agentDetail.configure.preview.hitl.runtime.dontAskDescription']),
   }
   const allowedModels = useMemo(
     () => runtimeState?.availableModels ?? [],

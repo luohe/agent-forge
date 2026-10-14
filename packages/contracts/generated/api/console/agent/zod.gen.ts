@@ -451,18 +451,21 @@ export const zAgentSoulPromptConfig = z.object({
  *
  * Persistable Agent SDK execution knobs without any secret material.
  *
- * ``permission_mode`` uses the same closed product contract for Preview and
- * Published sessions. Secrets (e.g. ``api_key``) MUST NOT be stored here; they
- * are resolved at runtime from the tenant-scoped credential store.
+ * ``permission_mode`` is the mode a new session starts in. It includes
+ * ``dontAsk`` so an unattended agent can deny unapproved tools without
+ * prompting. The live in-chat switcher is a smaller set and does not offer
+ * ``dontAsk``. Secrets (e.g. ``api_key``) MUST NOT be stored here; they are
+ * resolved at runtime from the tenant-scoped credential store.
  */
 export const zAgentSoulSdkConfig = z.object({
   allowed_tools: z.array(z.string()).optional(),
+  auto_approved_tools: z.array(z.string()).nullish(),
   disallowed_tools: z.array(z.string()).optional(),
   effort: z.enum(['high', 'low', 'medium']).optional().default('high'),
   max_budget_tokens: z.int().gte(1).nullish(),
   max_turns: z.int().gte(1).lte(1000).optional().default(200),
   permission_mode: z
-    .enum(['acceptEdits', 'auto', 'bypassPermissions', 'default', 'plan'])
+    .enum(['acceptEdits', 'auto', 'bypassPermissions', 'default', 'dontAsk', 'plan'])
     .optional()
     .default('default'),
 })

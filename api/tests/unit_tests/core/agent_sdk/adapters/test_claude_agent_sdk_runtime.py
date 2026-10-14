@@ -208,9 +208,41 @@ def test_build_options_defaults_keep_default_tool_set_and_bypass() -> None:
     assert o.max_turns is None
 
 
+def test_build_options_accepts_dont_ask_launch_mode() -> None:
+    options = build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="dontAsk"))
+    assert options.permission_mode == "dontAsk"
+
+
+def test_build_options_honors_explicit_auto_approved_tools() -> None:
+    options = build_options(
+        RuntimeLaunchRequest(
+            session_id="s1",
+            allowed_tools=["Read", "Bash", "Write"],
+            auto_approved_tools=["Read", "Bash"],
+        )
+    )
+    assert "Bash" in options.allowed_tools
+    assert "Read" in options.allowed_tools
+    assert "Write" not in options.allowed_tools
+    assert "TaskCreate" in options.allowed_tools
+
+
+def test_build_options_empty_auto_approved_tools_drops_visible_tools() -> None:
+    options = build_options(
+        RuntimeLaunchRequest(
+            session_id="s1",
+            allowed_tools=["Read", "Bash"],
+            auto_approved_tools=[],
+        )
+    )
+    assert "Read" not in options.allowed_tools
+    assert "Bash" not in options.allowed_tools
+    assert "TaskCreate" in options.allowed_tools
+
+
 def test_build_options_rejects_non_product_permission_mode() -> None:
     with pytest.raises(ValueError, match="unsupported permission mode"):
-        build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="dontAsk"))  # type: ignore[arg-type]
+        build_options(RuntimeLaunchRequest(session_id="s1", permission_mode="unknown"))  # type: ignore[arg-type]
 
 
 def test_build_options_appends_agent_system_prompt_as_preset() -> None:

@@ -1,9 +1,20 @@
 import { createStore } from 'jotai'
 import { describe, expect, it } from 'vitest'
-import { VISIBLE_TOOL_NAMES } from '../../builtin-tools'
+import {
+  VISIBLE_TOOL_NAMES,
+  DEFAULT_NOT_AUTO_APPROVED,
+  defaultAutoApprovedVisibleTools,
+} from '../../builtin-tools'
 import { defaultAgentSoulConfigFormState } from '../../form-state'
 import { agentComposerDraftAtom } from '../../store'
-import { agentComposerEnabledToolsAtom, toggleAgentComposerToolAtom } from '../sdk-tools'
+import {
+  agentComposerAutoApprovedToolsAtom,
+  agentComposerEnabledToolsAtom,
+  agentComposerPermissionModeAtom,
+  setAgentComposerPermissionModeAtom,
+  toggleAgentComposerAutoApprovedToolAtom,
+  toggleAgentComposerToolAtom,
+} from '../sdk-tools'
 
 const freshStore = () => {
   const store = createStore()
@@ -55,5 +66,61 @@ describe('agent composer sdk-tools store', () => {
     store.set(toggleAgentComposerToolAtom, 'Read')
 
     expect(store.get(agentComposerDraftAtom).sdkAllowedTools).toEqual(['Read'])
+  })
+
+  it('shows the current auto-approve default until the user changes it', () => {
+    const store = freshStore()
+    const enabled = store.get(agentComposerEnabledToolsAtom)
+
+    expect(store.get(agentComposerAutoApprovedToolsAtom)).toEqual(
+      new Set(defaultAutoApprovedVisibleTools(enabled)),
+    )
+    expect(store.get(agentComposerDraftAtom).sdkAutoApprovedTools).toBeUndefined()
+    expect(store.get(agentComposerAutoApprovedToolsAtom).has('Read')).toBe(true)
+    expect(store.get(agentComposerAutoApprovedToolsAtom).has('Bash')).toBe(false)
+    for (const name of DEFAULT_NOT_AUTO_APPROVED) {
+      expect(store.get(agentComposerAutoApprovedToolsAtom).has(name)).toBe(false)
+    }
+  })
+
+  it('keeps an explicit auto-approve list when the user includes a tool that asks by default', () => {
+    const store = freshStore()
+    store.set(toggleAgentComposerAutoApprovedToolAtom, 'Bash')
+
+    expect(store.get(agentComposerDraftAtom).sdkAutoApprovedTools).toEqual(
+      expect.arrayContaining(['Read', 'Bash']),
+    )
+    expect(store.get(agentComposerAutoApprovedToolsAtom).has('Bash')).toBe(true)
+  })
+
+  it('returns to the derived auto-approve default after the extra tool is removed', () => {
+    const store = freshStore()
+    store.set(toggleAgentComposerAutoApprovedToolAtom, 'Bash')
+    store.set(toggleAgentComposerAutoApprovedToolAtom, 'Bash')
+
+    expect(store.get(agentComposerDraftAtom).sdkAutoApprovedTools).toBeUndefined()
+  })
+
+  it('drops an auto-approved tool when that tool is turned off', () => {
+    const store = freshStore()
+    store.set(agentComposerDraftAtom, {
+      ...defaultAgentSoulConfigFormState,
+      sdkAutoApprovedTools: ['Read', 'Bash'],
+    })
+
+    store.set(toggleAgentComposerToolAtom, 'Bash')
+
+    expect(store.get(agentComposerDraftAtom).sdkAutoApprovedTools).toEqual(['Read'])
+    expect(store.get(agentComposerAutoApprovedToolsAtom).has('Bash')).toBe(false)
+  })
+
+  it('stores dontAsk as the launch permission mode', () => {
+    const store = freshStore()
+    expect(store.get(agentComposerPermissionModeAtom)).toBe('default')
+
+    store.set(setAgentComposerPermissionModeAtom, 'dontAsk')
+
+    expect(store.get(agentComposerDraftAtom).permissionMode).toBe('dontAsk')
+    expect(store.get(agentComposerPermissionModeAtom)).toBe('dontAsk')
   })
 })

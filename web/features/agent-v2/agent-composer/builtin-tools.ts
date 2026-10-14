@@ -160,3 +160,22 @@ export const VISIBLE_TOOLS: readonly VisibleBuiltinTool[] = BUILTIN_TOOLS.filter
 )
 
 export const VISIBLE_TOOL_NAMES: BuiltinToolName[] = VISIBLE_TOOLS.map((tool) => tool.name)
+
+// Visible tools left out of the default SDK auto-approve subset. Must match
+// claude_agent_sdk_runtime._DANGEROUS_TOOLS. ExitPlanMode is in that set too,
+// but it is hidden and never shown in this editor.
+export const DEFAULT_NOT_AUTO_APPROVED: ReadonlySet<string> = new Set([
+  'Write',
+  'Edit',
+  'Bash',
+  'WebSearch',
+  'WebFetch',
+  'Agent',
+  'AskUserQuestion',
+])
+
+export function defaultAutoApprovedVisibleTools(enabled: ReadonlySet<string>): string[] {
+  return VISIBLE_TOOL_NAMES.filter(
+    (name) => enabled.has(name) && !DEFAULT_NOT_AUTO_APPROVED.has(name),
+  )
+}

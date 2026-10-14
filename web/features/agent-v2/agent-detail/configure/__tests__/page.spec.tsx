@@ -630,6 +630,33 @@ describe('AgentConfigurePage', () => {
       expect(screen.queryByRole('region', { name: 'orchestrate-panel' })).not.toBeInTheDocument()
     })
 
+    it('should keep loading when the cached composer has no soul', async () => {
+      const queryClient = new QueryClient()
+      const refetch = vi.fn()
+      mocks.queryState.composer = {
+        data: {
+          runtime_ready: true,
+          snapshot_id: 'snapshot-1',
+          version: 2,
+        },
+        isFetching: false,
+        isError: false,
+        isPending: false,
+        isSuccess: true,
+        refetch,
+      }
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <AgentConfigurePage agentId="agent-1" />
+        </QueryClientProvider>,
+      )
+
+      expect(screen.getByRole('status', { name: 'appApi.loading' })).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'orchestrate-panel' })).not.toBeInTheDocument()
+      await waitFor(() => expect(refetch).toHaveBeenCalled())
+    })
+
     it('should initialize the composer from the active build draft after its pending check', () => {
       const queryClient = new QueryClient()
       mocks.queryState.composer = {

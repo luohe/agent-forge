@@ -568,13 +568,21 @@ const toSdkConfig = (
   formState: AgentSoulConfigFormState,
   baseConfig?: AgentSoulConfig,
 ): AgentSoulConfig['sdk'] => {
-  const baseSdk = baseConfig?.sdk
-  // undefined whitelist means "keep the container default (full tool set)":
-  // drop the key entirely rather than sending an empty list (which would
-  // wrongly narrow the agent to zero tools). Other sdk fields are backend-
-  // injected (permission_mode/effort/max_turns) and must survive untouched.
-  if (formState.sdkAllowedTools === undefined) return baseSdk
-  return { ...baseSdk, allowed_tools: formState.sdkAllowedTools }
+  const next: NonNullable<AgentSoulConfig['sdk']> = { ...(baseConfig?.sdk ?? {}) }
+  // undefined visible tools means "keep the stored list". An empty stored list
+  // is the container default (full tool set), so a fresh form does not write one.
+  if (formState.sdkAllowedTools !== undefined) next.allowed_tools = formState.sdkAllowedTools
+  // undefined auto-approve means "derive the current default", so a previous
+  // explicit list must be cleared rather than preserved from the base config.
+  if (formState.sdkAutoApprovedTools === undefined) delete next.auto_approved_tools
+  else next.auto_approved_tools = formState.sdkAutoApprovedTools
+  if (formState.permissionMode !== undefined) next.permission_mode = formState.permissionMode
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
+const visibleToolsFromConfig = (tools: string[] | undefined): string[] | undefined => {
+  if (!tools || tools.length === 0) return undefined
+  return tools
 }
 
 export const formStateToAgentSoulConfig = ({
@@ -638,6 +646,8 @@ export const agentSoulConfigToFormState = (
     knowledgeRetrievals: toKnowledgeRetrievalFormState(config),
     envVariables: toEnvVariableFormState(config),
     toolSettings: providerToolState.toolSettings,
-    sdkAllowedTools: config?.sdk?.allowed_tools,
+    sdkAllowedTools: visibleToolsFromConfig(config?.sdk?.allowed_tools),
+    sdkAutoApprovedTools: config?.sdk?.auto_approved_tools ?? undefined,
+    permissionMode: config?.sdk?.permission_mode,
   }
 }

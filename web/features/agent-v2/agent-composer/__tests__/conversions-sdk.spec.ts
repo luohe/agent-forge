@@ -51,4 +51,49 @@ describe('agent composer sdk.allowed_tools round-trip', () => {
 
     expect(formState.sdkAllowedTools).toBeUndefined()
   })
+
+  it('treats an empty stored tool list as the full default set', () => {
+    const formState = agentSoulConfigToFormState({
+      sdk: { allowed_tools: [] },
+    } as AgentSoulConfig)
+
+    expect(formState.sdkAllowedTools).toBeUndefined()
+  })
+
+  it('writes an explicit auto-approve list and dontAsk launch mode', () => {
+    const result = formStateToAgentSoulConfig({
+      formState: {
+        ...defaultAgentSoulConfigFormState,
+        sdkAutoApprovedTools: ['Read', 'Bash'],
+        permissionMode: 'dontAsk',
+      },
+    })
+
+    expect(result.sdk?.auto_approved_tools).toEqual(['Read', 'Bash'])
+    expect(result.sdk?.permission_mode).toBe('dontAsk')
+  })
+
+  it('clears a stored auto-approve override when the form returns to the derived default', () => {
+    const baseConfig = {
+      sdk: { auto_approved_tools: ['Bash'], permission_mode: 'default', effort: 'high' },
+    } as unknown as AgentSoulConfig
+
+    const result = formStateToAgentSoulConfig({
+      baseConfig,
+      formState: { ...defaultAgentSoulConfigFormState, sdkAutoApprovedTools: undefined },
+    })
+
+    expect(result.sdk?.auto_approved_tools).toBeUndefined()
+    expect(result.sdk?.permission_mode).toBe('default')
+    expect(result.sdk?.effort).toBe('high')
+  })
+
+  it('reads auto-approved tools and permission mode back into the form', () => {
+    const formState = agentSoulConfigToFormState({
+      sdk: { auto_approved_tools: [], permission_mode: 'dontAsk' },
+    } as AgentSoulConfig)
+
+    expect(formState.sdkAutoApprovedTools).toEqual([])
+    expect(formState.permissionMode).toBe('dontAsk')
+  })
 })

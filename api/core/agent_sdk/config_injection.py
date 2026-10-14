@@ -29,7 +29,7 @@ import json
 from dataclasses import dataclass
 from typing import Final
 
-from core.agent_sdk.permission_modes import SessionPermissionMode
+from core.agent_sdk.permission_modes import LaunchPermissionMode
 from models.agent_config_entities import AgentSoulConfig
 
 # The env name the in-container Runner reads the model from (agent_runner reads
@@ -62,17 +62,19 @@ class LaunchOptionsConfig:
 
     ``allowed_tools`` is a historical field name: it carries the *model-visible*
     tool set the editor chose (mapped to the SDK ``tools`` option), NOT the SDK's
-    auto-approve subset. ``permission_mode`` is the initial permission mode the
-    container launches with (决策 5): the config field was previously dropped, so
-    the container always ran ``bypassPermissions``; wiring it here is what lets
-    ``can_use_tool`` ever fire.
+    auto-approve subset. ``auto_approved_tools`` is that subset. ``None`` keeps
+    the derived default (every launched tool except the dangerous set). An
+    explicit list is the user's choice for the visible tools; hidden non-dangerous
+    tools stay auto-approved. ``permission_mode`` is the initial permission mode
+    the container launches with, including ``dontAsk`` for unattended agents.
     """
 
     system_prompt_append: str | None = None
     allowed_tools: list[str] | None = None
+    auto_approved_tools: list[str] | None = None
     max_turns: int | None = None
     effort: str | None = None
-    permission_mode: SessionPermissionMode | None = None
+    permission_mode: LaunchPermissionMode | None = None
 
 
 def build_runtime_env(*, config: AgentSoulConfig) -> dict[str, str]:
@@ -158,9 +160,11 @@ def build_launch_options_config(config: AgentSoulConfig) -> LaunchOptionsConfig:
     """Resolve the append-style system prompt, tool whitelist, and SDK caps."""
     system_prompt = config.prompt.system_prompt.strip()
     sdk_config = config.sdk
+    explicit_auto_approved = sdk_config.auto_approved_tools
     return LaunchOptionsConfig(
         system_prompt_append=system_prompt or None,
         allowed_tools=list(sdk_config.allowed_tools) or None,
+        auto_approved_tools=list(explicit_auto_approved) if explicit_auto_approved is not None else None,
         max_turns=sdk_config.max_turns,
         effort=sdk_config.effort,
         permission_mode=sdk_config.permission_mode or None,

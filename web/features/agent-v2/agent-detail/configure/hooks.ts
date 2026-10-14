@@ -3,6 +3,7 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { useQuery } from '@tanstack/react-query'
 import { useAtom, useAtomValue } from 'jotai'
+import { useEffect } from 'react'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   useDefaultModel,
@@ -11,6 +12,10 @@ import {
 import { agentComposerAppFeaturesAtom } from '@/features/agent-v2/agent-composer/store-modules/app-features'
 import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { consoleQuery } from '@/service/client'
+
+export function isComposerSaveResponse(data: unknown): boolean {
+  return !!data && typeof data === 'object' && !('agent_soul' in data) && 'snapshot_id' in data
+}
 
 export function useAgentConfigureData(agentId: string, _selectedVersionId: string | null = null) {
   const agentQuery = useQuery(
@@ -34,7 +39,16 @@ export function useAgentConfigureData(agentId: string, _selectedVersionId: strin
   const activeConfigSnapshot = composerQuery.data?.active_config_snapshot
   const activeVersionId = activeConfigSnapshot?.id ?? null
   const agentSoulConfig = composerQuery.data?.agent_soul
-  const isPending = agentQuery.isPending || composerQuery.isPending
+  // A composer save used to replace this cache with `{snapshot_id, version,
+  // runtime_ready}`, which has no soul. Keep the page on the loading state and
+  // refetch until the real composer payload is back.
+  const composerMissingSoul = composerQuery.isSuccess && isComposerSaveResponse(composerQuery.data)
+  const { isFetching: isComposerFetching, refetch: refetchComposer } = composerQuery
+  useEffect(() => {
+    if (!composerMissingSoul || isComposerFetching) return
+    void refetchComposer()
+  }, [composerMissingSoul, isComposerFetching, refetchComposer])
+  const isPending = agentQuery.isPending || composerQuery.isPending || composerMissingSoul
 
   return {
     agentQuery,
