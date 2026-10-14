@@ -393,7 +393,7 @@ def test_put_composer_success_passes_soul_and_account(app: Flask, monkeypatch: p
     monkeypatch.setattr(
         "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-1"))
     )
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", Mock())
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", Mock())
     api = RosterAgentComposerApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
     soul = {"prompt": {"system_prompt": "hi"}}
@@ -422,7 +422,7 @@ def test_put_composer_triggers_container_rebuild_when_created(app: Flask, monkey
         "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-42"))
     )
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentComposerApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
     payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
@@ -443,7 +443,7 @@ def test_put_composer_noop_does_not_rebuild(app: Flask, monkeypatch: pytest.Monk
         Mock(return_value={"snapshot_id": "snap-1", "version": 3, "runtime_ready": True, "created": False}),
     )
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentComposerApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
     payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
@@ -504,7 +504,7 @@ def test_post_publish_success_returns_published_and_provisions_published_contain
         "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-7"))
     )
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentPublishApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 
@@ -532,7 +532,7 @@ def test_post_publish_always_provisions_even_when_already_published(
         "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-7"))
     )
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentPublishApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 
@@ -548,7 +548,7 @@ def test_post_publish_not_ready_returns_422(app: Flask, monkeypatch: pytest.Monk
         Mock(side_effect=AgentConfigNotReadyError("no active snapshot to publish")),
     )
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentPublishApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 
@@ -580,7 +580,7 @@ def test_post_publish_maps_model_errors_to_stable_codes(
 ) -> None:
     monkeypatch.setattr("controllers.console.agent.roster.publish_agent", Mock(side_effect=service_error))
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentPublishApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 
@@ -599,7 +599,7 @@ def test_post_publish_unreachable_agent_is_not_found(app: Flask, monkeypatch: py
         Mock(side_effect=RosterAgentNotFoundError("agent not found")),
     )
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentPublishApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 
@@ -619,7 +619,7 @@ def test_post_publish_skips_provision_when_app_unresolved(app: Flask, monkeypatc
     )
     monkeypatch.setattr("controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=None))
     delay = Mock()
-    monkeypatch.setattr("controllers.console.agent.roster.refresh_agent_app_instance_config_task.delay", delay)
+    monkeypatch.setattr("controllers.console.agent.roster.queue_agent_app_instance_refresh", delay)
     api = RosterAgentPublishApi()
     current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
 

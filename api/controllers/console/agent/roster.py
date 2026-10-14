@@ -63,7 +63,7 @@ from services.agent_roster_service import (
 from services.app_service import AppService, CreateAppParams
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.feature_service import FeatureService
-from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
 
@@ -447,7 +447,7 @@ class RosterAgentComposerApi(Resource):
         if rebuild_app_id is not None:
             # A composer save is a preview-surface action; the published container is
             # rebuilt on publish (a separate path), so the role is explicit here.
-            refresh_agent_app_instance_config_task.delay(rebuild_app_id, "preview")
+            queue_agent_app_instance_refresh(rebuild_app_id, "preview")
         return dump_response(ComposerSaveResponse, result), 200
 
 
@@ -488,5 +488,5 @@ class RosterAgentPublishApi(Resource):
             app = resolve_runtime_app(session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id))
             publish_app_id = app.id if app is not None else None
         if publish_app_id is not None:
-            refresh_agent_app_instance_config_task.delay(publish_app_id, "published")
+            queue_agent_app_instance_refresh(publish_app_id, "published")
         return dump_response(PublishResponse, result), 200

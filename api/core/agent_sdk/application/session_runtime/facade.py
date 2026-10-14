@@ -393,7 +393,20 @@ class AgentSessionRuntimeFacade:
             self._instances.request_rebuild(identity)
 
     def _heal_container(self, identity: ResolvedRuntimeIdentity, instance: InstanceBinding) -> None:
-        if self._instances.mark_unavailable(instance):
+        """Queue one rebuild when the container this request observed is really gone.
+
+        Recreate claims the next generation before an in-flight request observes
+        the 409. Re-read the row first. A moved generation or an initializing
+        rebuild means this 409 is that rebuild's own wake; marking the row
+        unavailable would make the next task replace the container again.
+        """
+        current = self._instances.resolve(identity)
+        if current is None:
+            self._instances.request_rebuild(identity)
+            return
+        if current.generation != instance.generation or current.status in {"initializing", "maintenance"}:
+            return
+        if self._instances.mark_unavailable(current):
             self._instances.request_rebuild(identity)
 
     def _gateway(self, instance: InstanceBinding) -> SessionGateway:

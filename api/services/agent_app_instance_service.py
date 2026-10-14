@@ -111,6 +111,7 @@ class AgentAppInstanceService:
         apps_root: str = "/data/agent-apps",
         clock: Callable[[], datetime] = naive_utc_now,
         initializing_lease: timedelta = _DEFAULT_INITIALIZING_LEASE,
+        desired_fingerprint: Callable[[str, str], str | None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._redis_state = redis_state
@@ -123,6 +124,7 @@ class AgentAppInstanceService:
         self._apps_root = apps_root.rstrip("/")
         self._clock = clock
         self._initializing_lease = initializing_lease
+        self._desired_fingerprint = desired_fingerprint
 
     def resolve_for_request(
         self,
@@ -564,7 +566,18 @@ class AgentAppInstanceService:
         # create_instance already handles both (fresh insert, or claim+ensure of a
         # non-provisioned row), so delegate. tenant_id is required and comes from the
         # caller's trusted apps-row lookup (api-tenant-boundary).
+        #
+        # A live instance whose applied fingerprint already matches the active
+        # snapshot must not be recreated. Queued duplicates (a drift check and the
+        # 409s it causes) otherwise each claim a new generation after the previous
+        # task has set the row back to ready.
         instance = self.get_instance(app_id, runtime_role=runtime_role, tenant_id=tenant_id)
+        if (
+            instance is not None
+            and instance.status in _PROVISIONED_STATUSES
+            and self._applied_fingerprint_matches(instance, tenant_id)
+        ):
+            return instance
         if instance is None or instance.status not in _PROVISIONED_STATUSES:
             return self.create_instance(app_id=app_id, tenant_id=tenant_id, runtime_role=runtime_role)
         generation = self.claim_generation(
@@ -605,6 +618,23 @@ class AgentAppInstanceService:
             data_path=instance.local_data_path,
             generation=generation,
         )
+
+    def _applied_fingerprint_matches(self, instance: ResolvedInstance, tenant_id: str) -> bool:
+        """True when this live instance was already built from the desired snapshot.
+
+        A missing applied fingerprint is unknown, not a match, so a bare ensure can
+        still be rebuilt once a snapshot exists. Comparison failures fall through
+        to the rebuild rather than leaving a stale container in place.
+        """
+        applied = instance.applied_config_fingerprint
+        if not applied or self._desired_fingerprint is None:
+            return False
+        try:
+            desired = self._desired_fingerprint(instance.app_id, tenant_id)
+        except Exception:
+            logger.exception("desired config fingerprint lookup failed for app %s", instance.app_id)
+            return False
+        return desired is not None and desired == applied
 
 
 def _instance_key(app_id: str | RuntimeInstanceKey, runtime_role: RuntimeRole) -> RuntimeInstanceKey:

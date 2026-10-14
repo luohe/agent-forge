@@ -184,9 +184,9 @@ def _queue_provision(app_id: str, runtime_role: RuntimeRole) -> None:
 
 
 def _queue_rebuild(app_id: str, runtime_role: RuntimeRole) -> None:
-    from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+    from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
 
     try:
-        refresh_agent_app_instance_config_task.delay(app_id, runtime_role.value)
+        queue_agent_app_instance_refresh(app_id, runtime_role.value)
     except Exception:
         logger.exception("Failed to queue rebuild for app %s (role %s)", app_id, runtime_role.value)

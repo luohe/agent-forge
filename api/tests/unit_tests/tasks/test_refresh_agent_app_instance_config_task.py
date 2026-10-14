@@ -10,10 +10,63 @@ never lets a rebuild failure escape as an unhandled retry storm.
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from services.agent_node_scheduler import NoAvailableNode
+
+
+def test_queue_refresh_collapses_duplicate_enqueues(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from extensions.ext_redis import redis_client
+    from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
+
+    delay = Mock()
+    monkeypatch.setattr(task_module.refresh_agent_app_instance_config_task, "delay", delay)
+    redis_client.set.side_effect = [True, None]
+
+    assert queue_agent_app_instance_refresh("app-1", "published") is True
+    assert queue_agent_app_instance_refresh("app-1", "published") is False
+
+    delay.assert_called_once_with("app-1", "published")
+    redis_client.set.assert_called_with(
+        "agent_app_instance_rebuild:app-1:published", "1", nx=True, ex=120
+    )
+
+
+def test_queue_refresh_releases_slot_when_enqueue_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from extensions.ext_redis import redis_client
+    from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
+
+    delay = Mock(side_effect=RuntimeError("broker down"))
+    monkeypatch.setattr(task_module.refresh_agent_app_instance_config_task, "delay", delay)
+    redis_client.set.side_effect = None
+    redis_client.set.return_value = True
+
+    with pytest.raises(RuntimeError, match="broker down"):
+        queue_agent_app_instance_refresh("app-1", "preview")
+
+    redis_client.delete.assert_called_once_with("agent_app_instance_rebuild:app-1:preview")
+
+
+def test_refresh_task_releases_rebuild_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from extensions.ext_redis import redis_client
+    from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+
+    class _Service:
+        def refresh_config(self, *, app_id: str, tenant_id: str, runtime_role: RuntimeRole):
+            return None
+
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "build_provisioning_instance_service", lambda: _Service())
+
+    refresh_agent_app_instance_config_task.run("app-1", "published")
+
+    redis_client.delete.assert_called_once_with("agent_app_instance_rebuild:app-1:published")
 
 
 def test_refresh_task_uses_agent_app_queue() -> None:

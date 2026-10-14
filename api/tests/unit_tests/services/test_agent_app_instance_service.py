@@ -40,6 +40,7 @@ def _seed_instance(
     generation=0,
     runtime_role=RuntimeRole.PREVIEW,
     local_data_path=None,
+    applied_config_fingerprint=None,
 ):
     with session_factory() as session:
         inst = AgentAppInstance(
@@ -50,6 +51,7 @@ def _seed_instance(
             status=status,
             generation=generation,
             local_data_path=local_data_path or f"/data/agent-apps/{app_id}",
+            applied_config_fingerprint=applied_config_fingerprint,
         )
         session.add(inst)
         if session.get(Node, node_id) is None:
@@ -631,6 +633,69 @@ def test_refresh_config_destroys_then_reensures_keeping_row(session_factory) -> 
     with session_factory() as session:
         # The instance row survives — only the container is replaced.
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
+
+
+def test_refresh_config_skips_recreate_when_live_fingerprint_matches(session_factory) -> None:
+    # A second queued rebuild observes the fingerprint the first task already
+    # wrote. It must return the live row instead of claiming another generation.
+    app_id = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        status=AppInstanceStatus.READY,
+        generation=4,
+        applied_config_fingerprint="fingerprint-current",
+    )
+    ensured: list[str] = []
+    destroyed: list[str] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=lambda operation: ensured.append(operation.key.app_id),
+        node_recreate=lambda operation: destroyed.append(operation.key.app_id),
+        desired_fingerprint=lambda _app_id, _tenant_id: "fingerprint-current",
+    )
+
+    resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
+
+    assert destroyed == []
+    assert ensured == []
+    assert resolved is not None
+    assert resolved.generation == 4
+    assert resolved.status == AppInstanceStatus.READY
+
+
+def test_refresh_config_still_ensures_unavailable_instance_when_fingerprint_matches(session_factory) -> None:
+    # A matching fingerprint only means the config is current. An unavailable row
+    # has no container, so refresh must still provision one.
+    app_id = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        status=AppInstanceStatus.UNAVAILABLE,
+        generation=3,
+        applied_config_fingerprint="fingerprint-current",
+    )
+    ensured: list[str] = []
+    destroyed: list[str] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: ensured.append(operation.key.app_id),
+        node_recreate=lambda operation: destroyed.append(operation.key.app_id),
+        desired_fingerprint=lambda _app_id, _tenant_id: "fingerprint-current",
+    )
+
+    resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
+
+    assert destroyed == []
+    assert ensured == [app_id]
+    assert resolved is not None
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.generation == 4
 
 
 def test_refresh_config_provisions_when_no_instance_yet(session_factory) -> None:

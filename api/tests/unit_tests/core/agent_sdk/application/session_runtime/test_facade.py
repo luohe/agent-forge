@@ -265,6 +265,39 @@ def test_container_gone_rebuilds_only_after_generation_fenced_transition() -> No
     instances.request_rebuild.assert_called_once_with(_identity())
 
 
+def test_container_gone_after_generation_moved_does_not_heal() -> None:
+    # The 409 belongs to the generation this request read. A rebuild that already
+    # claimed the next generation must not be marked unavailable or queued again.
+    observed = _instance(generation=3)
+    current = _instance(generation=4)
+    facade, _, _, instances, _, gateway = _facade(instance=observed)
+    instances.resolve.side_effect = [observed, current]
+    gateway.send.side_effect = RuntimeContainerGone("app-a")
+
+    with pytest.raises(InstanceInitializing):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.mark_unavailable.assert_not_called()
+    instances.request_rebuild.assert_not_called()
+
+
+def test_container_gone_while_rebuild_is_initializing_does_not_heal() -> None:
+    observed = _instance(generation=3)
+    current = _instance(status="initializing", generation=3)
+    facade, _, _, instances, _, gateway = _facade(instance=observed)
+    instances.resolve.side_effect = [observed, current]
+    gateway.list_sessions.side_effect = RuntimeContainerGone("app-a")
+
+    assert facade.list_sessions(_request()) == []
+
+    instances.mark_unavailable.assert_not_called()
+    instances.request_rebuild.assert_not_called()
+
+
 def test_stale_container_gone_transition_does_not_enqueue_duplicate_rebuild() -> None:
     facade, _, _, instances, _, gateway = _facade(instance=_instance())
     gateway.send.side_effect = RuntimeContainerGone("app-a")

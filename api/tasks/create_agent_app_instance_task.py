@@ -186,6 +186,56 @@ def _attach_knowledge_tools(
     )
 
 
+_REBUILD_LOCK_TTL_SECONDS = 120
+
+
+def _rebuild_lock_key(app_id: str, runtime_role: str) -> str:
+    return f"agent_app_instance_rebuild:{app_id}:{runtime_role}"
+
+
+def queue_agent_app_instance_refresh(app_id: str, runtime_role: str) -> bool:
+    """Enqueue one rebuild for this app and role.
+
+    Parallel session, workspace, and event requests all observe the same stale
+    fingerprint before the worker claims a generation. Without this slot each of
+    them calls ``delay``, and the worker runs every task to a new container.
+    """
+    from extensions.ext_redis import redis_client
+
+    key = _rebuild_lock_key(app_id, runtime_role)
+    if not redis_client.set(key, "1", nx=True, ex=_REBUILD_LOCK_TTL_SECONDS):
+        logger.info("agent app rebuild already queued for %s/%s", app_id, runtime_role)
+        return False
+    try:
+        refresh_agent_app_instance_config_task.delay(app_id, runtime_role)
+    except Exception:
+        redis_client.delete(key)
+        raise
+    return True
+
+
+def release_agent_app_instance_refresh(app_id: str, runtime_role: str) -> None:
+    """Drop the single-flight slot so a later config change can rebuild again."""
+    from extensions.ext_redis import redis_client
+
+    redis_client.delete(_rebuild_lock_key(app_id, runtime_role))
+
+
+def resolve_desired_config_fingerprint(*, app_id: str, tenant_id: str) -> str | None:
+    """Fingerprint of the active snapshot, without building container env.
+
+    Drift no-op compares this with the fingerprint the live instance already
+    applied. Loading the snapshot here must not warm embeddings or talk to the
+    plugin daemon; that work belongs to the rebuild that actually runs.
+    """
+    from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
+
+    snapshot = _load_active_snapshot(app_id, tenant_id)
+    if snapshot is None:
+        return None
+    return config_fingerprint(snapshot.config_snapshot_dict)
+
+
 def resolve_provisioning_config(*, app_id: str, tenant_id: str) -> ResolvedProvisioningConfig:
     """Resolve env and applied identity atomically from the same snapshot object."""
     from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
@@ -335,6 +385,9 @@ def build_provisioning_instance_service():
         node_ensure=_make_node_ensure(client_factory=client_factory),
         node_recreate=_make_node_recreate(client_factory=client_factory),
         apps_root=dify_config.AGENT_NODE_APPS_ROOT,
+        desired_fingerprint=lambda refresh_app_id, refresh_tenant_id: resolve_desired_config_fingerprint(
+            app_id=refresh_app_id, tenant_id=refresh_tenant_id
+        ),
     )
 
 
@@ -358,16 +411,19 @@ def refresh_agent_app_instance_config_task(self, app_id: str, runtime_role: str 
     from services.agent_node_scheduler import NoAvailableNode
 
     role = _coerce_runtime_role(runtime_role)
-    tenant_id = _resolve_tenant_id(app_id)
-    if tenant_id is None:
-        # App was deleted between save and execution — nothing to rebuild.
-        logger.info("refresh_agent_app_instance_config_task: app %s no longer exists, skipping", app_id)
-        return
-
-    service = build_provisioning_instance_service()
     try:
-        service.refresh_config(app_id=app_id, tenant_id=tenant_id, runtime_role=role)
-    except NoAvailableNode:
-        # Non-blocking: no online node right now. A later lazy trigger rebuilds.
-        logger.info("refresh_agent_app_instance_config_task: no available node for app %s, deferring", app_id)
-        return
+        tenant_id = _resolve_tenant_id(app_id)
+        if tenant_id is None:
+            # App was deleted between save and execution — nothing to rebuild.
+            logger.info("refresh_agent_app_instance_config_task: app %s no longer exists, skipping", app_id)
+            return
+
+        service = build_provisioning_instance_service()
+        try:
+            service.refresh_config(app_id=app_id, tenant_id=tenant_id, runtime_role=role)
+        except NoAvailableNode:
+            # Non-blocking: no online node right now. A later lazy trigger rebuilds.
+            logger.info("refresh_agent_app_instance_config_task: no available node for app %s, deferring", app_id)
+            return
+    finally:
+        release_agent_app_instance_refresh(app_id, role.value)
