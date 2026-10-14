@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -102,6 +103,34 @@ def test_list_paginates_with_has_more(monkeypatch: pytest.MonkeyPatch, sqlite_se
 
     assert len(page1) == 2
     assert has_more is True
+
+
+def test_list_honors_created_time_sort(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    older = _create_agent_app(sqlite_session, "tenant-1", "older")
+    newer = _create_agent_app(sqlite_session, "tenant-1", "newer")
+    older.created_at = datetime(2026, 1, 1)
+    older.updated_at = datetime(2026, 8, 1)
+    newer.created_at = datetime(2026, 6, 1)
+    newer.updated_at = datetime(2026, 2, 1)
+    sqlite_session.commit()
+
+    kwargs = {
+        "session": sqlite_session,
+        "tenant_id": "tenant-1",
+        "limit": 30,
+        "page": 1,
+        "name": None,
+        "is_created_by_me": False,
+        "account_id": "account-1",
+    }
+    modified, _ = agent_roster_service.list_roster_agents(**kwargs, sort_by="last_modified")
+    recent, _ = agent_roster_service.list_roster_agents(**kwargs, sort_by="recently_created")
+    earliest, _ = agent_roster_service.list_roster_agents(**kwargs, sort_by="earliest_created")
+
+    assert [agent.name for agent in modified] == ["older", "newer"]
+    assert [agent.name for agent in recent] == ["newer", "older"]
+    assert [agent.name for agent in earliest] == ["older", "newer"]
 
 
 def test_get_roster_agent_returns_agent_for_owning_tenant(

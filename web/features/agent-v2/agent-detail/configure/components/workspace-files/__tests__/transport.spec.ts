@@ -1,4 +1,4 @@
-import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
+import type { WorkspaceEntryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPreviewWorkspaceTransport, createPublishedWorkspaceTransport } from '../transport'
 

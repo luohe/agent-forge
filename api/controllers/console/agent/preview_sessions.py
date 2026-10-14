@@ -16,14 +16,19 @@ from controllers.common.agent_session_wire import (
     ATTACHMENT_UPLOAD_PARAMS,
     AgentMessageAckResponse,
     AgentMessagePayload,
+    AgentSessionListResponse,
     AttachmentContentQuery,
     AttachmentErrorResponse,
     AttachmentUploadResponse,
+    ConsoleSessionCreatedResponse,
+    ConsoleSessionDetailResponse,
+    SessionAcceptedResponse,
+    SessionResolveResponse,
     encode_session_event,
     message_text_exceeds_limit,
 )
 from controllers.common.errors import NoFileUploadedError, TooManyFilesError
-from controllers.common.fields import BinaryFileResponse
+from controllers.common.fields import BinaryFileResponse, EventStreamResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.error import (
@@ -127,13 +132,27 @@ class PreviewModelPayload(BaseModel):
     model: str | None = None
 
 
-register_schema_models(console_ns, PreviewMessagePayload, AttachmentContentQuery)
+register_schema_models(
+    console_ns,
+    PreviewMessagePayload,
+    PreviewStopPayload,
+    PreviewResolveInteractionPayload,
+    PreviewSessionPermissionModePayload,
+    PreviewModelPayload,
+    AttachmentContentQuery,
+)
 register_response_schema_models(
     console_ns,
     AttachmentUploadResponse,
     AgentMessageAckResponse,
     AttachmentErrorResponse,
     BinaryFileResponse,
+    ConsoleSessionCreatedResponse,
+    AgentSessionListResponse,
+    ConsoleSessionDetailResponse,
+    SessionAcceptedResponse,
+    SessionResolveResponse,
+    EventStreamResponse,
 )
 
 
@@ -220,6 +239,7 @@ def _sse_response(stream: Callable[[], Iterator[str]]) -> Response:
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions")
 class PreviewSessionListApi(Resource):
+    @console_ns.response(201, "Preview session created", console_ns.models[ConsoleSessionCreatedResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -230,6 +250,7 @@ class PreviewSessionListApi(Resource):
         )
         return {"session_id": summary.session_id}, 201
 
+    @console_ns.response(200, "Preview sessions listed", console_ns.models[AgentSessionListResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -274,6 +295,8 @@ class PreviewSessionMessagesApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/events")
 class PreviewSessionEventsApi(Resource):
+    @console_ns.doc(produces=["text/event-stream"])
+    @console_ns.response(200, "Preview session event stream", console_ns.models[EventStreamResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -301,6 +324,8 @@ class PreviewSessionEventsApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/stop")
 class PreviewSessionStopApi(Resource):
+    @console_ns.expect(console_ns.models[PreviewStopPayload.__name__])
+    @console_ns.response(200, "Preview run stop requested", console_ns.models[SessionAcceptedResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -319,6 +344,8 @@ class PreviewSessionStopApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/interactions/<request_id>/resolve")
 class PreviewSessionResolveInteractionApi(Resource):
+    @console_ns.expect(console_ns.models[PreviewResolveInteractionPayload.__name__])
+    @console_ns.response(200, "Interaction resolved", console_ns.models[SessionResolveResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -338,6 +365,8 @@ class PreviewSessionResolveInteractionApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/runtime/permission-mode")
 class PreviewSessionPermissionModeApi(Resource):
+    @console_ns.expect(console_ns.models[PreviewSessionPermissionModePayload.__name__])
+    @console_ns.response(200, "Permission mode updated", console_ns.models[SessionAcceptedResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -357,6 +386,8 @@ class PreviewSessionPermissionModeApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/runtime/model")
 class PreviewSessionModelApi(Resource):
+    @console_ns.expect(console_ns.models[PreviewModelPayload.__name__])
+    @console_ns.response(200, "Session model updated", console_ns.models[SessionAcceptedResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -376,6 +407,7 @@ class PreviewSessionModelApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>")
 class PreviewSessionDetailApi(Resource):
+    @console_ns.response(200, "Preview session detail", console_ns.models[ConsoleSessionDetailResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required

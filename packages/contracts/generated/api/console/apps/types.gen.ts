@@ -542,6 +542,72 @@ export type TraceConfigPayload = {
   tracing_provider: string
 }
 
+export type TriggerEnablePayload = {
+  enable_trigger: boolean
+  trigger_id: string
+}
+
+export type AppTriggerResponse = {
+  created_at?: number | null
+  cron_expression?: string | null
+  event_name?: string | null
+  frequency?: string | null
+  id: string
+  mode?: string | null
+  next_run_at?: number | null
+  prompt?: string | null
+  provider_name?: string | null
+  source_id?: string | null
+  status: AppTriggerStatus
+  timezone?: string | null
+  title: string
+  trigger_type: string
+  updated_at?: number | null
+  visual_config?: {
+    [key: string]: unknown
+  } | null
+  webhook_debug_url?: string | null
+  webhook_url?: string | null
+}
+
+export type PluginTriggerCreatePayload = {
+  event_name?: string | null
+  prompt: string
+  subscription_id: string
+  title?: string | null
+}
+
+export type PluginTriggerUpdatePayload = {
+  event_name?: string | null
+  prompt?: string | null
+  title?: string | null
+}
+
+export type ScheduleCreatePayload = {
+  cron_expression?: string | null
+  frequency?: 'daily' | 'hourly' | 'monthly' | 'weekly' | null
+  mode?: 'cron' | 'visual'
+  prompt: string
+  timezone?: string
+  title?: string | null
+  visual_config?: VisualConfig | null
+}
+
+export type ScheduleUpdatePayload = {
+  cron_expression?: string | null
+  frequency?: 'daily' | 'hourly' | 'monthly' | 'weekly' | null
+  mode?: 'cron' | 'visual'
+  prompt?: string | null
+  timezone?: string | null
+  title?: string | null
+  visual_config?: VisualConfig | null
+}
+
+export type WebhookUpdatePayload = {
+  prompt?: string | null
+  title?: string | null
+}
+
 export type ApiKeyList = {
   data: Array<ApiKeyItem>
 }
@@ -905,6 +971,15 @@ export type TextToSpeechVoiceResponse = {
   value: string
 }
 
+export type AppTriggerStatus = 'disabled' | 'enabled' | 'rate_limited' | 'unauthorized'
+
+export type VisualConfig = {
+  monthly_days?: Array<unknown> | null
+  on_minute?: number | null
+  time?: string | null
+  weekdays?: Array<string> | null
+}
+
 export type ModelConfigPartial = {
   created_at?: number | null
   created_by?: string | null
@@ -1092,7 +1167,10 @@ export type ToolProviderEntity = {
 }
 
 export type TriggerProviderEntity = {
-  [key: string]: unknown
+  events?: Array<EventEntity>
+  identity: TriggerProviderIdentity
+  subscription_constructor?: SubscriptionConstructor | null
+  subscription_schema?: Array<ProviderConfig>
 }
 
 export type AgentStrategyProviderIdentity = {
@@ -1198,6 +1276,31 @@ export type ToolProviderIdentity = {
   label: CoreToolsEntitiesCommonEntitiesI18nObject
   name: string
   tags?: Array<ToolLabelEnum> | null
+}
+
+export type EventEntity = {
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  identity: EventIdentity
+  output_schema?: {
+    [key: string]: unknown
+  } | null
+  parameters?: Array<EventParameter>
+}
+
+export type TriggerProviderIdentity = {
+  author: string
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  icon?: string | null
+  icon_dark?: string | null
+  label: CoreToolsEntitiesCommonEntitiesI18nObject
+  name: string
+  tags?: Array<string>
+}
+
+export type SubscriptionConstructor = {
+  credentials_schema?: Array<ProviderConfig>
+  oauth_schema?: OAuthSchema | null
+  parameters?: Array<EventParameter>
 }
 
 export type ToolLabelEnum =
@@ -1345,6 +1448,30 @@ export type Tool = {
   enabled?: boolean | null
 }
 
+export type EventIdentity = {
+  author: string
+  label: I18nObject
+  name: string
+  provider?: string | null
+}
+
+export type EventParameter = {
+  auto_generate?: PluginParameterAutoGenerate | null
+  default?: number | number | string | Array<unknown> | null
+  description?: I18nObject | null
+  label: I18nObject
+  max?: number | number | null
+  min?: number | number | null
+  multiple?: boolean
+  name: string
+  options?: Array<PluginParameterOption> | null
+  precision?: number | null
+  required?: boolean
+  scope?: string | null
+  template?: PluginParameterTemplate | null
+  type: EventParameterType
+}
+
 export type FormOption = {
   label: GraphonModelRuntimeEntitiesCommonEntitiesI18nObject
   show_on?: Array<FormShowOnObject>
@@ -1359,6 +1486,36 @@ export type FormShowOnObject = {
 export type FormType = 'radio' | 'secret-input' | 'select' | 'switch' | 'text-input'
 
 export type ParameterType = 'boolean' | 'float' | 'int' | 'string' | 'text'
+
+export type PluginParameterAutoGenerate = {
+  type: PluginParameterAutoGenerateType
+}
+
+export type PluginParameterOption = {
+  icon?: string | null
+  label: I18nObject
+  value: string
+}
+
+export type PluginParameterTemplate = {
+  enabled?: boolean
+}
+
+export type EventParameterType =
+  | 'app-selector'
+  | 'array'
+  | 'boolean'
+  | 'checkbox'
+  | 'dynamic-select'
+  | 'file'
+  | 'files'
+  | 'model-selector'
+  | 'number'
+  | 'object'
+  | 'select'
+  | 'string'
+
+export type PluginParameterAutoGenerateType = 'prompt_instruction'
 
 export type AppPaginationWritable = {
   data: Array<AppPartialWritable>
@@ -1468,10 +1625,6 @@ export type RecentAppResponseWritable = {
   name: string
   permission_keys?: Array<string>
   updated_at: number
-}
-
-export type TriggerProviderEntityWritable = {
-  [key: string]: unknown
 }
 
 export type GetAppsData = {
@@ -2937,6 +3090,221 @@ export type PostAppsByAppIdTraceConfigResponses = {
 
 export type PostAppsByAppIdTraceConfigResponse =
   PostAppsByAppIdTraceConfigResponses[keyof PostAppsByAppIdTraceConfigResponses]
+
+export type PostAppsByAppIdTriggerEnableData = {
+  body: TriggerEnablePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-enable'
+}
+
+export type PostAppsByAppIdTriggerEnableErrors = {
+  404: unknown
+}
+
+export type PostAppsByAppIdTriggerEnableResponses = {
+  200: AppTriggerResponse
+}
+
+export type PostAppsByAppIdTriggerEnableResponse =
+  PostAppsByAppIdTriggerEnableResponses[keyof PostAppsByAppIdTriggerEnableResponses]
+
+export type GetAppsByAppIdTriggersData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers'
+}
+
+export type GetAppsByAppIdTriggersResponses = {
+  200: AppTriggerResponse
+}
+
+export type GetAppsByAppIdTriggersResponse =
+  GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
+
+export type PostAppsByAppIdTriggersPluginData = {
+  body: PluginTriggerCreatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/plugin'
+}
+
+export type PostAppsByAppIdTriggersPluginResponses = {
+  201: AppTriggerResponse
+}
+
+export type PostAppsByAppIdTriggersPluginResponse =
+  PostAppsByAppIdTriggersPluginResponses[keyof PostAppsByAppIdTriggersPluginResponses]
+
+export type DeleteAppsByAppIdTriggersPluginByTriggerIdData = {
+  body?: never
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/plugin/{trigger_id}'
+}
+
+export type DeleteAppsByAppIdTriggersPluginByTriggerIdErrors = {
+  404: unknown
+}
+
+export type DeleteAppsByAppIdTriggersPluginByTriggerIdResponses = {
+  204: void
+}
+
+export type DeleteAppsByAppIdTriggersPluginByTriggerIdResponse =
+  DeleteAppsByAppIdTriggersPluginByTriggerIdResponses[keyof DeleteAppsByAppIdTriggersPluginByTriggerIdResponses]
+
+export type PutAppsByAppIdTriggersPluginByTriggerIdData = {
+  body: PluginTriggerUpdatePayload
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/plugin/{trigger_id}'
+}
+
+export type PutAppsByAppIdTriggersPluginByTriggerIdErrors = {
+  404: unknown
+}
+
+export type PutAppsByAppIdTriggersPluginByTriggerIdResponses = {
+  200: AppTriggerResponse
+}
+
+export type PutAppsByAppIdTriggersPluginByTriggerIdResponse =
+  PutAppsByAppIdTriggersPluginByTriggerIdResponses[keyof PutAppsByAppIdTriggersPluginByTriggerIdResponses]
+
+export type PostAppsByAppIdTriggersScheduleData = {
+  body: ScheduleCreatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/schedule'
+}
+
+export type PostAppsByAppIdTriggersScheduleErrors = {
+  400: unknown
+}
+
+export type PostAppsByAppIdTriggersScheduleResponses = {
+  201: AppTriggerResponse
+}
+
+export type PostAppsByAppIdTriggersScheduleResponse =
+  PostAppsByAppIdTriggersScheduleResponses[keyof PostAppsByAppIdTriggersScheduleResponses]
+
+export type DeleteAppsByAppIdTriggersScheduleByScheduleIdData = {
+  body?: never
+  path: {
+    app_id: string
+    schedule_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/schedule/{schedule_id}'
+}
+
+export type DeleteAppsByAppIdTriggersScheduleByScheduleIdErrors = {
+  404: unknown
+}
+
+export type DeleteAppsByAppIdTriggersScheduleByScheduleIdResponses = {
+  204: void
+}
+
+export type DeleteAppsByAppIdTriggersScheduleByScheduleIdResponse =
+  DeleteAppsByAppIdTriggersScheduleByScheduleIdResponses[keyof DeleteAppsByAppIdTriggersScheduleByScheduleIdResponses]
+
+export type PutAppsByAppIdTriggersScheduleByScheduleIdData = {
+  body: ScheduleUpdatePayload
+  path: {
+    app_id: string
+    schedule_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/schedule/{schedule_id}'
+}
+
+export type PutAppsByAppIdTriggersScheduleByScheduleIdErrors = {
+  400: unknown
+  404: unknown
+}
+
+export type PutAppsByAppIdTriggersScheduleByScheduleIdResponses = {
+  200: AppTriggerResponse
+}
+
+export type PutAppsByAppIdTriggersScheduleByScheduleIdResponse =
+  PutAppsByAppIdTriggersScheduleByScheduleIdResponses[keyof PutAppsByAppIdTriggersScheduleByScheduleIdResponses]
+
+export type PostAppsByAppIdTriggersWebhookData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/webhook'
+}
+
+export type PostAppsByAppIdTriggersWebhookResponses = {
+  201: AppTriggerResponse
+}
+
+export type PostAppsByAppIdTriggersWebhookResponse =
+  PostAppsByAppIdTriggersWebhookResponses[keyof PostAppsByAppIdTriggersWebhookResponses]
+
+export type DeleteAppsByAppIdTriggersWebhookByWebhookIdData = {
+  body?: never
+  path: {
+    app_id: string
+    webhook_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/webhook/{webhook_id}'
+}
+
+export type DeleteAppsByAppIdTriggersWebhookByWebhookIdErrors = {
+  404: unknown
+}
+
+export type DeleteAppsByAppIdTriggersWebhookByWebhookIdResponses = {
+  204: void
+}
+
+export type DeleteAppsByAppIdTriggersWebhookByWebhookIdResponse =
+  DeleteAppsByAppIdTriggersWebhookByWebhookIdResponses[keyof DeleteAppsByAppIdTriggersWebhookByWebhookIdResponses]
+
+export type PutAppsByAppIdTriggersWebhookByWebhookIdData = {
+  body: WebhookUpdatePayload
+  path: {
+    app_id: string
+    webhook_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/webhook/{webhook_id}'
+}
+
+export type PutAppsByAppIdTriggersWebhookByWebhookIdErrors = {
+  404: unknown
+}
+
+export type PutAppsByAppIdTriggersWebhookByWebhookIdResponses = {
+  200: AppTriggerResponse
+}
+
+export type PutAppsByAppIdTriggersWebhookByWebhookIdResponse =
+  PutAppsByAppIdTriggersWebhookByWebhookIdResponses[keyof PutAppsByAppIdTriggersWebhookByWebhookIdResponses]
 
 export type GetAppsByResourceIdApiKeysData = {
   body?: never

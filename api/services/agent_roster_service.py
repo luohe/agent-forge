@@ -72,20 +72,21 @@ def list_roster_agents(
     is_created_by_me: bool,
     account_id: str,
 ) -> tuple[list[Agent], bool]:
-    """Return one page of roster agents plus a has_more flag.
-
-    ``sort_by`` currently orders by last-modified; the parameter is accepted
-    for forward compatibility with the roster toolbar.
-    """
+    """Return one page of roster agents plus a has_more flag."""
+    order_by = {
+        "last_modified": Agent.updated_at.desc(),
+        "recently_created": Agent.created_at.desc(),
+        "earliest_created": Agent.created_at.asc(),
+    }.get(sort_by)
+    if order_by is None:
+        raise ValueError(f"unsupported sort_by: {sort_by}")
     conditions = _roster_conditions(tenant_id)
     if name:
         conditions.append(Agent.name.ilike(f"%{name}%"))
     if is_created_by_me:
         conditions.append(Agent.created_by == account_id)
 
-    statement = (
-        select(Agent).where(*conditions).order_by(Agent.updated_at.desc()).limit(limit + 1).offset((page - 1) * limit)
-    )
+    statement = select(Agent).where(*conditions).order_by(order_by).limit(limit + 1).offset((page - 1) * limit)
     rows = list(session.scalars(statement).all())
     has_more = len(rows) > limit
     return rows[:limit], has_more
@@ -266,9 +267,7 @@ def _soul_is_runnable(config: AgentSoulConfig) -> bool:
 def _sync_publish_flag(*, agent: Agent, snapshot: AgentConfigSnapshot | None, draft_dict: dict) -> None:
     """Keep the dirty flag aligned with the draft without moving the published pointer."""
     agent.active_config_is_published = bool(
-        agent.active_config_has_model
-        and snapshot is not None
-        and snapshot.config_snapshot_dict == draft_dict
+        agent.active_config_has_model and snapshot is not None and snapshot.config_snapshot_dict == draft_dict
     )
 
 

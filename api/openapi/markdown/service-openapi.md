@@ -19,6 +19,35 @@ Service operations
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [IndexInfoResponse](#indexinforesponse)<br> |
 
+### [POST] /chat-messages/{session_id}/runs/{run_id}/interactions/{request_id}/resolve
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| request_id | path |  | Yes | string |
+| run_id | path |  | Yes | string |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied |
+
+### [POST] /chat-messages/{session_id}/runs/{run_id}/stop
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| run_id | path |  | Yes | string |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied |
+
 ### ~~[POST] /datasets/{dataset_id}/document/create_by_text~~
 
 ***DEPRECATED***
@@ -318,7 +347,7 @@ Send a request to the chat application.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [ChatRequestPayloadWithUser](#chatrequestpayloadwithuser)<br> |
+|  Yes | **application/json**: [ChatOrAgentRequestPayloadWithUser](#chatoragentrequestpayloadwithuser)<br> |
 
 #### Responses
 
@@ -382,77 +411,6 @@ Get next questions suggestions for the current message.
 | 404 | `not_found` : Message does not exist. |  |
 | 500 | `internal_server_error` : Internal server error. |  |
 
-### [GET] /workflow/{task_id}/events
-**Stream Workflow Events**
-
-Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path | Workflow run ID returned by the original workflow run request. | Yes | string |
-| continue_on_pause | query | Set to `true` to keep the stream open across multiple `workflow_paused` events, which is useful when the workflow has more than one Human Input node in sequence. By default, the stream closes after the first pause. | No | boolean |
-| include_state_snapshot | query | When `true`, replay from the persisted state snapshot to include a status summary of already-executed nodes before streaming new events. | No | boolean |
-| user | query | End-user identifier that originally triggered the run. Must match the creator of the run. | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Server-Sent Events stream. Each event is delivered as `data: {JSON}\\n\\n`. Event payloads follow the same schemas as the original streaming response. | **text/event-stream**: [EventStreamResponse](#eventstreamresponse)<br> |
-| 400 | `not_workflow_app` : Please check if your app mode matches the right API route. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | `not_found` : Workflow run not found. |  |
-
-### [GET] /workflows/logs
-**List Workflow Logs**
-
-Retrieve paginated workflow execution logs with filtering options.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| created_at__after | query | Filter logs created after this ISO 8601 timestamp. | No | dateTime |
-| created_at__before | query | Filter logs created before this ISO 8601 timestamp. | No | dateTime |
-| created_by_account | query | Filter by account ID. | No | string |
-| created_by_end_user_session_id | query | Filter by end user session ID. | No | string |
-| keyword | query | Keyword to search in logs. | No | string |
-| limit | query | Number of items per page. | No | integer, <br>**Default:** 20 |
-| page | query | Page number for pagination. | No | integer, <br>**Default:** 1 |
-| status | query | Filter by execution status. | No | string, <br>**Available values:** "failed", "stopped", "succeeded" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Successfully retrieved workflow logs. | **application/json**: [WorkflowAppLogPaginationResponse](#workflowapplogpaginationresponse)<br> |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-
-### [GET] /workflows/run/{workflow_run_id}
-**Get Workflow Run Detail**
-
-Retrieve the current execution results of a workflow task based on the workflow execution ID.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_run_id | path | Workflow run ID, obtained from the workflow execution response or streaming events. | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Successfully retrieved workflow run details. | **application/json**: [WorkflowRunResponse](#workflowrunresponse)<br> |
-| 400 | `not_workflow_app` : App mode does not match the API route. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | `not_found` : Workflow run not found. |  |
-
 ---
 ## default
 
@@ -465,7 +423,7 @@ Send a request to the chat application.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [ChatRequestPayloadWithUser](#chatrequestpayloadwithuser)<br> |
+|  Yes | **application/json**: [ChatOrAgentRequestPayloadWithUser](#chatoragentrequestpayloadwithuser)<br> |
 
 #### Responses
 
@@ -909,106 +867,6 @@ Performs a search query against a knowledge base to retrieve the most relevant c
 | 403 | `forbidden` : Insufficient permissions. |  |
 | 404 | `not_found` : Knowledge base not found. |  |
 | 500 | `internal_server_error` : An internal error occurred during retrieval. |  |
-
----
-## default
-
-### [POST] /datasets/pipeline/file-upload
-**Upload Pipeline File**
-
-Upload a file for use in a knowledge pipeline. Accepts a single file via `multipart/form-data`.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | File uploaded successfully. | **application/json**: [PipelineUploadFileResponse](#pipelineuploadfileresponse)<br> |
-| 400 | - `no_file_uploaded` : Please upload your file. - `filename_not_exists_error` : The specified filename does not exist. - `too_many_files` : Only one file is allowed. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - dataset API access or workspace access denied |  |
-| 413 | `file_too_large` : File size exceeded. |  |
-| 415 | `unsupported_file_type` : File type not allowed. |  |
-
-### [GET] /datasets/{dataset_id}/pipeline/datasource-plugins
-**List Datasource Plugins**
-
-List the datasource nodes configured in the knowledge pipeline. Each node includes the plugin it uses plus the metadata needed to run it.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| dataset_id | path | Knowledge base ID. | Yes | string (uuid) |
-| is_published | query | Whether to retrieve nodes from the published or draft pipeline. `true` returns nodes from the published version, `false` returns nodes from the draft. | No | boolean, <br>**Default:** true |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | List of datasource nodes configured in the pipeline. | **application/json**: [DatasourcePluginListResponse](#datasourcepluginlistresponse)<br> |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - dataset API access or workspace access denied |  |
-| 404 | `not_found` : Dataset not found. |  |
-
-### [POST] /datasets/{dataset_id}/pipeline/datasource/nodes/{node_id}/run
-**Run Datasource Node**
-
-Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| dataset_id | path | Knowledge base ID. | Yes | string (uuid) |
-| node_id | path | ID of the datasource node to execute. | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DatasourceNodeRunPayload](#datasourcenoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Streaming response with node execution events. |
-| 401 | Unauthorized - invalid API token |
-| 403 | Forbidden - dataset API access or workspace access denied |
-| 404 | `not_found` : Dataset not found. |
-
-### [POST] /datasets/{dataset_id}/pipeline/run
-**Run Pipeline**
-
-Execute the full knowledge pipeline for a knowledge base. Supports both streaming and blocking response modes.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| dataset_id | path | Knowledge base ID. | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [PipelineRunApiEntity](#pipelinerunapientity)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Pipeline execution result. Format depends on `response_mode`: streaming returns a `text/event-stream`, blocking returns a JSON object. | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br>**text/event-stream**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | `forbidden` : Forbidden. |  |
-| 404 | `not_found` : Dataset not found. |  |
-| 500 | `pipeline_run_error` : Pipeline execution failed. |  |
 
 ---
 ## default
@@ -1979,58 +1837,6 @@ Preview or download uploaded files previously uploaded via the [Upload File](/ap
 ---
 ## default
 
-### [GET] /form/human_input/{form_token}
-**Get Human Input Form**
-
-Retrieve a paused Human Input form's contents using the `form_token` from a `human_input_required` event. Requires **WebApp** delivery.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path | Human input form token | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Form contents retrieved successfully. | **application/json**: [HumanInputFormDefinitionResponse](#humaninputformdefinitionresponse)<br> |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | `not_found` : Form not found. |  |
-| 412 | - `human_input_form_submitted` : Form already submitted. Forms are one-shot; the first response wins regardless of which user submits it. - `human_input_form_expired` : The form's expiration time passed before submission arrived. |  |
-
-### [POST] /form/human_input/{form_token}
-**Submit Human Input Form**
-
-Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path | Human input form token | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormSubmitPayloadWithUser](#humaninputformsubmitpayloadwithuser)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Form submitted successfully. The response body is an empty object. | **application/json**: [HumanInputFormSubmitResponse](#humaninputformsubmitresponse)<br> |
-| 400 | - `bad_request` : Form recipient type is invalid. - `invalid_form_data` : Submission failed validation against the form definition. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | `not_found` : Form not found. |  |
-| 412 | - `human_input_form_submitted` : Form already submitted. Forms are one-shot; the first response wins regardless of which user submits it. - `human_input_form_expired` : The form's expiration time passed before submission arrived. |  |
-
----
-## default
-
 ### [GET] /info
 **Get App Info**
 
@@ -2090,159 +1896,6 @@ Retrieve the WebApp settings of this application, including site configuration, 
 ---
 ## default
 
-### [GET] /workflow/{task_id}/events
-**Stream Workflow Events**
-
-Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path | Workflow run ID returned by the original workflow run request. | Yes | string |
-| continue_on_pause | query | Set to `true` to keep the stream open across multiple `workflow_paused` events, which is useful when the workflow has more than one Human Input node in sequence. By default, the stream closes after the first pause. | No | boolean |
-| include_state_snapshot | query | When `true`, replay from the persisted state snapshot to include a status summary of already-executed nodes before streaming new events. | No | boolean |
-| user | query | End-user identifier that originally triggered the run. Must match the creator of the run. | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Server-Sent Events stream. Each event is delivered as `data: {JSON}\\n\\n`. Event payloads follow the same schemas as the original streaming response. | **text/event-stream**: [EventStreamResponse](#eventstreamresponse)<br> |
-| 400 | `not_workflow_app` : Please check if your app mode matches the right API route. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | `not_found` : Workflow run not found. |  |
-
-### [GET] /workflows/logs
-**List Workflow Logs**
-
-Retrieve paginated workflow execution logs with filtering options.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| created_at__after | query | Filter logs created after this ISO 8601 timestamp. | No | dateTime |
-| created_at__before | query | Filter logs created before this ISO 8601 timestamp. | No | dateTime |
-| created_by_account | query | Filter by account ID. | No | string |
-| created_by_end_user_session_id | query | Filter by end user session ID. | No | string |
-| keyword | query | Keyword to search in logs. | No | string |
-| limit | query | Number of items per page. | No | integer, <br>**Default:** 20 |
-| page | query | Page number for pagination. | No | integer, <br>**Default:** 1 |
-| status | query | Filter by execution status. | No | string, <br>**Available values:** "failed", "stopped", "succeeded" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Successfully retrieved workflow logs. | **application/json**: [WorkflowAppLogPaginationResponse](#workflowapplogpaginationresponse)<br> |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-
-### [POST] /workflows/run
-**Run Workflow**
-
-Execute a workflow. Cannot be executed without a published workflow.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowRunPayloadWithUser](#workflowrunpayloadwithuser)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Successful response. The content type and structure depend on the `response_mode` parameter in the request.  - If `response_mode` is `blocking`, returns `application/json` with a `WorkflowBlockingResponse` object. - If `response_mode` is `streaming`, returns `text/event-stream` with a stream of `ChunkWorkflowEvent` objects. | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br>**text/event-stream**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | - `not_workflow_app` : App mode does not match the API route. - `provider_not_initialize` : No valid model provider credentials found. - `provider_quota_exceeded` : Model provider quota exhausted. - `model_currently_not_support` : Current model unavailable. - `completion_request_error` : Workflow execution request failed. - `invalid_param` : Invalid parameter value. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | Workflow not found |  |
-| 429 | - `too_many_requests` : Too many concurrent requests for this app. - `rate_limit_error` : The upstream model provider rate limit was exceeded. |  |
-| 500 | `internal_server_error` : Internal server error. |  |
-
-### [GET] /workflows/run/{workflow_run_id}
-**Get Workflow Run Detail**
-
-Retrieve the current execution results of a workflow task based on the workflow execution ID.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_run_id | path | Workflow run ID, obtained from the workflow execution response or streaming events. | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Successfully retrieved workflow run details. | **application/json**: [WorkflowRunResponse](#workflowrunresponse)<br> |
-| 400 | `not_workflow_app` : App mode does not match the API route. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | `not_found` : Workflow run not found. |  |
-
-### [POST] /workflows/tasks/{task_id}/stop
-**Stop Workflow Task**
-
-Stop a running workflow task. Only supported in `streaming` mode.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path | Task ID, obtained from the streaming chunk returned by the Run Workflow API. | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [RequiredServiceApiUserPayload](#requiredserviceapiuserpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 400 | - `not_workflow_app` : App mode does not match the API route. - `invalid_param` : Required parameter missing or invalid. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | Forbidden - token scope, app, dataset, or workspace access denied |  |
-| 404 | Task not found |  |
-
-### [POST] /workflows/{workflow_id}/run
-**Run Workflow by ID**
-
-Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_id | path | Workflow ID of the specific version to execute. This value is returned in the `workflow_id` field of workflow run responses. | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowRunPayloadWithUser](#workflowrunpayloadwithuser)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Successful response. The content type and structure depend on the `response_mode` parameter in the request.  - If `response_mode` is `blocking`, returns `application/json` with a `WorkflowBlockingResponse` object. - If `response_mode` is `streaming`, returns `text/event-stream` with a stream of `ChunkWorkflowEvent` objects. | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br>**text/event-stream**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | - `not_workflow_app` : App mode does not match the API route. - `bad_request` : Workflow is a draft or has an invalid ID format. - `provider_not_initialize` : No valid model provider credentials found. - `provider_quota_exceeded` : Model provider quota exhausted. - `model_currently_not_support` : Current model unavailable. - `completion_request_error` : Workflow execution request failed. - `invalid_param` : Required parameter missing or invalid. |  |
-| 401 | Unauthorized - invalid API token |  |
-| 403 | `workflow_version_execution_not_allowed` : Workflow version execution is unavailable on the current plan. Upgrade to a paid plan. |  |
-| 404 | `not_found` : Workflow not found. |  |
-| 429 | - `too_many_requests` : Too many concurrent requests for this app. - `rate_limit_error` : The upstream model provider rate limit was exceeded. |  |
-| 500 | `internal_server_error` : Internal server error. |  |
-
----
-## default
-
 ### [GET] /workspaces/current/models/model-types/{model_type}
 **Get Available Models**
 
@@ -2263,6 +1916,16 @@ Retrieve the list of available models by type. Primarily used to query `text-emb
 
 ---
 ### Schemas
+
+#### AgentChatRequestPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| inputs | object |  | No |
+| query | string |  | Yes |
+| response_mode | string, <br>**Available values:** "blocking", "streaming", <br>**Default:** streaming | *Enum:* `"blocking"`, `"streaming"` | No |
+| session_id | string |  | No |
+| user | string |  | Yes |
 
 #### AgentThought
 
@@ -2395,13 +2058,11 @@ Retrieve the list of available models by type. Primarily used to query `text-emb
 | ---- | ---- | ----------- | -------- |
 | BinaryFileResponse | string |  |  |
 
-#### ButtonStyle
-
-Button styles for user actions.
+#### ChatOrAgentRequestPayloadWithUser
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
+| ChatOrAgentRequestPayloadWithUser | object<br>object |  |  |
 
 #### ChatRequestPayload
 
@@ -2413,19 +2074,6 @@ Button styles for user actions.
 | inputs | object | Values for app-defined variables. Refer to the `user_input_form` field in the [Get App Parameters](/api-reference/applications/get-app-parameters) response to discover expected variable names and types. | Yes |
 | query | string | User input or question content. | Yes |
 | response_mode | string | Response mode. `streaming` uses Server-Sent Events; `blocking` returns after completion. New Agent app mode supports streaming only. When omitted, non-Agent apps run in blocking mode and new Agent apps stream. | No |
-| workflow_id | string | Published workflow version ID to execute for advanced chat. If omitted, the app's current published workflow is used. | No |
-
-#### ChatRequestPayloadWithUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| auto_generate_name | boolean, <br>**Default:** true | Auto-generate the conversation title. If `false`, use the Rename Conversation API with `auto_generate: true` to generate the title asynchronously. | No |
-| conversation_id | string | Conversation ID to continue a conversation. Omit this field or pass an empty string to start a new conversation, then pass the returned `conversation_id` in subsequent requests. | No |
-| files | [ object ] | File list for multimodal understanding, including images, documents, audio, and video. To attach a local file, first upload it via [Upload File](/api-reference/files/upload-file) and use the returned `id` as `upload_file_id` with `transfer_method: local_file`. | No |
-| inputs | object | Values for app-defined variables. Refer to the `user_input_form` field in the [Get App Parameters](/api-reference/applications/get-app-parameters) response to discover expected variable names and types. | Yes |
-| query | string | User input or question content. | Yes |
-| response_mode | string | Response mode. `streaming` uses Server-Sent Events; `blocking` returns after completion. New Agent app mode supports streaming only. When omitted, non-Agent apps run in blocking mode and new Agent apps stream. | No |
-| user | string | User identifier, unique within the application. This identifier scopes data access; resources created with one `user` value are only visible when queried with the same `user` value. | Yes |
 | workflow_id | string | Published workflow version ID to execute for advanced chat. If omitted, the app's current published workflow is used. | No |
 
 #### ChildChunkCreatePayload
@@ -2873,48 +2521,6 @@ Enum class for custom configuration status.
 | vector_setting | [DatasetVectorSettingResponse](#datasetvectorsettingresponse) |  | No |
 | weight_type | string |  | No |
 
-#### DatasourceCredentialInfoResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | No |
-| is_default | boolean |  | No |
-| name | string |  | No |
-| type | string |  | No |
-
-#### DatasourceNodeRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| credential_id | string | Datasource credential ID. Uses the default if omitted. | No |
-| datasource_type | string, <br>**Available values:** "local_file", "online_document", "online_drive", "website_crawl" | Type of the datasource.<br>*Enum:* `"local_file"`, `"online_document"`, `"online_drive"`, `"website_crawl"` | Yes |
-| inputs | object | Input variables for the datasource node. | Yes |
-| is_published | boolean | Whether to run the published or draft version of the node. `true` runs the published version, `false` runs the draft. | Yes |
-
-#### DatasourcePluginListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| DatasourcePluginListResponse | array |  |  |
-
-#### DatasourcePluginResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| credentials | [ [DatasourceCredentialInfoResponse](#datasourcecredentialinforesponse) ] |  | No |
-| datasource_type | string |  | No |
-| node_id | string |  | No |
-| plugin_id | string |  | No |
-| provider_name | string |  | No |
-| title | string |  | No |
-| user_input_variables | [ object ] |  | No |
-
-#### DatasourcePluginsQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| is_published | boolean, <br>**Default:** true | Whether to retrieve nodes from the published or draft pipeline. `true` returns nodes from the published version, `false` returns nodes from the draft. | No |
-
 #### DocumentAndBatchResponse
 
 | Name | Type | Description | Required |
@@ -3113,12 +2719,6 @@ Note: The SQLAlchemy model defines an `is_anonymous` property for Flask-Login se
 | type | string |  | Yes |
 | updated_at | dateTime |  | Yes |
 
-#### EventStreamResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| EventStreamResponse | string |  |  |
-
 #### ExecutionContentType
 
 | Name | Type | Description | Required |
@@ -3139,27 +2739,6 @@ Enum class for fetch from.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | FetchFrom | string | Enum class for fetch from. |  |
-
-#### FileInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ [FileType](#filetype) ] |  | No |
-| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
-#### FileListInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ [FileType](#filetype) ] |  | No |
-| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
-| number_limits | integer |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
 
 #### FilePreviewQuery
 
@@ -3186,30 +2765,6 @@ Enum class for fetch from.
 | source_url | string |  | No |
 | tenant_id | string |  | No |
 | user_id | string |  | No |
-
-#### FileTransferMethod
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
-
-#### FileType
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
-
-#### FormInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FormInputConfig | [ParagraphInputConfig](#paragraphinputconfig)<br>[SelectInputConfig](#selectinputconfig)<br>[FileInputConfig](#fileinputconfig)<br>[FileListInputConfig](#filelistinputconfig) |  |  |
-
-#### GeneratedAppResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| GeneratedAppResponse |  |  |  |
 
 #### HitTestingChildChunk
 
@@ -3316,26 +2871,16 @@ Enum class for fetch from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| actions | [ [UserActionConfig](#useractionconfig) ] |  | No |
+| actions | [  ] |  | No |
 | display_in_ui | boolean |  | No |
 | expiration_time | integer |  | Yes |
 | form_content | string |  | Yes |
 | form_id | string |  | Yes |
 | form_token | string |  | No |
-| inputs | [ [FormInputConfig](#forminputconfig) ] |  | No |
+| inputs | [  ] |  | No |
 | node_id | string |  | Yes |
 | node_title | string |  | Yes |
 | resolved_default_values | object |  | No |
-
-#### HumanInputFormDefinitionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| expiration_time | integer |  | No |
-| form_content | string |  | Yes |
-| inputs | [ object ] |  | No |
-| resolved_default_values | object |  | Yes |
-| user_actions | [ object ] |  | No |
 
 #### HumanInputFormSubmissionData
 
@@ -3347,26 +2892,6 @@ Enum class for fetch from.
 | node_title | string |  | Yes |
 | rendered_content | string |  | Yes |
 | submitted_data | object |  | No |
-
-#### HumanInputFormSubmitPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action | string | ID of the action button the recipient selected. Must match one of the `id` values from the form's `user_actions` list. | Yes |
-| inputs | object | Submitted human input values keyed by output variable name. Use a string for paragraph or select input values, a file mapping for file inputs, and a list of file mappings for file-list inputs. Local file mappings use `transfer_method=local_file` with `upload_file_id`; remote file mappings use `transfer_method=remote_url` with `url` or `remote_url`. | Yes |
-
-#### HumanInputFormSubmitPayloadWithUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action | string | ID of the action button the recipient selected. Must match one of the `id` values from the form's `user_actions` list. | Yes |
-| inputs | object | Submitted human input values keyed by output variable name. Use a string for paragraph or select input values, a file mapping for file inputs, and a list of file mappings for file-list inputs. Local file mappings use `transfer_method=local_file` with `upload_file_id`; remote file mappings use `transfer_method=remote_url` with `url` or `remote_url`. | Yes |
-| user | string | User identifier, unique within the application. This identifier scopes data access; resources created with one `user` value are only visible when queried with the same `user` value. | Yes |
-
-#### HumanInputFormSubmitResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
 
 #### I18nObject
 
@@ -3395,7 +2920,7 @@ Model class for i18n object.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| JSONValue | string<br>integer<br>number<br>boolean<br>object<br>[ object ] |  |  |
+| JSONValue |  |  |  |
 
 #### JSONValueType
 
@@ -3570,16 +3095,6 @@ Enum class for model type.
 | ---- | ---- | ----------- | -------- |
 | user | string | User identifier, unique within the application. This identifier scopes data access; resources created with one `user` value are only visible when queried with the same `user` value. | No |
 
-#### ParagraphInputConfig
-
-Form input definition.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default | [StringSource](#stringsource) |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
 #### Parameters
 
 | Name | Type | Description | Required |
@@ -3604,29 +3119,6 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | PermissionEnum | string | Shared permission levels for resources (datasets, credentials, etc.) |  |
-
-#### PipelineRunApiEntity
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| datasource_info_list | [ object<br>object<br>object<br>object ] | List of datasource objects to process. The expected item structure depends on `datasource_type`. | Yes |
-| datasource_type | string, <br>**Available values:** "local_file", "online_document", "online_drive", "website_crawl" | Type of the datasource. Determines which fields are expected in `datasource_info_list` items.<br>*Enum:* `"local_file"`, `"online_document"`, `"online_drive"`, `"website_crawl"` | Yes |
-| inputs | object | Key-value pairs for pipeline input variables defined in the workflow. Pass `{}` if the pipeline has no input variables. | Yes |
-| is_published | boolean | Whether to run the published or draft version of the pipeline. `true` runs the latest published version; `false` runs the current draft (useful for testing unpublished changes). | Yes |
-| response_mode | string, <br>**Available values:** "blocking", "streaming" | Response mode. Use `streaming` for SSE or `blocking` for JSON.<br>*Enum:* `"blocking"`, `"streaming"` | Yes |
-| start_node_id | string | ID of the datasource node where the run starts. | Yes |
-
-#### PipelineUploadFileResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | string |  | No |
-| created_by | string |  | Yes |
-| extension | string |  | Yes |
-| id | string |  | Yes |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| size | integer |  | Yes |
 
 #### PreProcessingRule
 
@@ -3876,22 +3368,6 @@ Model class for provider with models response.
 | separator | string, <br>**Default:**
  | Custom separator for splitting text. | No |
 
-#### SelectInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| option_source | [StringListSource](#stringlistsource) |  | Yes |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
-#### SimpleAccountResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| email | string |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-
 #### SimpleConversation
 
 | Name | Type | Description | Required |
@@ -3903,15 +3379,6 @@ Model class for provider with models response.
 | name | string |  | Yes |
 | status | string |  | Yes |
 | updated_at | integer |  | No |
-
-#### SimpleEndUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| is_anonymous | boolean |  | Yes |
-| session_id | string |  | No |
-| type | string |  | Yes |
 
 #### SimpleFeedback
 
@@ -3951,24 +3418,6 @@ Model class for provider with models response.
 | show_workflow_steps | boolean |  | Yes |
 | title | string |  | Yes |
 | use_icon_as_answer_icon | boolean |  | Yes |
-
-#### StringListSource
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| selector | [ string ] |  | No |
-| type | [ValueSourceType](#valuesourcetype) |  | Yes |
-| value | [ string ] |  | No |
-
-#### StringSource
-
-Default configuration for form inputs.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| selector | [ string ] |  | No |
-| type | [ValueSourceType](#valuesourcetype) |  | Yes |
-| value | string |  | No |
 
 #### SystemParameters
 
@@ -4039,25 +3488,6 @@ Accepts either the legacy tag_id payload or the normalized tag_ids payload.
 | ---- | ---- | ----------- | -------- |
 | url | string |  | Yes |
 
-#### UserActionConfig
-
-User action configuration.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| button_style | [ButtonStyle](#buttonstyle) |  | No |
-| id | string |  | Yes |
-| title | string |  | Yes |
-
-#### ValueSourceType
-
-ValueSourceType records whether the value comes from a static setting
-in form definition, or a variable while the workflow is running.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
-
 #### WeightKeywordSetting
 
 | Name | Type | Description | Required |
@@ -4079,96 +3509,3 @@ in form definition, or a variable while the workflow is running.
 | embedding_model_name | string | Name of the embedding model used for vector search. | Yes |
 | embedding_provider_name | string | Provider of the embedding model used for vector search. | Yes |
 | vector_weight | number | Weight assigned to semantic vector search results. | Yes |
-
-#### WorkflowAppLogPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowAppLogPartialResponse](#workflowapplogpartialresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### WorkflowAppLogPartialResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| created_by_end_user | [SimpleEndUser](#simpleenduser) |  | No |
-| created_by_role | string |  | No |
-| created_from | string |  | No |
-| details | object<br>[ object ]<br>string<br>integer<br>number<br>boolean |  | No |
-| id | string |  | Yes |
-| workflow_run | [WorkflowRunForLogResponse](#workflowrunforlogresponse) |  | No |
-
-#### WorkflowEventsQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| continue_on_pause | boolean | Set to `true` to keep the stream open across multiple `workflow_paused` events, which is useful when the workflow has more than one Human Input node in sequence. By default, the stream closes after the first pause. | No |
-| include_state_snapshot | boolean | When `true`, replay from the persisted state snapshot to include a status summary of already-executed nodes before streaming new events. | No |
-| user | string | End-user identifier that originally triggered the run. Must match the creator of the run. | Yes |
-
-#### WorkflowLogQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at__after | string | Filter logs created after this ISO 8601 timestamp. | No |
-| created_at__before | string | Filter logs created before this ISO 8601 timestamp. | No |
-| created_by_account | string | Filter by account ID. | No |
-| created_by_end_user_session_id | string | Filter by end user session ID. | No |
-| keyword | string | Keyword to search in logs. | No |
-| limit | integer, <br>**Default:** 20 | Number of items per page. | No |
-| page | integer, <br>**Default:** 1 | Page number for pagination. | No |
-| status | string | Filter by execution status. | No |
-
-#### WorkflowRunForLogResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| elapsed_time | number<br>integer |  | No |
-| error | string |  | No |
-| exceptions_count | integer |  | No |
-| finished_at | integer |  | No |
-| id | string |  | Yes |
-| status | string |  | No |
-| total_steps | integer |  | No |
-| total_tokens | integer |  | No |
-| triggered_from | string |  | No |
-| version | string |  | No |
-
-#### WorkflowRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] | File list for workflow system file inputs. Available when file upload is enabled for the workflow. To attach a local file, first upload it via [Upload File](/api-reference/files/upload-file) and use the returned `id` as `upload_file_id` with `transfer_method: local_file`. | No |
-| inputs | object | Key-value pairs for workflow input variables. Values for file-type variables should be arrays of file objects with `type`, `transfer_method`, and either `url` or `upload_file_id`. Refer to the `user_input_form` field in the [Get App Parameters](/api-reference/applications/get-app-parameters) response to discover the variable names and types expected by your app. | Yes |
-| response_mode | string | Response mode. Use `blocking` for synchronous responses or `streaming` for Server-Sent Events. When omitted, the request runs in blocking mode. | No |
-
-#### WorkflowRunPayloadWithUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] | File list for workflow system file inputs. Available when file upload is enabled for the workflow. To attach a local file, first upload it via [Upload File](/api-reference/files/upload-file) and use the returned `id` as `upload_file_id` with `transfer_method: local_file`. | No |
-| inputs | object | Key-value pairs for workflow input variables. Values for file-type variables should be arrays of file objects with `type`, `transfer_method`, and either `url` or `upload_file_id`. Refer to the `user_input_form` field in the [Get App Parameters](/api-reference/applications/get-app-parameters) response to discover the variable names and types expected by your app. | Yes |
-| response_mode | string | Response mode. Use `blocking` for synchronous responses or `streaming` for Server-Sent Events. When omitted, the request runs in blocking mode. | No |
-| user | string | User identifier, unique within the application. This identifier scopes data access; resources created with one `user` value are only visible when queried with the same `user` value. | Yes |
-
-#### WorkflowRunResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| elapsed_time | number<br>integer |  | No |
-| error | string |  | No |
-| finished_at | integer |  | No |
-| id | string |  | Yes |
-| inputs | object<br>[ object ]<br>string<br>integer<br>number<br>boolean |  | No |
-| outputs | object |  | No |
-| status | string |  | Yes |
-| total_steps | integer |  | No |
-| total_tokens | integer |  | No |
-| workflow_id | string |  | Yes |

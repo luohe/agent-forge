@@ -331,6 +331,41 @@ export const zTraceConfigPayload = z.object({
 })
 
 /**
+ * TriggerEnablePayload
+ */
+export const zTriggerEnablePayload = z.object({
+  enable_trigger: z.boolean(),
+  trigger_id: z.string(),
+})
+
+/**
+ * PluginTriggerCreatePayload
+ */
+export const zPluginTriggerCreatePayload = z.object({
+  event_name: z.string().nullish(),
+  prompt: z.string(),
+  subscription_id: z.string(),
+  title: z.string().nullish(),
+})
+
+/**
+ * PluginTriggerUpdatePayload
+ */
+export const zPluginTriggerUpdatePayload = z.object({
+  event_name: z.string().nullish(),
+  prompt: z.string().nullish(),
+  title: z.string().nullish(),
+})
+
+/**
+ * WebhookUpdatePayload
+ */
+export const zWebhookUpdatePayload = z.object({
+  prompt: z.string().nullish(),
+  title: z.string().nullish(),
+})
+
+/**
  * ApiKeyItem
  */
 export const zApiKeyItem = z.object({
@@ -920,6 +955,75 @@ export const zTextToSpeechVoiceResponse = z.object({
 export const zTextToSpeechVoiceListResponse = z.array(zTextToSpeechVoiceResponse)
 
 /**
+ * AppTriggerStatus
+ *
+ * App Trigger Status Enum
+ */
+export const zAppTriggerStatus = z.enum(['disabled', 'enabled', 'rate_limited', 'unauthorized'])
+
+/**
+ * AppTriggerResponse
+ */
+export const zAppTriggerResponse = z.object({
+  created_at: z.int().nullish(),
+  cron_expression: z.string().nullish(),
+  event_name: z.string().nullish(),
+  frequency: z.string().nullish(),
+  id: z.string(),
+  mode: z.string().nullish(),
+  next_run_at: z.int().nullish(),
+  prompt: z.string().nullish(),
+  provider_name: z.string().nullish(),
+  source_id: z.string().nullish(),
+  status: zAppTriggerStatus,
+  timezone: z.string().nullish(),
+  title: z.string(),
+  trigger_type: z.string(),
+  updated_at: z.int().nullish(),
+  visual_config: z.record(z.string(), z.unknown()).nullish(),
+  webhook_debug_url: z.string().nullish(),
+  webhook_url: z.string().nullish(),
+})
+
+/**
+ * VisualConfig
+ *
+ * Visual-mode schedule settings (hourly / daily / weekly / monthly).
+ */
+export const zVisualConfig = z.object({
+  monthly_days: z.array(z.unknown()).nullish(),
+  on_minute: z.int().nullish(),
+  time: z.string().nullish(),
+  weekdays: z.array(z.string()).nullish(),
+})
+
+/**
+ * ScheduleCreatePayload
+ */
+export const zScheduleCreatePayload = z.object({
+  cron_expression: z.string().nullish(),
+  frequency: z.enum(['daily', 'hourly', 'monthly', 'weekly']).nullish(),
+  mode: z.enum(['cron', 'visual']).optional().default('cron'),
+  prompt: z.string(),
+  timezone: z.string().optional().default('UTC'),
+  title: z.string().nullish(),
+  visual_config: zVisualConfig.nullish(),
+})
+
+/**
+ * ScheduleUpdatePayload
+ */
+export const zScheduleUpdatePayload = z.object({
+  cron_expression: z.string().nullish(),
+  frequency: z.enum(['daily', 'hourly', 'monthly', 'weekly']).nullish(),
+  mode: z.enum(['cron', 'visual']).optional().default('cron'),
+  prompt: z.string().nullish(),
+  timezone: z.string().nullish(),
+  title: z.string().nullish(),
+  visual_config: zVisualConfig.nullish(),
+})
+
+/**
  * ModelConfigPartial
  */
 export const zModelConfigPartial = z.object({
@@ -1305,11 +1409,6 @@ export const zPlugins = z.object({
 })
 
 /**
- * TriggerProviderEntity
- */
-export const zTriggerProviderEntity = z.record(z.string(), z.unknown())
-
-/**
  * DatasourceProviderType
  *
  * Enum class for datasource provider
@@ -1372,6 +1471,21 @@ export const zModelType = z.enum([
   'text-embedding',
   'tts',
 ])
+
+/**
+ * TriggerProviderIdentity
+ *
+ * The identity of the trigger provider
+ */
+export const zTriggerProviderIdentity = z.object({
+  author: z.string(),
+  description: zCoreToolsEntitiesCommonEntitiesI18nObject,
+  icon: z.string().nullish(),
+  icon_dark: z.string().nullish(),
+  label: zCoreToolsEntitiesCommonEntitiesI18nObject,
+  name: z.string(),
+  tags: z.array(z.string()).optional(),
+})
 
 /**
  * ToolLabelEnum
@@ -1690,6 +1804,18 @@ export const zPluginResourceRequirements = z.object({
 })
 
 /**
+ * EventIdentity
+ *
+ * The identity of the event
+ */
+export const zEventIdentity = z.object({
+  author: z.string(),
+  label: zI18nObject,
+  name: z.string(),
+  provider: z.string().nullish(),
+})
+
+/**
  * FormShowOnObject
  *
  * Model class for form show on.
@@ -1820,6 +1946,111 @@ export const zProviderEntity = z.object({
   provider_credential_schema: zProviderCredentialSchema.nullish(),
   provider_name: z.string().optional().default(''),
   supported_model_types: z.array(zModelType),
+})
+
+/**
+ * PluginParameterOption
+ */
+export const zPluginParameterOption = z.object({
+  icon: z.string().nullish(),
+  label: zI18nObject,
+  value: z.string(),
+})
+
+/**
+ * PluginParameterTemplate
+ */
+export const zPluginParameterTemplate = z.object({
+  enabled: z.boolean().optional().default(false),
+})
+
+/**
+ * EventParameterType
+ *
+ * The type of the parameter
+ */
+export const zEventParameterType = z.enum([
+  'app-selector',
+  'array',
+  'boolean',
+  'checkbox',
+  'dynamic-select',
+  'file',
+  'files',
+  'model-selector',
+  'number',
+  'object',
+  'select',
+  'string',
+])
+
+/**
+ * PluginParameterAutoGenerateType
+ */
+export const zPluginParameterAutoGenerateType = z.enum(['prompt_instruction'])
+
+/**
+ * PluginParameterAutoGenerate
+ */
+export const zPluginParameterAutoGenerate = z.object({
+  type: zPluginParameterAutoGenerateType,
+})
+
+/**
+ * EventParameter
+ *
+ * The parameter of the event
+ */
+export const zEventParameter = z.object({
+  auto_generate: zPluginParameterAutoGenerate.nullish(),
+  default: z.union([z.int(), z.number(), z.string(), z.array(z.unknown())]).nullish(),
+  description: zI18nObject.nullish(),
+  label: zI18nObject,
+  max: z.union([z.number(), z.int()]).nullish(),
+  min: z.union([z.number(), z.int()]).nullish(),
+  multiple: z.boolean().optional().default(false),
+  name: z.string(),
+  options: z.array(zPluginParameterOption).nullish(),
+  precision: z.int().nullish(),
+  required: z.boolean().optional().default(false),
+  scope: z.string().nullish(),
+  template: zPluginParameterTemplate.nullish(),
+  type: zEventParameterType,
+})
+
+/**
+ * EventEntity
+ *
+ * The configuration of an event
+ */
+export const zEventEntity = z.object({
+  description: zCoreToolsEntitiesCommonEntitiesI18nObject,
+  identity: zEventIdentity,
+  output_schema: z.record(z.string(), z.unknown()).nullish(),
+  parameters: z.array(zEventParameter).optional(),
+})
+
+/**
+ * SubscriptionConstructor
+ *
+ * The subscription constructor of the trigger provider
+ */
+export const zSubscriptionConstructor = z.object({
+  credentials_schema: z.array(zProviderConfig).optional(),
+  oauth_schema: zOAuthSchema.nullish(),
+  parameters: z.array(zEventParameter).optional(),
+})
+
+/**
+ * TriggerProviderEntity
+ *
+ * The configuration of a trigger provider
+ */
+export const zTriggerProviderEntity = z.object({
+  events: z.array(zEventEntity).optional(),
+  identity: zTriggerProviderIdentity,
+  subscription_constructor: zSubscriptionConstructor.nullish(),
+  subscription_schema: z.array(zProviderConfig).optional(),
 })
 
 /**
@@ -2003,11 +2234,6 @@ export const zRecentAppResponseWritable = z.object({
 export const zRecentAppListResponseWritable = z.object({
   data: z.array(zRecentAppResponseWritable),
 })
-
-/**
- * TriggerProviderEntity
- */
-export const zTriggerProviderEntityWritable = z.record(z.string(), z.unknown())
 
 export const zGetAppsQuery = z.object({
   creator_ids: z.array(z.string()).optional(),
@@ -2861,6 +3087,123 @@ export const zPostAppsByAppIdTraceConfigPath = z.object({
  * Tracing configuration created successfully
  */
 export const zPostAppsByAppIdTraceConfigResponse = zTraceAppConfigResponse
+
+export const zPostAppsByAppIdTriggerEnableBody = zTriggerEnablePayload
+
+export const zPostAppsByAppIdTriggerEnablePath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Trigger status updated
+ */
+export const zPostAppsByAppIdTriggerEnableResponse = zAppTriggerResponse
+
+export const zGetAppsByAppIdTriggersPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Triggers retrieved successfully
+ */
+export const zGetAppsByAppIdTriggersResponse = zAppTriggerResponse
+
+export const zPostAppsByAppIdTriggersPluginBody = zPluginTriggerCreatePayload
+
+export const zPostAppsByAppIdTriggersPluginPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Plugin trigger bound
+ */
+export const zPostAppsByAppIdTriggersPluginResponse = zAppTriggerResponse
+
+export const zDeleteAppsByAppIdTriggersPluginByTriggerIdPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Plugin binding removed
+ */
+export const zDeleteAppsByAppIdTriggersPluginByTriggerIdResponse = z.void()
+
+export const zPutAppsByAppIdTriggersPluginByTriggerIdBody = zPluginTriggerUpdatePayload
+
+export const zPutAppsByAppIdTriggersPluginByTriggerIdPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Plugin binding updated
+ */
+export const zPutAppsByAppIdTriggersPluginByTriggerIdResponse = zAppTriggerResponse
+
+export const zPostAppsByAppIdTriggersScheduleBody = zScheduleCreatePayload
+
+export const zPostAppsByAppIdTriggersSchedulePath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Schedule trigger created
+ */
+export const zPostAppsByAppIdTriggersScheduleResponse = zAppTriggerResponse
+
+export const zDeleteAppsByAppIdTriggersScheduleByScheduleIdPath = z.object({
+  app_id: z.uuid(),
+  schedule_id: z.uuid(),
+})
+
+/**
+ * Schedule trigger deleted
+ */
+export const zDeleteAppsByAppIdTriggersScheduleByScheduleIdResponse = z.void()
+
+export const zPutAppsByAppIdTriggersScheduleByScheduleIdBody = zScheduleUpdatePayload
+
+export const zPutAppsByAppIdTriggersScheduleByScheduleIdPath = z.object({
+  app_id: z.uuid(),
+  schedule_id: z.uuid(),
+})
+
+/**
+ * Schedule trigger updated
+ */
+export const zPutAppsByAppIdTriggersScheduleByScheduleIdResponse = zAppTriggerResponse
+
+export const zPostAppsByAppIdTriggersWebhookPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Webhook trigger created
+ */
+export const zPostAppsByAppIdTriggersWebhookResponse = zAppTriggerResponse
+
+export const zDeleteAppsByAppIdTriggersWebhookByWebhookIdPath = z.object({
+  app_id: z.uuid(),
+  webhook_id: z.uuid(),
+})
+
+/**
+ * Webhook trigger deleted
+ */
+export const zDeleteAppsByAppIdTriggersWebhookByWebhookIdResponse = z.void()
+
+export const zPutAppsByAppIdTriggersWebhookByWebhookIdBody = zWebhookUpdatePayload
+
+export const zPutAppsByAppIdTriggersWebhookByWebhookIdPath = z.object({
+  app_id: z.uuid(),
+  webhook_id: z.uuid(),
+})
+
+/**
+ * Webhook trigger updated
+ */
+export const zPutAppsByAppIdTriggersWebhookByWebhookIdResponse = zAppTriggerResponse
 
 export const zGetAppsByResourceIdApiKeysPath = z.object({
   resource_id: z.uuid(),

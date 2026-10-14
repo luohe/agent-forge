@@ -18,6 +18,12 @@ import {
   zDeleteAppsByAppIdTraceConfigPath,
   zDeleteAppsByAppIdTraceConfigQuery,
   zDeleteAppsByAppIdTraceConfigResponse,
+  zDeleteAppsByAppIdTriggersPluginByTriggerIdPath,
+  zDeleteAppsByAppIdTriggersPluginByTriggerIdResponse,
+  zDeleteAppsByAppIdTriggersScheduleByScheduleIdPath,
+  zDeleteAppsByAppIdTriggersScheduleByScheduleIdResponse,
+  zDeleteAppsByAppIdTriggersWebhookByWebhookIdPath,
+  zDeleteAppsByAppIdTriggersWebhookByWebhookIdResponse,
   zDeleteAppsByResourceIdApiKeysByApiKeyIdPath,
   zDeleteAppsByResourceIdApiKeysByApiKeyIdResponse,
   zGetAppsByAppIdAnnotationReplyByActionStatusByJobIdPath,
@@ -98,6 +104,8 @@ import {
   zGetAppsByAppIdTraceConfigResponse,
   zGetAppsByAppIdTracePath,
   zGetAppsByAppIdTraceResponse,
+  zGetAppsByAppIdTriggersPath,
+  zGetAppsByAppIdTriggersResponse,
   zGetAppsByResourceIdApiKeysPath,
   zGetAppsByResourceIdApiKeysResponse,
   zGetAppsByServerIdServerRefreshPath,
@@ -180,6 +188,17 @@ import {
   zPostAppsByAppIdTraceConfigResponse,
   zPostAppsByAppIdTracePath,
   zPostAppsByAppIdTraceResponse,
+  zPostAppsByAppIdTriggerEnableBody,
+  zPostAppsByAppIdTriggerEnablePath,
+  zPostAppsByAppIdTriggerEnableResponse,
+  zPostAppsByAppIdTriggersPluginBody,
+  zPostAppsByAppIdTriggersPluginPath,
+  zPostAppsByAppIdTriggersPluginResponse,
+  zPostAppsByAppIdTriggersScheduleBody,
+  zPostAppsByAppIdTriggersSchedulePath,
+  zPostAppsByAppIdTriggersScheduleResponse,
+  zPostAppsByAppIdTriggersWebhookPath,
+  zPostAppsByAppIdTriggersWebhookResponse,
   zPostAppsByResourceIdApiKeysPath,
   zPostAppsByResourceIdApiKeysResponse,
   zPostAppsImportsBody,
@@ -193,6 +212,15 @@ import {
   zPutAppsByAppIdServerBody,
   zPutAppsByAppIdServerPath,
   zPutAppsByAppIdServerResponse,
+  zPutAppsByAppIdTriggersPluginByTriggerIdBody,
+  zPutAppsByAppIdTriggersPluginByTriggerIdPath,
+  zPutAppsByAppIdTriggersPluginByTriggerIdResponse,
+  zPutAppsByAppIdTriggersScheduleByScheduleIdBody,
+  zPutAppsByAppIdTriggersScheduleByScheduleIdPath,
+  zPutAppsByAppIdTriggersScheduleByScheduleIdResponse,
+  zPutAppsByAppIdTriggersWebhookByWebhookIdBody,
+  zPutAppsByAppIdTriggersWebhookByWebhookIdPath,
+  zPutAppsByAppIdTriggersWebhookByWebhookIdResponse,
 } from './zod.gen'
 
 export const get = oc
@@ -1613,11 +1641,253 @@ export const traceConfig = {
 }
 
 /**
+ * Enable or disable a trigger source
+ */
+export const post27 = oc
+  .route({
+    description: 'Enable or disable a trigger source',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdTriggerEnable',
+    path: '/apps/{app_id}/trigger-enable',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAppsByAppIdTriggerEnableBody,
+      params: zPostAppsByAppIdTriggerEnablePath,
+    }),
+  )
+  .output(zPostAppsByAppIdTriggerEnableResponse)
+
+export const triggerEnable = {
+  post: post27,
+}
+
+/**
+ * Unbind a plugin trigger (delete the AppTrigger row, keep the subscription)
+ */
+export const delete7 = oc
+  .route({
+    description: 'Unbind a plugin trigger (delete the AppTrigger row, keep the subscription)',
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAppsByAppIdTriggersPluginByTriggerId',
+    path: '/apps/{app_id}/triggers/plugin/{trigger_id}',
+    successStatus: 204,
+    tags: ['console'],
+  })
+  .input(z.object({ params: zDeleteAppsByAppIdTriggersPluginByTriggerIdPath }))
+  .output(zDeleteAppsByAppIdTriggersPluginByTriggerIdResponse)
+
+/**
+ * Update a plugin trigger binding's prompt and title
+ */
+export const put2 = oc
+  .route({
+    description: "Update a plugin trigger binding's prompt and title",
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putAppsByAppIdTriggersPluginByTriggerId',
+    path: '/apps/{app_id}/triggers/plugin/{trigger_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutAppsByAppIdTriggersPluginByTriggerIdBody,
+      params: zPutAppsByAppIdTriggersPluginByTriggerIdPath,
+    }),
+  )
+  .output(zPutAppsByAppIdTriggersPluginByTriggerIdResponse)
+
+export const byTriggerId = {
+  delete: delete7,
+  put: put2,
+}
+
+/**
+ * Bind an existing plugin subscription to the application as a trigger
+ */
+export const post28 = oc
+  .route({
+    description: 'Bind an existing plugin subscription to the application as a trigger',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdTriggersPlugin',
+    path: '/apps/{app_id}/triggers/plugin',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAppsByAppIdTriggersPluginBody,
+      params: zPostAppsByAppIdTriggersPluginPath,
+    }),
+  )
+  .output(zPostAppsByAppIdTriggersPluginResponse)
+
+export const plugin = {
+  post: post28,
+  byTriggerId,
+}
+
+/**
+ * Delete a schedule trigger for an application
+ */
+export const delete8 = oc
+  .route({
+    description: 'Delete a schedule trigger for an application',
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAppsByAppIdTriggersScheduleByScheduleId',
+    path: '/apps/{app_id}/triggers/schedule/{schedule_id}',
+    successStatus: 204,
+    tags: ['console'],
+  })
+  .input(z.object({ params: zDeleteAppsByAppIdTriggersScheduleByScheduleIdPath }))
+  .output(zDeleteAppsByAppIdTriggersScheduleByScheduleIdResponse)
+
+/**
+ * Update a schedule trigger for an application
+ */
+export const put3 = oc
+  .route({
+    description: 'Update a schedule trigger for an application',
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putAppsByAppIdTriggersScheduleByScheduleId',
+    path: '/apps/{app_id}/triggers/schedule/{schedule_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutAppsByAppIdTriggersScheduleByScheduleIdBody,
+      params: zPutAppsByAppIdTriggersScheduleByScheduleIdPath,
+    }),
+  )
+  .output(zPutAppsByAppIdTriggersScheduleByScheduleIdResponse)
+
+export const byScheduleId = {
+  delete: delete8,
+  put: put3,
+}
+
+/**
+ * Create a schedule trigger for an application
+ */
+export const post29 = oc
+  .route({
+    description: 'Create a schedule trigger for an application',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdTriggersSchedule',
+    path: '/apps/{app_id}/triggers/schedule',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostAppsByAppIdTriggersScheduleBody,
+      params: zPostAppsByAppIdTriggersSchedulePath,
+    }),
+  )
+  .output(zPostAppsByAppIdTriggersScheduleResponse)
+
+export const schedule = {
+  post: post29,
+  byScheduleId,
+}
+
+/**
+ * Delete a webhook trigger for an application
+ */
+export const delete9 = oc
+  .route({
+    description: 'Delete a webhook trigger for an application',
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteAppsByAppIdTriggersWebhookByWebhookId',
+    path: '/apps/{app_id}/triggers/webhook/{webhook_id}',
+    successStatus: 204,
+    tags: ['console'],
+  })
+  .input(z.object({ params: zDeleteAppsByAppIdTriggersWebhookByWebhookIdPath }))
+  .output(zDeleteAppsByAppIdTriggersWebhookByWebhookIdResponse)
+
+/**
+ * Update a webhook trigger's prompt and title
+ */
+export const put4 = oc
+  .route({
+    description: "Update a webhook trigger's prompt and title",
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putAppsByAppIdTriggersWebhookByWebhookId',
+    path: '/apps/{app_id}/triggers/webhook/{webhook_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutAppsByAppIdTriggersWebhookByWebhookIdBody,
+      params: zPutAppsByAppIdTriggersWebhookByWebhookIdPath,
+    }),
+  )
+  .output(zPutAppsByAppIdTriggersWebhookByWebhookIdResponse)
+
+export const byWebhookId = {
+  delete: delete9,
+  put: put4,
+}
+
+/**
+ * Generate a webhook URL for an application
+ */
+export const post30 = oc
+  .route({
+    description: 'Generate a webhook URL for an application',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdTriggersWebhook',
+    path: '/apps/{app_id}/triggers/webhook',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostAppsByAppIdTriggersWebhookPath }))
+  .output(zPostAppsByAppIdTriggersWebhookResponse)
+
+export const webhook = {
+  post: post30,
+  byWebhookId,
+}
+
+/**
+ * List all trigger sources for an application
+ */
+export const get33 = oc
+  .route({
+    description: 'List all trigger sources for an application',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAppsByAppIdTriggers',
+    path: '/apps/{app_id}/triggers',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAppsByAppIdTriggersPath }))
+  .output(zGetAppsByAppIdTriggersResponse)
+
+export const triggers = {
+  get: get33,
+  plugin,
+  schedule,
+  webhook,
+}
+
+/**
  * Delete app
  *
  * Delete application
  */
-export const delete7 = oc
+export const delete10 = oc
   .route({
     description: 'Delete application',
     inputStructure: 'detailed',
@@ -1636,7 +1906,7 @@ export const delete7 = oc
  *
  * Get application details
  */
-export const get33 = oc
+export const get34 = oc
   .route({
     description: 'Get application details',
     inputStructure: 'detailed',
@@ -1654,7 +1924,7 @@ export const get33 = oc
  *
  * Update application details
  */
-export const put2 = oc
+export const put5 = oc
   .route({
     description: 'Update application details',
     inputStructure: 'detailed',
@@ -1668,9 +1938,9 @@ export const put2 = oc
   .output(zPutAppsByAppIdResponse)
 
 export const byAppId2 = {
-  delete: delete7,
-  get: get33,
-  put: put2,
+  delete: delete10,
+  get: get34,
+  put: put5,
   annotationReply,
   annotationSetting,
   annotationSettings,
@@ -1698,6 +1968,8 @@ export const byAppId2 = {
   textToAudio,
   trace,
   traceConfig,
+  triggerEnable,
+  triggers,
 }
 
 /**
@@ -1705,7 +1977,7 @@ export const byAppId2 = {
  *
  * Delete an API key for an app
  */
-export const delete8 = oc
+export const delete11 = oc
   .route({
     description: 'Delete an API key for an app',
     inputStructure: 'detailed',
@@ -1720,7 +1992,7 @@ export const delete8 = oc
   .output(zDeleteAppsByResourceIdApiKeysByApiKeyIdResponse)
 
 export const byApiKeyId = {
-  delete: delete8,
+  delete: delete11,
 }
 
 /**
@@ -1728,7 +2000,7 @@ export const byApiKeyId = {
  *
  * Get all API keys for an app
  */
-export const get34 = oc
+export const get35 = oc
   .route({
     description: 'Get all API keys for an app',
     inputStructure: 'detailed',
@@ -1746,7 +2018,7 @@ export const get34 = oc
  *
  * Create a new API key for an app
  */
-export const post27 = oc
+export const post31 = oc
   .route({
     description: 'Create a new API key for an app',
     inputStructure: 'detailed',
@@ -1761,8 +2033,8 @@ export const post27 = oc
   .output(zPostAppsByResourceIdApiKeysResponse)
 
 export const apiKeys = {
-  get: get34,
-  post: post27,
+  get: get35,
+  post: post31,
   byApiKeyId,
 }
 
@@ -1773,7 +2045,7 @@ export const byResourceId = {
 /**
  * Refresh MCP server configuration and regenerate server code
  */
-export const get35 = oc
+export const get36 = oc
   .route({
     description: 'Refresh MCP server configuration and regenerate server code',
     inputStructure: 'detailed',
@@ -1786,7 +2058,7 @@ export const get35 = oc
   .output(zGetAppsByServerIdServerRefreshResponse)
 
 export const refresh = {
-  get: get35,
+  get: get36,
 }
 
 export const server2 = {
@@ -1802,7 +2074,7 @@ export const byServerId = {
  *
  * Get list of applications with pagination and filtering
  */
-export const get36 = oc
+export const get37 = oc
   .route({
     description: 'Get list of applications with pagination and filtering',
     inputStructure: 'detailed',
@@ -1820,7 +2092,7 @@ export const get36 = oc
  *
  * Create a new application
  */
-export const post28 = oc
+export const post32 = oc
   .route({
     description: 'Create a new application',
     inputStructure: 'detailed',
@@ -1835,8 +2107,8 @@ export const post28 = oc
   .output(zPostAppsResponse)
 
 export const apps = {
-  get: get36,
-  post: post28,
+  get: get37,
+  post: post32,
   imports,
   recent,
   starred,

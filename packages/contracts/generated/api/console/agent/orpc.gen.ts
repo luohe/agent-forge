@@ -41,15 +41,19 @@ import {
   zPostAgentByAgentIdPreviewAttachmentsUploadsBody,
   zPostAgentByAgentIdPreviewAttachmentsUploadsPath,
   zPostAgentByAgentIdPreviewAttachmentsUploadsResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveBody,
   zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesBody,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesPath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelBody,
   zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeBody,
   zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse,
+  zPostAgentByAgentIdPreviewSessionsBySessionIdStopBody,
   zPostAgentByAgentIdPreviewSessionsBySessionIdStopPath,
   zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse,
   zPostAgentByAgentIdPreviewSessionsFilesPath,
@@ -95,11 +99,11 @@ export const get = oc
   .output(zGetAgentByAgentIdComposerResponse)
 
 /**
- * Save and activate a new composer configuration for a roster agent
+ * Save the shared composer draft without publishing it
  */
 export const put = oc
   .route({
-    description: 'Save and activate a new composer configuration for a roster agent',
+    description: 'Save the shared composer draft without publishing it',
     inputStructure: 'detailed',
     method: 'PUT',
     operationId: 'putAgentByAgentIdComposer',
@@ -183,6 +187,7 @@ export const post3 = oc
   })
   .input(
     z.object({
+      body: zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveBody,
       params: zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath,
     }),
   )
@@ -266,7 +271,12 @@ export const post5 = oc
     path: '/agent/{agent_id}/preview/sessions/{session_id}/runtime/model',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath }))
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelBody,
+      params: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath,
+    }),
+  )
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse)
 
 export const model = {
@@ -282,7 +292,10 @@ export const post6 = oc
     tags: ['console'],
   })
   .input(
-    z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath }),
+    z.object({
+      body: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeBody,
+      params: zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath,
+    }),
   )
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse)
 
@@ -303,7 +316,12 @@ export const post7 = oc
     path: '/agent/{agent_id}/preview/sessions/{session_id}/stop',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsBySessionIdStopPath }))
+  .input(
+    z.object({
+      body: zPostAgentByAgentIdPreviewSessionsBySessionIdStopBody,
+      params: zPostAgentByAgentIdPreviewSessionsBySessionIdStopPath,
+    }),
+  )
   .output(zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse)
 
 export const stop = {
@@ -347,6 +365,7 @@ export const post8 = oc
     method: 'POST',
     operationId: 'postAgentByAgentIdPreviewSessions',
     path: '/agent/{agent_id}/preview/sessions',
+    successStatus: 201,
     tags: ['console'],
   })
   .input(z.object({ params: zPostAgentByAgentIdPreviewSessionsPath }))

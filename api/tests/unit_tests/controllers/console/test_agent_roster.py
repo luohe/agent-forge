@@ -8,6 +8,7 @@ from flask import Flask
 from pydantic import ValidationError
 from werkzeug.exceptions import NotFound
 
+from controllers.common.errors import InvalidArgumentError
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
@@ -179,6 +180,22 @@ def test_get_agent_list_scopes_to_server_side_tenant(app: Flask, monkeypatch: py
 
     assert list_agents.call_args.kwargs["tenant_id"] == "tenant-a"
     assert list_agents.call_args.kwargs["account_id"] == "acc-1"
+    assert list_agents.call_args.kwargs["sort_by"] == "last_modified"
+
+
+def test_get_agent_list_rejects_unknown_sort_by(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    list_agents = Mock(return_value=([], False))
+    monkeypatch.setattr("controllers.console.agent.roster.list_roster_agents", list_agents)
+    api = RosterAgentListApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent?sort_by=nope"):
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            unwrap(api.get)(api, current_user=current_user)
+
+    assert exc_info.value.error_code == "invalid_param"
+    assert exc_info.value.code == 400
+    list_agents.assert_not_called()
 
 
 def test_get_agent_detail_cross_tenant_is_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -35,6 +35,8 @@ The current Flask-RESTX generator still emits these response entries under `appl
 
 | Spec    | Method | Path                                                                   | Runtime response    | Schema                |
 | ------- | ------ | ---------------------------------------------------------------------- | ------------------- | --------------------- |
+| console | GET    | `/agent/{agent_id}/preview/sessions/{session_id}/events`               | `text/event-stream` | `EventStreamResponse` |
+| web     | GET    | `/agent/sessions/{session_id}/events`                                  | `text/event-stream` | `EventStreamResponse` |
 | console | GET    | `/workflow/{workflow_run_id}/events`                                   | `text/event-stream` | `EventStreamResponse` |
 | console | GET    | `/apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/events`     | `text/event-stream` | `EventStreamResponse` |
 | console | GET    | `/apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/events` | `text/event-stream` | `EventStreamResponse` |

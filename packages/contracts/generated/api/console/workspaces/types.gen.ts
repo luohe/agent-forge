@@ -771,7 +771,19 @@ export type McpAuthResponse = {
 export type ToolProviderListResponse = Array<ToolProviderApiEntityResponse>
 
 export type TriggerProviderApiEntity = {
-  [key: string]: unknown
+  author: string
+  description: I18nObject
+  events: Array<EventApiEntity>
+  icon?: string | null
+  icon_dark?: string | null
+  label: I18nObject
+  name: string
+  plugin_id?: string | null
+  plugin_unique_identifier?: string | null
+  subscription_constructor?: SubscriptionConstructor | null
+  subscription_schema?: Array<ProviderConfig>
+  supported_creation_methods?: Array<TriggerCreationMethod>
+  tags?: Array<string>
 }
 
 export type TriggerOAuthClientResponse = {
@@ -819,7 +831,20 @@ export type TriggerSubscriptionBuilderLogsResponse = {
 }
 
 export type SubscriptionBuilderApiEntity = {
-  [key: string]: unknown
+  credential_type: CredentialType
+  credentials: {
+    [key: string]: string
+  }
+  endpoint: string
+  id: string
+  name: string
+  parameters: {
+    [key: string]: unknown
+  }
+  properties: {
+    [key: string]: unknown
+  }
+  provider: string
 }
 
 export type TriggerSubscriptionBuilderVerifyPayload = {
@@ -1385,12 +1410,52 @@ export type ToolProviderType =
 
 export type IdentityMode = 'idp_token' | 'off'
 
+export type EventApiEntity = {
+  description: I18nObject
+  identity: EventIdentity
+  name: string
+  output_schema: {
+    [key: string]: unknown
+  } | null
+  parameters: Array<EventParameter>
+}
+
+export type SubscriptionConstructor = {
+  credentials_schema?: Array<ProviderConfig>
+  oauth_schema?: OAuthSchema | null
+  parameters?: Array<EventParameter>
+}
+
+export type TriggerCreationMethod = 'APIKEY' | 'MANUAL' | 'OAUTH'
+
 export type RequestLog = {
-  [key: string]: unknown
+  created_at: string
+  endpoint: string
+  id: string
+  request: {
+    [key: string]: unknown
+  }
+  response: {
+    [key: string]: unknown
+  }
 }
 
 export type TriggerProviderSubscriptionApiEntity = {
-  [key: string]: unknown
+  credential_type: CredentialType
+  credentials: {
+    [key: string]: unknown
+  }
+  endpoint: string
+  id: string
+  name: string
+  parameters: {
+    [key: string]: unknown
+  }
+  properties: {
+    [key: string]: unknown
+  }
+  provider: string
+  workflows_in_use: number
 }
 
 export type SimpleProviderEntityResponse = {
@@ -1594,7 +1659,10 @@ export type ToolProviderEntity = {
 }
 
 export type TriggerProviderEntity = {
-  [key: string]: unknown
+  events?: Array<EventEntity>
+  identity: TriggerProviderIdentity
+  subscription_constructor?: SubscriptionConstructor | null
+  subscription_schema?: Array<ProviderConfig>
 }
 
 export type PluginInstallTaskPluginStatus = {
@@ -1765,6 +1833,35 @@ export type ProviderConfigType =
   | 'select'
   | 'text-input'
 
+export type EventIdentity = {
+  author: string
+  label: I18nObject
+  name: string
+  provider?: string | null
+}
+
+export type EventParameter = {
+  auto_generate?: PluginParameterAutoGenerate | null
+  default?: number | number | string | Array<unknown> | null
+  description?: I18nObject | null
+  label: I18nObject
+  max?: number | number | null
+  min?: number | number | null
+  multiple?: boolean
+  name: string
+  options?: Array<PluginParameterOption> | null
+  precision?: number | null
+  required?: boolean
+  scope?: string | null
+  template?: PluginParameterTemplate | null
+  type: EventParameterType
+}
+
+export type OAuthSchema = {
+  client_schema?: Array<ProviderConfig>
+  credentials_schema?: Array<ProviderConfig>
+}
+
 export type AiModelEntityResponse = {
   deprecated?: boolean
   features?: Array<ModelFeature> | null
@@ -1863,11 +1960,6 @@ export type DatasourceProviderIdentity = {
   tags?: Array<ToolLabelEnum> | null
 }
 
-export type OAuthSchema = {
-  client_schema?: Array<ProviderConfig>
-  credentials_schema?: Array<ProviderConfig>
-}
-
 export type DatasourceProviderType =
   | 'local_file'
   | 'online_document'
@@ -1910,6 +2002,25 @@ export type ToolProviderIdentity = {
   label: CoreToolsEntitiesCommonEntitiesI18nObject
   name: string
   tags?: Array<ToolLabelEnum> | null
+}
+
+export type EventEntity = {
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  identity: EventIdentity
+  output_schema?: {
+    [key: string]: unknown
+  } | null
+  parameters?: Array<EventParameter>
+}
+
+export type TriggerProviderIdentity = {
+  author: string
+  description: CoreToolsEntitiesCommonEntitiesI18nObject
+  icon?: string | null
+  icon_dark?: string | null
+  label: CoreToolsEntitiesCommonEntitiesI18nObject
+  name: string
+  tags?: Array<string>
 }
 
 export type ProviderEntityResponse = {
@@ -1957,6 +2068,20 @@ export type ToolParameterType =
   | 'select'
   | 'string'
   | 'system-files'
+
+export type EventParameterType =
+  | 'app-selector'
+  | 'array'
+  | 'boolean'
+  | 'checkbox'
+  | 'dynamic-select'
+  | 'file'
+  | 'files'
+  | 'model-selector'
+  | 'number'
+  | 'object'
+  | 'select'
+  | 'string'
 
 export type PriceConfigResponse = {
   currency: string
@@ -2072,19 +2197,6 @@ export type AccountWithRoleListResponseWritable = {
   accounts: Array<AccountWithRoleResponseWritable>
 }
 
-export type TriggerProviderApiEntityWritable = {
-  [key: string]: unknown
-}
-
-export type SubscriptionBuilderApiEntityWritable = {
-  [key: string]: unknown
-}
-
-export type TriggerProviderSubscriptionListResponseWritable =
-  Array<TriggerProviderSubscriptionApiEntityWritable>
-
-export type TriggerProviderListResponseWritable = Array<TriggerProviderApiEntityWritable>
-
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -2098,18 +2210,6 @@ export type AccountWithRoleResponseWritable = {
     [key: string]: string
   }>
   status: string
-}
-
-export type RequestLogWritable = {
-  [key: string]: unknown
-}
-
-export type TriggerProviderSubscriptionApiEntityWritable = {
-  [key: string]: unknown
-}
-
-export type TriggerProviderEntityWritable = {
-  [key: string]: unknown
 }
 
 export type GetWorkspacesData = {

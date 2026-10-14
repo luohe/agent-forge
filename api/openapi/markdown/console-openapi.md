@@ -298,26 +298,27 @@ Check if activation token is valid
 | 200 | Success | **application/json**: [ActivationCheckResponse](#activationcheckresponse)<br> |
 
 ### [GET] /agent
+List workspace-visible roster agents for the current tenant
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| creator_ids | query | Filter by creator account IDs | No | [ string ] |
-| is_created_by_me | query | Filter by creator | No | boolean |
+| is_created_by_me | query | Only agents created by the current account | No | boolean |
 | limit | query | Page size (1-100) | No | integer, <br>**Default:** 20 |
-| mode | query | App mode filter | No | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow", <br>**Default:** all |
-| name | query | Filter by app name | No | string |
-| page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
-| sort_by | query | Sort apps by last modified, recently created, or earliest created | No | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified |
-| tag_ids | query | Filter by tag IDs | No | [ string ] |
+| name | query | Filter by agent name substring | No | string |
+| page | query | Page number | No | integer, <br>**Default:** 1 |
+| sort_by | query | last_modified orders by updated_at descending; recently_created and earliest_created order by created_at | No | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent app list | **application/json**: [AgentAppPagination](#agentapppagination)<br> |
+| 200 | Roster agents listed | **application/json**: [RosterAgentListResponse](#rosteragentlistresponse)<br> |
 
 ### [POST] /agent
+Create an Agent App and return its backing roster Agent
+
 #### Request Body
 
 | Required | Schema |
@@ -328,174 +329,29 @@ Check if activation token is valid
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 201 | Agent app created successfully | **application/json**: [AgentAppDetailWithSite](#agentappdetailwithsite)<br> |
+| 201 | Agent created | **application/json**: [AgentAppDetailResponse](#agentappdetailresponse)<br> |
 | 400 | Invalid request parameters |  |
 | 403 | Insufficient permissions |  |
-
-### [GET] /agent/invite-options
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | query | Workflow app id for in-current-workflow markers | No | string |
-| keyword | query |  | No | string |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| page | query |  | No | integer, <br>**Default:** 1 |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent invite options | **application/json**: [AgentInviteOptionsResponse](#agentinviteoptionsresponse)<br> |
 
 ### [DELETE] /agent/{agent_id}
+Delete an Agent App by its roster agent id
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
+| agent_id | path | Agent ID | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description |
 | ---- | ----------- |
-| 204 | Agent app deleted successfully |
+| 204 | Agent deleted |
 | 403 | Insufficient permissions |
+| 404 | Agent not found |
 
 ### [GET] /agent/{agent_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent app detail | **application/json**: [AgentAppDetailWithSite](#agentappdetailwithsite)<br> |
-
-### [PUT] /agent/{agent_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentAppUpdatePayload](#agentappupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent app updated successfully | **application/json**: [AgentAppDetailWithSite](#agentappdetailwithsite)<br> |
-| 400 | Invalid request parameters |  |
-| 403 | Insufficient permissions |  |
-
-### [GET] /agent/{agent_id}/api-access
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent service API access | **application/json**: [AgentApiAccessResponse](#agentapiaccessresponse)<br> |
-
-### [POST] /agent/{agent_id}/api-enable
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentApiStatusPayload](#agentapistatuspayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent service API status updated | **application/json**: [AgentApiAccessResponse](#agentapiaccessresponse)<br> |
-| 403 | Insufficient permissions |  |
-
-### [GET] /agent/{agent_id}/api-keys
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent service API keys | **application/json**: [ApiKeyList](#apikeylist)<br> |
-
-### [POST] /agent/{agent_id}/api-keys
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Agent service API key created | **application/json**: [ApiKeyItem](#apikeyitem)<br> |
-| 400 | Maximum keys exceeded |  |
-
-### [DELETE] /agent/{agent_id}/api-keys/{api_key_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-| api_key_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Agent service API key deleted |
-
-### [POST] /agent/{agent_id}/audio-to-text
-Transcribe audio using the current Agent debug configuration
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **multipart/form-data**: { **"draft_type"**: string, <br>**Available values:** "debug_build", "draft", <br>**Default:** draft, **"file"**: binary }<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Audio transcription successful | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
-| 400 | Bad request - Speech to text disabled or unsupported audio |  |
-| 404 | Agent or build draft not found |  |
-| 413 | Audio file too large |  |
-
-### [POST] /agent/{agent_id}/build-chat/finalize
-Run a build-draft Agent App turn that asks the agent to push config updates
+Get a single roster agent under the current tenant
 
 #### Parameters
 
@@ -507,159 +363,31 @@ Run a build-draft Agent App turn that asks the agent to push config updates
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 400 | Invalid request parameters |  |
-| 404 | Agent, build draft, or conversation not found |  |
-
-### [DELETE] /agent/{agent_id}/build-draft
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent build draft discarded | **application/json**: [AgentSimpleResultResponse](#agentsimpleresultresponse)<br> |
-
-### [GET] /agent/{agent_id}/build-draft
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent build draft | **application/json**: [AgentBuildDraftResponse](#agentbuilddraftresponse)<br> |
-| 404 | Agent build draft not found |  |
-
-### [PUT] /agent/{agent_id}/build-draft
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent build draft saved | **application/json**: [AgentBuildDraftResponse](#agentbuilddraftresponse)<br> |
-
-### [POST] /agent/{agent_id}/build-draft/apply
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent build draft applied | **application/json**: [AgentBuildDraftApplyResponse](#agentbuilddraftapplyresponse)<br> |
-
-### [POST] /agent/{agent_id}/build-draft/checkout
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentBuildDraftCheckoutPayload](#agentbuilddraftcheckoutpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent build draft checked out | **application/json**: [AgentBuildDraftResponse](#agentbuilddraftresponse)<br> |
-
-### [GET] /agent/{agent_id}/chat-messages
-Get Agent App chat messages for a conversation with pagination
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| conversation_id | query | Conversation ID | Yes | string |
-| first_id | query | First message ID for pagination | No | string |
-| limit | query | Number of messages to return (1-100) | No | integer, <br>**Default:** 20 |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [MessageInfiniteScrollPaginationResponse](#messageinfinitescrollpaginationresponse)<br> |
-| 404 | Agent or conversation not found |  |
-
-### [GET] /agent/{agent_id}/chat-messages/{message_id}/suggested-questions
-Get suggested questions for an Agent App message
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| message_id | path | Message ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Suggested questions retrieved successfully | **application/json**: [SuggestedQuestionsResponse](#suggestedquestionsresponse)<br> |
-| 404 | Agent, message, or conversation not found |  |
-
-### [POST] /agent/{agent_id}/chat-messages/{task_id}/stop
-Stop a running Agent App chat message generation
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| task_id | path | Task ID to stop | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 200 | Roster agent retrieved | **application/json**: [AgentAppDetailResponse](#agentappdetailresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer
+Read the active composer configuration for a roster agent
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
+| agent_id | path | Agent ID | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent app composer state | **application/json**: [AgentAppComposerResponse](#agentappcomposerresponse)<br> |
+| 200 | Composer configuration retrieved | **application/json**: [ComposerResponse](#composerresponse)<br> |
 
 ### [PUT] /agent/{agent_id}/composer
+Save the shared composer draft without publishing it
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
+| agent_id | path | Agent ID | Yes | string (uuid) |
 
 #### Request Body
 
@@ -671,162 +399,14 @@ Stop a running Agent App chat message generation
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent app composer saved | **application/json**: [AgentAppComposerResponse](#agentappcomposerresponse)<br> |
+| 200 | Composer configuration saved | **application/json**: [ComposerSaveResponse](#composersaveresponse)<br> |
 
-### [GET] /agent/{agent_id}/composer/candidates
+### [POST] /agent/{agent_id}/preview/attachments/uploads
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent app composer candidates | **application/json**: [AgentComposerCandidatesResponse](#agentcomposercandidatesresponse)<br> |
-
-### [POST] /agent/{agent_id}/composer/validate
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent app composer validation result | **application/json**: [AgentComposerValidateResponse](#agentcomposervalidateresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/files
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config files | **application/json**: [AgentConfigFileListResponse](#agentconfigfilelistresponse)<br> |
-
-### [POST] /agent/{agent_id}/config/files
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentConfigFileUploadPayload](#agentconfigfileuploadpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Uploaded config file | **application/json**: [AgentConfigFileUploadResponse](#agentconfigfileuploadresponse)<br> |
-
-### [DELETE] /agent/{agent_id}/config/files/{name}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config file name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config file deleted | **application/json**: [AgentConfigDeleteResponse](#agentconfigdeleteresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/files/{name}/download
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config file name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config file download URL | **application/json**: [AgentConfigDownloadResponse](#agentconfigdownloadresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/files/{name}/preview
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config file name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Preview | **application/json**: [AgentConfigFilePreviewResponse](#agentconfigfilepreviewresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/manifest
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent config manifest | **application/json**: [AgentConfigManifestResponse](#agentconfigmanifestresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/skills
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skills | **application/json**: [AgentConfigSkillListResponse](#agentconfigskilllistresponse)<br> |
-
-### [POST] /agent/{agent_id}/config/skills/upload
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
 
 #### Request Body
 
@@ -838,47 +418,45 @@ Stop a running Agent App chat message generation
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 201 | Uploaded config skill | **application/json**: [AgentConfigSkillUploadResponse](#agentconfigskilluploadresponse)<br> |
+| 201 | Attachment uploaded | **application/json**: [AttachmentUploadResponse](#attachmentuploadresponse)<br> |
+| 400 | Exactly one file is required | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 413 | Attachment too large | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 422 | Attachment invalid | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
 
-### [DELETE] /agent/{agent_id}/config/skills/{name}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill deleted | **application/json**: [AgentConfigDeleteResponse](#agentconfigdeleteresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/skills/{name}/download
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill download URL | **application/json**: [AgentConfigDownloadResponse](#agentconfigdownloadresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/skills/{name}/files/content
+### [GET] /agent/{agent_id}/preview/sessions
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | agent_id | path |  | Yes | string (uuid) |
-| name | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Preview sessions listed | **application/json**: [AgentSessionListResponse](#agentsessionlistresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/sessions
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Preview session created | **application/json**: [ConsoleSessionCreatedResponse](#consolesessioncreatedresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/sessions/files
+**Upload remains on the existing Preview path until attachment materialization**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -886,259 +464,160 @@ Stop a running Agent App chat message generation
 | ---- | ----------- |
 | 200 | Success |
 
-### [GET] /agent/{agent_id}/config/skills/{name}/files/download
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| path | query | Normalized zip member path inside the skill package | Yes | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill file download URL | **application/json**: [AgentConfigDownloadResponse](#agentconfigdownloadresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/skills/{name}/files/preview
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| path | query | Normalized zip member path inside the skill package | Yes | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill file preview | **application/json**: [AgentConfigSkillFilePreviewResponse](#agentconfigskillfilepreviewresponse)<br> |
-
-### [GET] /agent/{agent_id}/config/skills/{name}/inspect
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill inspect view | **application/json**: [AgentConfigSkillInspectResponse](#agentconfigskillinspectresponse)<br> |
-
-### [POST] /agent/{agent_id}/copy
+### [GET] /agent/{agent_id}/preview/sessions/{session_id}
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentAppCopyPayload](#agentappcopypayload)<br> |
+| session_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 201 | Agent app copied successfully | **application/json**: [AgentAppDetailWithSite](#agentappdetailwithsite)<br> |
-| 400 | Invalid request parameters |  |
-| 403 | Insufficient permissions |  |
+| 200 | Preview session detail | **application/json**: [ConsoleSessionDetailResponse](#consolesessiondetailresponse)<br> |
 
-### [POST] /agent/{agent_id}/debug-conversation/refresh
+### [GET] /agent/{agent_id}/preview/sessions/{session_id}/events
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | agent_id | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Preview session event stream | **text/event-stream**: [EventStreamResponse](#eventstreamresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/sessions/{session_id}/interactions/{request_id}/resolve
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| request_id | path |  | Yes | string |
+| session_id | path |  | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  No | **application/json**: [AgentDebugConversationRefreshPayload](#agentdebugconversationrefreshpayload)<br> |
+|  Yes | **application/json**: [PreviewResolveInteractionPayload](#previewresolveinteractionpayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent debug conversation refreshed | **application/json**: [AgentDebugConversationRefreshResponse](#agentdebugconversationrefreshresponse)<br> |
-| 403 | Insufficient permissions |  |
+| 200 | Interaction resolved | **application/json**: [SessionResolveResponse](#sessionresolveresponse)<br> |
 
-### [GET] /agent/{agent_id}/drive/files
-List agent drive entries for an Agent App
-
+### [POST] /agent/{agent_id}/preview/sessions/{session_id}/messages
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| prefix | query | Key prefix filter: '<slug>/' for one skill, 'files/' for files | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Drive entries | **application/json**: [AgentDriveListResponse](#agentdrivelistresponse)<br> |
-
-### [GET] /agent/{agent_id}/drive/files/download
-Time-limited external signed URL for one Agent App drive value
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| key | query | Drive key, e.g. tender-analyzer/SKILL.md | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Signed URL | **application/json**: [AgentDriveDownloadResponse](#agentdrivedownloadresponse)<br> |
-
-### [GET] /agent/{agent_id}/drive/files/preview
-Truncated text preview of one Agent App drive value
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| key | query | Drive key, e.g. tender-analyzer/SKILL.md | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Preview | **application/json**: [AgentDrivePreviewResponse](#agentdrivepreviewresponse)<br> |
-
-### [GET] /agent/{agent_id}/drive/skills
-List drive-backed skills for an Agent App
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Drive skills | **application/json**: [AgentDriveSkillListResponse](#agentdriveskilllistresponse)<br> |
-
-### [GET] /agent/{agent_id}/drive/skills/{skill_path}/inspect
-Inspect one drive-backed skill for slash-menu hover/detail UI
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| skill_path | path | Skill path/slug, e.g. tender-analyzer | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Drive skill inspect view | **application/json**: [AgentDriveSkillInspectResponse](#agentdriveskillinspectresponse)<br> |
-
-### [POST] /agent/{agent_id}/features
-Update an Agent App's presentation features (opener, follow-up, citations, ...)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
+| agent_id | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [AgentAppFeaturesPayload](#agentappfeaturespayload)<br> |
+|  Yes | **application/json**: [PreviewMessagePayload](#previewmessagepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Features updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 400 | Invalid configuration |  |
-| 404 | Agent not found |  |
+| 200 | Message accepted | **application/json**: [AgentMessageAckResponse](#agentmessageackresponse)<br> |
+| 404 | Attachment upload not found | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 409 | Attachment upload not ready | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 422 | Invalid message attachment contract | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
 
-### [POST] /agent/{agent_id}/feedbacks
-Create or update Agent App message feedback
-
+### [GET] /agent/{agent_id}/preview/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
+| download | query |  | No | string, <br>**Available values:** "false", "true", <br>**Default:** false |
+| agent_id | path |  | Yes | string (uuid) |
+| block_index | path |  | Yes | integer |
+| message_uuid | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Attachment content | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 404 | Attachment not found | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 413 | Attachment content too large | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 415 | Attachment unsupported | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 422 | Attachment invalid | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/sessions/{session_id}/runtime/model
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [MessageFeedbackPayload](#messagefeedbackpayload)<br> |
+|  Yes | **application/json**: [PreviewModelPayload](#previewmodelpayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Feedback updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 404 | Agent or message not found |  |
+| 200 | Session model updated | **application/json**: [SessionAcceptedResponse](#sessionacceptedresponse)<br> |
 
-### [DELETE] /agent/{agent_id}/files
-Delete one Agent App drive file by key
-
+### [POST] /agent/{agent_id}/preview/sessions/{session_id}/runtime/permission-mode
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| key | query | Drive key, e.g. files/sample.pdf | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | File removed | **application/json**: [AgentDriveDeleteResponse](#agentdrivedeleteresponse)<br> |
-
-### [POST] /agent/{agent_id}/files
-Commit an uploaded file into the Agent App drive under files/<name>
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
+| agent_id | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [AgentDriveFilePayload](#agentdrivefilepayload)<br> |
+|  Yes | **application/json**: [PreviewSessionPermissionModePayload](#previewsessionpermissionmodepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 201 | File committed into the agent drive | **application/json**: [AgentDriveFileCommitResponse](#agentdrivefilecommitresponse)<br> |
+| 200 | Permission mode updated | **application/json**: [SessionAcceptedResponse](#sessionacceptedresponse)<br> |
 
-### [GET] /agent/{agent_id}/log-sources
+### [POST] /agent/{agent_id}/preview/sessions/{session_id}/stop
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PreviewStopPayload](#previewstoppayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Preview run stop requested | **application/json**: [SessionAcceptedResponse](#sessionacceptedresponse)<br> |
+
+### [GET] /agent/{agent_id}/preview/workspace/capabilities
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -1149,96 +628,180 @@ Commit an uploaded file into the Agent App drive under files/<name>
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent log sources | **application/json**: [AgentLogSourceListResponse](#agentlogsourcelistresponse)<br> |
+| 200 | Workspace capabilities | **application/json**: [WorkspaceCapabilitiesResponse](#workspacecapabilitiesresponse)<br> |
 
-### [GET] /agent/{agent_id}/logs
+### [DELETE] /agent/{agent_id}/preview/workspace/directory
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| end | query | End date (YYYY-MM-DD HH:MM) | No | string |
-| keyword | query | Search query, answer, or conversation name | No | string |
-| limit | query | Page size | No | integer, <br>**Default:** 20 |
-| page | query | Page number | No | integer, <br>**Default:** 1 |
-| sort_by | query | Sort by created_at or updated_at | No | string, <br>**Default:** updated_at |
-| sort_order | query | Sort order: asc or desc | No | string, <br>**Default:** desc |
-| source | query | Deprecated single source filter | No | string |
-| sources | query | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
-| start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
-| status | query | Deprecated single status filter | No | string |
-| statuses | query | Filter by one or more of success, failed, paused | No | [ string ] |
+| path | query |  | Yes | string |
+| recursive | query |  | No | boolean |
 | agent_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent logs | **application/json**: [AgentLogListResponse](#agentloglistresponse)<br> |
+| 200 | Workspace directory deleted | **application/json**: [WorkspaceDeleteResponse](#workspacedeleteresponse)<br> |
 
-### [GET] /agent/{agent_id}/logs/{conversation_id}/messages
+### [POST] /agent/{agent_id}/preview/workspace/directory
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| end | query | End date (YYYY-MM-DD HH:MM) | No | string |
-| keyword | query | Search query, answer, or conversation name | No | string |
-| limit | query | Page size | No | integer, <br>**Default:** 20 |
-| page | query | Page number | No | integer, <br>**Default:** 1 |
-| sort_by | query | Sort by created_at or updated_at | No | string, <br>**Default:** updated_at |
-| sort_order | query | Sort order: asc or desc | No | string, <br>**Default:** desc |
-| source | query | Deprecated single source filter | No | string |
-| sources | query | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No | [ string ] |
-| start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
-| status | query | Deprecated single status filter | No | string |
-| statuses | query | Filter by one or more of success, failed, paused | No | [ string ] |
 | agent_id | path |  | Yes | string (uuid) |
-| conversation_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceDirectoryCreatePayload](#workspacedirectorycreatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Agent log messages | **application/json**: [AgentLogMessageListResponse](#agentlogmessagelistresponse)<br> |
+| 201 | Workspace directory created | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
 
-### [GET] /agent/{agent_id}/messages/{message_id}
-Get Agent App message details by ID
-
+### [GET] /agent/{agent_id}/preview/workspace/entries
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| message_id | path | Message ID | Yes | string (uuid) |
+| cursor | query |  | No | string |
+| limit | query |  | No | integer, <br>**Default:** 200 |
+| path | query |  | No | string |
+| agent_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Message retrieved successfully | **application/json**: [MessageDetailResponse](#messagedetailresponse)<br> |
-| 404 | Agent or message not found |  |
+| 200 | Workspace entries listed | **application/json**: [WorkspaceEntriesResponse](#workspaceentriesresponse)<br> |
+
+### [DELETE] /agent/{agent_id}/preview/workspace/file
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace file deleted | **application/json**: [WorkspaceDeleteResponse](#workspacedeleteresponse)<br> |
+
+### [GET] /agent/{agent_id}/preview/workspace/file
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace file read | **application/json**: [WorkspaceFileResponse](#workspacefileresponse)<br> |
+
+### [PUT] /agent/{agent_id}/preview/workspace/file
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceFileWritePayload](#workspacefilewritepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace file written | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/workspace/move
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceMovePayload](#workspacemovepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace entry moved | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [GET] /agent/{agent_id}/preview/workspace/raw
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace raw file read | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/workspace/rename
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceRenamePayload](#workspacerenamepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace entry renamed | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [POST] /agent/{agent_id}/preview/workspace/upload
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"parent_path"**: string }<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Workspace file uploaded | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+| 400 | Invalid workspace upload | **application/json**: [WorkspaceErrorResponse](#workspaceerrorresponse)<br> |
+| 413 | Workspace file too large | **application/json**: [WorkspaceErrorResponse](#workspaceerrorresponse)<br> |
 
 ### [POST] /agent/{agent_id}/publish
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentPublishPayload](#agentpublishpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent draft published | **application/json**: [AgentPublishResponse](#agentpublishresponse)<br> |
-| 403 | Insufficient permissions |  |
-
-### [GET] /agent/{agent_id}/referencing-workflows
-List workflow apps that reference this Agent App's bound Agent (read-only)
+Publish a roster agent's active configuration so its web app can serve it
 
 #### Parameters
 
@@ -1250,190 +813,7 @@ List workflow apps that reference this Agent App's bound Agent (read-only)
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Referencing workflows listed successfully | **application/json**: [AgentReferencingWorkflowsResponse](#agentreferencingworkflowsresponse)<br> |
-| 404 | Agent not found |  |
-
-### [GET] /agent/{agent_id}/sandbox
-Get basic information for an Agent App conversation sandbox
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| conversation_id | query | Agent App conversation ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Sandbox information returned | **application/json**: [SandboxInfoResponse](#sandboxinforesponse)<br> |
-
-### [GET] /agent/{agent_id}/sandbox/files
-List a directory in an Agent App conversation sandbox
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| conversation_id | query | Agent App conversation ID | Yes | string |
-| path | query | Directory path relative to the sandbox workspace | No | string, <br>**Default:** . |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Listing returned | **application/json**: [SandboxListResponse](#sandboxlistresponse)<br> |
-
-### [GET] /agent/{agent_id}/sandbox/files/read
-Read a text/binary preview file in an Agent App conversation sandbox
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| conversation_id | query | Agent App conversation ID | Yes | string |
-| path | query | File path relative to the sandbox workspace | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Preview returned | **application/json**: [SandboxReadResponse](#sandboxreadresponse)<br> |
-
-### [POST] /agent/{agent_id}/sandbox/files/upload
-Upload one Agent App sandbox file and return a signed download URL
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentSandboxUploadPayload](#agentsandboxuploadpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Uploaded | **application/json**: [SandboxUploadResponse](#sandboxuploadresponse)<br> |
-
-### [POST] /agent/{agent_id}/skills/upload
-Upload + standardize a Skill into an Agent App drive
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Skill uploaded into drive | **application/json**: [AgentSkillUploadResponse](#agentskilluploadresponse)<br> |
-| 400 | Invalid skill package or no bound agent |  |
-
-### [DELETE] /agent/{agent_id}/skills/{slug}
-Delete a standardized skill from an Agent App drive
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| slug | path | Skill slug (single path segment) | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Skill removed | **application/json**: [AgentDriveDeleteResponse](#agentdrivedeleteresponse)<br> |
-
-### [POST] /agent/{agent_id}/skills/{slug}/infer-tools
-Infer CLI tool + ENV suggestions from a standardized Agent App skill
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path | Agent ID | Yes | string (uuid) |
-| slug | path | Skill slug (single path segment) | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Inference result (draft suggestions, nothing persisted) | **application/json**: [SkillToolInferenceResult](#skilltoolinferenceresult)<br> |
-
-### [GET] /agent/{agent_id}/statistics/summary
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| end | query | End date (YYYY-MM-DD HH:MM) | No | string |
-| source | query | Filter by a structured webapp:<app_id> or workflow:<app_id> source ID. Legacy invoke sources and exact workflow version/node source IDs remain supported. | No | string |
-| start | query | Start date (YYYY-MM-DD HH:MM) | No | string |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent monitoring summary and chart data | **application/json**: [AgentStatisticSummaryEnvelopeResponse](#agentstatisticsummaryenveloperesponse)<br> |
-
-### [GET] /agent/{agent_id}/versions
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent versions | **application/json**: [AgentConfigSnapshotListResponse](#agentconfigsnapshotlistresponse)<br> |
-
-### [GET] /agent/{agent_id}/versions/{version_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-| version_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent version detail | **application/json**: [AgentConfigSnapshotDetailResponse](#agentconfigsnapshotdetailresponse)<br> |
-
-### [POST] /agent/{agent_id}/versions/{version_id}/restore
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| agent_id | path |  | Yes | string (uuid) |
-| version_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent version restored | **application/json**: [AgentConfigSnapshotRestoreResponse](#agentconfigsnapshotrestoreresponse)<br> |
+| 200 | Agent published | **application/json**: [PublishResponse](#publishresponse)<br> |
 
 ### [GET] /all-workspaces
 #### Parameters
@@ -1711,21 +1091,6 @@ Get applications starred by the current account
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AppPagination](#apppagination)<br> |
 
-### [POST] /apps/workflows/online-users
-Get workflow online users
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowOnlineUsersPayload](#workflowonlineuserspayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow online users retrieved successfully | **application/json**: [WorkflowOnlineUsersResponse](#workflowonlineusersresponse)<br> |
-
 ### [DELETE] /apps/{app_id}
 **Delete app**
 
@@ -1785,622 +1150,6 @@ Update application details
 | 200 | App updated successfully | **application/json**: [AppDetailWithSite](#appdetailwithsite)<br> |
 | 400 | Invalid request parameters |  |
 | 403 | Insufficient permissions |  |
-
-### [GET] /apps/{app_id}/advanced-chat/workflow-runs
-**Get advanced chat app workflow run list**
-
-Get advanced chat workflow run list
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| last_id | query | Last run ID for pagination | No | string |
-| limit | query | Number of items per page (1-100) | No | integer, <br>**Default:** 20 |
-| status | query | Workflow run status filter | No | string, <br>**Available values:** "failed", "partial-succeeded", "running", "stopped", "succeeded" |
-| triggered_from | query | Filter by trigger source: debugging or app-run. Default: debugging | No | string, <br>**Available values:** "app-run", "debugging" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow runs retrieved successfully | **application/json**: [AdvancedChatWorkflowRunPaginationResponse](#advancedchatworkflowrunpaginationresponse)<br> |
-
-### [GET] /apps/{app_id}/advanced-chat/workflow-runs/count
-**Get advanced chat workflow runs count statistics**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| status | query | Workflow run status filter | No | string, <br>**Available values:** "failed", "partial-succeeded", "running", "stopped", "succeeded" |
-| time_range | query | Filter by time range (optional): e.g., 7d (7 days), 4h (4 hours), 30m (30 minutes), 30s (30 seconds). Filters by created_at field. | No | string |
-| triggered_from | query | Filter by trigger source: debugging or app-run. Default: debugging | No | string, <br>**Available values:** "app-run", "debugging" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow runs count retrieved successfully | **application/json**: [WorkflowRunCountResponse](#workflowruncountresponse)<br> |
-
-### [POST] /apps/{app_id}/advanced-chat/workflows/draft/human-input/nodes/{node_id}/form/preview
-**Preview human input form content and placeholders**
-
-Get human input form preview for advanced chat workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormPreviewPayload](#humaninputformpreviewpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Human input form preview | **application/json**: [HumanInputFormPreviewResponse](#humaninputformpreviewresponse)<br> |
-
-### [POST] /apps/{app_id}/advanced-chat/workflows/draft/human-input/nodes/{node_id}/form/run
-**Submit human input form preview**
-
-Submit human input form preview for advanced chat workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormSubmitPayload](#humaninputformsubmitpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Human input form submission result | **application/json**: [HumanInputFormSubmitResponse](#humaninputformsubmitresponse)<br> |
-
-### [POST] /apps/{app_id}/advanced-chat/workflows/draft/iteration/nodes/{node_id}/run
-**Run draft workflow iteration node**
-
-Run draft workflow iteration node for advanced chat
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [IterationNodeRunPayload](#iterationnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Iteration node run started successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Node not found |  |
-
-### [POST] /apps/{app_id}/advanced-chat/workflows/draft/loop/nodes/{node_id}/run
-**Run draft workflow loop node**
-
-Run draft workflow loop node for advanced chat
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [LoopNodeRunPayload](#loopnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Loop node run started successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Node not found |  |
-
-### [POST] /apps/{app_id}/advanced-chat/workflows/draft/run
-**Run draft workflow**
-
-Run draft workflow for advanced chat application
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AdvancedChatWorkflowRunPayload](#advancedchatworkflowrunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run started successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | Invalid request parameters |  |
-| 403 | Permission denied |  |
-
-### [GET] /apps/{app_id}/agent/config/files
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config files | **application/json**: [AgentConfigFileListResponse](#agentconfigfilelistresponse)<br> |
-
-### [POST] /apps/{app_id}/agent/config/files
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentConfigFileUploadPayload](#agentconfigfileuploadpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Uploaded config file | **application/json**: [AgentConfigFileUploadResponse](#agentconfigfileuploadresponse)<br> |
-
-### [DELETE] /apps/{app_id}/agent/config/files/{name}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config file name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config file deleted | **application/json**: [AgentConfigDeleteResponse](#agentconfigdeleteresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/files/{name}/download
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config file name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config file download URL | **application/json**: [AgentConfigDownloadResponse](#agentconfigdownloadresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/files/{name}/preview
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config file name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Preview | **application/json**: [AgentConfigFilePreviewResponse](#agentconfigfilepreviewresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/manifest
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent config manifest | **application/json**: [AgentConfigManifestResponse](#agentconfigmanifestresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/skills
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skills | **application/json**: [AgentConfigSkillListResponse](#agentconfigskilllistresponse)<br> |
-
-### [POST] /apps/{app_id}/agent/config/skills/upload
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Uploaded config skill | **application/json**: [AgentConfigSkillUploadResponse](#agentconfigskilluploadresponse)<br> |
-
-### [DELETE] /apps/{app_id}/agent/config/skills/{name}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill deleted | **application/json**: [AgentConfigDeleteResponse](#agentconfigdeleteresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/skills/{name}/download
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill download URL | **application/json**: [AgentConfigDownloadResponse](#agentconfigdownloadresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/skills/{name}/files/content
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| name | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [GET] /apps/{app_id}/agent/config/skills/{name}/files/download
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| path | query | Normalized zip member path inside the skill package | Yes | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill file download URL | **application/json**: [AgentConfigDownloadResponse](#agentconfigdownloadresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/skills/{name}/files/preview
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| path | query | Normalized zip member path inside the skill package | Yes | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill file preview | **application/json**: [AgentConfigSkillFilePreviewResponse](#agentconfigskillfilepreviewresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/config/skills/{name}/inspect
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| name | path | Config skill name | Yes | string |
-| draft_type | query | Editable draft surface: omit or 'draft' for normal draft, 'debug_build' for build draft | No | string, <br>**Available values:** "debug_build", "draft" |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| version_id | query | Published snapshot ID for read-only version view | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Config skill inspect view | **application/json**: [AgentConfigSkillInspectResponse](#agentconfigskillinspectresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/drive/files
-List agent drive entries (read-only inspector; one endpoint for both tabs)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| prefix | query | Key prefix filter: '<slug>/' for one skill, 'files/' for files | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Drive entries | **application/json**: [AgentDriveListResponse](#agentdrivelistresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/drive/files/download
-Time-limited external signed URL for one drive value (no streaming proxy)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| key | query | Drive key, e.g. tender-analyzer/SKILL.md | Yes | string |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Signed URL | **application/json**: [AgentDriveDownloadResponse](#agentdrivedownloadresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/drive/files/preview
-Truncated text preview of one drive value (binary-safe; SKILL.md is the main case)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| key | query | Drive key, e.g. tender-analyzer/SKILL.md | Yes | string |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Preview | **application/json**: [AgentDrivePreviewResponse](#agentdrivepreviewresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/drive/skills
-List drive-backed skills for the bound agent
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-| prefix | query | Key prefix filter: '<slug>/' for one skill, 'files/' for files | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Drive skills | **application/json**: [AgentDriveSkillListResponse](#agentdriveskilllistresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/drive/skills/{skill_path}/inspect
-Inspect one drive-backed skill for slash-menu hover/detail UI
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| skill_path | path | Skill path/slug, e.g. tender-analyzer | Yes | string |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Drive skill inspect view | **application/json**: [AgentDriveSkillInspectResponse](#agentdriveskillinspectresponse)<br> |
-
-### [DELETE] /apps/{app_id}/agent/files
-Delete one drive file by key via drive commit-null semantics
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| key | query | Drive key, e.g. files/sample.pdf | Yes | string |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | File removed | **application/json**: [AgentDriveDeleteResponse](#agentdrivedeleteresponse)<br> |
-
-### [POST] /apps/{app_id}/agent/files
-**ADD FILE: commit one uploaded file into the bound agent's drive**
-
-Commit an uploaded file into the agent drive under files/<name> (ENG-625 D3)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [AgentDriveFilePayload](#agentdrivefilepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | File committed into the agent drive | **application/json**: [AgentDriveFileCommitResponse](#agentdrivefilecommitresponse)<br> |
-
-### [GET] /apps/{app_id}/agent/logs
-**Get agent logs**
-
-Get agent execution logs for an application
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| conversation_id | query | Conversation UUID | Yes | string |
-| message_id | query | Message UUID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Agent logs retrieved successfully | **application/json**: [AgentLogResponse](#agentlogresponse)<br> |
-| 400 | Invalid request parameters |  |
-
-### [POST] /apps/{app_id}/agent/skills/upload
-**Upload a Skill, validate it, and commit drive-backed skill files**
-
-Upload + standardize a Skill into the agent drive
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Skill uploaded into drive | **application/json**: [AgentSkillUploadResponse](#agentskilluploadresponse)<br> |
-| 400 | Invalid skill package or no bound agent |  |
-
-### [DELETE] /apps/{app_id}/agent/skills/{slug}
-Delete a standardized skill by removing its known drive keys via commit-null
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| slug | path | Skill slug (single path segment) | Yes | string |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Skill removed | **application/json**: [AgentDriveDeleteResponse](#agentdrivedeleteresponse)<br> |
-
-### [POST] /apps/{app_id}/agent/skills/{slug}/infer-tools
-**Suggest CLI tools/env for a skill**
-
-Infer CLI tool + ENV suggestions from a standardized skill's SKILL.md (draft only, ENG-371)
-Saving still goes through composer validation.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| slug | path | Skill slug (single path segment) | Yes | string |
-| node_id | query | Workflow node ID (workflow composer variant) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Inference result (draft suggestions, nothing persisted) | **application/json**: [SkillToolInferenceResult](#skilltoolinferenceresult)<br> |
 
 ### [POST] /apps/{app_id}/annotation-reply/{action}
 Enable or disable annotation reply for an app
@@ -2928,33 +1677,6 @@ Get conversation variables for an application
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Conversation variables retrieved successfully | **application/json**: [PaginatedConversationVariableResponse](#paginatedconversationvariableresponse)<br> |
-
-### [POST] /apps/{app_id}/convert-to-workflow
-**Convert basic mode of chatbot app to workflow mode**
-
-Convert application to workflow mode
-Convert expert mode of chatbot app to workflow mode
-Convert Completion App to Workflow App
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ConvertToWorkflowPayload](#converttoworkflowpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Application converted to workflow successfully | **application/json**: [NewAppResponse](#newappresponse)<br> |
-| 400 | Application cannot be converted |  |
-| 403 | Permission denied |  |
 
 ### [POST] /apps/{app_id}/copy
 **Copy app**
@@ -3603,278 +2325,44 @@ Create a new tracing configuration for an application
 | 403 | Insufficient permissions |  |
 
 ### [POST] /apps/{app_id}/trigger-enable
-**Update app trigger (enable/disable)**
+Enable or disable a trigger source
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
+| app_id | path | Application ID | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [ParserEnable](#parserenable)<br> |
+|  Yes | **application/json**: [TriggerEnablePayload](#triggerenablepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [WorkflowTriggerResponse](#workflowtriggerresponse)<br> |
+| 200 | Trigger status updated | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
+| 404 | Trigger not found |  |
 
 ### [GET] /apps/{app_id}/triggers
-**Get app triggers list**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [WorkflowTriggerListResponse](#workflowtriggerlistresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow-app-logs
-**Get workflow app logs**
-
-Get workflow application execution logs
+List all trigger sources for an application
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-| created_at__after | query | Filter logs created after this timestamp | No | dateTime |
-| created_at__before | query | Filter logs created before this timestamp | No | dateTime |
-| created_by_account | query | Filter by account | No | string |
-| created_by_end_user_session_id | query | Filter by end user session ID | No | string |
-| detail | query | Whether to return detailed logs | No | boolean |
-| keyword | query | Search keyword for filtering logs | No | string |
-| limit | query | Number of items per page (1-100) | No | integer, <br>**Default:** 20 |
-| page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
-| status | query | Execution status filter (succeeded, failed, stopped, partial-succeeded) | No | string, <br>**Available values:** "failed", "partial-succeeded", "paused", "running", "scheduled", "stopped", "succeeded" |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Workflow app logs retrieved successfully | **application/json**: [WorkflowAppLogPaginationResponse](#workflowapplogpaginationresponse)<br> |
+| 200 | Triggers retrieved successfully | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
 
-### [GET] /apps/{app_id}/workflow-archived-logs
-**Get workflow archived logs**
-
-Get workflow archived execution logs
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| created_at__after | query | Filter logs created after this timestamp | No | dateTime |
-| created_at__before | query | Filter logs created before this timestamp | No | dateTime |
-| created_by_account | query | Filter by account | No | string |
-| created_by_end_user_session_id | query | Filter by end user session ID | No | string |
-| detail | query | Whether to return detailed logs | No | boolean |
-| keyword | query | Search keyword for filtering logs | No | string |
-| limit | query | Number of items per page (1-100) | No | integer, <br>**Default:** 20 |
-| page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
-| status | query | Execution status filter (succeeded, failed, stopped, partial-succeeded) | No | string, <br>**Available values:** "failed", "partial-succeeded", "paused", "running", "scheduled", "stopped", "succeeded" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow archived logs retrieved successfully | **application/json**: [WorkflowArchivedLogPaginationResponse](#workflowarchivedlogpaginationresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow-runs
-**Get workflow run list**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| last_id | query | Last run ID for pagination | No | string |
-| limit | query | Number of items per page (1-100) | No | integer, <br>**Default:** 20 |
-| status | query | Workflow run status filter | No | string, <br>**Available values:** "failed", "partial-succeeded", "running", "stopped", "succeeded" |
-| triggered_from | query | Filter by trigger source: debugging or app-run. Default: debugging | No | string, <br>**Available values:** "app-run", "debugging" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow runs retrieved successfully | **application/json**: [WorkflowRunPaginationResponse](#workflowrunpaginationresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow-runs/count
-**Get workflow runs count statistics**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| status | query | Workflow run status filter | No | string, <br>**Available values:** "failed", "partial-succeeded", "running", "stopped", "succeeded" |
-| time_range | query | Filter by time range (optional): e.g., 7d (7 days), 4h (4 hours), 30m (30 minutes), 30s (30 seconds). Filters by created_at field. | No | string |
-| triggered_from | query | Filter by trigger source: debugging or app-run. Default: debugging | No | string, <br>**Available values:** "app-run", "debugging" |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow runs count retrieved successfully | **application/json**: [WorkflowRunCountResponse](#workflowruncountresponse)<br> |
-
-### [POST] /apps/{app_id}/workflow-runs/tasks/{task_id}/stop
-**Stop workflow task**
-
-Stop running workflow task
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| task_id | path | Task ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Task not found |  |
-
-### [GET] /apps/{app_id}/workflow-runs/{run_id}
-**Get workflow run detail**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run detail retrieved successfully | **application/json**: [WorkflowRunDetailResponse](#workflowrundetailresponse)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /apps/{app_id}/workflow-runs/{run_id}/export
-Generate a download URL for an archived workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Export URL generated | **application/json**: [WorkflowRunExportResponse](#workflowrunexportresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow-runs/{run_id}/node-executions
-**Get workflow run node execution list**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node executions retrieved successfully | **application/json**: [WorkflowRunNodeExecutionListResponse](#workflowrunnodeexecutionlistresponse)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files
-List a directory in a workflow Agent node sandbox
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Workflow Agent node ID | Yes | string |
-| workflow_run_id | path | Workflow run ID | Yes | string (uuid) |
-| node_execution_id | query | Optional workflow node execution ID. When omitted, the latest active session for the node is used. | No | string |
-| path | query | Directory path relative to the sandbox workspace | No | string, <br>**Default:** . |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Listing returned | **application/json**: [SandboxListResponse](#sandboxlistresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files/read
-Read a text/binary preview file in a workflow Agent node sandbox
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Workflow Agent node ID | Yes | string |
-| workflow_run_id | path | Workflow run ID | Yes | string (uuid) |
-| node_execution_id | query | Optional workflow node execution ID. When omitted, the latest active session for the node is used. | No | string |
-| path | query | File path relative to the sandbox workspace | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Preview returned | **application/json**: [SandboxReadResponse](#sandboxreadresponse)<br> |
-
-### [POST] /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files/upload
-Upload one workflow Agent sandbox file and return a signed download URL
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-| workflow_run_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowAgentSandboxUploadPayload](#workflowagentsandboxuploadpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Uploaded | **application/json**: [SandboxUploadResponse](#sandboxuploadresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow/comments
-**Get all comments for a workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Comments retrieved successfully | **application/json**: [WorkflowCommentBasicList](#workflowcommentbasiclist)<br> |
-
-### [POST] /apps/{app_id}/workflow/comments
-**Create a new workflow comment**
+### [POST] /apps/{app_id}/triggers/plugin
+Bind an existing plugin subscription to the application as a trigger
 
 #### Parameters
 
@@ -3886,254 +2374,119 @@ Upload one workflow Agent sandbox file and return a signed download URL
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [WorkflowCommentCreatePayload](#workflowcommentcreatepayload)<br> |
+|  Yes | **application/json**: [PluginTriggerCreatePayload](#plugintriggercreatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 201 | Comment created successfully | **application/json**: [WorkflowCommentCreate](#workflowcommentcreate)<br> |
+| 201 | Plugin trigger bound | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
 
-### [GET] /apps/{app_id}/workflow/comments/mention-users
-**Get all users in current tenant for mentions**
+### [DELETE] /apps/{app_id}/triggers/plugin/{trigger_id}
+Unbind a plugin trigger (delete the AppTrigger row, keep the subscription)
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Mentionable users retrieved successfully | **application/json**: [WorkflowCommentMentionUsersPayload](#workflowcommentmentionuserspayload)<br> |
-
-### [DELETE] /apps/{app_id}/workflow/comments/{comment_id}
-**Delete a workflow comment**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
+| trigger_id | path | Plugin binding ID | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description |
 | ---- | ----------- |
-| 204 | Comment deleted successfully |
+| 204 | Plugin binding removed |
+| 404 | Plugin binding not found |
 
-### [GET] /apps/{app_id}/workflow/comments/{comment_id}
-**Get a specific workflow comment**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Comment retrieved successfully | **application/json**: [WorkflowCommentDetail](#workflowcommentdetail)<br> |
-
-### [PUT] /apps/{app_id}/workflow/comments/{comment_id}
-**Update a workflow comment**
+### [PUT] /apps/{app_id}/triggers/plugin/{trigger_id}
+Update a plugin trigger binding's prompt and title
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
+| trigger_id | path | Plugin binding ID | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [WorkflowCommentUpdatePayload](#workflowcommentupdatepayload)<br> |
+|  Yes | **application/json**: [PluginTriggerUpdatePayload](#plugintriggerupdatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Comment updated successfully | **application/json**: [WorkflowCommentUpdate](#workflowcommentupdate)<br> |
+| 200 | Plugin binding updated | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
+| 404 | Plugin binding not found |  |
 
-### [POST] /apps/{app_id}/workflow/comments/{comment_id}/replies
-**Add a reply to a workflow comment**
+### [POST] /apps/{app_id}/triggers/schedule
+Create a schedule trigger for an application
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [WorkflowCommentReplyPayload](#workflowcommentreplypayload)<br> |
+|  Yes | **application/json**: [ScheduleCreatePayload](#schedulecreatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 201 | Reply created successfully | **application/json**: [WorkflowCommentReplyCreate](#workflowcommentreplycreate)<br> |
+| 201 | Schedule trigger created | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
+| 400 | Invalid schedule configuration |  |
 
-### [DELETE] /apps/{app_id}/workflow/comments/{comment_id}/replies/{reply_id}
-**Delete a comment reply**
+### [DELETE] /apps/{app_id}/triggers/schedule/{schedule_id}
+Delete a schedule trigger for an application
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
-| reply_id | path | Reply ID | Yes | string |
+| schedule_id | path | Schedule plan ID | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description |
 | ---- | ----------- |
-| 204 | Reply deleted successfully |
+| 204 | Schedule trigger deleted |
+| 404 | Schedule not found |
 
-### [PUT] /apps/{app_id}/workflow/comments/{comment_id}/replies/{reply_id}
-**Update a comment reply**
+### [PUT] /apps/{app_id}/triggers/schedule/{schedule_id}
+Update a schedule trigger for an application
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
-| reply_id | path | Reply ID | Yes | string |
+| schedule_id | path | Schedule plan ID | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [WorkflowCommentReplyPayload](#workflowcommentreplypayload)<br> |
+|  Yes | **application/json**: [ScheduleUpdatePayload](#scheduleupdatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Reply updated successfully | **application/json**: [WorkflowCommentReplyUpdate](#workflowcommentreplyupdate)<br> |
+| 200 | Schedule trigger updated | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
+| 400 | Invalid schedule configuration |  |
+| 404 | Schedule not found |  |
 
-### [POST] /apps/{app_id}/workflow/comments/{comment_id}/resolve
-**Resolve a workflow comment**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| comment_id | path | Comment ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Comment resolved successfully | **application/json**: [WorkflowCommentResolve](#workflowcommentresolve)<br> |
-
-### [GET] /apps/{app_id}/workflow/statistics/average-app-interactions
-Get workflow average app interaction statistics
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| end | query | End date and time (YYYY-MM-DD HH:MM) | No | string |
-| start | query | Start date and time (YYYY-MM-DD HH:MM) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Average app interaction statistics retrieved successfully | **application/json**: [WorkflowAverageAppInteractionStatisticResponse](#workflowaverageappinteractionstatisticresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow/statistics/daily-conversations
-Get workflow daily runs statistics
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| end | query | End date and time (YYYY-MM-DD HH:MM) | No | string |
-| start | query | Start date and time (YYYY-MM-DD HH:MM) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Daily runs statistics retrieved successfully | **application/json**: [WorkflowDailyRunsStatisticResponse](#workflowdailyrunsstatisticresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow/statistics/daily-terminals
-Get workflow daily terminals statistics
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| end | query | End date and time (YYYY-MM-DD HH:MM) | No | string |
-| start | query | Start date and time (YYYY-MM-DD HH:MM) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Daily terminals statistics retrieved successfully | **application/json**: [WorkflowDailyTerminalsStatisticResponse](#workflowdailyterminalsstatisticresponse)<br> |
-
-### [GET] /apps/{app_id}/workflow/statistics/token-costs
-Get workflow daily token cost statistics
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| end | query | End date and time (YYYY-MM-DD HH:MM) | No | string |
-| start | query | Start date and time (YYYY-MM-DD HH:MM) | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Daily token cost statistics retrieved successfully | **application/json**: [WorkflowDailyTokenCostStatisticResponse](#workflowdailytokencoststatisticresponse)<br> |
-
-### [GET] /apps/{app_id}/workflows
-**Get published workflows**
-
-Get all published workflows for an application
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| limit | query |  | No | integer, <br>**Default:** 10 |
-| named_only | query |  | No | boolean |
-| page | query |  | No | integer, <br>**Default:** 1 |
-| user_id | query |  | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Published workflows retrieved successfully | **application/json**: [WorkflowPaginationResponse](#workflowpaginationresponse)<br> |
-
-### [GET] /apps/{app_id}/workflows/default-workflow-block-configs
-**Get default block config**
-
-Get default block configurations for workflow
+### [POST] /apps/{app_id}/triggers/webhook
+Generate a webhook URL for an application
 
 #### Parameters
 
@@ -4145,956 +2498,47 @@ Get default block configurations for workflow
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Default block configurations retrieved successfully | **application/json**: [DefaultBlockConfigsResponse](#defaultblockconfigsresponse)<br> |
+| 201 | Webhook trigger created | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
 
-### [GET] /apps/{app_id}/workflows/default-workflow-block-configs/{block_type}
-**Get default block config**
-
-Get default block configuration by type
+### [DELETE] /apps/{app_id}/triggers/webhook/{webhook_id}
+Delete a webhook trigger for an application
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
-| block_type | path | Block type | Yes | string |
-| q | query |  | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Default block configuration retrieved successfully | **application/json**: [DefaultBlockConfigResponse](#defaultblockconfigresponse)<br> |
-| 404 | Block type not found |  |
-
-### [GET] /apps/{app_id}/workflows/draft
-**Get draft workflow**
-
-Get draft workflow for an application
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft workflow retrieved successfully | **application/json**: [WorkflowResponse](#workflowresponse)<br> |
-| 404 | Draft workflow not found |  |
-
-### [POST] /apps/{app_id}/workflows/draft
-**Sync draft workflow**
-
-Sync draft workflow configuration
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SyncDraftWorkflowPayload](#syncdraftworkflowpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft workflow synced successfully | **application/json**: [SyncDraftWorkflowResponse](#syncdraftworkflowresponse)<br> |
-| 400 | Invalid workflow configuration |  |
-| 403 | Permission denied |  |
-
-### [GET] /apps/{app_id}/workflows/draft/conversation-variables
-Get conversation variables for workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Conversation variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-| 404 | Draft workflow not found |  |
-
-### [POST] /apps/{app_id}/workflows/draft/conversation-variables
-Update conversation variables for workflow draft
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ConversationVariableUpdatePayload](#conversationvariableupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Conversation variables updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [GET] /apps/{app_id}/workflows/draft/environment-variables
-**Get draft workflow**
-
-Get environment variables for workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Environment variables retrieved successfully | **application/json**: [EnvironmentVariableListResponse](#environmentvariablelistresponse)<br> |
-| 404 | Draft workflow not found |  |
-
-### [POST] /apps/{app_id}/workflows/draft/environment-variables
-Update environment variables for workflow draft
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [EnvironmentVariableUpdatePayload](#environmentvariableupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Environment variables updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/features
-Update draft workflow features
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowFeaturesPayload](#workflowfeaturespayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow features updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/delivery-test
-**Test human input delivery**
-
-Test human input delivery for workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputDeliveryTestPayload](#humaninputdeliverytestpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Human input delivery test result | **application/json**: [EmptyObjectResponse](#emptyobjectresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/preview
-**Preview human input form content and placeholders**
-
-Get human input form preview for workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormPreviewPayload](#humaninputformpreviewpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Human input form preview | **application/json**: [HumanInputFormPreviewResponse](#humaninputformpreviewresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/run
-**Submit human input form preview**
-
-Submit human input form preview for workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormSubmitPayload](#humaninputformsubmitpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Human input form submission result | **application/json**: [HumanInputFormSubmitResponse](#humaninputformsubmitresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/iteration/nodes/{node_id}/run
-**Run draft workflow iteration node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [IterationNodeRunPayload](#iterationnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow iteration node run started successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Node not found |  |
-
-### [POST] /apps/{app_id}/workflows/draft/loop/nodes/{node_id}/run
-**Run draft workflow loop node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [LoopNodeRunPayload](#loopnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow loop node run started successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Node not found |  |
-
-### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snapshot_id | query |  | No | string |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow agent composer state | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [PUT] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow agent composer candidates | **application/json**: [AgentComposerCandidatesResponse](#agentcomposercandidatesresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/copy-from-roster
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowComposerCopyFromRosterPayload](#workflowcomposercopyfromrosterpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow roster agent copied to inline agent | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/impact
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow agent composer impact | **application/json**: [AgentComposerImpactResponse](#agentcomposerimpactresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/save-to-roster
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow agent composer saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow agent composer validation result | **application/json**: [AgentComposerValidateResponse](#agentcomposervalidateresponse)<br> |
-
-### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run
-Get last run result for draft workflow node
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node last run retrieved successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Node last run not found |  |
-
-### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/run
-**Run draft workflow node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DraftWorkflowNodeRunPayload](#draftworkflownoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node run started successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Node not found |  |
-
-### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/trigger/run
-**Poll for trigger events and execute single node when event arrives**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Trigger event received and node executed successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 500 | Internal server error |  |
-
-### [DELETE] /apps/{app_id}/workflows/draft/nodes/{node_id}/variables
-Delete all variables for a specific node
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| node_id | path |  | Yes | string |
+| webhook_id | path | Webhook trigger ID | Yes | string (uuid) |
 
 #### Responses
 
 | Code | Description |
 | ---- | ----------- |
-| 204 | Node variables deleted successfully |
+| 204 | Webhook trigger deleted |
+| 404 | Webhook not found |
 
-### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/variables
-Get variables for a specific node
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/run
-**Run draft workflow**
+### [PUT] /apps/{app_id}/triggers/webhook/{webhook_id}
+Update a webhook trigger's prompt and title
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
+| webhook_id | path | Webhook trigger ID | Yes | string (uuid) |
 
 #### Request Body
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [DraftWorkflowRunPayload](#draftworkflowrunpayload)<br> |
+|  Yes | **application/json**: [WebhookUpdatePayload](#webhookupdatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Draft workflow run started successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-
-### [GET] /apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs
-Snapshot of every node's declared outputs for a draft workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node outputs | **application/json**: [WorkflowRunSnapshotView](#workflowrunsnapshotview)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/events
-Server-Sent Events stream of inspector deltas for a draft workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node output event stream | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/{node_id}
-One node's declared outputs for a draft workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID inside the workflow graph | Yes | string |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node output detail | **application/json**: [NodeOutputsView](#nodeoutputsview)<br> |
-| 404 | Workflow run / node not found |  |
-
-### [GET] /apps/{app_id}/workflows/draft/runs/{run_id}/node-outputs/{node_id}/{output_name}/preview
-Full value for one declared output, including signed download URL for files.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID inside the workflow graph | Yes | string |
-| output_name | path | Declared output name as exposed by Composer | Yes | string |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node output preview | **application/json**: [OutputPreviewView](#outputpreviewview)<br> |
-| 404 | Workflow run / node / output not found |  |
-
-### [GET] /apps/{app_id}/workflows/draft/system-variables
-Get system variables for workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | System variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [POST] /apps/{app_id}/workflows/draft/trigger/run
-**Poll for trigger events and execute full workflow when event arrives**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DraftWorkflowTriggerRunRequest](#draftworkflowtriggerrunrequest)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Trigger event received and workflow executed successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 500 | Internal server error |  |
-
-### [POST] /apps/{app_id}/workflows/draft/trigger/run-all
-**Full workflow debug when the start node is a trigger**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DraftWorkflowTriggerRunAllPayload](#draftworkflowtriggerrunallpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow executed successfully | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 403 | Permission denied |  |
-| 500 | Internal server error |  |
-
-### [DELETE] /apps/{app_id}/workflows/draft/variables
-Delete all draft workflow variables
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Workflow variables deleted successfully |
-
-### [GET] /apps/{app_id}/workflows/draft/variables
-**Get draft workflow**
-
-Get draft workflow variables
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| limit | query | Items per page | No | integer, <br>**Default:** 20 |
-| page | query | Page number | No | integer, <br>**Default:** 1 |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow variables retrieved successfully | **application/json**: [WorkflowDraftVariableListWithoutValue](#workflowdraftvariablelistwithoutvalue)<br> |
-
-### [DELETE] /apps/{app_id}/workflows/draft/variables/{variable_id}
-Delete a workflow variable
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Variable deleted successfully |
-| 404 | Variable not found |
-
-### [GET] /apps/{app_id}/workflows/draft/variables/{variable_id}
-Get a specific workflow variable
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| variable_id | path | Variable ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable retrieved successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 404 | Variable not found |  |
-
-### [PATCH] /apps/{app_id}/workflows/draft/variables/{variable_id}
-Update a workflow variable
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowDraftVariableUpdatePayload](#workflowdraftvariableupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 404 | Variable not found |  |
-
-### [PUT] /apps/{app_id}/workflows/draft/variables/{variable_id}/reset
-Reset a workflow variable to its default value
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| variable_id | path | Variable ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable reset successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 204 | Variable reset (no content) |  |
-| 404 | Variable not found |  |
-
-### [GET] /apps/{app_id}/workflows/publish
-**Get published workflow**
-
-Get published workflow for an application
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Published workflow retrieved successfully, or null if not found | **application/json**: [WorkflowResponse](#workflowresponse)<br> |
-
-### [POST] /apps/{app_id}/workflows/publish
-**Publish workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [PublishWorkflowPayload](#publishworkflowpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
-
-### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs
-Snapshot of every node's declared outputs for a published workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node outputs | **application/json**: [WorkflowRunSnapshotView](#workflowrunsnapshotview)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/events
-Server-Sent Events stream of inspector deltas for a published workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node output event stream | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/{node_id}
-One node's declared outputs for a published workflow run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID inside the workflow graph | Yes | string |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node output detail | **application/json**: [NodeOutputsView](#nodeoutputsview)<br> |
-| 404 | Workflow run / node not found |  |
-
-### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs/{node_id}/{output_name}/preview
-Full value for one declared output of a published run.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| node_id | path | Node ID inside the workflow graph | Yes | string |
-| output_name | path | Declared output name as exposed by Composer | Yes | string |
-| run_id | path | Workflow run ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run node output preview | **application/json**: [OutputPreviewView](#outputpreviewview)<br> |
-| 404 | Workflow run / node / output not found |  |
-
-### [GET] /apps/{app_id}/workflows/triggers/webhook
-**Get webhook trigger for a node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | query |  | Yes | string |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [WebhookTriggerResponse](#webhooktriggerresponse)<br> |
-
-### [DELETE] /apps/{app_id}/workflows/{workflow_id}
-**Delete workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Workflow deleted successfully |
-
-### [PATCH] /apps/{app_id}/workflows/{workflow_id}
-**Update workflow attributes**
-
-Update workflow by ID
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| workflow_id | path | Workflow ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowUpdatePayload](#workflowupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow updated successfully | **application/json**: [WorkflowResponse](#workflowresponse)<br> |
-| 403 | Permission denied |  |
-| 404 | Workflow not found |  |
-
-### [POST] /apps/{app_id}/workflows/{workflow_id}/restore
-Restore a published workflow version into the draft workflow
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| workflow_id | path | Published workflow ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow restored successfully | **application/json**: [WorkflowRestoreResponse](#workflowrestoreresponse)<br> |
-| 400 | Source workflow must be published |  |
-| 404 | Workflow not found |  |
+| 200 | Webhook trigger updated | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
+| 404 | Webhook trigger not found |  |
 
 ### [GET] /apps/{resource_id}/api-keys
 **Get all API keys for an app**
@@ -6992,54 +4436,6 @@ Verify password reset code
 | 200 | Code verified successfully | **application/json**: [ForgotPasswordCheckResponse](#forgotpasswordcheckresponse)<br> |
 | 400 | Invalid code or token |  |
 
-### [GET] /form/human_input/{form_token}
-**Get human input form definition by form token**
-
-GET /console/api/form/human_input/<form_token>
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [ConsoleHumanInputFormDefinitionResponse](#consolehumaninputformdefinitionresponse)<br> |
-
-### [POST] /form/human_input/{form_token}
-**Submit human input form by form token**
-
-POST /console/api/form/human_input/<form_token>
-
-Request body:
-{
-    "inputs": {
-        "content": "User input content"
-    },
-    "action": "Approve"
-}
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormSubmitPayload](#humaninputformsubmitpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [ConsoleHumanInputFormSubmitResponse](#consolehumaninputformsubmitresponse)<br> |
-
 ### [POST] /info
 #### Responses
 
@@ -7424,76 +4820,6 @@ Request body:
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AudioBinaryResponse](#audiobinaryresponse)<br> |
 
-### [POST] /installed-apps/{installed_app_id}/workflows/run
-**Run workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| installed_app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowRunPayload](#workflowrunpayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [POST] /installed-apps/{installed_app_id}/workflows/tasks/{task_id}/stop
-**Stop workflow task**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| installed_app_id | path |  | Yes | string (uuid) |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [POST] /instruction-generate
-Generate instruction for workflow nodes or general use
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [InstructionGeneratePayload](#instructiongeneratepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Instruction generated successfully | **application/json**: [GeneratorResponse](#generatorresponse)<br> |
-| 400 | Invalid request parameters or flow/workflow not found |  |
-| 402 | Provider quota exceeded |  |
-
-### [POST] /instruction-generate/template
-Get instruction generation template
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [InstructionTemplatePayload](#instructiontemplatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Template retrieved successfully | **application/json**: [SimpleDataResponse](#simpledataresponse)<br> |
-| 400 | Invalid request parameters |  |
-
 ### [POST] /login
 **Authenticate user and login**
 
@@ -7840,868 +5166,6 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [StepByStepTourStateResponse](#stepbysteptourstateresponse)<br> |
 
-### [DELETE] /rag/pipeline/customized/templates/{template_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| template_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Pipeline template deleted |
-
-### [PATCH] /rag/pipeline/customized/templates/{template_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| template_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CustomizedPipelineTemplatePayload](#customizedpipelinetemplatepayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Pipeline template updated |
-
-### [POST] /rag/pipeline/customized/templates/{template_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| template_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleDataResponse](#simpledataresponse)<br> |
-
-### [POST] /rag/pipeline/dataset
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [RagPipelineDatasetImportPayload](#ragpipelinedatasetimportpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | RAG pipeline dataset import started | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-
-### [POST] /rag/pipeline/empty-dataset
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | RAG pipeline dataset created | **application/json**: [DatasetDetailResponse](#datasetdetailresponse)<br> |
-
-### [GET] /rag/pipeline/templates
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| language | query | Template language | No | string, <br>**Default:** en-US |
-| type | query | Template source: built-in or customized | No | string, <br>**Default:** built-in |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Pipeline templates | **application/json**: [PipelineTemplateListResponse](#pipelinetemplatelistresponse)<br> |
-
-### [GET] /rag/pipeline/templates/{template_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| type | query | Template source: built-in or customized | No | string, <br>**Default:** built-in |
-| template_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Pipeline template | **application/json**: [PipelineTemplateDetailResponse](#pipelinetemplatedetailresponse)<br> |
-
-### [GET] /rag/pipelines/datasource-plugins
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [POST] /rag/pipelines/imports
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [RagPipelineImportPayload](#ragpipelineimportpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Import completed | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-| 202 | Import pending confirmation | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-| 400 | Import failed | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-
-### [POST] /rag/pipelines/imports/{import_id}/confirm
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| import_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Import confirmed | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-| 400 | Import failed | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-
-### [GET] /rag/pipelines/imports/{pipeline_id}/check-dependencies
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dependencies checked | **application/json**: [RagPipelineImportCheckDependenciesResponse](#ragpipelineimportcheckdependenciesresponse)<br> |
-
-### [GET] /rag/pipelines/recommended-plugins
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| type | query |  | No | string, <br>**Default:** all |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [POST] /rag/pipelines/transform/datasets/{dataset_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| dataset_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/customized/publish
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CustomizedPipelineTemplatePayload](#customizedpipelinetemplatepayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Pipeline template published |
-
-### [GET] /rag/pipelines/{pipeline_id}/exports
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| include_secret | query | Whether to include secret values in the exported DSL | No | string, <br>**Default:** false |
-| pipeline_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Pipeline exported | **application/json**: [SimpleDataResponse](#simpledataresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflow-runs
-**Get workflow run list**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| last_id | query |  | No | string |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow runs retrieved successfully | **application/json**: [WorkflowRunPaginationResponse](#workflowrunpaginationresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflow-runs/tasks/{task_id}/stop
-**Stop workflow task**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflow-runs/{run_id}
-**Get workflow run detail**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| run_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run detail retrieved successfully | **application/json**: [WorkflowRunDetailResponse](#workflowrundetailresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflow-runs/{run_id}/node-executions
-**Get workflow run node execution list**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| run_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node executions retrieved successfully | **application/json**: [WorkflowRunNodeExecutionListResponse](#workflowrunnodeexecutionlistresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows
-**Get published workflows**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| limit | query |  | No | integer, <br>**Default:** 10 |
-| named_only | query |  | No | boolean |
-| page | query |  | No | integer, <br>**Default:** 1 |
-| user_id | query |  | No | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Published workflows retrieved successfully | **application/json**: [WorkflowPaginationResponse](#workflowpaginationresponse)<br> |
-| 403 | Permission denied |  |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/default-workflow-block-configs
-**Get default block config**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Default block configs retrieved successfully | **application/json**: [DefaultBlockConfigsResponse](#defaultblockconfigsresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/default-workflow-block-configs/{block_type}
-**Get default block config**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| q | query |  | No | string |
-| block_type | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Default block config retrieved successfully | **application/json**: [DefaultBlockConfigResponse](#defaultblockconfigresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft
-**Get draft rag pipeline's workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft workflow retrieved successfully | **application/json**: [WorkflowResponse](#workflowresponse)<br> |
-| 404 | Draft workflow not found |  |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft
-**Sync draft workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DraftWorkflowSyncPayload](#draftworkflowsyncpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineWorkflowSyncResponse](#ragpipelineworkflowsyncresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft/datasource/nodes/{node_id}/run
-**Run rag pipeline datasource**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DatasourceNodeRunPayload](#datasourcenoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft/datasource/variables-inspect
-**Set datasource variables**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DatasourceVariablesPayload](#datasourcevariablespayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Datasource variables set successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/environment-variables
-**Get draft workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Environment variables retrieved successfully | **application/json**: [EnvironmentVariableListResponse](#environmentvariablelistresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft/iteration/nodes/{node_id}/run
-**Run draft workflow iteration node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [NodeRunPayload](#noderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft/loop/nodes/{node_id}/run
-**Run draft workflow loop node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [NodeRunPayload](#noderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/nodes/{node_id}/last-run
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node last run retrieved successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft/nodes/{node_id}/run
-**Run draft workflow node**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [NodeRunRequiredPayload](#noderunrequiredpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node run started successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-
-### [DELETE] /rag/pipelines/{pipeline_id}/workflows/draft/nodes/{node_id}/variables
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Node variables deleted successfully |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/nodes/{node_id}/variables
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/pre-processing/parameters
-**Get first step parameters of rag pipeline**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | query |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineStepParametersResponse](#ragpipelinestepparametersresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/processing/parameters
-**Get second step parameters of rag pipeline**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | query |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineStepParametersResponse](#ragpipelinestepparametersresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/draft/run
-**Run draft workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DraftWorkflowRunPayload](#draftworkflowrunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/system-variables
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | System variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [DELETE] /rag/pipelines/{pipeline_id}/workflows/draft/variables
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Workflow variables deleted successfully |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/variables
-**Get draft workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| page | query |  | No | integer, <br>**Default:** 1 |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow variables retrieved successfully | **application/json**: [WorkflowDraftVariableListWithoutValue](#workflowdraftvariablelistwithoutvalue)<br> |
-
-### [DELETE] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Variable deleted successfully |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable retrieved successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-
-### [PATCH] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowDraftVariablePatchPayload](#workflowdraftvariablepatchpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-
-### [PUT] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}/reset
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable reset successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 204 | Variable reset (no content) |  |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/publish
-**Get published pipeline**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Published workflow retrieved successfully, or null if not exist | **application/json**: [WorkflowResponse](#workflowresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/publish
-**Publish workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineWorkflowPublishResponse](#ragpipelineworkflowpublishresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/published/datasource/nodes/{node_id}/preview
-**Run datasource content preview**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [Parser](#parser)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/published/datasource/nodes/{node_id}/run
-**Run rag pipeline datasource**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [DatasourceNodeRunPayload](#datasourcenoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/published/pre-processing/parameters
-**Get first step parameters of rag pipeline**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | query |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineStepParametersResponse](#ragpipelinestepparametersresponse)<br> |
-
-### [GET] /rag/pipelines/{pipeline_id}/workflows/published/processing/parameters
-**Get second step parameters of rag pipeline**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | query |  | Yes | string |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineStepParametersResponse](#ragpipelinestepparametersresponse)<br> |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/published/run
-**Run published workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [PublishedWorkflowRunPayload](#publishedworkflowrunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineOpaqueResponse](#ragpipelineopaqueresponse)<br> |
-
-### [DELETE] /rag/pipelines/{pipeline_id}/workflows/{workflow_id}
-**Delete a published workflow version that is not currently active on the pipeline**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Workflow deleted successfully |
-
-### [PATCH] /rag/pipelines/{pipeline_id}/workflows/{workflow_id}
-**Update workflow attributes**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowUpdatePayload](#workflowupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow updated successfully | **application/json**: [WorkflowResponse](#workflowresponse)<br> |
-| 400 | No valid fields to update |  |
-| 403 | Permission denied |  |
-| 404 | Workflow not found |  |
-
-### [POST] /rag/pipelines/{pipeline_id}/workflows/{workflow_id}/restore
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [RagPipelineWorkflowSyncResponse](#ragpipelineworkflowsyncresponse)<br> |
-
 ### [POST] /refresh-token
 #### Responses
 
@@ -8748,737 +5212,6 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultDataResponse](#simpleresultdataresponse)<br> |
-
-### [POST] /rule-code-generate
-Generate code rules using LLM
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [RuleCodeGeneratePayload](#rulecodegeneratepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Code rules generated successfully | **application/json**: [GeneratorResponse](#generatorresponse)<br> |
-| 400 | Invalid request parameters |  |
-| 402 | Provider quota exceeded |  |
-
-### [POST] /rule-generate
-Generate rule configuration using LLM
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [RuleGeneratePayload](#rulegeneratepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Rule configuration generated successfully | **application/json**: [GeneratorResponse](#generatorresponse)<br> |
-| 400 | Invalid request parameters |  |
-| 402 | Provider quota exceeded |  |
-
-### [POST] /rule-structured-output-generate
-Generate structured output rules using LLM
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [RuleStructuredOutputPayload](#rulestructuredoutputpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Structured output generated successfully | **application/json**: [GeneratorResponse](#generatorresponse)<br> |
-| 400 | Invalid request parameters |  |
-| 402 | Provider quota exceeded |  |
-
-### [GET] /snippets/{snippet_id}/workflow-runs
-**List workflow runs for snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| last_id | query |  | No | string |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow runs retrieved successfully | **application/json**: [WorkflowRunPaginationResponse](#workflowrunpaginationresponse)<br> |
-
-### [POST] /snippets/{snippet_id}/workflow-runs/tasks/{task_id}/stop
-**Stop a running snippet workflow task**
-
-Uses both the legacy stop flag mechanism and the graph engine
-command channel for backward compatibility.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 404 | Snippet not found |  |
-
-### [GET] /snippets/{snippet_id}/workflow-runs/{run_id}
-**Get workflow run detail for snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| run_id | path |  | Yes | string (uuid) |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow run detail retrieved successfully | **application/json**: [WorkflowRunDetailResponse](#workflowrundetailresponse)<br> |
-| 404 | Workflow run not found |  |
-
-### [GET] /snippets/{snippet_id}/workflow-runs/{run_id}/node-executions
-**List node executions for a workflow run**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| run_id | path |  | Yes | string (uuid) |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node executions retrieved successfully | **application/json**: [WorkflowRunNodeExecutionListResponse](#workflowrunnodeexecutionlistresponse)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows
-**Get all published workflow versions for snippet**
-
-Get all published workflows for a snippet
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-| limit | query |  | No | integer, <br>**Default:** 10 |
-| page | query |  | No | integer, <br>**Default:** 1 |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Published workflows retrieved successfully | **application/json**: [SnippetWorkflowPaginationResponse](#snippetworkflowpaginationresponse)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows/default-workflow-block-configs
-**Get default block configurations for snippet workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Default block configs retrieved successfully | **application/json**: [DefaultBlockConfigsResponse](#defaultblockconfigsresponse)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows/draft
-**Get draft workflow for snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft workflow retrieved successfully | **application/json**: [SnippetWorkflowResponse](#snippetworkflowresponse)<br> |
-| 404 | Snippet or draft workflow not found |  |
-
-### [POST] /snippets/{snippet_id}/workflows/draft
-**Sync draft workflow for snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SnippetDraftSyncPayload](#snippetdraftsyncpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft workflow synced successfully | **application/json**: [WorkflowRestoreResponse](#workflowrestoreresponse)<br> |
-| 400 | Hash mismatch |  |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/config
-**Get snippet draft workflow configuration limits**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft config retrieved successfully | **application/json**: [SnippetDraftConfigResponse](#snippetdraftconfigresponse)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/conversation-variables
-Conversation variables are not used in snippet workflows; returns an empty list for API parity
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Conversation variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/environment-variables
-Get environment variables from snippet draft workflow graph
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Environment variables retrieved successfully | **application/json**: [EnvironmentVariableListResponse](#environmentvariablelistresponse)<br> |
-| 404 | Draft workflow not found |  |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/iteration/nodes/{node_id}/run
-**Run a draft workflow iteration node for snippet**
-
-Run draft workflow iteration node for snippet
-Iteration nodes execute their internal sub-graph multiple times over an input list.
-Returns an SSE event stream with iteration progress and results.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path | Node ID | Yes | string |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SnippetIterationNodeRunPayload](#snippetiterationnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Iteration node run started successfully (SSE stream) | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 404 | Snippet or draft workflow not found |  |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/loop/nodes/{node_id}/run
-**Run a draft workflow loop node for snippet**
-
-Run draft workflow loop node for snippet
-Loop nodes execute their internal sub-graph repeatedly until a condition is met.
-Returns an SSE event stream with loop progress and results.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path | Node ID | Yes | string |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SnippetLoopNodeRunPayload](#snippetloopnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Loop node run started successfully (SSE stream) | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 404 | Snippet or draft workflow not found |  |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snapshot_id | query |  | No | string |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet agent composer state | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [PUT] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet agent composer candidates | **application/json**: [AgentComposerCandidatesResponse](#agentcomposercandidatesresponse)<br> |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/copy-from-roster
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowComposerCopyFromRosterPayload](#workflowcomposercopyfromrosterpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Roster agent copied into snippet | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/impact
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet agent composer impact | **application/json**: [AgentComposerImpactResponse](#agentcomposerimpactresponse)<br> |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/save-to-roster
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet agent saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ComposerSavePayload](#composersavepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet agent composer validation | **application/json**: [AgentComposerValidateResponse](#agentcomposervalidateresponse)<br> |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/last-run
-**Get the last run result for a specific node in snippet draft workflow**
-
-Get last run result for a node in snippet draft workflow
-Returns the most recent execution record for the given node,
-including status, inputs, outputs, and timing information.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path | Node ID | Yes | string |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node last run retrieved successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-| 404 | Snippet, draft workflow, or node last run not found |  |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/run
-**Run a single node in snippet draft workflow**
-
-Run a single node in snippet draft workflow (single-step debugging)
-Executes a specific node with provided inputs for single-step debugging.
-Returns the node execution result including status, outputs, and timing.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path | Node ID | Yes | string |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SnippetDraftNodeRunPayload](#snippetdraftnoderunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node run completed successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
-| 404 | Snippet or draft workflow not found |  |
-
-### [DELETE] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/variables
-Delete all variables for a specific node (snippet draft workflow)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Node variables deleted successfully |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/variables
-Get variables for a specific node (snippet draft workflow)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| node_id | path |  | Yes | string |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Node variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [POST] /snippets/{snippet_id}/workflows/draft/run
-**Run draft workflow for snippet**
-
-Executes the snippet's draft workflow with the provided inputs
-and returns an SSE event stream with execution progress and results.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SnippetDraftRunPayload](#snippetdraftrunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Draft workflow run started successfully (SSE stream) | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 404 | Snippet or draft workflow not found |  |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/system-variables
-System variables are not used in snippet workflows; returns an empty list for API parity
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | System variables retrieved successfully | **application/json**: [WorkflowDraftVariableList](#workflowdraftvariablelist)<br> |
-
-### [DELETE] /snippets/{snippet_id}/workflows/draft/variables
-Delete all draft workflow variables for the current user (snippet scope)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Workflow variables deleted successfully |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/variables
-List draft workflow variables without values (paginated, snippet scope)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| limit | query | Items per page | No | integer, <br>**Default:** 20 |
-| page | query | Page number | No | integer, <br>**Default:** 1 |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow variables retrieved successfully | **application/json**: [WorkflowDraftVariableListWithoutValue](#workflowdraftvariablelistwithoutvalue)<br> |
-
-### [DELETE] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}
-Delete a draft workflow variable (snippet scope)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Variable deleted successfully |
-| 404 | Variable not found |
-
-### [GET] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}
-Get a specific draft workflow variable (snippet scope)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable retrieved successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 404 | Variable not found |  |
-
-### [PATCH] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}
-Update a draft workflow variable (snippet scope)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowDraftVariableUpdatePayload](#workflowdraftvariableupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 404 | Variable not found |  |
-
-### [PUT] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}/reset
-Reset a draft workflow variable to its default value (snippet scope)
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-| variable_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Variable reset successfully | **application/json**: [WorkflowDraftVariable](#workflowdraftvariable)<br> |
-| 204 | Variable reset (no content) |  |
-| 404 | Variable not found |  |
-
-### [GET] /snippets/{snippet_id}/workflows/publish
-**Get published workflow for snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Published workflow retrieved successfully | **application/json**: [SnippetWorkflowResponse](#snippetworkflowresponse)<br> |
-| 404 | Snippet not found |  |
-
-### [POST] /snippets/{snippet_id}/workflows/publish
-**Publish snippet workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [PublishWorkflowPayload](#publishworkflowpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
-| 400 | No draft workflow found |  |
-
-### [PATCH] /snippets/{snippet_id}/workflows/{workflow_id}
-**Update a published snippet workflow version's display metadata**
-
-Update published snippet workflow attributes
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-| workflow_id | path | Workflow ID | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowUpdatePayload](#workflowupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow updated successfully | **application/json**: [SnippetWorkflowResponse](#snippetworkflowresponse)<br> |
-| 400 | No valid fields to update |  |
-| 404 | Workflow not found |  |
-
-### [POST] /snippets/{snippet_id}/workflows/{workflow_id}/restore
-**Restore a published snippet workflow version into the draft workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-| workflow_id | path | Published workflow ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow restored successfully | **application/json**: [WorkflowRestoreResponse](#workflowrestoreresponse)<br> |
-| 400 | Source workflow must be published |  |
-| 404 | Workflow not found |  |
 
 ### [GET] /spec/schema-definitions
 **Get system JSON Schema definitions specification**
@@ -9905,150 +5638,6 @@ Get website crawl status
 | 400 | Invalid provider |  |
 | 404 | Crawl job not found |  |
 
-### [POST] /workflow-generate
-Generate a Dify workflow graph from natural language
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowGeneratePayload](#workflowgeneratepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow graph generated successfully | **application/json**: [WorkflowGenerateResponse](#workflowgenerateresponse)<br> |
-| 400 | Invalid request parameters |  |
-| 402 | Provider quota exceeded |  |
-
-### [POST] /workflow-generate/stream
-Stream a Dify workflow graph (plan then result) via SSE
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowGeneratePayload](#workflowgeneratepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Server-Sent Events stream; each data frame matches this plan/result event schema | **application/json**: [WorkflowGenerateStreamEventResponse](#workflowgeneratestreameventresponse)<br> |
-| 400 | Invalid request parameters |  |
-
-### [POST] /workflow-generate/suggestions
-Suggest example workflow-generator instructions for the tenant
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowInstructionSuggestionsPayload](#workflowinstructionsuggestionspayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Suggestions generated successfully | **application/json**: [WorkflowInstructionSuggestionsResponse](#workflowinstructionsuggestionsresponse)<br> |
-| 400 | Invalid request parameters |  |
-
-### [GET] /workflow-run-archives
-List monthly workflow-run archive metadata for the current workspace
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [WorkflowRunArchiveListResponse](#workflowrunarchivelistresponse)<br> |
-
-### [POST] /workflow-run-archives/downloads
-Create or return a temporary workflow-run archive download task
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowRunArchiveDownloadPayload](#workflowrunarchivedownloadpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 202 | Download task accepted | **application/json**: [WorkflowRunArchiveDownloadTaskResponse](#workflowrunarchivedownloadtaskresponse)<br> |
-
-### [GET] /workflow-run-archives/downloads/{download_id}
-Get a temporary workflow-run archive download task
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| download_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [WorkflowRunArchiveDownloadTaskResponse](#workflowrunarchivedownloadtaskresponse)<br> |
-
-### [GET] /workflow-run-archives/downloads/{download_id}/file
-Redirect to a prepared workflow-run archive ZIP file
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| download_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 302 | Redirect to pre-signed archive storage URL | **application/json**: [RedirectResponse](#redirectresponse)<br> |
-| 409 | Download task is not ready |  |
-
-### [GET] /workflow/{workflow_run_id}/events
-**Get workflow execution events stream after resume**
-
-GET /console/api/workflow/<workflow_run_id>/events
-
-Returns Server-Sent Events stream.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_run_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | SSE event stream | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
-
-### [GET] /workflow/{workflow_run_id}/pause-details
-**Get workflow pause details**
-
-Get workflow pause details
-GET /console/api/workflow/<workflow_run_id>/pause-details
-
-Returns information about why and where the workflow is paused.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_run_id | path | Workflow run ID | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow pause details retrieved successfully | **application/json**: [WorkflowPauseDetailsResponse](#workflowpausedetailsresponse)<br> |
-| 404 | Workflow run not found |  |
-
 ### [GET] /workspaces
 #### Responses
 
@@ -10062,207 +5651,6 @@ Returns information about why and where the workflow is paused.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [TenantInfoResponse](#tenantinforesponse)<br> |
-
-### [GET] /workspaces/current/agent-provider/{provider_name}
-Get specific agent provider details
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| provider_name | path | Agent provider name | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [AgentProviderResponse](#agentproviderresponse)<br> |
-
-### [GET] /workspaces/current/agent-providers
-Get list of available agent providers
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [AgentProviderListResponse](#agentproviderlistresponse)<br> |
-
-### [GET] /workspaces/current/customized-snippets
-**List customized snippets with pagination and search**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| creators | query | Filter by creator account IDs | No | [ string ] |
-| is_published | query | Filter by published status | No | boolean |
-| keyword | query |  | No | string |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| page | query |  | No | integer, <br>**Default:** 1 |
-| tag_ids | query | Filter by tag IDs | No | [ string ] |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippets retrieved successfully | **application/json**: [SnippetPaginationResponse](#snippetpaginationresponse)<br> |
-
-### [POST] /workspaces/current/customized-snippets
-**Create a new customized snippet**
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CreateSnippetPayload](#createsnippetpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Snippet created successfully | **application/json**: [SnippetResponse](#snippetresponse)<br> |
-| 400 | Invalid request |  |
-
-### [POST] /workspaces/current/customized-snippets/imports
-**Import snippet from DSL**
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [SnippetImportPayload](#snippetimportpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet imported successfully | **application/json**: [SnippetImportResponse](#snippetimportresponse)<br> |
-| 202 | Import pending confirmation | **application/json**: [SnippetImportResponse](#snippetimportresponse)<br> |
-| 400 | Import failed |  |
-
-### [POST] /workspaces/current/customized-snippets/imports/{import_id}/confirm
-**Confirm a pending snippet import**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| import_id | path | Import ID to confirm | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Import confirmed successfully | **application/json**: [SnippetImportResponse](#snippetimportresponse)<br> |
-| 400 | Import failed |  |
-
-### [DELETE] /workspaces/current/customized-snippets/{snippet_id}
-**Delete customized snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 204 | Snippet deleted successfully |
-| 404 | Snippet not found |
-
-### [GET] /workspaces/current/customized-snippets/{snippet_id}
-**Get customized snippet details**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet retrieved successfully | **application/json**: [SnippetResponse](#snippetresponse)<br> |
-| 404 | Snippet not found |  |
-
-### [PATCH] /workspaces/current/customized-snippets/{snippet_id}
-**Update customized snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [UpdateSnippetPayload](#updatesnippetpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet updated successfully | **application/json**: [SnippetResponse](#snippetresponse)<br> |
-| 400 | Invalid request |  |
-| 404 | Snippet not found |  |
-
-### [GET] /workspaces/current/customized-snippets/{snippet_id}/check-dependencies
-**Check dependencies for a snippet**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Dependencies checked successfully | **application/json**: [SnippetDependencyCheckResponse](#snippetdependencycheckresponse)<br> |
-| 404 | Snippet not found |  |
-
-### [GET] /workspaces/current/customized-snippets/{snippet_id}/export
-**Export snippet as DSL**
-
-Export snippet configuration as DSL
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path | Snippet ID to export | Yes | string (uuid) |
-| include_secret | query | Whether to include secret variables | No | string, <br>**Default:** false |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Snippet exported successfully | **application/json**: [TextFileResponse](#textfileresponse)<br> |
-| 404 | Snippet not found |  |
-
-### [POST] /workspaces/current/customized-snippets/{snippet_id}/use-count/increment
-**Increment snippet use count when it is inserted into a workflow**
-
-Increment snippet use count by 1
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| snippet_id | path | Snippet ID | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Use count incremented successfully | **application/json**: [SnippetUseCountResponse](#snippetusecountresponse)<br> |
-| 404 | Snippet not found |  |
 
 ### [GET] /workspaces/current/dataset-operators
 #### Responses
@@ -12392,72 +7780,6 @@ Returns permission flags that control workspace features like member invitations
 | ---- | ----------- | ------ |
 | 200 | MCP provider tools refreshed successfully | **application/json**: [ToolProviderApiEntityResponse](#toolproviderapientityresponse)<br> |
 
-### [POST] /workspaces/current/tool-provider/workflow/create
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowToolCreatePayload](#workflowtoolcreatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow tool created successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [POST] /workspaces/current/tool-provider/workflow/delete
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowToolDeletePayload](#workflowtooldeletepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow tool deleted successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [GET] /workspaces/current/tool-provider/workflow/get
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_app_id | query |  | No | string |
-| workflow_tool_id | query |  | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow tool retrieved successfully | **application/json**: [WorkflowToolDetailResponse](#workflowtooldetailresponse)<br> |
-
-### [GET] /workspaces/current/tool-provider/workflow/tools
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| workflow_tool_id | query |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow provider tools retrieved successfully | **application/json**: [ToolApiListResponse](#toolapilistresponse)<br> |
-
-### [POST] /workspaces/current/tool-provider/workflow/update
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowToolUpdatePayload](#workflowtoolupdatepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow tool updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
 ### [GET] /workspaces/current/tool-providers
 #### Parameters
 
@@ -12491,13 +7813,6 @@ Returns permission flags that control workspace features like member invitations
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | MCP tools retrieved successfully | **application/json**: [ToolProviderListResponse](#toolproviderlistresponse)<br> |
-
-### [GET] /workspaces/current/tools/workflow
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Workflow tools retrieved successfully | **application/json**: [ToolProviderListResponse](#toolproviderlistresponse)<br> |
 
 ### [GET] /workspaces/current/trigger-provider/{provider}/icon
 #### Parameters
@@ -13179,42 +8494,6 @@ Model class for AI model.
 | ---- | ---- | ----------- | -------- |
 | result | string | Operation result | Yes |
 
-#### AdvancedChatWorkflowRunForListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string |  | No |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| elapsed_time | number |  | No |
-| exceptions_count | integer |  | No |
-| finished_at | integer |  | No |
-| id | string |  | Yes |
-| message_id | string |  | No |
-| retry_index | integer |  | No |
-| status | string |  | No |
-| total_steps | integer |  | No |
-| total_tokens | integer |  | No |
-| version | string |  | No |
-
-#### AdvancedChatWorkflowRunPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AdvancedChatWorkflowRunForListResponse](#advancedchatworkflowrunforlistresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-
-#### AdvancedChatWorkflowRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string |  | No |
-| files | [ object ] |  | No |
-| inputs | object |  | No |
-| parent_message_id | string |  | No |
-| query | string |  | No |
-
 #### AdvancedPromptTemplateQuery
 
 | Name | Type | Description | Required |
@@ -13231,59 +8510,6 @@ Model class for AI model.
 | chat_prompt_config | object |  | No |
 | completion_prompt_config | object |  | No |
 
-#### AgentApiAccessResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| api_key_count | integer |  | Yes |
-| api_rph | integer |  | Yes |
-| api_rpm | integer |  | Yes |
-| chat_endpoint | string |  | Yes |
-| conversations_endpoint | string |  | Yes |
-| enabled | boolean |  | Yes |
-| files_upload_endpoint | string |  | Yes |
-| info_endpoint | string |  | Yes |
-| messages_endpoint | string |  | Yes |
-| meta_endpoint | string |  | Yes |
-| parameters_endpoint | string |  | Yes |
-| service_api_base_url | string |  | Yes |
-| stop_endpoint | string |  | Yes |
-| streaming_only | boolean, <br>**Default:** true |  | No |
-
-#### AgentApiStatusPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| enable_api | boolean | Enable or disable Agent service API | Yes |
-
-#### AgentAppComposerResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_is_published | boolean |  | Yes |
-| active_config_snapshot | [AgentConfigSnapshotSummaryResponse](#agentconfigsnapshotsummaryresponse) |  | No |
-| agent | [AgentComposerAgentResponse](#agentcomposeragentresponse) |  | Yes |
-| agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
-| app_id | string |  | No |
-| backing_app_id | string |  | No |
-| chat_endpoint | string |  | No |
-| draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
-| hidden_app_backed | boolean |  | No |
-| save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
-| validation | [ComposerValidationFindingsResponse](#composervalidationfindingsresponse) |  | No |
-| variant | string |  | Yes |
-
-#### AgentAppCopyPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string | Description for the copied agent | No |
-| icon | string | Icon | No |
-| icon_background | string | Icon background color | No |
-| icon_type | [IconType](#icontype) | Icon type | No |
-| name | string | Name for the copied agent | No |
-| role | string | Role for the copied agent | No |
-
 #### AgentAppCreatePayload
 
 | Name | Type | Description | Required |
@@ -13291,178 +8517,52 @@ Model class for AI model.
 | description | string | Agent description (max 400 chars) | No |
 | icon | string | Icon | No |
 | icon_background | string | Icon background color | No |
-| icon_type | [IconType](#icontype) | Icon type | No |
+| icon_type | string | Icon type | No |
 | name | string | Agent name | Yes |
 | role | string | Agent role | No |
 
-#### AgentAppDetailWithSite
+#### AgentAppDetailResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | access_mode | string |  | No |
+| active_config_has_model | boolean |  | Yes |
+| active_config_is_published | boolean |  | Yes |
 | api_base_url | string |  | No |
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
 | bound_agent_id | string |  | No |
-| created_at | integer |  | No |
+| created_at | integer |  | Yes |
 | created_by | string |  | No |
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | No |
 | debug_conversation_message_count | integer |  | No |
-| deleted_tools | [ [DeletedTool](#deletedtool) ] |  | No |
-| description | string |  | No |
-| enable_api | boolean |  | Yes |
-| enable_site | boolean |  | Yes |
+| description | string |  | Yes |
+| enable_api | boolean, <br>**Default:** true |  | No |
+| enable_site | boolean, <br>**Default:** true |  | No |
 | hidden_app_backed | boolean |  | No |
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | string |  | No |
-| icon_url | string |  | Yes |
+| icon_url | string |  | No |
 | id | string |  | Yes |
 | maintainer | string |  | No |
 | max_active_requests | integer |  | No |
-| mode | string |  | Yes |
-| model_config | [AppModelConfigResponse](#appmodelconfigresponse) |  | No |
+| mode | string, <br>**Default:** agent |  | No |
+| model_config | object |  | No |
 | name | string |  | Yes |
 | permission_keys | [ string ] |  | No |
-| role | string |  | No |
+| role | string |  | Yes |
+| scope | string |  | Yes |
 | site | [AppDetailSiteResponse](#appdetailsiteresponse) |  | No |
-| tags | [ [Tag](#tag) ] |  | No |
+| source | string |  | Yes |
+| status | string |  | Yes |
+| tags | [ object ] |  | No |
 | tracing |  |  | No |
-| updated_at | integer |  | No |
+| updated_at | integer |  | Yes |
 | updated_by | string |  | No |
 | use_icon_as_answer_icon | boolean |  | No |
-| workflow | [WorkflowPartial](#workflowpartial) |  | No |
-
-#### AgentAppFeaturesPayload
-
-Presentation features configurable on an Agent App.
-
-All fields are optional; an omitted field is reset to its disabled/empty
-default (the config form sends the full desired feature state on save).
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| opening_statement | string | Conversation opener shown before the first turn | No |
-| retriever_resource | [AgentFeatureToggleConfig](#agentfeaturetoggleconfig) | Citations / attributions config, e.g. {'enabled': true} | No |
-| sensitive_word_avoidance | [AgentSensitiveWordAvoidanceFeatureConfig](#agentsensitivewordavoidancefeatureconfig) | Content moderation config | No |
-| speech_to_text | [AgentFeatureToggleConfig](#agentfeaturetoggleconfig) | Speech-to-text config | No |
-| suggested_questions | [ string ] | Preset questions shown alongside the opener | No |
-| suggested_questions_after_answer | [AgentSuggestedQuestionsAfterAnswerFeatureConfig](#agentsuggestedquestionsafteranswerfeatureconfig) | Follow-up suggestions config, e.g. {'enabled': true} | No |
-| text_to_speech | [AgentTextToSpeechFeatureConfig](#agenttexttospeechfeatureconfig) | Text-to-speech config | No |
-
-#### AgentAppPagination
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentAppPartial](#agentapppartial) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### AgentAppPartial
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| access_mode | string |  | No |
-| active_config_is_published | boolean |  | No |
-| app_id | string |  | No |
-| author_name | string |  | No |
-| backing_app_id | string |  | No |
-| bound_agent_id | string |  | No |
-| create_user_name | string |  | No |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| debug_conversation_id | string |  | No |
-| description | string |  | No |
-| has_draft_trigger | boolean |  | No |
-| hidden_app_backed | boolean |  | No |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | string |  | No |
-| icon_url | string |  | Yes |
-| id | string |  | Yes |
-| is_starred | boolean |  | No |
-| maintainer | string |  | No |
-| max_active_requests | integer |  | No |
-| mode | string |  | Yes |
-| model_config | [ModelConfigPartial](#modelconfigpartial) |  | No |
-| name | string |  | Yes |
-| permission_keys | [ string ] |  | No |
-| published_reference_count | integer |  | No |
-| published_references | [ [AgentAppPublishedReferenceResponse](#agentapppublishedreferenceresponse) ] |  | No |
-| reference_count | integer |  | No |
-| role | string |  | No |
-| tags | [ [Tag](#tag) ] |  | No |
-| updated_at | integer |  | No |
-| updated_by | string |  | No |
-| use_icon_as_answer_icon | boolean |  | No |
-| workflow | [WorkflowPartial](#workflowpartial) |  | No |
-
-#### AgentAppPublishedReferenceResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_icon | string |  | No |
-| app_icon_background | string |  | No |
-| app_icon_type | string |  | No |
-| app_id | string |  | Yes |
-| app_name | string |  | Yes |
-
-#### AgentAppUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string | App description (max 400 chars) | No |
-| icon | string | Icon | No |
-| icon_background | string | Icon background color | No |
-| icon_type | [IconType](#icontype) | Icon type | No |
-| max_active_requests | integer | Maximum active requests | No |
-| name | string | App name | Yes |
-| role | string | Agent role | No |
-| use_icon_as_answer_icon | boolean | Use icon as answer icon | No |
-
-#### AgentAudioTranscriptFormPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| draft_type | [AgentConfigDraftType](#agentconfigdrafttype) |  | No |
-
-#### AgentAverageResponseTimeStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| latency | number |  | Yes |
-
-#### AgentAverageSessionInteractionStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| interactions | number |  | Yes |
-
-#### AgentBuildDraftApplyResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| draft | object |  | Yes |
-| result | string |  | Yes |
-
-#### AgentBuildDraftCheckoutPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| force | boolean | Overwrite the existing current-user build draft | No |
-
-#### AgentBuildDraftResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
-| draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | Yes |
-| variant | string |  | Yes |
+| workflow | object |  | No |
 
 #### AgentCliToolAuthorizationStatus
 
@@ -13521,199 +8621,6 @@ Risk marker for CLI tool bootstrap commands.
 | ---- | ---- | ----------- | -------- |
 | AgentCliToolRiskLevel | string | Risk marker for CLI tool bootstrap commands. |  |
 
-#### AgentComposerAgentResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_snapshot_id | string |  | No |
-| app_id | string |  | No |
-| backing_app_id | string |  | No |
-| description | string |  | Yes |
-| hidden_app_backed | boolean |  | No |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | string |  | No |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| role | string |  | No |
-| scope | [AgentScope](#agentscope) |  | Yes |
-| source | [AgentSource](#agentsource) |  | No |
-| status | [AgentStatus](#agentstatus) |  | Yes |
-
-#### AgentComposerBindingResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | No |
-| binding_type | [WorkflowAgentBindingType](#workflowagentbindingtype) |  | Yes |
-| current_snapshot_id | string |  | No |
-| id | string |  | Yes |
-| node_id | string |  | Yes |
-| workflow_id | string |  | Yes |
-
-#### AgentComposerCandidatesResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_node_job_candidates | [AgentComposerNodeJobCandidatesResponse](#agentcomposernodejobcandidatesresponse) |  | No |
-| allowed_soul_candidates | [AgentComposerSoulCandidatesResponse](#agentcomposersoulcandidatesresponse) |  | No |
-| capabilities | [ComposerCandidateCapabilities](#composercandidatecapabilities) |  | No |
-| truncated | boolean |  | No |
-| variant | [ComposerVariant](#composervariant) |  | Yes |
-
-#### AgentComposerDifyToolCandidateResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| granularity | string |  | No |
-| id | string |  | No |
-| name | string |  | No |
-| plugin_id | string |  | No |
-| provider | string |  | No |
-| provider_id | string |  | No |
-| tools_count | integer |  | No |
-
-#### AgentComposerImpactBindingResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| node_id | string |  | Yes |
-| workflow_id | string |  | Yes |
-
-#### AgentComposerImpactResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| bindings | [ [AgentComposerImpactBindingResponse](#agentcomposerimpactbindingresponse) ] |  | No |
-| current_snapshot_id | string |  | No |
-| workflow_node_count | integer |  | Yes |
-
-#### AgentComposerKnowledgeDatasetCandidateResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| id | string |  | No |
-| missing | boolean |  | No |
-| name | string |  | No |
-
-#### AgentComposerKnowledgeSetCandidateResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| datasets | [ [AgentComposerKnowledgeDatasetCandidateResponse](#agentcomposerknowledgedatasetcandidateresponse) ] |  | No |
-| description | string |  | No |
-| id | string |  | Yes |
-| missing_dataset_ids | [ string ] |  | No |
-| name | string |  | Yes |
-
-#### AgentComposerNodeJobCandidatesResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| declare_output_types | [ [DeclaredOutputType](#declaredoutputtype) ] |  | No |
-| human_contacts | [ [AgentHumanContactConfig](#agenthumancontactconfig) ] |  | No |
-| previous_node_outputs | [ [WorkflowPreviousNodeOutputRef](#workflowpreviousnodeoutputref) ] |  | No |
-
-#### AgentComposerSoulCandidatesResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| cli_tools | [ [AgentCliToolConfig](#agentclitoolconfig) ] |  | No |
-| dify_tools | [ [AgentComposerDifyToolCandidateResponse](#agentcomposerdifytoolcandidateresponse) ] |  | No |
-| human_contacts | [ [AgentHumanContactConfig](#agenthumancontactconfig) ] |  | No |
-| knowledge_sets | [ [AgentComposerKnowledgeSetCandidateResponse](#agentcomposerknowledgesetcandidateresponse) ] |  | No |
-
-#### AgentComposerSoulLockResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| can_unlock | boolean |  | No |
-| locked | boolean |  | Yes |
-| reason | string |  | No |
-
-#### AgentComposerValidateResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| errors | [ string ] |  | No |
-| knowledge_retrieval_placeholder | [ [ComposerKnowledgePlaceholderResponse](#composerknowledgeplaceholderresponse) ] |  | No |
-| result | string |  | Yes |
-| warnings | [ [ComposerValidationWarningResponse](#composervalidationwarningresponse) ] |  | No |
-
-#### AgentConfigDeleteResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| removed_names | [ string ] |  | No |
-| result | string |  | Yes |
-
-#### AgentConfigDownloadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| url | string |  | Yes |
-
-#### AgentConfigDraftSummaryResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| account_id | string |  | No |
-| agent_id | string |  | Yes |
-| base_snapshot_id | string |  | No |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| draft_type | [AgentConfigDraftType](#agentconfigdrafttype) |  | Yes |
-| id | string |  | Yes |
-| updated_at | integer |  | No |
-| updated_by | string |  | No |
-
-#### AgentConfigDraftType
-
-Editable Agent Soul draft workspace type.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentConfigDraftType | string | Editable Agent Soul draft workspace type. |  |
-
-#### AgentConfigFileItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| file_id | string |  | No |
-| hash | string |  | No |
-| id | string |  | Yes |
-| is_missing | boolean |  | No |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| size | integer |  | No |
-
-#### AgentConfigFileItemsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [AgentConfigFileItemResponse](#agentconfigfileitemresponse) ] |  | No |
-
-#### AgentConfigFileListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | Yes |
-| config_version | [AgentConfigVersionResponse](#agentconfigversionresponse) |  | Yes |
-| items | [ [AgentConfigFileItemResponse](#agentconfigfileitemresponse) ] |  | No |
-
-#### AgentConfigFilePreviewResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| binary | boolean |  | Yes |
-| name | string |  | Yes |
-| size | integer |  | No |
-| text | string |  | No |
-| truncated | boolean |  | Yes |
-
 #### AgentConfigFileRefConfig
 
 Stable Agent Soul reference to one config file payload.
@@ -13727,125 +8634,6 @@ Stable Agent Soul reference to one config file payload.
 | mime_type | string |  | No |
 | name | string |  | Yes |
 | size | integer |  | No |
-
-#### AgentConfigFileUploadPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| upload_file_id | string | UploadFile UUID from POST /console/api/files/upload | Yes |
-
-#### AgentConfigFileUploadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| config_version | [AgentConfigVersionResponse](#agentconfigversionresponse) |  | Yes |
-| file | [AgentConfigFileItemResponse](#agentconfigfileitemresponse) |  | Yes |
-
-#### AgentConfigManifestResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | Yes |
-| config_version | [AgentConfigVersionResponse](#agentconfigversionresponse) |  | Yes |
-| env_keys | [ string ] |  | No |
-| files | [AgentConfigFileItemsResponse](#agentconfigfileitemsresponse) |  | No |
-| note | string |  | No |
-| skills | [AgentConfigSkillItemsResponse](#agentconfigskillitemsresponse) |  | No |
-
-#### AgentConfigRevisionOperation
-
-Audit operation recorded for Agent Soul version/revision changes.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentConfigRevisionOperation | string | Audit operation recorded for Agent Soul version/revision changes. |  |
-
-#### AgentConfigRevisionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| current_snapshot_id | string |  | Yes |
-| id | string |  | Yes |
-| operation | [AgentConfigRevisionOperation](#agentconfigrevisionoperation) |  | Yes |
-| previous_snapshot_id | string |  | No |
-| revision | integer |  | Yes |
-| summary | string |  | No |
-| version_note | string |  | No |
-
-#### AgentConfigSkillFilePreviewResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| binary | boolean |  | Yes |
-| path | string |  | Yes |
-| size | integer |  | No |
-| text | string |  | No |
-| truncated | boolean |  | Yes |
-
-#### AgentConfigSkillFileResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| downloadable | boolean |  | Yes |
-| name | string |  | Yes |
-| path | string |  | Yes |
-| previewable | boolean |  | Yes |
-| type | string, <br>**Available values:** "directory", "file" | *Enum:* `"directory"`, `"file"` | Yes |
-
-#### AgentConfigSkillInspectResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| file_tree | [ object ] |  | No |
-| files | [ [AgentConfigSkillFileResponse](#agentconfigskillfileresponse) ] |  | No |
-| hash | string |  | No |
-| id | string |  | Yes |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| size | integer |  | No |
-| skill_md | [AgentConfigSkillMarkdownResponse](#agentconfigskillmarkdownresponse) |  | Yes |
-| source | string |  | Yes |
-| warnings | [ string ] |  | No |
-
-#### AgentConfigSkillItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| file_id | string |  | No |
-| hash | string |  | No |
-| id | string |  | Yes |
-| is_missing | boolean |  | No |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| size | integer |  | No |
-
-#### AgentConfigSkillItemsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [AgentConfigSkillItemResponse](#agentconfigskillitemresponse) ] |  | No |
-
-#### AgentConfigSkillListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | Yes |
-| config_version | [AgentConfigVersionResponse](#agentconfigversionresponse) |  | Yes |
-| items | [ [AgentConfigSkillItemResponse](#agentconfigskillitemresponse) ] |  | No |
-
-#### AgentConfigSkillMarkdownResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| binary | boolean |  | Yes |
-| path | string |  | Yes |
-| size | integer |  | No |
-| text | string |  | Yes |
-| truncated | boolean |  | Yes |
 
 #### AgentConfigSkillRefConfig
 
@@ -13861,230 +8649,6 @@ Stable Agent Soul reference to one normalized skill archive.
 | mime_type | string |  | No |
 | name | string |  | Yes |
 | size | integer |  | No |
-
-#### AgentConfigSkillUploadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| config_version | [AgentConfigVersionResponse](#agentconfigversionresponse) |  | Yes |
-| skill | [AgentConfigSkillItemResponse](#agentconfigskillitemresponse) |  | Yes |
-
-#### AgentConfigSnapshotDetailResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | No |
-| config_snapshot | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| display_version | integer |  | No |
-| id | string |  | Yes |
-| revisions | [ [AgentConfigRevisionResponse](#agentconfigrevisionresponse) ] |  | No |
-| snapshot_version | integer |  | No |
-| summary | string |  | No |
-| version | integer |  | Yes |
-| version_note | string |  | No |
-
-#### AgentConfigSnapshotListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentConfigSnapshotSummaryResponse](#agentconfigsnapshotsummaryresponse) ] |  | Yes |
-
-#### AgentConfigSnapshotRestoreResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_snapshot_id | string |  | Yes |
-| draft_config_id | string |  | No |
-| restored_version_id | string |  | No |
-| result | string |  | Yes |
-
-#### AgentConfigSnapshotSummaryResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | No |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| display_version | integer |  | No |
-| id | string |  | Yes |
-| snapshot_version | integer |  | No |
-| summary | string |  | No |
-| version | integer |  | Yes |
-| version_note | string |  | No |
-
-#### AgentConfigVersionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| kind | string, <br>**Available values:** "build_draft", "draft", "snapshot" | *Enum:* `"build_draft"`, `"draft"`, `"snapshot"` | Yes |
-| writable | boolean |  | Yes |
-
-#### AgentDailyConversationStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_count | integer |  | Yes |
-| date | string |  | Yes |
-
-#### AgentDailyEndUserStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| terminal_count | integer |  | Yes |
-
-#### AgentDailyMessageStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| message_count | integer |  | Yes |
-
-#### AgentDebugConversationRefreshPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| draft_type | [AgentConfigDraftType](#agentconfigdrafttype) | Agent draft surface whose conversation should be refreshed | No |
-
-#### AgentDebugConversationRefreshResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| debug_conversation_has_messages | boolean |  | No |
-| debug_conversation_id | string |  | Yes |
-| debug_conversation_message_count | integer |  | No |
-
-#### AgentDriveDeleteFileByAgentQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| key | string | Drive key, e.g. files/sample.pdf | Yes |
-
-#### AgentDriveDeleteResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| removed_keys | [ string ] |  | No |
-| result | string |  | Yes |
-
-#### AgentDriveDownloadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| url | string |  | Yes |
-
-#### AgentDriveFileCommitResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| file | [AgentDriveFileResponse](#agentdrivefileresponse) |  | Yes |
-
-#### AgentDriveFilePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| upload_file_id | string | UploadFile UUID from POST /console/api/files/upload | Yes |
-
-#### AgentDriveFileResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| drive_key | string |  | Yes |
-| file_id | string |  | Yes |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| size | integer |  | No |
-
-#### AgentDriveItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| file_kind | string |  | Yes |
-| hash | string |  | No |
-| is_skill | boolean |  | No |
-| key | string |  | Yes |
-| mime_type | string |  | No |
-| size | integer |  | No |
-| skill_metadata | string |  | No |
-
-#### AgentDriveListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [AgentDriveItemResponse](#agentdriveitemresponse) ] |  | No |
-
-#### AgentDrivePreviewResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| binary | boolean |  | Yes |
-| key | string |  | Yes |
-| size | integer |  | No |
-| text | string |  | No |
-| truncated | boolean |  | Yes |
-
-#### AgentDriveSkillFileResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| available_in_drive | boolean |  | Yes |
-| drive_key | string |  | No |
-| name | string |  | Yes |
-| path | string |  | Yes |
-| type | string |  | Yes |
-
-#### AgentDriveSkillInspectResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| archive_key | string |  | No |
-| created_at | integer |  | No |
-| description | string |  | Yes |
-| file_tree | [ object ] |  | No |
-| files | [ [AgentDriveSkillFileResponse](#agentdriveskillfileresponse) ] |  | No |
-| hash | string |  | No |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| path | string |  | Yes |
-| size | integer |  | No |
-| skill_md | [AgentDriveSkillMarkdownResponse](#agentdriveskillmarkdownresponse) |  | Yes |
-| skill_md_key | string |  | Yes |
-| source | string |  | Yes |
-| warnings | [ string ] |  | No |
-
-#### AgentDriveSkillItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| archive_key | string |  | No |
-| created_at | integer |  | No |
-| description | string |  | Yes |
-| hash | string |  | No |
-| mime_type | string |  | No |
-| name | string |  | Yes |
-| path | string |  | Yes |
-| size | integer |  | No |
-| skill_md_key | string |  | Yes |
-
-#### AgentDriveSkillListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [AgentDriveSkillItemResponse](#agentdriveskillitemresponse) ] |  | No |
-
-#### AgentDriveSkillMarkdownResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| binary | boolean |  | Yes |
-| key | string |  | Yes |
-| size | integer |  | No |
-| text | string |  | No |
-| truncated | boolean |  | Yes |
 
 #### AgentEnvVariableConfig
 
@@ -14159,98 +8723,6 @@ Stable Agent Soul reference to one normalized skill archive.
 | description | string |  | No |
 | enabled | boolean, <br>**Default:** true |  | No |
 | name | string |  | No |
-
-#### AgentIconType
-
-Supported icon storage formats for Agent roster entries.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentIconType | string | Supported icon storage formats for Agent roster entries. |  |
-
-#### AgentIdPath
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | Yes |
-
-#### AgentInviteOptionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_is_published | boolean |  | No |
-| active_config_snapshot | [AgentConfigSnapshotSummaryResponse](#agentconfigsnapshotsummaryresponse) |  | No |
-| active_config_snapshot_id | string |  | No |
-| agent_kind | [AgentKind](#agentkind) |  | Yes |
-| app_id | string |  | No |
-| archived_at | integer |  | No |
-| archived_by | string |  | No |
-| backing_app_id | string |  | No |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| description | string |  | Yes |
-| existing_node_ids | [ string ] |  | No |
-| hidden_app_backed | boolean |  | No |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | [AgentIconType](#agenticontype) |  | No |
-| id | string |  | Yes |
-| in_current_workflow_count | integer |  | No |
-| is_in_current_workflow | boolean |  | No |
-| name | string |  | Yes |
-| published_node_reference_count | integer |  | No |
-| published_reference_count | integer |  | No |
-| published_references | [ [AgentPublishedReferenceResponse](#agentpublishedreferenceresponse) ] |  | No |
-| reference_count | integer |  | No |
-| role | string |  | No |
-| scope | [AgentScope](#agentscope) |  | Yes |
-| source | [AgentSource](#agentsource) |  | Yes |
-| status | [AgentStatus](#agentstatus) |  | Yes |
-| updated_at | integer |  | No |
-| updated_by | string |  | No |
-| workflow_id | string |  | No |
-| workflow_node_id | string |  | No |
-
-#### AgentInviteOptionsQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string | Workflow app id for in-current-workflow markers | No |
-| keyword | string |  | No |
-| limit | integer, <br>**Default:** 20 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-
-#### AgentInviteOptionsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentInviteOptionResponse](#agentinviteoptionresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### AgentIterationLogResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | string |  | Yes |
-| files | [  ] |  | No |
-| thought | string |  | No |
-| tokens | integer |  | Yes |
-| tool_calls | [ [AgentToolCallResponse](#agenttoolcallresponse) ] |  | Yes |
-| tool_raw | object |  | Yes |
-
-#### AgentKind
-
-Agent implementation family.
-
-This leaves room for future non-Dify agent implementations while keeping
-the current roster/workflow APIs scoped to Dify Agent.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentKind | string | Agent implementation family.  This leaves room for future non-Dify agent implementations while keeping the current roster/workflow APIs scoped to Dify Agent. |  |
 
 #### AgentKnowledgeDatasetConfig
 
@@ -14375,138 +8847,6 @@ section may be empty, which is how callers express "no knowledge layer".
 | vector_setting | object |  | No |
 | weight_type | string |  | No |
 
-#### AgentLogConversationItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string |  | Yes |
-| created_at | integer |  | No |
-| end_user_id | string |  | No |
-| id | string |  | Yes |
-| message_count | integer |  | Yes |
-| operation_rate | number |  | No |
-| source | [AgentLogSourceResponse](#agentlogsourceresponse) |  | No |
-| status | string, <br>**Available values:** "failed", "paused", "success" | *Enum:* `"failed"`, `"paused"`, `"success"` | Yes |
-| title | string |  | No |
-| unread | boolean |  | Yes |
-| updated_at | integer |  | No |
-| user_rate | number |  | No |
-
-#### AgentLogListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentLogConversationItemResponse](#agentlogconversationitemresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### AgentLogMessageItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| answer | string |  | Yes |
-| answer_tokens | integer |  | Yes |
-| conversation_id | string |  | Yes |
-| created_at | integer |  | No |
-| currency | string |  | Yes |
-| error | string |  | No |
-| from_account_id | string |  | No |
-| from_end_user_id | string |  | No |
-| id | string |  | Yes |
-| latency | number |  | Yes |
-| message_id | string |  | Yes |
-| message_tokens | integer |  | Yes |
-| query | string |  | Yes |
-| status | string |  | Yes |
-| total_price | string |  | Yes |
-| total_tokens | integer |  | Yes |
-| updated_at | integer |  | No |
-
-#### AgentLogMessageListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentLogMessageItemResponse](#agentlogmessageitemresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### AgentLogMetaResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_mode | string |  | Yes |
-| elapsed_time | number |  | No |
-| executor | string |  | Yes |
-| iterations | integer |  | Yes |
-| start_time | string |  | Yes |
-| status | string |  | Yes |
-| total_tokens | integer |  | Yes |
-
-#### AgentLogQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string | Conversation UUID | Yes |
-| message_id | string | Message UUID | Yes |
-
-#### AgentLogResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [  ] |  | No |
-| iterations | [ [AgentIterationLogResponse](#agentiterationlogresponse) ] |  | Yes |
-| meta | [AgentLogMetaResponse](#agentlogmetaresponse) |  | Yes |
-
-#### AgentLogSourceGroupResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| label | string |  | Yes |
-| sources | [ [AgentLogSourceResponse](#agentlogsourceresponse) ] |  | No |
-| type | string, <br>**Available values:** "webapp", "workflow" | *Enum:* `"webapp"`, `"workflow"` | Yes |
-
-#### AgentLogSourceListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentLogSourceResponse](#agentlogsourceresponse) ] |  | Yes |
-| groups | [ [AgentLogSourceGroupResponse](#agentlogsourcegroupresponse) ] |  | Yes |
-
-#### AgentLogSourceResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_icon | string |  | No |
-| app_icon_background | string |  | No |
-| app_icon_type | string |  | No |
-| app_id | string |  | Yes |
-| app_name | string |  | Yes |
-| id | string |  | Yes |
-| node_id | string |  | No |
-| type | string, <br>**Available values:** "webapp", "workflow" | *Enum:* `"webapp"`, `"workflow"` | Yes |
-| workflow_id | string |  | No |
-| workflow_version | string |  | No |
-
-#### AgentLogsQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| end | string | End date (YYYY-MM-DD HH:MM) | No |
-| keyword | string | Search query, answer, or conversation name | No |
-| limit | integer, <br>**Default:** 20 | Page size | No |
-| page | integer, <br>**Default:** 1 | Page number | No |
-| sort_by | string, <br>**Default:** updated_at | Sort by created_at or updated_at | No |
-| sort_order | string, <br>**Default:** desc | Sort order: asc or desc | No |
-| source | string | Deprecated single source filter | No |
-| sources | [ string ] | Filter by one or more source IDs, e.g. webapp:<app_id> or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported. | No |
-| start | string | Start date (YYYY-MM-DD HH:MM) | No |
-| status | string | Deprecated single status filter | No |
-| statuses | [ string ] | Filter by one or more of success, failed, paused | No |
-
 #### AgentMemoryArtifactConfig
 
 | Name | Type | Description | Required |
@@ -14515,6 +8855,15 @@ section may be empty, which is how callers express "no knowledge layer".
 | name | string |  | No |
 | type | string |  | No |
 | url | string |  | No |
+
+#### AgentMessageAckResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| accepted | boolean |  | Yes |
+| client_message_id | string |  | Yes |
+| run_id | string |  | No |
+| session_id | string |  | Yes |
 
 #### AgentModelResponseFormatConfig
 
@@ -14546,113 +8895,6 @@ section may be empty, which is how callers express "no knowledge layer".
 | state | string |  | No |
 | status | string |  | No |
 
-#### AgentProviderListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentProviderListResponse | array |  |  |
-
-#### AgentProviderResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentProviderResponse | object |  |  |
-
-#### AgentPublishPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| version_note | string | Optional note for this published Agent version | No |
-
-#### AgentPublishResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_snapshot | [AgentConfigSnapshotSummaryResponse](#agentconfigsnapshotsummaryresponse) |  | No |
-| active_config_snapshot_id | string |  | Yes |
-| draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
-| result | string |  | Yes |
-
-#### AgentPublishedReferenceResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_icon | string |  | No |
-| app_icon_background | string |  | No |
-| app_icon_type | string |  | No |
-| app_id | string |  | Yes |
-| app_mode | string |  | Yes |
-| app_name | string |  | Yes |
-| app_updated_at | integer |  | No |
-| node_ids | [ string ] |  | No |
-| workflow_id | string |  | Yes |
-| workflow_version | string |  | Yes |
-
-#### AgentReferencingWorkflowResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_icon | string |  | No |
-| app_icon_background | string |  | No |
-| app_icon_type | string |  | No |
-| app_id | string |  | Yes |
-| app_mode | string |  | Yes |
-| app_name | string |  | Yes |
-| app_updated_at | integer |  | No |
-| node_ids | [ string ] |  | No |
-| workflow_id | string |  | Yes |
-| workflow_version | string |  | Yes |
-
-#### AgentReferencingWorkflowsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentReferencingWorkflowResponse](#agentreferencingworkflowresponse) ] |  | No |
-
-#### AgentRosterListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [AgentRosterResponse](#agentrosterresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### AgentRosterResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_is_published | boolean |  | No |
-| active_config_snapshot | [AgentConfigSnapshotSummaryResponse](#agentconfigsnapshotsummaryresponse) |  | No |
-| active_config_snapshot_id | string |  | No |
-| agent_kind | [AgentKind](#agentkind) |  | Yes |
-| app_id | string |  | No |
-| archived_at | integer |  | No |
-| archived_by | string |  | No |
-| backing_app_id | string |  | No |
-| created_at | integer |  | No |
-| created_by | string |  | No |
-| description | string |  | Yes |
-| hidden_app_backed | boolean |  | No |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | [AgentIconType](#agenticontype) |  | No |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| published_node_reference_count | integer |  | No |
-| published_reference_count | integer |  | No |
-| published_references | [ [AgentPublishedReferenceResponse](#agentpublishedreferenceresponse) ] |  | No |
-| reference_count | integer |  | No |
-| role | string |  | No |
-| scope | [AgentScope](#agentscope) |  | Yes |
-| source | [AgentSource](#agentsource) |  | Yes |
-| status | [AgentStatus](#agentstatus) |  | Yes |
-| updated_at | integer |  | No |
-| updated_by | string |  | No |
-| workflow_id | string |  | No |
-| workflow_node_id | string |  | No |
-
 #### AgentSandboxProviderConfig
 
 | Name | Type | Description | Required |
@@ -14661,21 +8903,6 @@ section may be empty, which is how callers express "no knowledge layer".
 | env | [ [AgentEnvVariableConfig](#agentenvvariableconfig) ] |  | No |
 | image | string |  | No |
 | working_dir | string |  | No |
-
-#### AgentSandboxUploadPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string | Agent App conversation ID | Yes |
-| path | string | File path relative to the sandbox workspace | Yes |
-
-#### AgentScope
-
-Visibility and lifecycle scope of an Agent record.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentScope | string | Visibility and lifecycle scope of an Agent record. |  |
 
 #### AgentSecretRefConfig
 
@@ -14703,11 +8930,21 @@ Visibility and lifecycle scope of an Agent record.
 | enabled | boolean |  | No |
 | type | string |  | No |
 
-#### AgentSimpleResultResponse
+#### AgentSessionListItemResponse
+
+Node session row. ``updated_at`` is the SDK last-modified time in epoch milliseconds.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| result | string |  | Yes |
+| session_id | string |  | Yes |
+| title | string |  | No |
+| updated_at | integer |  | No |
+
+#### AgentSessionListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentSessionListResponse | array |  |  |
 
 #### AgentSkillRefConfig
 
@@ -14723,13 +8960,6 @@ Visibility and lifecycle scope of an Agent record.
 | path | string |  | No |
 | skill_md_file_id | string |  | No |
 | skill_md_key | string |  | No |
-
-#### AgentSkillUploadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| manifest | [SkillManifest](#skillmanifest) |  | Yes |
-| skill | [AgentUploadedSkillResponse](#agentuploadedskillresponse) |  | Yes |
 
 #### AgentSoulAppFeaturesConfig
 
@@ -14763,6 +8993,7 @@ Visibility and lifecycle scope of an Agent record.
 | prompt | [AgentSoulPromptConfig](#agentsoulpromptconfig) |  | No |
 | sandbox | [AgentSoulSandboxConfig](#agentsoulsandboxconfig) |  | No |
 | schema_version | integer, <br>**Default:** 1 |  | No |
+| sdk | [AgentSoulSdkConfig](#agentsoulsdkconfig) |  | No |
 | tools | [AgentSoulToolsConfig](#agentsoultoolsconfig) |  | No |
 
 #### AgentSoulDifyToolConfig
@@ -14895,72 +9126,29 @@ Reference to model credentials resolved only at runtime.
 | config | [AgentSandboxProviderConfig](#agentsandboxproviderconfig) |  | No |
 | provider | string |  | No |
 
+#### AgentSoulSdkConfig
+
+Persistable Agent SDK execution knobs without any secret material.
+
+``permission_mode`` uses the same closed product contract for Preview and
+Published sessions. Secrets (e.g. ``api_key``) MUST NOT be stored here; they
+are resolved at runtime from the tenant-scoped credential store.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| allowed_tools | [ string ] |  | No |
+| disallowed_tools | [ string ] |  | No |
+| effort | string, <br>**Available values:** "high", "low", "medium", <br>**Default:** high | *Enum:* `"high"`, `"low"`, `"medium"` | No |
+| max_budget_tokens | integer |  | No |
+| max_turns | integer, <br>**Default:** 200 |  | No |
+| permission_mode | string, <br>**Available values:** "acceptEdits", "auto", "bypassPermissions", "default", "plan", <br>**Default:** default | *Enum:* `"acceptEdits"`, `"auto"`, `"bypassPermissions"`, `"default"`, `"plan"` | No |
+
 #### AgentSoulToolsConfig
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | cli_tools | [ [AgentCliToolConfig](#agentclitoolconfig) ] |  | No |
 | dify_tools | [ [AgentSoulDifyToolConfig](#agentsouldifytoolconfig) ] |  | No |
-
-#### AgentSource
-
-Origin that created or imported the Agent.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentSource | string | Origin that created or imported the Agent. |  |
-
-#### AgentStatisticChartsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| average_response_time | [ [AgentAverageResponseTimeStatisticResponse](#agentaverageresponsetimestatisticresponse) ] |  | No |
-| average_session_interactions | [ [AgentAverageSessionInteractionStatisticResponse](#agentaveragesessioninteractionstatisticresponse) ] |  | No |
-| daily_conversations | [ [AgentDailyConversationStatisticResponse](#agentdailyconversationstatisticresponse) ] |  | No |
-| daily_end_users | [ [AgentDailyEndUserStatisticResponse](#agentdailyenduserstatisticresponse) ] |  | No |
-| daily_messages | [ [AgentDailyMessageStatisticResponse](#agentdailymessagestatisticresponse) ] |  | No |
-| token_usage | [ [AgentTokenUsageStatisticResponse](#agenttokenusagestatisticresponse) ] |  | No |
-| tokens_per_second | [ [AgentTokensPerSecondStatisticResponse](#agenttokenspersecondstatisticresponse) ] |  | No |
-| user_satisfaction_rate | [ [AgentUserSatisfactionRateStatisticResponse](#agentusersatisfactionratestatisticresponse) ] |  | No |
-
-#### AgentStatisticSummaryEnvelopeResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| charts | [AgentStatisticChartsResponse](#agentstatisticchartsresponse) |  | Yes |
-| source | string |  | Yes |
-| summary | [AgentStatisticSummaryResponse](#agentstatisticsummaryresponse) |  | Yes |
-
-#### AgentStatisticSummaryResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| average_response_time | number |  | Yes |
-| average_session_interactions | number |  | Yes |
-| currency | string |  | Yes |
-| tokens_per_second | number |  | Yes |
-| total_conversations | integer |  | Yes |
-| total_end_users | integer |  | Yes |
-| total_messages | integer |  | Yes |
-| total_price | string |  | Yes |
-| total_tokens | integer |  | Yes |
-| user_satisfaction_rate | number |  | Yes |
-
-#### AgentStatisticsQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| end | string | End date (YYYY-MM-DD HH:MM) | No |
-| source | string | Filter by a structured webapp:<app_id> or workflow:<app_id> source ID. Legacy invoke sources and exact workflow version/node source IDs remain supported. | No |
-| start | string | Start date (YYYY-MM-DD HH:MM) | No |
-
-#### AgentStatus
-
-Soft lifecycle state for Agent records.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AgentStatus | string | Soft lifecycle state for Agent records. |  |
 
 #### AgentStrategyProviderEntity
 
@@ -15027,53 +9215,6 @@ Legacy Chat App model config used only for follow-up question generation.
 | tool | string |  | No |
 | tool_input | string |  | No |
 | tool_labels | [JSONValue](#jsonvalue) |  | Yes |
-
-#### AgentTokenUsageStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| currency | string |  | Yes |
-| date | string |  | Yes |
-| token_count | integer |  | Yes |
-| total_price | string |  | Yes |
-
-#### AgentTokensPerSecondStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| tps | number |  | Yes |
-
-#### AgentToolCallResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| error | string |  | No |
-| status | string |  | Yes |
-| time_cost | number<br>integer |  | Yes |
-| tool_icon |  |  | No |
-| tool_input | object |  | Yes |
-| tool_label | string |  | Yes |
-| tool_name | string |  | Yes |
-| tool_output | object |  | Yes |
-| tool_parameters | object |  | Yes |
-
-#### AgentUploadedSkillResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| archive_key | string |  | No |
-| description | string |  | Yes |
-| name | string |  | Yes |
-| path | string |  | Yes |
-| skill_md_key | string |  | Yes |
-
-#### AgentUserSatisfactionRateStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| rate | number |  | Yes |
 
 #### AllowedExtensionsResponse
 
@@ -15714,6 +9855,37 @@ AppMCPServer Status Enum
 | enabled | boolean |  | No |
 | tracing_provider | string |  | No |
 
+#### AppTriggerResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | No |
+| cron_expression | string |  | No |
+| event_name | string |  | No |
+| frequency | string |  | No |
+| id | string |  | Yes |
+| mode | string |  | No |
+| next_run_at | integer |  | No |
+| prompt | string |  | No |
+| provider_name | string |  | No |
+| source_id | string |  | No |
+| status | [AppTriggerStatus](#apptriggerstatus) |  | Yes |
+| timezone | string |  | No |
+| title | string |  | Yes |
+| trigger_type | string |  | Yes |
+| updated_at | integer |  | No |
+| visual_config | object |  | No |
+| webhook_debug_url | string |  | No |
+| webhook_url | string |  | No |
+
+#### AppTriggerStatus
+
+App Trigger Status Enum
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppTriggerStatus | string | App Trigger Status Enum |  |
+
 #### AppVariableConfig
 
 | Name | Type | Description | Required |
@@ -15722,6 +9894,32 @@ AppMCPServer Status Enum
 | name | string |  | Yes |
 | required | boolean |  | No |
 | type | string |  | Yes |
+
+#### AttachmentContentQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download | string, <br>**Available values:** "false", "true", <br>**Default:** false | *Enum:* `"false"`, `"true"` | No |
+
+#### AttachmentErrorResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| message | string |  | Yes |
+| status | integer |  | Yes |
+
+#### AttachmentUploadResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| expires_at | integer |  | No |
+| height | integer |  | No |
+| media_type | string |  | Yes |
+| name | string |  | Yes |
+| size | integer |  | Yes |
+| upload_id | string |  | Yes |
+| width | integer |  | No |
 
 #### AudioBinaryResponse
 
@@ -15921,14 +10119,6 @@ Retrieval settings for Amazon Bedrock knowledge base queries.
 | credentials | object |  | No |
 | name | string |  | No |
 
-#### ButtonStyle
-
-Button styles for user actions.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
-
 #### ChangeEmailResetPayload
 
 | Name | Type | Description | Required |
@@ -16010,15 +10200,6 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | email | string |  | Yes |
 
-#### CheckResultView
-
-``type_check`` / ``output_check`` per-output summary block.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| passed | boolean |  | Yes |
-| reason | string |  | No |
-
 #### ChildChunkBatchUpdatePayload
 
 | Name | Type | Description | Required |
@@ -16087,17 +10268,6 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | content | string | Child chunk text content. | Yes |
 
-#### CliToolSuggestion
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| command | string |  | No |
-| description | string |  | No |
-| env_suggestions | [ [EnvSuggestion](#envsuggestion) ] |  | No |
-| inferred_from | string |  | No |
-| install_commands | [ string ] |  | No |
-| name | string |  | Yes |
-
 #### CodeBasedExtensionQuery
 
 | Name | Type | Description | Required |
@@ -16165,82 +10335,37 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | ComplianceDownloadResponse | object |  |  |
 
-#### ComposerBindingPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_id | string |  | No |
-| binding_type | string, <br>**Available values:** "inline_agent", "roster_agent" | *Enum:* `"inline_agent"`, `"roster_agent"` | Yes |
-| current_snapshot_id | string |  | No |
-
-#### ComposerCandidateCapabilities
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| human_roster_available | boolean |  | No |
-
-#### ComposerKnowledgePlaceholderResponse
+#### ComposerDraftResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | Yes |
-| placeholder_name | string |  | Yes |
+| updated_at | integer |  | Yes |
+
+#### ComposerResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| active_config_is_published | boolean |  | No |
+| active_config_snapshot | object |  | No |
+| agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
+| draft | [ComposerDraftResponse](#composerdraftresponse) |  | No |
+| runtime_ready | boolean |  | Yes |
 
 #### ComposerSavePayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | No |
-| binding | [ComposerBindingPayload](#composerbindingpayload) |  | No |
-| client_revision_id | string |  | No |
-| description | string |  | No |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | [AgentIconType](#agenticontype) |  | No |
-| idempotency_key | string |  | No |
-| new_agent_name | string |  | No |
-| node_job | [WorkflowNodeJobConfig](#workflownodejobconfig) |  | No |
-| role | string |  | No |
-| save_strategy | [ComposerSaveStrategy](#composersavestrategy) |  | Yes |
-| soul_lock | [ComposerSoulLockPayload](#composersoullockpayload) |  | No |
-| variant | [ComposerVariant](#composervariant) |  | Yes |
-| version_note | string |  | No |
+| agent_soul | object | Agent Soul configuration to persist | Yes |
+| variant | string, <br>**Default:** agent_app | Composer variant | No |
 
-#### ComposerSaveStrategy
+#### ComposerSaveResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ComposerSaveStrategy | string |  |  |
-
-#### ComposerSoulLockPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| locked | boolean, <br>**Default:** true |  | No |
-| unlocked_from_version_id | string |  | No |
-
-#### ComposerValidationFindingsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| knowledge_retrieval_placeholder | [ [ComposerKnowledgePlaceholderResponse](#composerknowledgeplaceholderresponse) ] |  | No |
-| warnings | [ [ComposerValidationWarningResponse](#composervalidationwarningresponse) ] |  | No |
-
-#### ComposerValidationWarningResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code | string |  | Yes |
-| id | string |  | No |
-| kind | string |  | No |
-| message | string |  | No |
-| surface | string |  | No |
-
-#### ComposerVariant
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ComposerVariant | string |  |  |
+| runtime_ready | boolean |  | Yes |
+| snapshot_id | string |  | Yes |
+| version | integer |  | Yes |
 
 #### Condition
 
@@ -16271,18 +10396,6 @@ Enum class for configurate method of provider model.
 | page | integer, <br>**Default:** 1 | Page number | No |
 | tag_ids | [ string ] | Filter by tag IDs | No |
 
-#### ConsoleHumanInputFormDefinitionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ConsoleHumanInputFormDefinitionResponse | object |  |  |
-
-#### ConsoleHumanInputFormSubmitResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ConsoleHumanInputFormSubmitResponse | object |  |  |
-
 #### ConsoleSegmentListResponse
 
 | Name | Type | Description | Required |
@@ -16292,6 +10405,22 @@ Enum class for configurate method of provider model.
 | page | integer |  | Yes |
 | total | integer |  | Yes |
 | total_pages | integer |  | Yes |
+
+#### ConsoleSessionCreatedResponse
+
+Current Console create body. Web create still returns the wider summary.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| session_id | string |  | Yes |
+
+#### ConsoleSessionDetailResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| instance_status | string |  | Yes |
+| messages | [ object ] |  | Yes |
+| session_id | string |  | Yes |
 
 #### Conversation
 
@@ -16395,16 +10524,6 @@ Enum class for configurate method of provider model.
 | auto_generate | boolean | Automatically generate the conversation name. When `true`, the `name` field is ignored. | No |
 | name | string | Conversation name. Required when `auto_generate` is `false`. | No |
 
-#### ConversationVariableItemPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| id | string |  | No |
-| name | string |  | No |
-| value |  |  | No |
-| value_type | string |  | No |
-
 #### ConversationVariableResponse
 
 | Name | Type | Description | Required |
@@ -16416,12 +10535,6 @@ Enum class for configurate method of provider model.
 | updated_at | integer |  | No |
 | value | string |  | No |
 | value_type | string |  | Yes |
-
-#### ConversationVariableUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_variables | [ [ConversationVariableItemPayload](#conversationvariableitempayload) ] | Conversation variables for the draft workflow | Yes |
 
 #### ConversationVariablesQuery
 
@@ -16462,15 +10575,6 @@ Enum class for configurate method of provider model.
 | page | integer |  | Yes |
 | total | integer |  | Yes |
 
-#### ConvertToWorkflowPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | string |  | No |
-| name | string |  | No |
-
 #### CopyAppPayload
 
 | Name | Type | Description | Required |
@@ -16499,21 +10603,8 @@ Enum class for configurate method of provider model.
 | icon | string | Icon | No |
 | icon_background | string | Icon background color | No |
 | icon_type | [IconType](#icontype) | Icon type | No |
-| mode | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | App mode<br>*Enum:* `"advanced-chat"`, `"agent-chat"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
+| mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "chat", "completion", "workflow" | App mode<br>*Enum:* `"advanced-chat"`, `"agent"`, `"agent-chat"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
 | name | string | App name | Yes |
-
-#### CreateSnippetPayload
-
-Payload for creating a new snippet.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| graph | object |  | No |
-| icon_info | [IconInfo](#iconinfo) |  | No |
-| input_fields | [ [InputFieldDefinition](#inputfielddefinition) ] |  | No |
-| name | string |  | Yes |
-| type | string, <br>**Available values:** "group", "node", <br>**Default:** node | *Enum:* `"group"`, `"node"` | No |
 
 #### CredentialConfiguration
 
@@ -16580,14 +10671,6 @@ Model class for provider custom model configuration.
 | model | string |  | Yes |
 | model_type | [ModelType](#modeltype) |  | Yes |
 | unadded_to_model_list | boolean |  | No |
-
-#### CustomizedPipelineTemplatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| icon_info | object |  | No |
-| name | string |  | Yes |
 
 #### DailyConversationStatisticItem
 
@@ -17114,14 +11197,6 @@ Model class for provider custom model configuration.
 | ---- | ---- | ----------- | -------- |
 | id | string |  | Yes |
 
-#### DatasourceNodeRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| credential_id | string |  | No |
-| datasource_type | string |  | Yes |
-| inputs | object |  | Yes |
-
 #### DatasourceOAuthAuthorizationQuery
 
 | Name | Type | Description | Required |
@@ -17206,119 +11281,6 @@ Enum class for datasource provider
 | ---- | ---- | ----------- | -------- |
 | credential_id | string |  | Yes |
 | name | string |  | Yes |
-
-#### DatasourceVariablesPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| datasource_info | object |  | Yes |
-| datasource_type | string |  | Yes |
-| start_node_id | string |  | Yes |
-| start_node_title | string |  | Yes |
-
-#### DeclaredArrayItem
-
-Per-item shape for an ``array``-typed declared output.
-
-PRD §OUTPUT 配置框 keeps arrays one level deep on first version; nested arrays
-are rejected so the runtime type checker and JSON Schema stay easy to reason
-about. Stage 4 §4.2.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| children | [ { **"array_item"**: , **"children"**: [ object ], **"description"**: , **"file"**: , **"name"**: string, **"required"**: boolean, **"type"**: string, <br>**Available values:** "array", "boolean", "file", "number", "object", "string" } ] |  | No |
-| description | string |  | No |
-| type | [DeclaredOutputType](#declaredoutputtype) |  | Yes |
-
-#### DeclaredOutputCheckConfig
-
-File-output content check via a model-based comparison against a benchmark file.
-
-Per PRD §OUTPUT 配置框, output check is **file-only** and optional. Stage 4 §4.3.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| benchmark_file_ref | [AgentFileRefConfig](#agentfilerefconfig) |  | No |
-| enabled | boolean |  | No |
-| model_ref | [AgentSoulModelConfig](#agentsoulmodelconfig) |  | No |
-| prompt | string |  | No |
-
-#### DeclaredOutputConfig
-
-One declared output of a Workflow Agent Node.
-
-Stage 4 normalizes the shape: ``check`` is singular (was ``checks: list`` in
-stage 3), and ``failure_strategy`` defaults to a populated value so runtime
-code can call ``output.failure_strategy.on_failure`` without None-guards.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| array_item | [DeclaredArrayItem](#declaredarrayitem) |  | No |
-| check | [DeclaredOutputCheckConfig](#declaredoutputcheckconfig) |  | No |
-| children | [ { **"array_item"**: , **"children"**: [ object ], **"description"**: , **"file"**: , **"name"**: string, **"required"**: boolean, **"type"**: string, <br>**Available values:** "array", "boolean", "file", "number", "object", "string" } ] |  | No |
-| description | string |  | No |
-| failure_strategy | [DeclaredOutputFailureStrategy](#declaredoutputfailurestrategy) |  | No |
-| file | [DeclaredOutputFileConfig](#declaredoutputfileconfig) |  | No |
-| id | string |  | No |
-| name | string |  | Yes |
-| required | boolean, <br>**Default:** true |  | No |
-| type | [DeclaredOutputType](#declaredoutputtype) |  | Yes |
-
-#### DeclaredOutputFailureStrategy
-
-Per-output failure handling.
-
-A single strategy applies to both ``type_check`` and ``output_check`` failures
-(PRD does not distinguish them at the UX level). Stage 4 §4.4.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default_value |  |  | No |
-| on_failure | [OutputErrorStrategy](#outputerrorstrategy) |  | No |
-| retry | [DeclaredOutputRetryConfig](#declaredoutputretryconfig) |  | No |
-
-#### DeclaredOutputFileConfig
-
-File-type output metadata. Both lists empty means "any file accepted".
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| extensions | [ string ] |  | No |
-| mime_types | [ string ] |  | No |
-
-#### DeclaredOutputRetryConfig
-
-Per-output retry configuration that mirrors ``graphon.RetryConfig`` shape.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| enabled | boolean |  | No |
-| max_retries | integer |  | No |
-| retry_interval_ms | integer |  | No |
-
-#### DeclaredOutputType
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| DeclaredOutputType | string |  |  |
-
-#### DefaultBlockConfigQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| q | string |  | No |
-
-#### DefaultBlockConfigResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| DefaultBlockConfigResponse | object |  |  |
-
-#### DefaultBlockConfigsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| DefaultBlockConfigsResponse | array |  |  |
 
 #### DefaultModelDataResponse
 
@@ -17549,52 +11511,6 @@ Request payload for bulk downloading documents as a zip archive.
 | total_segments | integer |  | No |
 | word_count | integer |  | No |
 
-#### DraftWorkflowNodeRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
-| query | string |  | No |
-
-#### DraftWorkflowRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| datasource_info_list | [ object ] |  | Yes |
-| datasource_type | string |  | Yes |
-| inputs | object |  | Yes |
-| start_node_id | string |  | Yes |
-
-#### DraftWorkflowSyncPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_variables | [ object ] |  | No |
-| environment_variables | [ object ] |  | No |
-| features | object |  | No |
-| graph | object |  | Yes |
-| hash | string |  | No |
-| rag_pipeline_variables | [ object ] |  | No |
-
-#### DraftWorkflowTriggerRunAllPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_ids | [ string ] |  | Yes |
-
-#### DraftWorkflowTriggerRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_id | string |  | Yes |
-
-#### DraftWorkflowTriggerRunRequest
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_id | string | Node ID | Yes |
-
 #### DslImportWarning
 
 Portable DSL reference that could not be restored in the target workspace.
@@ -17708,12 +11624,6 @@ Portable DSL reference that could not be restored in the target workspace.
 | code | string |  | Yes |
 | email | string |  | Yes |
 | token | string |  | Yes |
-
-#### EmptyObjectResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| EmptyObjectResponse | object |  |  |
 
 #### Endpoint
 
@@ -17858,51 +11768,6 @@ declaration of an endpoint group
 | ---- | ---- | ----------- | -------- |
 | name | string |  | Yes |
 | settings | object |  | Yes |
-
-#### EnvSuggestion
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| key | string |  | Yes |
-| reason | string |  | No |
-| secret_likely | boolean |  | No |
-
-#### EnvironmentVariableItemPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| id | string |  | No |
-| name | string |  | No |
-| value |  |  | No |
-| value_type | string |  | No |
-
-#### EnvironmentVariableItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| editable | boolean |  | Yes |
-| edited | boolean |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| selector | [ string ] |  | Yes |
-| type | string |  | Yes |
-| value |  |  | Yes |
-| value_type | string |  | Yes |
-| visible | boolean |  | Yes |
-
-#### EnvironmentVariableListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [EnvironmentVariableItemResponse](#environmentvariableitemresponse) ] |  | Yes |
-
-#### EnvironmentVariableUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| environment_variables | [ [EnvironmentVariableItemPayload](#environmentvariableitempayload) ] | Environment variables for the draft workflow | Yes |
 
 #### ErrorDocsResponse
 
@@ -18187,27 +12052,6 @@ Enum class for fetch from.
 | ---- | ---- | ----------- | -------- |
 | file_ids | [ string ] |  | Yes |
 
-#### FileInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ [FileType](#filetype) ] |  | No |
-| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
-#### FileListInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ [FileType](#filetype) ] |  | No |
-| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
-| number_limits | integer |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
 #### FileResponse
 
 | Name | Type | Description | Required |
@@ -18298,12 +12142,6 @@ Enum class for fetch from.
 | email | string |  | Yes |
 | language | string |  | No |
 
-#### FormInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FormInputConfig | [ParagraphInputConfig](#paragraphinputconfig)<br>[SelectInputConfig](#selectinputconfig)<br>[FileInputConfig](#fileinputconfig)<br>[FileListInputConfig](#filelistinputconfig) |  |  |
-
 #### FormOption
 
 Model class for form option.
@@ -18337,26 +12175,14 @@ Enum class for form type.
 | ---- | ---- | ----------- | -------- |
 | document_list | [ string ] |  | Yes |
 
-#### GeneratedAppResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| GeneratedAppResponse |  |  |  |
-
-#### GeneratorResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| GeneratorResponse |  |  |  |
-
 #### Github
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| github_plugin_unique_identifier | string |  | Yes |
-| package | string |  | Yes |
+| packages | string |  | Yes |
+| release | string |  | Yes |
 | repo | string |  | Yes |
-| version | string |  | Yes |
+| repo_address | string |  | Yes |
 
 #### HitTestingChildChunk
 
@@ -18459,45 +12285,17 @@ Enum class for form type.
 | type | [ExecutionContentType](#executioncontenttype) |  | No |
 | workflow_run_id | string |  | Yes |
 
-#### HumanInputDeliveryTestPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| delivery_method_id | string | Delivery method ID | Yes |
-| inputs | object | Values used to fill missing upstream variables referenced in form_content | No |
-
 #### HumanInputFormDefinition
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| actions | [ [UserActionConfig](#useractionconfig) ] |  | No |
+| actions | [  ] |  | No |
 | display_in_ui | boolean |  | No |
 | expiration_time | integer |  | Yes |
 | form_content | string |  | Yes |
 | form_id | string |  | Yes |
 | form_token | string |  | No |
-| inputs | [ [FormInputConfig](#forminputconfig) ] |  | No |
-| node_id | string |  | Yes |
-| node_title | string |  | Yes |
-| resolved_default_values | object |  | No |
-
-#### HumanInputFormPreviewPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object | Values used to fill missing upstream variables referenced in form_content | No |
-
-#### HumanInputFormPreviewResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| actions | [ object ] |  | No |
-| display_in_ui | boolean |  | No |
-| expiration_time | integer |  | No |
-| form_content | string |  | Yes |
-| form_id | string |  | Yes |
-| form_token | string |  | No |
-| inputs | [ object ] |  | No |
+| inputs | [  ] |  | No |
 | node_id | string |  | Yes |
 | node_title | string |  | Yes |
 | resolved_default_values | object |  | No |
@@ -18513,28 +12311,6 @@ Enum class for form type.
 | rendered_content | string |  | Yes |
 | submitted_data | object |  | No |
 
-#### HumanInputFormSubmitPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action | string | Selected action ID | Yes |
-| form_inputs | object | Values the user provides for the form's own fields | Yes |
-| inputs | object | Values used to fill missing upstream variables referenced in form_content | Yes |
-
-#### HumanInputFormSubmitResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| HumanInputFormSubmitResponse | object |  |  |
-
-#### HumanInputPauseTypeResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| backstage_input_url | string |  | No |
-| form_id | string |  | Yes |
-| type | string |  | Yes |
-
 #### I18nObject
 
 Model class for i18n object.
@@ -18545,17 +12321,6 @@ Model class for i18n object.
 | ja_JP | string |  | No |
 | pt_BR | string |  | No |
 | zh_Hans | string |  | No |
-
-#### IconInfo
-
-Icon information model.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | string |  | No |
-| icon_url | string |  | No |
 
 #### IconType
 
@@ -18590,14 +12355,6 @@ How Dify forwards the end-user's identity to an MCP server.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ImportStatus | string |  |  |
-
-#### IncludeSecretQuery
-
-Query parameter for including secret variables in export.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| include_secret | string, <br>**Default:** false | Whether to include secret variables | No |
 
 #### IndexingEstimate
 
@@ -18646,21 +12403,6 @@ Query parameter for including secret variables in export.
 | model_type | [ModelType](#modeltype) |  | Yes |
 | provider | string |  | No |
 
-#### InputFieldDefinition
-
-Input field definition for snippet parameters.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default | string |  | No |
-| hint | boolean |  | No |
-| label | string |  | No |
-| max_length | integer |  | No |
-| options | [ string ] |  | No |
-| placeholder | string |  | No |
-| required | boolean |  | No |
-| type | string |  | No |
-
 #### InstalledAppCreatePayload
 
 | Name | Type | Description | Required |
@@ -18680,6 +12422,7 @@ Input field definition for snippet parameters.
 | mode | string |  | No |
 | name | string |  | No |
 | use_icon_as_answer_icon | boolean |  | No |
+| web_share_code | string |  | No |
 
 #### InstalledAppListResponse
 
@@ -18711,30 +12454,6 @@ Input field definition for snippet parameters.
 | ---- | ---- | ----------- | -------- |
 | app_id | string | App ID to filter by | No |
 
-#### InstructionGeneratePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| current | string | Current instruction text | No |
-| flow_id | string | Workflow/Flow ID | Yes |
-| ideal_output | string | Expected ideal output | No |
-| instruction | string | Instruction for generation | Yes |
-| language | string, <br>**Default:** javascript | Programming language (javascript/python) | No |
-| model_config | [ModelConfig](#modelconfig) | Model configuration | Yes |
-| node_id | string | Node ID for workflow context | No |
-
-#### InstructionTemplatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| type | string | Instruction template type | Yes |
-
-#### IterationNodeRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object |  | No |
-
 #### JSONObject
 
 | Name | Type | Description | Required |
@@ -18745,7 +12464,7 @@ Input field definition for snippet parameters.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| JSONValue | string<br>integer<br>number<br>boolean<br>object<br>[ object ] |  |  |
+| JSONValue |  |  |  |
 
 #### JSONValueType
 
@@ -18788,14 +12507,6 @@ Input field definition for snippet parameters.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | publish_enabled | boolean |  | Yes |
-
-#### LLMMode
-
-Enum class for large language model mode.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| LLMMode | string | Enum class for large language model mode. |  |
 
 #### LatestPluginCache
 
@@ -18893,12 +12604,6 @@ Enum class for large language model mode.
 | password | string |  | Yes |
 | remember_me | boolean | Remember me flag | No |
 
-#### LoopNodeRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object |  | No |
-
 #### MCPAuthPayload
 
 | Name | Type | Description | Required |
@@ -18991,8 +12696,9 @@ Enum class for large language model mode.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| marketplace_plugin_unique_identifier | string |  | Yes |
-| version | string |  | No |
+| organization | string |  | Yes |
+| plugin | string |  | Yes |
+| version | string |  | Yes |
 
 #### MemberActionResponse
 
@@ -19231,10 +12937,12 @@ Metadata operation data
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| completion_params | object |  | No |
-| mode | [LLMMode](#llmmode) |  | Yes |
-| name | string |  | Yes |
-| provider | string |  | Yes |
+| agent_mode | [JSONValue](#jsonvalue) |  | No |
+| model | [JSONValue](#jsonvalue) |  | No |
+| opening_statement | string |  | No |
+| pre_prompt | string |  | No |
+| suggested_questions | [JSONValue](#jsonvalue) |  | No |
+| user_input_form | [JSONValue](#jsonvalue) |  | No |
 
 #### ModelConfigPartial
 
@@ -19390,76 +13098,11 @@ Model with provider entity.
 | dataset | [ResourcePermissionSnapshot](#resourcepermissionsnapshot) |  | No |
 | workspace | [WorkspacePermissionSnapshot](#workspacepermissionsnapshot) |  | No |
 
-#### NewAppResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| new_app_id | string |  | Yes |
-| permission_keys | [ string ] |  | No |
-
 #### Node
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | enabled | boolean |  | No |
-
-#### NodeIdQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_id | string |  | Yes |
-
-#### NodeOutputStatus
-
-Lifecycle status of a single declared output within a run.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| NodeOutputStatus | string | Lifecycle status of a single declared output within a run. |  |
-
-#### NodeOutputView
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| name | string |  | Yes |
-| output_check | [CheckResultView](#checkresultview) |  | No |
-| retried | integer |  | No |
-| status | [NodeOutputStatus](#nodeoutputstatus) |  | Yes |
-| type | [DeclaredOutputType](#declaredoutputtype) |  | No |
-| type_check | [CheckResultView](#checkresultview) |  | No |
-| value_preview |  |  | No |
-
-#### NodeOutputsView
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_completed_at | string |  | No |
-| node_display_name | string |  | Yes |
-| node_id | string |  | Yes |
-| node_kind | string |  | Yes |
-| node_started_at | string |  | No |
-| node_status | [NodeStatus](#nodestatus) |  | Yes |
-| outputs | [ [NodeOutputView](#nodeoutputview) ] |  | No |
-
-#### NodeRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object |  | No |
-
-#### NodeRunRequiredPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object |  | Yes |
-
-#### NodeStatus
-
-Coarse node-level status used by Inspector to pick a banner.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| NodeStatus | string | Coarse node-level status used by Inspector to pick a banner. |  |
 
 #### NotificationItemResponse
 
@@ -19661,28 +13304,6 @@ OAuth schema
 | label | [I18nObject](#i18nobject) | The label of the option | Yes |
 | value | string | The value of the option | Yes |
 
-#### OutputErrorStrategy
-
-Per-output failure handling strategy.
-
-Mirrors ``graphon.ErrorStrategy`` but scoped to a single declared output of
-a Workflow Agent Node. The runtime applies the strategy after type check or
-output check fails and any configured retry attempts have been exhausted.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| OutputErrorStrategy | string | Per-output failure handling strategy.  Mirrors ``graphon.ErrorStrategy`` but scoped to a single declared output of a Workflow Agent Node. The runtime applies the strategy after type check or output check fails and any configured retry attempts have been exhausted. |  |
-
-#### OutputPreviewView
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_id | string |  | Yes |
-| output_name | string |  | Yes |
-| status | [NodeOutputStatus](#nodeoutputstatus) |  | Yes |
-| type | [DeclaredOutputType](#declaredoutputtype) |  | No |
-| value |  |  | No |
-
 #### OwnerTransferCheckPayload
 
 | Name | Type | Description | Required |
@@ -19706,8 +13327,8 @@ output check fails and any configured retry attempts have been exhausted.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| plugin_unique_identifier | string |  | Yes |
-| version | string |  | No |
+| manifest | [PluginDeclaration](#plugindeclaration) |  | Yes |
+| unique_identifier | string |  | Yes |
 
 #### PaginatedConversationVariableResponse
 
@@ -19727,23 +13348,6 @@ output check fails and any configured retry attempts have been exhausted.
 | per_page | integer |  | No |
 | total_count | integer |  | No |
 | total_pages | integer |  | No |
-
-#### PaginationQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 20 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-
-#### ParagraphInputConfig
-
-Form input definition.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default | [StringSource](#stringsource) |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
 
 #### ParameterRule
 
@@ -19787,14 +13391,6 @@ Enum class for parameter type.
 | system_parameters | [SystemParameters](#systemparameters) |  | Yes |
 | text_to_speech | [JSONObject](#jsonobject) |  | Yes |
 | user_input_form | [ [JSONObject](#jsonobject) ] |  | Yes |
-
-#### Parser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| credential_id | string |  | No |
-| datasource_type | string |  | Yes |
-| inputs | object |  | Yes |
 
 #### ParserAsset
 
@@ -19900,13 +13496,6 @@ Enum class for parameter type.
 | parameter | string |  | Yes |
 | plugin_id | string |  | Yes |
 | provider | string |  | Yes |
-
-#### ParserEnable
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| enable_trigger | boolean |  | Yes |
-| trigger_id | string |  | Yes |
 
 #### ParserExcludePlugin
 
@@ -20095,14 +13684,6 @@ Enum class for parameter type.
 | ---- | ---- | ----------- | -------- |
 | click_id | string | Click Id from partner referral link | Yes |
 
-#### PausedNodeResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_id | string |  | Yes |
-| node_title | string |  | Yes |
-| pause_type | [HumanInputPauseTypeResponse](#humaninputpausetyperesponse) |  | Yes |
-
 #### Permission
 
 | Name | Type | Description | Required |
@@ -20143,70 +13724,6 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | PermissionEnum | string | Shared permission levels for resources (datasets, credentials, etc.) |  |
-
-#### PipelineTemplateDetailQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| type | string, <br>**Default:** built-in | Template source: built-in or customized | No |
-
-#### PipelineTemplateDetailResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| chunk_structure | string |  | Yes |
-| created_by | string |  | No |
-| description | string |  | Yes |
-| export_data | string |  | Yes |
-| graph | object |  | Yes |
-| icon_info | object |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-
-#### PipelineTemplateItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| chunk_structure | string |  | Yes |
-| copyright | string |  | No |
-| description | string |  | Yes |
-| icon | object |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| position | integer |  | Yes |
-| privacy_policy | string |  | No |
-
-#### PipelineTemplateListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| language | string, <br>**Default:** en-US | Template language | No |
-| type | string, <br>**Default:** built-in | Template source: built-in or customized | No |
-
-#### PipelineTemplateListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| pipeline_templates | [ [PipelineTemplateItemResponse](#pipelinetemplateitemresponse) ] |  | Yes |
-
-#### PipelineVariableResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ string ] |  | No |
-| allowed_file_upload_methods | [ string ] |  | No |
-| belong_to_node_id | string |  | Yes |
-| default_value |  |  | No |
-| label | string |  | Yes |
-| max_length | integer |  | No |
-| options | [ string ] |  | No |
-| placeholder | string |  | No |
-| required | boolean |  | Yes |
-| tooltips | string |  | No |
-| type | string |  | Yes |
-| unit | string |  | No |
-| variable | string |  | Yes |
 
 #### PluginAutoUpgradeChangeResponse
 
@@ -20617,6 +14134,23 @@ Shared permission levels for resources (datasets, credentials, etc.)
 | ---- | ---- | ----------- | -------- |
 | tasks | [ [PluginInstallTask](#plugininstalltask) ] |  | Yes |
 
+#### PluginTriggerCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event_name | string | Subscription event name to scope to | No |
+| prompt | string | Agent instruction template (required) | Yes |
+| subscription_id | string | Subscription ID to bind | Yes |
+| title | string | Plugin trigger title | No |
+
+#### PluginTriggerUpdatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| event_name | string | Subscription event name to scope to | No |
+| prompt | string | Agent instruction template | No |
+| title | string | Plugin trigger title | No |
+
 #### PluginVerification
 
 Verification of the plugin.
@@ -20655,6 +14189,45 @@ Verification of the plugin.
 | child_chunks | [ string ] |  | No |
 | content | string |  | Yes |
 | summary | string |  | No |
+
+#### PreviewMessagePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_message_id | string (uuid4) |  | Yes |
+| text | string |  | No |
+| upload_ids | [ string ] | Ordered unique temporary attachment upload identifiers. | No |
+
+#### PreviewModelPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_request_id | string |  | Yes |
+| model | string |  | No |
+
+#### PreviewResolveInteractionPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| behavior | string |  | Yes |
+| interrupt | boolean |  | No |
+| kind | string |  | Yes |
+| message | string |  | No |
+| permission_mode | string |  | No |
+| updated_input | object |  | No |
+
+#### PreviewSessionPermissionModePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_request_id | string |  | Yes |
+| mode | string, <br>**Available values:** "acceptEdits", "auto", "bypassPermissions", "default", "plan" | *Enum:* `"acceptEdits"`, `"auto"`, `"bypassPermissions"`, `"default"`, `"plan"` | Yes |
+
+#### PreviewStopPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_message_id | string |  | Yes |
 
 #### PriceConfig
 
@@ -20877,27 +14450,13 @@ Model class for provider with models response.
 | status | [CustomConfigurationStatus](#customconfigurationstatus) |  | Yes |
 | tenant_id | string |  | Yes |
 
-#### PublishWorkflowPayload
-
-Payload for publishing snippet workflow.
+#### PublishResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| knowledge_base_setting | object |  | No |
-| marked_comment | string |  | No |
-| marked_name | string |  | No |
-
-#### PublishedWorkflowRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| datasource_info_list | [ object ] |  | Yes |
-| datasource_type | string |  | Yes |
-| inputs | object |  | Yes |
-| is_preview | boolean |  | No |
-| original_document_id | string |  | No |
-| response_mode | string, <br>**Available values:** "blocking", "streaming", <br>**Default:** streaming | *Enum:* `"blocking"`, `"streaming"` | No |
-| start_node_id | string |  | Yes |
+| published | boolean |  | Yes |
+| snapshot_id | string |  | Yes |
+| version | integer |  | Yes |
 
 #### QAPreviewDetail
 
@@ -20963,77 +14522,6 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 | account_name | string |  | No |
 | avatar | string |  | No |
 | email | string |  | No |
-
-#### RagPipelineDatasetImportPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| yaml_content | string |  | Yes |
-
-#### RagPipelineImportCheckDependenciesResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| leaked_dependencies | [ [PluginDependency](#plugindependency) ] |  | No |
-
-#### RagPipelineImportPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| icon | string |  | No |
-| icon_background | string |  | No |
-| icon_type | string |  | No |
-| mode | string |  | Yes |
-| name | string |  | No |
-| pipeline_id | string |  | No |
-| yaml_content | string |  | No |
-| yaml_url | string |  | No |
-
-#### RagPipelineImportResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| current_dsl_version | string |  | Yes |
-| dataset_id | string |  | No |
-| error | string |  | No |
-| id | string |  | Yes |
-| imported_dsl_version | string |  | Yes |
-| pipeline_id | string |  | No |
-| status | [ImportStatus](#importstatus) |  | Yes |
-
-#### RagPipelineOpaqueResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| RagPipelineOpaqueResponse |  |  |  |
-
-#### RagPipelineRecommendedPluginQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| type | string, <br>**Default:** all |  | No |
-
-#### RagPipelineStepParametersResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| variables |  |  | Yes |
-
-#### RagPipelineWorkflowPublishResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| result | string |  | Yes |
-
-#### RagPipelineWorkflowSyncResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| hash | string |  | Yes |
-| result | string |  | Yes |
-| updated_at | integer |  | Yes |
 
 #### RecentAppListResponse
 
@@ -21293,13 +14781,46 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 | ---- | ---- | ----------- | -------- |
 | data | [ [AccessPolicyRoleBinding](#accesspolicyrolebinding) ] |  | No |
 
-#### RosterListQuery
+#### RosterAgentListQuery
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| keyword | string |  | No |
-| limit | integer, <br>**Default:** 20 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
+| is_created_by_me | boolean | Only agents created by the current account | No |
+| limit | integer, <br>**Default:** 20 | Page size (1-100) | No |
+| name | string | Filter by agent name substring | No |
+| page | integer, <br>**Default:** 1 | Page number | No |
+| sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified | last_modified orders by updated_at descending; recently_created and earliest_created order by created_at<br>*Enum:* `"earliest_created"`, `"last_modified"`, `"recently_created"` | No |
+
+#### RosterAgentListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [RosterAgentResponse](#rosteragentresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+
+#### RosterAgentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| active_config_has_model | boolean |  | Yes |
+| active_config_is_published | boolean |  | Yes |
+| app_id | string |  | No |
+| created_at | integer |  | Yes |
+| created_by | string |  | No |
+| description | string |  | Yes |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| role | string |  | Yes |
+| scope | string |  | Yes |
+| source | string |  | Yes |
+| status | string |  | Yes |
+| updated_at | integer |  | Yes |
+| updated_by | string |  | No |
 
 #### Rule
 
@@ -21309,70 +14830,6 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 | pre_processing_rules | [ [PreProcessingRule](#preprocessingrule) ] | Pre-processing rules to apply before segmentation. | No |
 | segmentation | [Segmentation](#segmentation) | Parent chunk segmentation settings. | No |
 | subchunk_segmentation | [Segmentation](#segmentation) | Child chunk segmentation settings. | No |
-
-#### RuleCodeGeneratePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code_language | string, <br>**Default:** javascript | Programming language for code generation | No |
-| instruction | string | Rule generation instruction | Yes |
-| model_config | [ModelConfig](#modelconfig) | Model configuration | Yes |
-| no_variable | boolean | Whether to exclude variables | No |
-
-#### RuleGeneratePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| instruction | string | Rule generation instruction | Yes |
-| model_config | [ModelConfig](#modelconfig) | Model configuration | Yes |
-| no_variable | boolean | Whether to exclude variables | No |
-
-#### RuleStructuredOutputPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| instruction | string | Structured output generation instruction | Yes |
-| model_config | [ModelConfig](#modelconfig) | Model configuration | Yes |
-
-#### SandboxFileEntryResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| mtime | integer |  | No |
-| name | string |  | Yes |
-| size | integer |  | No |
-| type | string, <br>**Available values:** "dir", "file", "other", "symlink" | *Enum:* `"dir"`, `"file"`, `"other"`, `"symlink"` | Yes |
-
-#### SandboxInfoResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| session_id | string |  | Yes |
-| workspace_cwd | string |  | Yes |
-
-#### SandboxListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| entries | [ [SandboxFileEntryResponse](#sandboxfileentryresponse) ] |  | No |
-| path | string |  | Yes |
-| truncated | boolean |  | No |
-
-#### SandboxReadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| binary | boolean |  | Yes |
-| path | string |  | Yes |
-| size | integer |  | No |
-| text | string |  | No |
-| truncated | boolean |  | Yes |
-
-#### SandboxUploadResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| url | string |  | Yes |
 
 #### SavedMessageCreatePayload
 
@@ -21406,6 +14863,30 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 | ---- | ---- | ----------- | -------- |
 | last_id | string |  | No |
 | limit | integer, <br>**Default:** 20 |  | No |
+
+#### ScheduleCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| cron_expression | string | Five-field cron expression | No |
+| frequency | string | Visual-mode frequency | No |
+| mode | string, <br>**Available values:** "cron", "visual", <br>**Default:** cron | Authoring surface<br>*Enum:* `"cron"`, `"visual"` | No |
+| prompt | string | Agent instruction text (required) | Yes |
+| timezone | string, <br>**Default:** UTC | Timezone for cron evaluation | No |
+| title | string | Schedule trigger title | No |
+| visual_config | [VisualConfig](#visualconfig) | Visual-mode settings | No |
+
+#### ScheduleUpdatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| cron_expression | string | Five-field cron expression | No |
+| frequency | string | Visual-mode frequency | No |
+| mode | string, <br>**Available values:** "cron", "visual", <br>**Default:** cron | Authoring surface<br>*Enum:* `"cron"`, `"visual"` | No |
+| prompt | string | Agent instruction text | No |
+| timezone | string | Timezone for cron evaluation | No |
+| title | string | Schedule trigger title | No |
+| visual_config | [VisualConfig](#visualconfig) | Visual-mode settings | No |
 
 #### SchemaDefinitionItemResponse
 
@@ -21524,23 +15005,20 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 | separator | string, <br>**Default:**
  | Custom separator for splitting text. | No |
 
-#### SelectInputConfig
+#### SessionAcceptedResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| option_source | [StringListSource](#stringlistsource) |  | Yes |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
+| accepted | boolean |  | Yes |
+
+#### SessionResolveResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| accepted | boolean |  | Yes |
+| request_id | string |  | Yes |
 
 #### SimpleAccount
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| email | string |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-
-#### SimpleAccountResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -21559,21 +15037,6 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 | name | string |  | Yes |
 | status | string |  | Yes |
 | updated_at | integer |  | No |
-
-#### SimpleDataResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | string |  | Yes |
-
-#### SimpleEndUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| is_anonymous | boolean |  | Yes |
-| session_id | string |  | No |
-| type | string |  | Yes |
 
 #### SimpleFeedback
 
@@ -21665,234 +15128,6 @@ Simple provider entity response.
 | title | string |  | Yes |
 | use_icon_as_answer_icon | boolean |  | Yes |
 
-#### SkillManifest
-
-Validated metadata extracted from a Skill package.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | Yes |
-| entry_path | string |  | Yes |
-| files | [ string ] |  | Yes |
-| hash | string |  | Yes |
-| name | string |  | Yes |
-| size | integer |  | Yes |
-
-#### SkillToolInferenceResult
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| cli_tools | [ [CliToolSuggestion](#clitoolsuggestion) ] |  | No |
-| inferable | boolean |  | Yes |
-| reason | string |  | No |
-
-#### SnippetDependencyCheckResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| leaked_dependencies | [ [PluginDependency](#plugindependency) ] |  | Yes |
-
-#### SnippetDraftConfigResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| parallel_depth_limit | integer |  | Yes |
-
-#### SnippetDraftNodeRunPayload
-
-Payload for running a single node in snippet draft workflow.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
-| query | string |  | No |
-
-#### SnippetDraftRunPayload
-
-Payload for running snippet draft workflow.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
-
-#### SnippetDraftSyncPayload
-
-Payload for syncing snippet draft workflow.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_variables | [ object ] | Ignored. Snippet workflows do not persist conversation variables. | No |
-| graph | object |  | Yes |
-| hash | string |  | No |
-| input_fields | [ object ] |  | No |
-
-#### SnippetImportPayload
-
-Payload for importing snippet from DSL.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string | Override snippet description | No |
-| mode | string | Import mode: yaml-content or yaml-url | Yes |
-| name | string | Override snippet name | No |
-| snippet_id | string | Snippet ID to update (optional) | No |
-| yaml_content | string | YAML content (required for yaml-content mode) | No |
-| yaml_url | string | YAML URL (required for yaml-url mode) | No |
-
-#### SnippetImportResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| current_dsl_version | string |  | Yes |
-| error | string |  | Yes |
-| id | string |  | Yes |
-| imported_dsl_version | string |  | Yes |
-| snippet_id | string |  | Yes |
-| status | [ImportStatus](#importstatus) |  | Yes |
-| warnings | [ [DslImportWarning](#dslimportwarning) ] |  | Yes |
-
-#### SnippetIterationNodeRunPayload
-
-Payload for running an iteration node in snippet draft workflow.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object |  | No |
-
-#### SnippetListItemResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| author_name | string |  | Yes |
-| created_at | integer |  | Yes |
-| created_by | string |  | Yes |
-| description | string |  | Yes |
-| icon_info | object |  | Yes |
-| id | string |  | Yes |
-| is_published | boolean |  | Yes |
-| name | string |  | Yes |
-| tags | [ [SnippetTagResponse](#snippettagresponse) ] |  | Yes |
-| type | [SnippetType](#snippettype) |  | Yes |
-| updated_at | integer |  | Yes |
-| updated_by | string |  | Yes |
-| use_count | integer |  | Yes |
-| version | integer |  | Yes |
-
-#### SnippetListQuery
-
-Query parameters for listing snippets.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| creators | [ string ] | Filter by creator account IDs | No |
-| is_published | boolean | Filter by published status | No |
-| keyword | string |  | No |
-| limit | integer, <br>**Default:** 20 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-| tag_ids | [ string ] | Filter by tag IDs | No |
-
-#### SnippetLoopNodeRunPayload
-
-Payload for running a loop node in snippet draft workflow.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| inputs | object |  | No |
-
-#### SnippetPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [SnippetListItemResponse](#snippetlistitemresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### SnippetResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| created_by | [SimpleAccountResponse](#simpleaccountresponse) |  | Yes |
-| description | string |  | Yes |
-| graph | object |  | Yes |
-| icon_info | object |  | Yes |
-| id | string |  | Yes |
-| input_fields | [ object ] |  | Yes |
-| is_published | boolean |  | Yes |
-| name | string |  | Yes |
-| tags | [ [SnippetTagResponse](#snippettagresponse) ] |  | Yes |
-| type | [SnippetType](#snippettype) |  | Yes |
-| updated_at | integer |  | Yes |
-| updated_by | [SimpleAccountResponse](#simpleaccountresponse) |  | Yes |
-| use_count | integer |  | Yes |
-| version | integer |  | Yes |
-
-#### SnippetTagResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| type | string |  | Yes |
-
-#### SnippetType
-
-Snippet Type Enum
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| SnippetType | string | Snippet Type Enum |  |
-
-#### SnippetUseCountResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| result | string |  | Yes |
-| use_count | integer |  | Yes |
-
-#### SnippetWorkflowListQuery
-
-Query parameters for listing snippet published workflows.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 10 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-
-#### SnippetWorkflowPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| has_more | boolean |  | Yes |
-| items | [ [SnippetWorkflowResponse](#snippetworkflowresponse) ] |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-
-#### SnippetWorkflowResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_variables | [ [WorkflowConversationVariableResponse](#workflowconversationvariableresponse) ] |  | Yes |
-| created_at | integer |  | Yes |
-| created_by | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| environment_variables | [ [WorkflowEnvironmentVariableResponse](#workflowenvironmentvariableresponse) ] |  | Yes |
-| features | object |  | Yes |
-| graph | object |  | Yes |
-| hash | string |  | Yes |
-| id | string |  | Yes |
-| input_fields | [ object ] |  | No |
-| marked_comment | string |  | Yes |
-| marked_name | string |  | Yes |
-| rag_pipeline_variables | [ [PipelineVariableResponse](#pipelinevariableresponse) ] |  | Yes |
-| tool_published | boolean |  | Yes |
-| updated_at | integer |  | Yes |
-| updated_by | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| version | string |  | Yes |
-
 #### StarredAppListQuery
 
 | Name | Type | Description | Required |
@@ -21946,24 +15181,6 @@ Query parameters for listing snippet published workflows.
 | ---- | ---- | ----------- | -------- |
 | enabled | boolean |  | No |
 | size | integer, <br>**Default:** 1048576 |  | No |
-
-#### StringListSource
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| selector | [ string ] |  | No |
-| type | [ValueSourceType](#valuesourcetype) |  | Yes |
-| value | [ string ] |  | No |
-
-#### StringSource
-
-Default configuration for form inputs.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| selector | [ string ] |  | No |
-| type | [ValueSourceType](#valuesourcetype) |  | Yes |
-| value | string |  | No |
 
 #### SubscriptionBuilderApiEntity
 
@@ -22048,25 +15265,6 @@ The subscription constructor of the trigger provider
 | ---- | ---- | ----------- | -------- |
 | new_tenant | [TenantInfoResponse](#tenantinforesponse) |  | Yes |
 | result | string |  | Yes |
-
-#### SyncDraftWorkflowPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| _is_collaborative | boolean |  | No |
-| conversation_variables | [ object ] |  | No |
-| environment_variables | [ object ] |  | No |
-| features | object |  | Yes |
-| graph | object |  | Yes |
-| hash | string |  | No |
-
-#### SyncDraftWorkflowResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| hash | string |  | Yes |
-| result | string |  | Yes |
-| updated_at | integer |  | Yes |
 
 #### SystemConfigurationResponse
 
@@ -22777,6 +15975,13 @@ Enum class for tool provider
 | ---- | ---- | ----------- | -------- |
 | TriggerCreationMethod | string |  |  |
 
+#### TriggerEnablePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enable_trigger | boolean | Whether to enable the trigger | Yes |
+| trigger_id | string | Trigger ID | Yes |
+
 #### TriggerOAuthAuthorizeResponse
 
 | Name | Type | Description | Required |
@@ -22948,16 +16153,6 @@ Model class for provider unadded model configuration.
 | name | string | App name | Yes |
 | use_icon_as_answer_icon | boolean | Use icon as answer icon | No |
 
-#### UpdateSnippetPayload
-
-Payload for updating a snippet.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| icon_info | [IconInfo](#iconinfo) |  | No |
-| name | string |  | No |
-
 #### UploadConfig
 
 | Name | Type | Description | Required |
@@ -22998,16 +16193,6 @@ Payload for updating a snippet.
 | count | integer |  | Yes |
 | is_using | boolean |  | Yes |
 
-#### UserActionConfig
-
-User action configuration.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| button_style | [ButtonStyle](#buttonstyle) |  | No |
-| id | string |  | Yes |
-| title | string |  | Yes |
-
 #### UserSatisfactionRateStatisticItem
 
 | Name | Type | Description | Required |
@@ -23028,15 +16213,6 @@ User action configuration.
 | error | string |  | No |
 | result | string, <br>**Available values:** "error", "success" | *Enum:* `"error"`, `"success"` | Yes |
 
-#### ValueSourceType
-
-ValueSourceType records whether the value comes from a static setting
-in form definition, or a variable while the workflow is running.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
-
 #### VerificationTokenResponse
 
 | Name | Type | Description | Required |
@@ -23044,6 +16220,17 @@ in form definition, or a variable while the workflow is running.
 | email | string |  | Yes |
 | is_valid | boolean |  | Yes |
 | token | string |  | Yes |
+
+#### VisualConfig
+
+Visual-mode schedule settings (hourly / daily / weekly / monthly).
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| monthly_days | [ object ] |  | No |
+| on_minute | integer |  | No |
+| time | string |  | No |
+| weekdays | [ string ] |  | No |
 
 #### WebAppAuthModel
 
@@ -23062,16 +16249,19 @@ in form definition, or a variable while the workflow is running.
 | ---- | ---- | ----------- | -------- |
 | protocol | string |  | Yes |
 
-#### WebhookTriggerResponse
+#### WebhookCreatePayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| created_at | string |  | No |
-| id | string |  | Yes |
-| node_id | string |  | Yes |
-| webhook_debug_url | string |  | Yes |
-| webhook_id | string |  | Yes |
-| webhook_url | string |  | Yes |
+| prompt | string | Agent instruction text (required) | Yes |
+| title | string | Webhook trigger title | No |
+
+#### WebhookUpdatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| prompt | string | Agent instruction text | No |
+| title | string | Webhook trigger title | No |
 
 #### WebsiteCrawlPayload
 
@@ -23124,404 +16314,7 @@ in form definition, or a variable while the workflow is running.
 | embedding_provider_name | string | Provider of the embedding model used for vector search. | Yes |
 | vector_weight | number | Weight assigned to semantic vector search results. | Yes |
 
-#### WorkflowAgentBindingType
-
-How a workflow node is bound to an Agent.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowAgentBindingType | string | How a workflow node is bound to an Agent. |  |
-
-#### WorkflowAgentComposerQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| snapshot_id | string |  | No |
-
-#### WorkflowAgentComposerResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| active_config_snapshot | [AgentConfigSnapshotSummaryResponse](#agentconfigsnapshotsummaryresponse) |  | No |
-| agent | [AgentComposerAgentResponse](#agentcomposeragentresponse) |  | No |
-| agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
-| app_id | string |  | No |
-| backing_app_id | string |  | No |
-| binding | [AgentComposerBindingResponse](#agentcomposerbindingresponse) |  | No |
-| chat_endpoint | string |  | No |
-| debug_conversation_has_messages | boolean |  | No |
-| debug_conversation_id | string |  | No |
-| debug_conversation_message_count | integer |  | No |
-| effective_declared_outputs | [ [DeclaredOutputConfig](#declaredoutputconfig) ] |  | No |
-| hidden_app_backed | boolean |  | No |
-| impact_summary | [AgentComposerImpactResponse](#agentcomposerimpactresponse) |  | No |
-| node_id | string |  | No |
-| node_job | [WorkflowNodeJobConfig](#workflownodejobconfig) |  | Yes |
-| save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
-| soul_lock | [AgentComposerSoulLockResponse](#agentcomposersoullockresponse) |  | Yes |
-| validation | [ComposerValidationFindingsResponse](#composervalidationfindingsresponse) |  | No |
-| variant | string |  | Yes |
-| workflow_id | string |  | No |
-
-#### WorkflowAgentSandboxUploadPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_execution_id | string | Optional workflow node execution ID. When omitted, the latest active session for the node is used. | No |
-| path | string | File path relative to the sandbox workspace | Yes |
-
-#### WorkflowAppLogPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowAppLogPartialResponse](#workflowapplogpartialresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### WorkflowAppLogPartialResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| created_by_end_user | [SimpleEndUser](#simpleenduser) |  | No |
-| created_by_role | string |  | No |
-| created_from | string |  | No |
-| details |  |  | No |
-| id | string |  | Yes |
-| workflow_run | [WorkflowRunForLogResponse](#workflowrunforlogresponse) |  | No |
-
-#### WorkflowAppLogQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at__after | string | Filter logs created after this timestamp | No |
-| created_at__before | string | Filter logs created before this timestamp | No |
-| created_by_account | string | Filter by account | No |
-| created_by_end_user_session_id | string | Filter by end user session ID | No |
-| detail | boolean | Whether to return detailed logs | No |
-| keyword | string | Search keyword for filtering logs | No |
-| limit | integer, <br>**Default:** 20 | Number of items per page (1-100) | No |
-| page | integer, <br>**Default:** 1 | Page number (1-99999) | No |
-| status | [WorkflowExecutionStatus](#workflowexecutionstatus) | Execution status filter (succeeded, failed, stopped, partial-succeeded) | No |
-
-#### WorkflowArchivedLogPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowArchivedLogPartialResponse](#workflowarchivedlogpartialresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### WorkflowArchivedLogPartialResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| created_by_end_user | [SimpleEndUser](#simpleenduser) |  | No |
-| id | string |  | Yes |
-| trigger_metadata |  |  | No |
-| workflow_run | [WorkflowRunForArchivedLogResponse](#workflowrunforarchivedlogresponse) |  | No |
-
-#### WorkflowAverageAppInteractionStatisticItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| interactions | number |  | Yes |
-
-#### WorkflowAverageAppInteractionStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowAverageAppInteractionStatisticItem](#workflowaverageappinteractionstatisticitem) ] |  | Yes |
-
-#### WorkflowCommentAccount
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| avatar_url | string |  | Yes |
-| email | string |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-
-#### WorkflowCommentBasic
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| content | string |  | Yes |
-| created_at | integer |  | No |
-| created_by | string |  | Yes |
-| created_by_account | [WorkflowCommentAccount](#workflowcommentaccount) |  | No |
-| id | string |  | Yes |
-| mention_count | integer |  | Yes |
-| participants | [ [WorkflowCommentAccount](#workflowcommentaccount) ] |  | Yes |
-| position_x | number |  | Yes |
-| position_y | number |  | Yes |
-| reply_count | integer |  | Yes |
-| resolved | boolean |  | Yes |
-| resolved_at | integer |  | No |
-| resolved_by | string |  | No |
-| resolved_by_account | [WorkflowCommentAccount](#workflowcommentaccount) |  | No |
-| updated_at | integer |  | No |
-
-#### WorkflowCommentBasicList
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowCommentBasic](#workflowcommentbasic) ] |  | Yes |
-
-#### WorkflowCommentCreate
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| id | string |  | Yes |
-
-#### WorkflowCommentCreatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| content | string | Comment content | Yes |
-| mentioned_user_ids | [ string ] | Mentioned user IDs | No |
-| position_x | number | Comment X position | Yes |
-| position_y | number | Comment Y position | Yes |
-
-#### WorkflowCommentDetail
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| content | string |  | Yes |
-| created_at | integer |  | No |
-| created_by | string |  | Yes |
-| created_by_account | [WorkflowCommentAccount](#workflowcommentaccount) |  | No |
-| id | string |  | Yes |
-| mentions | [ [WorkflowCommentMention](#workflowcommentmention) ] |  | Yes |
-| position_x | number |  | Yes |
-| position_y | number |  | Yes |
-| replies | [ [WorkflowCommentReply](#workflowcommentreply) ] |  | Yes |
-| resolved | boolean |  | Yes |
-| resolved_at | integer |  | No |
-| resolved_by | string |  | No |
-| resolved_by_account | [WorkflowCommentAccount](#workflowcommentaccount) |  | No |
-| updated_at | integer |  | No |
-
-#### WorkflowCommentMention
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| mentioned_user_account | [WorkflowCommentAccount](#workflowcommentaccount) |  | No |
-| mentioned_user_id | string |  | Yes |
-| reply_id | string |  | No |
-
-#### WorkflowCommentMentionUsersPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| users | [ [AccountWithRoleResponse](#accountwithroleresponse) ] |  | Yes |
-
-#### WorkflowCommentReply
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| content | string |  | Yes |
-| created_at | integer |  | No |
-| created_by | string |  | Yes |
-| created_by_account | [WorkflowCommentAccount](#workflowcommentaccount) |  | No |
-| id | string |  | Yes |
-
-#### WorkflowCommentReplyCreate
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| id | string |  | Yes |
-
-#### WorkflowCommentReplyPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| content | string | Reply content | Yes |
-| mentioned_user_ids | [ string ] | Mentioned user IDs | No |
-
-#### WorkflowCommentReplyUpdate
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| updated_at | integer |  | No |
-
-#### WorkflowCommentResolve
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| resolved | boolean |  | Yes |
-| resolved_at | integer |  | No |
-| resolved_by | string |  | No |
-
-#### WorkflowCommentUpdate
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| updated_at | integer |  | No |
-
-#### WorkflowCommentUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| content | string | Comment content | Yes |
-| mentioned_user_ids | [ string ] | Mentioned user IDs. Omit to keep existing mentions. | No |
-| position_x | number | Comment X position | No |
-| position_y | number | Comment Y position | No |
-
-#### WorkflowComposerCopyFromRosterPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| idempotency_key | string |  | No |
-| source_agent_id | string |  | Yes |
-| source_snapshot_id | string |  | No |
-
 #### WorkflowConversationVariableResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| value |  |  | Yes |
-| value_type | string |  | Yes |
-
-#### WorkflowDailyRunsStatisticItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| runs | integer |  | Yes |
-
-#### WorkflowDailyRunsStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowDailyRunsStatisticItem](#workflowdailyrunsstatisticitem) ] |  | Yes |
-
-#### WorkflowDailyTerminalsStatisticItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| terminal_count | integer |  | Yes |
-
-#### WorkflowDailyTerminalsStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowDailyTerminalsStatisticItem](#workflowdailyterminalsstatisticitem) ] |  | Yes |
-
-#### WorkflowDailyTokenCostStatisticItem
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| date | string |  | Yes |
-| token_count | integer |  | Yes |
-
-#### WorkflowDailyTokenCostStatisticResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowDailyTokenCostStatisticItem](#workflowdailytokencoststatisticitem) ] |  | Yes |
-
-#### WorkflowDraftEnvVariable
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| edited | boolean |  | No |
-| id | string |  | No |
-| name | string |  | No |
-| selector | [ string ] |  | No |
-| type | string |  | No |
-| value_type | string |  | No |
-| visible | boolean |  | No |
-
-#### WorkflowDraftEnvVariableList
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [WorkflowDraftEnvVariable](#workflowdraftenvvariable) ] |  | No |
-
-#### WorkflowDraftVariable
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| edited | boolean |  | No |
-| full_content | object |  | No |
-| id | string |  | No |
-| is_truncated | boolean |  | No |
-| name | string |  | No |
-| selector | [ string ] |  | No |
-| type | string |  | No |
-| value | string<br>integer<br>number<br>boolean<br>object<br>[ object ] |  | No |
-| value_type | string |  | No |
-| visible | boolean |  | No |
-
-#### WorkflowDraftVariableList
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [WorkflowDraftVariable](#workflowdraftvariable) ] |  | No |
-
-#### WorkflowDraftVariableListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 20 | Items per page | No |
-| page | integer, <br>**Default:** 1 | Page number | No |
-
-#### WorkflowDraftVariableListWithoutValue
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| items | [ [WorkflowDraftVariableWithoutValue](#workflowdraftvariablewithoutvalue) ] |  | No |
-| total | integer |  | No |
-
-#### WorkflowDraftVariablePatchPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| name | string |  | No |
-| value |  |  | No |
-
-#### WorkflowDraftVariableUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| name | string | Variable name | No |
-| value |  | Variable value | No |
-
-#### WorkflowDraftVariableWithoutValue
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | No |
-| edited | boolean |  | No |
-| id | string |  | No |
-| is_truncated | boolean |  | No |
-| name | string |  | No |
-| selector | [ string ] |  | No |
-| type | string |  | No |
-| value_type | string |  | No |
-| visible | boolean |  | No |
-
-#### WorkflowEnvironmentVariableResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -23537,287 +16330,6 @@ How a workflow node is bound to an Agent.
 | ---- | ---- | ----------- | -------- |
 | WorkflowExecutionStatus | string |  |  |
 
-#### WorkflowFeatureTogglePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| enabled | boolean |  | No |
-
-#### WorkflowFeaturesConfigPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| file_upload | [WorkflowFileUploadPayload](#workflowfileuploadpayload) |  | No |
-| opening_statement | string |  | No |
-| retriever_resource | [WorkflowFeatureTogglePayload](#workflowfeaturetogglepayload) |  | No |
-| sensitive_word_avoidance | [WorkflowSensitiveWordAvoidancePayload](#workflowsensitivewordavoidancepayload) |  | No |
-| speech_to_text | [WorkflowFeatureTogglePayload](#workflowfeaturetogglepayload) |  | No |
-| suggested_questions | [ string ] |  | No |
-| suggested_questions_after_answer | [WorkflowSuggestedQuestionsAfterAnswerPayload](#workflowsuggestedquestionsafteranswerpayload) |  | No |
-| text_to_speech | [WorkflowTextToSpeechPayload](#workflowtexttospeechpayload) |  | No |
-
-#### WorkflowFeaturesPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| features | [WorkflowFeaturesConfigPayload](#workflowfeaturesconfigpayload) | Workflow feature configuration | Yes |
-
-#### WorkflowFileUploadImagePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| detail | string |  | No |
-| enabled | boolean |  | No |
-| number_limits | integer |  | No |
-| transfer_methods | [ string ] |  | No |
-
-#### WorkflowFileUploadPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ string ] |  | No |
-| allowed_file_upload_methods | [ string ] |  | No |
-| audio | [WorkflowFileUploadTransferPayload](#workflowfileuploadtransferpayload) |  | No |
-| custom | [WorkflowFileUploadTransferPayload](#workflowfileuploadtransferpayload) |  | No |
-| document | [WorkflowFileUploadTransferPayload](#workflowfileuploadtransferpayload) |  | No |
-| enabled | boolean |  | No |
-| fileUploadConfig | object |  | No |
-| image | [WorkflowFileUploadImagePayload](#workflowfileuploadimagepayload) |  | No |
-| number_limits | integer |  | No |
-| preview_config | [WorkflowFileUploadPreviewConfigPayload](#workflowfileuploadpreviewconfigpayload) |  | No |
-| video | [WorkflowFileUploadTransferPayload](#workflowfileuploadtransferpayload) |  | No |
-
-#### WorkflowFileUploadPreviewConfigPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| file_type_list | [ string ] |  | No |
-| mode | string |  | No |
-
-#### WorkflowFileUploadTransferPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| enabled | boolean |  | No |
-| number_limits | integer |  | No |
-| transfer_methods | [ string ] |  | No |
-
-#### WorkflowGenerateErrorCode
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowGenerateErrorCode | string |  |  |
-
-#### WorkflowGenerateErrorResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| code | [WorkflowGenerateErrorCode](#workflowgenerateerrorcode) |  | Yes |
-| detail | string |  | Yes |
-| node_id | string |  | No |
-
-#### WorkflowGeneratePayload
-
-Payload for the cmd+k `/create` and `/refine` workflow generator endpoint.
-
-See ``services/workflow_generator_service.py`` for behaviour. Errors are
-surfaced through the same envelope as ``/rule-generate`` so the frontend
-can reuse its existing handler.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| current_graph | [WorkflowGraph](#workflowgraph) | Existing draft graph to refine (cmd+k `/refine`); omit for create-from-scratch | No |
-| ideal_output | string | Optional sample output for grounding | No |
-| instruction | string | Natural-language workflow description | Yes |
-| mode | string, <br>**Available values:** "advanced-chat", "auto", "workflow" | Target app mode for the generated graph; 'auto' lets the backend classify the instruction<br>*Enum:* `"advanced-chat"`, `"auto"`, `"workflow"` | Yes |
-| model_config | [ModelConfig](#modelconfig) | Model configuration | Yes |
-
-#### WorkflowGeneratePlanEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_name | string |  | No |
-| description | string |  | No |
-| event | string |  | No |
-| icon | string |  | No |
-| mode | string | *Enum:* `"advanced-chat"`, `"workflow"` | Yes |
-| nodes | [ [WorkflowPlanNodeResponse](#workflowplannoderesponse) ] |  | Yes |
-| start_inputs | [ [WorkflowPlanStartInputResponse](#workflowplanstartinputresponse) ] |  | No |
-| title | string |  | No |
-
-#### WorkflowGenerateResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_name | string |  | No |
-| error | string |  | No |
-| errors | [ [WorkflowGenerateErrorResponse](#workflowgenerateerrorresponse) ] |  | No |
-| graph | [WorkflowGraph](#workflowgraph) |  | Yes |
-| icon | string |  | No |
-| message | string |  | No |
-| mode | string |  | No |
-
-#### WorkflowGenerateResultEventResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_name | string |  | No |
-| error | string |  | No |
-| errors | [ [WorkflowGenerateErrorResponse](#workflowgenerateerrorresponse) ] |  | No |
-| event | string |  | No |
-| graph | [WorkflowGraph](#workflowgraph) |  | Yes |
-| icon | string |  | No |
-| message | string |  | No |
-| mode | string |  | No |
-
-#### WorkflowGenerateStreamEventResponse
-
-Schema for each JSON object carried by an SSE ``data:`` frame.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowGenerateStreamEventResponse | [WorkflowGeneratePlanEventResponse](#workflowgenerateplaneventresponse)<br>[WorkflowGenerateResultEventResponse](#workflowgenerateresulteventresponse) | Schema for each JSON object carried by an SSE ``data:`` frame. |  |
-
-#### WorkflowGraph
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| edges | [ [WorkflowGraphEdge](#workflowgraphedge) ] |  | Yes |
-| nodes | [ [WorkflowGraphNode](#workflowgraphnode) ] |  | Yes |
-| viewport | [WorkflowGraphViewport](#workflowgraphviewport) |  | Yes |
-
-#### WorkflowGraphEdge
-
-React Flow edge shape with extensible renderer metadata.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| source | string |  | Yes |
-| target | string |  | Yes |
-| type | string |  | Yes |
-
-#### WorkflowGraphNode
-
-React Flow node shape accepted and returned by the generator.
-
-Node-specific configuration lives under ``data`` and wrapper metadata
-differs for container children, so unknown wrapper fields must survive
-request validation and response serialization.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | object |  | Yes |
-| id | string |  | Yes |
-| position | [WorkflowGraphPosition](#workflowgraphposition) |  | Yes |
-| type | string |  | Yes |
-
-#### WorkflowGraphPosition
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| x | number |  | Yes |
-| y | number |  | Yes |
-
-#### WorkflowGraphViewport
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| x | number |  | Yes |
-| y | number |  | Yes |
-| zoom | number |  | Yes |
-
-#### WorkflowInstructionSuggestionsPayload
-
-Payload for the workflow-generator instruction-suggestions endpoint.
-
-Runs before the user picks a model, so the suggestions come from the
-tenant's default model. The underlying generator never raises — an empty
-``suggestions`` list is a valid 200 (soft-fail).
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| count | integer, <br>**Default:** 4 | Number of suggestions to return (1-6) | No |
-| language | string | Optional language to write the suggestions in | No |
-| mode | string, <br>**Available values:** "advanced-chat", "workflow" | Target app mode for the suggestions<br>*Enum:* `"advanced-chat"`, `"workflow"` | Yes |
-
-#### WorkflowInstructionSuggestionsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| suggestions | [ string ] |  | Yes |
-
-#### WorkflowListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 10 |  | No |
-| named_only | boolean |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-| user_id | string |  | No |
-
-#### WorkflowNodeJobConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| declared_outputs | [ [DeclaredOutputConfig](#declaredoutputconfig) ] |  | No |
-| human_contacts | [ [AgentHumanContactConfig](#agenthumancontactconfig) ] |  | No |
-| metadata | [WorkflowNodeJobMetadata](#workflownodejobmetadata) |  | No |
-| mode | [WorkflowNodeJobMode](#workflownodejobmode) |  | No |
-| previous_node_output_refs | [ [WorkflowPreviousNodeOutputRef](#workflowpreviousnodeoutputref) ] |  | No |
-| schema_version | integer, <br>**Default:** 1 |  | No |
-| workflow_prompt | string |  | No |
-
-#### WorkflowNodeJobMetadata
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_soul | object |  | No |
-| file_refs | [ [AgentFileRefConfig](#agentfilerefconfig) ] |  | No |
-
-#### WorkflowNodeJobMode
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowNodeJobMode | string |  |  |
-
-#### WorkflowOnlineUser
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| avatar | string |  | No |
-| user_id | string |  | Yes |
-| username | string |  | Yes |
-
-#### WorkflowOnlineUsersByApp
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_id | string |  | Yes |
-| users | [ [WorkflowOnlineUser](#workflowonlineuser) ] |  | Yes |
-
-#### WorkflowOnlineUsersPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_ids | [ string ] | App IDs | No |
-
-#### WorkflowOnlineUsersResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowOnlineUsersByApp](#workflowonlineusersbyapp) ] |  | Yes |
-
-#### WorkflowPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| has_more | boolean |  | Yes |
-| items | [ [WorkflowResponse](#workflowresponse) ] |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-
 #### WorkflowPartial
 
 | Name | Type | Description | Required |
@@ -23828,299 +16340,6 @@ tenant's default model. The underlying generator never raises — an empty
 | updated_at | integer |  | No |
 | updated_by | string |  | No |
 
-#### WorkflowPauseDetailsResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| paused_at | string |  | No |
-| paused_nodes | [ [PausedNodeResponse](#pausednoderesponse) ] |  | Yes |
-
-#### WorkflowPlanNodeResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| label | string |  | Yes |
-| node_type | string |  | Yes |
-| purpose | string |  | No |
-
-#### WorkflowPlanStartInputResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| label | string |  | No |
-| type | string |  | No |
-| variable | string |  | Yes |
-
-#### WorkflowPreviousNodeOutputRef
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| key | string |  | No |
-| name | string |  | No |
-| node_id | string |  | No |
-| output | string |  | No |
-| selector | [ string<br>integer<br>number<br>boolean ] |  | No |
-| value_selector | [ string<br>integer<br>number<br>boolean ] |  | No |
-| variable | string |  | No |
-| variable_selector | [ string<br>integer<br>number<br>boolean ] |  | No |
-
-#### WorkflowPublishResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | Yes |
-| result | string |  | Yes |
-
-#### WorkflowResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_variables | [ [WorkflowConversationVariableResponse](#workflowconversationvariableresponse) ] |  | Yes |
-| created_at | integer |  | Yes |
-| created_by | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| environment_variables | [ [WorkflowEnvironmentVariableResponse](#workflowenvironmentvariableresponse) ] |  | Yes |
-| features | object |  | Yes |
-| graph | object |  | Yes |
-| hash | string |  | Yes |
-| id | string |  | Yes |
-| marked_comment | string |  | Yes |
-| marked_name | string |  | Yes |
-| rag_pipeline_variables | [ [PipelineVariableResponse](#pipelinevariableresponse) ] |  | Yes |
-| tool_published | boolean |  | Yes |
-| updated_at | integer |  | Yes |
-| updated_by | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| version | string |  | Yes |
-
-#### WorkflowRestoreResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| hash | string |  | Yes |
-| result | string |  | Yes |
-| updated_at | integer |  | Yes |
-
-#### WorkflowRunArchiveDownloadPayload
-
-Request body for preparing one monthly workflow-run archive download.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| month | integer |  | Yes |
-| year | integer |  | Yes |
-
-#### WorkflowRunArchiveDownloadStatus
-
-Lifecycle state for an asynchronous archive download request.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| WorkflowRunArchiveDownloadStatus | string | Lifecycle state for an asynchronous archive download request. |  |
-
-#### WorkflowRunArchiveDownloadTaskResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| archive_bytes | integer |  | Yes |
-| bundle_count | integer |  | Yes |
-| created_at | dateTime |  | Yes |
-| download_id | string |  | Yes |
-| error | string |  | No |
-| expires_at | dateTime |  | Yes |
-| file_name | string |  | No |
-| file_size_bytes | integer |  | No |
-| finished_at | string |  | No |
-| month | integer |  | Yes |
-| started_at | string |  | No |
-| status | [WorkflowRunArchiveDownloadStatus](#workflowrunarchivedownloadstatus) |  | Yes |
-| updated_at | dateTime |  | Yes |
-| year | integer |  | Yes |
-
-#### WorkflowRunArchiveListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| months | [ [WorkflowRunArchiveMonthResponse](#workflowrunarchivemonthresponse) ] |  | Yes |
-| summary | [WorkflowRunArchiveSummaryResponse](#workflowrunarchivesummaryresponse) |  | Yes |
-
-#### WorkflowRunArchiveMonthResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| archive_bytes | integer |  | Yes |
-| bundle_count | integer |  | Yes |
-| download_task | [WorkflowRunArchiveDownloadTaskResponse](#workflowrunarchivedownloadtaskresponse) |  | No |
-| latest_archived_at | dateTime |  | Yes |
-| month | integer |  | Yes |
-| row_count | integer |  | Yes |
-| workflow_run_count | integer |  | Yes |
-| year | integer |  | Yes |
-
-#### WorkflowRunArchiveSummaryResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| archive_bytes | integer |  | Yes |
-| archived_month_count | integer |  | Yes |
-| latest_archived_at | string |  | No |
-| workflow_run_count | integer |  | Yes |
-
-#### WorkflowRunCountQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| status | string | Workflow run status filter | No |
-| time_range | string | Filter by time range (optional): e.g., 7d (7 days), 4h (4 hours), 30m (30 minutes), 30s (30 seconds). Filters by created_at field. | No |
-| triggered_from | string | Filter by trigger source: debugging or app-run. Default: debugging | No |
-
-#### WorkflowRunCountResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| failed | integer |  | Yes |
-| partial_succeeded | integer |  | Yes |
-| running | integer |  | Yes |
-| stopped | integer |  | Yes |
-| succeeded | integer |  | Yes |
-| total | integer |  | Yes |
-
-#### WorkflowRunDetailResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| created_by_end_user | [SimpleEndUser](#simpleenduser) |  | No |
-| created_by_role | string |  | No |
-| elapsed_time | number |  | No |
-| error | string |  | No |
-| exceptions_count | integer |  | No |
-| finished_at | integer |  | No |
-| graph |  |  | Yes |
-| id | string |  | Yes |
-| inputs |  |  | Yes |
-| outputs |  |  | Yes |
-| status | string |  | No |
-| total_steps | integer |  | No |
-| total_tokens | integer |  | No |
-| version | string |  | No |
-
-#### WorkflowRunExportResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| presigned_url | string | Pre-signed URL for download | No |
-| presigned_url_expires_at | string | Pre-signed URL expiration time | No |
-| status | string | Export status: success/failed | Yes |
-
-#### WorkflowRunForArchivedLogResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| elapsed_time | number |  | No |
-| id | string |  | Yes |
-| status | string |  | No |
-| total_tokens | integer |  | No |
-| triggered_from | string |  | No |
-
-#### WorkflowRunForListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| elapsed_time | number |  | No |
-| exceptions_count | integer |  | No |
-| finished_at | integer |  | No |
-| id | string |  | Yes |
-| retry_index | integer |  | No |
-| status | string |  | No |
-| total_steps | integer |  | No |
-| total_tokens | integer |  | No |
-| version | string |  | No |
-
-#### WorkflowRunForLogResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| elapsed_time | number |  | No |
-| error | string |  | No |
-| exceptions_count | integer |  | No |
-| finished_at | integer |  | No |
-| id | string |  | Yes |
-| status | string |  | No |
-| total_steps | integer |  | No |
-| total_tokens | integer |  | No |
-| triggered_from | string |  | No |
-| version | string |  | No |
-
-#### WorkflowRunListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| last_id | string | Last run ID for pagination | No |
-| limit | integer, <br>**Default:** 20 | Number of items per page (1-100) | No |
-| status | string | Workflow run status filter | No |
-| triggered_from | string | Filter by trigger source: debugging or app-run. Default: debugging | No |
-
-#### WorkflowRunNodeExecutionListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse) ] |  | Yes |
-
-#### WorkflowRunNodeExecutionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| created_by_account | [SimpleAccountResponse](#simpleaccountresponse) |  | No |
-| created_by_end_user | [SimpleEndUser](#simpleenduser) |  | No |
-| created_by_role | string |  | No |
-| elapsed_time | number |  | No |
-| error | string |  | No |
-| execution_metadata |  |  | No |
-| extras |  |  | No |
-| finished_at | integer |  | No |
-| id | string |  | Yes |
-| index | integer |  | No |
-| inputs |  |  | No |
-| inputs_truncated | boolean |  | No |
-| node_id | string |  | No |
-| node_type | string |  | No |
-| outputs |  |  | No |
-| outputs_truncated | boolean |  | No |
-| predecessor_node_id | string |  | No |
-| process_data |  |  | No |
-| process_data_truncated | boolean |  | No |
-| retry_index | integer |  | No |
-| status | string |  | No |
-| title | string |  | No |
-
-#### WorkflowRunPaginationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowRunForListResponse](#workflowrunforlistresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-
-#### WorkflowRunPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] | File list for workflow system file inputs. Available when file upload is enabled for the workflow. To attach a local file, first upload it via [Upload File](/api-reference/files/upload-file) and use the returned `id` as `upload_file_id` with `transfer_method: local_file`. | No |
-| inputs | object | Key-value pairs for workflow input variables. Values for file-type variables should be arrays of file objects with `type`, `transfer_method`, and either `url` or `upload_file_id`. Refer to the `user_input_form` field in the [Get App Parameters](/api-reference/applications/get-app-parameters) response to discover the variable names and types expected by your app. | Yes |
-
-#### WorkflowRunQuery
-
-Query parameters for workflow runs.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| last_id | string |  | No |
-| limit | integer, <br>**Default:** 20 |  | No |
-
 #### WorkflowRunRequest
 
 | Name | Type | Description | Required |
@@ -24128,150 +16347,18 @@ Query parameters for workflow runs.
 | files | [ object ] |  | No |
 | inputs | object |  | Yes |
 
-#### WorkflowRunSnapshotView
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| node_outputs | [ [NodeOutputsView](#nodeoutputsview) ] |  | No |
-| workflow_run_id | string |  | Yes |
-| workflow_run_status | [WorkflowExecutionStatus](#workflowexecutionstatus) |  | Yes |
-
-#### WorkflowSensitiveWordAvoidancePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| config | object |  | No |
-| enabled | boolean |  | No |
-| type | string |  | No |
-
-#### WorkflowStatisticQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| end | string | End date and time (YYYY-MM-DD HH:MM) | No |
-| start | string | Start date and time (YYYY-MM-DD HH:MM) | No |
-
-#### WorkflowSuggestedQuestionsAfterAnswerPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| enabled | boolean |  | No |
-| model | object |  | No |
-| prompt | string |  | No |
-
-#### WorkflowTextToSpeechPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| autoPlay | string |  | No |
-| enabled | boolean |  | No |
-| language | string |  | No |
-| voice | string |  | No |
-
-#### WorkflowToolCreatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | Yes |
-| icon | [ToolEmojiIcon](#toolemojiicon) |  | Yes |
-| label | string |  | Yes |
-| labels | [ string ] |  | No |
-| name | string |  | Yes |
-| parameters | [ [WorkflowToolParameterConfiguration](#workflowtoolparameterconfiguration) ] |  | No |
-| privacy_policy | string |  | No |
-| workflow_app_id | string |  | Yes |
-
-#### WorkflowToolDeletePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| workflow_tool_id | string |  | Yes |
-
-#### WorkflowToolDetailResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | Yes |
-| icon | [ToolEmojiIcon](#toolemojiicon) |  | Yes |
-| label | string |  | Yes |
-| name | string |  | Yes |
-| output_schema | object |  | No |
-| parameters | [ [WorkflowToolParameterConfiguration](#workflowtoolparameterconfiguration) ] |  | Yes |
-| privacy_policy | string |  | No |
-| synced | boolean |  | Yes |
-| tool | [ToolApiEntity](#toolapientity) |  | Yes |
-| workflow_app_id | string |  | Yes |
-| workflow_tool_id | string |  | Yes |
-
-#### WorkflowToolGetQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| workflow_app_id | string |  | No |
-| workflow_tool_id | string |  | No |
-
-#### WorkflowToolListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| workflow_tool_id | string |  | Yes |
-
-#### WorkflowToolParameterConfiguration
-
-Workflow tool configuration
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string | The description of the parameter | Yes |
-| form | [ToolParameterForm](#toolparameterform) | The form of the parameter | Yes |
-| name | string | The name of the parameter | Yes |
-
-#### WorkflowToolUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| description | string |  | Yes |
-| icon | [ToolEmojiIcon](#toolemojiicon) |  | Yes |
-| label | string |  | Yes |
-| labels | [ string ] |  | No |
-| name | string |  | Yes |
-| parameters | [ [WorkflowToolParameterConfiguration](#workflowtoolparameterconfiguration) ] |  | No |
-| privacy_policy | string |  | No |
-| workflow_tool_id | string |  | Yes |
-
-#### WorkflowTriggerListResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [WorkflowTriggerResponse](#workflowtriggerresponse) ] |  | Yes |
-
-#### WorkflowTriggerResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| created_at | string |  | No |
-| icon | string |  | Yes |
-| id | string |  | Yes |
-| node_id | string |  | Yes |
-| provider_name | string |  | Yes |
-| status | string |  | Yes |
-| title | string |  | Yes |
-| trigger_type | string |  | Yes |
-| updated_at | string |  | No |
-
-#### WorkflowUpdatePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| marked_comment | string |  | No |
-| marked_name | string |  | No |
-
 #### WorkspaceAccessMatrix
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | items | [ [AccessMatrixItem](#accessmatrixitem) ] |  | No |
 | pagination | [Pagination](#pagination) |  | No |
+
+#### WorkspaceCapabilitiesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| file_max_bytes | integer |  | Yes |
 
 #### WorkspaceCustomConfigPayload
 
@@ -24286,6 +16373,71 @@ Workflow tool configuration
 | ---- | ---- | ----------- | -------- |
 | remove_webapp_brand | boolean |  | No |
 | replace_webapp_logo | string |  | No |
+
+#### WorkspaceDeleteResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| deleted | boolean |  | Yes |
+
+#### WorkspaceDirectoryCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| parents | boolean |  | No |
+| path | string |  | Yes |
+
+#### WorkspaceEntriesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| entries | [ [WorkspaceEntryResponse](#workspaceentryresponse) ] |  | Yes |
+| next_cursor | string |  | No |
+| path | string |  | Yes |
+| truncated | boolean |  | No |
+
+#### WorkspaceEntryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| mtime | integer |  | Yes |
+| name | string |  | Yes |
+| path | string |  | Yes |
+| revision | string |  | Yes |
+| size | integer |  | No |
+| type | string, <br>**Available values:** "directory", "file", "other", "symlink" | *Enum:* `"directory"`, `"file"`, `"other"`, `"symlink"` | Yes |
+
+#### WorkspaceErrorResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| message | string |  | Yes |
+| status | integer |  | Yes |
+
+#### WorkspaceFileResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| binary | boolean |  | Yes |
+| editable | boolean |  | Yes |
+| media_type | string |  | Yes |
+| mtime | integer |  | Yes |
+| name | string |  | Yes |
+| path | string |  | Yes |
+| revision | string |  | Yes |
+| size | integer |  | No |
+| truncated | boolean |  | Yes |
+| type | string, <br>**Available values:** "directory", "file", "other", "symlink" | *Enum:* `"directory"`, `"file"`, `"other"`, `"symlink"` | Yes |
+
+#### WorkspaceFileWritePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| content | string |  | Yes |
+| create_only | boolean |  | No |
+| expected_revision | string |  | No |
+| path | string |  | Yes |
 
 #### WorkspaceInfoPayload
 
@@ -24315,6 +16467,14 @@ Workflow tool configuration
 | ---- | ---- | ----------- | -------- |
 | id | string |  | Yes |
 
+#### WorkspaceMovePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| destination | string |  | Yes |
+| overwrite | boolean |  | No |
+| source | string |  | Yes |
+
 #### WorkspacePaginationResponse
 
 | Name | Type | Description | Required |
@@ -24338,6 +16498,14 @@ Workflow tool configuration
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | permission_keys | [ string ] |  | No |
+
+#### WorkspaceRenamePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| new_name | string |  | Yes |
+| overwrite | boolean |  | No |
+| path | string |  | Yes |
 
 #### WorkspaceTenantResultResponse
 

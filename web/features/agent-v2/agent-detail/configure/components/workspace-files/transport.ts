@@ -8,7 +8,7 @@ import type {
   WorkspaceFileWritePayload,
   WorkspaceMovePayload,
   WorkspaceRenamePayload,
-} from '@dify/contracts/api/web/types.gen'
+} from '@dify/contracts/api/console/agent/types.gen'
 import { consoleClient, webClient } from '@/service/client'
 // oxlint-disable-next-line no-restricted-imports
 import { base as fetchBase } from '@/service/fetch'

@@ -12,6 +12,323 @@ Bearer format: API_KEY
 ## web
 Web application API operations
 
+### [POST] /agent/attachments/uploads
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: { **"file"**: binary }<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Attachment uploaded | **application/json**: [AttachmentUploadResponse](#attachmentuploadresponse)<br> |
+| 400 | Exactly one file is required | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 413 | Attachment too large | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 422 | Attachment invalid | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+
+### [GET] /agent/sessions
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Published sessions listed | **application/json**: [AgentSessionListResponse](#agentsessionlistresponse)<br> |
+
+### [POST] /agent/sessions
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Published session created | **application/json**: [WebSessionCreatedResponse](#websessioncreatedresponse)<br> |
+
+### [GET] /agent/sessions/{session_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Published session detail | **application/json**: [WebSessionDetailResponse](#websessiondetailresponse)<br> |
+
+### [GET] /agent/sessions/{session_id}/events
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Published session event stream | **text/event-stream**: [EventStreamResponse](#eventstreamresponse)<br> |
+
+### [POST] /agent/sessions/{session_id}/interactions/{request_id}/resolve
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| request_id | path |  | Yes | string |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishedResolveInteractionPayload](#publishedresolveinteractionpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Interaction resolved | **application/json**: [SessionResolveResponse](#sessionresolveresponse)<br> |
+
+### [POST] /agent/sessions/{session_id}/messages
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishedMessagePayload](#publishedmessagepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Message accepted | **application/json**: [AgentMessageAckResponse](#agentmessageackresponse)<br> |
+| 404 | Attachment upload not found | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 409 | Attachment upload not ready | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 422 | Invalid message attachment contract | **application/json**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+
+### [GET] /agent/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| download | query |  | No | string, <br>**Available values:** "false", "true", <br>**Default:** false |
+| block_index | path |  | Yes | integer |
+| message_uuid | path |  | Yes | string (uuid) |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Attachment content | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 404 | Attachment not found | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 413 | Attachment content too large | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 415 | Attachment unsupported | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+| 422 | Attachment invalid | **application/octet-stream**: [AttachmentErrorResponse](#attachmenterrorresponse)<br> |
+
+### [POST] /agent/sessions/{session_id}/runtime/model
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishedModelPayload](#publishedmodelpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Session model updated | **application/json**: [SessionAcceptedResponse](#sessionacceptedresponse)<br> |
+
+### [POST] /agent/sessions/{session_id}/runtime/permission-mode
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishedSessionPermissionModePayload](#publishedsessionpermissionmodepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Permission mode updated | **application/json**: [SessionAcceptedResponse](#sessionacceptedresponse)<br> |
+
+### [POST] /agent/sessions/{session_id}/stop
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| session_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishedStopPayload](#publishedstoppayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Published run stop requested | **application/json**: [WebSessionStopResponse](#websessionstopresponse)<br> |
+
+### [GET] /agent/workspace/capabilities
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace capabilities | **application/json**: [WorkspaceCapabilitiesResponse](#workspacecapabilitiesresponse)<br> |
+
+### [DELETE] /agent/workspace/directory
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+| recursive | query |  | No | boolean |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace directory deleted | **application/json**: [WorkspaceDeleteResponse](#workspacedeleteresponse)<br> |
+
+### [POST] /agent/workspace/directory
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceDirectoryCreatePayload](#workspacedirectorycreatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Workspace directory created | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [GET] /agent/workspace/entries
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| cursor | query |  | No | string |
+| limit | query |  | No | integer, <br>**Default:** 200 |
+| path | query |  | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace entries listed | **application/json**: [WorkspaceEntriesResponse](#workspaceentriesresponse)<br> |
+
+### [DELETE] /agent/workspace/file
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace file deleted | **application/json**: [WorkspaceDeleteResponse](#workspacedeleteresponse)<br> |
+
+### [GET] /agent/workspace/file
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace file read | **application/json**: [WorkspaceFileResponse](#workspacefileresponse)<br> |
+
+### [PUT] /agent/workspace/file
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceFileWritePayload](#workspacefilewritepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace file written | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [POST] /agent/workspace/move
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceMovePayload](#workspacemovepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace entry moved | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [GET] /agent/workspace/raw
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| path | query |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace raw file read | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+
+### [POST] /agent/workspace/rename
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkspaceRenamePayload](#workspacerenamepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace entry renamed | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+
+### [POST] /agent/workspace/upload
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"parent_path"**: string }<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Workspace file uploaded | **application/json**: [WorkspaceEntryResponse](#workspaceentryresponse)<br> |
+| 400 | Invalid workspace upload | **application/json**: [WorkspaceErrorResponse](#workspaceerrorresponse)<br> |
+| 413 | Workspace file too large | **application/json**: [WorkspaceErrorResponse](#workspaceerrorresponse)<br> |
+
 ### [POST] /audio-to-text
 **Convert audio to text**
 
@@ -342,94 +659,6 @@ Verify password reset token validity
 | 200 | Token is valid | **application/json**: [VerificationTokenResponse](#verificationtokenresponse)<br> |
 | 400 | Bad request - invalid token format |  |
 | 401 | Invalid or expired token |  |
-
-### [GET] /form/human_input/{form_token}
-**Get human input form definition by token**
-
-Get a human input form definition by token
-GET /api/form/human_input/<form_token>
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path | Human input form token | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Form retrieved successfully | **application/json**: [HumanInputFormDefinitionResponse](#humaninputformdefinitionresponse)<br> |
-| 403 | Forbidden |  |
-| 404 | Form not found |  |
-| 412 | Form already submitted or expired |  |
-| 429 | Too many requests |  |
-
-### [POST] /form/human_input/{form_token}
-**Submit human input form by token**
-
-Submit a human input form by token
-POST /api/form/human_input/<form_token>
-
-Request body:
-{
-    "inputs": {
-        "content": "User input content"
-    },
-    "action": "Approve"
-}
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path | Human input form token | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [HumanInputFormSubmitPayload](#humaninputformsubmitpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Form submitted successfully | **application/json**: [HumanInputFormSubmitResponse](#humaninputformsubmitresponse)<br> |
-| 400 | Bad request - invalid submission data |  |
-| 404 | Form not found |  |
-| 412 | Form already submitted or expired |  |
-| 429 | Too many requests |  |
-
-### [POST] /form/human_input/{form_token}/upload-token
-**Issue an upload token for a human input form**
-
-Issue an upload token for an active human input form
-POST /api/form/human_input/<form_token>/upload-token
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| form_token | path | Human input form token | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Upload token issued successfully | **application/json**: [HumanInputUploadTokenResponse](#humaninputuploadtokenresponse)<br> |
-| 404 | Form not found |  |
-| 412 | Form already submitted or expired |  |
-| 429 | Too many requests |  |
-
-### [POST] /human-input-forms/files
-**Upload one local file or remote URL file for a HITL human input form**
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | File uploaded successfully | **application/json**: [FileResponse](#fileresponse)<br> |
 
 ### [POST] /login
 **Authenticate user and login**
@@ -846,73 +1075,6 @@ Check if user has permission to access a web application.
 | 401 | Unauthorized |  |
 | 500 | Internal Server Error |  |
 
-### [POST] /workflows/run
-**Run workflow**
-
-Execute a workflow with provided inputs and files.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowRunPayload](#workflowrunpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | App Not Found |  |
-| 500 | Internal Server Error |  |
-
-### [POST] /workflows/tasks/{task_id}/stop
-**Stop workflow task**
-
-Stop a running workflow task.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path | Task ID to stop | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | Task Not Found |  |
-| 500 | Internal Server Error |  |
-
----
-## default
-Default namespace
-
-### [GET] /workflow/{task_id}/events
-**Get workflow execution events stream after resume**
-
-GET /api/workflow/<task_id>/events
-
-Returns Server-Sent Events stream.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | SSE event stream | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
-
 ---
 ### Schemas
 
@@ -934,6 +1096,31 @@ Returns Server-Sent Events stream.
 | ---- | ---- | ----------- | -------- |
 | data | [AccessTokenData](#accesstokendata) |  | Yes |
 | result | string |  | Yes |
+
+#### AgentMessageAckResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| accepted | boolean |  | Yes |
+| client_message_id | string |  | Yes |
+| run_id | string |  | No |
+| session_id | string |  | Yes |
+
+#### AgentSessionListItemResponse
+
+Node session row. ``updated_at`` is the SDK last-modified time in epoch milliseconds.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| session_id | string |  | Yes |
+| title | string |  | No |
+| updated_at | integer |  | No |
+
+#### AgentSessionListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentSessionListResponse | array |  |  |
 
 #### AgentThought
 
@@ -977,11 +1164,43 @@ Returns Server-Sent Events stream.
 | ---- | ---- | ----------- | -------- |
 | appId | string | Application ID | Yes |
 
+#### AttachmentContentQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download | string, <br>**Available values:** "false", "true", <br>**Default:** false | *Enum:* `"false"`, `"true"` | No |
+
+#### AttachmentErrorResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| message | string |  | Yes |
+| status | integer |  | Yes |
+
+#### AttachmentUploadResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| expires_at | integer |  | No |
+| height | integer |  | No |
+| media_type | string |  | Yes |
+| name | string |  | Yes |
+| size | integer |  | Yes |
+| upload_id | string |  | Yes |
+| width | integer |  | No |
+
 #### AudioToTextResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | text | string |  | Yes |
+
+#### BinaryFileResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| BinaryFileResponse | string |  |  |
 
 #### BooleanResultResponse
 
@@ -998,14 +1217,6 @@ Returns Server-Sent Events stream.
 | favicon | string |  | Yes |
 | login_page_logo | string |  | Yes |
 | workspace_logo | string |  | Yes |
-
-#### ButtonStyle
-
-Button styles for user actions.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
 
 #### ChatMessagePayload
 
@@ -1088,27 +1299,6 @@ Enum representing the deployment edition of the platform.
 | ---- | ---- | ----------- | -------- |
 | ExecutionContentType | string |  |  |
 
-#### FileInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ [FileType](#filetype) ] |  | No |
-| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
-#### FileListInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| allowed_file_extensions | [ string ] |  | No |
-| allowed_file_types | [ [FileType](#filetype) ] |  | No |
-| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
-| number_limits | integer |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
 #### FileResponse
 
 | Name | Type | Description | Required |
@@ -1128,18 +1318,6 @@ Enum representing the deployment edition of the platform.
 | source_url | string |  | No |
 | tenant_id | string |  | No |
 | user_id | string |  | No |
-
-#### FileTransferMethod
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
-
-#### FileType
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
 
 #### FileWithSignedUrl
 
@@ -1177,12 +1355,6 @@ Enum representing the deployment edition of the platform.
 | email | string |  | Yes |
 | language | string |  | No |
 
-#### FormInputConfig
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| FormInputConfig | [ParagraphInputConfig](#paragraphinputconfig)<br>[SelectInputConfig](#selectinputconfig)<br>[FileInputConfig](#fileinputconfig)<br>[FileListInputConfig](#filelistinputconfig) |  |  |
-
 #### GeneratedAppResponse
 
 | Name | Type | Description | Required |
@@ -1199,39 +1371,20 @@ Enum representing the deployment edition of the platform.
 | type | [ExecutionContentType](#executioncontenttype) |  | No |
 | workflow_run_id | string |  | Yes |
 
-#### HumanInputFileUploadFormPayload
-
-Parsed multipart form fields for HITL uploads.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| url | string | Remote file URL | No |
-
 #### HumanInputFormDefinition
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| actions | [ [UserActionConfig](#useractionconfig) ] |  | No |
+| actions | [  ] |  | No |
 | display_in_ui | boolean |  | No |
 | expiration_time | integer |  | Yes |
 | form_content | string |  | Yes |
 | form_id | string |  | Yes |
 | form_token | string |  | No |
-| inputs | [ [FormInputConfig](#forminputconfig) ] |  | No |
+| inputs | [  ] |  | No |
 | node_id | string |  | Yes |
 | node_title | string |  | Yes |
 | resolved_default_values | object |  | No |
-
-#### HumanInputFormDefinitionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| expiration_time | integer |  | Yes |
-| form_content | string |  | Yes |
-| inputs | [ [FormInputConfig](#forminputconfig) ] |  | Yes |
-| resolved_default_values | object |  | Yes |
-| site | [WebAppSiteResponse](#webappsiteresponse) |  | No |
-| user_actions | [ [UserActionConfig](#useractionconfig) ] |  | Yes |
 
 #### HumanInputFormSubmissionData
 
@@ -1244,25 +1397,6 @@ Parsed multipart form fields for HITL uploads.
 | rendered_content | string |  | Yes |
 | submitted_data | object |  | No |
 
-#### HumanInputFormSubmitPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| action | string | ID of the action button the recipient selected. Must match one of the `id` values from the form's `user_actions` list. | Yes |
-| inputs | object | Submitted human input values keyed by output variable name. Use a string for paragraph or select input values, a file mapping for file inputs, and a list of file mappings for file-list inputs. Local file mappings use `transfer_method=local_file` with `upload_file_id`; remote file mappings use `transfer_method=remote_url` with `url` or `remote_url`. | Yes |
-
-#### HumanInputFormSubmitResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-
-#### HumanInputUploadTokenResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| expires_at | integer |  | Yes |
-| upload_token | string |  | Yes |
-
 #### JSONObject
 
 | Name | Type | Description | Required |
@@ -1273,7 +1407,7 @@ Parsed multipart form fields for HITL uploads.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| JSONValue | string<br>integer<br>number<br>boolean<br>object<br>[ object ] |  |  |
+| JSONValue |  |  |  |
 
 #### JSONValueType
 
@@ -1355,16 +1489,6 @@ Parsed multipart form fields for HITL uploads.
 | ---- | ---- | ----------- | -------- |
 | response_mode | string, <br>**Available values:** "blocking", "streaming" | Response mode<br>*Enum:* `"blocking"`, `"streaming"` | Yes |
 
-#### ParagraphInputConfig
-
-Form input definition.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| default | [StringSource](#stringsource) |  | No |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
-
 #### Parameters
 
 | Name | Type | Description | Required |
@@ -1406,6 +1530,46 @@ Form input definition.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | PluginInstallationScope | string |  |  |
+
+#### PublishedMessagePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_message_id | string (uuid4) |  | Yes |
+| text | string |  | No |
+| upload_ids | [ string ] | Ordered unique temporary attachment upload identifiers. | No |
+
+#### PublishedModelPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_request_id | string |  | Yes |
+| model | string |  | No |
+
+#### PublishedResolveInteractionPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| behavior | string |  | Yes |
+| interrupt | boolean |  | No |
+| kind | string |  | Yes |
+| message | string |  | No |
+| permission_mode | string |  | No |
+| updated_input | object |  | No |
+
+#### PublishedSessionPermissionModePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_request_id | string |  | Yes |
+| mode | string, <br>**Available values:** "acceptEdits", "auto", "bypassPermissions", "default", "plan" | *Enum:* `"acceptEdits"`, `"auto"`, `"bypassPermissions"`, `"default"`, `"plan"` | Yes |
+
+#### PublishedStopPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_message_id | string |  | Yes |
+| run_id | string |  | No |
 
 #### RemoteFileInfo
 
@@ -1481,13 +1645,28 @@ Form input definition.
 | last_id | string |  | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 
-#### SelectInputConfig
+#### SessionAcceptedResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| option_source | [StringListSource](#stringlistsource) |  | Yes |
-| output_variable_name | string |  | Yes |
-| type | string |  | No |
+| accepted | boolean |  | Yes |
+
+#### SessionConfigIdentityResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| fingerprint | string |  | Yes |
+| role | string |  | Yes |
+| source_id | string |  | Yes |
+| source_kind | string |  | Yes |
+| version | string |  | Yes |
+
+#### SessionResolveResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| accepted | boolean |  | Yes |
+| request_id | string |  | Yes |
 
 #### SimpleConversation
 
@@ -1519,24 +1698,6 @@ Form input definition.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | result | string |  | Yes |
-
-#### StringListSource
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| selector | [ string ] |  | No |
-| type | [ValueSourceType](#valuesourcetype) |  | Yes |
-| value | [ string ] |  | No |
-
-#### StringSource
-
-Default configuration for form inputs.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| selector | [ string ] |  | No |
-| type | [ValueSourceType](#valuesourcetype) |  | Yes |
-| value | string |  | No |
 
 #### SuggestedQuestionsResponse
 
@@ -1591,25 +1752,6 @@ Non-sensitive bootstrap snapshot exposed before Console or Web authentication.
 | streaming | boolean | Reserved for compatibility; TTS response streaming is determined by the provider output. | No |
 | text | string | Speech content to convert. | No |
 | voice | string | Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. Omit to use the app's configured voice when available; that value is exposed by [Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`. | No |
-
-#### UserActionConfig
-
-User action configuration.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| button_style | [ButtonStyle](#buttonstyle) |  | No |
-| id | string |  | Yes |
-| title | string |  | Yes |
-
-#### ValueSourceType
-
-ValueSourceType records whether the value comes from a static setting
-in form definition, or a variable while the workflow is running.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### VerificationTokenResponse
 
@@ -1703,6 +1845,35 @@ in form definition, or a variable while the workflow is running.
 | suggested_questions_after_answer |  |  | No |
 | user_input_form |  |  | No |
 
+#### WebSessionCreatedResponse
+
+Current Web create body, including the runtime config identity.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| config_identity | [SessionConfigIdentityResponse](#sessionconfigidentityresponse) |  | Yes |
+| session_id | string |  | Yes |
+| status | string, <br>**Default:** active |  | No |
+| title | string |  | No |
+
+#### WebSessionDetailResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| config_identity | [SessionConfigIdentityResponse](#sessionconfigidentityresponse) |  | Yes |
+| instance_status | string |  | Yes |
+| messages | [ object ] |  | Yes |
+| session_id | string |  | Yes |
+
+#### WebSessionStopResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| accepted | boolean |  | Yes |
+| client_message_id | string |  | Yes |
+| run_id | string |  | No |
+| session_id | string |  | Yes |
+
 #### WebSiteResponse
 
 | Name | Type | Description | Required |
@@ -1724,9 +1895,89 @@ in form definition, or a variable while the workflow is running.
 | title | string |  | Yes |
 | use_icon_as_answer_icon | boolean |  | No |
 
-#### WorkflowRunPayload
+#### WorkspaceCapabilitiesResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| files | [ object ] | File list for workflow system file inputs. Available when file upload is enabled for the workflow. To attach a local file, first upload it via [Upload File](/api-reference/files/upload-file) and use the returned `id` as `upload_file_id` with `transfer_method: local_file`. | No |
-| inputs | object | Key-value pairs for workflow input variables. Values for file-type variables should be arrays of file objects with `type`, `transfer_method`, and either `url` or `upload_file_id`. Refer to the `user_input_form` field in the [Get App Parameters](/api-reference/applications/get-app-parameters) response to discover the variable names and types expected by your app. | Yes |
+| file_max_bytes | integer |  | Yes |
+
+#### WorkspaceDeleteResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| deleted | boolean |  | Yes |
+
+#### WorkspaceDirectoryCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| parents | boolean |  | No |
+| path | string |  | Yes |
+
+#### WorkspaceEntriesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| entries | [ [WorkspaceEntryResponse](#workspaceentryresponse) ] |  | Yes |
+| next_cursor | string |  | No |
+| path | string |  | Yes |
+| truncated | boolean |  | No |
+
+#### WorkspaceEntryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| mtime | integer |  | Yes |
+| name | string |  | Yes |
+| path | string |  | Yes |
+| revision | string |  | Yes |
+| size | integer |  | No |
+| type | string, <br>**Available values:** "directory", "file", "other", "symlink" | *Enum:* `"directory"`, `"file"`, `"other"`, `"symlink"` | Yes |
+
+#### WorkspaceErrorResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| message | string |  | Yes |
+| status | integer |  | Yes |
+
+#### WorkspaceFileResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| binary | boolean |  | Yes |
+| editable | boolean |  | Yes |
+| media_type | string |  | Yes |
+| mtime | integer |  | Yes |
+| name | string |  | Yes |
+| path | string |  | Yes |
+| revision | string |  | Yes |
+| size | integer |  | No |
+| truncated | boolean |  | Yes |
+| type | string, <br>**Available values:** "directory", "file", "other", "symlink" | *Enum:* `"directory"`, `"file"`, `"other"`, `"symlink"` | Yes |
+
+#### WorkspaceFileWritePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| content | string |  | Yes |
+| create_only | boolean |  | No |
+| expected_revision | string |  | No |
+| path | string |  | Yes |
+
+#### WorkspaceMovePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| destination | string |  | Yes |
+| overwrite | boolean |  | No |
+| source | string |  | Yes |
+
+#### WorkspaceRenamePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| new_name | string |  | Yes |
+| overwrite | boolean |  | No |
+| path | string |  | Yes |

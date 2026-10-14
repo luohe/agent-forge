@@ -1,6 +1,6 @@
 'use client'
 
-import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
+import type { WorkspaceEntryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { OnMount } from '@monaco-editor/react'
 import type { WorkspaceTransport } from './transport'
 import type { WorkspaceExplorerTreeController } from './workspace-explorer-tree'

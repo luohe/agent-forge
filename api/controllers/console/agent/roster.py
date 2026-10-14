@@ -13,11 +13,12 @@ from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
 from configs import dify_config
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -70,7 +71,12 @@ from tasks.initialize_created_app_rbac_access_task import initialize_created_app
 class RosterAgentListQuery(BaseModel):
     page: int = Field(default=1, ge=1, description="Page number")
     limit: int = Field(default=20, ge=1, le=100, description="Page size (1-100)")
-    sort_by: str = Field(default="-updated_at", description="Sort key for the roster toolbar")
+    sort_by: Literal["last_modified", "recently_created", "earliest_created"] = Field(
+        default="last_modified",
+        description=(
+            "last_modified orders by updated_at descending; recently_created and earliest_created order by created_at"
+        ),
+    )
     name: str | None = Field(default=None, description="Filter by agent name substring")
     is_created_by_me: bool = Field(default=False, description="Only agents created by the current account")
 
@@ -250,7 +256,10 @@ class RosterAgentListApi(Resource):
     @account_initialization_required
     @with_current_user
     def get(self, current_user: Account):
-        query = RosterAgentListQuery.model_validate(request.args.to_dict(flat=True))
+        try:
+            query = RosterAgentListQuery.model_validate(request.args.to_dict(flat=True))
+        except ValidationError as exc:
+            raise InvalidArgumentError("Invalid roster list query.") from exc
         with session_factory.create_session() as session:
             agents, has_more = list_roster_agents(
                 session=session,

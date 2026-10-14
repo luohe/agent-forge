@@ -57,15 +57,19 @@ import {
   zPatchConversationsByCIdUnpinResponse,
   zPostAgentAttachmentsUploadsBody,
   zPostAgentAttachmentsUploadsResponse,
+  zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveBody,
   zPostAgentSessionsBySessionIdInteractionsByRequestIdResolvePath,
   zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse,
   zPostAgentSessionsBySessionIdMessagesBody,
   zPostAgentSessionsBySessionIdMessagesPath,
   zPostAgentSessionsBySessionIdMessagesResponse,
+  zPostAgentSessionsBySessionIdRuntimeModelBody,
   zPostAgentSessionsBySessionIdRuntimeModelPath,
   zPostAgentSessionsBySessionIdRuntimeModelResponse,
+  zPostAgentSessionsBySessionIdRuntimePermissionModeBody,
   zPostAgentSessionsBySessionIdRuntimePermissionModePath,
   zPostAgentSessionsBySessionIdRuntimePermissionModeResponse,
+  zPostAgentSessionsBySessionIdStopBody,
   zPostAgentSessionsBySessionIdStopPath,
   zPostAgentSessionsBySessionIdStopResponse,
   zPostAgentSessionsResponse,
@@ -162,7 +166,12 @@ export const post2 = oc
     path: '/agent/sessions/{session_id}/interactions/{request_id}/resolve',
     tags: ['web'],
   })
-  .input(z.object({ params: zPostAgentSessionsBySessionIdInteractionsByRequestIdResolvePath }))
+  .input(
+    z.object({
+      body: zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveBody,
+      params: zPostAgentSessionsBySessionIdInteractionsByRequestIdResolvePath,
+    }),
+  )
   .output(zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse)
 
 export const resolve = {
@@ -239,7 +248,12 @@ export const post4 = oc
     path: '/agent/sessions/{session_id}/runtime/model',
     tags: ['web'],
   })
-  .input(z.object({ params: zPostAgentSessionsBySessionIdRuntimeModelPath }))
+  .input(
+    z.object({
+      body: zPostAgentSessionsBySessionIdRuntimeModelBody,
+      params: zPostAgentSessionsBySessionIdRuntimeModelPath,
+    }),
+  )
   .output(zPostAgentSessionsBySessionIdRuntimeModelResponse)
 
 export const model = {
@@ -254,7 +268,12 @@ export const post5 = oc
     path: '/agent/sessions/{session_id}/runtime/permission-mode',
     tags: ['web'],
   })
-  .input(z.object({ params: zPostAgentSessionsBySessionIdRuntimePermissionModePath }))
+  .input(
+    z.object({
+      body: zPostAgentSessionsBySessionIdRuntimePermissionModeBody,
+      params: zPostAgentSessionsBySessionIdRuntimePermissionModePath,
+    }),
+  )
   .output(zPostAgentSessionsBySessionIdRuntimePermissionModeResponse)
 
 export const permissionMode = {
@@ -274,7 +293,12 @@ export const post6 = oc
     path: '/agent/sessions/{session_id}/stop',
     tags: ['web'],
   })
-  .input(z.object({ params: zPostAgentSessionsBySessionIdStopPath }))
+  .input(
+    z.object({
+      body: zPostAgentSessionsBySessionIdStopBody,
+      params: zPostAgentSessionsBySessionIdStopPath,
+    }),
+  )
   .output(zPostAgentSessionsBySessionIdStopResponse)
 
 export const stop = {
@@ -317,6 +341,7 @@ export const post7 = oc
     method: 'POST',
     operationId: 'postAgentSessions',
     path: '/agent/sessions',
+    successStatus: 201,
     tags: ['web'],
   })
   .output(zPostAgentSessionsResponse)

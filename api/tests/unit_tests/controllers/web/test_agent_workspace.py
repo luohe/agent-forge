@@ -9,6 +9,7 @@ from flask import Flask
 from pydantic import ValidationError
 from werkzeug.exceptions import NotFound
 
+from controllers.common.errors import InvalidArgumentError, NoFileUploadedError, TooManyFilesError
 from controllers.web import web_ns
 from controllers.web.agent_workspace import (
     PublishedWorkspaceCapabilitiesApi,
@@ -228,6 +229,43 @@ def test_upload_uses_published_facade_and_audits_metadata_only(app: Flask, monke
     assert command.create_only is True
     audit.assert_called_once_with(app=_app(), end_user=_end_user(), operation="file.upload", path="assets/report.txt")
     assert "content" not in audit.call_args.kwargs
+
+
+def test_upload_rejects_missing_file_extra_files_and_missing_parent(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facade = _facade(monkeypatch)
+
+    with app.test_request_context(
+        "/api/agent/workspace/upload",
+        method="POST",
+        data={"parent_path": "assets"},
+    ):
+        with pytest.raises(NoFileUploadedError):
+            PublishedWorkspaceUploadApi().post(_app(), _end_user())
+
+    with app.test_request_context(
+        "/api/agent/workspace/upload",
+        method="POST",
+        data={"file": (BytesIO(b"secret"), "report.txt")},
+    ):
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            PublishedWorkspaceUploadApi().post(_app(), _end_user())
+    assert exc_info.value.error_code == "invalid_param"
+
+    with app.test_request_context(
+        "/api/agent/workspace/upload",
+        method="POST",
+        data={
+            "parent_path": "assets",
+            "file": (BytesIO(b"one"), "one.txt"),
+            "extra": (BytesIO(b"two"), "two.txt"),
+        },
+    ):
+        with pytest.raises(TooManyFilesError):
+            PublishedWorkspaceUploadApi().post(_app(), _end_user())
+
+    facade.upload_file.assert_not_called()
 
 
 def test_directory_rename_move_and_delete_use_published_facade(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

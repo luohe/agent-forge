@@ -18,6 +18,7 @@ from controllers.common.agent_workspace_wire import (
     WorkspaceMovePayload,
     WorkspaceRenamePayload,
 )
+from controllers.common.errors import InvalidArgumentError, NoFileUploadedError, TooManyFilesError
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AppInstanceInitializingHTTPError,
@@ -101,9 +102,7 @@ def _facade(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def test_preview_workspace_routes_are_registered() -> None:
-    assert _urls_for(PreviewWorkspaceCapabilitiesApi) == {
-        "/agent/<uuid:agent_id>/preview/workspace/capabilities"
-    }
+    assert _urls_for(PreviewWorkspaceCapabilitiesApi) == {"/agent/<uuid:agent_id>/preview/workspace/capabilities"}
     assert _urls_for(PreviewWorkspaceEntriesApi) == {"/agent/<uuid:agent_id>/preview/workspace/entries"}
     assert _urls_for(PreviewWorkspaceFileApi) == {"/agent/<uuid:agent_id>/preview/workspace/file"}
     assert _urls_for(PreviewWorkspaceRawApi) == {"/agent/<uuid:agent_id>/preview/workspace/raw"}
@@ -241,9 +240,7 @@ def test_write_rejects_utf8_content_above_configured_byte_limit(app: Flask, monk
         json={"path": "note.txt", "content": "你好"},
     ):
         with pytest.raises(WorkspaceFileTooLargeHTTPError):
-            unwrap(PreviewWorkspaceFileApi().put)(
-                PreviewWorkspaceFileApi(), current_user=_account(), agent_id=AGENT_ID
-            )
+            unwrap(PreviewWorkspaceFileApi().put)(PreviewWorkspaceFileApi(), current_user=_account(), agent_id=AGENT_ID)
 
     facade.write_file.assert_not_called()
 
@@ -268,6 +265,45 @@ def test_upload_builds_create_only_workspace_command(app: Flask, monkeypatch: py
     assert command.path.value == "assets/report.txt"
     assert command.content == b"payload"
     assert command.create_only is True
+
+
+def test_upload_rejects_missing_file_extra_files_and_missing_parent(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facade = _facade(monkeypatch)
+    api = PreviewWorkspaceUploadApi()
+    account = _account()
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/workspace/upload",
+        method="POST",
+        data={"parent_path": "assets"},
+    ):
+        with pytest.raises(NoFileUploadedError):
+            unwrap(api.post)(api, current_user=account, agent_id=AGENT_ID)
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/workspace/upload",
+        method="POST",
+        data={"file": (BytesIO(b"payload"), "report.txt")},
+    ):
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            unwrap(api.post)(api, current_user=account, agent_id=AGENT_ID)
+    assert exc_info.value.error_code == "invalid_param"
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/workspace/upload",
+        method="POST",
+        data={
+            "parent_path": "assets",
+            "file": (BytesIO(b"one"), "one.txt"),
+            "extra": (BytesIO(b"two"), "two.txt"),
+        },
+    ):
+        with pytest.raises(TooManyFilesError):
+            unwrap(api.post)(api, current_user=account, agent_id=AGENT_ID)
+
+    facade.upload_file.assert_not_called()
 
 
 def test_upload_rejects_unsafe_filename_and_oversized_content(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,4 +1,4 @@
-import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
+import type { WorkspaceEntryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PropsWithChildren } from 'react'
 import type { WorkspaceTransport } from '../transport'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

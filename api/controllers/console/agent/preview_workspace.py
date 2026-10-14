@@ -6,7 +6,7 @@ from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest, NotFound
+from werkzeug.exceptions import NotFound
 
 from configs import dify_config
 from controllers.common.agent_workspace_wire import (
@@ -18,11 +18,13 @@ from controllers.common.agent_workspace_wire import (
     WorkspaceEntriesQuery,
     WorkspaceEntriesResponse,
     WorkspaceEntryResponse,
+    WorkspaceErrorResponse,
     WorkspaceFileQuery,
     WorkspaceFileResponse,
     WorkspaceFileWritePayload,
     WorkspaceMovePayload,
     WorkspaceRenamePayload,
+    read_single_workspace_upload,
     workspace_raw_response,
 )
 from controllers.common.fields import BinaryFileResponse
@@ -98,6 +100,7 @@ register_response_schema_models(
     WorkspaceEntriesResponse,
     WorkspaceFileResponse,
     WorkspaceDeleteResponse,
+    WorkspaceErrorResponse,
     BinaryFileResponse,
 )
 
@@ -266,20 +269,18 @@ class PreviewWorkspaceRawApi(Resource):
 class PreviewWorkspaceUploadApi(Resource):
     @console_ns.doc(consumes=["multipart/form-data"], params=WORKSPACE_UPLOAD_PARAMS)
     @console_ns.response(201, "Workspace file uploaded", console_ns.models[WorkspaceEntryResponse.__name__])
+    @console_ns.response(400, "Invalid workspace upload", console_ns.models[WorkspaceErrorResponse.__name__])
+    @console_ns.response(413, "Workspace file too large", console_ns.models[WorkspaceErrorResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
     @with_current_user
     def post(self, current_user: Account, agent_id: UUID):
-        file = request.files.get("file")
-        if file is None or not file.filename:
-            raise BadRequest("A file is required")
-        if "parent_path" not in request.form:
-            raise BadRequest("parent_path is required")
-        parent = _translate_workspace_fault(lambda: WorkspacePath.parse(request.form["parent_path"], allow_root=True))
-        path = _translate_workspace_fault(lambda: parent.child(file.filename))
+        uploaded, parent_path = read_single_workspace_upload()
+        parent = _translate_workspace_fault(lambda: WorkspacePath.parse(parent_path, allow_root=True))
+        path = _translate_workspace_fault(lambda: parent.child(uploaded.filename or ""))
         max_bytes = dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES
-        content = file.stream.read(max_bytes + 1)
+        content = uploaded.stream.read(max_bytes + 1)
         if len(content) > max_bytes:
             raise WorkspaceFileTooLargeHTTPError()
         result = _translate_workspace_fault(

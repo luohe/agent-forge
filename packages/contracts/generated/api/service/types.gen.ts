@@ -4,6 +4,16 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/v1` | (string & {})
 }
 
+export type AgentChatRequestPayload = {
+  inputs?: {
+    [key: string]: unknown
+  }
+  query: string
+  response_mode?: 'blocking' | 'streaming'
+  session_id?: string | null
+  user: string
+}
+
 export type AgentThought = {
   answer?: string | null
   chain_id?: string | null
@@ -103,6 +113,34 @@ export type AudioTranscriptResponse = {
 
 export type BinaryFileResponse = Blob | File
 
+export type ChatOrAgentRequestPayloadWithUser =
+  | {
+      auto_generate_name?: boolean
+      conversation_id?: string | null
+      files?: Array<{
+        transfer_method: 'local_file' | 'remote_url'
+        type: 'audio' | 'custom' | 'document' | 'image' | 'video'
+        upload_file_id?: string
+        url?: string
+      }> | null
+      inputs: {
+        [key: string]: unknown
+      }
+      query: string
+      response_mode?: 'blocking' | 'streaming' | null
+      user: string
+      workflow_id?: string | null
+    }
+  | {
+      inputs?: {
+        [key: string]: unknown
+      }
+      query: string
+      response_mode?: 'blocking' | 'streaming'
+      session_id?: string | null
+      user: string
+    }
+
 export type ChatRequestPayload = {
   auto_generate_name?: boolean
   conversation_id?: string | null
@@ -117,24 +155,6 @@ export type ChatRequestPayload = {
   }
   query: string
   response_mode?: 'blocking' | 'streaming' | null
-  workflow_id?: string | null
-}
-
-export type ChatRequestPayloadWithUser = {
-  auto_generate_name?: boolean
-  conversation_id?: string | null
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query: string
-  response_mode?: 'blocking' | 'streaming' | null
-  user: string
   workflow_id?: string | null
 }
 
@@ -1611,7 +1631,7 @@ export type PostAudioToTextResponses = {
 export type PostAudioToTextResponse = PostAudioToTextResponses[keyof PostAudioToTextResponses]
 
 export type PostChatMessagesData = {
-  body: ChatRequestPayloadWithUser
+  body: ChatOrAgentRequestPayloadWithUser
   path?: never
   query?: never
   url: '/chat-messages'

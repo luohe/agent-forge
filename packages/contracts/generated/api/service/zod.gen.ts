@@ -3,6 +3,17 @@
 import * as z from 'zod'
 
 /**
+ * AgentChatRequestPayload
+ */
+export const zAgentChatRequestPayload = z.object({
+  inputs: z.record(z.string(), z.unknown()).optional(),
+  query: z.string(),
+  response_mode: z.enum(['blocking', 'streaming']).optional().default('streaming'),
+  session_id: z.uuid().nullish(),
+  user: z.string(),
+})
+
+/**
  * Annotation
  */
 export const zAnnotation = z.object({
@@ -130,6 +141,35 @@ export const zBinaryFileResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
 
+export const zChatOrAgentRequestPayloadWithUser = z.union([
+  z.object({
+    auto_generate_name: z.boolean().optional().default(true),
+    conversation_id: z.string().nullish(),
+    files: z
+      .array(
+        z.object({
+          transfer_method: z.enum(['local_file', 'remote_url']),
+          type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
+          upload_file_id: z.string().optional(),
+          url: z.string().optional(),
+        }),
+      )
+      .nullish(),
+    inputs: z.record(z.string(), z.unknown()),
+    query: z.string(),
+    response_mode: z.enum(['blocking', 'streaming']).nullish(),
+    user: z.string(),
+    workflow_id: z.string().nullish(),
+  }),
+  z.object({
+    inputs: z.record(z.string(), z.unknown()).optional(),
+    query: z.string(),
+    response_mode: z.enum(['blocking', 'streaming']).optional().default('streaming'),
+    session_id: z.uuid().nullish(),
+    user: z.string(),
+  }),
+])
+
 /**
  * ChatRequestPayload
  */
@@ -149,29 +189,6 @@ export const zChatRequestPayload = z.object({
   inputs: z.record(z.string(), z.unknown()),
   query: z.string(),
   response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  workflow_id: z.string().nullish(),
-})
-
-/**
- * ChatRequestPayload
- */
-export const zChatRequestPayloadWithUser = z.object({
-  auto_generate_name: z.boolean().optional().default(true),
-  conversation_id: z.string().nullish(),
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string(),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  user: z.string(),
   workflow_id: z.string().nullish(),
 })
 
@@ -2040,7 +2057,7 @@ export const zPostAudioToTextBody = z.object({
  */
 export const zPostAudioToTextResponse = zAudioTranscriptResponse
 
-export const zPostChatMessagesBody = zChatRequestPayloadWithUser
+export const zPostChatMessagesBody = zChatOrAgentRequestPayloadWithUser
 
 /**
  * Successful response. The content type and structure depend on the `response_mode` parameter in the request.

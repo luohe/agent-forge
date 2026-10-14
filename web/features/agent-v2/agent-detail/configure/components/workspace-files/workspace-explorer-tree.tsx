@@ -1,6 +1,6 @@
 'use client'
 
-import type { WorkspaceEntryResponse } from '@dify/contracts/api/web/types.gen'
+import type { WorkspaceEntryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { DragTarget } from '@headless-tree/core'
 import type { FormEvent, RefObject } from 'react'
 import {

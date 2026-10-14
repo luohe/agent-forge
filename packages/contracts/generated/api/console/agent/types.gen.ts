@@ -68,10 +68,12 @@ export type AgentAppDetailResponse = {
 }
 
 export type ComposerResponse = {
+  active_config_is_published?: boolean
   active_config_snapshot?: {
     [key: string]: unknown
   } | null
   agent_soul: AgentSoulConfig
+  draft?: ComposerDraftResponse | null
   runtime_ready: boolean
 }
 
@@ -79,7 +81,7 @@ export type ComposerSavePayload = {
   agent_soul: {
     [key: string]: unknown
   }
-  variant?: string
+  variant?: 'agent_app'
 }
 
 export type ComposerSaveResponse = {
@@ -104,6 +106,38 @@ export type AttachmentErrorResponse = {
   status: number
 }
 
+export type AgentSessionListResponse = Array<AgentSessionListItemResponse>
+
+export type ConsoleSessionCreatedResponse = {
+  session_id: string
+}
+
+export type ConsoleSessionDetailResponse = {
+  instance_status: string
+  messages: Array<{
+    [key: string]: unknown
+  }>
+  session_id: string
+}
+
+export type EventStreamResponse = string
+
+export type PreviewResolveInteractionPayload = {
+  behavior: string
+  interrupt?: boolean
+  kind: string
+  message?: string
+  permission_mode?: 'acceptEdits' | 'default' | null
+  updated_input?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type SessionResolveResponse = {
+  accepted: boolean
+  request_id: string
+}
+
 export type PreviewMessagePayload = {
   client_message_id: string
   text?: string
@@ -118,6 +152,24 @@ export type AgentMessageAckResponse = {
 }
 
 export type BinaryFileResponse = Blob | File
+
+export type PreviewModelPayload = {
+  client_request_id: string
+  model?: string | null
+}
+
+export type SessionAcceptedResponse = {
+  accepted: boolean
+}
+
+export type PreviewSessionPermissionModePayload = {
+  client_request_id: string
+  mode: 'acceptEdits' | 'auto' | 'bypassPermissions' | 'default' | 'plan'
+}
+
+export type PreviewStopPayload = {
+  client_message_id: string
+}
 
 export type WorkspaceCapabilitiesResponse = {
   file_max_bytes: number
@@ -178,6 +230,12 @@ export type WorkspaceRenamePayload = {
   new_name: string
   overwrite?: boolean
   path: string
+}
+
+export type WorkspaceErrorResponse = {
+  code: string
+  message: string
+  status: number
 }
 
 export type PublishResponse = {
@@ -252,6 +310,17 @@ export type AgentSoulConfig = {
   schema_version?: number
   sdk?: AgentSoulSdkConfig
   tools?: AgentSoulToolsConfig
+}
+
+export type ComposerDraftResponse = {
+  id: string
+  updated_at: number
+}
+
+export type AgentSessionListItemResponse = {
+  session_id: string
+  title?: string
+  updated_at?: number
 }
 
 export type IconType = 'emoji' | 'image' | 'link'
@@ -825,7 +894,7 @@ export type GetAgentData = {
     limit?: number
     name?: string
     page?: number
-    sort_by?: string
+    sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
   }
   url: '/agent'
 }
@@ -959,9 +1028,7 @@ export type GetAgentByAgentIdPreviewSessionsData = {
 }
 
 export type GetAgentByAgentIdPreviewSessionsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: AgentSessionListResponse
 }
 
 export type GetAgentByAgentIdPreviewSessionsResponse =
@@ -977,9 +1044,7 @@ export type PostAgentByAgentIdPreviewSessionsData = {
 }
 
 export type PostAgentByAgentIdPreviewSessionsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  201: ConsoleSessionCreatedResponse
 }
 
 export type PostAgentByAgentIdPreviewSessionsResponse =
@@ -1014,9 +1079,7 @@ export type GetAgentByAgentIdPreviewSessionsBySessionIdData = {
 }
 
 export type GetAgentByAgentIdPreviewSessionsBySessionIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: ConsoleSessionDetailResponse
 }
 
 export type GetAgentByAgentIdPreviewSessionsBySessionIdResponse =
@@ -1033,16 +1096,14 @@ export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsData = {
 }
 
 export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: EventStreamResponse
 }
 
 export type GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse =
   GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses[keyof GetAgentByAgentIdPreviewSessionsBySessionIdEventsResponses]
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveData = {
-  body?: never
+  body: PreviewResolveInteractionPayload
   path: {
     agent_id: string
     request_id: string
@@ -1053,9 +1114,7 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdR
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionResolveResponse
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse =
@@ -1122,7 +1181,7 @@ export type GetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAtta
   GetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses[keyof GetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses]
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelData = {
-  body?: never
+  body: PreviewModelPayload
   path: {
     agent_id: string
     session_id: string
@@ -1132,16 +1191,14 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelData = {
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionAcceptedResponse
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse =
   PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponses]
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeData = {
-  body?: never
+  body: PreviewSessionPermissionModePayload
   path: {
     agent_id: string
     session_id: string
@@ -1151,16 +1208,14 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeDat
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionAcceptedResponse
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse =
   PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponses[keyof PostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponses]
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdStopData = {
-  body?: never
+  body: PreviewStopPayload
   path: {
     agent_id: string
     session_id: string
@@ -1170,9 +1225,7 @@ export type PostAgentByAgentIdPreviewSessionsBySessionIdStopData = {
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdStopResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionAcceptedResponse
 }
 
 export type PostAgentByAgentIdPreviewSessionsBySessionIdStopResponse =
@@ -1362,6 +1415,14 @@ export type PostAgentByAgentIdPreviewWorkspaceUploadData = {
   query?: never
   url: '/agent/{agent_id}/preview/workspace/upload'
 }
+
+export type PostAgentByAgentIdPreviewWorkspaceUploadErrors = {
+  400: WorkspaceErrorResponse
+  413: WorkspaceErrorResponse
+}
+
+export type PostAgentByAgentIdPreviewWorkspaceUploadError =
+  PostAgentByAgentIdPreviewWorkspaceUploadErrors[keyof PostAgentByAgentIdPreviewWorkspaceUploadErrors]
 
 export type PostAgentByAgentIdPreviewWorkspaceUploadResponses = {
   201: WorkspaceEntryResponse

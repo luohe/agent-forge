@@ -19,7 +19,7 @@ export const zAgentAppCreatePayload = z.object({
  */
 export const zComposerSavePayload = z.object({
   agent_soul: z.record(z.string(), z.unknown()),
-  variant: z.string().optional().default('agent_app'),
+  variant: z.literal('agent_app').optional().default('agent_app'),
 })
 
 /**
@@ -54,6 +54,49 @@ export const zAttachmentErrorResponse = z.object({
 })
 
 /**
+ * ConsoleSessionCreatedResponse
+ *
+ * Current Console create body. Web create still returns the wider summary.
+ */
+export const zConsoleSessionCreatedResponse = z.object({
+  session_id: z.string(),
+})
+
+/**
+ * ConsoleSessionDetailResponse
+ */
+export const zConsoleSessionDetailResponse = z.object({
+  instance_status: z.string(),
+  messages: z.array(z.record(z.string(), z.unknown())),
+  session_id: z.string(),
+})
+
+/**
+ * EventStreamResponse
+ */
+export const zEventStreamResponse = z.string()
+
+/**
+ * PreviewResolveInteractionPayload
+ */
+export const zPreviewResolveInteractionPayload = z.object({
+  behavior: z.string(),
+  interrupt: z.boolean().optional().default(false),
+  kind: z.string(),
+  message: z.string().optional().default(''),
+  permission_mode: z.enum(['acceptEdits', 'default']).nullish(),
+  updated_input: z.record(z.string(), z.unknown()).nullish(),
+})
+
+/**
+ * SessionResolveResponse
+ */
+export const zSessionResolveResponse = z.object({
+  accepted: z.boolean(),
+  request_id: z.string(),
+})
+
+/**
  * PreviewMessagePayload
  */
 export const zPreviewMessagePayload = z.object({
@@ -81,6 +124,36 @@ export const zAgentMessageAckResponse = z.object({
 export const zBinaryFileResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
+
+/**
+ * PreviewModelPayload
+ */
+export const zPreviewModelPayload = z.object({
+  client_request_id: z.string(),
+  model: z.string().nullish(),
+})
+
+/**
+ * SessionAcceptedResponse
+ */
+export const zSessionAcceptedResponse = z.object({
+  accepted: z.boolean(),
+})
+
+/**
+ * PreviewSessionPermissionModePayload
+ */
+export const zPreviewSessionPermissionModePayload = z.object({
+  client_request_id: z.string(),
+  mode: z.enum(['acceptEdits', 'auto', 'bypassPermissions', 'default', 'plan']),
+})
+
+/**
+ * PreviewStopPayload
+ */
+export const zPreviewStopPayload = z.object({
+  client_message_id: z.string(),
+})
 
 /**
  * WorkspaceCapabilitiesResponse
@@ -171,6 +244,15 @@ export const zWorkspaceRenamePayload = z.object({
 })
 
 /**
+ * WorkspaceErrorResponse
+ */
+export const zWorkspaceErrorResponse = z.object({
+  code: z.string(),
+  message: z.string(),
+  status: z.int(),
+})
+
+/**
  * PublishResponse
  */
 export const zPublishResponse = z.object({
@@ -211,6 +293,30 @@ export const zRosterAgentListResponse = z.object({
   limit: z.int(),
   page: z.int(),
 })
+
+/**
+ * ComposerDraftResponse
+ */
+export const zComposerDraftResponse = z.object({
+  id: z.string(),
+  updated_at: z.int(),
+})
+
+/**
+ * AgentSessionListItemResponse
+ *
+ * Node session row. ``updated_at`` is the SDK last-modified time in epoch milliseconds.
+ */
+export const zAgentSessionListItemResponse = z.object({
+  session_id: z.string(),
+  title: z.string().optional().default(''),
+  updated_at: z.int().optional().default(0),
+})
+
+/**
+ * AgentSessionListResponse
+ */
+export const zAgentSessionListResponse = z.array(zAgentSessionListItemResponse)
 
 /**
  * IconType
@@ -1040,8 +1146,10 @@ export const zAgentSoulConfig = z.object({
  * ComposerResponse
  */
 export const zComposerResponse = z.object({
+  active_config_is_published: z.boolean().optional().default(false),
   active_config_snapshot: z.record(z.string(), z.unknown()).nullish(),
   agent_soul: zAgentSoulConfig,
+  draft: zComposerDraftResponse.nullish(),
   runtime_ready: z.boolean(),
 })
 
@@ -1124,7 +1232,10 @@ export const zGetAgentQuery = z.object({
   limit: z.int().gte(1).lte(100).optional().default(20),
   name: z.string().optional(),
   page: z.int().gte(1).optional().default(1),
-  sort_by: z.string().optional().default('-updated_at'),
+  sort_by: z
+    .enum(['earliest_created', 'last_modified', 'recently_created'])
+    .optional()
+    .default('last_modified'),
 })
 
 /**
@@ -1195,18 +1306,18 @@ export const zGetAgentByAgentIdPreviewSessionsPath = z.object({
 })
 
 /**
- * Success
+ * Preview sessions listed
  */
-export const zGetAgentByAgentIdPreviewSessionsResponse = z.record(z.string(), z.unknown())
+export const zGetAgentByAgentIdPreviewSessionsResponse = zAgentSessionListResponse
 
 export const zPostAgentByAgentIdPreviewSessionsPath = z.object({
   agent_id: z.uuid(),
 })
 
 /**
- * Success
+ * Preview session created
  */
-export const zPostAgentByAgentIdPreviewSessionsResponse = z.record(z.string(), z.unknown())
+export const zPostAgentByAgentIdPreviewSessionsResponse = zConsoleSessionCreatedResponse
 
 export const zPostAgentByAgentIdPreviewSessionsFilesPath = z.object({
   agent_id: z.uuid(),
@@ -1223,12 +1334,9 @@ export const zGetAgentByAgentIdPreviewSessionsBySessionIdPath = z.object({
 })
 
 /**
- * Success
+ * Preview session detail
  */
-export const zGetAgentByAgentIdPreviewSessionsBySessionIdResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdResponse = zConsoleSessionDetailResponse
 
 export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsPath = z.object({
   agent_id: z.uuid(),
@@ -1236,12 +1344,12 @@ export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsPath = z.object({
 })
 
 /**
- * Success
+ * Preview session event stream
  */
-export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zGetAgentByAgentIdPreviewSessionsBySessionIdEventsResponse = zEventStreamResponse
+
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveBody =
+  zPreviewResolveInteractionPayload
 
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolvePath =
   z.object({
@@ -1251,10 +1359,10 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestI
   })
 
 /**
- * Success
+ * Interaction resolved
  */
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdInteractionsByRequestIdResolveResponse =
-  z.record(z.string(), z.unknown())
+  zSessionResolveResponse
 
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdMessagesBody = zPreviewMessagePayload
 
@@ -1288,18 +1396,21 @@ export const zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAt
 export const zGetAgentByAgentIdPreviewSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponse =
   zBinaryFileResponse
 
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelBody = zPreviewModelPayload
+
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelPath = z.object({
   agent_id: z.uuid(),
   session_id: z.uuid(),
 })
 
 /**
- * Success
+ * Session model updated
  */
-export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimeModelResponse =
+  zSessionAcceptedResponse
+
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeBody =
+  zPreviewSessionPermissionModePayload
 
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModePath = z.object({
   agent_id: z.uuid(),
@@ -1307,12 +1418,12 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeP
 })
 
 /**
- * Success
+ * Permission mode updated
  */
-export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdRuntimePermissionModeResponse =
+  zSessionAcceptedResponse
+
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopBody = zPreviewStopPayload
 
 export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopPath = z.object({
   agent_id: z.uuid(),
@@ -1320,12 +1431,9 @@ export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopPath = z.object({
 })
 
 /**
- * Success
+ * Preview run stop requested
  */
-export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zPostAgentByAgentIdPreviewSessionsBySessionIdStopResponse = zSessionAcceptedResponse
 
 export const zGetAgentByAgentIdPreviewWorkspaceCapabilitiesPath = z.object({
   agent_id: z.uuid(),

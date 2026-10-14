@@ -24,6 +24,14 @@ export type AgentMessageAckResponse = {
   session_id: string
 }
 
+export type AgentSessionListItemResponse = {
+  session_id: string
+  title?: string
+  updated_at?: number
+}
+
+export type AgentSessionListResponse = Array<AgentSessionListItemResponse>
+
 export type AgentThought = {
   answer?: string | null
   chain_id?: string | null
@@ -167,6 +175,8 @@ export type EmailCodeLoginVerifyPayload = {
   email: string
   token: string
 }
+
+export type EventStreamResponse = string
 
 export type ExecutionContentType = 'human_input'
 
@@ -350,6 +360,32 @@ export type PublishedMessagePayload = {
   upload_ids?: Array<string>
 }
 
+export type PublishedModelPayload = {
+  client_request_id: string
+  model?: string | null
+}
+
+export type PublishedResolveInteractionPayload = {
+  behavior: string
+  interrupt?: boolean
+  kind: string
+  message?: string
+  permission_mode?: 'acceptEdits' | 'default' | null
+  updated_input?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type PublishedSessionPermissionModePayload = {
+  client_request_id: string
+  mode: 'acceptEdits' | 'auto' | 'bypassPermissions' | 'default' | 'plan'
+}
+
+export type PublishedStopPayload = {
+  client_message_id: string
+  run_id?: string | null
+}
+
 export type RemoteFileInfo = {
   file_length: number
   file_type: string
@@ -408,6 +444,23 @@ export type SavedMessageItem = {
 export type SavedMessageListQuery = {
   last_id?: string | null
   limit?: number
+}
+
+export type SessionAcceptedResponse = {
+  accepted: boolean
+}
+
+export type SessionConfigIdentityResponse = {
+  fingerprint: string
+  role: string
+  source_id: string
+  source_kind: string
+  version: string
+}
+
+export type SessionResolveResponse = {
+  accepted: boolean
+  request_id: string
 }
 
 export type SimpleConversation = {
@@ -557,6 +610,29 @@ export type WebModelConfigResponse = {
   user_input_form?: unknown
 }
 
+export type WebSessionCreatedResponse = {
+  config_identity: SessionConfigIdentityResponse
+  session_id: string
+  status?: string
+  title?: string | null
+}
+
+export type WebSessionDetailResponse = {
+  config_identity: SessionConfigIdentityResponse
+  instance_status: string
+  messages: Array<{
+    [key: string]: unknown
+  }>
+  session_id: string
+}
+
+export type WebSessionStopResponse = {
+  accepted: boolean
+  client_message_id: string
+  run_id?: string | null
+  session_id: string
+}
+
 export type WebSiteResponse = {
   chat_color_theme?: string | null
   chat_color_theme_inverted: boolean
@@ -603,6 +679,12 @@ export type WorkspaceEntryResponse = {
   revision: string
   size?: number | null
   type: 'directory' | 'file' | 'other' | 'symlink'
+}
+
+export type WorkspaceErrorResponse = {
+  code: string
+  message: string
+  status: number
 }
 
 export type WorkspaceFileResponse = {
@@ -703,9 +785,7 @@ export type GetAgentSessionsData = {
 }
 
 export type GetAgentSessionsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: AgentSessionListResponse
 }
 
 export type GetAgentSessionsResponse = GetAgentSessionsResponses[keyof GetAgentSessionsResponses]
@@ -718,9 +798,7 @@ export type PostAgentSessionsData = {
 }
 
 export type PostAgentSessionsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  201: WebSessionCreatedResponse
 }
 
 export type PostAgentSessionsResponse = PostAgentSessionsResponses[keyof PostAgentSessionsResponses]
@@ -735,9 +813,7 @@ export type GetAgentSessionsBySessionIdData = {
 }
 
 export type GetAgentSessionsBySessionIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: WebSessionDetailResponse
 }
 
 export type GetAgentSessionsBySessionIdResponse =
@@ -753,16 +829,14 @@ export type GetAgentSessionsBySessionIdEventsData = {
 }
 
 export type GetAgentSessionsBySessionIdEventsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: EventStreamResponse
 }
 
 export type GetAgentSessionsBySessionIdEventsResponse =
   GetAgentSessionsBySessionIdEventsResponses[keyof GetAgentSessionsBySessionIdEventsResponses]
 
 export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveData = {
-  body?: never
+  body: PublishedResolveInteractionPayload
   path: {
     request_id: string
     session_id: string
@@ -772,9 +846,7 @@ export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveData = {
 }
 
 export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionResolveResponse
 }
 
 export type PostAgentSessionsBySessionIdInteractionsByRequestIdResolveResponse =
@@ -837,7 +909,7 @@ export type GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIn
   GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses[keyof GetAgentSessionsBySessionIdMessagesByMessageUuidAttachmentsByBlockIndexContentResponses]
 
 export type PostAgentSessionsBySessionIdRuntimeModelData = {
-  body?: never
+  body: PublishedModelPayload
   path: {
     session_id: string
   }
@@ -846,16 +918,14 @@ export type PostAgentSessionsBySessionIdRuntimeModelData = {
 }
 
 export type PostAgentSessionsBySessionIdRuntimeModelResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionAcceptedResponse
 }
 
 export type PostAgentSessionsBySessionIdRuntimeModelResponse =
   PostAgentSessionsBySessionIdRuntimeModelResponses[keyof PostAgentSessionsBySessionIdRuntimeModelResponses]
 
 export type PostAgentSessionsBySessionIdRuntimePermissionModeData = {
-  body?: never
+  body: PublishedSessionPermissionModePayload
   path: {
     session_id: string
   }
@@ -864,16 +934,14 @@ export type PostAgentSessionsBySessionIdRuntimePermissionModeData = {
 }
 
 export type PostAgentSessionsBySessionIdRuntimePermissionModeResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SessionAcceptedResponse
 }
 
 export type PostAgentSessionsBySessionIdRuntimePermissionModeResponse =
   PostAgentSessionsBySessionIdRuntimePermissionModeResponses[keyof PostAgentSessionsBySessionIdRuntimePermissionModeResponses]
 
 export type PostAgentSessionsBySessionIdStopData = {
-  body?: never
+  body: PublishedStopPayload
   path: {
     session_id: string
   }
@@ -882,9 +950,7 @@ export type PostAgentSessionsBySessionIdStopData = {
 }
 
 export type PostAgentSessionsBySessionIdStopResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: WebSessionStopResponse
 }
 
 export type PostAgentSessionsBySessionIdStopResponse =
@@ -1052,6 +1118,14 @@ export type PostAgentWorkspaceUploadData = {
   query?: never
   url: '/agent/workspace/upload'
 }
+
+export type PostAgentWorkspaceUploadErrors = {
+  400: WorkspaceErrorResponse
+  413: WorkspaceErrorResponse
+}
+
+export type PostAgentWorkspaceUploadError =
+  PostAgentWorkspaceUploadErrors[keyof PostAgentWorkspaceUploadErrors]
 
 export type PostAgentWorkspaceUploadResponses = {
   201: WorkspaceEntryResponse

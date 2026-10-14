@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, RootModel, field_validator
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent
 from fields.base import ResponseModel
@@ -81,6 +81,67 @@ class AttachmentErrorResponse(ResponseModel):
     code: str
     message: str
     status: int
+
+
+class ConsoleSessionCreatedResponse(ResponseModel):
+    """Current Console create body. Web create still returns the wider summary."""
+
+    session_id: str
+
+
+class SessionConfigIdentityResponse(ResponseModel):
+    role: str
+    source_kind: str
+    source_id: str
+    version: str
+    fingerprint: str
+
+
+class WebSessionCreatedResponse(ResponseModel):
+    """Current Web create body, including the runtime config identity."""
+
+    session_id: str
+    config_identity: SessionConfigIdentityResponse
+    title: str | None = None
+    status: str = "active"
+
+
+class AgentSessionListItemResponse(ResponseModel):
+    """Node session row. ``updated_at`` is the SDK last-modified time in epoch milliseconds."""
+
+    session_id: str
+    title: str = ""
+    updated_at: int = 0
+
+
+class AgentSessionListResponse(RootModel[list[AgentSessionListItemResponse]]):
+    root: list[AgentSessionListItemResponse]
+
+
+class ConsoleSessionDetailResponse(ResponseModel):
+    session_id: str
+    instance_status: str
+    messages: list[dict[str, Any]]
+
+
+class WebSessionDetailResponse(ConsoleSessionDetailResponse):
+    config_identity: SessionConfigIdentityResponse
+
+
+class SessionAcceptedResponse(ResponseModel):
+    accepted: bool
+
+
+class WebSessionStopResponse(ResponseModel):
+    accepted: bool
+    session_id: str
+    client_message_id: str
+    run_id: str | None = None
+
+
+class SessionResolveResponse(ResponseModel):
+    accepted: bool
+    request_id: str
 
 
 # Neutral runtime event type -> front-end SSE event name. ``terminal`` is
