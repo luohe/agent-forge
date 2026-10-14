@@ -1048,7 +1048,7 @@ describe('consoleQuery agent mutation defaults', () => {
     )
   })
 
-  it('should invalidate roster list but keep invite options stable after saving an agent draft', async () => {
+  it('should keep the cached composer soul after saving an agent draft', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = new QueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1059,16 +1059,90 @@ describe('consoleQuery agent mutation defaults', () => {
         },
       },
     })
-    const savedComposerState = createComposerState({
+    const cachedComposer = createComposerState({
+      active_config_snapshot: {
+        id: 'snapshot-1',
+        version: 1,
+      },
+      agent_soul: {
+        config_note: 'Before save',
+        schema_version: 1,
+      },
+      runtime_ready: false,
+    })
+    queryClient.setQueryData(composerQueryKey, cachedComposer)
+
+    const mutationOptions = consoleQuery.agent.byAgentId.composer.put.mutationOptions()
+    await mutationOptions.onSuccess?.(
+      {
+        runtime_ready: true,
+        snapshot_id: 'snapshot-2',
+        version: 2,
+      },
+      {
+        params: {
+          agent_id: 'agent-1',
+        },
+        body: {
+          variant: 'agent_app',
+          save_strategy: 'save_to_current_version',
+          agent_soul: {
+            config_note: 'Saved composer state',
+            schema_version: 1,
+          },
+        },
+      },
+      undefined,
+      createMutationContext(queryClient),
+    )
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: consoleQuery.agent.get.key(),
+    })
+    expect(invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: consoleQuery.agent.inviteOptions.get.key(),
+    })
+    expect(invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: composerQueryKey,
+    })
+    expect(queryClient.getQueryData(composerQueryKey)).toEqual({
+      ...cachedComposer,
+      active_config_snapshot: {
+        id: 'snapshot-2',
+        version: 2,
+      },
       agent_soul: {
         config_note: 'Saved composer state',
         schema_version: 1,
       },
+      runtime_ready: true,
+    })
+  })
+
+  it('should refetch the composer when a save left the cache without a soul', async () => {
+    const consoleQuery = await loadConsoleQuery()
+    const queryClient = new QueryClient()
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+    const composerQueryKey = consoleQuery.agent.byAgentId.composer.get.queryKey({
+      input: {
+        params: {
+          agent_id: 'agent-1',
+        },
+      },
+    })
+    queryClient.setQueryData(composerQueryKey, {
+      runtime_ready: true,
+      snapshot_id: 'snapshot-1',
+      version: 1,
     })
 
     const mutationOptions = consoleQuery.agent.byAgentId.composer.put.mutationOptions()
     await mutationOptions.onSuccess?.(
-      savedComposerState,
+      {
+        runtime_ready: true,
+        snapshot_id: 'snapshot-1',
+        version: 1,
+      },
       {
         params: {
           agent_id: 'agent-1',
@@ -1086,12 +1160,8 @@ describe('consoleQuery agent mutation defaults', () => {
     )
 
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.get.key(),
+      queryKey: composerQueryKey,
     })
-    expect(invalidateQueries).not.toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-    expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
   it('should invalidate invite option lists after deleting an agent', async () => {

@@ -20,7 +20,7 @@ import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/c
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import { rebaseAgentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
 import { consoleQuery } from '@/service/client'
-import { useAgentConfigureModelOptions } from '../hooks'
+import { isComposerSaveResponse, useAgentConfigureModelOptions } from '../hooks'
 import {
   agentConfigureConversationIdsAtom,
   agentConfigureShowChatFeaturesAtom,
@@ -96,8 +96,15 @@ export function AgentConfigureComposerScope({
     return <AgentConfigurePageLoading label={t(($) => $['agentDetail.sections.configure'])} />
   }
 
+  // `data` can be the save response (`snapshot_id` / `version` / `runtime_ready`)
+  // with no `agent_soul`. Mounting the composer from that payload would show an
+  // empty form and autosave it. Wait until the soul itself is present.
+  if (composerQuery.isSuccess && isComposerSaveResponse(composerQuery.data)) {
+    return <AgentConfigurePageLoading label={t(($) => $['agentDetail.sections.configure'])} />
+  }
+
   initializedComposerAgentIdRef.current = agentId
-  const composerHydrationState = composerQuery.data === undefined ? 'unavailable' : 'loaded'
+  const composerHydrationState = agentSoulConfig === undefined ? 'unavailable' : 'loaded'
   const composerSessionKey = buildComposerSessionKey({
     agentId,
     composerHydrationState,

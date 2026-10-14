@@ -1,6 +1,7 @@
 import type {
   AgentAppComposerResponse,
   AgentAppPagination,
+  ComposerResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
@@ -694,17 +695,37 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
           composer: {
             put: {
               mutationOptions: {
-                onSuccess: (composerState, variables, _onMutateResult, context) => {
-                  context.client.setQueryData(
-                    consoleQuery.agent.byAgentId.composer.get.queryKey({
-                      input: {
-                        params: {
-                          agent_id: variables.params.agent_id,
-                        },
+                onSuccess: (saveResult, variables, _onMutateResult, context) => {
+                  const composerQueryKey = consoleQuery.agent.byAgentId.composer.get.queryKey({
+                    input: {
+                      params: {
+                        agent_id: variables.params.agent_id,
                       },
-                    }),
-                    composerState,
-                  )
+                    },
+                  })
+                  // The save response is snapshot metadata, not the composer
+                  // document. Replacing the cache with it drops `agent_soul`, so
+                  // leaving the page and coming back hydrates an empty form.
+                  context.client.setQueryData<ComposerResponse>(composerQueryKey, (current) => {
+                    if (!current?.agent_soul) return current
+
+                    return {
+                      ...current,
+                      agent_soul: variables.body.agent_soul as ComposerResponse['agent_soul'],
+                      runtime_ready: saveResult.runtime_ready,
+                      active_config_snapshot: saveResult.snapshot_id
+                        ? {
+                            ...(current.active_config_snapshot ?? {}),
+                            id: saveResult.snapshot_id,
+                            version: saveResult.version,
+                          }
+                        : current.active_config_snapshot,
+                    }
+                  })
+                  const cachedComposer =
+                    context.client.getQueryData<ComposerResponse>(composerQueryKey)
+                  if (cachedComposer && cachedComposer.agent_soul === undefined)
+                    void context.client.invalidateQueries({ queryKey: composerQueryKey })
                   context.client.invalidateQueries({
                     queryKey: consoleQuery.agent.get.key(),
                   })
