@@ -8,6 +8,7 @@ stay thin: parse input, call the roster service, serialize or translate errors.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 from uuid import UUID
 
@@ -66,6 +67,19 @@ from services.enterprise import rbac_service as enterprise_rbac_service
 from services.feature_service import FeatureService
 from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
+
+logger = logging.getLogger(__name__)
+
+
+def _queue_runtime_refresh(app_id: str, runtime_role: str) -> None:
+    """Enqueue a rebuild after the draft or publish has already committed.
+
+    A broker failure must not turn that committed write into an HTTP 500.
+    """
+    try:
+        queue_agent_app_instance_refresh(app_id, runtime_role)
+    except Exception:
+        logger.exception("agent app rebuild enqueue failed after commit for %s/%s", app_id, runtime_role)
 
 
 class RosterAgentListQuery(BaseModel):
@@ -466,7 +480,7 @@ class RosterAgentComposerApi(Resource):
         if rebuild_app_id is not None:
             # A composer save is a preview-surface action; the published container is
             # rebuilt on publish (a separate path), so the role is explicit here.
-            queue_agent_app_instance_refresh(rebuild_app_id, "preview")
+            _queue_runtime_refresh(rebuild_app_id, "preview")
         return dump_response(ComposerSaveResponse, result), 200
 
 
@@ -503,5 +517,5 @@ class RosterAgentPublishApi(Resource):
             app = resolve_runtime_app(session=session, tenant_id=current_user.current_tenant_id, agent_id=str(agent_id))
             publish_app_id = app.id if app is not None else None
         if publish_app_id is not None:
-            queue_agent_app_instance_refresh(publish_app_id, "published")
+            _queue_runtime_refresh(publish_app_id, "published")
         return dump_response(PublishResponse, result), 200

@@ -452,6 +452,31 @@ def test_put_composer_triggers_container_rebuild_when_created(app: Flask, monkey
     delay.assert_called_once_with("app-42", "preview")
 
 
+def test_put_composer_returns_saved_body_when_rebuild_enqueue_fails(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.save_composer",
+        Mock(return_value={"snapshot_id": "snap-2", "version": 4, "runtime_ready": True, "created": True}),
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-42"))
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.queue_agent_app_instance_refresh",
+        Mock(side_effect=RuntimeError("broker down")),
+    )
+    api = RosterAgentComposerApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {"variant": "agent_app", "agent_soul": {"prompt": {"system_prompt": "hi"}}}
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/composer", method="PUT", json=payload):
+        body, status = unwrap(api.put)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert status == 200
+    assert body == {"snapshot_id": "snap-2", "version": 4, "runtime_ready": True}
+
+
 def test_put_composer_noop_does_not_rebuild(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     # An identical save (created=False) activates no new version → no rebuild, so
     # the container is not needlessly torn down.
@@ -534,6 +559,30 @@ def test_post_publish_success_returns_published_and_provisions_published_contain
     assert publish.call_args.kwargs["account_id"] == "acc-1"
     # The published container (not preview) is provisioned/rebuilt after publish.
     assert delay.call_args.args == ("app-7", "published")
+
+
+def test_post_publish_returns_published_body_when_rebuild_enqueue_fails(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.publish_agent",
+        Mock(return_value={"snapshot_id": "snap-1", "version": 3, "published": True, "created": True}),
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.resolve_runtime_app", Mock(return_value=SimpleNamespace(id="app-7"))
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.queue_agent_app_instance_refresh",
+        Mock(side_effect=RuntimeError("broker down")),
+    )
+    api = RosterAgentPublishApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent/00000000-0000-0000-0000-000000000001/publish", method="POST", json={}):
+        body, status = unwrap(api.post)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert status == 200
+    assert body == {"snapshot_id": "snap-1", "version": 3, "published": True}
 
 
 def test_post_publish_always_provisions_even_when_already_published(

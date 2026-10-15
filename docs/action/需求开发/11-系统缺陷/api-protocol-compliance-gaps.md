@@ -46,13 +46,13 @@
 | 12 | `POST .../runtime/permission-mode` | 两面 | 响应模型入库 | 成功体 `{accepted}` 未建模。`mode` 取值保持 SDK 驼峰，见「不改」 | 1 |
 | 13 | `POST .../runtime/model` | 两面 | 同上 | 成功体 `{accepted}` 未建模 | 1 |
 | 14 | `POST .../sessions/files` | Console | 上传协议与正式附件一致 | 响应是 `{path, name, size}`，状态码 200 | 4 |
-| 15 | 会话非流式前端调用 | 两面 | 走生成客户端，保留 `{code, message, status}` | `session-transport.ts` 手写请求；未知失败收成 `unavailable`。SSE 继续手写 | 2 |
+| 15 | 会话非流式前端调用 | 两面 | 走生成客户端，保留 `{code, message, status}` | 带 `code` 的失败已经保留。没有 `code` 的命令失败才收成 `unavailable`，控件不看这个码 | 不改 |
 | 16 | 预览工作区前端类型 | Console | 使用 Console 生成类型 | `workspace-files` 类型取自 Web 契约 | 1 |
 | 17 | `POST .../workspace/upload` | 两面 | 多文件、缺文件返回稳定错误码 | 多余文件被丢掉；缺文件是 Werkzeug `BadRequest` | 1 |
 | 18 | `GET /agent` 的 `sort_by` | Console | 查询参数与排序结果一致 | 前端传 `last_modified` / `recently_created` / `earliest_created`，后端始终 `updated_at` 降序 | 1 |
 | 19 | Console OpenAPI Markdown | Console | 与生成契约同源 | `console-openapi.md` 没有 `preview/sessions` 和 `preview/workspace` | 1 |
-| 20 | `PUT /agent/{agent_id}/composer` | Console | 写库成功后的排队失败不能变成 500 | 配置已提交，队列异常仍是 500 | 2 |
-| 21 | `POST /agent/{agent_id}/publish` | Console | 同上 | 发布已提交，队列异常仍是 500 | 2 |
+| 20 | `PUT /agent/{agent_id}/composer` | Console | 写库成功后的排队失败不能变成 500 | 排队失败记日志，仍返回当前成功体。2026-10-15 停 Redis 保存仍为 200，Redis 恢复后重建成功 | 2 已验收 |
+| 21 | `POST /agent/{agent_id}/publish` | Console | 同上 | 与保存同一条排队失败处理 | 2 已验收 |
 | 22 | 会话归属 | 两面 | 从认证主体推导归属 | `PreviewAppScopedSessionOwnership.require` 不核对调用人 | 4 |
 | 23 | 花名册 / 配置 / 发布 / 会话 / 工作区权限装饰器 | Console | 同一资源的权限装饰器一致 | 创建和删除有资源级 RBAC；保存和发布只有编辑权限；会话和工作区只有登录 | 4 |
 | 24 | 历史消息分页与 SSE 水位 | 两面 | 有界分页，断线能衔接 | 已提取为 [agent-session-history-stream-consistency](./agent-session-history-stream-consistency.md) | 4 |
@@ -63,26 +63,27 @@
 
 | 接口 | 入参结构 | 响应结构 | 不符点 | 批次 |
 |---|---|---|---|---|
-| Console 创建会话 | 无请求体 | 只有 `{session_id}` | 与 Web 不是同一个结构 | 2 |
-| Web 创建会话 | 无请求体 | `session_id`、`title`、`status`，外加 `config_identity` | 内部配置身份（`source_id`、`fingerprint`）露出给调用方 | 2 |
+| Console 创建会话 | 无请求体 | 只有 `{session_id}` | 与 Web 不是同一个结构 | 不改 |
+| Web 创建会话 | 无请求体 | `session_id`、`title`、`status`，外加 `config_identity` | 内部配置身份露出给调用方。本仓库前端不读，收窄会改掉已发布响应 | 不改 |
 | 两个会话列表 | 无分页参数 | 裸数组 | 没有 `data` / `has_more` / `limit`。`updated_at` 是 SDK `last_modified`，会话列表按毫秒分组 | 3 |
 | Console 会话详情 | 无 | `{session_id, instance_status, messages}` | `messages` 未收成消息 DTO | 1 登记，3 分页 |
-| Web 会话详情 | 无 | 同上，再加 `config_identity` | 比 Console 多内部字段 | 2 |
+| Web 会话详情 | 无 | 同上，再加 `config_identity` | 比 Console 多内部字段。本仓库前端不读 | 不改 |
 | 消息元素 | — | `id`、`role`、`content`、`created_at`、`run_id`，以及开放的 `tool_events`、`attachments`、`info` | `info` 原样携带 SDK 字段，这是当前投影约定，不在这四批里改成封闭模型 | 不改 |
-| Console 停止 | `{client_message_id: string}` | `{accepted}` | 发消息时该 id 是 UUID，停止时是普通字符串 | 2 |
-| Web 停止 | `{client_message_id, run_id?}` | `{accepted, session_id, client_message_id, run_id}` | 与 Console 入参、响应都不同 | 2 |
-| 审批回传 | `kind`、`behavior` 自由字符串；`updated_input` 无类型对象 | `{accepted, request_id}` | 没有枚举，也没有响应模型 | 2 |
+| Console 停止 | `{client_message_id: string}` | `{accepted}` | 停止按钮传空字符串。收成 UUID 会把停止拒掉 | 不改 |
+| Web 停止 | `{client_message_id, run_id?}` | `{accepted, session_id, client_message_id, run_id}` | 与 Console 入参、响应都不同。当前停止不读响应 | 不改 |
+| 审批回传 | `kind`、`behavior` 自由字符串；`updated_input` 无类型对象 | `{accepted, request_id}` | 种类还会增加，接口保持字符串 | 不改 |
 | 权限模式 / 切换模型 | `{client_request_id, mode\|model}` | `{accepted}` | 成功体未建模。`acceptEdits`、`bypassPermissions` 是 Claude SDK 取值 | 1 登记；取值不改 |
 | 事件流 | 无 | `data: {json}`，`event` 在 JSON 内 | 帧格式符合 Dify。`payload` 先铺开再覆盖信封，字段集合不封闭 | 4 补错误终止事件；不封闭 payload |
 | 旧文件上传 | 只取表单 `file` | `{path, name, size}`，`path` 带 `workspace/` 前缀，200 | 与附件上传的 `{upload_id, name, media_type, size, expires_at}` 不同 | 4 |
 | 工作区目录列表 | `path`、`cursor`、`limit` | `{path, entries, next_cursor, truncated}` | 本仓库浏览器已经按这套字段翻页。改成 `data` / `has_more` 会打断文件树。登记为该接口自己的游标契约 | 1 登记，不改字段名 |
 | 工作区 `mtime` | — | 字段名 `mtime`，值是 `st_mtime_ns` | 名字像秒，值是纳秒。界面目前不把它当日期显示 | 3 |
-| `GET /agent` | `sort_by` 无枚举 | `{data, has_more, limit, page}`，无 `total` | 排序键未生效。补 `total` 是加字段，不破坏现有调用 | 1 排序，2 补 `total` |
+| `GET /agent` | `sort_by` 无枚举 | `{data, has_more, limit, page}`，无 `total` | 排序已在批次 1 生效。现有列表不读 `total` | 1 已落地；`total` 不改 |
 
 有意保留、不放进修复批次：
 
 - `PUT /agent/{agent_id}/composer` 的请求把 `agent_soul` 收成开放对象，响应是 `AgentSoulConfig`。结构校验在服务内，失败保持业务 422。收成入口模型会把失败变成普通 400。
 - 权限模式取值保持 SDK 的驼峰写法。改成 `snake_case` 会和 Runner / Claude SDK 断开。
+- 审批回传的 `kind`、`behavior` 保持字符串。种类还会增加，收成枚举会把还没列进去的回传拒掉。
 
 ## 修复批次
 
@@ -103,15 +104,17 @@
 
 ### 批次 2：同一动作收成一份 DTO
 
-难度中。会改调用方看得到的字段，前后端和测试一起改。只加字段或删掉确认没有读者的内部字段。
+难度中。2026-10-15 复核后只改有实际故障的一项。
 
-- 创建会话两面都只返回 `{session_id}`，Web 不再返回 `config_identity`。本仓库前端没有读取该字段。
-- 停止接口两面都接受 `client_message_id` 与可选 `run_id`，都返回 `{accepted, session_id, client_message_id, run_id}`。`client_message_id` 与发消息一样使用 UUID。
-- 会话详情两面都去掉 `config_identity`。
-- 审批回传的 `kind`、`behavior` 收成枚举；成功体登记为响应模型。
-- 花名册列表响应补上 `total`。
-- 保存配置和发布在数据库提交成功后，排队失败记日志并仍返回当前成功体，不再变成 500。
-- 非流式会话调用改到生成客户端。未知失败保留后端 `code`，不再收成 `unavailable`。SSE 仍手写。
+已验收（2026-10-15）：保存配置和发布在数据库提交成功后，排队失败记日志并仍返回当前成功体，不再变成 500。停掉 Redis 后保存返回 200，日志为 `agent app rebuild enqueue failed after commit`；Redis 恢复后再次保存返回 200，并完成预览容器重建。整份缺陷仍未关闭，批次 3、批次 4 未做。
+
+不改：
+
+- 创建会话、会话详情去掉 `config_identity`。本仓库前端不读它，但会改掉已经发布的 Web 响应，没有当前功能收益。
+- 停止接口收成同一份入参和响应，并把 `client_message_id` 收成 UUID。停止按钮现在传的是空字符串，收成 UUID 会把这次停止拒掉。
+- 审批回传的 `kind`、`behavior` 收成枚举。种类还会增加，接口继续留字符串。里面的 `ResolveInteractionCommand` 仍只认现有三种，那是另一层的限制。
+- 花名册列表补 `total`。现有列表不用这个字段。
+- 非流式会话调用改到生成客户端。后端已经带回 `code` 的失败会原样保留；没有 `code` 的响应才会被收成 `unavailable`，权限和模型控件不看这个码。Published 的认证头是手写的，整段换生成客户端不值当。SSE 仍手写。
 
 ### 批次 3：列表包装和时间单位
 
@@ -166,7 +169,7 @@
 
 ### 修复顺序
 
-按上文四个批次执行：批次 1 补登记，批次 2 收口同一动作的 DTO，批次 3 改列表包装和时间单位，批次 4 在隔离规则和权限模型确定后改归属、RBAC、事件流终态和遗留上传。
+按上文四个批次执行：批次 1 补登记，批次 2 只保留保存和发布的排队失败处理，批次 3 改列表包装和时间单位，批次 4 在隔离规则和权限模型确定后改归属、RBAC、事件流终态和遗留上传。
 
 全库其它接口仍按下面的清单继续审计，不和这四批混在同一次改动里：
 
