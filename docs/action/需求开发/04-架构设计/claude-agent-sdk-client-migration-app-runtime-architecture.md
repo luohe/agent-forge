@@ -7,7 +7,8 @@
 - 前序架构（已归档）: [Session Runtime 架构设计](../99-归档/claude-agent-sdk-client-migration-session-runtime-architecture.md)
 - 初版架构（已归档）: [初版迁移架构设计](../99-归档/claude-agent-sdk-client-migration-architecture.md)
 - 设计压测: [App 容器运行时压测](../03-TRD/claude-agent-sdk-client-migration-app-runtime-pressure-test.md)
-- 决策记录: [App 容器运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)
+- 决策记录: [App 容器运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)（扩容见 [ADR-7](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)）
+- 节点投放: [创建 Agent 应用时指定节点](../02-PRD/agent-node-placement.md)
 - 决策记录（已归档）: [Session Runtime 架构决策](../99-归档/claude-agent-sdk-client-migration-session-runtime-decisions.md)
 - TRD: [分端 TRD](../03-TRD/)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
@@ -67,7 +68,7 @@
 | App | 产品聚合，稳定的 Agent 定义，对应一套本地文件空间。 |
 | AppInstance | App 的运行实例，记录 App→Node 绑定与运行状态，可反复重建。 |
 | Node | 一台运行 Node Agent 与 App 容器的机器。 |
-| Node Agent | 每节点一个的宿主机 systemd 服务，管理 Docker、本地目录、路由与心跳。 |
+| Node Agent | 每节点一个的宿主机 systemd 服务，管理 Docker、本地目录、路由与心跳。一个 `internal_url` 只对应这一个进程；扩容加节点，不在同一地址后挂多个 worker（[ADR-7](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)）。 |
 | Agent Runner | App 容器内的服务，管理 Session、`ClaudeSDKClient`、Queue 与 SSE。 |
 | Session | 一段 Claude 会话，对应一个 `ClaudeSDKClient` 与 Claude Code 本地会话文件。 |
 | Run | Session 内一次从输入到 `ResultMessage` 的运行。 |

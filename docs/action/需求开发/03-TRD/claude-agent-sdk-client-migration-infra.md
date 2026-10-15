@@ -14,6 +14,7 @@
 - 前端 TRD: [前端](./claude-agent-sdk-client-migration-frontend.md)
 - 集成 TRD: [SDK 与外部集成](./claude-agent-sdk-client-migration-integration.md)
 - 接口契约: [Session 接口与数据契约](../05-接口与数据契约/claude-agent-sdk-client-migration-session-contract.md)
+- 决策记录: [ADR-7 Node 扩容](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)
 
 ## 概述
 
@@ -76,7 +77,7 @@
 
 ### 1. Node Agent（宿主机 systemd 服务）
 
-- **形态**：Python 进程，代码位于现有 `api/` 工程，新增独立 entrypoint `api/entrypoints/agent_node.py`，共享 contracts 与领域代码，与现有 `agent_worker` 同构（同包不同 entrypoint）。不作为 compose 服务，直接以宿主机 systemd 运行——因其需要 Docker Socket 与宿主机目录访问。
+- **形态**：一台 Node 一个 Python 进程，代码位于现有 `api/` 工程，entrypoint `api/entrypoints/agent_node.py`。`MODE=agent_node` 执行 `python -m entrypoints.agent_node`，没有 worker 数量。扩容加节点，不在同一个 `AGENT_NODE_INTERNAL_URL` 后面挂多个 worker（[ADR-7](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)）。生产以宿主机 systemd 运行，因其需要 Docker Socket 与宿主机目录访问。
 - **职责**：管理 App 容器生命周期（创建/自检/启停/删除）、初始化与读写本地目录、路径与容器归属校验、SSE/上传流式代理、向控制面注册与心跳、资源水位上报。不重做 RBAC，不直连 PostgreSQL（经控制面）。
 - **启动注册与心跳**：
   - 启动时向控制面注册 `internal_url`（写 `nodes.internal_url`）。

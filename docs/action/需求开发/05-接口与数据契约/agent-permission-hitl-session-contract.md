@@ -1,4 +1,4 @@
-> 状态: 已确认 | 日期: 2026-09-12
+> 状态: 已完成 | 日期: 2026-10-15 | 事实校准: 2026-10-15
 
 # Agent Permission HITL — 接口与数据契约
 
@@ -97,13 +97,15 @@ Agent 在某 run 中触发了一个需要用户交互的请求。
   "payload": {
     "model": "claude-sonnet-5",
     "permission_mode": "default",
-    "available_permission_modes": ["default", "acceptEdits", "plan", "bypassPermissions"],
+    "available_permission_modes": ["default", "acceptEdits", "plan", "auto", "bypassPermissions"],
     "available_models": ["claude-sonnet-5", "claude-opus-5"]
   }
 }
 ```
 
-`runtime_state` 在每次 SSE 订阅建立时先发送当前快照，并在 mode/model 切换成功后广播。`available_permission_modes` 当前对 Preview / Published 一致，固定为上述四项；`bypassPermissions` 依赖 Runner 启动时透传 `--allow-dangerously-skip-permissions`。SDK 类型中的 `auto` 依赖 CLI feature gate、模型识别和账户能力，当前会话不声明也不接受；`dontAsk` 同样不属于产品/API 候选。`available_models` 仍只可来自后端可信配置，未知时省略而非由前端猜测。
+`runtime_state` 在每次 SSE 订阅建立时先发送当前快照，并在 mode/model 切换成功后广播。`available_permission_modes` 对 Preview / Published 一致，是会话中可以切到的模式：`default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`。`bypassPermissions` 依赖 Runner 启动时透传 `--allow-dangerously-skip-permissions`。
+
+`dontAsk` 不在这个菜单里。它只作为保存的启动默认值，存在 `AgentSoulSdkConfig.permission_mode`（`LaunchPermissionMode`）。未设置时容器仍回退到 `bypassPermissions`；存下来的默认值是 `"default"`。以 `dontAsk` 启动的会话，`permission_mode` 可以是 `dontAsk`，用户能切走，但不能在会话中再切回去。`available_models` 仍只可来自后端可信配置，未知时省略而非由前端猜测。
 
 ---
 
@@ -135,7 +137,7 @@ POST  {prefix}/interactions/{request_id}/resolve
 
 ```text
 POST  {prefix}/runtime/permission-mode
-{ "client_request_id": "uuid", "mode": "default" | "acceptEdits" | "plan" | "bypassPermissions" }
+{ "client_request_id": "uuid", "mode": "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions" }
 → { "accepted": true }
 ```
 

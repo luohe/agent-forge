@@ -1,6 +1,6 @@
 # 入站 Webhook 触发 Agent（Inbound Webhook → Agent Session）
 
-> 状态: 草稿 | 日期: 2026-09-01
+> 状态: 已完成 | 日期: 2026-10-14 | 核对: 入站路由受理后返回 202，Agent 执行在 worker 经底座完成；console URL 与 trigger-card 已接入
 
 ## 关联文档
 

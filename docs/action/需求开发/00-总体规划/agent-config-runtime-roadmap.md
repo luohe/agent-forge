@@ -1,6 +1,6 @@
 # Agent 完整配置接入运行时 — 规划路线图
 
-> 状态: 草稿 | 优先级: P1（分阶段，跨多期） | 日期: 2026-09-05
+> 状态: 已完成 | 优先级: P1（分阶段，跨多期） | 日期: 2026-10-14 | 口径: 总伞关单，未完成子项单独跟进
 >
 > 本 roadmap 是总伞需求 [agent-config-runtime](../01-需求池/agent-config-runtime.md) 的分阶段主视图。承接第一刀 [agent-config-injection](../01-需求池/agent-config-injection.md)（已收尾，只接了 5 项）之后**所有"定义了但未接入"的配置面**。工作量大、跨多期，故独立成 roadmap 而非并入主 roadmap 一个分区。
 
@@ -37,6 +37,7 @@
 ### 不包含（相邻线，引用不纳管）
 
 - [agent-workspace-files](../01-需求池/agent-workspace-files.md) — 工作目录文件 CRUD/编辑器，母需求 edit-publish-frontend；管 workspace 而非 `.claude` 配置目录。`config_skills`/`config_files`/`files`/`config_note` 走"路线二（容器活文件）"，能力壳借它，但配置目录接入的归属待定。
+- [agent-app-data-import-export](../01-需求池/agent-app-data-import-export.md) — 恢复应用时整包导入导出持久化 app-data。不是配置字段接入。
 - [agent-publish-data-layer](../01-需求池/agent-publish-data-layer.md) — 发布线（P0），仅 C-4 provider 配置期校验沾边。
 - [agent-runtime-network-quota-hardening](../01-需求池/agent-runtime-network-quota-hardening.md) — 对外开放前安全加固线。
 - [agent-model-gateway](../01-需求池/agent-model-gateway.md) — Agent Node 内嵌模型代理与 Provider 凭据隔离；不属于 `env.secret_refs` 字段接入，以 internal listener + Provider adapter（当前 Anthropic adapter 直接依赖进程内 LiteLLM）取代模型 key 明文注入容器。
@@ -62,18 +63,18 @@
 
 ## 4. 阶段里程碑
 
-> 依赖硬约束（调研确认）：permission-hitl 是架构级 P0，其反向通道被工具审批/cli 授权复用，排最前；tool-bridge-mcp 是桥接**框架地基**，native 与 rag 的形态都依赖它先定框架；cli-tools 授权边界依赖 permission-hitl。全部子需求当前均为**草稿（未开始）**。
+> 依赖硬约束（调研确认）：permission-hitl 是架构级 P0，其反向通道被工具审批/cli 授权复用，排最前；tool-bridge-mcp 是桥接**框架地基**，native 与 rag 的形态都依赖它先定框架；cli-tools 授权边界依赖 permission-hitl。总伞已关单。仍单独跟进的子项：内置工具白名单治理、密钥库、cli_tools 自动安装。`model.model_settings` 未单独立项。
 
 | 阶段 | 交付 | 依赖 | 状态 |
 |---|---|---|---|
-| **P0 安全底座** | permission_mode 菜单 + HITL 双向通道（问答/审批），让容器可在**非 bypass** 下运行 = [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) | 无（架构级前置） | ⬜ 草稿 |
-| **P1a 工具治理** | 7 个内置工具后端校验 + `disallowed_tools` 收口 = [agent-builtin-tool-governance](../01-需求池/agent-builtin-tool-governance.md)；可与 P0 并行 | 无 | ⬜ 草稿 |
-| **P1b 模型参数** | `model.model_settings` 能生效项接入（至少 max_tokens）= 本 roadmap 新立小需求；成本低、可最先 | 无 | ⬜ 未立项 |
-| **P2 工具桥接框架** | Dify 工具桥接框架 + MCP 首批 = [agent-tool-bridge-mcp](../01-需求池/agent-tool-bridge-mcp.md) | P0（工具放行依赖 HITL） | ⬜ 草稿 |
-| **P3a native 工具** | 内置/自定义 API/插件桥接 = [agent-tool-bridge-native](../01-需求池/agent-tool-bridge-native.md) | P2（复用框架） | ⬜ 草稿 |
-| **P3b 知识检索** | knowledge.sets 包装成检索工具/MCP = [agent-rag-retrieval-tool](../01-需求池/agent-rag-retrieval-tool.md) | P2（形态依赖 MCP 框架选型） | ⬜ 草稿 |
-| **P3c 密钥库** | env.secret_refs 存储 + 运行时注入 = [agent-secret-store](../01-需求池/agent-secret-store.md) | 与 P2 同批（凭证注入通道） | ⬜ 草稿 |
-| **P4 CLI 工具** | cli_tools 声明式自动安装 = [agent-cli-tools-provisioning](../01-需求池/agent-cli-tools-provisioning.md) | P0（授权边界依赖 permission） | ⬜ 草稿 |
+| **P0 安全底座** | permission_mode 菜单 + HITL 双向通道（问答/审批），让容器可在**非 bypass** 下运行 = [agent-permission-hitl](../01-需求池/agent-permission-hitl.md) | 无（架构级前置） | 已完成 |
+| **P1a 工具治理** | 可见工具与自动批准已可配置；单一事实源和危险工具放行记录未做 = [agent-builtin-tool-governance](../01-需求池/agent-builtin-tool-governance.md) | 无 | 进行中 |
+| **P1b 模型参数** | `model.model_settings` 能生效项接入（至少 max_tokens）= 本 roadmap 新立小需求；成本低、可最先 | 无 | 未立项 |
+| **P2 工具桥接框架** | Dify 工具桥接框架 + MCP 首批 = [agent-tool-bridge-mcp](../01-需求池/agent-tool-bridge-mcp.md) | P0（工具放行依赖 HITL） | 已完成 |
+| **P3a native 工具** | 内置/自定义 API/插件桥接 = [agent-tool-bridge-native](../01-需求池/agent-tool-bridge-native.md) | P2（复用框架） | 已完成 |
+| **P3b 知识检索** | knowledge.sets 包装成检索工具/MCP = [agent-rag-retrieval-tool](../01-需求池/agent-rag-retrieval-tool.md) | P2（形态依赖 MCP 框架选型） | 已完成（一期） |
+| **P3c 密钥库** | env.secret_refs 存储 + 运行时注入 = [agent-secret-store](../01-需求池/agent-secret-store.md) | 与 P2 同批（凭证注入通道） | 未完成，单独跟进 |
+| **P4 CLI 工具** | cli_tools 声明式自动安装 = [agent-cli-tools-provisioning](../01-需求池/agent-cli-tools-provisioning.md) | P0（授权边界依赖 permission） | 未完成，单独跟进 |
 
 > 分期原则：P0/P1 是"低成本 + 高感知 + 无外部依赖"先行；P2 是桥接地基，卡住 P3 全部；P4 独立可后置。每阶段以对应子需求的 PRD/TRD 收敛边界为准，本 roadmap 只定顺序与依赖。
 

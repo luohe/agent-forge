@@ -1,6 +1,6 @@
 # Agent 完整配置接入运行时（总伞需求：AgentSoulConfig → Claude Agent SDK 全量落地）
 
-> 状态: 草稿 | 日期: 2026-09-05
+> 状态: 已完成 | 日期: 2026-10-14 | 口径: 总伞关单。未完成子项单独跟进：内置工具白名单治理、密钥库、cli_tools 自动安装。model.model_settings 未单独立项
 
 ## 关联文档
 

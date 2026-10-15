@@ -1,6 +1,6 @@
 # Agent edit / publish 前端界面（第二期可用性子需求）
 
-> 状态: 草稿 | 优先级: 中（第二期可用性） | 日期: 2026-08-30 | 用途: 新 session 冷启动交接
+> 状态: 已完成 | 优先级: 中（第二期可用性） | 日期: 2026-10-14 | 口径: 文件编辑、对话展示、权限选择、暂停/发送、上传文件、切换 session、新建 session 已关闭。斜杠命令拆到 [agent-slash-commands](./agent-slash-commands.md)
 
 ## 关联文档（新 session 先读这两份）
 

@@ -84,7 +84,7 @@ eager 预算常量放在 `claude_agent_sdk_runtime` 模块级，名为 `EAGER_KN
 
 | 风险 | 缓解 |
 |---|---|
-| 多 worker 看不到这份内存 | 本期 Node 单进程；文档记明，不在这次拆 |
+| 多 worker 看不到这份内存 | 当前不支持同一节点地址后挂多个 worker，扩容加 Node（[ADR-7](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)） |
 | 字典只增不减 | 键是会话 id，值是两个短字符串；身份更新靠「计数为 0 时覆盖」，不靠删除 |
 | 预览不校验会话属于哪个 principal | 回收后的下一次打开使用当时的 header；不在这次改归属模型 |
 | 进程重启后第一次打开仍要等一次 embedding | 预热发生在 Runner 的 3 秒预算之前；成功后同一快照不再调用网关 |

@@ -1,6 +1,6 @@
 # Agent Permission HITL — PRD
 
-> 状态: 已确认 | 日期: 2026-09-12
+> 状态: 已完成 | 日期: 2026-10-14 | 口径: 第一阶段已验收
 
 打通 Agent 运行时的权限控制与人机交互反向通道：让工具审批、AskUserQuestion、ExitPlanMode 三类需要用户决定的 SDK 请求能送到前端、由当前接管者作答并回到同一在途 run；同时开放运行时切换 permission mode / model。本 PRD 把[决策记录](../10-决策记录/agent-permission-hitl-decisions.md)的 9 条取舍翻译成产品验收口径，不重复技术推导。
 

@@ -1,6 +1,6 @@
 # 定时触发 Agent（Scheduled Task → Agent Session）
 
-> 状态: 草稿 | 日期: 2026-09-01
+> 状态: 已完成 | 日期: 2026-10-14 | 核对: Beat poller、`run_schedule_trigger`、console 计划 CRUD 与 trigger-card 已接入底座
 
 ## 关联文档
 

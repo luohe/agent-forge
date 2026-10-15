@@ -131,3 +131,25 @@ App 是运行单元：初始化时绑定一台 Node，其后所有 Session 路�
 - 正面：运维复杂度中等，无需 K8s；接口抽象保证后续可平滑升级隔离强度或换 OpenSandbox。
 - 负面：普通 Docker 与宿主机共享内核，开放任意执行下存在逃逸风险；API Key 注入容器可能被读取；均为第一期显式接受项，安全增强阶段再处理（gVisor/Kata）。
 - 历史前置已解除：旧构建方案曾依赖缺失的 `dify-agent/`；当前 `api/Dockerfile` 已提供独立 `agent-runner` target，并使用 `api/pyproject.toml` 的 runner dependency group。镜像能否满足目标环境规格仍由 release gate 验证。
+
+---
+
+## ADR-7：扩容以增加 Node 为单位，不在同一节点地址后挂多个 worker
+
+### 背景
+
+2026-10-14 核对知识检索的 actor 反查时确认：Node 上有一份进程内状态，打开会话和容器回调必须打到同一个进程。入口 `MODE=agent_node` 执行 `python -m entrypoints.agent_node`，`main()` 只 `asyncio.run` 一次，控制面只 `TCPSite.start()` 一次。配置里没有 worker 数量。Console API 的 gunicorn worker 不跑这段代码。
+
+进程内至少包括：`_SESSION_ACTOR_KEY`、events 中继计数、`RunnerTokenStore`，以及模型代理的容器身份缓存。一个 App 实例绑定一台 node。Host 按 `nodes.internal_url` 访问它，容器的 `AGENT_NODE_CALLBACK_URL` 也是创建它的这一台。
+
+### 决策
+
+1. 扩容单位是一台 Node：新的 `AGENT_NODE_ID` 和 `AGENT_NODE_INTERNAL_URL`。新应用落到哪一台，由创建时的指定决定，见 [节点投放](./agent-node-placement-decisions.md)。已绑定的 App 留在原节点，进行中的会话不拆到另一台。
+2. 一个 `AGENT_NODE_INTERNAL_URL` 后面只跑一个 Node Agent 进程。不在该地址后挂多个 worker，也不做多进程轮询。当前功能没有这个开关。
+3. 若以后要让一个节点地址后面跑多个进程，先把上述进程内状态移出进程。那是新的设计，不是把现有进程复制几份。
+
+### 后果
+
+- 正面：打开会话、发消息和容器内检索回调落在同一进程，内存反查成立。多台 Node 不会把同一次会话拆开。
+- 负面：单台 Node 的并发上限就是这一个进程。不能靠在同一地址后加 worker 来扩。
+- 知识检索缺陷单不再把「多 worker 反查落空」当作当前缺陷，见 [身份来源不一致](../11-系统缺陷/agent-rag-retrieval-actor-provenance-inconsistent.md)。

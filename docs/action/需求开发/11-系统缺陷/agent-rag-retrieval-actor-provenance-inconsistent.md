@@ -1,4 +1,4 @@
-> 状态: 新建 | 严重度: 中 | 日期: 2026-10-12 | 核对: 2026-10-13 对照当前代码，eager 尚未改为 launch 链下发
+> 状态: 已完成 | 严重度: 中 | 日期: 2026-10-12 | 核对: 2026-10-14 eager 的 400 已修复；三条疑点都不构成缺陷；同一节点地址后不挂多个 worker
 
 # 知识库检索两种模式的 actor 身份来源不一致（eager 反向映射 / search 首消息后兜底）
 
@@ -19,21 +19,29 @@
 1. **`user_query`（eager）**：在会话 `open()`（SSE 建立）时注入 system prompt，此时走 `_session_actor` 反向查 `_SESSION_ACTOR_KEY`；
 2. **`generated_query`（search 工具）**：模型在对话中主动调 `mcp__knowledge__knowledge_base_search`，同样走 `_session_actor` 反向查。
 
-两条路径都依赖 Node 侧运行时内存字典 `_SESSION_ACTOR_KEY`。当前代码只在首条消息和首次 run 时由 `_record_session_actor` 写入（`http_surface.py` 的 `_messages`、`_runs`）。eager 发生在首消息之前，因此查不到 → 400 `unknown_session_actor`。
+两条路径都依赖 Node 侧运行时内存字典 `_SESSION_ACTOR_KEY`。修复前只在首条消息和首次 run 时由 `_record_session_actor` 写入，eager 发生在首消息之前，因此 400 `unknown_session_actor`。
 
-2026-10-13 核对：不存在 `agent-rag-retrieval-eager-open-actor-unknown.md`，工作区也没有把 actor 放进容器 launch。eager 和 search 仍共用这一次反查。本条记录的是这件架构债：两条路径对「调用方是谁」没有统一的正向来源。eager 的 400 由 [events 打开时写入 actor](../10-决策记录/agent-rag-retrieval-eager-open-actor.md) 提前写入时机来修，不在本条里改成容器自报身份。
+2026-10-14：eager 的 400 已由 events 打开时写入解决，见下方「处置」。身份仍是这一次反查，没有改成每次检索正向携带，也没有放进容器 launch。这在当前单进程 Node 上不是缺陷。
 
-## 根因（待核实）
+## 根因（已确认，属修复前）
 
-- 已确认的历史成因：容器没有 tenant/user 身份（env 只有 `app_id`，见 `node_knowledge_invoker.py` 模块 docstring）。两条路径共用 Node 上的「运行时记录 actor」：谁先发首消息，谁就是调用方。
-- 2026-10-13 核对：eager 没有改成 launch 链正向下发。`_knowledge_retrieval_call` 对 eager 和 search 仍是同一次 `_session_actor` 反查。
+容器没有 tenant/user 身份。eager 和 search 都回 Node，用 `_session_actor` 读 `_SESSION_ACTOR_KEY`。修复前这张表只在首条消息和首次 run 写入，eager 发生在那之前。修复后 events 打开时先写入，两次检索仍是同一次反查。
 
 ## 影响面
 
-- 无安全/越权风险：`_session_actor` 读的是 Node 侧由容器转发来的可信 `actor_type/actor_id`，不是前端/工具 payload 直传（`http_surface.py:676-677` 已约束）。
-- 影响是**可维护性与一致性**：`_SESSION_ACTOR_KEY` 是一处隐式运行时全局状态，承载「首消息才能补记 actor」的时序耦合，是同类时序 bug 的温床。若后续对 search 链路新增「首消息前」的检索触发点，会复现与 eager 同源的 400。
+- 修复前：已配置 `user_query` 的会话在打开时检索 400。
+- 修复后：正常打开不再因此 400。actor 来自 Host 已认证的 principal，不是容器自报。同一节点地址后不挂多个 worker，见 [ADR-7](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)。
 
 ## 处置
 
-- 本期：eager 的 400 用 [events 打开时写入](../10-决策记录/agent-rag-retrieval-eager-open-actor.md) 解决。search 继续用同一张字典，消息和 run 仍覆盖写入。字典保留。
-- 后续（**独立立项，不在本次**）：评估让 search 也在调用时显式带 actor，再移除 `_SESSION_ACTOR_KEY`。动手前先确认它是否只剩检索这一处使用方。
+已修复。eager 的 400 用 [events 打开时写入 actor](../10-决策记录/agent-rag-retrieval-eager-open-actor.md) 解决：Host 把 principal 放进 `X-Dify-Actor-Type` / `X-Dify-Actor-Id`，Node 在转给 Runner 之前写入 `_SESSION_ACTOR_KEY`。eager 和 search 读同一张表。发消息和开 run 仍立刻覆盖。字典保留，不随每次检索正向携带。
+
+### 2026-10-14 复核：三条疑点都不是要修的问题
+
+1. **后发消息会换掉检索身份。** 这是既定规则：谁发了消息，谁就是后面这次检索的调用方。只打开页面、不发消息的人换不了。同一个人先打开再发送，身份不变。`InnerKnowledgeRetrievalService` 不按用户做数据集权限过滤，换人也不改变搜到的内容。
+2. **网页用户和服务 API 用户写成同一种。** `end_user` 和 `service_end_user` 都变成 `user_from=end-user`。检索不用这个标记决定结果；查询日志按终端用户记，用户 id 仍然是各自的。`invoke_from` 没有进入 `KnowledgeRetrievalRequest`。
+3. **改模型或改权限抢在打开会话之前。** `set_model` / `set_permission_mode` 要求调用人已经发过消息并持有接管权（`RedisTakeoverRegistry`，生产在 `agent_runtime_composition` 装配）。发消息时身份已经写入，会话也已经打开。之后改模型不会再跑一次知识预置。没发过消息的请求在 facade 被拒绝，到不了 Runner。
+
+### 进程内反查
+
+`_SESSION_ACTOR_KEY` 留在 Node 进程里。当前功能不支持在同一个节点地址后面挂多个 worker，扩容是加一台 Node。条件与原因记在 [ADR-7](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)。本缺陷不再把这当作未修复项。

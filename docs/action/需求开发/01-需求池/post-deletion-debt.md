@@ -15,18 +15,19 @@
 
 ## P0：Webhook Trigger 对接 AgentForge Runtime
 
-**当前状态：** 路由 + 模型 + 配额壳已保留，执行逻辑已移除。
+> 状态: 已完成 | 日期: 2026-10-14
 
-**退出条件：** AgentForge runtime 支持 webhook 触发的 agent 执行。
+**当前状态：** 已由 [webhook-trigger-agent](./webhook-trigger-agent.md) 收口。入站路由校验后返回 202，`run_webhook_trigger` 经 `SystemTriggeredSessionService` 唤起会话。下文清单是立项时的缺口，保留备查。
 
-**需要做的：**
+**退出条件：** AgentForge runtime 支持 webhook 触发的 agent 执行。已满足。
 
-- `api/services/trigger/webhook_service.py` 中 `trigger_workflow_execution` 目前抛 `NotImplementedError`，需替换为 AgentForge runtime 调用
-- 确认 `WebhookTriggerData` 输入格式是否适配 AgentForge（可能需要重新定义）
-- `sync_webhook_relationships` 中 `TRIGGER_WEBHOOK_NODE_TYPE = ""`（空字符串），需要在 AgentForge agent graph 就绪后更新为实际 node type
-- `sync_webhook_when_app_created.py` 事件处理器目前调用空操作的 `sync_webhook_relationships`，需在 graph 更新后生效
+**立项时需要做的（已落地）：**
 
-**保留的可复用基础设施：**
+- `trigger_workflow_execution` 不再抛 `NotImplementedError`，改为派发 `run_webhook_trigger`
+- 入站 payload 经 `TriggerContext` 进入底座，不再单独维护 `WebhookTriggerData`
+- webhook 关系同步不再依赖空的 workflow node type
+
+**当时保留、现已复用的基础设施：**
 
 - `/triggers/webhook/<id>` 和 `/triggers/webhook-debug/<id>` 路由
 - `WorkflowWebhookTrigger` 数据模型和数据库表
@@ -52,7 +53,9 @@
 
 ## P2：Trigger Controller Plugin 处理链
 
-**当前状态：** `/triggers/plugin/<endpoint_id>` 路由已修复，只保留 `TriggerSubscriptionBuilderService`。
+> 状态: 已完成 | 日期: 2026-10-14
+
+**当前状态：** 已由 [plugin-trigger-agent](./plugin-trigger-agent.md) 收口。
 
 **退出条件：** AgentForge 需要插件触发（非 webhook 类型）时，需要新增 handler 到处理链。
 

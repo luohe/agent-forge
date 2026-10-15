@@ -1,4 +1,4 @@
-> 状态: 已修复 | 严重度: 高 | 日期: 2026-10-14
+> 状态: 已完成 | 严重度: 高 | 日期: 2026-10-14 | 修复: `a002d817`
 
 # 已发布 Agent 在 Preview 保存配置后，不点发布也会进入生产
 
@@ -182,7 +182,7 @@ sequenceDiagram
 
 ### 修复落地
 
-代码已按上面的行为改完，尚未提交。
+已完成，提交 `a002d817`（保存草稿不再改写已发布运行时）。
 
 - 保存写共享草稿并重算脏标记：`api/services/agent_roster_service.py` 的 `save_composer`。发布才新建快照并移动指针：同文件 `publish_agent`。
 - 按角色解析：`api/services/agent_runtime_resolver.py` 的 `load_desired_config`。预览读草稿，没有草稿时回退到当前快照。生产只在 `active_config_has_model` 为真时读 `active_config_snapshot_id`。

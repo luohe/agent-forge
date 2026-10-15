@@ -1,4 +1,4 @@
-> 状态: 新建 | 严重度: 中 | 日期: 2026-10-02
+> 状态: 新建 | 严重度: 中 | 日期: 2026-10-02 | 处置方向: 2026-10-15 改为创建时指定节点，不按自动打分修复
 
 # 多台 Agent node 在线时，新实例总是落到最近更新的一台
 
@@ -34,7 +34,11 @@
 
 ## 处置
 
-先记录，暂不改代码。改动面小：只换创建实例时的调度器。`refresh_config` 对已有可服务实例走 `node_recreate`，沿用行上的 `node_id`，不重新 `pick_node`，因此配置重建不用迁移。
+不再按自动打分修复。创建时由操作者指定节点，资源校验和已有应用的处理见 [创建 Agent 应用时指定节点](../02-PRD/agent-node-placement.md)。`refresh_config` 对已有可服务实例走 `node_recreate`，沿用行上的 `node_id`，不重新 `pick_node`。
+
+以下是原先的自动调度设想，保留作对照，不实施：
+
+先记录，暂不改代码。改动面小：只换创建实例时的调度器。
 
 不能把 `PgNodeScheduler` 直接换成 `AgentNodeScheduler`。创建任务跑在同步 Celery worker 里，而 `RedisRuntimeState.get_online_nodes` 是异步方法。修复时要为同一批心跳键补同步读取。现成打分也不够，需要在同一次选择里补上活跃应用数、CPU、内存和 20 GB 下限。
 

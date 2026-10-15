@@ -24,5 +24,5 @@
 
 - eager 和 search 仍共用一次反查。差别只是 eager 的写入提前到 events 打开、且当时没有别的中继。
 - 预览归属 `PreviewAppScopedSessionOwnership.require` 不绑定 principal。会话被回收后，下一个打开 events 的人会成为 actor。这是当前归属模型下的结果，不是这张字典新开的跨应用通道。键里有 `app_id` 和 `role`。
-- Node 仍是单进程。拆成多个 worker 后，events 和 tool-call 可能打到不同进程，反查会再次落空。那时候再考虑把字典移出进程，不在本期。
+- 一个节点地址后面不挂多个 worker。扩容条件见 [ADR-7](./claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-7扩容以增加-node-为单位不在同一节点地址后挂多个-worker)。本期不把 `_SESSION_ACTOR_KEY` 移出进程。
 - 第一条连接一直不断、中间没有新消息时，旁观者不能换 actor。连接都断了之后，下一次打开会换。

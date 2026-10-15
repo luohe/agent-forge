@@ -1,6 +1,6 @@
 # App 容器运行时发布门禁（目标环境真实 E2E）
 
-> 状态: 草稿 | 优先级: P1 | 日期: 2026-09-02
+> 状态: 已废弃 | 优先级: P1 | 日期: 2026-10-14 | 口径: 不是产品需求。目标环境门禁改由缺陷 [agent-app-runtime-release-gate](../11-系统缺陷/agent-app-runtime-release-gate.md) 跟进
 
 ## 一句话
 

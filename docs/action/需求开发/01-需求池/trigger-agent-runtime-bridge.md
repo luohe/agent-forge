@@ -1,6 +1,6 @@
 # Trigger → Agent Runtime 桥接（事件触发 Agent Session 的统一底座）
 
-> 状态: 草稿 | 日期: 2026-09-01
+> 状态: 已完成 | 日期: 2026-10-04 | 核对: 2026-10-14
 
 ## 关联文档
 
@@ -9,8 +9,10 @@
 - 债务来源: [post-deletion-debt](./post-deletion-debt.md)（trigger 执行链「管理层 preserve、执行层 stub」的退出条件）
 - 依赖前置: 完整 Session 管理（列表/删除/TTL 等，待在 app-runtime 下重新立项；最小多轮 + resume 已由迁移主线落地）、[agent-config-injection](./agent-config-injection.md)（容器按 agent 配置运行）
 - 承接触发源: [schedule-trigger-agent](./schedule-trigger-agent.md)（定时触发）、[webhook-trigger-agent](./webhook-trigger-agent.md)（入站 webhook 触发）
-- PRD: 待创建
-- TRD: 待创建（技术路线交由 TRD 探索后确定）
+- PRD: [trigger-agent-runtime-bridge](../02-PRD/trigger-agent-runtime-bridge.md)
+- TRD: [trigger-agent-runtime-bridge-backend](../03-TRD/trigger-agent-runtime-bridge-backend.md)
+- 任务拆解: [trigger-agent-runtime-bridge](../07-任务拆解与排期/trigger-agent-runtime-bridge.md)（A–E 已落地）
+- 测试验收: [trigger-agent-runtime-bridge](../08-测试验收/trigger-agent-runtime-bridge.md)
 
 ---
 

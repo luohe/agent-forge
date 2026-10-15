@@ -1,6 +1,6 @@
 # Agent Node 内嵌模型代理
 
-> 状态: 进行中 | 优先级: P0 | 日期: 2026-09-17
+> 状态: 已完成 | 优先级: P0 | 日期: 2026-10-14 | 口径: 第一阶段已验收
 
 ## 关联文档
 
@@ -50,7 +50,9 @@
 
 代码已包含 Node 内嵌 listener、专用 identity network、Docker peer identity、当前快照 JOIN 校验、精确凭据仓储、只接 Aihubmix 的 LiteLLM、容器 Provider env 拒绝和 Snapshot/发布 `credential_ref` 门禁。LiteLLM 是 Node 内嵌直接依赖，不存在独立 Gateway/LiteLLM 服务，也不接入 Dify 模型沙箱。
 
-## 未完成退出条件
+## 后续环境项
+
+第一阶段已于 2026-10-14 验收并关单。下列项不阻塞本需求完成：
 
 - [ ] 真实 Aihubmix 流式工具任务通过。非 Aihubmix Provider 被模型代理拒绝。
 - [ ] 真实容器负向验证 env、`/proc`、inspect、日志和 workspace 均无 Provider secret。

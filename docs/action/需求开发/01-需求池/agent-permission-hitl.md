@@ -1,6 +1,6 @@
 # Agent 权限模式与 HITL 双向通道
 
-> 状态: 开发中 | 日期: 2026-09-01 | 事实校准: 2026-09-12
+> 状态: 已完成 | 日期: 2026-10-14 | 口径: 第一阶段已验收 | 事实校准: 2026-10-15
 
 ## 关联文档
 
@@ -29,7 +29,9 @@
   - `allowed_tools`：其中无需交互、自动批准的子集；
   - `disallowed_tools`：明确禁止的工具；
   - `can_use_tool`：仅当权限判定仍需要交互时回调，不是每次工具调用的观察器。
-- 当前危险工具不进入 `allowed_tools`，会按 permission mode 进入 `can_use_tool`；只读工具与平台 always-on 工具保留静默批准语义。
+- 未配置 `sdk.auto_approved_tools` 时，危险工具不进入 SDK 自动批准子集，会按 permission mode 进入 `can_use_tool`；只读工具与平台 always-on 工具保留静默批准。编辑器可以显式改这个子集，包括把危险工具勾成自动批准，或把自动批准清成空列表。
+- 新会话的启动模式存在 `AgentSoulSdkConfig.permission_mode`，类型是 `LaunchPermissionMode`，默认 `"default"`。集合包含 `dontAsk`，供无人值守 Agent 拒绝未预先批准的操作。容器在该字段缺失时仍回退到 `bypassPermissions`。
+- 会话进行中的切换菜单是 `SessionPermissionMode`：`default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`。不提供 `dontAsk`。已经以 `dontAsk` 启动的会话会显示这个模式，用户可以切走，但不能在会话中再切回去。
 - `AskUserQuestion` 与计划模式工具已解除过滤：白名单仅展示 `EnterPlanMode`（“计划模式”），运行时按依赖注入隐藏的 `ExitPlanMode`；不兼容旧的仅保存 `ExitPlanMode` 配置。
 - System / rate-limit notice 的后端中性消息、SSE 映射已有**部分实现**；仍需核对前端消费、提示体验和端到端覆盖，不能继续写成“Layer 1 全部静默丢弃”，也不能宣称全链路已完成。
 - 旧 Workflow 的 `pending_form_id` / `pending_tool_call_id` 属已删除链路的遗留建模，只能参考“暂停/恢复”概念，不能作为可复用的当前生产骨架或实现依赖。
@@ -75,7 +77,7 @@
 
 ## 待决策
 
-- permission 可选集合与会话当前值的 schema、默认值、持久化位置和租户边界。
+- 启动默认模式已落在 `sdk.permission_mode`，会话中可切换的集合已落在 `SessionPermissionMode`。租户级默认、以及 published 终端用户还能在哪些模式里选，仍未单独立项。
 - 平台强制 `disallowed_tools` 与编辑者工具选择的合并优先级。
 - 审批超时、断连、重连、重复回答、并发请求和 session 恢复语义。
 - `set_permission_mode` 在 0.2.152 本地 wheel 中是否可用于活会话热切，以及其与挂起审批的竞态行为。
