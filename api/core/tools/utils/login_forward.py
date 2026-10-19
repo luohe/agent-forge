@@ -84,7 +84,7 @@ def strip_ctrl(value: str) -> str:
 def _parse_forward(raw: Any) -> str:
     if isinstance(raw, str):
         v = strip_ctrl(raw)
-        return v if v else "all"
+        return v or "all"
     return "all"
 
 

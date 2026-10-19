@@ -640,7 +640,7 @@ def _tool_result_text(messages: list[Any]) -> dict[str, Any]:
 def _delete_login_run_binding(
     app: web.Application,
     tenant_id: str,
-    key: "RuntimeInstanceKey",
+    key: RuntimeInstanceKey,
     *,
     session_id: str | None,
 ) -> None:
@@ -682,7 +682,7 @@ def _login_forward_error_text(tool_name: str, exc: Exception) -> str:
     return f"工具 {tool_name} 没有可用登录态，请从登录入口重新进入本站后再试"
 
 
-def _login_forward_spec(session, tenant_id: str, provider_id: str) -> tuple[list["LoginForwardDeclaration"], dict] | None:
+def _login_forward_spec(session, tenant_id: str, provider_id: str) -> tuple[list[LoginForwardDeclaration], dict] | None:
     """Read a Dify API tool provider's OpenAPI schema once, returning (declarations, root).
 
     Returns ``None`` when the provider is missing, unparseable, or carries no login
@@ -690,16 +690,16 @@ def _login_forward_spec(session, tenant_id: str, provider_id: str) -> tuple[list
     change for normal tools). Parsing one schema yields both the declaration list
     and the root (for ``servers`` allowlist), avoiding a second DB read.
     """
+    from sqlalchemy import select
     from yaml import safe_load
 
     from core.tools.utils.login_forward import parse_login_forward
     from models.tools import ApiToolProvider
-    from sqlalchemy import select
 
     schema = session.scalar(
         select(ApiToolProvider.schema).where(
             ApiToolProvider.tenant_id == tenant_id,
-            ApiToolProvider.name == provider_id,
+            ApiToolProvider.id == provider_id,
         )
     )
     if not schema:
@@ -725,7 +725,7 @@ def _attach_login_forward_context(
     tenant_id: str,
     provider_id: str,
     tool_name: str,
-    key: "RuntimeInstanceKey",
+    key: RuntimeInstanceKey,
 ) -> None:
     """Attach a ``LoginForwardContext`` to an ``ApiTool`` for a login-state tool call.
 
@@ -768,6 +768,10 @@ def _attach_login_forward_context(
     if not binding or not binding.get("user_token"):
         return
 
+    logger.info(
+        "login-forward attach ok tenant_id=%s session_id=%s tool=%s token_first4=%s",
+        tenant_id, session_id, tool_name, str(binding["user_token"])[:4],
+    )
     tool._login_forward_ctx = LoginForwardContext(
         tenant_id=tenant_id,
         user_id=user_id,

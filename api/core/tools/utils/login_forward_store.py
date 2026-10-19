@@ -85,6 +85,8 @@ def read_run_binding(tenant_id: str, session_id: str) -> dict[str, Any] | None:
     raw = redis_client.get(_run_binding_key(tenant_id, session_id))
     if raw is None:
         return None
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8")
     if isinstance(raw, str):
         try:
             return json.loads(raw)

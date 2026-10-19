@@ -67,7 +67,7 @@ class LoginForwardCrypto:
     @staticmethod
     def user_token_digest(user_token: str, tenant_id: str, user_id: str, tool_key: str) -> bytes:
         """身份绑定 digest（非高熵源）。"""
-        msg = f"{tenant_id}\x00{user_id}\x00{tool_key}".encode("utf-8")
+        msg = f"{tenant_id}\x00{user_id}\x00{tool_key}".encode()
         return hmac.new(user_token.encode("utf-8"), msg, hashlib.sha256).digest()
 
     def derive_key(self, user_token: str, tenant_id: str, user_id: str, tool_key: str) -> bytes:
@@ -115,4 +115,4 @@ class LoginForwardCrypto:
 
     @staticmethod
     def _aad(tenant_id: str, user_id: str, tool_key: str) -> bytes:
-        return f"{tenant_id}\x00{user_id}\x00{tool_key}".encode("utf-8")
+        return f"{tenant_id}\x00{user_id}\x00{tool_key}".encode()
