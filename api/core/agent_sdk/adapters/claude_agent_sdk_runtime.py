@@ -400,7 +400,7 @@ def build_options(
     mcp_servers: dict[str, Any] = {}
     dify_invoker = request.dify_tool_invoker
     if request.dify_tools and dify_invoker is not None:
-        dify_tools = _build_dify_sdk_tools(request.dify_tools, dify_invoker)
+        dify_tools = _build_dify_sdk_tools(request.dify_tools, dify_invoker, session_id=request.session_id)
         mcp_servers = {"dify_tools": create_sdk_mcp_server("dify_tools", tools=dify_tools)}
         # Dify tools are auto-approved (ADR 决策 2): a whole-tool allow entry is a
         # static, non-interceptable approval, matching the "全直接执行" contract.

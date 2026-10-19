@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Iterator
 from typing import Any, Literal
 from uuid import UUID
@@ -174,6 +175,42 @@ def _runtime_request(current_user: Account, agent_id: UUID) -> RuntimeRequest:
     )
 
 
+def _maybe_write_login_run_binding(current_user: Account, agent_id: UUID, session_id: str) -> None:
+    """登录态转发出站阶段 3：发消息前把入站凭证写入运行绑定键（如适用）。
+
+    仅当该 app 使用了带 ``x-login-exchange``/``x-login-forward`` 的工具且本次入站
+    请求携带 ``userToken`` 时写入；否则零改动。失败只记日志、不阻断发消息。
+    """
+    try:
+        from services.agent_runtime_resolver import resolve_preview_agent_app
+        from services.login_forward_entry_service import maybe_write_run_binding, resolve_entry_declarations
+        from core.db.session_factory import session_factory
+
+        tenant_id = current_user.current_tenant_id
+        if not tenant_id:
+            return
+        with session_factory.create_session() as session:
+            resolved = resolve_preview_agent_app(
+                session=session, tenant_id=tenant_id, agent_id=str(agent_id)
+            )
+            if resolved is None:
+                return
+            _, app = resolved
+            app_id = str(app.id)
+        declarations = resolve_entry_declarations(tenant_id, app_id)
+        maybe_write_run_binding(
+            tenant_id=tenant_id,
+            session_id=session_id,
+            cookies=request.cookies.to_dict(),
+            headers=request.headers,
+            declarations=declarations,
+        )
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "login-state-forward run-binding write skipped (non-fatal)"
+        )
+
+
 def _validate_message(payload: PreviewMessagePayload) -> None:
     if message_text_exceeds_limit(payload):
         raise MessageTooLargeHTTPError()
@@ -278,6 +315,7 @@ class PreviewSessionMessagesApi(Resource):
     def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
         payload = PreviewMessagePayload.model_validate(request.get_json() or {})
         _validate_message(payload)
+        _maybe_write_login_run_binding(current_user, agent_id, str(session_id))
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().send(
                 _runtime_request(current_user, agent_id),

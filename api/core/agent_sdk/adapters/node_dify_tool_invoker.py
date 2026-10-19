@@ -47,8 +47,15 @@ class NodeDifyToolInvoker:
         self._attempts = attempts
         self._timeout_seconds = timeout_seconds
 
-    async def __call__(self, descriptor: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
-        """Invoke one tool; returns the SDK ``{"content":[...]}`` (or ``is_error``) payload."""
+    async def __call__(
+        self, descriptor: dict[str, Any], args: dict[str, Any], session_id: str | None = None
+    ) -> dict[str, Any]:
+        """Invoke one tool; returns the SDK ``{"content":[...]}`` (or ``is_error``) payload.
+
+        ``session_id`` is optional and only carried so the Node can attribute a
+        login-state tool call to the real requesting actor (same mechanism as the
+        knowledge invoker). The container never sends ``tenant_id``.
+        """
         payload: dict[str, Any] = {
             "provider_type": descriptor.get("provider_type"),
             "provider_id": descriptor.get("provider_id"),
@@ -59,6 +66,8 @@ class NodeDifyToolInvoker:
             "instance_id": self._instance_id,
             "generation": self._generation,
         }
+        if session_id is not None:
+            payload["session_id"] = session_id
         headers = {"Authorization": f"Bearer {self._token}"}
         last_status: int | None = None
         for attempt in range(self._attempts):

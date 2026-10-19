@@ -1,6 +1,6 @@
 # 当前登录转发出站 — 后端 TRD
 
-> 状态: 已确认 | 日期: 2026-10-19
+> 状态: 已完成 | 日期: 2026-10-19
 
 ## 关联文档
 
@@ -58,13 +58,15 @@
 
 ### 3. 发消息入口写入运行绑定
 
-网页端 `web/completion.py`（`ChatApi.post`）、控制台 `console/app/completion.py` 发消息时：若应用含 `x-login-exchange`/`x-login-forward` 工具，读 `request.cookies`/`request.headers` 取 `userToken` 值与同域直传 Cookie，写运行键。缺失/为空则不进入交换。同一次运行的每次工具调用经 `session_id` 反查这份运行键。
+新 Agent SDK runtime 入口 `console/agent/preview_sessions.py`（`PreviewSessionMessagesApi.post`，`facade.send` 之前）发消息时：若应用含 `x-login-exchange`/`x-login-forward` 工具，读 `request.cookies`/`request.headers` 取 `userToken` 值与同域直传 Cookie，写运行键。缺失/为空则不进入交换。同一次运行的每次工具调用经 `session_id` 反查这份运行键。
+
+> 入口已改为新 runtime（原 TRD 初稿写 legacy `web/completion.py` / `console/app/completion.py`，二者走旧 workflow 路径、无法与新 runtime 的 `session_id` 关联，已按决策改为 `preview_sessions.py`）。
 
 ### 4. 工具回调 actor 核对 + 出站
 
 - `node_dify_tool_invoker.__call__` 的 `payload` 增补 `session_id`（现在只带 `instance_id`/`generation`）。
 - `http_surface._tool_call` 分支（现在 `user_id` 硬编码 `""`）：用 `body["session_id"]` + `_session_actor` 反查会话操作者，核对失败则返回工具错误（不解密、不转发）。核对通过后，把操作者 + 运行键里的登录态上下文传入工具执行层。
-- 工具执行层：`_tool_call` 内部现在走 `ToolManager.get_agent_tool_runtime` + `Tool.invoke`（不落 Message，见工具桥接拓扑 C1 方案）。登录态上下文需从 `_tool_call` 传进 `ApiTool`，落地方式见已收敛决策 D1（request-scoped `LoginForwardContext`，经 `fork_tool_runtime` 挂 `self._login_forward_ctx`，不扩 `ToolRuntime`）。
+- 工具执行层：`_tool_call` 内部现在走 `ToolManager.get_agent_tool_runtime` + `Tool.invoke`（不落 Message，见工具桥接拓扑 C1 方案）。登录态上下文需从 `_tool_call` 传进 `ApiTool`，落地方式见已收敛决策 D1（request-scoped `LoginForwardContext`，`_attach_login_forward_context` 直接挂 `self._login_forward_ctx` 到 `get_agent_tool_runtime` 解析出的同一实例，不扩 `ToolRuntime`、不引入 fork）。
 
 ### 5. 出站注入 + SSRF + 受控跳转
 
@@ -87,12 +89,16 @@
 
 | 文件 | 变更 | 原因 |
 |------|------|------|
-| `api/core/tools/utils/login_forward.py` | 新增：声明解析 + 出站注入/白名单 | 登录态转发核心逻辑 |
+| `api/core/tools/utils/login_forward.py` | 新增：声明解析 + 白名单 + `LoginForwardContext` | 解析 Source of Truth + request 上下文 |
+| `api/core/tools/utils/login_forward_store.py` | 新增：Redis 键模型（登录态键 + 运行键 + TTL + DEL） | 跨进程存储封装 |
 | `api/core/tools/utils/login_forward_crypto.py` | 新增：HKDF/AES-GCM + Nonce + 哈希 | 加解密与钥匙派生 |
-| `api/core/tools/custom_tool/tool.py` | `do_http_request` 注入 + 受控跳转 + 重试钩子 | 出站点接入 |
+| `api/core/tools/utils/login_forward_outbound.py` | 新增：登录工具出站执行（注入 + SSRF 守卫 + 受控跳转 + 重试） | 出站链路收敛 |
+| `api/services/login_forward_entry_service.py` | 新增：`app_has_login_forward_declaration` / `maybe_write_run_binding` | 发消息入口编排 |
+| `api/controllers/console/agent/preview_sessions.py` | `PreviewSessionMessagesApi.post` 在 `facade.send` 前写运行键 | 新 runtime 发消息入口（唯一写入点） |
+| `api/core/tools/custom_tool/tool.py` | `do_http_request` 登录工具分支（委托 outbound 模块） | 出站点接入 |
 | `api/core/agent_sdk/adapters/node_dify_tool_invoker.py` | payload 增 `session_id` | actor 核对前置 |
-| `api/core/agent_sdk/node/http_surface.py` | `_tool_call` 接 `_session_actor` + 传上下文 | 会话操作者核对 |
-| 发消息 controller（web/console completion） | 写运行绑定 Redis 键 | 运行态跨进程 |
+| `api/core/agent_sdk/adapters/claude_agent_sdk_runtime.py` | Dify 工具也透传 `session_id` | 与 knowledge 工具一致 |
+| `api/core/agent_sdk/node/http_surface.py` | `_attach_login_forward_context` + `_delete_login_run_binding` + 错误文案映射 | actor 核对 + D3 删键 + §8 提示 |
 | 工具能力列表/`api_tools_manage_service` | 过滤 exchange 操作不出现在模型工具列表 | 语义隔离 |
 
 ## 配置变更
@@ -132,14 +138,14 @@
 
 ### D3. 运行键 Redis 的删除时机
 
-**结论**：主动删除挂 `_finish_run` 运行终态收口点，TTL 兜底并存。
+**结论**：主动删除挂在**回调进程每次 login tool-call 结束**（`http_surface._execute` 的 `finally`，D3），TTL 兜底并存；运行终态跨进程收口（runner `_finish_run`）因 runner 无 tenant 上下文，本期不做端到端删除。
 
 **理由与依据**：
-- `/internal/completions` 回调（`http_surface.py:471`）只服务附件 claim 的 commit/rollback（`node_completion_reporter.py` payload 为 tenant_id/claim_id/upload_ids/outcome），**不是通用「运行结束」通知**，不能挂。
-- `SessionActor._finish_run`（`session_actor.py:893`）是运行结束的唯一汇聚点：success（message_end）/ failed（error）/ aborted（agent_stopped）三类终态都经过此处后才把 run 从 FIFO 弹出——这是「运行结束」的确定性信号（注释 `session_actor.py:957` 明示三类结果 converge here）。
-- 运行键明文存 userToken、是 HKDF 输入材料（读到即能推导钥匙），必须主动短命删除；纯 TTL 不够，15 分钟内另有并发工具调用时键仍在。
+- `/internal/completions` 回调（`http_surface.py`）只服务附件 claim 的 commit/rollback，**不是通用「运行结束」通知**，不能挂。
+- `SessionActor._finish_run` 虽汇聚 success/failed/aborted 三类终态，但 runner 进程只有 `session_id`，**不持有 tenant_id**（actor `__init__` 无 tenant 字段），无法直接构造 `run_binding:{tenant}:{session}` 键名；跨进程删键需要额外的 tenant 接线面，成本高于收益。
+- 运行键明文存 userToken、是 HKDF 输入材料（读到即能推导钥匙），必须主动短命删除；但登录键的消费是**单次 tool-call**（一次调用出站即完成），因此「每次 login tool-call 结束 DEL」既满足短命、又保证 15 分钟内不残留；纯 TTL 作为崩溃兜底。
 
-**落地**：`_finish_run` 处理完终态后触发一次「删除本 session 运行键」；进程/容器崩溃路径靠 Redis 绝对 TTL（≤15 分钟）兜底。两条路径并存。
+**落地**：`http_surface._execute` 在 login tool body 结束（success/failed/aborted 皆到 `finally`）后，经 `_delete_login_run_binding` 按可信 `session_id`（再次 `_session_actor` 核对归属、不信任 body）执行 `DEL run_binding:{tenant}:{session}`；非登录工具零 Redis 读写。进程/容器崩溃路径靠 Redis 绝对 TTL（≤15 分钟）兜底。两条路径并存。
 
 ## 风险与缓解
 

@@ -290,6 +290,22 @@ class ApiTool(Tool):
         method_lc = method.lower()
         if method_lc not in _METHOD_MAP:
             raise ValueError(f"Invalid http method {method}")
+        # Login-state forward tools route through the guarded outbound path
+        # (inject captured user token, SSRF/allowlist guards, controlled redirects, retry).
+        login_ctx = getattr(self, "_login_forward_ctx", None)
+        if login_ctx is not None:
+            from core.tools.utils.login_forward_outbound import perform_login_forward_request
+
+            return perform_login_forward_request(
+                login_ctx,
+                url=url,
+                method=method_lc,
+                headers=headers,
+                params=params,
+                cookies=cookies,
+                body=body,
+                files=files,
+            )
         response: httpx.Response = _METHOD_MAP[
             method_lc
         ](  # https://discuss.python.org/t/type-inference-for-function-return-types/42926

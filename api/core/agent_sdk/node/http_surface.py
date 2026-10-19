@@ -637,6 +637,149 @@ def _tool_result_text(messages: list[Any]) -> dict[str, Any]:
     return {"content": content}
 
 
+def _delete_login_run_binding(
+    app: web.Application,
+    tenant_id: str,
+    key: "RuntimeInstanceKey",
+    *,
+    session_id: str | None,
+) -> None:
+    """Release a run-binding key after a login tool call has settled (D3).
+
+    Ownership binding is re-checked: the session id is only trusted when the
+    recorded actor confirms it, and only its own (tenant, session) key is deleted.
+    Deletion is best-effort — a crash leaves the key to the write-side TTL.
+    """
+    from core.tools.utils.login_forward_store import delete_run_binding
+
+    if not isinstance(session_id, str) or not session_id:
+        return
+    if _session_actor(app, key, session_id) is None:
+        return
+    try:
+        delete_run_binding(tenant_id, session_id)
+    except Exception:
+        logger.warning("login-state run-binding delete failed for session %s", session_id, exc_info=True)
+
+
+def _login_forward_error_text(tool_name: str, exc: Exception) -> str:
+    """Map a login-state tool failure to the PRD §8 user-facing wording.
+
+    Never returns the raw exception text or a stack trace; sensitive values
+    (userToken / Nonce / 平台盐) are never interpolated.
+    """
+    from core.tools.errors import ToolSSRFError
+
+    if isinstance(exc, ToolSSRFError):
+        return f"工具 {tool_name} 的目标地址未通过 SSRF 安全检查，已拒绝访问"
+
+    message = str(exc)
+    lowered = message.lower()
+    if "allowlist" in lowered or "允许名单" in message or "不在允许名单" in message:
+        return f"工具 {tool_name} 的目标地址不在允许名单内，已拒绝访问"
+    if "重试" in message or "retries" in lowered or "retry" in lowered:
+        return f"工具 {tool_name} 在重新交换登录态后仍然失败，请稍后再试"
+    return f"工具 {tool_name} 没有可用登录态，请从登录入口重新进入本站后再试"
+
+
+def _login_forward_spec(session, tenant_id: str, provider_id: str) -> tuple[list["LoginForwardDeclaration"], dict] | None:
+    """Read a Dify API tool provider's OpenAPI schema once, returning (declarations, root).
+
+    Returns ``None`` when the provider is missing, unparseable, or carries no login
+    declaration — the caller treats ``None`` as "not a login tool" (zero behavior
+    change for normal tools). Parsing one schema yields both the declaration list
+    and the root (for ``servers`` allowlist), avoiding a second DB read.
+    """
+    from yaml import safe_load
+
+    from core.tools.utils.login_forward import parse_login_forward
+    from models.tools import ApiToolProvider
+    from sqlalchemy import select
+
+    schema = session.scalar(
+        select(ApiToolProvider.schema).where(
+            ApiToolProvider.tenant_id == tenant_id,
+            ApiToolProvider.name == provider_id,
+        )
+    )
+    if not schema:
+        return None
+    try:
+        root = safe_load(schema)
+    except Exception:
+        return None
+    if not isinstance(root, dict):
+        return None
+    declarations = parse_login_forward(root)
+    if not declarations:
+        return None
+    return declarations, root
+
+
+def _attach_login_forward_context(
+    *,
+    request: web.Request,
+    body: dict[str, Any],
+    tool: Any,
+    session,
+    tenant_id: str,
+    provider_id: str,
+    tool_name: str,
+    key: "RuntimeInstanceKey",
+) -> None:
+    """Attach a ``LoginForwardContext`` to an ``ApiTool`` for a login-state tool call.
+
+    Non-login tools return immediately with no mutation (验收第 9 条：未声明工具行为
+    不变). For login tools this:
+
+     1) reads the provider's OpenAPI schema once via :func:`_login_forward_spec`;
+     2) verifies the calling actor from ``body["session_id"]`` + ``_session_actor``
+        (never trusts the callback body; actor was recorded at message/run entry);
+     3) reads the run-binding key for this (tenant, session) to recover the userToken;
+     4) builds the context and attaches it as ``tool._login_forward_ctx``.
+
+    When the actor cannot be verified, or ``session_id`` is missing/empty, the
+    context is left unattached and no tool mutation happens — the tool body then
+    cannot decrypt/forward, which the outbound guard reports as
+    ``unknown_session_actor`` / ``login_forward_denied`` at request time.
+    """
+    from core.tools.custom_tool.tool import ApiTool
+    from core.tools.utils.login_forward import LoginForwardContext, build_allowlist
+    from core.tools.utils.login_forward_store import read_run_binding
+
+    if not isinstance(tool, ApiTool):
+        return
+
+    spec = _login_forward_spec(session, tenant_id, provider_id)
+    if spec is None:
+        return
+    declarations, root = spec
+
+    session_id = body.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return
+
+    actor = _session_actor(request.app, key, session_id)
+    if actor is None:
+        return
+    actor_type, user_id = actor
+
+    binding = read_run_binding(tenant_id, session_id)
+    if not binding or not binding.get("user_token"):
+        return
+
+    tool._login_forward_ctx = LoginForwardContext(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        actor_type=actor_type,
+        session_id=session_id,
+        user_token=binding["user_token"],
+        declaration=declarations[0],
+        allowlist=build_allowlist(root),
+        tool_key=f"{provider_id}\x00{tool_name}",
+    )
+
+
 async def _tool_call(request: web.Request) -> web.Response:
     """Execute one Dify tool on behalf of a container's ``@tool`` handler.
 
@@ -690,14 +833,44 @@ async def _tool_call(request: web.Request) -> web.Response:
                 user_id=None,
                 invoke_from=InvokeFrom.DEBUGGER,
             )
-            messages: list[Any] = []
-            for message in tool.invoke(
+            _attach_login_forward_context(
+                request=request,
+                body=body,
+                tool=tool,
                 session=session,
-                user_id="",
-                tool_parameters=tool_parameters,
-                app_id=key.app_id,
-            ):
-                messages.append(message)
+                tenant_id=tenant_id,
+                provider_id=provider_id,
+                tool_name=tool_name,
+                key=key,
+            )
+            is_login_tool = getattr(tool, "_login_forward_ctx", None) is not None
+            try:
+                messages: list[Any] = []
+                for message in tool.invoke(
+                    session=session,
+                    user_id="",
+                    tool_parameters=tool_parameters,
+                    app_id=key.app_id,
+                ):
+                    messages.append(message)
+            except Exception as exc:
+                if is_login_tool:
+                    return {
+                        "content": [{"type": "text", "text": _login_forward_error_text(tool_name, exc)}],
+                        "is_error": True,
+                    }
+                raise
+            finally:
+                # D3: tool-call-end DEL — release the run-binding key once the login
+                # tool body has settled (success/failed/aborted all converge here).
+                # Only login tools carry the key; normal tools pay no Redis round-trip.
+                if is_login_tool:
+                    _delete_login_run_binding(
+                        request.app,
+                        tenant_id,
+                        key,
+                        session_id=body.get("session_id"),
+                    )
         return _tool_result_text(messages)
 
     try:

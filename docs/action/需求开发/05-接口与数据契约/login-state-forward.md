@@ -1,6 +1,6 @@
 # 当前登录转发出站 — 接口与数据契约
 
-> 状态: 草稿 | 日期: 2026-10-19
+> 状态: 已完成 | 日期: 2026-10-19
 
 ## 关联文档
 
@@ -83,12 +83,12 @@ TTL:   第 6 节逐项到期取最早，且 ≤ 工具配置上限
 ```
 键名:  run_binding:{tenant}:{session}
 值:    userToken（明文）；同域直传时另存这次请求的 Cookie
-TTL:   运行结束主动删 + 绝对上限 TTL（建议 ≤ 15 分钟）兜底
-写入:  发消息入口（Flask 层），仅在应用含声明且 userToken 非空时
-删除:  主动（回调进程每次 tool-call 结束 DEL + SessionActor._finish_run / 等价运行终态收口）+ TTL 兜底
+TTL:   绝对上限 TTL（≤ 15 分钟）兜底；主动删除见「删除」行
+写入:  发消息入口（Console 层，`console/agent/preview_sessions.py`），仅在应用含声明且 userToken 非空时
+删除:  回调进程每次 login tool-call 结束主动 DEL（D3）+ TTL 兜底；运行终态跨进程收口（runner `_finish_run`）因 runner 无 tenant context，本期以 TTL 保证终态收敛，不做跨进程端到端删除
 ```
 
-- **必须 Redis 跨进程键**（`extensions.ext_redis.redis_client` + `serialize_redis_name_arg` 前缀），不是进程内 dict —— 发消息入口（Flask 请求）与工具回调（aiohttp Node 进程）是两个进程。
+- **必须 Redis 跨进程键**（`extensions.ext_redis.redis_client` + `serialize_redis_name_arg` 前缀），不是进程内 dict —— 发消息入口（Console Flask 请求）与工具回调（aiohttp Node 进程）是两个进程。
 - **归属强绑定（B2 修复）**：键名含 `instance_id`/`generation` 归属，命中时必须比对「session + run 实例」一致——持 runner token 伪造 session_id 跨会话读取必被拒绝；读取侧从可信 run 状态重建引用，**不信任回调 body 的 session_id**。
 - 值含 HKDF 输入材料（userToken），读到即能推导钥匙 → 不得写日志、不进入模型可见字段；除运行结束删除外必须有上限 TTL，且每次 tool-call 结束由回调进程主动 DEL。
 - userToken 原文**不进入 Agent SDK 容器进程**，明文只在本站后端侧短命流转。
@@ -101,9 +101,9 @@ TTL:   运行结束主动删 + 绝对上限 TTL（建议 ≤ 15 分钟）兜底
 
 ---
 
-## 5. 发消息入口读入站凭证（内部协议面，Flask 层）
+## 5. 发消息入口读入站凭证（内部协议面，Console 层）
 
-**触发点**：`api/controllers/web/completion.py` 与 `api/controllers/console/app/completion.py` 的 `post`（`AppGenerateService.generate` 调用处）。
+**触发点**：`api/controllers/console/agent/preview_sessions.py` 的 `PreviewSessionMessagesApi.post`（新 Agent SDK runtime 发消息入口），在 `facade.send` 之前写入运行键。这是本需求的**唯一运行键写入点**（不再走 legacy `web/completion.py` / `console/app/completion.py`，二者无法与新 runtime 的 `session_id` 关联）。
 
 **作用域**：仅当该应用使用了带 `x-login-exchange` 或 `x-login-forward` 的工具时才读取/写入；否则零改动。
 
@@ -111,7 +111,7 @@ TTL:   运行结束主动删 + 绝对上限 TTL（建议 ≤ 15 分钟）兜底
 |---|---|
 | 入站凭证来源 | `request.cookies` / `request.headers`，按 schema 声明的 `userToken.in`/`name` 与 `forward` 点名项读取 |
 | `userToken` 缺失/为空 | 不交换、不解密、不写运行键，提示「请从登录入口重新进入本站」 |
-| 写运行键 | 存 userToken + （同域直传时）这次请求 Cookie，设上限 TTL |
+| 写运行键 | 存 userToken + （同域直传时）这次请求 Cookie，设上限 TTL；写入非致命（失败不阻断发消息） |
 | 清洗 | 入站值写运行键前剥离 CR/LF/控制字符，非法即丢弃该项 |
 
 ---
@@ -156,7 +156,7 @@ TTL:   运行结束主动删 + 绝对上限 TTL（建议 ≤ 15 分钟）兜底
 | 出站注入 | `do_http_request` 注入 capture cookie/header；受控跳转停在名单外；去本站会话 cookie/禁转发头 |
 | 拒绝路径 | 名单外/非 https/SSRF 拒绝 → `login_forward_denied`；无 userToken → 提示重新进入 |
 | 兼容回归 | 未用声明的现有工具 `follow_redirects=True` 行为不变；非登录工具不受受控跳转影响 |
-| 生命周期 | `_finish_run` 后运行键删除；进程崩溃靠 TTL 兜底残留 |
+| 生命周期 | 每次 login tool-call 结束由回调进程主动 `DEL run_binding`（D3）；进程崩溃 / 未走到回调终点靠写入侧上限 TTL 兜底残留 |
 
 ---
 
