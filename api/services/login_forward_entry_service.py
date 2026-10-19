@@ -22,58 +22,72 @@ from core.tools.utils.login_forward_store import write_run_binding
 logger = logging.getLogger(__name__)
 
 
-def _api_tool_schema_has_declaration(schema: str) -> bool:
-    """判断一份 API 工具 OpenAPI schema 是否含任何登录态声明（根或操作）。"""
-    try:
-        root = safe_load(schema)
-    except Exception:
-        return False
-    if not isinstance(root, dict):
-        return False
-    return bool(parse_login_forward(root))
+def _desired_api_provider_ids(agent: Any, session: Any, tenant_id: str, runtime_role: Any) -> list[str]:
+    """返回该 agent 在指定运行时角色下配置的 API 工具 provider_id 列表。
 
-
-def app_has_login_forward_declaration(tenant_id: str, app_id: str) -> bool:
-    """判断该 app 是否使用了带登录态声明的自定义 API 工具。
-
-    读取链（不信任入站参数，全走可信 DB 状态重建）：
-    ``App.app_model_config_id`` → ``AppModelConfig.agent_mode_dict["tools"]`` →
-    逐条 ``provider_type == "api"`` 的 ``provider_id`` → ``ApiToolProvider.schema`` →
-    ``safe_load`` → ``parse_login_forward``。
+    数据源与 preview/published 运行时一致：复用 ``load_desired_config``（Agent v2
+    的 Draft/Snapshot 选择逻辑），从 ``config_dict["tools"]["dify_tools"]`` 里取
+    ``provider_type == "api"`` 的项。provider_id 存的是 ``ApiToolProvider.id``
+    （UUID），匹配键据此用 ``.id``。
     """
+    from services.agent_runtime_resolver import load_desired_config
+
+    desired = load_desired_config(session, tenant_id=tenant_id, agent=agent, runtime_role=runtime_role)
+    if desired is None:
+        return []
+    tools = (desired.config_dict or {}).get("tools") or {}
+    dify_tools = tools.get("dify_tools") or []
+    ids: list[str] = []
+    for tool in dify_tools:
+        if not isinstance(tool, dict):
+            continue
+        if tool.get("provider_type") != "api":
+            continue
+        provider_id = tool.get("provider_id")
+        if not provider_id:
+            continue
+        ids.append(str(provider_id))
+    return ids
+
+
+def _api_provider_declarations(session: Any, tenant_id: str, provider_ids: list[str]) -> list[LoginForwardDeclaration]:
+    """按 provider_id（UUID）查 ``ApiToolProvider.schema`` 并解析登录态声明。"""
     from sqlalchemy import select
 
-    from models import App
     from models.tools import ApiToolProvider
 
-    with session_factory.create_session() as session:
-        app_model_config_id = session.scalar(select(App.app_model_config_id).where(App.id == app_id))
-        if not app_model_config_id:
-            return False
-        from models.model import AppModelConfig
-
-        config = session.get(AppModelConfig, app_model_config_id)
-        if config is None:
-            return False
-        agent_mode = config.agent_mode_dict if hasattr(config, "agent_mode_dict") else None
-        if not isinstance(agent_mode, dict):
-            return False
-        for tool in agent_mode.get("tools", []) or []:
-            if not isinstance(tool, dict):
-                continue
-            if tool.get("provider_type") != "api":
-                continue
-            provider_id = tool.get("provider_id")
-            if not provider_id:
-                continue
-            provider = session.scalar(
-                select(ApiToolProvider.schema).where(
-                    ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.name == str(provider_id)
-                )
+    declarations: list[LoginForwardDeclaration] = []
+    seen: set[str] = set()
+    for provider_id in provider_ids:
+        if provider_id in seen:
+            continue
+        schema = session.scalar(
+            select(ApiToolProvider.schema).where(
+                ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.id == provider_id
             )
-            if provider and _api_tool_schema_has_declaration(provider):
-                return True
-    return False
+        )
+        if not schema:
+            continue
+        try:
+            root = safe_load(schema)
+        except Exception:
+            continue
+        if not isinstance(root, dict):
+            continue
+        declarations.extend(parse_login_forward(root))
+        seen.add(provider_id)
+    return declarations
+
+
+def app_has_login_forward_declaration(tenant_id: str, agent: Any, runtime_role: Any) -> bool:
+    """判断该 agent 在指定角色下是否使用了带登录态声明的自定义 API 工具。"""
+    from core.agent_sdk.application.session_runtime.contracts import RuntimeRole as _RuntimeRole
+
+    with session_factory.create_session() as session:
+        provider_ids = _desired_api_provider_ids(
+            agent, session, tenant_id, runtime_role or _RuntimeRole.PREVIEW
+        )
+        return bool(_api_provider_declarations(session, tenant_id, provider_ids))
 
 
 def _read_user_token(declaration: LoginForwardDeclaration, cookies: dict[str, str], headers: Any) -> str:
@@ -125,49 +139,17 @@ def maybe_write_run_binding(
     return True
 
 
-def resolve_entry_declarations(tenant_id: str, app_id: str) -> list[LoginForwardDeclaration]:
-    """返回该 app 用到的登录态声明列表（用于写键时读入站凭证）。"""
-    from sqlalchemy import select
+def resolve_entry_declarations(tenant_id: str, agent: Any, runtime_role: Any) -> list[LoginForwardDeclaration]:
+    """返回该 agent 在指定运行时角色下用到的登录态声明列表。
 
-    from models import App
-    from models.tools import ApiToolProvider
-
-    declarations: list[LoginForwardDeclaration] = []
+    数据源与 preview/published 运行时一致（复用 ``load_desired_config``），取
+    ``dify_tools`` 中 ``provider_type == "api"`` 的工具，按 provider_id（UUID）
+    匹配 ``ApiToolProvider.id``。
+    """
     with session_factory.create_session() as session:
-        app_model_config_id = session.scalar(select(App.app_model_config_id).where(App.id == app_id))
-        if not app_model_config_id:
-            return declarations
-        from models.model import AppModelConfig
+        provider_ids = _desired_api_provider_ids(agent, session, tenant_id, runtime_role)
+        return _api_provider_declarations(session, tenant_id, provider_ids)
 
-        config = session.get(AppModelConfig, app_model_config_id)
-        if config is None:
-            return declarations
-        agent_mode = config.agent_mode_dict if hasattr(config, "agent_mode_dict") else None
-        if not isinstance(agent_mode, dict):
-            return declarations
-        seen: set[str] = set()
-        for tool in agent_mode.get("tools", []) or []:
-            if not isinstance(tool, dict) or tool.get("provider_type") != "api":
-                continue
-            provider_id = str(tool.get("provider_id", ""))
-            if not provider_id or provider_id in seen:
-                continue
-            provider_schema = session.scalar(
-                select(ApiToolProvider.schema).where(
-                    ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.name == provider_id
-                )
-            )
-            if not provider_schema:
-                continue
-            try:
-                root = safe_load(provider_schema)
-            except Exception:
-                continue
-            if not isinstance(root, dict):
-                continue
-            declarations.extend(parse_login_forward(root))
-            seen.add(provider_id)
-    return declarations
 
 __all__ = [
     "LoginForwardDeclaration",

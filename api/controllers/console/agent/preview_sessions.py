@@ -182,9 +182,9 @@ def _maybe_write_login_run_binding(current_user: Account, agent_id: UUID, sessio
     请求携带 ``userToken`` 时写入；否则零改动。失败只记日志、不阻断发消息。
     """
     try:
+        from core.db.session_factory import session_factory
         from services.agent_runtime_resolver import resolve_preview_agent_app
         from services.login_forward_entry_service import maybe_write_run_binding, resolve_entry_declarations
-        from core.db.session_factory import session_factory
 
         tenant_id = current_user.current_tenant_id
         if not tenant_id:
@@ -195,9 +195,8 @@ def _maybe_write_login_run_binding(current_user: Account, agent_id: UUID, sessio
             )
             if resolved is None:
                 return
-            _, app = resolved
-            app_id = str(app.id)
-        declarations = resolve_entry_declarations(tenant_id, app_id)
+            agent = resolved[0]
+            declarations = resolve_entry_declarations(tenant_id, agent, RuntimeRole.PREVIEW)
         maybe_write_run_binding(
             tenant_id=tenant_id,
             session_id=session_id,
