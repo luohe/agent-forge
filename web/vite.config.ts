@@ -82,6 +82,7 @@ export default defineConfig(({ mode }) => {
           },
           server: {
             port: 3000,
+            allowedHosts: ['dify.jd.com'],
           },
           ssr: {
             // SyntaxError: Named export not found. The requested module is a CommonJS module, which may not support all module.exports as named exports
