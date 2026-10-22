@@ -27,8 +27,9 @@ class CaptureRule:
 
     kind: str  # "set-cookie" | "header" | "body"
     name: str | None = None
-    path: str | None = None  # body 类规则取值路径（expiresPath 等）
-    replay: str | None = None  # 回放去向（set-cookie 时为 Set-Cookie 名等）
+    path: str | None = None  # body 类规则取值路径（如 ``$.access_token``）
+    replay: dict[str, Any] | None = None  # 回放去向：``{in, name, template?}``
+    expires_path: str | None = None  # body 类规则的寿命字段路径（``$.expires_in``）
 
 
 @dataclass
@@ -38,8 +39,34 @@ class LoginForwardDeclaration:
     source: str  # "x-login-forward"（根）| "x-login-exchange"（某操作）
     user_token_in: str  # "cookie" | "header"
     user_token_name: str
-    forward: str = "all"
+    forward: str | dict[str, list[str]] = "all"
     captures: list[CaptureRule] = field(default_factory=list)
+    # 交换接口的相对路径与方法（仅 x-login-exchange；供构造完整交换地址）
+    path: str = ""
+    method: str = "post"
+    # 交换请求的静态 JSON body（仅 x-login-exchange）。交换接口常要求固定入参
+    # （例如门户交换需要 ``{"url": ..., "userType": 1}``），这些值来自 schema
+    # 声明而非模型参数，因此按字面量原样发出。
+    body: dict[str, Any] | None = None
+
+    @property
+    def forward_all(self) -> bool:
+        """是否全量转发（``forward: all`` 或缺省）。"""
+        return self.forward == "all"
+
+    @property
+    def forward_cookie_names(self) -> set[str] | None:
+        """声明的 cookie 名单（小写）；``None`` 表示不限制（all）。"""
+        if isinstance(self.forward, dict) and "cookies" in self.forward:
+            return {c.lower() for c in self.forward["cookies"]}
+        return None
+
+    @property
+    def forward_header_names(self) -> set[str] | None:
+        """声明的 header 名单（小写）；``None`` 表示不限制（all）。"""
+        if isinstance(self.forward, dict) and "headers" in self.forward:
+            return {h.lower() for h in self.forward["headers"]}
+        return None
 
 
 @dataclass
@@ -59,7 +86,9 @@ class LoginForwardContext:
     - ``tenant_id`` / ``user_id`` / ``actor_type``：会话真实操作者（actor 核对结果）。
     - ``session_id``：服务端生成的会话 id（非模型/tool 参数指定）。
     - ``user_token``：本次运行 userToken（不在模型可见字段、不落日志）。
-    - ``declaration``：该工具的 ``LoginForwardDeclaration``（解析产物）。
+    - ``forward_declaration``：schema 根上的 ``x-login-forward``（无单位调用时可为 None）；
+    - ``exchange_declaration``：schema 内某条 path 上的 ``x-login-exchange``（无交换接口
+      时可为 None）；两条声明可**同时**存在（同 schema 双轨）。
     - ``allowlist``：业务出站允许名单。
     - ``tool_key``：登录态键名三元组里的 tool 槽位（provider_id + tool_name 拼接）。
     """
@@ -69,9 +98,27 @@ class LoginForwardContext:
     actor_type: str
     session_id: str
     user_token: str
-    declaration: LoginForwardDeclaration
     allowlist: Allowlist
+    forward_declaration: LoginForwardDeclaration | None = None
+    exchange_declaration: LoginForwardDeclaration | None = None
     tool_key: str = ""
+    # 交换操作地址（仅存在 exchange_declaration 时非空；独立 SSRF 检查，不进业务名单）
+    exchange_url: str = ""
+    exchange_method: str = "post"
+    # 工具配置默认有效期（秒），PRD §6 第 4 顺位；未配置时用模块常量兜底
+    default_ttl_seconds: int = 0
+    # B2 run 归属（instance/generation）：回调时为本次 tool call 绑定的 runtime instance，
+    # 由 `_authenticate_runner_outbound` 在 middleware 阶段完成归属核对，此处仅留审计痕迹。
+    runner_instance_id: str = ""
+    runner_generation: int = 0
+
+    @property
+    def declaration(self) -> LoginForwardDeclaration | None:
+        """**兼容别名**：供旧用方拿一份 declaration。语义等价「本次调用该用哪条
+        userToken 声明」——交换声明优先（交换流程本身就是「拿 userToken 去换」），
+        无交换声明时退回同域直传声明。
+        """
+        return self.exchange_declaration or self.forward_declaration
 
 
 def strip_ctrl(value: str) -> str:
@@ -81,10 +128,27 @@ def strip_ctrl(value: str) -> str:
     return _CTRL_RE.sub("", value)
 
 
-def _parse_forward(raw: Any) -> str:
+def _parse_forward(raw: Any) -> str | dict[str, list[str]]:
+    """解析 forward 声明：``"all"``（默认）或 ``{"cookies": [...], "headers": [...]}``。
+
+    - 字符串：仅 ``"all"`` 有效；其余按默认处理（向后兼容旧 schema 的单个 cookie 名写法，
+      该写法已废弃，统一按 ``all`` 对待）。
+    - 映射：取 ``cookies`` / ``headers`` 两个键，值必须是字符串列表；其余键忽略。
+    - 其他类型或缺省：``"all"``。
+    """
     if isinstance(raw, str):
         v = strip_ctrl(raw)
-        return v or "all"
+        return v if v == "all" else "all"
+    if isinstance(raw, dict):
+        result: dict[str, list[str]] = {}
+        cookies = raw.get("cookies")
+        if isinstance(cookies, list):
+            result["cookies"] = [strip_ctrl(str(c)) for c in cookies if strip_ctrl(str(c))]
+        headers = raw.get("headers")
+        if isinstance(headers, list):
+            result["headers"] = [strip_ctrl(str(h)) for h in headers if strip_ctrl(str(h))]
+        if result:
+            return result
     return "all"
 
 
@@ -95,13 +159,21 @@ def _parse_captures(raw: Any) -> list[CaptureRule]:
     for item in raw:
         if not isinstance(item, dict):
             continue
-        kind = strip_ctrl(str(item.get("type", item.get("in", ""))))
+        kind = strip_ctrl(str(item.get("type", item.get("from", item.get("in", "")))))
         if kind not in {"set-cookie", "header", "body"}:
             continue
         name = strip_ctrl(str(item.get("name", ""))) or None
         path = strip_ctrl(str(item.get("path", ""))) or None
-        replay = strip_ctrl(str(item.get("replay", ""))) or None
-        rules.append(CaptureRule(kind=kind, name=name, path=path, replay=replay))
+        expires_path = strip_ctrl(str(item.get("expiresPath", ""))) or None
+        replay_raw = item.get("replay")
+        replay: dict[str, Any] | None = None
+        if isinstance(replay_raw, dict):
+            rep_in = strip_ctrl(str(replay_raw.get("in", "")))
+            rep_name = strip_ctrl(str(replay_raw.get("name", "")))
+            rep_tmpl = strip_ctrl(str(replay_raw.get("template", ""))) or None
+            if rep_in in {"cookie", "header"} and rep_name:
+                replay = {"in": rep_in, "name": rep_name, **({"template": rep_tmpl} if rep_tmpl else {})}
+        rules.append(CaptureRule(kind=kind, name=name, path=path, replay=replay, expires_path=expires_path))
     return rules
 
 
@@ -127,12 +199,14 @@ def parse_x_login_exchange(operation: dict[str, Any]) -> LoginForwardDeclaration
     ut = parse_user_token(raw)
     if ut is None:
         return None
+    body = raw.get("body")
     return LoginForwardDeclaration(
         source="x-login-exchange",
         user_token_in=ut[0],
         user_token_name=ut[1],
         forward=_parse_forward(raw.get("forward")),
         captures=_parse_captures(raw.get("capture")),
+        body=dict(body) if isinstance(body, dict) else None,
     )
 
 
@@ -153,13 +227,58 @@ def parse_x_login_forward(schema_root: dict[str, Any]) -> LoginForwardDeclaratio
     )
 
 
+def parse_root_x_login_exchange(schema_root: dict[str, Any]) -> LoginForwardDeclaration | None:
+    """解析 schema 根上的 ``x-login-exchange``（推荐形态）。
+
+    根级形态把「用户凭证怎么换、dauth 之类的登录态怎么抓」声明为整份 schema 的
+    身份件事——交互接口本身就不再需要出现在 ``paths`` 里（如果还残留，``parser``
+    会通过 ``ApiBasedToolSchemaParser`` 的隐藏逻辑自动剔除，但同域业务接口由
+    ``x-login-exchange.capture`` 决定回放，因此**同一份 schema 不应同时具备根级
+    ``x-login-forward`` 与根级 ``x-login-exchange``**：前者是仅直传 userToken 的
+    纯同域场景，后者则包含交换流程；两者 userToken 可共名共存——本函数单解析，
+    不介入策略判定）。
+    """
+    raw = schema_root.get("x-login-exchange")
+    if not isinstance(raw, dict):
+        return None
+    ut = parse_user_token(raw)
+    if ut is None:
+        return None
+    path = strip_ctrl(str(raw.get("path", "")))
+    if not path:
+        return None
+    method = strip_ctrl(str(raw.get("method", "post"))).lower() or "post"
+    if method not in {"get", "post", "put", "delete", "patch", "head", "options", "trace"}:
+        return None
+    body = raw.get("body")
+    return LoginForwardDeclaration(
+        source="x-login-exchange",
+        user_token_in=ut[0],
+        user_token_name=ut[1],
+        forward=_parse_forward(raw.get("forward")),
+        captures=_parse_captures(raw.get("capture")),
+        body=dict(body) if isinstance(body, dict) else None,
+        path=path,
+        method=method,
+    )
+
+
 def parse_login_forward(schema_root: dict[str, Any]) -> list[LoginForwardDeclaration]:
-    """解析整份 schema：根声明（如有）+ 各操作上 exchange 声明（顺序不保证稳定）。"""
+    """解析整份 schema：根声明（``x-login-forward`` / ``x-login-exchange``）+ 各操作上
+    ``x-login-exchange`` 声明（路径级，向后兼容存量 schema）。
+
+    列表元素顺序固定：``forward`` 根声明 → ``exchange`` 根声明 → ``exchange`` path 级
+    声明。消费侧（``_attach_login_forward_context``）按 source 各自取第一个非空项，
+    与顺序无关。
+    """
     declarations: list[LoginForwardDeclaration] = []
-    root_decl = parse_x_login_forward(schema_root)
-    if root_decl is not None:
-        declarations.append(root_decl)
-    for path_item in schema_root.get("paths", {}).values():
+    root_forward = parse_x_login_forward(schema_root)
+    if root_forward is not None:
+        declarations.append(root_forward)
+    root_exchange = parse_root_x_login_exchange(schema_root)
+    if root_exchange is not None:
+        declarations.append(root_exchange)
+    for path_str, path_item in schema_root.get("paths", {}).items():
         if not isinstance(path_item, dict):
             continue
         for method in ("get", "post", "put", "delete", "patch", "head", "options", "trace"):
@@ -169,6 +288,8 @@ def parse_login_forward(schema_root: dict[str, Any]) -> list[LoginForwardDeclara
             decl = parse_x_login_exchange(operation)
             if decl is not None:
                 decl.source = "x-login-exchange"
+                decl.path = str(path_str)
+                decl.method = method
                 declarations.append(decl)
     return declarations
 

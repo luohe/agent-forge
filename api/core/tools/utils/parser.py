@@ -49,6 +49,10 @@ class ApiBasedToolSchemaParser:
             matched_servers = [server["url"] for server in openapi["servers"] if server["env"] == request_env]
             server_url = matched_servers[0] if matched_servers else server_url
 
+        # 根级 ``x-login-exchange``（推荐形态）把交换接口声明为 schema 级配置，
+        # 其自身不出现在 ``paths`` 里；这里取出来用于剔除残留的同名 operation。
+        root_exchange = openapi.get("x-login-exchange")
+
         # list all interfaces
         interfaces: list[InterfaceDict] = []
         for path, path_item in openapi["paths"].items():
@@ -66,6 +70,19 @@ class ApiBasedToolSchemaParser:
         # get all parameters
         bundles = []
         for interface in interfaces:
+            # PRD §4.3 / TRD 阶段 3：``x-login-exchange`` 是登录态交换声明，不是模型
+            # 可调用的业务工具。本解析路径产出的 ``ApiToolBundle`` 会是模型可见工具
+            # 列表的唯一来源——只要在这里跳过，交换操作就不会暴露给模型/proxy，
+            # 只在登录转发上下文内部由 ``perform_login_exchange`` 主动调用。
+            if "x-login-exchange" in interface["operation"]:
+                continue
+            # 根级 ``x-login-exchange``（推荐形态）通过 ``path``+``method`` 定位交换接口；
+            # 若 schema 残留同名 operation，也必须从这里剔除，避免被误注册为模型可见工具。
+            if isinstance(root_exchange, dict):
+                exch_path = str(root_exchange.get("path") or "")
+                exch_method = str(root_exchange.get("method") or "post").lower()
+                if exch_path and interface["path"] == exch_path and interface["method"].lower() == exch_method:
+                    continue
             # convert parameters
             parameters = []
             if "parameters" in interface["operation"]:
