@@ -79,6 +79,13 @@ def _initialize_node_extensions() -> None:
     ext_database.init_app(flask_app)
     ext_redis.init_app(flask_app)
     ext_storage.init_app(flask_app)
+    # 独立 Node 进程不经 Flask 全量扩展挂载登录；需要单独补齐 SECRET_KEY 兜底：
+    # 若 .env 未显式配置，则生成并持久化（与 API 进程的 ext_set_secretkey 一致的语义）。
+    from configs import dify_config
+    from configs.secret_key import resolve_secret_key
+
+    if not dify_config.SECRET_KEY:
+        dify_config.SECRET_KEY = resolve_secret_key("")
     _set_flask_app(flask_app)
 
 

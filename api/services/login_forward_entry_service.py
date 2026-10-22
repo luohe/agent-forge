@@ -101,6 +101,27 @@ def _read_user_token(declaration: LoginForwardDeclaration, cookies: dict[str, st
     return strip_ctrl(str(raw))
 
 
+def _collect_forward_cookies(decl: LoginForwardDeclaration, inbound: dict[str, str]) -> dict[str, str]:
+    """按声明的 ``forward`` 规则从入站 cookie 中挑出需要带到目标站的部分。
+
+    - ``forward: all``：全量带入（当前为同源场景，不做禁带名单剥离，见需求池
+      ``login-state-forward-outbound`` 的已知缺口记录）。
+    - ``forward.cookies: [...]``：只带白名单内的（按 cookie 名小写匹配）。
+    - 其他情况：空。
+    所有名称与值统一走 :func:`strip_ctrl` 清洗，防 CR/LF 注入。
+    """
+    names = decl.forward_cookie_names
+    if names is not None:
+        # 名单模式：只保留声明过的
+        return {
+            strip_ctrl(str(name)): strip_ctrl(str(value))
+            for name, value in inbound.items()
+            if name.lower() in names
+        }
+    # all：全量带入（仍逐项 sanitize）
+    return {strip_ctrl(str(name)): strip_ctrl(str(value)) for name, value in inbound.items()}
+
+
 def maybe_write_run_binding(
     *,
     tenant_id: str,
@@ -125,7 +146,7 @@ def maybe_write_run_binding(
         token = _read_user_token(decl, cookies, headers)
         if token:
             user_token = token
-            same_domain_cookies.update(cookies)
+            same_domain_cookies.update(_collect_forward_cookies(decl, cookies))
             break
     if not user_token:
         return False
