@@ -155,10 +155,10 @@ class TestAttachNoMutation:
 
 class TestAttachContext:
     def test_attaches_context_with_real_actor_and_token(self, attach_args):
-        from core.tools.utils.login_forward import LoginForwardContext
+        from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration
 
         make_tool, run = attach_args
-        declaration = object()
+        declaration = LoginForwardDeclaration(source="x-login-forward", user_token_in="cookie", user_token_name="sid")
         tool = make_tool()
         run(
             tool,
@@ -177,6 +177,69 @@ class TestAttachContext:
         # 白名单由 _SCHEMA_ROOT.servers 计算。
         assert ctx.allowlist.hosts == ["https://api.example.com:443"]
         assert ctx.tool_key == "provider-a\x00tool-a"
+        # 根声明不携带交换地址。
+        assert ctx.exchange_url == ""
+
+    def test_exchange_url_built_from_servers_and_decl_path(self, attach_args):
+        from core.tools.utils.login_forward import LoginForwardDeclaration
+
+        make_tool, run = attach_args
+        declaration = LoginForwardDeclaration(
+            source="x-login-exchange",
+            user_token_in="cookie",
+            user_token_name="sid",
+            path="/login",
+            method="post",
+        )
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            spec=([declaration], _SCHEMA_ROOT),
+            actor=("end_user", "u42"),
+            binding={"user_token": "recovered-token"},
+        )
+        assert tool._login_forward_ctx.exchange_url == "https://api.example.com/login"
+        assert tool._login_forward_ctx.exchange_method == "post"
+
+    def test_runner_identity_recorded_for_audit(self, attach_args):
+        """B2：run 归属已由 ``_authenticate_runner_outbound`` middleware 核对，
+        上下文只回填 instance/generation 作审计痕迹，不做二次比较。"""
+        from core.tools.utils.login_forward import LoginForwardDeclaration
+
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION, "instance_id": "inst-7", "generation": 5},
+            spec=(
+                [LoginForwardDeclaration(source="x-login-forward", user_token_in="cookie", user_token_name="sid")],
+                _SCHEMA_ROOT,
+            ),
+            actor=("account", "u1"),
+            binding={"user_token": "tok"},
+        )
+        ctx = tool._login_forward_ctx
+        assert ctx.runner_instance_id == "inst-7"
+        assert ctx.runner_generation == 5
+
+    def test_runner_identity_absent_defaults_to_empty(self, attach_args):
+        from core.tools.utils.login_forward import LoginForwardDeclaration
+
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            spec=(
+                [LoginForwardDeclaration(source="x-login-forward", user_token_in="cookie", user_token_name="sid")],
+                _SCHEMA_ROOT,
+            ),
+            actor=("account", "u1"),
+            binding={"user_token": "tok"},
+        )
+        assert tool._login_forward_ctx.runner_instance_id == ""
+        assert tool._login_forward_ctx.runner_generation == 0
 
     def test_actor_from_session_store_not_body(self, attach_args):
         """归属比对拒绝跨会话读取：actor 取自 _session_actor(真实记录)，而非 body。
@@ -184,6 +247,8 @@ class TestAttachContext:
         body 里可以伪造 ``user_id``/``actor_type`` 字段，注入的上下文必须忽略它们，
         只采用 _session_actor 按 (app_id, role, session_id) 查到的真实 actor。
         """
+
+        from core.tools.utils.login_forward import LoginForwardDeclaration
 
         make_tool, run = attach_args
         tool = make_tool()
@@ -197,7 +262,10 @@ class TestAttachContext:
                 "actor_type": "spoofed-actor",
                 "tenant_id": "spoofed-tenant",
             },
-            spec=([object()], _SCHEMA_ROOT),
+            spec=(
+                [LoginForwardDeclaration(source="x-login-forward", user_token_in="cookie", user_token_name="sid")],
+                _SCHEMA_ROOT,
+            ),
             actor=("account", "real-user-from-store"),
             binding={"user_token": "recovered-token"},
         )
@@ -272,3 +340,145 @@ class TestLoginForwardErrorText:
         text = hs._login_forward_error_text("tool-a", ToolInvokeError("some internal detail"))
         assert "登录入口" in text
         assert "some internal detail" not in text
+
+    def test_passthrough_timeout_does_not_mention_exchange(self):
+        """纯 x-login-forward（无交换）重试失败时不能提示"重新交换"。"""
+        from core.tools.errors import ToolInvokeError
+        from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration
+
+        ctx = LoginForwardContext(
+            tenant_id="t1",
+            user_id="u1",
+            actor_type="account",
+            session_id="s1",
+            user_token="tok",
+            forward_declaration=LoginForwardDeclaration(
+                source="x-login-forward", user_token_in="cookie", user_token_name="sid"
+            ),
+            allowlist=None,  # type: ignore[arg-type]
+            exchange_url="",
+        )
+
+        class _Tool:
+            _login_forward_ctx = ctx
+
+        text = hs._login_forward_error_text(
+            "tool-a", ToolInvokeError("login-state forward transport failed after retries: timed out"), tool=_Tool()
+        )
+        assert "超时" in text
+        assert "交换" not in text  # 纯透传没有交换环节
+
+    def test_exchange_timeout_still_mentions_reexchange(self):
+        from core.tools.errors import ToolInvokeError
+        from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration
+
+        ctx = LoginForwardContext(
+            tenant_id="t1",
+            user_id="u1",
+            actor_type="account",
+            session_id="s1",
+            user_token="tok",
+            exchange_declaration=LoginForwardDeclaration(
+                source="x-login-exchange", user_token_in="cookie", user_token_name="sid"
+            ),
+            allowlist=None,  # type: ignore[arg-type]
+            exchange_url="https://api.example.com/login",
+        )
+
+        class _Tool:
+            _login_forward_ctx = ctx
+
+        text = hs._login_forward_error_text(
+            "tool-a", ToolInvokeError("login-state forward transport failed after retries: timed out"), tool=_Tool()
+        )
+        assert "交换" in text
+
+    def test_exchange_failure_cause_overrides_allowlist_message(self):
+        """交换失败后再撞 allowlist 检查：文案要归因到凭证失效，而不是「不在允许名单」。"""
+        from core.tools.errors import ToolInvokeError
+        from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration
+
+        ctx = LoginForwardContext(
+            tenant_id="t1",
+            user_id="u1",
+            actor_type="account",
+            session_id="s1",
+            user_token="tok",
+            exchange_declaration=LoginForwardDeclaration(
+                source="x-login-exchange", user_token_in="cookie", user_token_name="sso.ticket"
+            ),
+            allowlist=None,  # type: ignore[arg-type]
+            exchange_url="https://api.example.com/login",
+        )
+
+        class _Tool:
+            _login_forward_ctx = ctx
+
+        exchange_fail = ToolInvokeError("login-state exchange failed with status 401")
+        try:
+            try:
+                raise exchange_fail
+            except ToolInvokeError as exc:
+                raise ToolInvokeError("login-state forward redirect left the business allowlist") from exc
+        except ToolInvokeError as outer:
+            text = hs._login_forward_error_text("tool-a", outer, tool=_Tool())
+        assert "凭证已失效" in text or "登录凭证" in text
+        assert "允许名单" not in text
+
+    def test_exchange_failure_cause_overrides_retry_exhausted_message(self):
+        """401 重试耗尽但根因是交换失败：文案指向凭证失效，而非「仍然失败」。"""
+        from core.tools.errors import ToolInvokeError
+        from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration
+
+        ctx = LoginForwardContext(
+            tenant_id="t1",
+            user_id="u1",
+            actor_type="account",
+            session_id="s1",
+            user_token="tok",
+            exchange_declaration=LoginForwardDeclaration(
+                source="x-login-exchange", user_token_in="cookie", user_token_name="sso.ticket"
+            ),
+            allowlist=None,  # type: ignore[arg-type]
+            exchange_url="https://api.example.com/login",
+        )
+
+        class _Tool:
+            _login_forward_ctx = ctx
+
+        exchange_fail = ToolInvokeError("login-state exchange did not yield any capture values")
+        try:
+            try:
+                raise exchange_fail
+            except ToolInvokeError as exc:
+                raise ToolInvokeError("login-state forward received 403 after retries") from exc
+        except ToolInvokeError as outer:
+            text = hs._login_forward_error_text("tool-a", outer, tool=_Tool())
+        assert "凭证已失效" in text
+        assert "仍然失败" not in text
+
+    def test_no_cause_falls_back_to_allowlist_message(self):
+        """无 cause（用户手动跳名单外）时保留原有 allowlist 文案。"""
+        from core.tools.errors import ToolInvokeError
+
+        text = hs._login_forward_error_text(
+            "tool-a", ToolInvokeError("login-state forward redirect left the business allowlist")
+        )
+        assert "允许名单" in text
+        assert "凭证已失效" not in text
+
+    def test_unrelated_cause_does_not_trigger_attribution(self):
+        """cause 与交换无关（如网络错误）时不应误判为凭证失效。"""
+        from core.tools.errors import ToolInvokeError
+
+        cause = ToolInvokeError("ConnectionRefused")
+        try:
+            try:
+                raise cause
+            except ToolInvokeError as exc:
+                raise ToolInvokeError("login-state forward transport failed after retries") from exc
+        except ToolInvokeError as outer:
+            text = hs._login_forward_error_text("tool-a", outer)
+        assert "凭证已失效" not in text
+        # 落到「重试」文案分支
+        assert "仍然失败" in text or "超时" in text

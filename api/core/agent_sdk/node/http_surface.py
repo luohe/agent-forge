@@ -148,9 +148,7 @@ class _AttachmentClaimLike(Protocol):
 class _AttachmentStateStoreLike(Protocol):
     def create_upload(self, scope: AttachmentScope, upload_id: str) -> None: ...
     def mark_ready(self, attachment: ValidatedAttachment) -> None: ...
-    def claim(
-        self, scope: AttachmentScope, upload_ids: list[str], client_message_id: str
-    ) -> _AttachmentClaimLike: ...
+    def claim(self, scope: AttachmentScope, upload_ids: list[str], client_message_id: str) -> _AttachmentClaimLike: ...
     def rollback(self, scope: AttachmentScope, upload_ids: Sequence[str], claim_id: str) -> None: ...
     def consume(self, scope: AttachmentScope, upload_ids: Sequence[str], claim_id: str) -> None: ...
 
@@ -199,9 +197,7 @@ async def _authenticate_runner_outbound(request: web.Request, handler):
     body = await request.json()
     instance_id, generation = body.get("instance_id"), body.get("generation")
     if not isinstance(instance_id, str) or not isinstance(generation, int):
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "invalid_runner_identity"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_runner_identity"}), content_type="application/json")
     key = _key(request)
     try:
         expected = f"Bearer {_runner_tokens(request.app).get(key, instance_id, generation)}"
@@ -391,9 +387,7 @@ async def _messages(request: web.Request) -> web.Response:
     except ValueError:
         valid_client_message_id = False
     if not isinstance(tenant_id, str) or not valid_client_message_id or not isinstance(upload_ids, list):
-        raise web.HTTPUnprocessableEntity(
-            text=json.dumps({"code": "invalid_request"}), content_type="application/json"
-        )
+        raise web.HTTPUnprocessableEntity(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     if (
         len(upload_ids) > 5
         or len(upload_ids) != len(set(upload_ids))
@@ -536,7 +530,11 @@ def _record_session_actor(app: web.Application, key: RuntimeInstanceKey, session
     if not isinstance(actor_type, str) or not isinstance(actor_id, str) or not actor_id:
         logger.warning(
             "record_session_actor no-op: session=%s key=%s/%s actor_type=%r actor_id=%r",
-            session_id, key.app_id, key.role.value, actor_type, actor_id,
+            session_id,
+            key.app_id,
+            key.role.value,
+            actor_type,
+            actor_id,
         )
         return
     store = app.get(_SESSION_ACTOR_KEY)
@@ -546,7 +544,11 @@ def _record_session_actor(app: web.Application, key: RuntimeInstanceKey, session
     store[(key.app_id, key.role.value, session_id)] = (actor_type, actor_id)
     logger.info(
         "record_session_actor: stored session=%s key=%s/%s actor=%s/%s",
-        session_id, key.app_id, key.role.value, actor_type, actor_id,
+        session_id,
+        key.app_id,
+        key.role.value,
+        actor_type,
+        actor_id,
     )
 
 
@@ -571,18 +573,17 @@ def _acquire_event_actor(
     """
     relays: dict[tuple[str, str, str], int] = app[_SESSION_EVENT_RELAYS_KEY]
     map_key = _event_actor_key(key, session_id)
-    if (
-        relays.get(map_key, 0) == 0
-        and actor_type in _ACTOR_TYPES
-        and isinstance(actor_id, str)
-        and actor_id
-    ):
+    if relays.get(map_key, 0) == 0 and actor_type in _ACTOR_TYPES and isinstance(actor_id, str) and actor_id:
         store = app.get(_SESSION_ACTOR_KEY)
         if store is not None:
             store[map_key] = (actor_type, actor_id)
             logger.info(
                 "record_session_actor: stored session=%s key=%s/%s actor=%s/%s",
-                session_id, key.app_id, key.role.value, actor_type, actor_id,
+                session_id,
+                key.app_id,
+                key.role.value,
+                actor_type,
+                actor_id,
             )
     relays[map_key] = relays.get(map_key, 0) + 1
 
@@ -662,24 +663,62 @@ def _delete_login_run_binding(
         logger.warning("login-state run-binding delete failed for session %s", session_id, exc_info=True)
 
 
-def _login_forward_error_text(tool_name: str, exc: Exception) -> str:
+def _login_forward_error_text(tool_name: str, exc: Exception, *, tool: Any = None) -> str:
     """Map a login-state tool failure to the PRD §8 user-facing wording.
 
     Never returns the raw exception text or a stack trace; sensitive values
     (userToken / Nonce / 平台盐) are never interpolated.
+
+    ``tool`` 用于区分纯同域直传（``x-login-forward``，无交换）与走交换的工具：
+    前者重试失败时**不存在**"重新交换"这一步，文案不能提交换。
+
+    **因果归因**：出站层在交换失败后再撞上「跳转到名单外 / 401 / 传输失败」时，会把
+    交换失败的异常挂到 ``__cause__``。此时用户真正的问题是**登录凭证换不出来**
+    （ticket 失效 / 用户已登出），而不是"目标地址不在允许名单"或"目标站超时"——
+    文案必须按根因给，否则用户会被引导去排查错误的方向。
     """
     from core.tools.errors import ToolSSRFError
 
     if isinstance(exc, ToolSSRFError):
         return f"工具 {tool_name} 的目标地址未通过 SSRF 安全检查，已拒绝访问"
 
+    # 先看交换失败这一根因：它比表层的跳转/超时更接近用户能行动的信息。
+    if _caused_by_exchange_failure(exc):
+        return f"工具 {tool_name} 的登录凭证已失效，请从登录入口重新进入本站后再试"
+
+    ctx = getattr(tool, "_login_forward_ctx", None) if tool is not None else None
+    uses_exchange = bool(getattr(ctx, "exchange_url", "")) if ctx is not None else True
+
     message = str(exc)
     lowered = message.lower()
     if "allowlist" in lowered or "允许名单" in message or "不在允许名单" in message:
         return f"工具 {tool_name} 的目标地址不在允许名单内，已拒绝访问"
-    if "重试" in message or "retries" in lowered or "retry" in lowered:
-        return f"工具 {tool_name} 在重新交换登录态后仍然失败，请稍后再试"
+    if "重试" in message or "retries" in lowered or "retry" in lowered or "timed out" in lowered:
+        if uses_exchange:
+            return f"工具 {tool_name} 在重新交换登录态后仍然失败，请稍后再试"
+        return f"工具 {tool_name} 请求目标站点超时，请稍后再试"
     return f"工具 {tool_name} 没有可用登录态，请从登录入口重新进入本站后再试"
+
+
+def _caused_by_exchange_failure(exc: BaseException) -> bool:
+    """沿 ``__cause__`` 链判断本次失败是否源于登录态交换失败。
+
+    ``ToolSSRFError`` 与 ``ToolInvokeError`` 是平行的 ``ValueError`` 子类（无继承关系），
+    交换阶段的两种失败都要认：Squid 拒绝（SSRF）与状态码/无 capture（Invoke）。
+    两类的消息都带 ``exchange`` 字样，按消息判断即可覆盖。
+    """
+    from core.tools.errors import ToolInvokeError, ToolSSRFError
+
+    cause = exc.__cause__
+    seen = 0
+    while cause is not None and seen < 5:
+        if isinstance(cause, (ToolInvokeError, ToolSSRFError)):
+            message = str(cause).lower()
+            if "exchange" in message or "登录态交换" in str(cause):
+                return True
+        cause = cause.__cause__
+        seen += 1
+    return False
 
 
 def _login_forward_spec(session, tenant_id: str, provider_id: str) -> tuple[list[LoginForwardDeclaration], dict] | None:
@@ -738,6 +777,15 @@ def _attach_login_forward_context(
      3) reads the run-binding key for this (tenant, session) to recover the userToken;
      4) builds the context and attaches it as ``tool._login_forward_ctx``.
 
+    **B2 run 归属（TRD 阶段 3 / 契约 §4.2）**：本回调路径已经过
+    :func:`_authenticate_runner_outbound` middleware 明细：请求 body 必须带
+    ``instance_id`` + ``generation``，middleware 用 :class:`RunnerTokenStore`
+    按 ``(role, instance_id, generation)`` 三元组核对 Bearer Token；不匹配直接
+    409 ``stale_runtime_instance`` 拒绝。因此本函数走到此处时，B2 归属已经成立，
+    不再重复比较 run_binding 内的 instance/generation 字段（写侧也不塞，
+    防止双轨真相）。仅把 codegen 之前的 generation 信息回填到 LoginForwardContext
+    供审计日志使用。
+
     When the actor cannot be verified, or ``session_id`` is missing/empty, the
     context is left unattached and no tool mutation happens — the tool body then
     cannot decrypt/forward, which the outbound guard reports as
@@ -745,7 +793,7 @@ def _attach_login_forward_context(
     """
     from core.tools.custom_tool.tool import ApiTool
     from core.tools.utils.login_forward import LoginForwardContext, build_allowlist
-    from core.tools.utils.login_forward_store import read_run_binding
+    from core.tools.utils.login_forward_store import read_run_binding, refresh_run_binding
 
     if not isinstance(tool, ApiTool):
         return
@@ -770,17 +818,45 @@ def _attach_login_forward_context(
 
     logger.info(
         "login-forward attach ok tenant_id=%s session_id=%s tool=%s token_first4=%s",
-        tenant_id, session_id, tool_name, str(binding["user_token"])[:4],
+        tenant_id,
+        session_id,
+        tool_name,
+        str(binding["user_token"])[:4],
     )
+    refresh_run_binding(tenant_id, session_id)
+
+    # 拼接交换完整地址（仅 x-login-exchange 声明时）：``servers[0].url + decl.path``。
+    # 交换地址独立 SSRF 检查（B3），不进业务允许名单。
+    exchange_url = ""
+    exchange_method = "post"
+    exchange_decl = next((d for d in declarations if getattr(d, "source", None) == "x-login-exchange"), None)
+    exchange_path = getattr(exchange_decl, "path", "") if exchange_decl is not None else ""
+    if exchange_path:
+        servers = root.get("servers") or []
+        base = ""
+        if servers and isinstance(servers[0], dict):
+            base = str(servers[0].get("url", "") or "")
+        exchange_url = base.rstrip("/") + "/" + exchange_path.lstrip("/") if base else ""
+        exchange_method = getattr(exchange_decl, "method", "post") or "post"
+
+    runner_instance_id = body.get("instance_id")
+    runner_generation = body.get("generation")
+    forward_decl = next((d for d in declarations if d.source == "x-login-forward"), None)
     tool._login_forward_ctx = LoginForwardContext(
         tenant_id=tenant_id,
         user_id=user_id,
         actor_type=actor_type,
         session_id=session_id,
         user_token=binding["user_token"],
-        declaration=declarations[0],
+        forward_declaration=forward_decl,
+        exchange_declaration=exchange_decl,
         allowlist=build_allowlist(root),
         tool_key=f"{provider_id}\x00{tool_name}",
+        exchange_url=exchange_url,
+        exchange_method=exchange_method,
+        # B2 归属已由 middleware 核对；这里只是回填审计痕迹。
+        runner_instance_id=runner_instance_id if isinstance(runner_instance_id, str) else "",
+        runner_generation=runner_generation if isinstance(runner_generation, int) else 0,
     )
 
 
@@ -859,22 +935,19 @@ async def _tool_call(request: web.Request) -> web.Response:
                     messages.append(message)
             except Exception as exc:
                 if is_login_tool:
+                    # 诊断用：真实异常只进服务端日志，不返回给模型/用户。
+                    logger.warning(
+                        "login-forward tool failed tool=%s type=%s detail=%s",
+                        tool_name,
+                        type(exc).__name__,
+                        exc,
+                        exc_info=True,
+                    )
                     return {
-                        "content": [{"type": "text", "text": _login_forward_error_text(tool_name, exc)}],
+                        "content": [{"type": "text", "text": _login_forward_error_text(tool_name, exc, tool=tool)}],
                         "is_error": True,
                     }
                 raise
-            finally:
-                # D3: tool-call-end DEL — release the run-binding key once the login
-                # tool body has settled (success/failed/aborted all converge here).
-                # Only login tools carry the key; normal tools pay no Redis round-trip.
-                if is_login_tool:
-                    _delete_login_run_binding(
-                        request.app,
-                        tenant_id,
-                        key,
-                        session_id=body.get("session_id"),
-                    )
         return _tool_result_text(messages)
 
     try:
@@ -923,7 +996,9 @@ async def _knowledge_retrieval_call(
     if knowledge_set is None or not isinstance(query, str) or not query.strip():
         logger.warning(
             "knowledge retrieval 400 unknown_knowledge_set: set_name=%r query=%r set_names=%s",
-            set_name, query, [s.get("name") for s in sets if isinstance(s, dict)],
+            set_name,
+            query,
+            [s.get("name") for s in sets if isinstance(s, dict)],
         )
         raise web.HTTPBadRequest(text=json.dumps({"code": "unknown_knowledge_set"}), content_type="application/json")
 
@@ -943,11 +1018,11 @@ async def _knowledge_retrieval_call(
     if actor is None:
         logger.warning(
             "knowledge retrieval 400 unknown_session_actor: session_id=%r key=%s/%s",
-            session_id, key.app_id, key.role,
+            session_id,
+            key.app_id,
+            key.role,
         )
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "unknown_session_actor"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "unknown_session_actor"}), content_type="application/json")
     actor_type, user_id = actor
     from core.app.entities.app_invoke_entities import InvokeFrom
 
@@ -982,7 +1057,9 @@ async def _knowledge_retrieval_call(
         result_text = _knowledge_result_text(set_name, query, response.results)
         logger.info(
             "knowledge retrieval set=%s query=%r -> %d result(s)",
-            set_name, query, len(response.results),
+            set_name,
+            query,
+            len(response.results),
         )
         return result_text
 
@@ -1686,9 +1763,7 @@ async def _attachment_upload(request: web.Request) -> web.Response:
             while chunk := await file_field.read_chunk():
                 await chunks.put(chunk)
             if await reader.next() is not None:
-                raise web.HTTPBadRequest(
-                    text=json.dumps({"code": "too_many_files"}), content_type="application/json"
-                )
+                raise web.HTTPBadRequest(text=json.dumps({"code": "too_many_files"}), content_type="application/json")
         finally:
             await chunks.put(None)
 
