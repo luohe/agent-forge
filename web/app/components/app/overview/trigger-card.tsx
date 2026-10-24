@@ -71,6 +71,9 @@ import NextExecutionTimes from './schedule-trigger/components/next-execution-tim
 import OnMinuteSelector from './schedule-trigger/components/on-minute-selector'
 import TimezoneSelector from './schedule-trigger/components/timezone-selector'
 import WeekdaySelector from './schedule-trigger/components/weekday-selector'
+import { LoginBindingPanel } from './trigger-login-binding'
+import type { TriggerEditTab } from './trigger-login-binding/trigger-edit-tabs'
+import { TriggerEditTabBar } from './trigger-login-binding/trigger-edit-tabs'
 
 type TriggerCardAppInfo = {
   id: string
@@ -151,6 +154,9 @@ type ScheduleFormProps = {
   initialTimezone?: string
   initialPrompt?: string
   isPending: boolean
+  /** Present only when editing an existing trigger; enables the "Login state" tab. */
+  appId: string
+  triggerId?: string | null
 }
 
 const DEFAULT_VISUAL_CONFIG = {
@@ -172,6 +178,8 @@ function ScheduleFormDialog({
   initialTimezone = 'UTC',
   initialPrompt = '',
   isPending,
+  appId,
+  triggerId,
 }: ScheduleFormProps) {
   const { t } = useTranslation()
   const [title, setTitle] = React.useState(initialTitle)
@@ -246,18 +254,34 @@ function ScheduleFormDialog({
   }, [mode, cronExpression, timezone, frequency, visualConfig])
 
   const canSubmit = !isPending && prompt.trim().length > 0
+  const [activeTab, setActiveTab] = React.useState<TriggerEditTab>('configuration')
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <div className="flex flex-col gap-4">
+          <TriggerEditTabBar
+            appId={appId}
+            triggerId={triggerId}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
+
           <div className="flex items-center justify-between">
             <div className="system-md-semibold text-text-primary">
               {t(($) => $['nodes.triggerSchedule.title'], { ns: 'workflow' })}
             </div>
-            <ModeToggle mode={mode} onChange={handleModeChange} />
+            {activeTab === 'configuration' && (
+              <ModeToggle mode={mode} onChange={handleModeChange} />
+            )}
           </div>
 
+          {activeTab === 'login-binding' && triggerId && (
+            <LoginBindingPanel appId={appId} triggerId={triggerId} />
+          )}
+
+          {activeTab === 'configuration' && (
+            <>
           <div className="flex flex-col gap-2">
             <label className="mb-2 block text-xs font-medium text-text-tertiary">
               {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
@@ -382,15 +406,19 @@ function ScheduleFormDialog({
           </div>
 
           <NextExecutionTimes data={previewPayload} />
+            </>
+          )}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
-            <Button disabled={!canSubmit} onClick={handleSubmit}>
-              {t(($) => $['operation.save'], { ns: 'common' })}
-            </Button>
-          </div>
+          {activeTab === 'configuration' && (
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={onClose}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </Button>
+              <Button disabled={!canSubmit} onClick={handleSubmit}>
+                {t(($) => $['operation.save'], { ns: 'common' })}
+              </Button>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -405,6 +433,9 @@ type WebhookFormProps = {
   initialPrompt?: string
   webhookUrl?: string
   isPending: boolean
+  /** Present only when editing an existing trigger; enables the "Login state" tab. */
+  appId: string
+  triggerId?: string | null
 }
 
 function WebhookFormDialog({
@@ -415,6 +446,8 @@ function WebhookFormDialog({
   initialPrompt = '',
   webhookUrl,
   isPending,
+  appId,
+  triggerId,
 }: WebhookFormProps) {
   const { t } = useTranslation()
   const [title, setTitle] = React.useState(initialTitle)
@@ -432,15 +465,29 @@ function WebhookFormDialog({
   }
 
   const canSubmit = !isPending && prompt.trim().length > 0
+  const [activeTab, setActiveTab] = React.useState<TriggerEditTab>('configuration')
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <div className="flex flex-col gap-4">
+          <TriggerEditTabBar
+            appId={appId}
+            triggerId={triggerId}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
+
           <div className="system-md-semibold text-text-primary">
             {t(($) => $['overview.triggerInfo.webhookTitle'], { ns: 'appOverview' })}
           </div>
 
+          {activeTab === 'login-binding' && triggerId && (
+            <LoginBindingPanel appId={appId} triggerId={triggerId} />
+          )}
+
+          {activeTab === 'configuration' && (
+            <>
           <div className="flex flex-col gap-2">
             <label className="block text-xs font-medium text-text-tertiary">
               {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
@@ -498,15 +545,19 @@ function WebhookFormDialog({
               </span>
             )}
           </div>
+            </>
+          )}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
-            <Button disabled={!canSubmit} onClick={handleSubmit}>
-              {t(($) => $['operation.save'], { ns: 'common' })}
-            </Button>
-          </div>
+          {activeTab === 'configuration' && (
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={onClose}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </Button>
+              <Button disabled={!canSubmit} onClick={handleSubmit}>
+                {t(($) => $['operation.save'], { ns: 'common' })}
+              </Button>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -601,6 +652,9 @@ type PluginTriggerFormProps = {
   initialPrompt?: string
   initialEventName?: string
   isPending: boolean
+  /** Present only when editing an existing trigger; enables the "Login state" tab. */
+  appId: string
+  triggerId?: string | null
 }
 
 // The event option identity: a subscription event is scoped by its raw ``name`` (the
@@ -617,6 +671,8 @@ function PluginTriggerDialog({
   initialPrompt = '',
   initialEventName = '',
   isPending,
+  appId,
+  triggerId,
 }: PluginTriggerFormProps) {
   const { t } = useTranslation()
   const language = useGetLanguage()
@@ -681,15 +737,29 @@ function PluginTriggerDialog({
   }
 
   const canSubmit = !isPending && !!subscriptionId && prompt.trim().length > 0
+  const [activeTab, setActiveTab] = React.useState<TriggerEditTab>('configuration')
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <div className="flex flex-col gap-4">
+          <TriggerEditTabBar
+            appId={appId}
+            triggerId={triggerId}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
+
           <div className="system-md-semibold text-text-primary">
             {t(($) => $['overview.triggerInfo.pluginTriggerTitle'], { ns: 'appOverview' })}
           </div>
 
+          {activeTab === 'login-binding' && triggerId && (
+            <LoginBindingPanel appId={appId} triggerId={triggerId} />
+          )}
+
+          {activeTab === 'configuration' && (
+            <>
           <div className="flex flex-col gap-2">
             <label className="block text-xs font-medium text-text-tertiary">
               {t(($) => $['overview.triggerInfo.pluginProviderLabel'], { ns: 'appOverview' })}
@@ -810,15 +880,19 @@ function PluginTriggerDialog({
               </span>
             )}
           </div>
+            </>
+          )}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
-            <Button disabled={!canSubmit} onClick={handleSubmit}>
-              {t(($) => $['operation.save'], { ns: 'common' })}
-            </Button>
-          </div>
+          {activeTab === 'configuration' && (
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={onClose}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </Button>
+              <Button disabled={!canSubmit} onClick={handleSubmit}>
+                {t(($) => $['operation.save'], { ns: 'common' })}
+              </Button>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -1323,6 +1397,8 @@ function TriggerCard({
           initialTimezone={editingTimezone}
           initialPrompt={editingPrompt}
           isPending={creatingSchedule}
+          appId={appId}
+          triggerId={editingSchedule?.id ?? null}
         />
 
         <WebhookFormDialog
@@ -1334,6 +1410,8 @@ function TriggerCard({
           initialPrompt={editingWebhook?.prompt ?? ''}
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
+          appId={appId}
+          triggerId={editingWebhook?.id ?? null}
         />
 
         <PluginTriggerDialog
@@ -1347,6 +1425,8 @@ function TriggerCard({
           initialPrompt={editingPlugin?.prompt ?? ''}
           initialEventName={editingPlugin?.event_name ?? ''}
           isPending={creatingPluginTrigger || updatingPluginTrigger}
+          appId={appId}
+          triggerId={editingPlugin?.id ?? null}
         />
 
         <AlertDialog
@@ -1587,6 +1667,8 @@ function TriggerCard({
           initialTimezone={editingTimezone}
           initialPrompt={editingPrompt}
           isPending={creatingSchedule}
+          appId={appId}
+          triggerId={editingSchedule?.id ?? null}
         />
 
         <WebhookFormDialog
@@ -1598,6 +1680,8 @@ function TriggerCard({
           initialPrompt={editingWebhook?.prompt ?? ''}
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
+          appId={appId}
+          triggerId={editingWebhook?.id ?? null}
         />
 
         <PluginTriggerDialog
@@ -1611,6 +1695,8 @@ function TriggerCard({
           initialPrompt={editingPlugin?.prompt ?? ''}
           initialEventName={editingPlugin?.event_name ?? ''}
           isPending={creatingPluginTrigger || updatingPluginTrigger}
+          appId={appId}
+          triggerId={editingPlugin?.id ?? null}
         />
 
         <AlertDialog
