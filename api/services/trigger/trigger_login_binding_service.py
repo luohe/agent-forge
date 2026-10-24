@@ -730,6 +730,85 @@ class TriggerLoginBindingService:
         )
         return binding
 
+    # ─────── 公开 helpers ───────
+
+    @staticmethod
+    def load_declaration(
+        *,
+        tenant_id: str,
+        app: App,
+        trigger: AppTrigger,
+        tool_id: str,
+        declaration_type: Literal["forward", "exchange"],
+        session: Session,
+    ) -> LoginForwardDeclaration | None:
+        """按 ``(tool_id, declaration_type)`` 在 eligibility 计算路径上回查声明。
+
+        Controller 用此把 transformer 输入 (``tool_id + declaration_type``) 还原成
+        ``LoginForwardDeclaration``, 不进 controller 私有 _list_provider_declarations。
+        返回 ``None`` 时由调用方译 ``DeclarationNotFoundError`` → 400 invalid_input。
+        """
+        providers = TriggerLoginBindingService._list_provider_declarations(
+            session, tenant_id=tenant_id, app=app, desired_config_loader=None
+        )
+        target_source = "x-login-forward" if declaration_type == "forward" else "x-login-exchange"
+        for provider in providers:
+            if provider.provider_id != tool_id:
+                continue
+            for decl in provider.declarations:
+                if decl.source == target_source:
+                    return decl
+        return None
+
+    @staticmethod
+    def load_exchange_url(
+        *,
+        tenant_id: str,
+        app: App,
+        trigger: AppTrigger,
+        tool_id: str,
+        session: Session,
+    ) -> str:
+        """从 schema 中拼出 ``x-login-exchange`` 完整地址 (``servers[0].url + decl.path``)。
+
+        与 ``http_surface._attach_login_forward_context`` 的拼接规则保持一致。
+        找不到 exchange 声明或 servers 配置缺失时返回空串。
+        """
+        providers = TriggerLoginBindingService._list_provider_declarations(
+            session, tenant_id=tenant_id, app=app, desired_config_loader=None
+        )
+        for provider in providers:
+            if provider.provider_id != tool_id:
+                continue
+            for decl in provider.declarations:
+                if decl.source != "x-login-exchange" or not decl.path:
+                    continue
+                servers = provider.root.get("servers") or []
+                base = str(servers[0].get("url", "") or "") if servers and isinstance(servers[0], dict) else ""
+                if not base:
+                    return ""
+                return base.rstrip("/") + "/" + decl.path.lstrip("/")
+        return ""
+
+    @staticmethod
+    def find_tool_id_by_domain(
+        *,
+        tenant_id: str,
+        app: App,
+        trigger: AppTrigger,
+        registered_domain_value: str,
+        session: Session,
+    ) -> str | None:
+        """recapture 反查: 按 ``registered_domain`` 找到当初声明该域的 ``tool_id``。"""
+        providers = TriggerLoginBindingService._list_provider_declarations(
+            session, tenant_id=tenant_id, app=app, desired_config_loader=None
+        )
+        for provider in providers:
+            rd = _extract_registered_domain(provider.root)
+            if rd == registered_domain_value:
+                return provider.provider_id
+        return None
+
     # ─────── 内部 helpers ───────
 
     @staticmethod

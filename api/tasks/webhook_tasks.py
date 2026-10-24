@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any
+from uuid import uuid4
 
 from celery import shared_task
 from sqlalchemy import select
@@ -25,12 +26,16 @@ from configs import dify_config
 from core.db.session_factory import session_factory
 from libs.datetime_utils import naive_utc_now
 from models import App
-from models.trigger import WorkflowWebhookTrigger
+from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from services.agent_runtime_composition import build_system_triggered_session_service
 from services.system_triggered_session_service import (
     CeleryMeta,
     TriggerContext,
     _resolve_tenant_owner,
+)
+from services.trigger.trigger_login_binding_crypto_service import (
+    cleanup_run_scoped_keys,
+    prepare_for_run,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,19 +67,61 @@ def run_webhook_trigger(self, webhook_id: str, body: dict[str, Any], query_param
             logger.warning("App gone for webhook %s", webhook_id)
             return
         owner = _resolve_tenant_owner(session, app.tenant_id)
+        trigger = session.scalar(
+            select(AppTrigger).where(
+                AppTrigger.tenant_id == app.tenant_id,
+                AppTrigger.source_id == webhook_trigger.id,
+            ).limit(1)
+        )
+
+    # 在 task 入口预生成 session_id (供 prepare_for_run + TriggerContext 共享),
+    # bridge 不会再自动重建 — 这保证 login_binding run_binding 键挂在最终 session 上。
+    session_id = str(uuid4())
+
+    # 决策 3 R2 + 决策 6: 在调 run() 之前解 KEK 写两类 Redis 键; 失败的 binding 列入
+    # skipped 不阻塞 bridge。无 trigger_binding 时 prepare_for_run 立即返回 ok=False。
+    login_binding_audit: dict[str, Any] | None = None
+    if trigger is not None:
+        try:
+            prepare_result = prepare_for_run(
+                tenant_id=app.tenant_id,
+                trigger_id=trigger.id,
+                session_id=session_id,
+            )
+            if prepare_result.skipped:
+                logger.warning(
+                    "trigger %s 跳过 %d 个 binding 失效: %s",
+                    trigger.id,
+                    len(prepare_result.skipped),
+                    [s.binding_id for s in prepare_result.skipped],
+                )
+            if prepare_result.ok or prepare_result.skipped:
+                login_binding_audit = {
+                    "active_count": prepare_result.active_count,
+                    "skipped": [
+                        {"binding_id": s.binding_id, "registered_domain": s.registered_domain, "reason": s.reason}
+                        for s in prepare_result.skipped
+                    ],
+                }
+        except Exception:
+            # 业务保底(决策 3 双保险): prepare 失败不阻塞 trigger run
+            logger.exception("prepare_for_run failed for webhook trigger %s", trigger.id)
 
     prompt = webhook_trigger.prompt or ""
     text = f"{prompt}\n\n" if prompt else ""
     text += json.dumps({"query": dict(query_params), "body": body}, ensure_ascii=False)
+    metadata: dict[str, Any] = {
+        "webhook_id": webhook_id,
+        "query_params": query_params,
+        "triggered_at": naive_utc_now().isoformat(),
+    }
+    if login_binding_audit is not None:
+        metadata["login_binding_inject"] = login_binding_audit
     context = TriggerContext(
         trigger_type="webhook",
         text=text,
-        metadata={
-            "webhook_id": webhook_id,
-            "query_params": query_params,
-            "triggered_at": naive_utc_now().isoformat(),
-        },
-        session_id=None,
+        metadata=metadata,
+        session_id=session_id,
         timeout=dify_config.WEBHOOK_TRIGGER_TIMEOUT,
     )
     celery_meta = CeleryMeta(
@@ -84,8 +131,19 @@ def run_webhook_trigger(self, webhook_id: str, body: dict[str, Any], query_param
     )
 
     is_last_attempt = self.request.retries >= self.max_retries
-    result = build_system_triggered_session_service().run(
-        app, owner, context, celery_meta=celery_meta, log_failure=is_last_attempt
-    )
+    try:
+        result = build_system_triggered_session_service().run(
+            app, owner, context, celery_meta=celery_meta, log_failure=is_last_attempt
+        )
+    finally:
+        if trigger is not None:
+            try:
+                cleanup_run_scoped_keys(
+                    tenant_id=app.tenant_id,
+                    trigger_id=trigger.id,
+                    session_id=session_id,
+                )
+            except Exception:
+                logger.exception("cleanup_run_scoped_keys failed for webhook trigger %s", trigger.id)
     if result.status != "succeeded" and not is_last_attempt:
         raise self.retry(countdown=30)

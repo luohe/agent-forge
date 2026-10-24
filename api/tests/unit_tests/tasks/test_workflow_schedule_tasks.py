@@ -75,10 +75,13 @@ def test_run_schedule_trigger_runs_once_with_expected_context(monkeypatch):
     import tasks.workflow_schedule_tasks as task_module
 
     session = MagicMock()
-    plan = MagicMock(app_id="app-1", cron_expression="0 9 * * *", timezone="UTC")
+    plan = MagicMock(app_id="app-1", cron_expression="0 9 * * *", timezone="UTC", prompt="", id=1)
     app = MagicMock(tenant_id="tenant-1")
     owner = MagicMock()
-    session.scalar.return_value = plan
+
+    # session 既被用于取 plan, 又被用于反查 trigger (决策 3 R2 hook)。
+    # 用 side_effect 区分: 第一次返回 plan, 第二次返回 None (无 binding trigger)。
+    session.scalar.side_effect = [plan, None]
     session.get.return_value = app
     monkeypatch.setattr(task_module, "session_factory", _mock_session_factory(session))
     monkeypatch.setattr(task_module, "_resolve_tenant_owner", lambda _session, _tenant_id: owner)
@@ -95,7 +98,8 @@ def test_run_schedule_trigger_runs_once_with_expected_context(monkeypatch):
     context = args[2]
     assert context.trigger_type == "schedule"
     assert context.text == ""
-    assert context.session_id is None
+    # 决策 3 R2: session_id 由 task 入口预生成, 不再为 None
+    assert isinstance(context.session_id, str) and context.session_id
     assert context.timeout == 600
     assert context.metadata["schedule_id"] == "schedule-1"
     assert context.metadata["cron_expression"] == "0 9 * * *"

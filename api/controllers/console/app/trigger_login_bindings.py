@@ -1,0 +1,470 @@
+"""Console endpoints for trigger login bindings (触发器登录态绑定).
+
+Exposes the management surface the new trigger login-binding UI consumes:
+eligibility listing, capture (forward / exchange dual), read / patch / revoke /
+delete, and recapture. All routes are thin adapters over
+``TriggerLoginBindingService``. Sessions are committed at the controller
+boundary; services are flush-only (后端 TRD §5)。
+
+错误协议（契约 §4.3）:
+- ``BindingConflictError`` → 409 ``{"error": "already_exists"}``
+- ``DeclarationNotFoundError`` → 400 ``{"error": "invalid_input"}``
+- ``MissingCookieError`` → 400 ``{"error": "missing_cookie", "cookie_name": ...}``
+- 其他 ``TriggerLoginBindingError`` → 500 ``{"error": "internal"}``
+- 资源不存在或跨 tenant/app → 404 (资源隐藏,不暴露存在性)
+
+**Payload 边界(决策 5.5)**: 创建/更新模型 ``extra="forbid"``, 绝不允许
+``user_credentials`` 字段。``user_token`` 始终由 controller 注入空串 —
+本期不接受任何明文凭证(决策 5.5 + 决策 8)。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Literal
+
+from flask import request
+from flask_restx import Resource
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import NotFound
+
+from controllers.common.schema import register_schema_models
+from controllers.console import console_ns
+from controllers.console.app.wraps import get_app_model
+from controllers.console.wraps import (
+    RBACPermission,
+    RBACResourceScope,
+    account_initialization_required,
+    rbac_permission_required,
+    setup_required,
+)
+from extensions.ext_database import db
+from libs.login import current_account_with_tenant, login_required
+from models.account import Account
+from models.model import App
+from models.trigger import AppTrigger
+from models.trigger_login_binding import (
+    CaptureSource,
+    TriggerLoginBinding,
+    UserExpiresPolicy,
+)
+from services.trigger.app_trigger_service import AppTriggerService
+from services.trigger.trigger_login_binding_service import (
+    BindingConflictError,
+    DeclarationNotFoundError,
+    MissingCookieError,
+    TriggerLoginBindingError,
+    TriggerLoginBindingService,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# ─────── Pydantic schema(契约 §4.2)───────
+
+
+class TriggerLoginBindingCreatePayload(BaseModel):
+    """POST 创建。``declaration_type`` 决定走 forward / exchange 双轨(决策 5.5)。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    registered_domain: str = Field(..., description="工具 servers[0].url 的注册域")
+    tool_id: str = Field(..., description="目标 API 工具(ApiToolProvider) id")
+    declaration_type: Literal["forward", "exchange"] = Field(..., description="声明类型(forward / exchange)")
+    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] = Field(
+        ..., description="用户配置的过期策略 (三层 min 之一)"
+    )
+    custom_days: int | None = Field(default=None, description="CUSTOM_DAYS 模式必填, 其他模式必须 None")
+
+
+class TriggerLoginBindingUpdatePayload(BaseModel):
+    """PATCH 调整过期策略 (契约 §4.5)。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] = Field(...)
+    custom_days: int | None = Field(default=None)
+
+
+class TriggerLoginBindingRecapturePayload(BaseModel):
+    """POST recapture (契约 §4.4): 按原 ``capture_source`` 重捕获。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] | None = Field(default=None)
+    custom_days: int | None = Field(default=None)
+
+
+register_schema_models(
+    console_ns,
+    TriggerLoginBindingCreatePayload,
+    TriggerLoginBindingUpdatePayload,
+    TriggerLoginBindingRecapturePayload,
+)
+
+
+# ─────── 序列化 ───────
+
+
+def _serialize_binding(binding: TriggerLoginBinding) -> dict[str, Any]:
+    """序列化 binding 至契约 §4.2 响应。**绝不**回传 ``wrapped_capture`` 或任何明文。"""
+    return {
+        "id": binding.id,
+        "tenant_id": binding.tenant_id,
+        "app_id": binding.app_id,
+        "trigger_id": binding.trigger_id,
+        "account_id": binding.account_id,
+        "registered_domain": binding.registered_domain,
+        "capture_source": binding.capture_source.value,
+        "user_expires_policy": binding.user_expires_policy.value,
+        "custom_days": binding.custom_days,
+        "status": binding.status.value,
+        "revoked_reason": binding.revoked_reason.value if binding.revoked_reason else None,
+        "revoked_at": int(binding.revoked_at.timestamp()) if binding.revoked_at else None,
+        "revoked_by": binding.revoked_by,
+        "item_expires_at": int(binding.item_expires_at),
+        "effective_expires_at": int(binding.effective_expires_at),
+        "last_used_at": int(binding.last_used_at.timestamp()) if binding.last_used_at else None,
+        "created_at": int(binding.created_at.timestamp()) if binding.created_at else None,
+        "updated_at": int(binding.updated_at.timestamp()) if binding.updated_at else None,
+    }
+
+
+def _serialize_eligibility(row) -> dict[str, Any]:
+    return {
+        "tool_id": row.tool_id,
+        "tool_title": row.tool_title,
+        "tool_index": row.tool_index,
+        "registered_domain": row.registered_domain,
+        "declaration_type": row.declaration_type,
+        "cookie_name": row.cookie_name,
+        "current_binding": _serialize_binding(row.current_binding) if row.current_binding is not None else None,
+        "current_binding_status_view": row.current_binding_status_view,
+    }
+
+
+# ─────── 资源加载辅助 ───────
+
+
+def _load_trigger_or_404(tenant_id: str, trigger_id: str, app: App) -> AppTrigger:
+    trigger = AppTriggerService.get_trigger(tenant_id, trigger_id)
+    if trigger is None or trigger.app_id != app.id:
+        raise NotFound("trigger not found")
+    return trigger
+
+
+def _load_binding_or_404(
+    session: Session, *, tenant_id: str, app: App, binding_id: str
+) -> TriggerLoginBinding:
+    binding = TriggerLoginBindingService.get_binding(tenant_id=tenant_id, binding_id=binding_id, session=session)
+    if binding is None or binding.app_id != app.id:
+        # 资源隐藏: 跨 tenant 或跨 app 都视为 404 (不暴露存在性)
+        raise NotFound("binding not found")
+    return binding
+
+
+# ─────── 异常翻译 ───────
+
+
+def _translate_error(exc: TriggerLoginBindingError) -> tuple[dict[str, Any], int]:
+    if isinstance(exc, BindingConflictError):
+        return {"error": "already_exists"}, 409
+    if isinstance(exc, DeclarationNotFoundError):
+        return {"error": "invalid_input"}, 400
+    if isinstance(exc, MissingCookieError):
+        return {"error": "missing_cookie", "cookie_name": exc.cookie_name}, 400
+    return {"error": "internal"}, 500
+
+
+def _current_account_and_tenant() -> tuple[Account, str]:
+    account, tenant_id = current_account_with_tenant()
+    return account, str(tenant_id)
+
+
+def _request_cookies_dict() -> dict[str, str]:
+    return {str(k): str(v) for k, v in (request.cookies or {}).items()}
+
+
+# ─────── Endpoints ───────
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-binding-eligibility")
+class TriggerLoginBindingEligibilityApi(Resource):
+    @console_ns.doc("list_trigger_login_binding_eligibility")
+    @console_ns.doc(description="List login-binding eligibility rows for one trigger")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_USE)
+    @get_app_model
+    def get(self, app_model: App, app_id: str, trigger_id: str):
+        _, tenant_id = _current_account_and_tenant()
+        trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
+        with Session(db.engine, expire_on_commit=False) as session:
+            rows = TriggerLoginBindingService.list_eligibility(
+                tenant_id=tenant_id, app=app_model, trigger=trigger, session=session
+            )
+        return {"data": [_serialize_eligibility(r) for r in rows]}, 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-bindings")
+class TriggerLoginBindingListCreateApi(Resource):
+    @console_ns.doc("list_trigger_login_bindings")
+    @console_ns.doc(description="List bindings owned by one trigger")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_USE)
+    @get_app_model
+    def get(self, app_model: App, app_id: str, trigger_id: str):
+        _, tenant_id = _current_account_and_tenant()
+        trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
+        with Session(db.engine, expire_on_commit=False) as session:
+            bindings = TriggerLoginBindingService.list_bindings_by_trigger(
+                tenant_id=tenant_id, app=app_model, trigger=trigger, session=session
+            )
+        return {"data": [_serialize_binding(b) for b in bindings]}, 200
+
+    @console_ns.doc("create_trigger_login_binding")
+    @console_ns.doc(description="Capture a new login binding (forward | exchange)")
+    @console_ns.expect(console_ns.models[TriggerLoginBindingCreatePayload.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App, app_id: str, trigger_id: str):
+        payload = TriggerLoginBindingCreatePayload.model_validate(console_ns.payload)
+        account, tenant_id = _current_account_and_tenant()
+        trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
+
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            declaration = TriggerLoginBindingService.load_declaration(
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                tool_id=payload.tool_id,
+                declaration_type=payload.declaration_type,
+                session=session,
+            )
+            if declaration is None:
+                raise DeclarationNotFoundError(
+                    f"no x-login-{payload.declaration_type} declaration for tool_id={payload.tool_id}"
+                )
+            user_policy = UserExpiresPolicy(payload.user_expires_policy)
+            if payload.declaration_type == "forward":
+                binding = TriggerLoginBindingService.capture_forward(
+                    tenant_id=tenant_id,
+                    app=app_model,
+                    trigger=trigger,
+                    account=account,
+                    declaration=declaration,
+                    registered_domain_value=payload.registered_domain,
+                    request_cookies=_request_cookies_dict(),
+                    user_expires_policy=user_policy,
+                    custom_days=payload.custom_days,
+                    session=session,
+                )
+            else:
+                exchange_url = TriggerLoginBindingService.load_exchange_url(
+                    tenant_id=tenant_id,
+                    app=app_model,
+                    trigger=trigger,
+                    tool_id=payload.tool_id,
+                    session=session,
+                )
+                binding = TriggerLoginBindingService.capture_exchange(
+                    tenant_id=tenant_id,
+                    app=app_model,
+                    trigger=trigger,
+                    account=account,
+                    declaration=declaration,
+                    registered_domain_value=payload.registered_domain,
+                    exchange_url=exchange_url,
+                    exchange_method="post",
+                    user_token="",
+                    user_expires_policy=user_policy,
+                    custom_days=payload.custom_days,
+                    session=session,
+                )
+            session.commit()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return _serialize_binding(binding), 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>")
+class TriggerLoginBindingDetailApi(Resource):
+    @console_ns.doc("get_trigger_login_binding")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_USE)
+    @get_app_model
+    def get(self, app_model: App, app_id: str, binding_id: str):
+        _, tenant_id = _current_account_and_tenant()
+        with Session(db.engine, expire_on_commit=False) as session:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            return _serialize_binding(binding), 200
+
+    @console_ns.doc("patch_trigger_login_binding")
+    @console_ns.expect(console_ns.models[TriggerLoginBindingUpdatePayload.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def patch(self, app_model: App, app_id: str, binding_id: str):
+        payload = TriggerLoginBindingUpdatePayload.model_validate(console_ns.payload)
+        _, tenant_id = _current_account_and_tenant()
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            updated = TriggerLoginBindingService.patch_expiry(
+                tenant_id=tenant_id,
+                binding=binding,
+                user_expires_policy=UserExpiresPolicy(payload.user_expires_policy),
+                custom_days=payload.custom_days,
+                session=session,
+            )
+            session.commit()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return _serialize_binding(updated), 200
+
+    @console_ns.doc("delete_trigger_login_binding")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_MANAGE)
+    @get_app_model
+    def delete(self, app_model: App, app_id: str, binding_id: str):
+        _, tenant_id = _current_account_and_tenant()
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            TriggerLoginBindingService.delete_binding(tenant_id=tenant_id, binding=binding, session=session)
+            session.commit()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return {"result": "ok"}, 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>/revoke")
+class TriggerLoginBindingRevokeApi(Resource):
+    @console_ns.doc("revoke_trigger_login_binding")
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_MANAGE)
+    @get_app_model
+    def post(self, app_model: App, app_id: str, binding_id: str):
+        account, tenant_id = _current_account_and_tenant()
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            updated = TriggerLoginBindingService.revoke(
+                tenant_id=tenant_id,
+                binding=binding,
+                current_user_id=account.id,
+                session=session,
+            )
+            session.commit()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return _serialize_binding(updated), 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>/recapture")
+class TriggerLoginBindingRecaptureApi(Resource):
+    @console_ns.doc("recapture_trigger_login_binding")
+    @console_ns.expect(console_ns.models[TriggerLoginBindingRecapturePayload.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App, app_id: str, binding_id: str):
+        payload = TriggerLoginBindingRecapturePayload.model_validate(console_ns.payload or {})
+        _, tenant_id = _current_account_and_tenant()
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            trigger = _load_trigger_or_404(tenant_id, binding.trigger_id, app_model)
+            tool_id = TriggerLoginBindingService.find_tool_id_by_domain(
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                registered_domain_value=binding.registered_domain,
+                session=session,
+            )
+            if not tool_id:
+                raise DeclarationNotFoundError(
+                    f"no declaration available for binding.registered_domain={binding.registered_domain}"
+                )
+            declaration_type: Literal["forward", "exchange"] = (
+                "forward" if binding.capture_source == CaptureSource.FORWARD else "exchange"
+            )
+            declaration = TriggerLoginBindingService.load_declaration(
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                tool_id=tool_id,
+                declaration_type=declaration_type,
+                session=session,
+            )
+            if declaration is None:
+                raise DeclarationNotFoundError(
+                    f"no x-login-{declaration_type} declaration for tool_id={tool_id}"
+                )
+            user_policy = (
+                UserExpiresPolicy(payload.user_expires_policy) if payload.user_expires_policy is not None else None
+            )
+            request_cookies = _request_cookies_dict() if declaration_type == "forward" else None
+            exchange_url = ""
+            if declaration_type == "exchange":
+                exchange_url = TriggerLoginBindingService.load_exchange_url(
+                    tenant_id=tenant_id,
+                    app=app_model,
+                    trigger=trigger,
+                    tool_id=tool_id,
+                    session=session,
+                )
+            updated = TriggerLoginBindingService.recapture(
+                tenant_id=tenant_id,
+                binding=binding,
+                declaration=declaration,
+                request_cookies=request_cookies,
+                user_expires_policy=user_policy,
+                custom_days=payload.custom_days,
+                exchange_url=exchange_url,
+                exchange_method="post",
+                user_token="",
+                session=session,
+            )
+            session.commit()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return _serialize_binding(updated), 200
