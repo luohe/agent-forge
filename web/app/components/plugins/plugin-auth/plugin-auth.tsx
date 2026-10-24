@@ -4,6 +4,7 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
 import { useModalContext } from '@/context/modal-context'
+import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import Authorize from './authorize'
 import Authorized from './authorized'
 import { usePluginAuth } from './hooks/use-plugin-auth'
@@ -25,9 +26,10 @@ const PluginAuth = ({ pluginPayload, children, className }: PluginAuthProps) => 
     invalidPluginCredentialInfo,
     notAllowCustomCredential,
   } = usePluginAuth(pluginPayload, !!pluginPayload.provider)
+  const { canCreateCredential } = useCredentialPermissions()
   const showPermissionHint =
     !isAuthorized &&
-    !notAllowCustomCredential &&
+    !canCreateCredential &&
     pluginPayload.category === AuthCategory.tool &&
     (canOAuth || canApiKey)
   const authorizeContent = (

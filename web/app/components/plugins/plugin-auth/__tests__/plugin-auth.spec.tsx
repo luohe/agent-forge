@@ -175,15 +175,15 @@ describe('PluginAuth', () => {
     expect(screen.queryByText('plugin.auth.permissionHint.title')).not.toBeInTheDocument()
   })
 
-  it('does not render permission hint when custom credentials are unavailable', () => {
-    mockConsoleState.workspacePermissionKeys = ['credential.use']
+  it('does not render permission hint when user has credential.create permission', () => {
+    mockConsoleState.workspacePermissionKeys = ['credential.use', 'credential.create']
     mockUsePluginAuth.mockReturnValue({
       isAuthorized: false,
       canOAuth: false,
       canApiKey: true,
       credentials: [],
       invalidPluginCredentialInfo: vi.fn(),
-      notAllowCustomCredential: true,
+      notAllowCustomCredential: false,
     })
 
     render(<PluginAuth pluginPayload={defaultPayload} />)
