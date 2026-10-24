@@ -12,6 +12,12 @@
 
 并发去重、登出主动清理、容量硬上限本期不做（需求池"已知缺口"），按方案 A 实现：
 digest 不匹配整键清、TTL 自然过期、无锁各自交换。
+
+sink 拆分(决策 5.5 / 后端 TRD §4.3):
+``persist_exchange_captures`` 拆为 ``compute_captures``(纯函数,不写 Redis) + 薄包装写 Redis;
+``perform_login_exchange`` 接受可选 ``sink`` 参数,缺省 = 模块级 ``persist_exchange_captures``,
+保持既有 web 场景行为完全等价;触发器场景传入 ``sink=write_captures_to_trigger_binding``,
+把捕获项写 PG ``trigger_login_bindings`` 而不是 Redis ``login_state``。
 """
 
 from __future__ import annotations
@@ -19,6 +25,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -273,13 +281,51 @@ def _merge_items(existing: list[dict], new: list[dict], key_fields: tuple) -> li
     return list(index.values())
 
 
-def persist_exchange_captures(
+# sink 形态(决策 5.5): ``Callable[[LoginForwardContext, list[dict]], None]``
+# - web 场景缺省 = ``persist_exchange_captures``(本模块),写 Redis ``login_state``
+# - 触发器场景由 ``trigger_login_binding_service`` 传入写 PG binding 的 sink
+LoginCaptureSink = Callable[["LoginForwardContext", "list[dict[str, Any]]"], None]
+
+
+@dataclass
+class CaptureBucket:
+    """单 domain 的待写盘结果(纯函数 ``compute_captures`` 产出)。"""
+
+    registered_domain: str
+    state: dict[str, Any]
+    ttl: int
+    cookies_count: int
+    headers_count: int
+
+
+@dataclass
+class ComputeCapturesResult:
+    """``compute_captures`` 返回值:bucket 集合 + 待 evict 的 domain 列表。
+
+    - ``buckets``: ``{registered_domain: CaptureBucket}``,key 为最终命中的 PSL。
+    - ``deleted``: digest 不匹配或全过期的 domain,默认 sink 据此主动 ``delete_login_state``;
+      触发器 sink 可忽略(PG binding 是覆盖语义,没有 evict 老键的需求)。
+    """
+
+    buckets: dict[str, CaptureBucket]
+    deleted: list[str]
+
+
+def compute_captures(
     ctx: LoginForwardContext,
     items: list[dict[str, Any]],
-) -> None:
-    """把捕获项按 cookie.Domain / header.source_host 的 PSL 分桶，写入 per-domain 键。"""
+) -> ComputeCapturesResult:
+    """纯函数(不写 Redis):把捕获项按 PSL 分桶 + digest-evict 校验 + merge + 过期清理。
+
+    设计意图(后端 TRD §4.3 / 决策 5.5):
+    - sink 拆分让 ``seal to PG`` 与 ``write to Redis login_state`` 解耦。
+    - 纯函数意味着触发器 sink 不再依赖"先解出 ex-state 再决定怎么写"的副作用。
+    - digest-evict 校验在这里完成并保持原行为(``_audit("evict.token_mismatch", ...)``),
+      但删除 Redis 键由调用方决定(默认 sink 删,触发器 sink 不删,因为不写 Redis)。
+    """
+    result = ComputeCapturesResult(buckets={}, deleted=[])
     if not items:
-        return
+        return result
     crypto = LoginForwardCrypto()
     now = int(time.time())
 
@@ -309,7 +355,7 @@ def persist_exchange_captures(
                 existing_cookies = list(state.get("cookies") or [])
                 existing_headers = list(state.get("headers") or [])
             except (LoginForwardCryptoError, ValueError, TypeError):
-                delete_login_state(ctx.tenant_id, ctx.user_id, rd)
+                result.deleted.append(rd)
                 _audit(
                     "evict.token_mismatch",
                     tenant_id=ctx.tenant_id,
@@ -325,7 +371,8 @@ def persist_exchange_captures(
         merged_cookies = [c for c in merged_cookies if int(c.get("expires_at") or 0) > now]
         merged_headers = [h for h in merged_headers if int(h.get("expires_at") or 0) > now]
         if not merged_cookies and not merged_headers:
-            delete_login_state(ctx.tenant_id, ctx.user_id, rd)
+            if rd not in result.deleted:
+                result.deleted.append(rd)
             continue
 
         digest_hex = crypto.user_token_digest(ctx.user_token, ctx.tenant_id, ctx.user_id, rd).hex()
@@ -335,18 +382,48 @@ def persist_exchange_captures(
             "headers": merged_headers,
             "updated_at": now,
         }
-        blob = crypto.encrypt(json.dumps(state).encode("utf-8"), ctx.tenant_id, ctx.user_id, rd, ctx.user_token)
         ttl = compute_login_state_ttl_seconds(merged_cookies + merged_headers, now=now)
         if ttl <= 0:
             continue
-        write_login_state(ctx.tenant_id, ctx.user_id, rd, blob, ttl_seconds=ttl)
+        result.buckets[rd] = CaptureBucket(
+            registered_domain=rd,
+            state=state,
+            ttl=ttl,
+            cookies_count=len(merged_cookies),
+            headers_count=len(merged_headers),
+        )
+    return result
+
+
+def persist_exchange_captures(
+    ctx: LoginForwardContext,
+    items: list[dict[str, Any]],
+) -> None:
+    """默认 sink(决策 5.5):``compute_captures`` 之后写 Redis login_state。
+
+    行为完全等价于拆分前的同名函数:把捕获项按 cookie.Domain / header.source_host
+    的 PSL 分桶,加密后写入 per-domain 键,同步索引,被 evict 的 domain 主动删除。
+    """
+    if not items:
+        return
+    result = compute_captures(ctx, items)
+    crypto = LoginForwardCrypto()
+
+    for rd in result.deleted:
+        delete_login_state(ctx.tenant_id, ctx.user_id, rd)
+
+    for rd, bucket in result.buckets.items():
+        blob = crypto.encrypt(
+            json.dumps(bucket.state).encode("utf-8"), ctx.tenant_id, ctx.user_id, rd, ctx.user_token
+        )
+        write_login_state(ctx.tenant_id, ctx.user_id, rd, blob, ttl_seconds=bucket.ttl)
         _audit(
             "exchange.ok",
             tenant_id=ctx.tenant_id,
             user_id=ctx.user_id,
             registered_domain=rd,
-            cookies_count=len(merged_cookies),
-            headers_count=len(merged_headers),
+            cookies_count=bucket.cookies_count,
+            headers_count=bucket.headers_count,
         )
 
 
@@ -471,7 +548,11 @@ def load_playback(
 # ─────── 交换执行（TRD §6 步骤 1）───────
 
 
-def perform_login_exchange(ctx: LoginForwardContext) -> bool:
+def perform_login_exchange(
+    ctx: LoginForwardContext,
+    *,
+    sink: LoginCaptureSink | None = None,
+) -> bool:
     """调用 ``x-login-exchange`` 接口，捕获并持久化。成功返回 True，失败抛 ToolInvokeError。
 
     - 交换地址独立 SSRF 检查（不进业务名单），但必须 https。
@@ -479,6 +560,13 @@ def perform_login_exchange(ctx: LoginForwardContext) -> bool:
     - 仅 GET/POST 支持（交换接口本义）。
     - userToken 注入按 ``user_token_in`` 规则带回放到交换请求。
     - 交换请求自身 CR/LF sanitize。
+
+    ``sink`` 参数(决策 5.5 后端 TRD §4.3):
+    - 缺省 ``None`` → 调本模块 ``persist_exchange_captures`` 写 Redis ``login_state``(既有行为)。
+    - 触发器场景传入自定义 sink(如 ``write_captures_to_trigger_binding``)替代默认写盘;
+      sink 在 captures 解析之后调用,签名 ``(ctx, items) -> None``。
+    - 自定义 sink 时不要求 sink 内部走 ``_parse_captures`` / ``_resolve_item_expires_at``,
+      这两个已在 ``persist_exchange_captures`` 之前的 ``_parse_captures`` 步骤完成。
     """
     if not ssrf_proxy.is_ssrf_proxy_configured():
         raise ToolInvokeError("login-state forward requires a configured SSRF proxy; aborting exchange call")
@@ -578,13 +666,21 @@ def perform_login_exchange(ctx: LoginForwardContext) -> bool:
         )
         if not items:
             raise ToolInvokeError("login-state exchange did not yield any capture values")
-        persist_exchange_captures(ctx, items)
+        # 关键: 缺省 sink 通过模块属性查找 ``persist_exchange_captures``,
+        # 让 monkeypatch.setattr(lifecycle, "persist_exchange_captures", ...) 仍然生效
+        # (test_login_forward_exchange._ssrf_configured_and_persisted 依赖该行为)。
+        effective_sink = sink if sink is not None else persist_exchange_captures
+        effective_sink(ctx, items)
         return True
     finally:
         response.close()
 
 
 __all__ = [
+    "CaptureBucket",
+    "ComputeCapturesResult",
+    "LoginCaptureSink",
+    "compute_captures",
     "compute_login_state_ttl_seconds",
     "load_playback",
     "perform_login_exchange",
