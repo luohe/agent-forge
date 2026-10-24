@@ -1,0 +1,835 @@
+"""TriggerLoginBindingService 单测 (TRD §3-§10, 决策 2/4/5/5.5/6/7/8)。
+
+测试形态:
+- DB 走 ``sqlite_session`` fixture (真实 SQLite schema + ORM, 不用 mock)。这覆盖了
+  SELECT / INSERT / flush / UNIQUE 完整性, 同时不需要起 Postgres。
+- SECRET_KEY 走 ``_provide_secret_key`` autouse fixture (与 P1 KEK 单测同套范式)。
+- ``time.time`` 通过 monkeypatch 锁定, 让 effective_expires_at 边界可重复。
+- ``perform_login_exchange`` 通过 ``perform_exchange_fn`` 参数注入 mock, 不真正
+  发 HTTP。
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.orm import Session
+
+from configs import dify_config
+from core.tools.utils.login_forward import LoginForwardDeclaration
+from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, open_capture
+from models.account import Account, AccountStatus
+from models.model import App
+from models.trigger import AppTrigger
+from models.trigger_login_binding import (
+    CaptureSource,
+    RevokedReason,
+    TriggerLoginBinding,
+    TriggerLoginBindingStatus,
+    UserExpiresPolicy,
+)
+from services.trigger.trigger_login_binding_service import (
+    BindingConflictError,
+    MissingCookieError,
+    TriggerLoginBindingService,
+)
+
+_TEST_SECRET = "trigger-login-binding-service-unit-test-secret"
+
+
+@pytest.fixture(autouse=True)
+def _provide_secret_key() -> Iterator[None]:
+    original = dify_config.SECRET_KEY
+    dify_config.SECRET_KEY = _TEST_SECRET
+    try:
+        yield
+    finally:
+        dify_config.SECRET_KEY = original
+
+
+# ─────── 工具函数:造实体 ───────
+
+
+def _new_account() -> Account:
+    return Account(
+        email=f"{uuid4().hex[:8]}@example.com",
+        name=f"acc-{uuid4().hex[:6]}",
+        status=AccountStatus.ACTIVE,
+    )
+
+
+def _new_app(tenant_id: str) -> App:
+    return App(
+        tenant_id=tenant_id,
+        name=f"app-{uuid4().hex[:6]}",
+        mode="agent-chat",
+        icon="",
+        enable_site=False,
+        enable_api=False,
+        max_active_requests=None,
+    )
+
+
+def _new_trigger(tenant_id: str, app_id: str) -> AppTrigger:
+    from models.enums import AppTriggerStatus, AppTriggerType
+
+    return AppTrigger(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        trigger_type=AppTriggerType.WEBHOOK,
+        title=f"trg-{uuid4().hex[:6]}",
+        source_id=None,
+        provider_name="",
+        status=AppTriggerStatus.ENABLED,
+    )
+
+
+def _new_forward_declaration(cookie_name: str = "thor") -> LoginForwardDeclaration:
+    return LoginForwardDeclaration(
+        source="x-login-forward",
+        user_token_in="cookie",
+        user_token_name=cookie_name,
+        forward="all",
+    )
+
+
+def _new_exchange_declaration() -> LoginForwardDeclaration:
+    return LoginForwardDeclaration(
+        source="x-login-exchange",
+        user_token_in="header",
+        user_token_name="Authorization",
+        forward="all",
+    )
+
+
+@pytest.fixture
+def seeded(sqlite_session: Session):
+    tenant_id = str(uuid4())
+    account = _new_account()
+    app = _new_app(tenant_id)
+    sqlite_session.add_all([account, app])
+    sqlite_session.flush()  # 确保 app.id / account.id 已生成
+    trigger = _new_trigger(tenant_id, app.id)
+    sqlite_session.add(trigger)
+    sqlite_session.flush()
+    return SimpleNamespace(
+        tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session
+    )
+
+
+# ─────── capture_forward ───────
+
+
+class TestCaptureForward:
+    def test_cookie_hit_basic(self, seeded):
+        decl = _new_forward_declaration("thor")
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": "raw-cookie-value"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            custom_days=None,
+            session=seeded.session,
+        )
+        assert binding.capture_source == CaptureSource.FORWARD
+        assert binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert binding.registered_domain == "example.com"
+        assert binding.revoked_reason is None
+        # item_expires_at 兜底 3600s
+        assert binding.item_expires_at > int(time.time()) + 3000
+        # wrapped_capture 可被 KEK 解出原 cookie
+        kek = derive_kek(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        aad = build_aad(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        items = open_capture(kek, binding.wrapped_capture, aad=aad)
+        assert items[0]["name"] == "thor"
+        assert items[0]["value"] == "raw-cookie-value"
+
+    def test_missing_cookie_raises(self, seeded):
+        decl = _new_forward_declaration("thor")
+        with pytest.raises(MissingCookieError) as exc_info:
+            TriggerLoginBindingService.capture_forward(
+                tenant_id=seeded.tenant_id,
+                app=seeded.app,
+                trigger=seeded.trigger,
+                account=seeded.account,
+                declaration=decl,
+                registered_domain_value="example.com",
+                request_cookies={"other": "no-match"},
+                user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+                session=seeded.session,
+            )
+        assert exc_info.value.cookie_name == "thor"
+
+    def test_jwt_exp_wins(self, seeded):
+        """cookie_value 是合法 JWT 时, item_expires_at 用 JWT exp(决策 2 优先级)。"""
+        import base64, json as _json
+
+        future_exp = int(time.time()) + 7200
+        payload = base64.urlsafe_b64encode(_json.dumps({"exp": future_exp}).encode()).rstrip(b"=").decode()
+        jwt_value = f"hhh.{payload}.sig"
+        decl = _new_forward_declaration("thor")
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": jwt_value},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        assert binding.item_expires_at == future_exp
+
+    def test_fallback_3600s(self, seeded):
+        decl = _new_forward_declaration("thor")
+        before = int(time.time())
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": "not-a-jwt"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        after = int(time.time())
+        assert before + 3600 <= binding.item_expires_at <= after + 3600
+
+
+# ─────── capture_exchange ───────
+
+
+class TestCaptureExchange:
+    def test_sink_writes_binding(self, seeded):
+        """mock perform_login_exchange 模拟调用方把 sink 调一次, 验证 binding 落库。"""
+        decl = _new_exchange_declaration()
+        captured_items = [
+            {
+                "kind": "cookie",
+                "name": "session_id",
+                "value": "exchange-captured",
+                "domain": "example.com",
+                "path": "/",
+                "expires_at": int(time.time()) + 3600,
+            },
+            {
+                "kind": "header",
+                "name": "Authorization",
+                "value": "Bearer xyz",
+                "source_host": "example.com",
+                "expires_at": int(time.time()) + 7200,
+            },
+        ]
+
+        def fake_perform(ctx, *, sink):
+            sink(ctx, captured_items)
+            return True
+
+        binding = TriggerLoginBindingService.capture_exchange(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            exchange_url="https://example.com/login",
+            user_token="some-token",
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+        assert binding.capture_source == CaptureSource.EXCHANGE
+        # item_expires_at 是 max(items.expires_at)
+        assert binding.item_expires_at == max(int(c["expires_at"]) for c in captured_items)
+        kek = derive_kek(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        aad = build_aad(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        items = open_capture(kek, binding.wrapped_capture, aad=aad)
+        assert len(items) == 2
+
+
+# ─────── _persist_binding 三层 min 边界 ───────
+
+
+class TestPersistBinding3LayerMin:
+    """验证 ``effective = min(item, user_computed, now + TTL_CAP)`` 的边界 (决策 4)。"""
+
+    def test_item_smallest_wins(self, seeded):
+        """item=+1h, custom=+30d, cap=+90d → effective = item."""
+        decl = _new_forward_declaration("thor")
+        now = int(time.time())
+        # JWT exp = now + 3600 → item = now + 3600
+        import base64, json as _json
+
+        exp = now + 3600
+        payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
+        jwt_value = f"hhh.{payload}.sig"
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": jwt_value},
+            user_expires_policy=UserExpiresPolicy.CUSTOM_DAYS,
+            custom_days=30,
+            session=seeded.session,
+        )
+        assert binding.effective_expires_at == exp
+        assert binding.status == TriggerLoginBindingStatus.ACTIVE
+
+    def test_custom_days_smallest_wins(self, seeded):
+        """item=+30d, custom=+1d, cap=+90d → effective = custom."""
+        decl = _new_forward_declaration("thor")
+        import base64, json as _json
+
+        exp = int(time.time()) + 30 * 86400
+        payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
+        jwt_value = f"hhh.{payload}.sig"
+        before = int(time.time())
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": jwt_value},
+            user_expires_policy=UserExpiresPolicy.CUSTOM_DAYS,
+            custom_days=1,
+            session=seeded.session,
+        )
+        after = int(time.time())
+        assert before + 86400 <= binding.effective_expires_at <= after + 86400
+        assert binding.status == TriggerLoginBindingStatus.ACTIVE
+
+    def test_ttl_cap_floor_triggers_expired(self, seeded, monkeypatch):
+        """item=+90d+1s, custom=MAX_CAP+90d+1s, TTL_CAP=7_776_000 → effective=now+cap;
+        但我们 monkeypatch TTL_CAP 为极小值, 强制 ``effective <= now`` → CAP_FLOOR。"""
+        monkeypatch.setattr(dify_config, "TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS", 0, raising=False)
+        decl = _new_forward_declaration("thor")
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": "val"},
+            user_expires_policy=UserExpiresPolicy.MAX_CAP,
+            session=seeded.session,
+        )
+        assert binding.status == TriggerLoginBindingStatus.EXPIRED
+        assert binding.revoked_reason == RevokedReason.CAP_FLOOR
+
+    def test_conflict_active_raises(self, seeded):
+        decl = _new_forward_declaration("thor")
+        TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": "first"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        with pytest.raises(BindingConflictError):
+            TriggerLoginBindingService.capture_forward(
+                tenant_id=seeded.tenant_id,
+                app=seeded.app,
+                trigger=seeded.trigger,
+                account=seeded.account,
+                declaration=decl,
+                registered_domain_value="example.com",
+                request_cookies={"thor": "second"},
+                user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+                session=seeded.session,
+            )
+
+
+# ─────── patch_expiry ───────
+
+
+class TestPatchExpiry:
+    def test_shrink_to_expired(self, seeded):
+        """custom_days=1 → policy_shrink; effective <= now 时立即 expired (契约 §4.5)。"""
+        decl = _new_forward_declaration("thor")
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            request_cookies={"thor": "raw"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        # 把 item_expires_at 改到"过去" → 重算 effective 也会 <= now
+        binding.item_expires_at = int(time.time()) - 10
+        seeded.session.add(binding)
+        seeded.session.flush()
+
+        patched = TriggerLoginBindingService.patch_expiry(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            user_expires_policy=UserExpiresPolicy.CUSTOM_DAYS,
+            custom_days=1,
+            session=seeded.session,
+        )
+        assert patched.status == TriggerLoginBindingStatus.EXPIRED
+        assert patched.revoked_reason == RevokedReason.POLICY_SHRINK
+
+
+# ─────── revoke ───────
+
+
+class TestRevoke:
+    def test_revoke_from_active(self, seeded):
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        revoked = TriggerLoginBindingService.revoke(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            current_user_id=seeded.account.id,
+            session=seeded.session,
+        )
+        assert revoked.status == TriggerLoginBindingStatus.REVOKED
+        assert revoked.revoked_reason == RevokedReason.MANUAL
+        assert revoked.revoked_by == seeded.account.id
+        assert revoked.revoked_at is not None
+
+    def test_revoke_idempotent(self, seeded):
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        # 第一次
+        TriggerLoginBindingService.revoke(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            current_user_id=seeded.account.id,
+            session=seeded.session,
+        )
+        # 第二次再调, 仍 200 (幂等)
+        again = TriggerLoginBindingService.revoke(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            current_user_id=seeded.account.id,
+            session=seeded.session,
+        )
+        assert again.status == TriggerLoginBindingStatus.REVOKED
+
+
+# ─────── recapture ───────
+
+
+class TestRecapture:
+    def test_recapture_resets_revoked_fields(self, seeded):
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "old"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        TriggerLoginBindingService.revoke(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            current_user_id=seeded.account.id,
+            session=seeded.session,
+        )
+        assert binding.status == TriggerLoginBindingStatus.REVOKED
+
+        decl = _new_forward_declaration("thor")
+        result = TriggerLoginBindingService.recapture(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            declaration=decl,
+            request_cookies={"thor": "new-cookie"},
+            session=seeded.session,
+        )
+        assert result.status == TriggerLoginBindingStatus.ACTIVE
+        assert result.revoked_at is None
+        assert result.revoked_by is None
+        assert result.revoked_reason is None
+        # wrapped 更新到 "new-cookie"
+        kek = derive_kek(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        aad = build_aad(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        items = open_capture(kek, result.wrapped_capture, aad=aad)
+        assert items[0]["value"] == "new-cookie"
+
+    def test_recapture_missing_cookie_returns_unchanged(self, seeded):
+        """失败 → 不改原 binding, 仅 touch updated_at。"""
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "old"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        original_wrapped = binding.wrapped_capture
+        decl = _new_forward_declaration("thor")
+        result = TriggerLoginBindingService.recapture(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            declaration=decl,
+            request_cookies={"other": "no-match"},
+            session=seeded.session,
+        )
+        assert result.wrapped_capture == original_wrapped
+        assert result.status == TriggerLoginBindingStatus.ACTIVE
+
+
+# ─────── CRUD: list / get ───────
+
+
+class TestCrudListAndGet:
+    def test_list_scoped_to_trigger(self, seeded):
+        other_trigger = _new_trigger(seeded.tenant_id, seeded.app.id)
+        seeded.session.add(other_trigger)
+        seeded.session.flush()
+
+        binding_1 = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        rows = TriggerLoginBindingService.list_bindings_by_trigger(
+            tenant_id=seeded.tenant_id, app=seeded.app, trigger=seeded.trigger, session=seeded.session
+        )
+        assert len(rows) == 1
+        assert rows[0].id == binding_1.id
+
+        rows_other = TriggerLoginBindingService.list_bindings_by_trigger(
+            tenant_id=seeded.tenant_id, app=seeded.app, trigger=other_trigger, session=seeded.session
+        )
+        assert rows_other == []
+
+    def test_get_binding_cross_tenant_returns_none(self, seeded):
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        found = TriggerLoginBindingService.get_binding(
+            tenant_id=seeded.tenant_id, binding_id=binding.id, session=seeded.session
+        )
+        assert found is not None
+        cross = TriggerLoginBindingService.get_binding(
+            tenant_id=str(uuid4()), binding_id=binding.id, session=seeded.session
+        )
+        assert cross is None
+
+
+# ─────── list_eligibility ───────
+
+
+class TestListEligibility:
+    """通过 ``desired_config_loader`` 注入一个返回 tools 配置的 mock, 让 service 走
+    完整 provider 拉取 + parse_login_forward + 域去重路径, 不依赖 Agent runtime resolver。
+    """
+
+    def _make_loader(self, dify_tools):
+        from services.agent_runtime_resolver import DesiredAgentConfig
+
+        def _loader(session, *, tenant_id, agent, runtime_role):
+            return DesiredAgentConfig(
+                source_kind="draft",
+                source_id="x",
+                version="1",
+                config={},
+                config_dict={"tools": {"dify_tools": dify_tools}},
+                transitional=True,
+            )
+
+        return _loader
+
+    def _make_provider_yaml(self, host: str, kind: str, cookie_name: str = "thor") -> str:
+        if kind == "forward":
+            return f"""
+openapi: 3.0.0
+info: {{ title: t, version: '1' }}
+servers:
+  - url: https://{host}
+x-login-forward:
+  userToken:
+    in: cookie
+    name: {cookie_name}
+paths: {{}}
+"""
+        return f"""
+openapi: 3.0.0
+info: {{ title: t, version: '1' }}
+servers:
+  - url: https://{host}
+x-login-exchange:
+  userToken:
+    in: header
+    name: Authorization
+  path: /login/exchange
+  method: post
+paths: {{}}
+"""
+
+    def _seed_agent_and_provider(self, seeded, host: str, kind: str, cookie_name: str = "thor"):
+        from models.agent import Agent, AgentScope, AgentSource
+        from models.tools import ApiToolProvider
+
+        agent = Agent(
+            tenant_id=seeded.tenant_id,
+            name=f"agent-{uuid4().hex[:6]}",
+            app_id=seeded.app.id,
+            scope=AgentScope.ROSTER,
+            source=AgentSource.ROSTER,
+        )
+        provider = ApiToolProvider(
+            tenant_id=seeded.tenant_id,
+            user_id=seeded.account.id,
+            name=f"provider-{uuid4().hex[:6]}",
+            icon="",
+            schema=self._make_provider_yaml(host, kind, cookie_name),
+            schema_type_str="openapi",
+            description="",
+            tools_str="[]",
+            credentials_str="{}",
+            custom_disclaimer="",
+        )
+        seeded.session.add_all([agent, provider])
+        seeded.session.flush()
+        return provider.id  # default_factory 已生成
+
+    def test_forward_only_one_row(self, seeded):
+        provider_id = self._seed_agent_and_provider(seeded, "example.com", "forward")
+        loader = self._make_loader(
+            [{"provider_type": "api", "provider_id": provider_id, "tool_name": "tool-a"}]
+        )
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.declaration_type == "forward"
+        assert row.registered_domain == "example.com"
+        assert row.cookie_name == "thor"
+        assert row.current_binding is None
+        assert row.current_binding_status_view is None
+
+    def test_multiple_domains_per_trigger(self, seeded):
+        # host 会被 PSL 折叠到注册域;为了让两个 provider 出两行,要用两个不同注册域。
+        pid_a = self._seed_agent_and_provider(seeded, "api.foo.com", "forward", "c1")
+        pid_b = self._seed_agent_and_provider(seeded, "portal.bar.org", "exchange")
+        loader = self._make_loader(
+            [
+                {"provider_type": "api", "provider_id": pid_a, "tool_name": "a"},
+                {"provider_type": "api", "provider_id": pid_b, "tool_name": "b"},
+            ]
+        )
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        domains = {r.registered_domain for r in rows}
+        # PSL 注册域: foo.com / bar.org
+        assert domains == {"foo.com", "bar.org"}
+        types = {r.registered_domain: r.declaration_type for r in rows}
+        assert types["foo.com"] == "forward"
+        assert types["bar.org"] == "exchange"
+
+    def test_domain_dedup_keeps_first(self, seeded):
+        """两个 provider 同 domain → 只保留 schema 顺序第一个。"""
+        pid_a = self._seed_agent_and_provider(seeded, "example.com", "forward", "c_a")
+        pid_b = self._seed_agent_and_provider(seeded, "example.com", "forward", "c_b")
+        loader = self._make_loader(
+            [
+                {"provider_type": "api", "provider_id": pid_a, "tool_name": "a"},
+                {"provider_type": "api", "provider_id": pid_b, "tool_name": "b"},
+            ]
+        )
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        assert len(rows) == 1
+        # 取第一个出现的
+        assert rows[0].cookie_name == "c_a"
+
+    def test_left_join_with_active_binding(self, seeded):
+        pid = self._seed_agent_and_provider(seeded, "example.com", "forward", "thor")
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        loader = self._make_loader([{"provider_type": "api", "provider_id": pid, "tool_name": "t"}])
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        assert len(rows) == 1
+        assert rows[0].current_binding is not None
+        assert rows[0].current_binding.id == binding.id
+        # ORM binding.status 没被改:仍然是 active
+        assert rows[0].current_binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert rows[0].current_binding_status_view == "active"
+
+    def test_read_path_expired_view_not_written(self, seeded):
+        """effective<=now 时视图返回 expired, 但 DB 行 status 仍 active (读路径不写)。"""
+        pid = self._seed_agent_and_provider(seeded, "example.com", "forward", "thor")
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        # 强制过期
+        binding.effective_expires_at = int(time.time()) - 100
+        seeded.session.add(binding)
+        seeded.session.flush()
+
+        loader = self._make_loader([{"provider_type": "api", "provider_id": pid, "tool_name": "t"}])
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        assert rows[0].current_binding_status_view == "expired"
+        # 但 DB 行未被回写
+        assert rows[0].current_binding.status == TriggerLoginBindingStatus.ACTIVE
+
+    def test_schema_parse_failure_tolerated(self, seeded):
+        """单 schema parse 失败, 其它 provider 仍返回。"""
+        from models.tools import ApiToolProvider
+
+        pid_good = self._seed_agent_and_provider(seeded, "example.com", "forward", "thor")
+        bad_provider = ApiToolProvider(
+            tenant_id=seeded.tenant_id,
+            user_id=seeded.account.id,
+            name=f"bad-{uuid4().hex[:6]}",
+            icon="",
+            schema="not a yaml at all ::: [[[",
+            schema_type_str="openapi",
+            description="",
+            tools_str="[]",
+            credentials_str="{}",
+            custom_disclaimer="",
+        )
+        seeded.session.add(bad_provider)
+        seeded.session.flush()
+        pid_bad = bad_provider.id
+
+        loader = self._make_loader(
+            [
+                {"provider_type": "api", "provider_id": pid_bad, "tool_name": "bad"},
+                {"provider_type": "api", "provider_id": pid_good, "tool_name": "good"},
+            ]
+        )
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        # 坏 schema 被 tolerate, 好 schema 仍出
+        assert len(rows) == 1
+        assert rows[0].cookie_name == "thor"
+
+
+# ─────── delete_binding 等同 revoke ───────
+
+
+class TestDelete:
+    def test_soft_delete_marks_revoked(self, seeded):
+        binding = TriggerLoginBindingService.capture_forward(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=_new_forward_declaration("thor"),
+            registered_domain_value="example.com",
+            request_cookies={"thor": "v"},
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            session=seeded.session,
+        )
+        TriggerLoginBindingService.delete_binding(
+            tenant_id=seeded.tenant_id, binding=binding, session=seeded.session
+        )
+        assert binding.status == TriggerLoginBindingStatus.REVOKED
+        assert binding.revoked_reason == RevokedReason.MANUAL

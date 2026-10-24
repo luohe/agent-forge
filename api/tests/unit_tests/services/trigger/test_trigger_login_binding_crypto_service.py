@@ -1,0 +1,566 @@
+"""``trigger_login_binding_crypto_service`` 单测 (后端 TRD §6 / 决策 3 / 决策 7 / 决策 8)。
+
+锁定不变量:
+1. **状态机过滤**: revoked / expired / account_inactive / 解密失败 全部走 ``skipped``,
+   且不写 Redis; 一个 binding 失败不阻断其它 binding。
+2. **Redis 键前缀 (决策 7)**: 写出的 ``login_state`` user 段含字面量 ``trigger:{trigger_id}``。
+3. **run_binding value 形态**: 含 ``source="trigger_login_binding"`` / ``binding_id`` /
+   ``trigger_id`` / ``items_by_domain`` 字段 (与契约 §7.2 一致)。
+4. **日志安全 (决策 8)**: logger 输出不出现 ``items / cookie_value / wrapped_capture /
+   kek / user_token`` 关键词。
+5. **PG 行 last_used_at 被刷新**, 状态机字段不被修改。
+
+测试形态:
+- DB 走真实 SQLite session (同 service 单测)。
+- Redis 走 ``tests/unit_tests/conftest.py`` 的 autouse ``redis_mock`` (全局 MagicMock),
+  通过 ``redis_mock.set.call_args_list`` 断言键名 / TTL。
+- SECRET_KEY 由 ``_provide_secret_key`` fixture 设非空,让 KEK / LoginForwardCrypto 可派生。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections.abc import Iterator
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.orm import Session
+
+from configs import dify_config
+from core.tools.utils import login_forward_store
+from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, seal_capture
+from extensions import ext_redis
+from libs.datetime_utils import naive_utc_now
+from models.account import Account, AccountStatus
+from models.model import App
+from models.trigger import AppTrigger
+from models.trigger_login_binding import (
+    CaptureSource,
+    RevokedReason,
+    TriggerLoginBinding,
+    TriggerLoginBindingStatus,
+    UserExpiresPolicy,
+)
+from services.trigger.trigger_login_binding_crypto_service import (
+    cleanup_run_scoped_keys,
+    prepare_for_run,
+)
+
+_TEST_SECRET = "trigger-login-binding-crypto-service-unit-test-secret"
+
+
+@pytest.fixture(autouse=True)
+def _provide_secret_key() -> Iterator[None]:
+    original = dify_config.SECRET_KEY
+    dify_config.SECRET_KEY = _TEST_SECRET
+    try:
+        yield
+    finally:
+        dify_config.SECRET_KEY = original
+
+
+# ─────── 工具:造实体 ───────
+
+
+def _new_account(active: bool = True) -> Account:
+    return Account(
+        email=f"{uuid4().hex[:8]}@example.com",
+        name=f"acc-{uuid4().hex[:6]}",
+        status=AccountStatus.ACTIVE if active else AccountStatus.BANNED,
+    )
+
+
+def _new_app(tenant_id: str) -> App:
+    return App(
+        tenant_id=tenant_id,
+        name=f"app-{uuid4().hex[:6]}",
+        mode="agent-chat",
+        icon="",
+        enable_site=False,
+        enable_api=False,
+        max_active_requests=None,
+    )
+
+
+def _new_trigger(tenant_id: str, app_id: str) -> AppTrigger:
+    from models.enums import AppTriggerStatus, AppTriggerType
+
+    return AppTrigger(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        trigger_type=AppTriggerType.WEBHOOK,
+        title=f"trg-{uuid4().hex[:6]}",
+        source_id=None,
+        provider_name="",
+        status=AppTriggerStatus.ENABLED,
+    )
+
+
+def _make_binding(
+    *,
+    tenant_id: str,
+    app_id: str,
+    trigger_id: str,
+    account_id: str,
+    registered_domain: str,
+    status: TriggerLoginBindingStatus = TriggerLoginBindingStatus.ACTIVE,
+    item_expires_delta_seconds: int = 3600,
+    revoked_reason: RevokedReason | None = None,
+) -> TriggerLoginBinding:
+    """构造一个真实 service 写入路径下产生的 binding (含加密 wrapped_capture)。"""
+    now = int(time.time())
+    items = [
+        {
+            "kind": "cookie",
+            "name": "thor",
+            "value": f"cookie-value-{uuid4().hex[:6]}",
+            "domain": registered_domain,
+            "path": "/",
+            "expires_at": now + item_expires_delta_seconds,
+        }
+    ]
+    kek = derive_kek(tenant_id, trigger_id, registered_domain, version=1)
+    aad = build_aad(tenant_id, trigger_id, registered_domain, version=1)
+    wrapped = seal_capture(kek, items, aad=aad)
+    return TriggerLoginBinding(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        trigger_id=trigger_id,
+        account_id=account_id,
+        registered_domain=registered_domain,
+        capture_source=CaptureSource.FORWARD,
+        wrapped_capture=wrapped,
+        item_expires_at=now + item_expires_delta_seconds,
+        effective_expires_at=now + item_expires_delta_seconds,
+        user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+        custom_days=None,
+        status=status,
+        revoked_reason=revoked_reason,
+    )
+
+
+@pytest.fixture
+def seeded(sqlite_session: Session):
+    tenant_id = str(uuid4())
+    account = _new_account()
+    app = _new_app(tenant_id)
+    sqlite_session.add_all([account, app])
+    sqlite_session.flush()
+    trigger = _new_trigger(tenant_id, app.id)
+    sqlite_session.add(trigger)
+    sqlite_session.flush()
+    return SimpleNamespace(
+        tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session
+    )
+
+
+def _redis_set_calls(redis_mock) -> list[tuple[str, object, int | None]]:
+    """提取 redis_mock.set 的所有调用 (key, value, ex)。"""
+    calls = []
+    for call in redis_mock.set.call_args_list:
+        args, kwargs = call
+        key = args[0]
+        value = args[1] if len(args) > 1 else None
+        ex = kwargs.get("ex")
+        calls.append((str(key), value, ex))
+    return calls
+
+
+# ─────── prepare_for_run: happy path ───────
+
+
+class TestPrepareForRunHappyPath:
+    def test_single_active_binding_writes_redis(self, seeded):
+        from extensions.ext_redis import redis_client as redis_mock
+
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+            crypto=None,
+        )
+        assert result.ok is True
+        assert result.active_count == 1
+        assert result.skipped == []
+        assert result.run_user_token is not None
+
+        # 检查 Redis 写入 — 至少两个 set 调用:
+        #   1) run_binding:{tenant}:{session}
+        #   2) login_state:{tenant}:trigger:{trigger_id}:{domain}
+        # 加上索引键 _login_state_idx 的一次 set (有 idx 写入)。
+        sets = _redis_set_calls(redis_mock)
+        keys = [k for k, _v, _e in sets]
+        # 一定有 run_binding 写入
+        assert any("run_binding:" in k for k in keys)
+        # 一定有 login_state user 段以 "trigger:" 开头 (决策 7 子前缀)
+        assert any(f":trigger:{seeded.trigger.id}:" in k for k in keys), f"no trigger login_state key in {keys}"
+
+
+# ─────── prepare_for_run: 状态机过滤 ───────
+
+
+class TestPrepareForRunStateFilter:
+    def _seed_binding(self, seeded, **overrides) -> TriggerLoginBinding:
+        kwargs = {
+            "tenant_id": seeded.tenant_id,
+            "app_id": seeded.app.id,
+            "trigger_id": seeded.trigger.id,
+            "account_id": seeded.account.id,
+            "registered_domain": "example.com",
+        }
+        kwargs.update(overrides)
+        binding = _make_binding(**kwargs)
+        seeded.session.add(binding)
+        seeded.session.flush()
+        return binding
+
+    def test_revoked_binding_rejected(self, seeded):
+        from extensions.ext_redis import redis_client as redis_mock
+
+        self._seed_binding(
+            seeded,
+            status=TriggerLoginBindingStatus.REVOKED,
+            revoked_reason=RevokedReason.MANUAL,
+        )
+        redis_mock.set.reset_mock()
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is False
+        assert result.active_count == 0
+        assert len(result.skipped) == 1
+        assert result.skipped[0].reason == "revoked"
+        # 不写 run_binding
+        for k, _v, _e in _redis_set_calls(redis_mock):
+            assert "run_binding:" not in k
+
+    def test_expired_binding_rejected(self, seeded):
+        from extensions.ext_redis import redis_client as redis_mock
+
+        expired_binding = self._seed_binding(
+            seeded, status=TriggerLoginBindingStatus.EXPIRED, revoked_reason=RevokedReason.CAP_FLOOR
+        )
+        # 标记 effective_expires_at 在过去
+        expired_binding.effective_expires_at = int(time.time()) - 100
+        seeded.session.add(expired_binding)
+        seeded.session.flush()
+
+        redis_mock.set.reset_mock()
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is False
+        assert result.skipped[0].reason == "expired"
+
+    def test_effective_expires_at_in_past_rejected(self, seeded):
+        """active 但 effective_expires_at 已过去 → 拒绝 (决策 3 双保险判活)。"""
+        from extensions.ext_redis import redis_client as redis_mock
+
+        binding = self._seed_binding(seeded)
+        binding.effective_expires_at = int(time.time()) - 50
+        seeded.session.add(binding)
+        seeded.session.flush()
+        redis_mock.set.reset_mock()
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is False
+        assert result.skipped[0].reason == "expired"
+
+    def test_account_inactive_rejected(self, seeded):
+        from extensions.ext_redis import redis_client as redis_mock
+
+        banned = _new_account(active=False)
+        seeded.session.add(banned)
+        seeded.session.flush()
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=banned.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+        redis_mock.set.reset_mock()
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is False
+        assert result.skipped[0].reason == "account_inactive"
+
+
+# ─────── prepare_for_run: 多 binding 部分失效 ───────
+
+
+class TestPrepareForRunMultiDomain:
+    def test_two_active_one_revoked(self, seeded):
+        from extensions.ext_redis import redis_client as redis_mock
+
+        active_a = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="a.com",
+        )
+        active_b = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="b.com",
+        )
+        revoked = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="revoked.com",
+            status=TriggerLoginBindingStatus.REVOKED,
+            revoked_reason=RevokedReason.MANUAL,
+        )
+        seeded.session.add_all([active_a, active_b, revoked])
+        seeded.session.flush()
+
+        redis_mock.set.reset_mock()
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is True
+        assert result.active_count == 2
+        assert len(result.skipped) == 1
+        assert result.skipped[0].reason == "revoked"
+        # 写出两条 login_state 键(域各一)
+        keys = [k for k, _v, _e in _redis_set_calls(redis_mock)]
+        # 至少 a.com / b.com 都出现在 login_state key 命名空间内
+        assert any(f"trigger:{seeded.trigger.id}:a.com" in k for k in keys)
+        assert any(f"trigger:{seeded.trigger.id}:b.com" in k for k in keys)
+
+
+# ─────── prepare_for_run: 命名空间隔离(决策 7)───────
+
+
+class TestPrepareForRunNamespace:
+    def test_login_state_key_carries_trigger_prefix(self, seeded):
+        """写出的 login_state key 必须包含 ``trigger:{trigger_id}`` (决策 7 user 段前缀)。"""
+        from extensions.ext_redis import redis_client as redis_mock
+
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+        redis_mock.set.reset_mock()
+        prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        keys = [k for k, _v, _e in _redis_set_calls(redis_mock)]
+        # 决策 7: user 段必须是字面量 ``trigger:{trigger_id}``, 与真实 user UUID 在字符串层不冲突
+        trigger_keys = [k for k in keys if f"login_state:{seeded.tenant_id}:trigger:{seeded.trigger.id}:" in k]
+        assert len(trigger_keys) >= 1, f"missing trigger login_state key in {keys}"
+        # 不能写成 ``login_state:{tenant}:{account.id}:{domain}`` (这是 web 命名空间)
+        web_keys = [k for k in keys if f"login_state:{seeded.tenant_id}:{seeded.account.id}:" in k]
+        assert web_keys == []
+
+    def test_run_binding_value_has_source_binding_trigger(self, seeded):
+        """run_binding value 含 source / binding_id / trigger_id / items_by_domain (契约 §7.2)。"""
+        from extensions.ext_redis import redis_client as redis_mock
+
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+        redis_mock.set.reset_mock()
+        prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        # 找到 run_binding 最后一次 set(我们 service 内部二次 SET patch 后)
+        run_binding_call = None
+        for call in redis_mock.set.call_args_list:
+            key = str(call.args[0])
+            if "run_binding:" in key:
+                run_binding_call = call
+        assert run_binding_call is not None, "no run_binding set call"
+        raw_value = run_binding_call.args[1]
+        parsed = json.loads(raw_value)
+        assert parsed["source"] == "trigger_login_binding"
+        assert parsed["binding_id"] == binding.id
+        assert parsed["trigger_id"] == seeded.trigger.id
+        assert "items_by_domain" in parsed
+        assert "example.com" in parsed["items_by_domain"]
+        # user_token 非空且随机
+        assert isinstance(parsed.get("user_token"), str) and len(parsed["user_token"]) > 20
+
+
+# ─────── prepare_for_run: 日志安全(决策 8)───────
+
+
+class TestLoggerSafety:
+    SENSITIVE_TOKENS = (
+        "cookie-value",  # cookie 明文 value 片段
+        "wrapped_capture",
+        "user_token=",
+        "run_user_token=",
+        " kek",
+        "_kek=",
+        "<items>",
+        "items=[",
+    )
+
+    def test_prepare_for_run_logs_do_not_leak_secrets(self, seeded, caplog):
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+
+        with caplog.at_level(logging.DEBUG):
+            prepare_for_run(
+                tenant_id=seeded.tenant_id,
+                trigger_id=seeded.trigger.id,
+                session_id="sess-1",
+                session=seeded.session,
+            )
+        # 只关心我们 service 的 logger;不动 login_forward_store 内部
+        service_log_records = [
+            r
+            for r in caplog.records
+            if r.name.startswith("services.trigger.trigger_login_binding_crypto_service")
+        ]
+        all_text = "\n".join(r.getMessage() for r in service_log_records)
+        for token in self.SENSITIVE_TOKENS:
+            assert token not in all_text, f"logger leaked sensitive token: {token!r}\n=======\n{all_text}"
+
+        # 但应至少有"injected"或"decrypt failed"等结构化打点 (证明不是空 log)
+        assert any("trigger_login_binding" in r.getMessage() for r in service_log_records)
+
+
+# ─────── prepare_for_run: PG 行审计字段(last_used_at 刷新、状态机不动)───
+
+
+class TestLastUsedAtAndStatePreservation:
+    def test_last_used_at_updated(self, seeded):
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+        assert binding.last_used_at is None
+
+        prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        seeded.session.expire_all()
+        refreshed = seeded.session.get(TriggerLoginBinding, binding.id)
+        assert refreshed.last_used_at is not None
+        # 状态机不动
+        assert refreshed.status == TriggerLoginBindingStatus.ACTIVE
+        assert refreshed.revoked_at is None
+        assert refreshed.revoked_reason is None
+
+
+# ─────── cleanup_run_scoped_keys ───────
+
+
+class TestCleanupRunScopedKeys:
+    def test_deletes_run_binding_and_trigger_login_state(self, seeded):
+        from extensions.ext_redis import redis_client as redis_mock
+
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+
+        prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        redis_mock.delete.reset_mock()
+        # 真实 redis_mock.get 返回 None → read_login_state_domains 拿不到 idx,
+        # 我们手动 stub 它的返回让其发现一个 domain
+        redis_mock.get.reset_mock()
+        trigger_user_segment = f"trigger:{seeded.trigger.id}"
+        idx_key_prefix = f"login_state_idx:{seeded.tenant_id}:{trigger_user_segment}"
+
+        def fake_get(key):
+            key_str = key if isinstance(key, str) else key.decode("utf-8")
+            if key_str.endswith(f"login_state_idx:{seeded.tenant_id}:{trigger_user_segment}"):
+                return json.dumps(["example.com"])
+            return None
+
+        redis_mock.get.side_effect = fake_get
+        cleanup_run_scoped_keys(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+        )
+        # 一定有 delete run_binding
+        deleted_keys = [str(c.args[0]) for c in redis_mock.delete.call_args_list]
+        assert any("run_binding:" in k for k in deleted_keys)
+        # idx 键存在则 domain 一一删
+        assert any(
+            f"login_state:{seeded.tenant_id}:{trigger_user_segment}:example.com" in k for k in deleted_keys
+        )
