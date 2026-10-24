@@ -144,7 +144,7 @@
 - [ ] B10.4 生成 `run_user_token = secrets.token_urlsafe(32)`
 - [ ] B10.5 写 Redis:
   - `run_binding:{tenant}:{session}` value 含 `source="trigger_login_binding"` + `binding_id` + `trigger_id`,TTL=`min(15*60, effective - now)`
-  - `trigger_login_state:{tenant}:{trigger_id}:{domain}` AES-GCM(HKDF(run_user_token, 平台盐), AAD=`tenant\0trigger:{trigger_id}\0{domain}`) 加密后的 items,TTL 同上(决策 7)
+  - `login_state:{tenant}:trigger:{trigger_id}:{domain}` AES-GCM(HKDF(run_user_token, 平台盐), AAD=`tenant\0trigger:{trigger_id}\0{domain}`) 加密后的 items,TTL 同上(决策 7)
 - [ ] B10.6 更新 `last_used_at = now`,COMMIT
 - [ ] B10.7 多 binding(同 trigger 多 domain)循环;单个失败不阻断其他;全部失败 → `rejected("no active domain")`
 - [ ] B10.8 单测: 多 binding 部分失效 / FOR UPDATE 死锁防护 / Redis TTL 精确性 / 撤销后 run 拒绝

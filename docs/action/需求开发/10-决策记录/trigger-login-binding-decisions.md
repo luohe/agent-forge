@@ -200,31 +200,39 @@ effective_expires_at = min(
 
 ---
 
-## 决策 7：login_state 命名空间隔离 — `trigger_login_state:{tenant}:{trigger_id}:{domain}`
+## 决策 7：login_state 命名空间隔离 — user 段加 `trigger:` 子前缀
 
 **背景**: 决策 3 原本的方案是 worker 把明文写成 `login_state:{tenant}:{binding.account_id}:{domain}`(user 段填配置者）。两类严重问题：
 
 1. **digest mismatch evict 风险**:`persist_exchange_captures` 在合并写入时校验 userToken digest([login_forward_lifecycle.py:301-320](../../../api/core/tools/utils/login_forward_lifecycle.py))。同 `(tenant, user, domain)` 键若先由触发器写入（用 `run_user_token` 派生 IKM)，后续配置者本人在 web 页面发起真实请求（真实 userToken 派生 IKM),digest 不匹配，**触发器写入的键被 evict**——下次跑登录态消失。
 2. **凭证冒充风险**: 触发器写入的 `run_user_token` 是一次性随机字符串，但结构上和真实 userToken 无法区分。该 token 若经任何旁路泄漏，攻击者可以**在 web 端 reader 路径下冒充配置者**对目标站发起调用。
 
-**决策**: 触发器态 login_state 写到**与 web 用户完全隔离的命名空间**:
+**决策**: 触发器态与 web 用户态在 user 段通过 `trigger:` 子前缀天然隔离，**复用** 既有 `login_state:` 顶级键空间：
 
-| 键 | 用途 | user 段 | AAD | reader 入口 |
+| 键 | 用途 | user 段 | AAD 第二组分 | reader 入口 |
 |---|---|---|---|---|
-| `login_state:{tenant}:{user_id}:{domain}` | 真实用户在场 session（既有，不动） | 真实账户 id | `tenant\0user:{user_id}\0{domain}` | 正常 console 调用 |
-| `trigger_login_state:{tenant}:{trigger_id}:{domain}` | 触发器态 | **trigger_id**（不是配置者 id) | `tenant\0trigger:{trigger_id}\0{domain}` | 仅 worker run 内 |
+| `login_state:{tenant}:{user_id}:{domain}` | 真实用户在场 session（既有，不动） | 真实账户 id (UUID) | `user:{user_id}`(AAD 形如 `tenant\0user:{user_id}\0{domain}`) | 正常 web 调用 |
+| `login_state:{tenant}:trigger:{trigger_id}:{domain}` | 触发器态 | `trigger:{trigger_id}`(string prefixed) | `trigger:{trigger_id}`(AAD 形如 `tenant\0trigger:{trigger_id}\0{domain}`) | 仅 worker run 内 |
+
+**关键**: user 段以 `trigger:` 字面量开头，与 UUID 形态的真实 user_id 在**字符串层面**就不会冲突；同时 AAD 第二组分从 `user:{user_id}` 变成 `trigger:{trigger_id}`，即使密钥碰撞也无法解出明文。
 
 **配套约束:**
-- 同一 tenant 下两条命名空间 prefix 不同（`login_state:` vs `trigger_login_state:`)，结构上完全独立
-- 互相不会因 digest mismatch evict
-- 攻击者拿到触发器的 `run_user_token` 也无法在 web 端使用——web 端 reader 固定读 `login_state:...`
+- 不新增顶级 Redis 前缀，不改 `login_forward_store._login_state_key` 拼装
+- `LoginForwardCrypto.encrypt(tenant, user_id, domain, user_token)` 的 `user_id` 参数与 key 拼装 user 段保持一致——`persist_exchange_captures` 与 `load_playback` 都通过 `ctx.user_id` 透传
+- 同一 `(tenant, domain)` 下，`user:uuid-A` 与 `trigger:uuid-B` 完全独立，digest-evict 锁在各自命名空间内
+- 攻击者拿到触发器的 `run_user_token` 也无法在 web reader 路径下使用——web reader 入口构造的 `user_id` 来自真实 session actor，不可能是 `trigger:` 前缀
 
-**reader 侧最小化加法**:`http_surface._execute` 在 `run_binding.value.source == "trigger_login_binding"` 时切换 login_state 命名空间到 `trigger_login_state:`，且 AAD 改用 `trigger:{trigger_id}`（从 `value.trigger_id` 读）。这是**加法**：默认路径行为完全不变。
+**reader 侧最小化加法**:`http_surface._execute` 在准备 `LoginForwardContext` 前检测 `run_binding.value.source == "trigger_login_binding"`,true 时把 `ctx.user_id` 改写为 `f"trigger:{run_binding['trigger_id']}"`；否则走既有 `user_id = real_account_id` 路径。**这是加法**：默认路径行为完全不变。
 
 **理由（为什么接受 reader 侧加法）:**
-- "新增命名空间需要新增入口路由"是本质复杂度，不是遗漏
+- "隔离 user 段命名空间"是本质复杂度，不是遗漏
 - 决策 3 的"零修改"承诺应当限定为"_execute 主流程不变"，不是"一个字节不动"
 - 跨命名空间 evict / 冒充的安全风险远大于一处入口判断的成本
+- 顶级前缀方案（独立 `trigger_login_state:`）需要在 `login_forward_store` 内分支 key 拼装与索引维护，改动面大于子前缀方案且隔离语义等价；故采纳 `login_state:` user 段 `trigger:` 子前缀方案
+
+**锚点:**
+- `run_binding.value.source` 字段已在 [05-接口与数据契约 §7.2](../05-接口与数据契约/trigger-login-binding.md) 定义，本决策复用做命名空间路由
+- digest evict 代码参照 [login_forward_lifecycle.py:301-320](../../../api/core/tools/utils/login_forward_lifecycle.py) `persist_exchange_captures`
 
 **锚点:**
 - `run_binding.value.source` 字段已在 [05-接口与数据契约 §7.2](../05-接口与数据契约/trigger-login-binding.md) 定义，本决策复用做命名空间路由
@@ -243,7 +251,7 @@ effective_expires_at = min(
 | **PG `trigger_login_bindings.wrapped_capture`** | 完整 capture 明文（cookie / header 值） | ✅ **全量加密** | AES-256-GCM,KEK = HKDF(SECRET_KEY, salt=tenant\0trigger\0domain, info="trigger-login-kek-v1") |
 | **PG `trigger_login_bindings` 其他字段** | tenant_id / app_id / trigger_id / account_id / registered_domain / *_expires_at / status 等元数据 | ❌ 不加密 | 明文（业务必须） |
 | **Redis `run_binding:{tenant}:{session}`** | `run_user_token` + items_by_domain(cookie 明文） | ❌ 不加密 | TTL ≤ 15min + run 结束 finally DEL + run_user_token 一次性（控制暴露面） |
-| **Redis `trigger_login_state:{tenant}:{trigger_id}:{domain}`** | items(cookie / header 明文） | ✅ **全量加密** | AES-256-GCM,IKM = HKDF(run_user_token, 平台盐）,AAD = `tenant\0trigger:{trigger_id}\0{domain}` |
+| **Redis `login_state:{tenant}:trigger:{trigger_id}:{domain}`**（触发器态，user 段 `trigger:` 前缀） | items(cookie / header 明文） | ✅ **全量加密** | AES-256-GCM,IKM = HKDF(run_user_token, 平台盐）,AAD = `tenant\0trigger:{trigger_id}\0{domain}` |
 | **浏览器 cookie / 请求 body 明文** | forward / exchange 捕获源的原始值 | ❌ 不落库 | 仅活在调用栈内存，函数返回即销毁 |
 
 **关键约束:**

@@ -363,4 +363,4 @@ AlertDialog 二步确认：
 | 站内通知的下发与展示 | 第一期不做任何主动通知（决策 5) |
 | 登录态面板自己（授权/重捕/调整/撤销/列表） | **本需求新写** |
 | contract 类型 | `@/service/client` 生成式，**不手写** |
-| Redis 命名空间与加密边界 | 前端 crypto 无关；由后端 / 回放链路保证（决策 7 `trigger_login_state:` 隔离、决策 8 落库加密边界），前端**绝不**触碰 items / cookie / token 明文 |
+| Redis 命名空间与加密边界 | 前端 crypto 无关；由后端 / 回放链路保证（决策 7 login_state user 段 `trigger:` 前缀隔离、决策 8 落库加密边界），前端**绝不**触碰 items / cookie / token 明文 |

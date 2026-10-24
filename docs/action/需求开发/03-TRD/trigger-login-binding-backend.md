@@ -56,7 +56,7 @@
 - `api/services/system_triggered_session_service.py` —— 不动
 
 最小加法（决策 7)：
-- `api/core/agent_sdk/node/http_surface.py` 的 `_execute` 入口检测 `run_binding.value.source == "trigger_login_binding"`，true 时切换 login_state 命名空间到 `trigger_login_state:` 并使用 `trigger_id` 作为 AAD 组分；默认路径（run_binding 无 source 字段）行为完全不变。`load_playback` / 解密函数**不动**
+- `api/core/agent_sdk/node/http_surface.py` 的 `_execute` 入口检测 `run_binding.value.source == "trigger_login_binding"`,true 时把 `LoginForwardContext.user_id` 改为 `f"trigger:{run_binding['trigger_id']}"`,Redis key 与 AAD 都随之切换；默认路径（run_binding 无 source 字段）行为完全不变。`load_playback` / 解密函数**不动**
 - `api/core/tools/utils/login_forward_lifecycle.py` `persist_exchange_captures` 拆 sink(决策 5.5);`perform_login_exchange` 加可选 `sink` 参数；默认 sink 行为完全不变
 
 **显式不做**：
@@ -176,7 +176,7 @@ def build_aad(tenant_id: str, trigger_id: str, domain: str, version: int) -> byt
 | **PG `trigger_login_bindings.wrapped_capture`** | 完整 capture 明文（cookie / header 值） | ✅ **全量加密** | AES-256-GCM,KEK = `derive_kek(tenant, trigger, domain, version)` |
 | **PG `trigger_login_bindings` 其他字段** | tenant_id / app_id / trigger_id / account_id / registered_domain / *_expires_at / status / capture_source 等元数据 | ❌ 不加密 | 明文（业务必须；查询/索引/审计需要） |
 | **Redis `run_binding:{tenant}:{session}`** | `run_user_token` + `items_by_domain`(cookie 明文） | ❌ 不加密 | TTL ≤ 15min + run 结束 finally DEL + `run_user_token` 一次性已控制暴露面（沿用 login-state-forward 既有设计） |
-| **Redis `trigger_login_state:{tenant}:{trigger_id}:{domain}`** | items(cookie / header 明文） | ✅ **全量加密** | AES-256-GCM,IKM = `HKDF(run_user_token, 平台盐)`,AAD = `tenant\0trigger:{trigger_id}\0{domain}`(决策 7 命名空间） |
+| **Redis `login_state:{tenant}:trigger:{trigger_id}:{domain}`** | items(cookie / header 明文） | ✅ **全量加密** | AES-256-GCM,IKM = `HKDF(run_user_token, 平台盐)`,AAD = `tenant\0trigger:{trigger_id}\0{domain}`(决策 7 命名空间） |
 | **浏览器 cookie / 请求 body 明文** | forward / exchange 捕获源的原始值 | ❌ 不落库 | 仅活在调用栈内存，函数返回即销毁 |
 
 **关键约束**:
@@ -482,7 +482,7 @@ def prepare_for_run(tenant_id: str, trigger_id: str, session_id: str) -> InjectR
             ttl_seconds=binding_ttl,
         )
         # 同时写触发器态 login_state 键(决策 7:命名空间独立,不与 web 用户互踢)
-        write_trigger_login_state(
+        write_login_state(
             tenant_id=tenant_id,
             trigger_id=trigger_id,
             domain=locked.registered_domain,
@@ -500,7 +500,7 @@ def prepare_for_run(tenant_id: str, trigger_id: str, session_id: str) -> InjectR
 
 **关键规则（决策 7 后修订）**：
 - `login_forward_store.write_run_binding` 的 `value` 结构与发消息入口写入的结构**保持一致**(`user_token` + `items_by_domain` + `instance_id` + `generation`)，新增 `source` / `binding_id` / `trigger_id` 三个可选字段；web 场景缺省 None,reader 走既有路径
-- **login_state 命名空间隔离**：写入触发器态键 `trigger_login_state:{tenant}:{trigger_id}:{domain}`(**不再**用 `binding.account_id` 作为 user 段）,IKM 用 `run_user_token` 派生，AAD 用 `tenant\0trigger:{trigger_id}\0{domain}`。reader 侧（`http_surface._execute`）根据 `run_binding.value.source` 选择命名空间
+- **login_state 命名空间隔离**：写入触发器态键 `login_state:{tenant}:trigger:{trigger_id}:{domain}`(**不再**用 `binding.account_id` 作为 user 段）,IKM 用 `run_user_token` 派生，AAD 用 `tenant\0trigger:{trigger_id}\0{domain}`。reader 侧（`http_surface._execute`）根据 `run_binding.value.source` 选择命名空间
 - reader 侧改动**仅限 `_execute` 入口的命名空间路由**(source 检测）,`load_playback` / 解密主流程不变
 - 绑定归属（配置者 account_id）只在 PG 表表达；Redis 键结构里**不放配置者信息**——避免跟 web 用户态握手
 
@@ -563,13 +563,13 @@ if run_binding.get("source") == "trigger_login_binding":
 放在 `trigger_login_binding_crypto_service.py`，签名：
 
 ```python
-def write_trigger_login_state(
+def write_login_state(
     *, tenant_id: str, trigger_id: str, domain: str,
     user_token: str,  # run-scoped 一次性 IKM 材料
     items: list[dict],
     ttl: int,
 ) -> None:
-    """写 `trigger_login_state:{tenant}:{trigger_id}:{domain}` Redis 键。
+    """写 `login_state:{tenant}:trigger:{trigger_id}:{domain}` Redis 键。
     
     - AES-GCM 加密,IKM 由 user_token 派生(与 login_forward_crypto 同套 HKDF 工具)
     - AAD = tenant\\0trigger:{trigger_id}\\0{domain}

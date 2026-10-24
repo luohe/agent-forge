@@ -96,7 +96,7 @@ PRD §10（本期不做）: "登录未到期也不能调用，因为解开登录
 
 **主角边界确定（和 trigger-agent-runtime-bridge 决策 1 保持一致）：**
 - binding 归属于 `account`（即配置该 trigger 并授权的用户),`PG.binding.account_id` 用于审计与权限校验
-- 触发器运行时 actor 仍是 tenant OWNER;run-scoped Redis 键**不**使用 `binding.account_id` 作为 user 段——为避免与 web 用户态 `login_state` 互踢 / `run_user_token` 冒充 web 用户，触发器态键写入独立的 `trigger_login_state:{tenant}:{trigger_id}:{domain}` 命名空间，user 段就是 `trigger_id`（决策 7)。绑定归属仅由 `PG.binding.account_id` 承载，不再下沉到 Redis 键结构
+- 触发器运行时 actor 仍是 tenant OWNER;run-scoped Redis 键**不**使用 `binding.account_id` 作为 user 段——为避免与 web 用户态 `login_state` 互踢 / `run_user_token` 冒充 web 用户，触发器态键写入独立的 `login_state:{tenant}:trigger:{trigger_id}:{domain}` 命名空间，user 段就是 `trigger_id`（决策 7)。绑定归属仅由 `PG.binding.account_id` 承载，不再下沉到 Redis 键结构
 - 撤销不影响正在跑的 run：run 在运行时已把明文换成临时 token，后续 tool-call 使用临时 token 继续，run 结束后 DEL
 
 ## 关键设计点（后续 PRD/TRD 细化）
@@ -110,7 +110,7 @@ PRD §10（本期不做）: "登录未到期也不能调用，因为解开登录
 | 首次绑定 (exchange) | 复用 `perform_login_exchange` 调目标站与 `_parse_captures` 计算，通过新增 `sink` 参数把"写盘目标"从 Redis login_state 改成 PG binding | 完全复用既有 SSRF / HTTPS / captures 解析 |
 | 重捕获 | recapture 接口；按原 binding 的 `capture_source` 走相同分支 | 与首次创建共用 capture 函数 |
 | 触发器运行时取用 | 三个任务入口 `runs → 注入 Redis 键 → 调桥`；run 结束时按既有 finally 主动 DEL | 不改动回放链路主流程 |
-| **`login_state` 命名空间隔离** | 触发器态写 `trigger_login_state:{tenant}:{trigger_id}:{domain}`(**不再**用 `binding.account_id` 作为 user 段）；与 web 用户 `login_state:{tenant}:{user_id}:{domain}` 完全隔离 | 避免 digest mismatch evict + run_user_token 冒充 web 用户的双重风险（决策 7) |
+| **`login_state` 命名空间隔离** | 触发器态写 `login_state:{tenant}:trigger:{trigger_id}:{domain}`(**不再**用 `binding.account_id` 作为 user 段）；与 web 用户 `login_state:{tenant}:{user_id}:{domain}` 完全隔离 | 避免 digest mismatch evict + run_user_token 冒充 web 用户的双重风险（决策 7) |
 | **落库加密边界** | PG `wrapped_capture` 全加密；PG 元数据明文；Redis `run_binding` 不加密（TTL≤15min + 一次性 run_user_token);Redis `trigger_login_state` 必须加密；浏览器 cookie 明文不落库 | 任何跨进程/跨请求存活的敏感数据必加密；短 TTL 内存态可以放宽（决策 8) |
 | item_expires_at 语义 | 创建时一次性写入；重捕获时可被**同时**刷大或刷小 | 与 login_forward_lifecycle 的 TTL 优先级规则一致 |
 | 过期感知 | **控制台 badge 颜色**(decision 5)：基于 `effective_expires_at - now` 渲染，阈值 24h / 3h / 0；第一期无任何主动通知 | 用户输入要求「提醒用户先不做」 |
@@ -129,7 +129,7 @@ PRD §10（本期不做）: "登录未到期也不能调用，因为解开登录
 6. **双轨声明处置**: forward / exchange 同表同面板，明文捕获路径不同，见 [决策 5.5](../10-决策记录/trigger-login-binding-decisions.md#决策-55exchange-与-forward-双路径的统一处置)
 7. **工具列表粒度授权**: eligibility derived view，见 [决策 5.6](../10-决策记录/trigger-login-binding-decisions.md#决策-56工具列表粒度的授权资格清单)
 8. **撤销路径**: 主动撤销 / 登出级联 / 账号 INACTIVE 同步校验，见 [决策 6](../10-决策记录/trigger-login-binding-decisions.md#决策-6撤销路径--显式退出--账号-inactive--用户主动撤销)
-9. **login_state 命名空间隔离**: `trigger_login_state:` 与 web `login_state:` 完全隔离，见 [决策 7](../10-决策记录/trigger-login-binding-decisions.md#决策-7login_state-命名空间隔离--trigger_login_statetenanttrigger_iddomain)
+9. **login_state 命名空间隔离**: `login_state:` user 段用 `trigger:` 子前缀与 web 真实用户 UUID 完全隔离，见 [决策 7](../10-决策记录/trigger-login-binding-decisions.md#决策-7login_state-命名空间隔离--trigger_login_statetenanttrigger_iddomain)
 10. **落库加密边界**: 敏感 capture 全加密，元数据明文，内存键按 TTL 区分，见 [决策 8](../10-决策记录/trigger-login-binding-decisions.md#决策-8落库加密边界--敏感-capture-全加密元数据明文内存态按-ttl-区分)
 
 ## 依赖

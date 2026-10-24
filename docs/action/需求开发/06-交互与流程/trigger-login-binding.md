@@ -245,7 +245,7 @@ React        Console         Service         PG
                                    │       │     │
                                    │       │     ├── Crypto: HKDF(run_user_token) → run_kek
                                    │       │     ├── Crypto: AES-GCM plaintext items → ct
-                                   │       │     ├── Redis SET trigger_login_state:{t}:{trigger_id}:{domain}
+                                   │       │     ├── Redis SET login_state:{t}:trigger:{trigger_id}:{domain}
                                    │       │     │   (决策 7:独立命名空间,与 web 用户 login_state 隔离)
                                    │       │     │   EX binding_ttl
                                    │       │     │
@@ -264,7 +264,7 @@ React        Console         Service         PG
                                    │       └── SessionActor 生命周期内:http_surface._execute
                                    │             读 run_binding (拿 run_user_token + source + trigger_id)
                                    │             ├─ source != trigger_login_binding → 走 login_state: + AAD=user:<id>
-                                   │             └─ source == trigger_login_binding → 走 trigger_login_state: + AAD=trigger:<id>
+                                   │             └─ source == trigger_login_binding → ctx.user_id 改为 trigger:<id> → 走 login_state:user=trigger:<id> + AAD=trigger:<id>
                                    │             → load_playback 用相应命名空间解密 → 回放 cookie
                                    │             ToolCall 进行 → finally delete_run_binding
                                    │             Run 结束 → Redis TTL 到期自然清理
@@ -434,4 +434,4 @@ React        Console         Service         PG
 2. **行锁作用域**:`SELECT ... FOR UPDATE` 的事务必须尽量短；`FOR UPDATE` → `UPDATE` → `COMMIT` 序列不允许中间夹杂 target 调用（目标站调用必须在锁外）
 3. **目标站调用不进锁域**:forward 类型不调目标站，但 exchange 类型必须在 SELECT FOR UPDATE **之前**完成 `perform_login_exchange`,capture 流程完整后才能进入写入事务
 4. **读路径不写**:eligibility / list / detail 接口对"实际已 expired 但 DB 仍写 active"的边缘情况，**只在响应字段层调整，不回写 DB**
-5. **打码字段不进日志**:`logger.exception` 与 `logger.info` 在任何捕获 / 取用 / 故障路径中**绝不**记录 cookie 明文 / `items` / `wrapped_capture` / `run_user_token`;**落库加密边界**遵循 [决策 8](../10-决策记录/trigger-login-binding-decisions.md#决策-8落库加密边界--敏感-capture-全加密元数据明文内存态按-ttl-区分)——PG 仅 `wrapped_capture` 加密、Redis `trigger_login_state:` 必须加密、Redis `run_binding:` 不加密（TTL ≤ 15min + 一次性 token 控制暴露面）、浏览器 cookie 明文不落任何盘
+5. **打码字段不进日志**:`logger.exception` 与 `logger.info` 在任何捕获 / 取用 / 故障路径中**绝不**记录 cookie 明文 / `items` / `wrapped_capture` / `run_user_token`;**落库加密边界**遵循 [决策 8](../10-决策记录/trigger-login-binding-decisions.md#决策-8落库加密边界--敏感-capture-全加密元数据明文内存态按-ttl-区分)——PG 仅 `wrapped_capture` 加密、Redis 触发器态 login_state(user 段 `trigger:` 前缀）必须加密、Redis `run_binding:` 不加密（TTL ≤ 15min + 一次性 token 控制暴露面）、浏览器 cookie 明文不落任何盘

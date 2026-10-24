@@ -131,7 +131,7 @@
 | # | 用例 | setup | 期望 |
 |---|---|---|---|
 | U1.9.1 | web 用户调用：session 无 source 字段 | run_binding.value 无 source | 走 `login_state:{t}:{user}:{domain}`,AAD=`tenant\0user:{user_id}\0{domain}` |
-| U1.9.2 | trigger 态调用：source=trigger_login_binding | run_binding.value.source="trigger_login_binding", trigger_id=xxx | 走 `trigger_login_state:{t}:{trigger_id}:{domain}`,AAD=`tenant\0trigger:{trigger_id}\0{domain}` |
+| U1.9.2 | trigger 态调用：source=trigger_login_binding | run_binding.value.source="trigger_login_binding", trigger_id=xxx | 走 `login_state:{t}:trigger:{trigger_id}:{domain}`(user 段 `trigger:` 前缀）,AAD=`tenant\0trigger:{trigger_id}\0{domain}` |
 | U1.9.3 | source=任意未知值 | source="unknown_xyz" | 走默认 `login_state:` 路径（兼容 fallback) |
 | U1.9.4 | web 用户与 trigger 态并发互不干扰 | 同 tenant + domain，两种 source 并发 | 两个命名空间独立读写，互不影响 |
 | U1.9.5 | digest mismatch 跨命名空间不发生 | trigger 态写入 trigger_login_state,web 用户写同 (t, domain) login_state | web 用户 digest evict 不删 trigger 键；反之亦然 |
@@ -233,7 +233,7 @@
 |---|---|---|
 | H5.1 | 创建 schedule trigger 关联 OpenAPI 工具（声明 x-login-forward cookie=thor) | trigger 入库 |
 | H5.2 | 浏览器登真实目标站 → 打开 trigger 卡片「登录态」tab → 点授权（forward) → 选 follow_cookie | UI 出现 1 行，badge 绿色，剩余时间显示 |
-| H5.3 | 等 schedule 触发；查 Redis `trigger_login_state:{t}:{trigger}:{domain}` 是密文；worker 日志不出现 cookie 明文 | 符合 |
+| H5.3 | 等 schedule 触发；查 Redis `login_state:{t}:trigger:{trigger}:{domain}` 是密文；worker 日志不出现 cookie 明文 | 符合 |
 | H5.4 | tool-call 是否成功调目标站 | run 成功，目标站返回 200 |
 | H5.5 | 点撤销 → 等下个 schedule | run 失败，error=revoked |
 | H5.6 | 重新授权（forward) → 等下个 schedule | run 恢复成功 |

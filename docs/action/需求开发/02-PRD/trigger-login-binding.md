@@ -25,7 +25,7 @@ AgentForge 运行分区里 schedule / webhook / plugin 三类触发器已能唤�
 **做法上的四个硬性前提（按重要性排序）：**
 
 1. **不与用户在场挂钩**:capture 的加密材料不能再用 userToken，否则用户不在位时拿不到明文。必须独立 KEK 派生（决策 1)。
-2. **Redis 命名空间与 web 隔离**：触发器态 `login_state` 写到 `trigger_login_state:{tenant}:{trigger_id}:{domain}` 独立命名空间，与 web 用户 `login_state:{tenant}:{user_id}:{domain}` 完全隔离（决策 7)；否则会被 web 端 digest evict 互踢，且 `run_user_token` 可被用来冒充 web 用户。
+2. **Redis 命名空间与 web 隔离**：触发器态 `login_state` 写到 `login_state:{tenant}:trigger:{trigger_id}:{domain}` 独立命名空间，与 web 用户 `login_state:{tenant}:{user_id}:{domain}` 完全隔离（决策 7)；否则会被 web 端 digest evict 互踢，且 `run_user_token` 可被用来冒充 web 用户。
 3. **不破坏现有 login-state-forward 的设计**：它的加密材料（HKDF(userToken))、Redis 键模型（`run_binding` / `login_state`)、回放链路（`http_surface` / `load_playback`)**核心不动**；唯一例外是 `http_surface._execute` 入口加一个 source 检测分支决定从哪个命名空间读 login_state（决策 7 的最小加法），这不再算是"零修改"而是"加法式扩展"。
 4. **敏感数据落库边界清晰**(decision 8):PG `wrapped_capture` 和 Redis `trigger_login_state` 全加密；PG 元数据（status / expires_at / ID）明文；Redis `run_binding` 不加密但 TTL ≤ 15min + run_user_token 一次性；浏览器 cookie 明文只在内存调用栈，不落任何持久化。
 
@@ -67,7 +67,7 @@ AgentForge 运行分区里 schedule / webhook / plugin 三类触发器已能唤�
 **验收**：UI 无需刷新就能看到剩余时间倒数（前端定时计算）；过期的行显示「重新授权」主操作。
 
 **US-5 触发器后台运行**
-schedule 在 9:00 触发 → worker 在 task 入口先查 binding(`effective_expires_at > now` AND `status=active` AND `account.status=active`)→ 解 KEK → 生成本次 run 的一次性 `run_user_token`(secrets.token_urlsafe(32))→ 写 `run_binding:{tenant}:{session}` (TTL 取 `min(15min, binding 剩余寿命)`，value 含 `source="trigger_login_binding"` + `binding_id` + `trigger_id`）和触发器态 `trigger_login_state:{tenant}:{trigger_id}:{domain}`(user 段是 trigger_id，与 web 用户态 `login_state:` 完全隔离，决策 7)→ 交给 `SystemTriggeredSessionService.run()` → `http_surface._execute` 按 `run_binding.value.source` 路由到 `trigger_login_state` 命名空间与 `trigger:{trigger_id}` AAD，回放 cookie 调 target → run 结束 `finally` 清理 run-scoped 键 → binding `last_used_at = now` 落库。
+schedule 在 9:00 触发 → worker 在 task 入口先查 binding(`effective_expires_at > now` AND `status=active` AND `account.status=active`)→ 解 KEK → 生成本次 run 的一次性 `run_user_token`(secrets.token_urlsafe(32))→ 写 `run_binding:{tenant}:{session}` (TTL 取 `min(15min, binding 剩余寿命)`，value 含 `source="trigger_login_binding"` + `binding_id` + `trigger_id`）和触发器态 `login_state:{tenant}:trigger:{trigger_id}:{domain}`(user 段是 trigger_id，与 web 用户态 `login_state:` 完全隔离，决策 7)→ 交给 `SystemTriggeredSessionService.run()` → `http_surface._execute` 按 `run_binding.value.source` 路由到 `trigger_login_state` 命名空间与 `trigger:{trigger_id}` AAD，回放 cookie 调 target → run 结束 `finally` 清理 run-scoped 键 → binding `last_used_at = now` 落库。
 **验收**:
 - Agent 在 SDK 内调用声明了 `x-login-exchange`/`x-login-forward` 的工具，**能**携带 capture 成功调通；
 - 解 KEK 拿到明文的环节不落任何日志(logger.debug/exception 都不带明文)，不走 Celery task 参数，不进入 RuntimePrincipal;
@@ -256,7 +256,7 @@ prepare_trigger_login_binding(app, trigger_id, session_id) -> PrepareResult
    - 解 KEK,AES-GCM 打开 `wrapped_capture` → 得到 items(list[dict])
    - 生成 `run_user_token = secrets.token_urlsafe(32)`
    - 写 `run_binding:{tenant_id}:{session_id}` = `{userToken: run_user_token, cookies: items, instance_id, generation, source: "trigger_login_binding", binding_id, trigger_id}`,TTL = `min(15*60, binding.effective_expires_at - now)`（决策 3 决策 7 一致的 run_binding value 结构）
-   - 写 `trigger_login_state:{tenant_id}:{trigger_id}:{registered_domain}` = AES-GCM(HKDF(run_user_token, 平台盐）, AAD=`tenant\0trigger:{trigger_id}\0{domain}`, items）密文，TTL 同上（决策 7: 独立命名空间，与 web `login_state:` 完全隔离）
+   - 写 `login_state:{tenant_id}:trigger:{trigger_id}:{registered_domain}` = AES-GCM(HKDF(run_user_token, 平台盐）, AAD=`tenant\0trigger:{trigger_id}\0{domain}`, items）密文，TTL 同上（决策 7: 独立命名空间，与 web `login_state:` 完全隔离）
    - 更新 `last_used_at`,PG COMMIT，释放行锁
 3. 任一 binding 校验失败 → 不停所有 domain，该 domain 跳过；全部失败 → `rejected("no active domain")`
 
@@ -317,7 +317,7 @@ prepare_trigger_login_binding(app, trigger_id, session_id)
     ├─ PG SELECT FOR UPDATE
     ├─ 每项 binding: derive_kek → open_capture → run_user_token → 写 Redis
     │   ├─ run_binding:{t}:{s}    (共用,value 带 source + trigger_id)
-    │   └─ trigger_login_state:{t}:{trigger_id}:{domain}  (命名空间隔离,决策 7)
+    │   └─ login_state:{t}:trigger:{trigger_id}:{domain}  (user 段 trigger: 前缀隔离,决策 7)
     ├─ UPDATE last_used_at; COMMIT
     ↓
 SystemTriggeredSessionService.run(app_model, owner_account, ctx)
@@ -325,7 +325,7 @@ SystemTriggeredSessionService.run(app_model, owner_account, ctx)
 [Agent SDK] tool_call → http_surface._execute
     ├─ 读 run_binding (取 run_user_token + source + trigger_id)
     ├─ _execute 入口:source == "trigger_login_binding" ?
-    │       ├─ true  → 切换到 trigger_login_state: 命名空间,AAD 用 trigger:{trigger_id}
+    │       ├─ true  → LoginForwardContext.user_id 改写为 trigger:{trigger_id},Redis key 与 AAD 第二组分用 trigger:{trigger_id}
     │       └─ false → 走既有 login_state: + AAD=user:{user_id}
     ├─ load_playback(target_host) 用相应命名空间解密 → 返回 capture items
     ├─ 发 HTTP 请求到 target(按 replay 形态)
@@ -353,7 +353,7 @@ finally: delete_run_binding(tenant, session_id)
 |---|---|
 | **安全** | 浏览器 cookie / 请求中带的其他凭证仅活在 HTTP request 内存；binding 明文仅在 worker 解锁后的局部变量内存；不落 log；不走 Celery 参数；不进 Sentry（决策 8) |
 | **安全** | PG `wrapped_capture` AES-256-GCM 加密；PG 元数据明文；Redis `run_binding` 不加密但 TTL ≤ 15min + run_user_token 一次性；Redis `trigger_login_state` AES-256-GCM 加密（决策 8) |
-| **安全** | **login_state 命名空间隔离**：触发器态 `trigger_login_state:{tenant}:{trigger_id}:{domain}` 与 web `login_state:{tenant}:{user_id}:{domain}` 完全隔离；reader 通过 `run_binding.value.source == "trigger_login_binding"` 路由；ressource 不互踢不冒充（决策 7) |
+| **安全** | **login_state 命名空间隔离**：触发器态 `login_state:{tenant}:trigger:{trigger_id}:{domain}` 与 web `login_state:{tenant}:{user_id}:{domain}` 完全隔离；reader 通过 `run_binding.value.source == "trigger_login_binding"` 路由；ressource 不互踢不冒充（决策 7) |
 | **安全** | AES-GCM 每次 seal 用全新 nonce(cryptography lib 默认）;nonce 嵌在密文头（12 bytes IV + ciphertext + 16 bytes tag) |
 | **安全** | RBAC: `credential.use` 才能查看资格列表与详情（脱敏）;`credential.create` 才能首次绑定/重捕获/调整过期；`credential.manage` 才能撤销 |
 | **性能** | task 入口注入路径：单 binding ≤ 50ms,3 个 domain ≤ 150ms；超过则认为后端链路异常，fail run |
@@ -413,7 +413,7 @@ finally: delete_run_binding(tenant, session_id)
 | SECRET_KEY 泄漏 → 全量 binding 可解 | 高 | 决策 1 风险已列；`agent-secret-store` 落地后改 key reference;`INFO_PREFIX` 可整体升级 |
 | Task payload 泄露敏感数据 | 高 | 决策 3 禁止 Celery 参数带明文；binding_id 走 task,payload 在 worker 侧解 |
 | **`run_user_token` 被旁路泄漏后用于冒充配置者 / 触发器** | **高** | 决策 7 命名空间隔离 + 决策 8 加密边界:`trigger_login_state` 用 trigger_id 作为 user 段，与 web 用户态 `login_state` 隔离；reader 路径基于 `run_binding.value.source` 路由；`run_user_token` 即使被拿到也无法在 web reader 路径下解 login_state（找不到键） |
-| **web 用户与触发器互踢 login_state** | **高** | 决策 7:`trigger_login_state:` 与 `login_state:` 前缀不同，PG `persist_exchange_captures` 的 digest evict 不跨命名空间 |
+| **web 用户与触发器互踢 login_state** | **高** | 决策 7:login_state user 段用 `trigger:` 子前缀,`persist_exchange_captures` 的 digest evict 锁在 `user:{uuid}` 与 `trigger:{uuid}` 各自命名空间内 |
 | 用户把 forward 类型绑定当长期授权，浏览器登出导致 cookie 提前失效 | 中 | 前端在授权按钮旁明确说「以下 cookie 将以浏览器当前寿命为准，浏览器登出后此绑定随即失效」；后续有需要再增加 scheme 提示 |
 | 目标站 cookie 策略变更致 capture 提前失效 | 中 | task 入口「tool 401 → prompt 提示配置者重新授权」 |
 | 正在跑的 run 期间被撤销 | 低 | run-scoped 键 15min 自然淘汰；不接受强制中断 |

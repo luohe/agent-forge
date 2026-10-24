@@ -28,7 +28,7 @@
 
 **理由**：
 - 触发器登录态绑定属于"租户内管理后台配置类操作"，不暴露给外部 Service API 或 web 端，避免攻击面
-- Redis 键模型与 login-state-forward 在命名空间层面做出隔离（决策 7):`run_binding` 共用，`login_state` 拆分为 `login_state:` (web 真实用户） 与 `trigger_login_state:` （触发器态） 两条命名空间，reader 通过 `run_binding.value.source == "trigger_login_binding"` 字段路由（最小加法）
+- Redis 键模型与 login-state-forward 在 user 段上做出隔离（决策 7):`run_binding` 共用，`login_state` 顶级前缀复用，触发器态通过 user 段写成 `trigger:{trigger_id}` 与 web 真实用户 UUID 天然隔离；reader 通过 `run_binding.value.source == "trigger_login_binding"` 字段路由（最小加法）
 
 ---
 
@@ -382,7 +382,7 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 
 ## 7. 内部数据契约（非对外 HTTP)
 
-**落库加密边界总纲**:PG 仅 `wrapped_capture` 加密、Redis `trigger_login_state:` 必须加密、Redis `run_binding:` 不加密（TTL ≤ 15min + 一次性 `run_user_token` 控制暴露面）、浏览器 cookie 明文不落任何盘、`credential_hint` 由 service 在序列化时合成不落库。详见 [决策 8](../10-决策记录/trigger-login-binding-decisions.md#决策-8落库加密边界--敏感-capture-全加密元数据明文内存态按-ttl-区分) 与 [后端 TRD §2.5](../03-TRD/trigger-login-binding-backend.md)。
+**落库加密边界总纲**:PG 仅 `wrapped_capture` 加密、Redis 触发器态 `login_state`(user 段 `trigger:` 前缀）必须加密、Redis `run_binding:` 不加密（TTL ≤ 15min + 一次性 `run_user_token` 控制暴露面）、浏览器 cookie 明文不落任何盘、`credential_hint` 由 service 在序列化时合成不落库。详见 [决策 8](../10-决策记录/trigger-login-binding-decisions.md#决策-8落库加密边界--敏感-capture-全加密元数据明文内存态按-ttl-区分) 与 [后端 TRD §2.5](../03-TRD/trigger-login-binding-backend.md)。
 
 ### 7.1 PG 表 `trigger_login_bindings`
 
@@ -451,10 +451,10 @@ class TriggerLoginBindingEntity(BaseModel):
 | 键 | 用途 | IKM | AAD | reader 入口 |
 |---|---|---|---|---|
 | `login_state:{tenant}:{user_id}:{registered_domain}` | 真实用户在场（既有，不动） | 真实 userToken | `tenant\0user:{user_id}\0{domain}` | 正常 console 调用 |
-| `trigger_login_state:{tenant}:{trigger_id}:{registered_domain}` | **触发器态（本需求新增）** | `run_user_token`(run 一次性） | `tenant\0trigger:{trigger_id}\0{domain}` | 仅 worker run 内（`http_surface._execute` 检测 `run_binding.value.source == "trigger_login_binding"` 时切换） |
+| `login_state:{tenant}:trigger:{trigger_id}:{registered_domain}` | **触发器态（本需求新增）** | `run_user_token`(run 一次性） | `tenant\0trigger:{trigger_id}\0{domain}` | 仅 worker run 内（`http_surface._execute` 检测 `run_binding.value.source == "trigger_login_binding"` 时切换） |
 
 **reader 侧的最小加法（决策 7)**:`http_surface._execute` 入口在拿到 `run_binding` 后：
-- 若 `value.source == "trigger_login_binding"` → 把后续 login_state 查找的命名空间从 `login_state:` 切换到 `trigger_login_state:`，且 AAD 组分从 `user:{user_id}` 改成 `trigger:{trigger_id}`（从 `value.trigger_id` 读）
+- 若 `value.source == "trigger_login_binding"` → 把后续 login_state 查找/解密时透传的 `user_id` 改写为 `f"trigger:{value.trigger_id}"`,Redis key 与 AAD 都随之切换；否则走真实账户 UUID 路径 (web 流程，不动）
 - 否则走既有路径不变
 
 **为什么是 trigger_id 而不是 binding.account_id 作为 user 段**：避面触发器写入与 web 用户写入在同一 `(tenant, user, domain)` 命名空间下互相 evict(digest mismatch）或互相冒充；trigger_id 与 user_id 是 UUID 命名空间但**前缀独立**,reader 通过 `run_binding.value.source` 字段路由。**绑定归属（配置者）信息**通过 `PG.binding.account_id` 表达，不需要落到 Redis 键结构。
