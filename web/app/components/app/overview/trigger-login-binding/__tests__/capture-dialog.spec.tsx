@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import * as React from 'react'
 import { CaptureDialog } from '../capture-dialog'
 import { parseTriggerLoginBindingError } from '@/service/trigger-login-bindings'
-import type { TriggerLoginBindingEligibilityRow } from '../types'
+import type {
+  TriggerLoginBindingEligibilityRow,
+  TriggerLoginBindingEntity,
+  TriggerLoginBindingPreviewResponse,
+} from '../types'
 
 const createMockResponseError = (body: {
   code: string
@@ -42,6 +46,36 @@ describe('parseTriggerLoginBindingError', () => {
   })
 })
 
+const NOW_SECONDS = 1_800_000_000
+
+const buildBinding = (
+  overrides: Partial<TriggerLoginBindingEntity>,
+): TriggerLoginBindingEntity => ({
+  id: 'b-1',
+  tenant_id: 't-1',
+  app_id: 'a-1',
+  trigger_id: 'tr-1',
+  account_id: 'acct-1',
+  account_name: null,
+  account_email: null,
+  registered_domain: 'example.com',
+  capture_source: 'forward',
+  credential_hint: 'tho***xyz',
+  item_expires_at: NOW_SECONDS + 7 * 86_400,
+  user_expires_policy: 'follow_cookie',
+  custom_days: null,
+  effective_expires_at: NOW_SECONDS + 7 * 86_400,
+  actual_cookie_ttl_seconds: 7 * 86_400,
+  was_capped: false,
+  status: 'active',
+  revoked_at: null,
+  revoked_reason: null,
+  last_used_at: null,
+  created_at: '2026-10-25T08:00:00Z',
+  updated_at: '2026-10-25T08:00:00Z',
+  ...overrides,
+})
+
 const buildRow = (overrides: Partial<TriggerLoginBindingEligibilityRow>): TriggerLoginBindingEligibilityRow => ({
   tool_id: 'tool-1',
   tool_title: 'Sample tool',
@@ -49,12 +83,15 @@ const buildRow = (overrides: Partial<TriggerLoginBindingEligibilityRow>): Trigge
   registered_domain: 'example.com',
   declaration_type: 'forward',
   cookie_name: 'thor',
+  cookie_natural_ttl_seconds: null,
+  cookie_natural_expires_at: null,
   current_binding: null,
   ...overrides,
 })
 
-const createFn = vi.fn()
+const confirmFn = vi.fn()
 const recaptureFn = vi.fn()
+const previewFn = vi.fn<() => Promise<TriggerLoginBindingPreviewResponse>>()
 
 vi.mock('@/service/trigger-login-bindings', async () => {
   const actual = await vi.importActual<typeof import('@/service/trigger-login-bindings')>(
@@ -62,8 +99,9 @@ vi.mock('@/service/trigger-login-bindings', async () => {
   )
   return {
     ...actual,
-    useCreateTriggerLoginBinding: () => ({ mutateAsync: createFn, isPending: false }),
+    useConfirmTriggerLoginBinding: () => ({ mutateAsync: confirmFn, isPending: false }),
     useRecaptureTriggerLoginBinding: () => ({ mutateAsync: recaptureFn, isPending: false }),
+    usePreviewTriggerLoginBinding: () => ({ mutateAsync: previewFn, isPending: false }),
   }
 })
 
@@ -71,13 +109,31 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
+const resolvePreview = (overrides: Partial<TriggerLoginBindingPreviewResponse> = {}) => {
+  const ttlSec = 7 * 86_400
+  const expiresAt = Math.floor(Date.now() / 1000) + ttlSec
+  const response: TriggerLoginBindingPreviewResponse = {
+    preview_token: 'tok-abc',
+    capture_source: 'forward',
+    registered_domain: 'example.com',
+    cookie_natural_ttl_seconds: ttlSec,
+    cookie_natural_expires_at: expiresAt,
+    items_summary: [{ kind: 'cookie', name: 'thor' }],
+    ...overrides,
+  }
+  previewFn.mockResolvedValue(response)
+  return response
+}
+
+describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview → confirm)', () => {
   beforeEach(() => {
-    createFn.mockReset()
+    confirmFn.mockReset()
     recaptureFn.mockReset()
+    previewFn.mockReset()
   })
 
-  it('shows forward warning when declaration_type is forward', () => {
+  it('shows forward warning when declaration_type is forward', async () => {
+    resolvePreview()
     render(
       <CaptureDialog
         appId="a-1"
@@ -88,9 +144,12 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
       />,
     )
     expect(screen.getByTestId('capture-dialog-forward-warning')).toBeInTheDocument()
+    // 等 preview 异步结束, 避免污染下一个用例
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
   })
 
-  it('hides forward warning when declaration_type is exchange', () => {
+  it('hides forward warning when declaration_type is exchange', async () => {
+    resolvePreview({ capture_source: 'exchange' })
     render(
       <CaptureDialog
         appId="a-1"
@@ -101,9 +160,16 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
       />,
     )
     expect(screen.queryByTestId('capture-dialog-forward-warning')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
   })
 
-  it('disables submit when policy=custom_days and days is empty', () => {
+  it('disables submit until preview resolves (preview-loading state)', async () => {
+    let resolveIt: (value: TriggerLoginBindingPreviewResponse) => void = () => {}
+    previewFn.mockReturnValue(
+      new Promise<TriggerLoginBindingPreviewResponse>((resolve) => {
+        resolveIt = resolve
+      }),
+    )
     render(
       <CaptureDialog
         appId="a-1"
@@ -113,12 +179,93 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
         onClose={() => {}}
       />,
     )
+    expect(screen.getByTestId('capture-dialog-preview-loading')).toBeInTheDocument()
+    // dify-ui Button 通过 aria-disabled + data-disabled 表达 disabled,
+    // HTML `disabled` attribute 不一定出现, 因此用 data-disabled-reason 断言.
+    expect(screen.getByTestId('capture-dialog-submit')).toHaveAttribute(
+      'data-disabled-reason',
+      'preview-loading',
+    )
+    resolveIt({
+      preview_token: 'tok-abc',
+      capture_source: 'forward',
+      registered_domain: 'example.com',
+      cookie_natural_ttl_seconds: 7 * 86_400,
+      cookie_natural_expires_at: Math.floor(Date.now() / 1000) + 7 * 86_400,
+      items_summary: [{ kind: 'cookie', name: 'thor' }],
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('capture-dialog-submit')).not.toHaveAttribute('data-disabled'),
+    )
+  })
+
+  it('forward: shows cookie lifetime days + expiry date once preview resolves', async () => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 7 * 86_400
+    resolvePreview({ cookie_natural_ttl_seconds: 7 * 86_400, cookie_natural_expires_at: expiresAt })
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={buildRow({ declaration_type: 'forward' })}
+        open
+        onClose={() => {}}
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('capture-dialog-forward-lifetime')).toBeInTheDocument()
+    })
+    expect(previewFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        appId: 'a-1',
+        triggerId: 'tr-1',
+        payload: expect.objectContaining({
+          tool_id: 'tool-1',
+          registered_domain: 'example.com',
+        }),
+      }),
+    )
+  })
+
+  it('exchange: shows exchange-specific lifetime copy once preview resolves', async () => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 3 * 86_400
+    resolvePreview({
+      capture_source: 'exchange',
+      cookie_natural_ttl_seconds: 3 * 86_400,
+      cookie_natural_expires_at: expiresAt,
+    })
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={buildRow({ declaration_type: 'exchange' })}
+        open
+        onClose={() => {}}
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('capture-dialog-exchange-lifetime')).toBeInTheDocument()
+    })
+  })
+
+  it('disables submit when policy=custom_days and days is empty', async () => {
+    resolvePreview()
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={buildRow({})}
+        open
+        onClose={() => {}}
+      />,
+    )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     const submit = screen.getByTestId('capture-dialog-submit')
     expect(submit).toBeDisabled()
   })
 
-  it('enables submit when policy=custom_days and days is a valid integer', () => {
+  it('enables submit when policy=custom_days and days is a valid integer', async () => {
+    resolvePreview()
     render(
       <CaptureDialog
         appId="a-1"
@@ -128,13 +275,15 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
         onClose={() => {}}
       />,
     )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '7' } })
     const submit = screen.getByTestId('capture-dialog-submit')
     expect(submit).not.toBeDisabled()
   })
 
-  it('disables submit when policy=follow_cookie but custom_days is filled', () => {
+  it('disables submit when policy=follow_cookie but custom_days is filled', async () => {
+    resolvePreview()
     render(
       <CaptureDialog
         appId="a-1"
@@ -144,6 +293,7 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
         onClose={() => {}}
       />,
     )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '7' } })
     fireEvent.click(screen.getByTestId('policy-follow-cookie'))
@@ -151,7 +301,8 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
     expect(submit).toBeDisabled()
   })
 
-  it('disables submit when custom_days exceeds 90', () => {
+  it('disables submit when custom_days exceeds 90', async () => {
+    resolvePreview()
     render(
       <CaptureDialog
         appId="a-1"
@@ -161,13 +312,15 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
         onClose={() => {}}
       />,
     )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '91' } })
     const submit = screen.getByTestId('capture-dialog-submit')
     expect(submit).toBeDisabled()
   })
 
-  it('disables submit when custom_days contains decimals', () => {
+  it('disables submit when custom_days contains decimals', async () => {
+    resolvePreview()
     render(
       <CaptureDialog
         appId="a-1"
@@ -177,14 +330,38 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
         onClose={() => {}}
       />,
     )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '1.5' } })
     const submit = screen.getByTestId('capture-dialog-submit')
     expect(submit).toBeDisabled()
   })
 
-  it('shows the conflict copy when create fails with `already_exists`', async () => {
-    createFn.mockRejectedValueOnce(
+  it('renders custom-days exceeds natural lifetime warning when days overshoot', async () => {
+    // natural lifetime = 7 days; 30 days custom exceeds it → warning must render
+    const ttlSec = 7 * 86_400
+    resolvePreview({
+      cookie_natural_ttl_seconds: ttlSec,
+      cookie_natural_expires_at: Math.floor(Date.now() / 1000) + ttlSec,
+    })
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={buildRow({})}
+        open
+        onClose={() => {}}
+      />,
+    )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('policy-custom-days'))
+    fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '30' } })
+    expect(screen.getByTestId('custom-days-exceeds-natural')).toBeInTheDocument()
+  })
+
+  it('shows the conflict copy when confirm fails with `already_exists`', async () => {
+    resolvePreview()
+    confirmFn.mockRejectedValueOnce(
       createMockResponseError({
         code: 'already_exists',
         message: 'A binding already exists',
@@ -199,10 +376,44 @@ describe('CaptureDialog form semantics (TRD §capture-dialog)', () => {
         onClose={() => {}}
       />,
     )
+    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
     // policy=follow_cookie + custom_days empty → submit enabled.
     fireEvent.click(screen.getByTestId('capture-dialog-submit'))
     await waitFor(() => {
       expect(screen.getByTestId('capture-dialog-error')).toBeInTheDocument()
     })
+    expect(confirmFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          preview_token: 'tok-abc',
+          user_expires_policy: 'follow_cookie',
+        }),
+      }),
+    )
+  })
+})
+
+describe('CaptureDialog recapture branch', () => {
+  beforeEach(() => {
+    confirmFn.mockReset()
+    recaptureFn.mockReset()
+    previewFn.mockReset()
+  })
+
+  it('does NOT call preview when recapture (existing binding)', async () => {
+    const row = buildRow({ current_binding: buildBinding({}) })
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={row}
+        open
+        onClose={() => {}}
+      />,
+    )
+    // preview 不应被调 — recapture 走单 shot recapture endpoint
+    expect(previewFn).not.toHaveBeenCalled()
+    // 没有 preview loading 状态条
+    expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument()
   })
 })

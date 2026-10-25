@@ -127,6 +127,8 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 | Header 需求 | `Authorization: Bearer <console_access_token>`；不需要 CSRF（console surface 走 bearer 不走 cookie）。**forward 类型在授权时还会额外读 `Cookie:` 请求头**（见 §4.3) |
 | Size 限制 | request body ≤ 10 KiB |
 
+**授权流程形态（自本需求 P5 起）**:新建授权改走 `preview` → `confirm` 两步（§4.3.0.1 / §4.3.0.2），前端 dialog 打开时立即调用 `preview` 拿到真实 cookie 自然寿命，用户据此选过期策略，再 `confirm` 一次性落 PG。旧 `POST /login-bindings` 单步创建路径（§4.3）**保留**以维持旧消费者兼容，不返回 410。
+
 ### 4.2 `GET /apps/{app_id}/triggers/{trigger_id}/login-binding-eligibility`（资格列表)
 
 **Query 参数**：无。
@@ -158,6 +160,8 @@ TriggerLoginBindingUpdatePayload     — PATCH body
         "user_expires_policy": "follow_cookie",
         "custom_days": null,
         "effective_expires_at": 1730000000,
+        "actual_cookie_ttl_seconds": 604799,
+        "was_capped": false,
         "status": "active",
         "revoked_at": null,
         "revoked_reason": null,
@@ -185,6 +189,9 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 - `current_binding == null` 表示未绑定；前端只渲染「+ 授权」
 - `current_binding != null` 时按 status + effective_expires_at 渲染 badge
 - 后端在拼接时**校验** `current_binding.status == "active"` 且 `effective_expires_at <= now` → 响应里把 status 字段强制改为 `"expired"`(**不回写 DB**，契约见 TRD §8 第"读路径不写"原则）
+- Binding 实体在两步授权（§4.3.0）后**新增两个 returned 字段**:
+  - `actual_cookie_ttl_seconds: int | null` = `item_expires_at - created_at`(epoch 秒，cookie 的实际自然寿命，决策 4 UX 透明化）
+  - `was_capped: bool` = 三层 min 后的 `effective_expires_at < user_requested_expires_at` (`user_requested` 由 `user_expires_policy` + `custom_days` 推出；`follow_cookie` 永远为 `false`)
 
 **错误**：
 
@@ -195,7 +202,87 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 | `404 not_found` | app_id / trigger_id 不存在或非本人 tenant |
 | `500 schema_unreadable` | 工具 schema 解析失败但至少一个 schema 成功 → 返回部分行；全部失败 → 500 |
 
+### 4.3.0 两步授权入口（preview → confirm，本需求现行推荐）
+
+> 注：`POST /login-bindings` 旧路径仍保留（向后兼容，老前端/老测试可用）；新前端走 `preview` → `confirm` 两步流程。
+
+#### 4.3.0.1 `POST /apps/{app_id}/triggers/{trigger_id}/login-bindings/preview`
+
+第一步授权 — 立即跑真正的 capture：forward 从请求头 `Cookie:` 取声明的 cookie，exchange 调目标站（决策 5.5 双轨保留）。**不写 PG**，把捕获 items 用一次性 `preview_token` 短 TTL 暂存 Redis（5 分钟，决策 8）。响应里返回真实 cookie 自然寿命，让前端据此渲染 expires-policy warnings（决策 4 UX 透明化）。
+
+**Request body** (`TriggerLoginBindingPreviewPayload`):
+
+```json
+{
+  "tool_id": "open_api_jdd_pet_delivery",
+  "declaration_type": "forward",
+  "registered_domain": "example.com"
+}
+```
+
+| 字段 | 类型 | 必填 | 约束 |
+|---|---|---|---|
+| `tool_id` | string | 必填 | 服务端据此定位工具 schema 与 declaration |
+| `declaration_type` | enum | 必填 | `forward` / `exchange` |
+| `registered_domain` | string | 必填 | PSL 注册域格式 |
+
+**响应**（`200`,`TriggerLoginBindingPreviewResponse`):
+
+```json
+{
+  "preview_token": "uSvJ4WvD2bE0i8...",
+  "capture_source": "forward",
+  "registered_domain": "example.com",
+  "cookie_natural_ttl_seconds": 604800,
+  "cookie_natural_expires_at": 1899999999,
+  "items_summary": [{ "kind": "cookie", "name": "thor" }]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `preview_token` | string | 一次性 32 字节 urlsafe token；5 min 后过期；confirm 一次性消费 |
+| `capture_source` | enum | `forward` / `exchange`（与请求 `declaration_type` 一致） |
+| `registered_domain` | string | 回显 |
+| `cookie_natural_ttl_seconds` | int | `item_expires_at - now`；max(items.expires_at) - now |
+| `cookie_natural_expires_at` | int | `max(items[*].expires_at)` epoch 秒 |
+| `items_summary` | list | 脱敏后的捕获摘要 `[{"kind", "name"}]`；**绝不**携带 value |
+
+**错误**: 同 §4.3 错误表（400 missing_cookie / 400 invalid_input / 401 unauthorized / 403 forbidden / 404 not_found / 409 already_exists / 500 provider_invoke_error)。
+
+#### 4.3.0.2 `POST /apps/{app_id}/triggers/{trigger_id}/login-bindings/confirm`
+
+第二步授权 — 一次性消费 `preview_token`,落 PG。三层 min 算 `effective_expires_at`（决策 4 三层 min 不动：capture 落 PG 时仍 `min(item, user, TTL_CAP)`)。
+
+**Request body** (`TriggerLoginBindingConfirmPayload`):
+
+```json
+{
+  "preview_token": "uSvJ4WvD2bE0i8...",
+  "user_expires_policy": "custom_days",
+  "custom_days": 7
+}
+```
+
+| 字段 | 类型 | 必填 | 约束 |
+|---|---|---|---|
+| `preview_token` | string | 必填 | preview 端点返回的一次性 token |
+| `user_expires_policy` | enum | 必填 | `follow_cookie` / `custom_days` / `max_cap` |
+| `custom_days` | int \| null | 条件必填 | 同 §4.3 创建 |
+
+**响应**（`200`,`TriggerLoginBindingEntity`):字段同 §4.2 行的 `current_binding`,**额外** 包含 `actual_cookie_ttl_seconds` 和 `was_capped`（见 §4.4 Binding 实体）。
+
+**错误**:
+
+| Code | 场景 |
+|---|---|
+| `400 invalid_input` | schema 非法；`preview_token` 无效 / 已过期（5 min)/ 已被消费（一次性语义） |
+| `409 already_exists` | 同一 `(trigger, domain)` 已有 active binding（决策 5.6 唯一索引兜底） |
+| 其他 | 同 §4.3 错误表 |
+
 ### 4.3 `POST /apps/{app_id}/triggers/{trigger_id}/login-bindings`（创建 + 首次捕获）
+
+> 向后兼容路径，新前端请走两步授权（§4.3.0.1 / §4.3.0.2）。
 
 **Request body** (`TriggerLoginBindingCreatePayload`):
 
@@ -363,11 +450,18 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `code` | string | 稳定 machine-readable code（见各 endpoint 错误表） |
+| `code` | string | 稳定 machine-readable code（见各 endpoint 错误表 + §4.3.0 两步授权专属错误） |
 | `message` | string | 默认 en，带 `Accept-Language` 时可切 zh-CN / ja-JP;**不含** target URL / credential 原文 |
 | `status` | int | HTTP status 冗余 |
 | `cookie_name` | string? | `missing_cookie` 专属，帮助前端直接渲染 |
 | `detail` | string? | `target_login_failed` / `target_login_transport_failed` 专属，带 target 返回文案（脱敏） |
+
+**§4.3.0 两步授权专属错误**(目前由 console 翻译层把这两类都汇成 `400 invalid_input`,前端不要把展示文案绑死到 code):
+
+| code 语义 | HTTP | 触发场景 |
+|---|---|---|
+| `preview_expired` | 400 | `preview_token` 在 Redis 已不存在（5 min TTL 过期 / 被一次性消费 / 凭空捏造） |
+| `preview_tenant_mismatch` | 400 | 拿别人 tenant 的 preview_token 来 confirm;key 段含 tenant_id，触发器资源隐藏 |
 
 ---
 

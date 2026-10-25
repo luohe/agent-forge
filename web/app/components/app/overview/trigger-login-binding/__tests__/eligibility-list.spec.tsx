@@ -25,6 +25,8 @@ const buildBinding = (overrides: Partial<TriggerLoginBindingEntity>): TriggerLog
   user_expires_policy: 'follow_cookie',
   custom_days: null,
   effective_expires_at: NOW_SECONDS + 60,
+  actual_cookie_ttl_seconds: 60,
+  was_capped: false,
   status: 'active',
   revoked_at: null,
   revoked_reason: null,
@@ -41,6 +43,8 @@ const buildRow = (overrides: Partial<TriggerLoginBindingEligibilityRow>): Trigge
   registered_domain: 'example.com',
   declaration_type: 'forward',
   cookie_name: 'thor',
+  cookie_natural_ttl_seconds: null,
+  cookie_natural_expires_at: null,
   current_binding: null,
   ...overrides,
 })

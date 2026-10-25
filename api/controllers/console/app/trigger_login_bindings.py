@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
+from configs import dify_config
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.wraps import get_app_model
@@ -54,6 +55,7 @@ from services.trigger.trigger_login_binding_service import (
     BindingConflictError,
     DeclarationNotFoundError,
     MissingCookieError,
+    PreviewNotFoundError,
     TriggerLoginBindingError,
     TriggerLoginBindingService,
 )
@@ -96,19 +98,75 @@ class TriggerLoginBindingRecapturePayload(BaseModel):
     custom_days: int | None = Field(default=None)
 
 
+class TriggerLoginBindingPreviewPayload(BaseModel):
+    """POST preview (两步授权第 1 步, 契约 §4.4): 立即产生 capture, Redis 短 TTL 暂存,
+    前端拿到 ``preview_token`` 用以 confirm (决策 4 UX 透明化 — 用户能看到 cookie 自然寿命)。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool_id: str = Field(..., description="目标 API 工具(ApiToolProvider) id")
+    declaration_type: Literal["forward", "exchange"] = Field(...)
+    registered_domain: str = Field(..., description="工具 servers[0].url 的注册域")
+
+
+class TriggerLoginBindingConfirmPayload(BaseModel):
+    """POST confirm (两步授权第 2 步, 契约 §4.4): 凭 ``preview_token`` 一次性消费,
+    落 PG 并返回 binding (含 ``actual_cookie_ttl_seconds`` / ``was_capped``)。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preview_token: str = Field(..., description="preview endpoint 返回的一次性 token")
+    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] = Field(...)
+    custom_days: int | None = Field(default=None)
+
+
 register_schema_models(
     console_ns,
     TriggerLoginBindingCreatePayload,
     TriggerLoginBindingUpdatePayload,
     TriggerLoginBindingRecapturePayload,
+    TriggerLoginBindingPreviewPayload,
+    TriggerLoginBindingConfirmPayload,
 )
 
 
 # ─────── 序列化 ───────
 
 
+def _compute_was_capped(binding: TriggerLoginBinding) -> bool:
+    """判断用户配置的过期策略是否被三层 min 压到 (决策 4 UX 透明化)。
+
+    推回 user_requested_expires_at:
+    - follow_cookie → 等于 item_expires_at, 不会被自身压 (用户没主动收口)。
+    - custom_days   → ``created_at + custom_days * 86400``。
+    - max_cap       → ``created_at + TTL_CAP``。
+
+    ``was_capped = effective < user_requested``, 也即"用户本来想要的过期时间
+    被 item / TTL_CAP 其中一方压小"。follow_cookie 的用户期望 = item 自然寿命,
+    按定义不会 capped。
+    """
+    policy = binding.user_expires_policy
+    if policy == UserExpiresPolicy.FOLLOW_COOKIE:
+        return False
+    if binding.created_at is None:
+        return False
+    created_at_epoch = int(binding.created_at.timestamp())
+    if policy == UserExpiresPolicy.CUSTOM_DAYS:
+        if not binding.custom_days or binding.custom_days <= 0:
+            return False
+        user_requested = created_at_epoch + binding.custom_days * 86400
+    else:  # MAX_CAP
+        ttl_cap = int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
+        user_requested = created_at_epoch + ttl_cap
+    return int(binding.effective_expires_at) < user_requested
+
+
 def _serialize_binding(binding: TriggerLoginBinding) -> dict[str, Any]:
     """序列化 binding 至契约 §4.2 响应。**绝不**回传 ``wrapped_capture`` 或任何明文。"""
+    created_at_epoch = int(binding.created_at.timestamp()) if binding.created_at else None
+    actual_cookie_ttl_seconds = (
+        max(0, int(binding.item_expires_at) - created_at_epoch) if created_at_epoch is not None else None
+    )
     return {
         "id": binding.id,
         "tenant_id": binding.tenant_id,
@@ -125,8 +183,10 @@ def _serialize_binding(binding: TriggerLoginBinding) -> dict[str, Any]:
         "revoked_by": binding.revoked_by,
         "item_expires_at": int(binding.item_expires_at),
         "effective_expires_at": int(binding.effective_expires_at),
+        "actual_cookie_ttl_seconds": actual_cookie_ttl_seconds,
+        "was_capped": _compute_was_capped(binding),
         "last_used_at": int(binding.last_used_at.timestamp()) if binding.last_used_at else None,
-        "created_at": int(binding.created_at.timestamp()) if binding.created_at else None,
+        "created_at": created_at_epoch,
         "updated_at": int(binding.updated_at.timestamp()) if binding.updated_at else None,
     }
 
@@ -139,6 +199,8 @@ def _serialize_eligibility(row) -> dict[str, Any]:
         "registered_domain": row.registered_domain,
         "declaration_type": row.declaration_type,
         "cookie_name": row.cookie_name,
+        "cookie_natural_ttl_seconds": row.cookie_natural_ttl_seconds,
+        "cookie_natural_expires_at": row.cookie_natural_expires_at,
         "current_binding": _serialize_binding(row.current_binding) if row.current_binding is not None else None,
         "current_binding_status_view": row.current_binding_status_view,
     }
@@ -174,6 +236,8 @@ def _translate_error(exc: TriggerLoginBindingError) -> tuple[dict[str, Any], int
         return {"error": "invalid_input"}, 400
     if isinstance(exc, MissingCookieError):
         return {"error": "missing_cookie", "cookie_name": exc.cookie_name}, 400
+    if isinstance(exc, PreviewNotFoundError):
+        return {"error": "invalid_input", "code": "preview_expired"}, 400
     return {"error": "internal"}, 500
 
 
@@ -198,14 +262,18 @@ class TriggerLoginBindingEligibilityApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_USE)
     @get_app_model
-    def get(self, app_model: App, app_id: str, trigger_id: str):
+    def get(self, app_model: App, trigger_id: str):
         _, tenant_id = _current_account_and_tenant()
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
         with Session(db.engine, expire_on_commit=False) as session:
             rows = TriggerLoginBindingService.list_eligibility(
-                tenant_id=tenant_id, app=app_model, trigger=trigger, session=session
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                session=session,
+                request_cookies=_request_cookies_dict(),
             )
-        return {"data": [_serialize_eligibility(r) for r in rows]}, 200
+        return {"data": [_serialize_eligibility(r) for r in rows], "total": len(rows)}, 200
 
 
 @console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-bindings")
@@ -217,7 +285,7 @@ class TriggerLoginBindingListCreateApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_USE)
     @get_app_model
-    def get(self, app_model: App, app_id: str, trigger_id: str):
+    def get(self, app_model: App, trigger_id: str):
         _, tenant_id = _current_account_and_tenant()
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
         with Session(db.engine, expire_on_commit=False) as session:
@@ -234,7 +302,7 @@ class TriggerLoginBindingListCreateApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
     @get_app_model
-    def post(self, app_model: App, app_id: str, trigger_id: str):
+    def post(self, app_model: App, trigger_id: str):
         payload = TriggerLoginBindingCreatePayload.model_validate(console_ns.payload)
         account, tenant_id = _current_account_and_tenant()
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
@@ -299,6 +367,84 @@ class TriggerLoginBindingListCreateApi(Resource):
         return _serialize_binding(binding), 200
 
 
+@console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-bindings/preview")
+class TriggerLoginBindingPreviewApi(Resource):
+    @console_ns.doc("preview_trigger_login_binding")
+    @console_ns.doc(description="Two-step authorize step 1: capture → Redis short TTL, returns preview_token")
+    @console_ns.expect(console_ns.models[TriggerLoginBindingPreviewPayload.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App, trigger_id: str):
+        payload = TriggerLoginBindingPreviewPayload.model_validate(console_ns.payload)
+        account, tenant_id = _current_account_and_tenant()
+        trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            result = TriggerLoginBindingService.preview_capture(
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                account=account,
+                tool_id=payload.tool_id,
+                declaration_type=payload.declaration_type,
+                registered_domain_value=payload.registered_domain,
+                request_cookies=_request_cookies_dict(),
+                session=session,
+            )
+            # preview 不写 PG, 仅查 schema + 写 Redis; 不需要 commit
+            session.rollback()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return result, 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-bindings/confirm")
+class TriggerLoginBindingConfirmApi(Resource):
+    @console_ns.doc("confirm_trigger_login_binding")
+    @console_ns.doc(description="Two-step authorize step 2: consume preview_token → persist binding to PG")
+    @console_ns.expect(console_ns.models[TriggerLoginBindingConfirmPayload.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App, trigger_id: str):
+        payload = TriggerLoginBindingConfirmPayload.model_validate(console_ns.payload)
+        account, tenant_id = _current_account_and_tenant()
+        # 触发器还是要走一次 _load_trigger_or_404 以便把 trigger 存在性 + app scope 检查提前
+        trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = TriggerLoginBindingService.confirm_capture(
+                tenant_id=tenant_id,
+                app=app_model,
+                account=account,
+                preview_token=payload.preview_token,
+                user_expires_policy=UserExpiresPolicy(payload.user_expires_policy),
+                custom_days=payload.custom_days,
+                session=session,
+            )
+            if binding.trigger_id != str(trigger.id):
+                # preview_token 触发 trigger 校验失败, 资源隐藏
+                session.rollback()
+                raise PreviewNotFoundError("preview_token trigger mismatch")
+            session.commit()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return _serialize_binding(binding), 200
+
+
 @console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>")
 class TriggerLoginBindingDetailApi(Resource):
     @console_ns.doc("get_trigger_login_binding")
@@ -307,7 +453,7 @@ class TriggerLoginBindingDetailApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_USE)
     @get_app_model
-    def get(self, app_model: App, app_id: str, binding_id: str):
+    def get(self, app_model: App, binding_id: str):
         _, tenant_id = _current_account_and_tenant()
         with Session(db.engine, expire_on_commit=False) as session:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
@@ -320,7 +466,7 @@ class TriggerLoginBindingDetailApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
     @get_app_model
-    def patch(self, app_model: App, app_id: str, binding_id: str):
+    def patch(self, app_model: App, binding_id: str):
         payload = TriggerLoginBindingUpdatePayload.model_validate(console_ns.payload)
         _, tenant_id = _current_account_and_tenant()
         session = Session(db.engine, expire_on_commit=False)
@@ -348,7 +494,7 @@ class TriggerLoginBindingDetailApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_MANAGE)
     @get_app_model
-    def delete(self, app_model: App, app_id: str, binding_id: str):
+    def delete(self, app_model: App, binding_id: str):
         _, tenant_id = _current_account_and_tenant()
         session = Session(db.engine, expire_on_commit=False)
         try:
@@ -372,7 +518,7 @@ class TriggerLoginBindingRevokeApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_MANAGE)
     @get_app_model
-    def post(self, app_model: App, app_id: str, binding_id: str):
+    def post(self, app_model: App, binding_id: str):
         account, tenant_id = _current_account_and_tenant()
         session = Session(db.engine, expire_on_commit=False)
         try:
@@ -402,7 +548,7 @@ class TriggerLoginBindingRecaptureApi(Resource):
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
     @get_app_model
-    def post(self, app_model: App, app_id: str, binding_id: str):
+    def post(self, app_model: App, binding_id: str):
         payload = TriggerLoginBindingRecapturePayload.model_validate(console_ns.payload or {})
         _, tenant_id = _current_account_and_tenant()
         session = Session(db.engine, expire_on_commit=False)

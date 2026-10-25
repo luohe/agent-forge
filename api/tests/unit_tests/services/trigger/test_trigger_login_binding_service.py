@@ -812,6 +812,168 @@ paths: {{}}
         assert rows[0].cookie_name == "thor"
 
 
+# ─────── list_eligibility: cookie 自然寿命预览 (决策 4 UX 透明化) ───────
+
+
+class TestListEligibilityCookieNaturalLifetimePreview:
+    """决策 4 UX 透明化: eligibility 响应带 ``cookie_natural_ttl_seconds`` /
+    ``cookie_natural_expires_at``, 供前端"超自然寿命会 capped"提示。
+
+    构造方式与 ``TestListEligibility`` 相同 — 用 ``desired_config_loader`` 注入
+    tools 配置 + 真实 ``ApiToolProvider.schema``, 走完整 provider 拉取路径。
+    """
+
+    def _make_loader(self, dify_tools):
+        from services.agent_runtime_resolver import DesiredAgentConfig
+
+        def _loader(session, *, tenant_id, agent, runtime_role):
+            return DesiredAgentConfig(
+                source_kind="draft",
+                source_id="x",
+                version="1",
+                config={},
+                config_dict={"tools": {"dify_tools": dify_tools}},
+                transitional=True,
+            )
+
+        return _loader
+
+    def _seed_provider(self, seeded, host: str, kind: str, cookie_name: str = "thor"):
+        from models.agent import Agent, AgentScope, AgentSource
+        from models.tools import ApiToolProvider
+
+        if kind == "forward":
+            schema = f"""
+openapi: 3.0.0
+info: {{ title: t, version: '1' }}
+servers:
+  - url: https://{host}
+x-login-forward:
+  userToken:
+    in: cookie
+    name: {cookie_name}
+paths: {{}}
+"""
+        else:
+            schema = f"""
+openapi: 3.0.0
+info: {{ title: t, version: '1' }}
+servers:
+  - url: https://{host}
+x-login-exchange:
+  userToken:
+    in: header
+    name: Authorization
+  path: /login/exchange
+  method: post
+paths: {{}}
+"""
+        agent = Agent(
+            tenant_id=seeded.tenant_id,
+            name=f"agent-{uuid4().hex[:6]}",
+            app_id=seeded.app.id,
+            scope=AgentScope.ROSTER,
+            source=AgentSource.ROSTER,
+        )
+        provider = ApiToolProvider(
+            tenant_id=seeded.tenant_id,
+            user_id=seeded.account.id,
+            name=f"provider-{uuid4().hex[:6]}",
+            icon="",
+            schema=schema,
+            schema_type_str="openapi",
+            description="",
+            tools_str="[]",
+            credentials_str="{}",
+            custom_disclaimer="",
+        )
+        seeded.session.add_all([agent, provider])
+        seeded.session.flush()
+        return provider.id
+
+    def test_list_eligibility_forward_returns_cookie_natural_lifetime(self, seeded):
+        """forward 类型 + JWT cookie → 两字段返回 JWT exp 对齐的值 (决策 2 优先级)。"""
+        import base64, json as _json
+
+        provider_id = self._seed_provider(seeded, "example.com", "forward", "thor")
+        loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        jwt_exp = int(time.time()) + 7200
+        payload = base64.urlsafe_b64encode(_json.dumps({"exp": jwt_exp}).encode()).rstrip(b"=").decode()
+        jwt_value = f"hhh.{payload}.sig"
+
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+            request_cookies={"thor": jwt_value},
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.declaration_type == "forward"
+        assert row.cookie_natural_expires_at == jwt_exp
+        assert row.cookie_natural_ttl_seconds is not None
+        assert abs(row.cookie_natural_ttl_seconds - (jwt_exp - int(time.time()))) <= 2
+
+    def test_list_eligibility_exchange_no_lifetime_preview(self, seeded):
+        """exchange 类型 → 两字段恒为 None (决策 4 UX 透明化不加 exchange)。"""
+        provider_id = self._seed_provider(seeded, "example.com", "exchange")
+        loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+            request_cookies={"thor": "irrelevant"},
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.declaration_type == "exchange"
+        assert row.cookie_natural_ttl_seconds is None
+        assert row.cookie_natural_expires_at is None
+
+    def test_list_eligibility_forward_cookie_missing(self, seeded):
+        """request_cookies 缺 cookie_name → 两字段为 None, 不抛。"""
+        provider_id = self._seed_provider(seeded, "example.com", "forward", "thor")
+        loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+            request_cookies={"other-cookie": "v"},
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.declaration_type == "forward"
+        assert row.cookie_natural_ttl_seconds is None
+        assert row.cookie_natural_expires_at is None
+
+    def test_list_eligibility_forward_no_request_cookies(self, seeded):
+        """调用方不传 request_cookies → 两字段为 None, 不抛 (向后兼容)。"""
+        provider_id = self._seed_provider(seeded, "example.com", "forward", "thor")
+        loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        rows = TriggerLoginBindingService.list_eligibility(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            session=seeded.session,
+            desired_config_loader=loader,
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.declaration_type == "forward"
+        assert row.cookie_natural_ttl_seconds is None
+        assert row.cookie_natural_expires_at is None
+
+
 # ─────── delete_binding 等同 revoke ───────
 
 

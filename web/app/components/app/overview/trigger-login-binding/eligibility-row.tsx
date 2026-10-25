@@ -34,13 +34,13 @@ const formatRemaining = (
     const days = Math.floor(remaining / SECONDS_PER_DAY)
     return t(($) => $['overview.triggerInfo.loginBinding.badge.remainingDays'], {
       ns: 'appOverview',
-      params: { days },
+      days,
     })
   }
   const hours = Math.max(1, Math.floor(remaining / SECONDS_PER_HOUR))
   return t(($) => $['overview.triggerInfo.loginBinding.badge.remainingHours'], {
     ns: 'appOverview',
-    params: { hours },
+    hours,
   })
 }
 
@@ -161,14 +161,26 @@ export function EligibilityRow({
             <div className="system-2xs-regular text-text-quaternary" data-testid="remaining">
               {formatRemaining(binding, t)}
             </div>
+            {binding.was_capped && binding.actual_cookie_ttl_seconds != null && (
+              <div
+                className="system-2xs-regular text-text-quaternary"
+                data-testid="binding-capped-annotation"
+              >
+                {t(($) => $['overview.triggerInfo.loginBinding.badge.capped'], {
+                  ns: 'appOverview',
+                  actualDays: Math.max(
+                    1,
+                    Math.floor(binding.actual_cookie_ttl_seconds / SECONDS_PER_DAY),
+                  ),
+                })}
+              </div>
+            )}
             {(binding.account_name || binding.account_email) && (
               <div className="system-2xs-regular text-text-quaternary">
                 {t(($) => $['overview.triggerInfo.loginBinding.configuredBy'], {
                   ns: 'appOverview',
-                  params: {
-                    account: binding.account_name ?? '',
-                    email: binding.account_email ?? '',
-                  },
+                  account: binding.account_name ?? '',
+                  email: binding.account_email ?? '',
                 })}
               </div>
             )}
@@ -176,7 +188,7 @@ export function EligibilityRow({
               <div className="system-2xs-regular text-text-quaternary">
                 {t(($) => $['overview.triggerInfo.loginBinding.credentialHint'], {
                   ns: 'appOverview',
-                  params: { hint: binding.credential_hint },
+                  hint: binding.credential_hint,
                 })}
               </div>
             )}

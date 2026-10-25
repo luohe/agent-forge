@@ -18,10 +18,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 // oxlint-disable-next-line no-restricted-imports -- This adapter is the public boundary for trigger-login-binding REST calls until the generated console client exposes these paths.
 import { del, get, patch, post } from '@/service/base'
 import type {
+  TriggerLoginBindingConfirmPayload,
   TriggerLoginBindingCreatePayload,
   TriggerLoginBindingEligibilityListResponse,
   TriggerLoginBindingEntity,
   TriggerLoginBindingErrorCode,
+  TriggerLoginBindingPreviewPayload,
+  TriggerLoginBindingPreviewResponse,
   TriggerLoginBindingRecapturePayload,
   TriggerLoginBindingRevokeResponse,
   TriggerLoginBindingUpdatePayload,
@@ -74,6 +77,56 @@ export const useCreateTriggerLoginBinding = () => {
       post<TriggerLoginBindingEntity>(`/apps/${appId}/triggers/${triggerId}/login-bindings`, {
         body: payload,
       }),
+    onSettled: (_data, _error, variables) => {
+      invalidate(variables.appId, variables.triggerId)
+    },
+  })
+}
+
+type PreviewBindingArgs = {
+  appId: string
+  triggerId: string
+  payload: TriggerLoginBindingPreviewPayload
+}
+
+/**
+ * Two-step authorization step 1: ask the backend to run the capture immediately and stage
+ * the result in Redis (5 min TTL, single use). Returns a `preview_token` and the cookie's
+ * natural lifetime so the dialog can render expiry-policy warnings before the user confirms.
+ *
+ * Does NOT invalidate eligibility on settlement — nothing has been persisted yet.
+ */
+export const usePreviewTriggerLoginBinding = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'preview'],
+    mutationFn: ({ appId, triggerId, payload }: PreviewBindingArgs) =>
+      post<TriggerLoginBindingPreviewResponse>(
+        `/apps/${appId}/triggers/${triggerId}/login-bindings/preview`,
+        { body: payload },
+      ),
+  })
+}
+
+type ConfirmBindingArgs = {
+  appId: string
+  triggerId: string
+  payload: TriggerLoginBindingConfirmPayload
+}
+
+/**
+ * Two-step authorization step 2: consume the `preview_token` once, persist the binding
+ * to PG, and return the entity (which carries `actual_cookie_ttl_seconds` + `was_capped`
+ * so the UI can render the "configured but shorter than requested" toast).
+ */
+export const useConfirmTriggerLoginBinding = () => {
+  const invalidate = useInvalidateEligibility()
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'confirm'],
+    mutationFn: ({ appId, triggerId, payload }: ConfirmBindingArgs) =>
+      post<TriggerLoginBindingEntity>(
+        `/apps/${appId}/triggers/${triggerId}/login-bindings/confirm`,
+        { body: payload },
+      ),
     onSettled: (_data, _error, variables) => {
       invalidate(variables.appId, variables.triggerId)
     },

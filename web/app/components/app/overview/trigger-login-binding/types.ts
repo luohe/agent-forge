@@ -35,6 +35,10 @@ export type TriggerLoginBindingEntity = {
   user_expires_policy: TriggerLoginBindingUserExpiresPolicy
   custom_days: number | null
   effective_expires_at: number
+  /** cookie 自身的自然寿命(`item_expires_at - created_at`),秒;决策 4 UX 透明化用 */
+  actual_cookie_ttl_seconds: number | null
+  /** 用户配的天数是否被三层 min 压到(决策 4);仅 custom_days / max_cap 可能为 true */
+  was_capped: boolean
   status: TriggerLoginBindingStatus
   revoked_at: string | null
   revoked_reason: TriggerLoginBindingRevokedReason | null
@@ -50,6 +54,10 @@ export type TriggerLoginBindingEligibilityRow = {
   registered_domain: string
   declaration_type: TriggerLoginBindingDeclarationType
   cookie_name: string | null
+  /** forward 类型且当前请求带该 cookie 时返回 JWT exp / fallback ttl 推出的秒数;否则 null */
+  cookie_natural_ttl_seconds: number | null
+  /** 同上,自然寿命到期 epoch 秒;否则 null */
+  cookie_natural_expires_at: number | null
   current_binding: TriggerLoginBindingEntity | null
 }
 
@@ -62,6 +70,27 @@ export type TriggerLoginBindingCreatePayload = {
   registered_domain: string
   tool_id: string
   declaration_type: TriggerLoginBindingDeclarationType
+  user_expires_policy: TriggerLoginBindingUserExpiresPolicy
+  custom_days?: number | null
+}
+
+export type TriggerLoginBindingPreviewPayload = {
+  tool_id: string
+  declaration_type: TriggerLoginBindingDeclarationType
+  registered_domain: string
+}
+
+export type TriggerLoginBindingPreviewResponse = {
+  preview_token: string
+  capture_source: TriggerLoginBindingDeclarationType
+  registered_domain: string
+  cookie_natural_ttl_seconds: number
+  cookie_natural_expires_at: number
+  items_summary: { kind: string; name: string }[]
+}
+
+export type TriggerLoginBindingConfirmPayload = {
+  preview_token: string
   user_expires_policy: TriggerLoginBindingUserExpiresPolicy
   custom_days?: number | null
 }

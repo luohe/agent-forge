@@ -177,7 +177,7 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
           <AlertDialogDescription>
             {t(($) => $['overview.triggerInfo.loginBinding.revoke.confirm.desc'], {
               ns: 'appOverview',
-              params: { domain: revokeRow?.registered_domain ?? '' },
+              domain: revokeRow?.registered_domain ?? '',
             })}
           </AlertDialogDescription>
           <AlertDialogActions>

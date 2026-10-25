@@ -6,7 +6,7 @@
 - 唯一敏感列 ``wrapped_capture`` 为 AES-256-GCM base64;其他字段业务必须明文。
 - 状态机单向 ``active → revoked / expired``,第一期不新增 ``notified_offsets`` 列。
 
-Revision ID: a1b2c3d4e5f6
+Revision ID: 20261025trlgb
 Revises: b7d1e4a9c2f6
 Create Date: 2026-10-25 12:00:00.000000
 
@@ -18,7 +18,7 @@ from alembic import op
 from models.types import StringUUID
 
 # revision identifiers, used by Alembic.
-revision = "a1b2c3d4e5f6"
+revision = "20261025trlgb"
 down_revision = "b7d1e4a9c2f6"
 branch_labels = None
 depends_on = None

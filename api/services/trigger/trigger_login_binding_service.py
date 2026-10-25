@@ -5,7 +5,14 @@
   声明, 域粒度去重, LEFT JOIN ``trigger_login_bindings`` 生成授权资格行。读路径
   对 ``{active 且 effective<=now}`` 行仅在响应里把 status 改 ``expired``, 不回写 DB
   (读路径不写, 决策 6 + TRD §8 路径 C)。
-- ``capture_forward`` / ``capture_exchange``: 双轨捕获 (决策 5.5)。
+- ``capture_forward`` / ``capture_exchange``: 双轨捕获 (决策 5.5, 旧单步创建路径保留)。
+- ``preview_capture`` / ``confirm_capture``: 两步授权 (决策 4 UX 透明化 + 决策 8 短
+  TTL 暂存, ``preview_token`` 一次性消费, Redis 5 min TTL, 见 §4.3.0)：
+  - ``preview_capture``: 真实调一次 capture,把 items + declaration 写进
+    ``trigger_login_capture_preview`` Redis 键,返回 ``preview_token`` + 真实 cookie
+    自然寿命,前端据此时给用户占位警告。
+  - ``confirm_capture``: 拿 ``preview_token`` 出 Redis items → ``_persist_binding``
+    落 PG → 一次性销毁 token。
 - ``_persist_binding``: 三层 min 算 ``effective_expires_at``, KEK 封套后落库 (决策 4 + 决策 8)。
 - CRUD: list / get / patch_expiry / revoke / delete_binding / recapture。
 
@@ -24,18 +31,17 @@ from collections.abc import Callable
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from libs.datetime_utils import naive_utc_now
-
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.db.session_factory import session_factory
+from core.tools.utils import trigger_login_capture_preview
 from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration, parse_login_forward
 from core.tools.utils.login_forward_domain import registered_domain
 from core.tools.utils.login_forward_lifecycle import perform_login_exchange
 from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, seal_capture
+from libs.datetime_utils import naive_utc_now
 from models.account import Account
 from models.agent import Agent
 from models.model import App
@@ -80,6 +86,10 @@ class DeclarationNotFoundError(TriggerLoginBindingError):
     """该 trigger 关联工具集内未找到匹配的 x-login-* 声明。"""
 
 
+class PreviewNotFoundError(TriggerLoginBindingError):
+    """preview_token 已过期 / 不存在 / 销毁 — controller 译 400 invalid_input 资源隐藏。"""
+
+
 # ─────── Pydantic 行/响应模型(契约 §4.2)───────
 
 
@@ -98,6 +108,8 @@ class EligibilityRow(BaseModel):
     registered_domain: str
     declaration_type: Literal["forward", "exchange"]
     cookie_name: str | None
+    cookie_natural_ttl_seconds: int | None = None
+    cookie_natural_expires_at: int | None = None
     current_binding: TriggerLoginBinding | None
     current_binding_status_view: str | None = None
 
@@ -198,6 +210,34 @@ def _compute_effective_expires_at(
     return min(candidates)
 
 
+def _dump_declaration(decl: LoginForwardDeclaration) -> dict[str, Any]:
+    """把 ``LoginForwardDeclaration`` 转成可 JSON 化的 dict, 写进 Redis preview.
+
+    Confirm 阶段不再回查 schema, 直接用这份 dump 走完领域过程 (三层 min、KEK 封套).
+    决策 5.6: 已经在 preview 时算定 (tool_id, declaration_type) → domain, confirm 不再
+    拉 schema。
+    """
+    return {
+        "source": decl.source,
+        "user_token_in": decl.user_token_in,
+        "user_token_name": decl.user_token_name,
+        "forward": decl.forward,
+        "captures": [
+            {
+                "kind": c.kind,
+                "name": c.name,
+                "path": c.path,
+                "replay": c.replay,
+                "expires_path": c.expires_path,
+            }
+            for c in decl.captures
+        ],
+        "path": decl.path,
+        "method": decl.method,
+        "body": decl.body,
+    }
+
+
 def _binding_view_status(binding: TriggerLoginBinding, *, now: int) -> str:
     """读路径视图状态 (TRD §8 路径 C): ``{active AND effective <= now}`` → ``expired``。
 
@@ -226,6 +266,7 @@ class TriggerLoginBindingService:
         trigger: AppTrigger,
         session: Session,
         desired_config_loader: Callable[..., Any] | None = None,
+        request_cookies: dict[str, str] | None = None,
     ) -> list[EligibilityRow]:
         """列出该 trigger 关联工具集中所有声明了 ``x-login-forward`` / ``x-login-exchange``
         的 (tool, registered_domain) 资格行, 域粒度去重 (TRD §3 + 决策 5.6)。
@@ -236,6 +277,9 @@ class TriggerLoginBindingService:
         - 单 schema 解析失败行级 tolerate, 整体不抛 (契约 §4.2 兜底)。
         - LEFT JOIN ``trigger_login_bindings`` 按 ``(tenant_id, trigger_id, registered_domain)``;
           ``current_binding_status_view`` 字段承载"读路径视图为 expired"语义, 不写 DB。
+        - 当 ``request_cookies`` 非空且声明为 forward 类型 ``user_token_in="cookie"``
+          时, 顺便算 ``cookie_natural_ttl_seconds`` / ``cookie_natural_expires_at``
+          供前端"超自然寿命会 capped"提示 (决策 4 UX 透明化)。
         """
         providers = TriggerLoginBindingService._list_provider_declarations(
             session,
@@ -245,6 +289,7 @@ class TriggerLoginBindingService:
         )
         rows: list[EligibilityRow] = []
         now = int(time.time())
+        cookies = request_cookies or {}
         for provider in providers:
             rd = _extract_registered_domain(provider.root)
             if not rd:
@@ -263,6 +308,18 @@ class TriggerLoginBindingService:
                     session, tenant_id=tenant_id, trigger_id=trigger.id, registered_domain_value=rd
                 )
                 view_status = _binding_view_status(binding, now=now) if binding is not None else None
+
+                cookie_natural_ttl_seconds: int | None = None
+                cookie_natural_expires_at: int | None = None
+                if decl_type == "forward" and decl.user_token_in == "cookie" and decl.user_token_name:
+                    preview = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+                        cookies=cookies,
+                        cookie_name=decl.user_token_name,
+                    )
+                    if preview is not None:
+                        cookie_natural_ttl_seconds = preview["ttl_seconds"]
+                        cookie_natural_expires_at = preview["expires_at"]
+
                 rows.append(
                     EligibilityRow(
                         tool_id=provider.provider_id,
@@ -271,6 +328,8 @@ class TriggerLoginBindingService:
                         registered_domain=rd,
                         declaration_type=decl_type,
                         cookie_name=cookie_name,
+                        cookie_natural_ttl_seconds=cookie_natural_ttl_seconds,
+                        cookie_natural_expires_at=cookie_natural_expires_at,
                         current_binding=binding,
                         current_binding_status_view=view_status,
                     )
@@ -411,6 +470,226 @@ class TriggerLoginBindingService:
         fn = perform_exchange_fn or perform_login_exchange
         fn(ctx, sink=_sink)
         return holder["binding"]
+
+    # ─────── preview_capture / confirm_capture (两步授权) ───────
+
+    @staticmethod
+    def preview_capture(
+        *,
+        tenant_id: str,
+        app: App,
+        trigger: AppTrigger,
+        account: Account,
+        tool_id: str,
+        declaration_type: Literal["forward", "exchange"],
+        registered_domain_value: str,
+        request_cookies: dict[str, str],
+        default_ttl_seconds: int = 0,
+        session: Session,
+        perform_exchange_fn: Callable[..., bool] | None = None,
+    ) -> dict[str, Any]:
+        """两步授权的第 1 步 (preview → confirm)。
+
+        - forward: 直接从 ``request_cookies`` 取声明 cookie 算 ``item_expires_at``, **不调目标站**;
+        - exchange: 复用 ``perform_login_exchange`` 调目标站 (sink=collector),
+          把捕获的 items 收集到内存, **不写 Redis 不写 PG**。
+
+        最终 Redis 短 TTL 暂存:
+            ``trigger_login_capture_preview:{tenant_id}:{preview_token}`` ← 5 min TTL；一
+            次性 token, 由 confirm 一次性消费。
+
+        返回 fields 由 controller 序列化到契约 §4.4 preview 响应 (决策 4 UX 透明化):
+            ``preview_token``, ``capture_source``, ``registered_domain``,
+            ``cookie_natural_ttl_seconds`` (= ``item_expires_at - now``),
+            ``cookie_natural_expires_at`` (= ``item_expires_at``),
+            ``items_summary`` = ``[{"kind", "name"}, ...]`` (脱敏 — 不出现 value)。
+
+        决策 8 日志安全: ``items`` / ``items_summary.name`` 都可以出现在日志,
+        ``items[*].value`` **绝不**进任何 log 字段。
+        """
+        declaration = TriggerLoginBindingService.load_declaration(
+            tenant_id=tenant_id,
+            app=app,
+            trigger=trigger,
+            tool_id=tool_id,
+            declaration_type=declaration_type,
+            session=session,
+        )
+        if declaration is None:
+            raise DeclarationNotFoundError(
+                f"no x-login-{declaration_type} declaration for tool_id={tool_id}"
+            )
+
+        now = int(time.time())
+        items: list[dict[str, Any]]
+
+        if declaration_type == "forward":
+            if declaration.user_token_in != "cookie":
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            cookie_value = request_cookies.get(declaration.user_token_name)
+            if not cookie_value:
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            item_expires_at = _resolve_item_expires_at_from_value(
+                value=cookie_value,
+                default_ttl_seconds=default_ttl_seconds,
+                now=now,
+            )
+            items = [
+                {
+                    "kind": "cookie",
+                    "name": declaration.user_token_name,
+                    "value": cookie_value,
+                    "domain": registered_domain_value,
+                    "path": "/",
+                    "secure": True,
+                    "http_only": True,
+                    "expires_at": item_expires_at,
+                    "source_host": registered_domain_value,
+                    "created_at": now,
+                }
+            ]
+            capture_source_value = CaptureSource.FORWARD.value
+        else:
+            exchange_url = TriggerLoginBindingService.load_exchange_url(
+                tenant_id=tenant_id,
+                app=app,
+                trigger=trigger,
+                tool_id=tool_id,
+                session=session,
+            )
+            collector: dict[str, tuple[list[dict[str, Any]], int]] = {}
+
+            def _sink_collector(ctx: LoginForwardContext, captured: list[dict[str, Any]]) -> None:
+                if not captured:
+                    raise TriggerLoginBindingError("exchange 未捕获到任何 cookie/header")
+                collector["data"] = (
+                    captured,
+                    max(int(c.get("expires_at") or 0) for c in captured),
+                )
+
+            ctx = LoginForwardContext(
+                tenant_id=tenant_id,
+                user_id=account.id,
+                actor_type="account",
+                session_id="",
+                user_token="",
+                allowlist=None,  # type: ignore[arg-type]
+                forward_declaration=None,
+                exchange_declaration=declaration,
+                tool_key=f"trigger:{trigger.id}",
+                exchange_url=exchange_url,
+                exchange_method="post",
+                default_ttl_seconds=default_ttl_seconds,
+            )
+            fn = perform_exchange_fn or perform_login_exchange
+            fn(ctx, sink=_sink_collector)
+            items, item_expires_at = collector["data"]
+            capture_source_value = CaptureSource.EXCHANGE.value
+
+        # 决策 5.5 + 5.6 + 7 : preview 只见 (tool_id, declaration_type) → domain;
+        # schema 顺序第一个 domain 已确定, 此处把 schema 内 dump 出来 declaration
+        # 持久化进 preview, confirm 时按 dump 还原 (避免回查 schema、不依赖当时 schema 状态)。
+        declaration_dump = _dump_declaration(declaration)
+        preview_token = trigger_login_capture_preview.write_capture_preview(
+            tenant_id=tenant_id,
+            trigger_id=trigger.id,
+            registered_domain=registered_domain_value,
+            declaration=declaration_dump,
+            items=items,
+            item_expires_at=item_expires_at,
+            capture_source=capture_source_value,
+        )
+
+        cookie_natural_ttl_seconds = max(0, item_expires_at - now)
+        items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
+        logger.info(
+            "trigger_login_binding preview issued tenant_id=%s trigger_id=%s "
+            "capture_source=%s items_count=%s item_expires_at=%s",
+            tenant_id,
+            trigger.id,
+            capture_source_value,
+            len(items),
+            item_expires_at,
+        )
+        return {
+            "preview_token": preview_token,
+            "capture_source": capture_source_value,
+            "registered_domain": registered_domain_value,
+            "cookie_natural_ttl_seconds": cookie_natural_ttl_seconds,
+            "cookie_natural_expires_at": item_expires_at,
+            "items_summary": items_summary,
+        }
+
+    @staticmethod
+    def confirm_capture(
+        *,
+        tenant_id: str,
+        app: App,
+        account: Account,
+        preview_token: str,
+        user_expires_policy: UserExpiresPolicy,
+        custom_days: int | None,
+        session: Session,
+    ) -> TriggerLoginBinding:
+        """两步授权的第 2 步: 拿 ``preview_token`` 出 Redis 暂存 → ``_persist_binding`` 落 PG,
+        一次性消费 (dec 决策 8: preview 短寿命 + 一次性 + tenant 一致校验).
+
+        失败:
+        - ``read_capture_preview`` 返回 None / trigger_id / registered_domain 与 token 内
+          的字段不一致 → ``PreviewNotFoundError`` (controller 译 400 invalid_input, 资源隐藏).
+        - ``_persist_binding`` 自身冲突 → ``BindingConflictError`` 冒泡 (决策 5.6 三层 min
+          逻辑与首次创建完全等价).
+        """
+        preview = trigger_login_capture_preview.read_capture_preview(
+            tenant_id=tenant_id, preview_token=preview_token
+        )
+        if preview is None:
+            raise PreviewNotFoundError("preview_token invalid or expired")
+
+        trigger_id = str(preview.get("trigger_id") or "")
+        registered_domain_value = str(preview.get("registered_domain") or "")
+        capture_source_value = str(preview.get("capture_source") or "")
+        items = preview.get("items") or []
+        item_expires_at = int(preview.get("item_expires_at") or 0)
+        if not trigger_id or not registered_domain_value or not items or item_expires_at <= 0:
+            raise PreviewNotFoundError("preview_token malformed payload")
+        if capture_source_value not in (CaptureSource.FORWARD.value, CaptureSource.EXCHANGE.value):
+            raise PreviewNotFoundError("preview_token malformed capture_source")
+
+        trigger = session.scalar(
+            select(AppTrigger).where(
+                AppTrigger.tenant_id == tenant_id,
+                AppTrigger.id == trigger_id,
+            )
+        )
+        if trigger is None or trigger.app_id != app.id:
+            # 跨 tenant / 跨 app 隐藏存在 (与 controller _load_trigger_or_404 一致的资源隐藏)
+            raise PreviewNotFoundError("preview_token trigger not in app scope")
+
+        binding = TriggerLoginBindingService._persist_binding(
+            tenant_id=tenant_id,
+            app=app,
+            trigger=trigger,
+            account=account,
+            registered_domain_value=registered_domain_value,
+            capture_source=CaptureSource(capture_source_value),
+            items=items,
+            item_expires_at=item_expires_at,
+            user_expires_policy=user_expires_policy,
+            custom_days=custom_days,
+            session=session,
+        )
+        trigger_login_capture_preview.delete_capture_preview(
+            tenant_id=tenant_id, preview_token=preview_token
+        )
+        logger.info(
+            "trigger_login_binding preview confirmed tenant_id=%s trigger_id=%s binding_id=%s capture_source=%s",
+            tenant_id,
+            trigger_id,
+            binding.id,
+            capture_source_value,
+        )
+        return binding
 
     # ─────── _persist_binding (内部) ───────
 
@@ -733,6 +1012,30 @@ class TriggerLoginBindingService:
     # ─────── 公开 helpers ───────
 
     @staticmethod
+    def preview_cookie_natural_lifetime(
+        cookies: dict[str, str],
+        cookie_name: str,
+        default_ttl_seconds: int = 0,
+    ) -> dict[str, int] | None:
+        """从 cookies 字典解出 cookie 的自然寿命, 供 eligibility 预览用 (决策 4 UX 透明化)。
+
+        返回 ``{"ttl_seconds": int, "expires_at": int}``; ``cookie_name`` 不在
+        ``cookies`` 中或值为空时返回 ``None``(前端可据此隐藏预警)。
+
+        内部仍走 ``_resolve_item_expires_at_from_value``: JWT exp →
+        ``default_ttl_seconds`` → 兜底 3600s, 与 ``capture_forward`` 的语义完全对齐。
+        """
+        if cookie_name not in cookies or not cookies[cookie_name]:
+            return None
+        now = int(time.time())
+        expires_at = _resolve_item_expires_at_from_value(
+            value=cookies[cookie_name],
+            default_ttl_seconds=default_ttl_seconds,
+            now=now,
+        )
+        return {"ttl_seconds": max(0, expires_at - now), "expires_at": expires_at}
+
+    @staticmethod
     def load_declaration(
         *,
         tenant_id: str,
@@ -904,6 +1207,7 @@ __all__ = [
     "DeclarationNotFoundError",
     "EligibilityRow",
     "MissingCookieError",
+    "PreviewNotFoundError",
     "TriggerLoginBindingError",
     "TriggerLoginBindingService",
 ]
