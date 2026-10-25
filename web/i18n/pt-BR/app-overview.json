@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "insira sua chave de API OpenAI abaixo",
   "welcome.firstStepTip": "Para começar,",
   "welcome.getKeyTip": "Obtenha sua chave de API no painel da OpenAI",
-  "welcome.placeholder": "Sua chave de API OpenAI (ex. sk-xxxx)"
+  "welcome.placeholder": "Sua chave de API OpenAI (ex. sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "aprox. {{days}} dias",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "aprox. {{hours}} horas",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Vida útil natural do cookie: {{duration}} (até {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie obtido por exchange, vida útil natural: {{duration}} (até {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Vida útil natural atual do cookie: {{duration}} (até {{date}})"
 }

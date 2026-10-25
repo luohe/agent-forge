@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "vnesete svoj OpenAI API ključ spodaj",
   "welcome.firstStepTip": "Začnite s tem, da",
   "welcome.getKeyTip": "Pridobite svoj API ključ na nadzorni plošči OpenAI",
-  "welcome.placeholder": "Vaš OpenAI API ključ (npr. sk-xxxx)"
+  "welcome.placeholder": "Vaš OpenAI API ključ (npr. sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "približno {{days}} dni",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "približno {{hours}} ur",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Naravna življenjska doba piškotka: {{duration}} (do {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Piškotek pridobljen prek exchange, naravna življenjska doba: {{duration}} (do {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Trenutna naravna življenjska doba piškotka: {{duration}} (do {{date}})"
 }

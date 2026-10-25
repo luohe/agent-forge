@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "nhập khóa API OpenAI của bạn bên dưới",
   "welcome.firstStepTip": "Để bắt đầu,",
   "welcome.getKeyTip": "Lấy khóa API từ bảng điều khiển OpenAI",
-  "welcome.placeholder": "Khóa API OpenAI của bạn (ví dụ: sk-xxxx)"
+  "welcome.placeholder": "Khóa API OpenAI của bạn (ví dụ: sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "khoảng {{days}} ngày",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "khoảng {{hours}} giờ",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Tuổi thọ tự nhiên của cookie: {{duration}} (đến {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Đã lấy cookie qua exchange, tuổi thọ tự nhiên: {{duration}} (đến {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Tuổi thọ tự nhiên hiện tại của cookie: {{duration}} (đến {{date}})"
 }

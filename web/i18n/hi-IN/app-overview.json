@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "नीचे अपना OpenAI API कुंजी दर्ज करें",
   "welcome.firstStepTip": "शुरू करने के लिए,",
   "welcome.getKeyTip": "OpenAI डैशबोर्ड से अपनी API कुंजी प्राप्त करें",
-  "welcome.placeholder": "आपकी OpenAI API कुंजी (उदा. sk-xxxx)"
+  "welcome.placeholder": "आपकी OpenAI API कुंजी (उदा. sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "लगभग {{days}} दिन",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "लगभग {{hours}} घंटे",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Cookie का स्वाभाविक जीवनकाल: {{duration}} ({{date}} तक)",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Exchange से cookie प्राप्त हुई, स्वाभाविक जीवनकाल: {{duration}} ({{date}} तक)",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "वर्तमान cookie का स्वाभाविक जीवनकाल: {{duration}} ({{date}} तक)"
 }

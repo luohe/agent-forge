@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "введите свой ключ API OpenAI ниже",
   "welcome.firstStepTip": "Чтобы начать,",
   "welcome.getKeyTip": "Получите свой ключ API на панели инструментов OpenAI",
-  "welcome.placeholder": "Ваш ключ API OpenAI (например, sk-xxxx)"
+  "welcome.placeholder": "Ваш ключ API OpenAI (например, sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "около {{days}} дн.",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "около {{hours}} ч.",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Естественный срок жизни cookie: {{duration}} (до {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie получен через exchange, естественный срок жизни: {{duration}} (до {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Текущий естественный срок жизни cookie: {{duration}} (до {{date}})"
 }

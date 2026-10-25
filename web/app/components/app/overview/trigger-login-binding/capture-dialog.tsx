@@ -59,6 +59,7 @@ type CaptureDialogProps = {
 
 const MAX_CUSTOM_DAYS = 90
 const SECONDS_PER_DAY = 86_400
+const SECONDS_PER_HOUR = 3_600
 
 const formatDate = (epochSeconds: number, locale: string) => {
   try {
@@ -72,6 +73,25 @@ const formatDate = (epochSeconds: number, locale: string) => {
   } catch {
     return new Date(epochSeconds * 1000).toISOString()
   }
+}
+
+/**
+ * Cookie 自然寿命对应的人类可读剩余时长(决策 4 UX 透明化补充):
+ * - ≥24h → 整天数(向下取整,1 天起)
+ * - <24h → 小时数(1 位小数,避免 0.6 天被前端 floor 后伪造成"剩余 1 天")
+ */
+type RemainingDuration =
+  | { unit: 'days'; value: number }
+  | { unit: 'hours'; value: number }
+
+const formatRemainingDuration = (ttlSeconds: number): RemainingDuration => {
+  if (ttlSeconds >= SECONDS_PER_DAY) {
+    const days = Math.max(1, Math.floor(ttlSeconds / SECONDS_PER_DAY))
+    return { unit: 'days', value: days }
+  }
+  // 不足 24 小时用小时表达,保 1 位小数以避免 15.11h 被 round 成"15"再被解读成"远多于半天"
+  const hours = Math.max(0.1, Math.round((ttlSeconds / SECONDS_PER_HOUR) * 10) / 10)
+  return { unit: 'hours', value: hours }
 }
 
 type PreviewState =
@@ -384,6 +404,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     : previewReady?.cookie_natural_expires_at ?? null
   const naturalDays =
     naturalTtlSeconds != null ? Math.max(1, Math.floor(naturalTtlSeconds / SECONDS_PER_DAY)) : null
+  const naturalDuration = naturalTtlSeconds != null ? formatRemainingDuration(naturalTtlSeconds) : null
   const customDaysExceedsNatural =
     naturalTtlSeconds != null &&
     customDaysNumber !== null &&
@@ -399,6 +420,21 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     if (!isRecapture && previewReady === null) return 'preview-loading'
     return null
   })()
+
+  // 把精确时长字符串拼成 {{duration}} 变量,再传给主模板(顶层平铺风格,
+  // 见 .claude/rules/web/i18n里的标准写法示例 apikey-info-panel)。
+  const naturalDurationLabel =
+    naturalDuration === null
+      ? null
+      : naturalDuration.unit === 'days'
+        ? t(($) => $['overview.triggerInfo.loginBinding.lifetime.days'], {
+            ns: 'appOverview',
+            days: naturalDuration.value,
+          })
+        : t(($) => $['overview.triggerInfo.loginBinding.lifetime.hours'], {
+            ns: 'appOverview',
+            hours: naturalDuration.value,
+          })
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -452,7 +488,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
               </Button>
             </div>
           )}
-          {previewReady !== null && naturalExpiresAt != null && naturalDays != null && (
+          {previewReady !== null && naturalExpiresAt != null && naturalDurationLabel != null && (
             <div
               className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
               data-testid={
@@ -462,26 +498,26 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
               {isForward
                 ? t(($) => $['overview.triggerInfo.loginBinding.dialog.previewLifetime'], {
                     ns: 'appOverview',
-                    days: naturalDays,
+                    duration: naturalDurationLabel,
                     date: formatDate(naturalExpiresAt, i18n.language),
                   })
                 : t(($) => $['overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot'], {
                     ns: 'appOverview',
-                    days: naturalDays,
+                    duration: naturalDurationLabel,
                     date: formatDate(naturalExpiresAt, i18n.language),
                   })}
             </div>
           )}
 
           {/* recapture 路径的 lifetime 提示保持原状 (决策 4 UX 透明化, 已有 binding) */}
-          {isRecapture && isForward && naturalExpiresAt != null && naturalDays != null && (
+          {isRecapture && isForward && naturalExpiresAt != null && naturalDurationLabel != null && (
             <div
               className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
               data-testid="capture-dialog-forward-lifetime"
             >
               {t(($) => $['overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime'], {
                 ns: 'appOverview',
-                days: naturalDays,
+                duration: naturalDurationLabel,
                 date: formatDate(naturalExpiresAt, i18n.language),
               })}
             </div>
@@ -541,14 +577,19 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
                   {t(($) => $['overview.triggerInfo.loginBinding.expiry.followCookie'], {
                     ns: 'appOverview',
                   })}
-                  {isForward && naturalDays != null && (
+                  {isForward && naturalDuration != null && (
                     <span className="text-text-tertiary">
                       {' '}
                       (
-                      {t(($) => $['overview.triggerInfo.loginBinding.badge.remainingDays'], {
-                        ns: 'appOverview',
-                        days: naturalDays,
-                      })}
+                      {naturalDuration.unit === 'days'
+                        ? t(($) => $['overview.triggerInfo.loginBinding.badge.remainingDays'], {
+                            ns: 'appOverview',
+                            days: naturalDuration.value,
+                          })
+                        : t(($) => $['overview.triggerInfo.loginBinding.badge.remainingHours'], {
+                            ns: 'appOverview',
+                            hours: naturalDuration.value,
+                          })}
                       )
                     </span>
                   )}

@@ -150,14 +150,14 @@
   "overview.triggerInfo.loginBinding.decl.forward": "Forward (browser cookie)",
   "overview.triggerInfo.loginBinding.dialog.authorizeTitle": "Authorize login state → {{domain}}",
   "overview.triggerInfo.loginBinding.dialog.commonInfo": "Captures are encrypted with the trigger-scoped key and stored separately from this login session. They do not depend on the current cookie lifetime.",
-  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie obtained via exchange, lifetime: {{days}} days (until {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie obtained via exchange, natural lifetime: {{duration}} (until {{date}})",
   "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeHint": "Exchange runs server-side after authorization. The effective cookie lifetime is shown when the binding is created.",
   "overview.triggerInfo.loginBinding.dialog.expiryLabel": "Expiry",
   "overview.triggerInfo.loginBinding.dialog.forwardLifetimeUnknown": "The natural cookie lifetime could not be determined until the capture completes.",
-  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Current cookie lifetime: {{days}} days (until {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Current cookie natural lifetime: {{duration}} (until {{date}})",
   "overview.triggerInfo.loginBinding.dialog.forwardWarn": "This authorization captures the cookie of {{domain}} from your current browser session. If you log out of that domain, this authorization immediately stops working.",
   "overview.triggerInfo.loginBinding.dialog.previewError": "Failed to fetch cookie lifetime",
-  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Cookie lifetime: {{days}} days (until {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Cookie natural lifetime: {{duration}} (until {{date}})",
   "overview.triggerInfo.loginBinding.dialog.previewLoading": "Fetching cookie lifetime ...",
   "overview.triggerInfo.loginBinding.dialog.reauthorizeTitle": "Re-authorize login state → {{domain}}",
   "overview.triggerInfo.loginBinding.dialog.retry": "Retry",
@@ -218,5 +218,7 @@
   "welcome.enterKeyTip": "enter your OpenAI API Key below",
   "welcome.firstStepTip": "To get started,",
   "welcome.getKeyTip": "Get your API Key from OpenAI dashboard",
-  "welcome.placeholder": "Your OpenAI API Key (eg.sk-xxxx)"
+  "welcome.placeholder": "Your OpenAI API Key (eg.sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "{{days}} days",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "about {{hours}} hours"
 }

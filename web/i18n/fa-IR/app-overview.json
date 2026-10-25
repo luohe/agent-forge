@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "کلید API خود را در زیر وارد کنید",
   "welcome.firstStepTip": "برای شروع،",
   "welcome.getKeyTip": "کلید API خود را از داشبورد OpenAI دریافت کنید",
-  "welcome.placeholder": "کلید API خود را وارد کنید (مثلاً sk-xxxx)"
+  "welcome.placeholder": "کلید API خود را وارد کنید (مثلاً sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "حدود {{days}} روز",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "حدود {{hours}} ساعت",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "طول عمر طبیعی کوکی: {{duration}} (تا {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "کوکی از طریق exchange دریافت شد, طول عمر طبیعی: {{duration}} (تا {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "طول عمر طبیعی فعلی کوکی: {{duration}} (تا {{date}})"
 }

@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "introduceți cheia API OpenAI mai jos",
   "welcome.firstStepTip": "Pentru a începe,",
   "welcome.getKeyTip": "Obțineți cheia API de la panoul de control OpenAI",
-  "welcome.placeholder": "Cheia API OpenAI (de ex. sk-xxxx)"
+  "welcome.placeholder": "Cheia API OpenAI (de ex. sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "aprox. {{days}} zile",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "aprox. {{hours}} ore",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Durata naturală de viață a cookie-ului: {{duration}} (până la {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie obținut prin exchange, durata naturală de viață: {{duration}} (până la {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Durata naturală de viață actuală a cookie-ului: {{duration}} (până la {{date}})"
 }

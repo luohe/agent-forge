@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "아래에 OpenAI API 키를 입력하세요",
   "welcome.firstStepTip": "시작하려면,",
   "welcome.getKeyTip": "OpenAI 대시보드에서 API 키를 가져오세요",
-  "welcome.placeholder": "나의 OpenAI API 키 (예: sk-xxxx)"
+  "welcome.placeholder": "나의 OpenAI API 키 (예: sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "약 {{days}}일",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "약 {{hours}}시간",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "쿠키 자연 수명: {{duration}}({{date}}까지)",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "exchange로 쿠키를 획득했습니다. 자연 수명: {{duration}}({{date}}까지)",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "현재 쿠키 자연 수명: {{duration}}({{date}}까지)"
 }

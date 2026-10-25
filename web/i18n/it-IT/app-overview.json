@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "inserisci la tua OpenAI API Key qui sotto",
   "welcome.firstStepTip": "Per iniziare,",
   "welcome.getKeyTip": "Ottieni la tua API Key dalla dashboard di OpenAI",
-  "welcome.placeholder": "La tua OpenAI API Key(es. sk-xxxx)"
+  "welcome.placeholder": "La tua OpenAI API Key(es. sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "circa {{days}} giorni",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "circa {{hours}} ore",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Durata naturale del cookie: {{duration}} (fino a {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie ottenuto via exchange, durata naturale: {{duration}} (fino a {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Durata naturale attuale del cookie: {{duration}} (fino a {{date}})"
 }

@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "請先在下方輸入你的 OpenAI API Key",
   "welcome.firstStepTip": "開始之前，",
   "welcome.getKeyTip": "從 OpenAI 獲取你的 API Key",
-  "welcome.placeholder": "你的 OpenAI API Key（例如 sk-xxxx）"
+  "welcome.placeholder": "你的 OpenAI API Key（例如 sk-xxxx）",
+  "overview.triggerInfo.loginBinding.lifetime.days": "約 {{days}} 天",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "約 {{hours}} 小時",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Cookie 自然壽命 {{duration}}(至 {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "已透過 exchange 取得 cookie,自然壽命 {{duration}}(至 {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "目前 cookie 自然壽命 {{duration}}(至 {{date}})"
 }

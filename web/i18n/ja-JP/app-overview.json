@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "以下に OpenAI API キーを入力してください",
   "welcome.firstStepTip": "はじめるには、",
   "welcome.getKeyTip": "OpenAI ダッシュボードから API キーを取得してください",
-  "welcome.placeholder": "OpenAI API キー（例：sk-xxxx）"
+  "welcome.placeholder": "OpenAI API キー（例：sk-xxxx）",
+  "overview.triggerInfo.loginBinding.lifetime.days": "約 {{days}} 日",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "約 {{hours}} 時間",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Cookie の自然寿命:{{duration}}({{date}} まで)",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "exchange 経由で Cookie を取得しました。自然寿命:{{duration}}({{date}} まで)",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "現在の Cookie の自然寿命:{{duration}}({{date}} まで)"
 }

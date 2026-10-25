@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "أدخل مفتاح OpenAI API الخاص بك أدناه",
   "welcome.firstStepTip": "للبدء،",
   "welcome.getKeyTip": "احصل على مفتاح API الخاص بك من لوحة تحكم OpenAI",
-  "welcome.placeholder": "مفتاح OpenAI API الخاص بك (مثلا sk-xxxx)"
+  "welcome.placeholder": "مفتاح OpenAI API الخاص بك (مثلا sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "حوالي {{days}} أيام",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "حوالي {{hours}} ساعات",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "العمر الطبيعي للـ cookie: {{duration}} (حتى {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "تم الحصول على cookie عبر exchange, العمر الطبيعي: {{duration}} (حتى {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "العمر الطبيعي الحالي للـ cookie: {{duration}} (حتى {{date}})"
 }

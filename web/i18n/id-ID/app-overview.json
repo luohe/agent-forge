@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "masukkan Kunci API OpenAI Anda di bawah ini",
   "welcome.firstStepTip": "Untuk memulai,",
   "welcome.getKeyTip": "Dapatkan Kunci API Anda dari dasbor OpenAI",
-  "welcome.placeholder": "Kunci API OpenAI Anda (misalnya.sk-xxxx)"
+  "welcome.placeholder": "Kunci API OpenAI Anda (misalnya.sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "sekitar {{days}} hari",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "sekitar {{hours}} jam",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Usia alami cookie: {{duration}} (hingga {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie diperoleh via exchange, usia alami: {{duration}} (hingga {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Usia alami cookie saat ini: {{duration}} (hingga {{date}})"
 }

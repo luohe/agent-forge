@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "aşağıya OpenAI API Anahtarınızı girin",
   "welcome.firstStepTip": "Başlamak için,",
   "welcome.getKeyTip": "OpenAI kontrol panelinden API Anahtarınızı alın",
-  "welcome.placeholder": "API Anahtarınız (ör. sk-xxxx)"
+  "welcome.placeholder": "API Anahtarınız (ör. sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "yaklaşık {{days}} gün",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "yaklaşık {{hours}} saat",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "Çerezin doğal ömrü: {{duration}} ({{date}} tarihine kadar)",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Exchange ile çerez alındı, doğal ömür: {{duration}} ({{date}} tarihine kadar)",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Geçerli çerezin doğal ömrü: {{duration}} ({{date}} tarihine kadar)"
 }

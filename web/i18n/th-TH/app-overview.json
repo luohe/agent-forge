@@ -206,5 +206,10 @@
   "welcome.enterKeyTip": "ป้อนคีย์ OpenAI API ของคุณด้านล่าง",
   "welcome.firstStepTip": "ในการเริ่มต้น",
   "welcome.getKeyTip": "รับคีย์ API ของคุณจากแดชบอร์ด OpenAI",
-  "welcome.placeholder": "คีย์ API OpenAI ของคุณ (เช่น sk-xxxx)"
+  "welcome.placeholder": "คีย์ API OpenAI ของคุณ (เช่น sk-xxxx)",
+  "overview.triggerInfo.loginBinding.lifetime.days": "ประมาณ {{days}} วัน",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "ประมาณ {{hours}} ชั่วโมง",
+  "overview.triggerInfo.loginBinding.dialog.previewLifetime": "อายุปกติของคุกกี้: {{duration}} (ถึง {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "ได้รับคุกกี้ผ่าน exchange อายุปกติ: {{duration}} (ถึง {{date}})",
+  "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "อายุปกติของคุกกี้ปัจจุบัน: {{duration}} (ถึง {{date}})"
 }
