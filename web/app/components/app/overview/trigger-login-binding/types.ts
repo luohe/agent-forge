@@ -84,8 +84,13 @@ export type TriggerLoginBindingPreviewResponse = {
   preview_token: string
   capture_source: TriggerLoginBindingDeclarationType
   registered_domain: string
-  cookie_natural_ttl_seconds: number
-  cookie_natural_expires_at: number
+  /**
+   * 仅 recapture-preview 返回 — 标识这次 preview 是为哪条 binding 签发的,
+   * confirm 时同样要带上以便 controller 与 URL 路径双重匹配。
+   */
+  binding_id?: string
+  cookie_natural_ttl_seconds: number | null
+  cookie_natural_expires_at: number | null
   /**
    * 后端在 exchange 时探测到 session cookie(无 Expires / Max-Age)时置 true;
    * 此时 `cookie_natural_ttl_seconds` 不可信,前端禁用 follow_cookie(决策 C)。
@@ -103,6 +108,17 @@ export type TriggerLoginBindingConfirmPayload = {
 
 export type TriggerLoginBindingRecapturePayload = {
   user_expires_policy?: TriggerLoginBindingUserExpiresPolicy
+  custom_days?: number | null
+}
+
+/**
+ * 两步重授权 (recapture-preview → recapture-confirm) 第 2 步 payload。
+ * 与 TriggerLoginBindingConfirmPayload 同形,但走 recapture-confirm 路径;
+ * service 端 UPDATE 同行而不是 INSERT 新行 (决策: recapture 保持 UPDATE 语义)。
+ */
+export type TriggerLoginBindingRecaptureConfirmPayload = {
+  preview_token: string
+  user_expires_policy: TriggerLoginBindingUserExpiresPolicy
   custom_days?: number | null
 }
 

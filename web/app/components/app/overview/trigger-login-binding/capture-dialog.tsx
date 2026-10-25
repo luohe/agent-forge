@@ -38,9 +38,10 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   parseTriggerLoginBindingError,
+  useConfirmRecaptureTriggerLoginBinding,
   useConfirmTriggerLoginBinding,
+  usePreviewRecaptureTriggerLoginBinding,
   usePreviewTriggerLoginBinding,
-  useRecaptureTriggerLoginBinding,
 } from '@/service/trigger-login-bindings'
 import type {
   TriggerLoginBindingEligibilityRow,
@@ -100,79 +101,41 @@ type PreviewState =
   | { state: 'error'; message: string }
 
 /**
- * Runs the preview mutation once per (row.tool_id, row.registered_domain) as soon as the
- * dialog opens. State transitions happen **only inside `.then/.catch`/async continuations**
- * so the `set-state-in-effect` rule stays happy — the initial render already treats the
- * state as `loading` via `useState`'s initial value, and the effect never fires a
- * synchronous setState.
+ * Runs the preview mutation once per (row.tool_id, row.registered_domain, row.binding_id)
+ * as soon as the dialog opens. State transitions happen **only inside `.then/.catch`/async
+ * continuations** so the `set-state-in-effect` rule stays happy — the initial render already
+ * treats the state as `loading` via `useState`'s initial value, and the effect never fires
+ * a synchronous setState.
+ *
+ * `kickoffPreview` is the unified caller-supplied entry point: it picks preview for create
+ * and preview-recapture for re-authorize, so this hook doesn't need to know which path.
  */
 function usePreviewKickoffEffect(args: {
   open: boolean
-  isRecapture: boolean
   row: TriggerLoginBindingEligibilityRow | null
-  appId: string
-  triggerId: string
-  previewBinding: (args: {
-    appId: string
-    triggerId: string
-    payload: {
-      tool_id: string
-      declaration_type: TriggerLoginBindingPreviewResponse['capture_source']
-      registered_domain: string
-    }
-  }) => Promise<TriggerLoginBindingPreviewResponse>
+  kickoffPreview: (row: TriggerLoginBindingEligibilityRow) => Promise<TriggerLoginBindingPreviewResponse>
   fallbackErrorCopy: string
   setPreview: React.Dispatch<React.SetStateAction<PreviewState>>
 }) {
-  const {
-    open,
-    isRecapture,
-    row,
-    appId,
-    triggerId,
-    previewBinding,
-    fallbackErrorCopy,
-    setPreview,
-  } = args
+  const { open, row, kickoffPreview, fallbackErrorCopy, setPreview } = args
   // Keep the latest invocation inputs in a ref so the kickoff effect only subscribes to
-  // dialog-relevant primitives (`open`, `row.tool_id`, `row.registered_domain`,
-  // `isRecapture`) and re-fires only when those change, not on every render. This avoids
-  // double-fetching the preview while satisfying `exhaustive-deps`.
-  const latestRef = React.useRef({
-    row,
-    appId,
-    triggerId,
-    previewBinding,
-    fallbackErrorCopy,
-    setPreview,
-  })
-  latestRef.current = {
-    row,
-    appId,
-    triggerId,
-    previewBinding,
-    fallbackErrorCopy,
-    setPreview,
-  }
+  // dialog-relevant primitives (`open`, row identity fields) and re-fires only when those
+  // change, not on every render. This avoids double-fetching the preview while satisfying
+  // `exhaustive-deps`.
+  const latestRef = React.useRef({ row, kickoffPreview, fallbackErrorCopy, setPreview })
+  latestRef.current = { row, kickoffPreview, fallbackErrorCopy, setPreview }
 
   const rowToolId = row?.tool_id
   const rowRegisteredDomain = row?.registered_domain
-  const rowDeclarationType = row?.declaration_type
+  const rowBindingId = row?.current_binding?.id
 
   React.useEffect(() => {
-    if (!open || !rowToolId || !rowRegisteredDomain || !rowDeclarationType || isRecapture)
-      return
+    if (!open || !rowToolId || !rowRegisteredDomain) return
+    const currentRow = latestRef.current.row
+    if (!currentRow) return
     let cancelled = false
-    const { appId, triggerId, previewBinding, fallbackErrorCopy, setPreview } = latestRef.current
-    previewBinding({
-      appId,
-      triggerId,
-      payload: {
-        tool_id: rowToolId,
-        declaration_type: rowDeclarationType,
-        registered_domain: rowRegisteredDomain,
-      },
-    })
+    const { kickoffPreview, fallbackErrorCopy, setPreview } = latestRef.current
+    kickoffPreview(currentRow)
       .then((resp) => {
         if (cancelled) return
         setPreview({ state: 'ready', value: resp })
@@ -188,7 +151,7 @@ function usePreviewKickoffEffect(args: {
     return () => {
       cancelled = true
     }
-  }, [open, rowToolId, rowRegisteredDomain, rowDeclarationType, isRecapture])
+  }, [open, rowToolId, rowRegisteredDomain, rowBindingId])
 }
 
 export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureDialogProps) {
@@ -216,17 +179,38 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
 
   const { mutateAsync: confirmBinding, isPending: confirmPending } =
     useConfirmTriggerLoginBinding()
-  const { mutateAsync: recaptureBinding, isPending: recapturePending } =
-    useRecaptureTriggerLoginBinding()
+  const { mutateAsync: confirmRecaptureBinding, isPending: confirmRecapturePending } =
+    useConfirmRecaptureTriggerLoginBinding()
   const { mutateAsync: previewBinding } = usePreviewTriggerLoginBinding()
+  const { mutateAsync: previewRecaptureBinding } = usePreviewRecaptureTriggerLoginBinding()
+
+  // 统一的 preview kickoff — create 走 preview,recapture 走 preview-recapture;
+  // 两者返回的 PreviewResponse 同构,后续 UI 不再需要 isRecapture 分支。
+  const kickoffPreview = React.useCallback(
+    async (targetRow: TriggerLoginBindingEligibilityRow) => {
+      if (targetRow.current_binding) {
+        return previewRecaptureBinding({
+          appId,
+          bindingId: targetRow.current_binding.id,
+        })
+      }
+      return previewBinding({
+        appId,
+        triggerId,
+        payload: {
+          tool_id: targetRow.tool_id,
+          declaration_type: targetRow.declaration_type,
+          registered_domain: targetRow.registered_domain,
+        },
+      })
+    },
+    [appId, triggerId, previewBinding, previewRecaptureBinding],
+  )
 
   usePreviewKickoffEffect({
     open,
-    isRecapture,
     row,
-    appId,
-    triggerId,
-    previewBinding,
+    kickoffPreview,
     fallbackErrorCopy: t(($) => $['overview.triggerInfo.loginBinding.dialog.previewError'], {
       ns: 'appOverview',
     }),
@@ -236,15 +220,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
   const retryPreview = () => {
     if (!row) return
     setPreview({ state: 'loading' })
-    previewBinding({
-      appId,
-      triggerId,
-      payload: {
-        tool_id: row.tool_id,
-        declaration_type: row.declaration_type,
-        registered_domain: row.registered_domain,
-      },
-    })
+    kickoffPreview(row)
       .then((resp) => {
         setPreview({ state: 'ready', value: resp })
       })
@@ -271,23 +247,16 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
   // follow_cookie 禁用条件收敛(决策 B + 决策 C):
   // - forward + 无 JWT(natural_ttl=null)→ cookie 自然寿命不可知,follow_cookie 等价于"跟随一个未知量"
   // - exchange + preview cookie_is_session=true → session cookie 无 Expires,自然寿命也不可知
-  // - recapture 路径不拿 preview,退化为 natural_ttl=null 判定
-  // 新授权路径必须等 preview 结束才能判定 — 还没拿到数据时 natural_ttl=null 是"未知"而不是
-  // "确知没有",不能据此禁用 (否则 dialog 一打开就先触发 auto-reset,preview ready 后状态错乱)。
-  // 后续 radio / canSubmit / auto-reset effect 都共用这一个 flag。注意 row 可能为 null
-  // (dialog 即将关闭时),因此所有访问走可选链;null 时视为"不禁用"。
+  // create 和 recapture 都依赖 preview,只有 preview.state === 'ready' 才能判定;
+  // 还没拿到数据时 natural_ttl=null 是"未知"而不是"确知没有",不能据此禁用
+  // (否则 dialog 一打开就先触发 auto-reset,preview ready 后状态错乱)。
   const isForwardDeclaration = row?.declaration_type === 'forward'
-  const previewValueForDisable = !isRecapture && preview.state === 'ready' ? preview.value : null
-  const naturalTtlForDisable = isRecapture
-    ? row?.cookie_natural_ttl_seconds ?? null
-    : previewValueForDisable?.cookie_natural_ttl_seconds ?? null
-  const followCookieDisabled = isRecapture
-    ? naturalTtlForDisable === null &&
-      // recapture 用 row 数据;forward/exchange 都按"无自然寿命"判定 (决策 C 退化路径)
-      row !== null
-    : previewValueForDisable !== null &&
-      ((isForwardDeclaration && naturalTtlForDisable === null) ||
-        (!isForwardDeclaration && previewValueForDisable.cookie_is_session === true))
+  const previewValueForDisable = preview.state === 'ready' ? preview.value : null
+  const naturalTtlForDisable = previewValueForDisable?.cookie_natural_ttl_seconds ?? null
+  const followCookieDisabled =
+    previewValueForDisable !== null &&
+    ((isForwardDeclaration && naturalTtlForDisable === null) ||
+      (!isForwardDeclaration && previewValueForDisable.cookie_is_session === true))
 
   // 防御性 auto-reset:如果用户已选 follow_cookie 而条件变成 disabled(例如 dialog
   // 初次打开时 current_binding.user_expires_policy === 'follow_cookie' 但后端返回
@@ -308,7 +277,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     return customDays.trim() === ''
   }, [policy, customDays, customDaysValid, followCookieDisabled])
 
-  const pending = confirmPending || recapturePending
+  const pending = confirmPending || confirmRecapturePending
 
   const mapErrorCodeToMessage = (
     code: string | undefined,
@@ -371,22 +340,23 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
 
   const handleSubmit = async () => {
     if (!row || !canSubmit) return
+    if (preview.state !== 'ready') return
     setErrorMessage(null)
 
     try {
       if (isRecapture && row.current_binding) {
-        const entity = await recaptureBinding({
+        const entity = await confirmRecaptureBinding({
           appId,
           triggerId,
           bindingId: row.current_binding.id,
           payload: {
+            preview_token: preview.value.preview_token,
             user_expires_policy: policy,
             custom_days: policy === 'custom_days' ? customDaysNumber : null,
           },
         })
         notifySuccess(entity)
       } else {
-        if (preview.state !== 'ready') return
         const entity = await confirmBinding({
           appId,
           triggerId,
@@ -419,19 +389,16 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     : 'overview.triggerInfo.loginBinding.dialog.authorizeTitle'
 
   // Preview FSM 状态展开 — 让 preview-loading / preview-error / ready 三种状态用同一变量表达
-  const previewReady = !isRecapture && preview.state === 'ready' ? preview.value : null
-  const previewLoading = !isRecapture && preview.state === 'loading'
-  const previewError = !isRecapture && preview.state === 'error' ? preview.message : null
+  // 新授权 + 重授权都依赖 preview 接口,不再按 isRecapture 区分:
+  // - 新授权: preview 接口在不写库的前提下探测目标站点,返回真实自然寿命 (决策 4 UX 透明化)
+  // - 重授权: preview-recapture 返回的同构数据,只是后续 confirm 走 UPDATE 而不是 INSERT
+  const previewReady = preview.state === 'ready' ? preview.value : null
+  const previewLoading = preview.state === 'loading'
+  const previewError = preview.state === 'error' ? preview.message : null
 
   // ─── cookie 自然寿命 (决策 4 UX 透明化) ───
-  // 新授权: 由 preview 接口返回 (真实 capture 后服务端算的 item_expires_at);
-  // 重授权: 沿用既有 row.cookie_natural_ttl_seconds 字段。
-  const naturalTtlSeconds = isRecapture
-    ? row.cookie_natural_ttl_seconds
-    : previewReady?.cookie_natural_ttl_seconds ?? null
-  const naturalExpiresAt = isRecapture
-    ? row.cookie_natural_expires_at
-    : previewReady?.cookie_natural_expires_at ?? null
+  const naturalTtlSeconds = previewReady?.cookie_natural_ttl_seconds ?? null
+  const naturalExpiresAt = previewReady?.cookie_natural_expires_at ?? null
   const naturalDays =
     naturalTtlSeconds != null ? Math.max(1, Math.floor(naturalTtlSeconds / SECONDS_PER_DAY)) : null
   const naturalDuration = naturalTtlSeconds != null ? formatRemainingDuration(naturalTtlSeconds) : null
@@ -445,7 +412,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
   const submitDisabledReason = (() => {
     if (pending) return 'pending'
     if (!canSubmit) return 'invalid-form'
-    if (!isRecapture && previewReady === null) return 'preview-loading'
+    if (previewReady === null) return 'preview-loading'
     return null
   })()
 
@@ -537,21 +504,8 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
             </div>
           )}
 
-          {/* recapture 路径的 lifetime 提示保持原状 (决策 4 UX 透明化, 已有 binding) */}
-          {isRecapture && isForward && naturalExpiresAt != null && naturalDurationLabel != null && (
-            <div
-              className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
-              data-testid="capture-dialog-forward-lifetime"
-            >
-              {t(($) => $['overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime'], {
-                ns: 'appOverview',
-                duration: naturalDurationLabel,
-                date: formatDate(naturalExpiresAt, i18n.language),
-              })}
-            </div>
-          )}
-
-          {isRecapture && isForward && naturalExpiresAt == null && (
+          {/* forward 但拿不到自然寿命 (no JWT exp, no default) → 决策 B 退化分支 */}
+          {previewReady !== null && isForward && naturalExpiresAt == null && (
             <div
               className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
               data-testid="capture-dialog-forward-lifetime-unknown"
@@ -562,7 +516,8 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
             </div>
           )}
 
-          {isRecapture && !isForward && (
+          {/* exchange 全是 session cookie → 决策 C 退化分支 */}
+          {previewReady !== null && !isForward && previewReady.cookie_is_session === true && (
             <div
               className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
               data-testid="capture-dialog-exchange-hint"

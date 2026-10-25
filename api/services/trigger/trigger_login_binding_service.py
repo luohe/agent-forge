@@ -1087,6 +1087,232 @@ class TriggerLoginBindingService:
         )
         return binding
 
+    # ─────── preview_recapture / confirm_recapture (两步重授权) ───────
+    #
+    # 与 create 的 preview→confirm 对称 (决策 4 UX 透明化):
+    # 让前端在真正落库前拿到新 cookie 的真实寿命,用户确认或调整 policy 后才 UPDATE。
+    # 与 recapture 单步不同之处在于: UPDATE 语义保持不变 (同行 binding_id 不变),
+    # 只是把"探测 + 落库"拆成两段,中间用 5 min Redis preview_token 暂存。
+
+    @staticmethod
+    def preview_recapture(
+        *,
+        tenant_id: str,
+        binding: TriggerLoginBinding,
+        declaration: LoginForwardDeclaration,
+        request_cookies: dict[str, str] | None = None,
+        request_headers: dict[str, str] | None = None,
+        exchange_url: str = "",
+        exchange_method: str = "post",
+        default_ttl_seconds: int = 0,
+        user_token: str = "",
+        session: Session,
+        perform_exchange_fn: Callable[..., bool] | None = None,
+    ) -> dict[str, Any]:
+        """两步重授权第 1 步 (preview_recapture → confirm_recapture)。
+
+        行为与 ``preview_capture`` 对称, 差别:
+        - 不查 (tenant, trigger, domain) 冲突 — 本身就是替换该 binding
+        - Redis preview payload 内额外塞 ``binding_id``, confirm 校验匹配
+
+        失败抛 ``MissingCookieError`` / ``TriggerLoginBindingError`` (与 preview_capture 相同)。
+        """
+        now = int(time.time())
+        items: list[dict[str, Any]]
+        cookie_is_session = False
+
+        if binding.capture_source == CaptureSource.FORWARD:
+            if declaration.user_token_in != "cookie":
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            if request_cookies is None:
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            cookie_value = request_cookies.get(declaration.user_token_name)
+            if not cookie_value:
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            item_expires_at = _resolve_item_expires_at_from_value(
+                value=cookie_value,
+                default_ttl_seconds=default_ttl_seconds,
+                now=now,
+            )
+            items = [
+                {
+                    "kind": "cookie",
+                    "name": declaration.user_token_name,
+                    "value": cookie_value,
+                    "domain": binding.registered_domain,
+                    "path": "/",
+                    "secure": True,
+                    "http_only": True,
+                    "expires_at": item_expires_at,
+                    "source_host": binding.registered_domain,
+                    "created_at": now,
+                }
+            ]
+        else:
+            holder: dict[str, tuple[list[dict[str, Any]], int]] = {}
+
+            def _sink(ctx: LoginForwardContext, captured: list[dict[str, Any]]) -> None:
+                if not captured:
+                    raise TriggerLoginBindingError("exchange 未捕获到任何 cookie/header")
+                holder["data"] = (
+                    captured,
+                    max(int(c.get("expires_at") or 0) for c in captured),
+                )
+
+            # exchange 重捕获同样需要真实 user_token(空 ticket 会让目标站 500)
+            effective_user_token = user_token
+            if not effective_user_token:
+                if declaration.user_token_in == "cookie":
+                    if request_cookies is None:
+                        raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    effective_user_token = request_cookies.get(declaration.user_token_name) or ""
+                else:
+                    effective_user_token = (request_headers or {}).get(declaration.user_token_name) or ""
+                if not effective_user_token:
+                    raise MissingCookieError(cookie_name=declaration.user_token_name)
+
+            ctx = LoginForwardContext(
+                tenant_id=tenant_id,
+                user_id=binding.account_id,
+                actor_type="account",
+                session_id="",
+                user_token=effective_user_token,
+                allowlist=None,  # type: ignore[arg-type]
+                forward_declaration=None,
+                exchange_declaration=declaration,
+                tool_key=f"trigger:{binding.trigger_id}",
+                exchange_url=exchange_url,
+                exchange_method=exchange_method,
+                default_ttl_seconds=default_ttl_seconds,
+            )
+            fn = perform_exchange_fn or perform_login_exchange
+            fn(ctx, sink=_sink)
+            items, item_expires_at = holder["data"]
+            cookie_is_session = all(int(c.get("expires_at") or 0) <= 0 for c in items)
+
+        declaration_dump = _dump_declaration(declaration)
+        preview_token = trigger_login_capture_preview.write_capture_preview(
+            tenant_id=tenant_id,
+            trigger_id=binding.trigger_id,
+            registered_domain=binding.registered_domain,
+            declaration=declaration_dump,
+            items=items,
+            item_expires_at=item_expires_at,
+            capture_source=binding.capture_source.value,
+            binding_id=binding.id,
+        )
+
+        # 决策 4 P5: 自然寿命展示与 preview_capture 对齐
+        if cookie_is_session:
+            cookie_natural_ttl_seconds: int | None = None
+            cookie_natural_expires_at: int | None = None
+        elif binding.capture_source == CaptureSource.FORWARD:
+            natural = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+                cookies=request_cookies or {},
+                cookie_name=declaration.user_token_name,
+                default_ttl_seconds=default_ttl_seconds,
+            )
+            if natural is None:
+                cookie_natural_ttl_seconds = None
+                cookie_natural_expires_at = None
+            else:
+                cookie_natural_ttl_seconds = natural["ttl_seconds"]
+                cookie_natural_expires_at = natural["expires_at"]
+        else:
+            cookie_natural_ttl_seconds = max(0, item_expires_at - now)
+            cookie_natural_expires_at = item_expires_at
+
+        items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
+        logger.info(
+            "trigger_login_binding preview_recapture issued tenant_id=%s binding_id=%s "
+            "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
+            tenant_id,
+            binding.id,
+            binding.capture_source.value,
+            len(items),
+            item_expires_at,
+            cookie_is_session,
+        )
+        return {
+            "preview_token": preview_token,
+            "capture_source": binding.capture_source.value,
+            "registered_domain": binding.registered_domain,
+            "binding_id": binding.id,
+            "cookie_natural_ttl_seconds": cookie_natural_ttl_seconds,
+            "cookie_natural_expires_at": cookie_natural_expires_at,
+            "cookie_is_session": cookie_is_session,
+            "items_summary": items_summary,
+        }
+
+    @staticmethod
+    def confirm_recapture(
+        *,
+        tenant_id: str,
+        binding: TriggerLoginBinding,
+        preview_token: str,
+        user_expires_policy: UserExpiresPolicy,
+        custom_days: int | None,
+        session: Session,
+    ) -> TriggerLoginBinding:
+        """两步重授权第 2 步: 校验 preview_token → UPDATE 该 binding 行.
+
+        - token 缺失 / tenant 不匹配 / binding_id 不匹配 → ``PreviewNotFoundError``
+        - 其余流程与 ``recapture`` 后半段一致: 重算 effective / 重加密 / UPDATE 同行
+
+        与首次创建 ``_persist_binding`` 不同 — 不做 (tenant, trigger, domain) 冲突检测,
+        binding 自己就是这条记录。
+        """
+        preview = trigger_login_capture_preview.read_capture_preview(
+            tenant_id=tenant_id, preview_token=preview_token
+        )
+        if preview is None:
+            raise PreviewNotFoundError("preview_token invalid or expired")
+        if str(preview.get("binding_id") or "") != binding.id:
+            # token 是为别的 binding 签发的; controller 译 400 资源隐藏
+            raise PreviewNotFoundError("preview_token binding mismatch")
+        items = preview.get("items") or []
+        item_expires_at = int(preview.get("item_expires_at") or 0)
+        if not items or item_expires_at <= 0:
+            raise PreviewNotFoundError("preview_token malformed payload")
+
+        now = int(time.time())
+        ttl_cap = _default_ttl_cap_seconds()
+        effective = _compute_effective_expires_at(
+            item_expires_at=item_expires_at,
+            user_expires_policy=user_expires_policy,
+            custom_days=custom_days,
+            now=now,
+            ttl_cap_seconds=ttl_cap,
+        )
+        kek = derive_kek(
+            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
+        )
+        aad = build_aad(tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version)
+        wrapped = seal_capture(kek, items, aad=aad)
+
+        binding.wrapped_capture = wrapped
+        binding.item_expires_at = item_expires_at
+        binding.effective_expires_at = effective
+        binding.user_expires_policy = user_expires_policy
+        binding.custom_days = custom_days
+        binding.status = TriggerLoginBindingStatus.ACTIVE
+        binding.revoked_at = None
+        binding.revoked_by = None
+        binding.revoked_reason = None
+        session.add(binding)
+        session.flush()
+
+        trigger_login_capture_preview.delete_capture_preview(
+            tenant_id=tenant_id, preview_token=preview_token
+        )
+        logger.info(
+            "trigger_login_binding confirm_recapture tenant_id=%s binding_id=%s effective_expires_at=%s",
+            tenant_id,
+            binding.id,
+            effective,
+        )
+        return binding
+
     # ─────── 公开 helpers ───────
 
     @staticmethod

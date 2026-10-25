@@ -25,6 +25,7 @@ import type {
   TriggerLoginBindingErrorCode,
   TriggerLoginBindingPreviewPayload,
   TriggerLoginBindingPreviewResponse,
+  TriggerLoginBindingRecaptureConfirmPayload,
   TriggerLoginBindingRecapturePayload,
   TriggerLoginBindingRevokeResponse,
   TriggerLoginBindingUpdatePayload,
@@ -148,6 +149,58 @@ export const useRecaptureTriggerLoginBinding = () => {
       post<TriggerLoginBindingEntity>(
         `/apps/${appId}/trigger-login-bindings/${bindingId}/recapture`,
         { body: payload ?? {} },
+      ),
+    onSettled: (_data, _error, variables) => {
+      invalidate(variables.appId, variables.triggerId)
+    },
+  })
+}
+
+type PreviewRecaptureBindingArgs = {
+  appId: string
+  bindingId: string
+}
+
+/**
+ * Two-step recapture step 1: probe the target site (forward cookies / exchange)
+ * without writing PG, stash the capture in Redis under a 5-min preview_token,
+ * return the real natural TTL so the dialog can render expiry options.
+ *
+ * Mirrors `usePreviewTriggerLoginBinding` for the create path; the difference is
+ * that the backend UPDATEs the same binding row on confirm (recapture semantics)
+ * instead of INSERTing a new one.
+ */
+export const usePreviewRecaptureTriggerLoginBinding = () => {
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'recapture-preview'],
+    mutationFn: ({ appId, bindingId }: PreviewRecaptureBindingArgs) =>
+      post<TriggerLoginBindingPreviewResponse>(
+        `/apps/${appId}/trigger-login-bindings/${bindingId}/recapture-preview`,
+        { body: {} },
+      ),
+  })
+}
+
+type ConfirmRecaptureBindingArgs = {
+  appId: string
+  triggerId: string
+  bindingId: string
+  payload: TriggerLoginBindingRecaptureConfirmPayload
+}
+
+/**
+ * Two-step recapture step 2: consume the preview_token once, UPDATE the same
+ * binding row (binding_id unchanged, wrapped_capture / TTL fields refreshed,
+ * revoked_* cleared). Replaces the legacy single-shot `useRecaptureTriggerLoginBinding`.
+ */
+export const useConfirmRecaptureTriggerLoginBinding = () => {
+  const invalidate = useInvalidateEligibility()
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'recapture-confirm'],
+    mutationFn: ({ appId, bindingId, payload }: ConfirmRecaptureBindingArgs) =>
+      post<TriggerLoginBindingEntity>(
+        `/apps/${appId}/trigger-login-bindings/${bindingId}/recapture-confirm`,
+        { body: payload },
       ),
     onSettled: (_data, _error, variables) => {
       invalidate(variables.appId, variables.triggerId)

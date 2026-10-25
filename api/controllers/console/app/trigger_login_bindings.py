@@ -119,6 +119,17 @@ class TriggerLoginBindingConfirmPayload(BaseModel):
     custom_days: int | None = Field(default=None)
 
 
+class TriggerLoginBindingRecaptureConfirmPayload(BaseModel):
+    """POST recapture-confirm (两步重授权第 2 步): ``preview_token`` 一次性消费,
+    UPDATE 同一行 binding, 返回最新 binding。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preview_token: str = Field(..., description="recapture-preview endpoint 返回的一次性 token")
+    user_expires_policy: Literal["follow_cookie", "custom_days"] = Field(...)
+    custom_days: int | None = Field(default=None)
+
+
 register_schema_models(
     console_ns,
     TriggerLoginBindingCreatePayload,
@@ -126,6 +137,7 @@ register_schema_models(
     TriggerLoginBindingRecapturePayload,
     TriggerLoginBindingPreviewPayload,
     TriggerLoginBindingConfirmPayload,
+    TriggerLoginBindingRecaptureConfirmPayload,
 )
 
 
@@ -642,6 +654,129 @@ class TriggerLoginBindingRecaptureApi(Resource):
             session.commit()
             # 同 PATCH/revoke:commit 后 server_default/onupdate 列 expired,
             # 序列化必须在 close 前完成。
+            result = _serialize_binding(updated)
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return result, 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>/recapture-preview")
+class TriggerLoginBindingRecapturePreviewApi(Resource):
+    @console_ns.doc("preview_recapture_trigger_login_binding")
+    @console_ns.doc(
+        description="Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; "
+        "stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit"
+    )
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App, binding_id: str):
+        _, tenant_id = _current_account_and_tenant()
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            trigger = _load_trigger_or_404(tenant_id, binding.trigger_id, app_model)
+            tool_id = TriggerLoginBindingService.find_tool_id_by_domain(
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                registered_domain_value=binding.registered_domain,
+                session=session,
+            )
+            if not tool_id:
+                raise DeclarationNotFoundError(
+                    f"no declaration available for binding.registered_domain={binding.registered_domain}"
+                )
+            declaration_type: Literal["forward", "exchange"] = (
+                "forward" if binding.capture_source == CaptureSource.FORWARD else "exchange"
+            )
+            declaration = TriggerLoginBindingService.load_declaration(
+                tenant_id=tenant_id,
+                app=app_model,
+                trigger=trigger,
+                tool_id=tool_id,
+                declaration_type=declaration_type,
+                session=session,
+            )
+            if declaration is None:
+                raise DeclarationNotFoundError(
+                    f"no x-login-{declaration_type} declaration for tool_id={tool_id}"
+                )
+            exchange_url = ""
+            if declaration_type == "exchange":
+                exchange_url = TriggerLoginBindingService.load_exchange_url(
+                    tenant_id=tenant_id,
+                    app=app_model,
+                    trigger=trigger,
+                    tool_id=tool_id,
+                    session=session,
+                )
+            result = TriggerLoginBindingService.preview_recapture(
+                tenant_id=tenant_id,
+                binding=binding,
+                declaration=declaration,
+                request_cookies=_request_cookies_dict(),
+                request_headers=_request_headers_dict(),
+                exchange_url=exchange_url,
+                exchange_method="post",
+                session=session,
+            )
+            # preview 不写 PG; rollback 清掉 schema load 的隐式 transaction
+            session.rollback()
+        except TriggerLoginBindingError as exc:
+            session.rollback()
+            body, code = _translate_error(exc)
+            return body, code
+        finally:
+            session.close()
+        return {
+            "preview_token": result["preview_token"],
+            "capture_source": result["capture_source"],
+            "registered_domain": result["registered_domain"],
+            "binding_id": result["binding_id"],
+            "cookie_natural_ttl_seconds": result.get("cookie_natural_ttl_seconds"),
+            "cookie_natural_expires_at": result.get("cookie_natural_expires_at"),
+            "cookie_is_session": result.get("cookie_is_session", False),
+            "items_summary": result.get("items_summary") or [],
+        }, 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>/recapture-confirm")
+class TriggerLoginBindingRecaptureConfirmApi(Resource):
+    @console_ns.doc("confirm_recapture_trigger_login_binding")
+    @console_ns.doc(
+        description="Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row "
+        "(binding_id unchanged, revoked_* cleared, item/effective refreshed)"
+    )
+    @console_ns.expect(console_ns.models[TriggerLoginBindingRecaptureConfirmPayload.__name__])
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App, binding_id: str):
+        payload = TriggerLoginBindingRecaptureConfirmPayload.model_validate(console_ns.payload or {})
+        _, tenant_id = _current_account_and_tenant()
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
+            updated = TriggerLoginBindingService.confirm_recapture(
+                tenant_id=tenant_id,
+                binding=binding,
+                preview_token=payload.preview_token,
+                user_expires_policy=UserExpiresPolicy(payload.user_expires_policy),
+                custom_days=payload.custom_days,
+                session=session,
+            )
+            session.commit()
+            # 与其它写路径相同: commit 后 updated_at/created_at 处于 expired 状态,
+            # 必须先序列化再 close, 否则 DetachedInstanceError。
             result = _serialize_binding(updated)
         except TriggerLoginBindingError as exc:
             session.rollback()

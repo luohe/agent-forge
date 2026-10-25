@@ -92,6 +92,7 @@ const buildRow = (overrides: Partial<TriggerLoginBindingEligibilityRow>): Trigge
 const confirmFn = vi.fn()
 const recaptureFn = vi.fn()
 const previewFn = vi.fn<() => Promise<TriggerLoginBindingPreviewResponse>>()
+const recapturePreviewFn = vi.fn<() => Promise<TriggerLoginBindingPreviewResponse>>()
 
 vi.mock('@/service/trigger-login-bindings', async () => {
   const actual = await vi.importActual<typeof import('@/service/trigger-login-bindings')>(
@@ -100,8 +101,9 @@ vi.mock('@/service/trigger-login-bindings', async () => {
   return {
     ...actual,
     useConfirmTriggerLoginBinding: () => ({ mutateAsync: confirmFn, isPending: false }),
-    useRecaptureTriggerLoginBinding: () => ({ mutateAsync: recaptureFn, isPending: false }),
     usePreviewTriggerLoginBinding: () => ({ mutateAsync: previewFn, isPending: false }),
+    usePreviewRecaptureTriggerLoginBinding: () => ({ mutateAsync: recapturePreviewFn, isPending: false }),
+    useConfirmRecaptureTriggerLoginBinding: () => ({ mutateAsync: recaptureFn, isPending: false }),
   }
 })
 
@@ -109,7 +111,10 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-const resolvePreview = (overrides: Partial<TriggerLoginBindingPreviewResponse> = {}) => {
+const resolvePreview = (
+  overrides: Partial<TriggerLoginBindingPreviewResponse> = {},
+  target: 'create' | 'recapture' = 'create',
+) => {
   const ttlSec = 7 * 86_400
   const expiresAt = Math.floor(Date.now() / 1000) + ttlSec
   const response: TriggerLoginBindingPreviewResponse = {
@@ -121,7 +126,11 @@ const resolvePreview = (overrides: Partial<TriggerLoginBindingPreviewResponse> =
     items_summary: [{ kind: 'cookie', name: 'thor' }],
     ...overrides,
   }
-  previewFn.mockResolvedValue(response)
+  if (target === 'create') {
+    previewFn.mockResolvedValue(response)
+  } else {
+    recapturePreviewFn.mockResolvedValue(response)
+  }
   return response
 }
 
@@ -394,15 +403,20 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
 
   // 决策 B: forward + 浏览器 cookie 无 JWT exp (natural_ttl=null) → follow_cookie 禁用
   it('forward + cookie without JWT exp → follow_cookie radio is disabled', async () => {
-    // preview 返回 natural_ttl=null 主要通过 isRecapture 路径;new-authorize 的 forward preview
-    // 不会返回 null (forward 总能拿到 cookie), 但 isRecapture 时 row.cookie_natural_ttl_seconds
-    // 可能为 null。这里直接走 recapture 路径模拟该状态。
+    // recapture preview 返回 natural_ttl=null (服务端 forward 拿不到 JWT exp 也不会编兜底)
+    const binding = buildBinding({})
     const row = buildRow({
       declaration_type: 'forward',
-      cookie_natural_ttl_seconds: null,
-      cookie_natural_expires_at: null,
-      current_binding: buildBinding({}),
+      current_binding: binding,
     })
+    resolvePreview(
+      {
+        binding_id: binding.id,
+        cookie_natural_ttl_seconds: null,
+        cookie_natural_expires_at: null,
+      },
+      'recapture',
+    )
     render(
       <CaptureDialog
         appId="a-1"
@@ -412,22 +426,30 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
         onClose={() => {}}
       />,
     )
-    const radio = screen.getByTestId('policy-follow-cookie') as HTMLInputElement
-    expect(radio).toBeDisabled()
+    await waitFor(() => {
+      const radio = screen.getByTestId('policy-follow-cookie') as HTMLInputElement
+      expect(radio).toBeDisabled()
+    })
     // disabled hint 出现
     expect(screen.getByTestId('follow-cookie-disabled-hint')).toBeInTheDocument()
   })
 
   // 决策 B 防御性 auto-reset: 已选 follow_cookie 又遇到 forward+null TTL → 自动切到 custom_days
   it('forward + natural_ttl=null + previously selected follow_cookie → auto-reset to custom_days', async () => {
-    // current_binding 中保留 follow_cookie 策略,但 row.cookie_natural_ttl_seconds === null
-    // (例如浏览器 cookie 已不支持解析 JWT,或后端 eligibility 接口无法推出 TTL)
+    // current_binding 中保留 follow_cookie 策略,但 recapture preview 返回 natural_ttl=null
+    const binding = buildBinding({ user_expires_policy: 'follow_cookie' })
     const row = buildRow({
       declaration_type: 'forward',
-      cookie_natural_ttl_seconds: null,
-      cookie_natural_expires_at: null,
-      current_binding: buildBinding({ user_expires_policy: 'follow_cookie' }),
+      current_binding: binding,
     })
+    resolvePreview(
+      {
+        binding_id: binding.id,
+        cookie_natural_ttl_seconds: null,
+        cookie_natural_expires_at: null,
+      },
+      'recapture',
+    )
     render(
       <CaptureDialog
         appId="a-1"
@@ -454,10 +476,13 @@ describe('CaptureDialog recapture branch', () => {
     confirmFn.mockReset()
     recaptureFn.mockReset()
     previewFn.mockReset()
+    recapturePreviewFn.mockReset()
   })
 
-  it('does NOT call preview when recapture (existing binding)', async () => {
-    const row = buildRow({ current_binding: buildBinding({}) })
+  it('recapture calls preview-recapture (2-step par with create), not preview', async () => {
+    const binding = buildBinding({})
+    const row = buildRow({ current_binding: binding })
+    recapturePreviewFn.mockResolvedValue(resolvePreview({ binding_id: binding.id }))
     render(
       <CaptureDialog
         appId="a-1"
@@ -467,9 +492,13 @@ describe('CaptureDialog recapture branch', () => {
         onClose={() => {}}
       />,
     )
-    // preview 不应被调 — recapture 走单 shot recapture endpoint
+    await waitFor(() => {
+      expect(recapturePreviewFn).toHaveBeenCalledWith({
+        appId: 'a-1',
+        bindingId: binding.id,
+      })
+    })
+    // create preview 不应被调
     expect(previewFn).not.toHaveBeenCalled()
-    // 没有 preview loading 状态条
-    expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument()
   })
 })
