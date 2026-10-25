@@ -74,9 +74,7 @@ class FakeRuntimeSession:
                 item = await self._queue.get()
                 if item is self._closed:
                     return
-                assert isinstance(
-                    item, (SdkTextDelta, SdkThinkingDelta, SdkToolEvent, SdkResult, SdkSystemNotice)
-                )
+                assert isinstance(item, (SdkTextDelta, SdkThinkingDelta, SdkToolEvent, SdkResult, SdkSystemNotice))
                 yield item
 
         return _gen()
@@ -979,9 +977,7 @@ def test_first_event_is_message_accepted() -> None:
             event
             for event in events
             if event.event != "runtime_state"
-            and not (
-                event.event == "system" and str(event.payload.get("system_type", "")).startswith("knowledge_")
-            )
+            and not (event.event == "system" and str(event.payload.get("system_type", "")).startswith("knowledge_"))
         ]
         assert conversational_events[0].event == "message_accepted"
 
@@ -1968,9 +1964,7 @@ def test_ephemeral_run_self_closes_and_invokes_close_callback() -> None:
         actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
         await actor.start()
 
-        execution = await actor.start_run(
-            ExecuteRunCommand(client_message_id="c1", text="once", ephemeral=True)
-        )
+        execution = await actor.start_run(ExecuteRunCommand(client_message_id="c1", text="once", ephemeral=True))
         for _ in range(20):
             await asyncio.sleep(0)
         await port.session.emit_success_result("done")
@@ -1997,9 +1991,7 @@ def test_ephemeral_failed_run_also_self_closes() -> None:
 
         actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
         await actor.start()
-        execution = await actor.start_run(
-            ExecuteRunCommand(client_message_id="c1", text="once", ephemeral=True)
-        )
+        execution = await actor.start_run(ExecuteRunCommand(client_message_id="c1", text="once", ephemeral=True))
         for _ in range(20):
             await asyncio.sleep(0)
         await port.session.emit_failed_result()

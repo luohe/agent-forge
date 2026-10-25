@@ -84,9 +84,7 @@ def app_has_login_forward_declaration(tenant_id: str, agent: Any, runtime_role: 
     from core.agent_sdk.application.session_runtime.contracts import RuntimeRole as _RuntimeRole
 
     with session_factory.create_session() as session:
-        provider_ids = _desired_api_provider_ids(
-            agent, session, tenant_id, runtime_role or _RuntimeRole.PREVIEW
-        )
+        provider_ids = _desired_api_provider_ids(agent, session, tenant_id, runtime_role or _RuntimeRole.PREVIEW)
         return bool(_api_provider_declarations(session, tenant_id, provider_ids))
 
 
@@ -114,9 +112,7 @@ def _collect_forward_cookies(decl: LoginForwardDeclaration, inbound: dict[str, s
     if names is not None:
         # 名单模式：只保留声明过的
         return {
-            strip_ctrl(str(name)): strip_ctrl(str(value))
-            for name, value in inbound.items()
-            if name.lower() in names
+            strip_ctrl(str(name)): strip_ctrl(str(value)) for name, value in inbound.items() if name.lower() in names
         }
     # all：全量带入（仍逐项 sanitize）
     return {strip_ctrl(str(name)): strip_ctrl(str(value)) for name, value in inbound.items()}

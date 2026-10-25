@@ -30,9 +30,7 @@ class TriggerSubscriptionOperatorService:
             AppTrigger.status == AppTriggerStatus.ENABLED,
         ]
         if event_name is not None:
-            conditions.append(
-                or_(AppTrigger.event_name.is_(None), AppTrigger.event_name == event_name)
-            )
+            conditions.append(or_(AppTrigger.event_name.is_(None), AppTrigger.event_name == event_name))
 
         with Session(db.engine, expire_on_commit=False) as session:
             subscribers = session.scalars(select(AppTrigger).where(*conditions)).all()

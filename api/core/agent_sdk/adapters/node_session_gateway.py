@@ -55,9 +55,7 @@ _EVENT_TYPES: dict[str, Any] = {
     "interaction_resolved": "interaction_resolved",
     "runtime_state": "runtime_state",
 }
-_ENVELOPE_KEYS = frozenset(
-    {"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"}
-)
+_ENVELOPE_KEYS = frozenset({"event", "session_id", "sdk_session_id", "run_id", "sequence", "sdk_uuid", "event_id"})
 _ATTACHMENT_NODE_ERRORS: dict[tuple[int, str], type[Exception]] = {
     (404, "attachment_not_found"): AttachmentNotFound,
     (413, "attachment_too_large"): AttachmentTooLarge,
@@ -225,17 +223,13 @@ class NodeSessionGateway:
         the upstream connection on exhaustion or explicit ``close()``.
         """
         stream = _call_node(
-            lambda: self._client.open_event_stream(
-                key, session_id, actor_type=actor_type, actor_id=actor_id
-            )
+            lambda: self._client.open_event_stream(key, session_id, actor_type=actor_type, actor_id=actor_id)
         )
         return NodeEventSubscription(stream)
 
     def stop(self, key: RuntimeInstanceKey, target: StopTarget, *, client_message_id: str) -> dict[str, Any]:
         return _call_node(
-            lambda: self._client.stop(
-                key, target.session_id, run_id=target.run_id, client_message_id=client_message_id
-            )
+            lambda: self._client.stop(key, target.session_id, run_id=target.run_id, client_message_id=client_message_id)
         )
 
     def resolve_interaction(

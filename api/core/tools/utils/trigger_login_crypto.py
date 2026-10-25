@@ -24,7 +24,6 @@ import os
 import secrets
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from configs import dify_config
@@ -79,9 +78,7 @@ def derive_kek(tenant_id: str, trigger_id: str, domain: str, version: int = 1) -
     secret_key = dify_config.SECRET_KEY or ""
     if not secret_key:
         raise RuntimeError("SECRET_KEY 未配置,无法派生 trigger_login 绑定 KEK")
-    salt = _AAD_SEPARATOR.join(
-        [tenant_id.encode("utf-8"), trigger_id.encode("utf-8"), domain.encode("utf-8")]
-    )
+    salt = _AAD_SEPARATOR.join([tenant_id.encode("utf-8"), trigger_id.encode("utf-8"), domain.encode("utf-8")])
     return _hkdf_sha256(
         ikm=secret_key.encode(),
         salt=salt,

@@ -125,9 +125,7 @@ class TestUpdateStatus:
         session.scalar.return_value = _trigger_row()
 
         with _session(session):
-            result = AppTriggerService.update_status(
-                "tenant-1", "trigger-1", AppTriggerStatus.DISABLED
-            )
+            result = AppTriggerService.update_status("tenant-1", "trigger-1", AppTriggerStatus.DISABLED)
 
         assert result is not None
         assert session.scalar.return_value.status == AppTriggerStatus.DISABLED
@@ -139,9 +137,7 @@ class TestUpdateStatus:
         session.scalar.return_value = None
 
         with _session(session):
-            result = AppTriggerService.update_status(
-                "tenant-1", "missing", AppTriggerStatus.DISABLED
-            )
+            result = AppTriggerService.update_status("tenant-1", "missing", AppTriggerStatus.DISABLED)
 
         assert result is None
 

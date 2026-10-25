@@ -31,9 +31,7 @@ def test_queue_refresh_collapses_duplicate_enqueues(monkeypatch: pytest.MonkeyPa
     assert queue_agent_app_instance_refresh("app-1", "published") is False
 
     delay.assert_called_once_with("app-1", "published")
-    redis_client.set.assert_called_with(
-        "agent_app_instance_rebuild:app-1:published", "1", nx=True, ex=120
-    )
+    redis_client.set.assert_called_with("agent_app_instance_rebuild:app-1:published", "1", nx=True, ex=120)
 
 
 def test_queue_refresh_releases_slot_when_enqueue_fails(monkeypatch: pytest.MonkeyPatch) -> None:

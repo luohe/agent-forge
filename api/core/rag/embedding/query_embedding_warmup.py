@@ -112,9 +112,7 @@ def _dataset_models(session: Session, tenant_id: str, dataset_ids: Iterable[str]
     ids = list(dataset_ids)
     if not ids:
         return {}
-    rows = session.scalars(
-        select(Dataset).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(ids))
-    ).all()
+    rows = session.scalars(select(Dataset).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(ids))).all()
     return {
         row.id: (row.embedding_model_provider, row.embedding_model)
         for row in rows

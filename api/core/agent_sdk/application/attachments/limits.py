@@ -33,9 +33,7 @@ def encoded_size(kind: AttachmentKind, size: int) -> int:
     return 4 * ceil(size / 3)
 
 
-def validate_message_attachments(
-    attachments: Sequence[ValidatedAttachment], limits: AttachmentLimits
-) -> None:
+def validate_message_attachments(attachments: Sequence[ValidatedAttachment], limits: AttachmentLimits) -> None:
     upload_ids = [attachment.upload_id for attachment in attachments]
     if len(upload_ids) > limits.max_attachments_per_message or len(upload_ids) != len(set(upload_ids)):
         raise AttachmentLimitExceeded("attachment count or uniqueness limit exceeded")

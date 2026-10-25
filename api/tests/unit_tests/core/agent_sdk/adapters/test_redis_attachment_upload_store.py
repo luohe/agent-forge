@@ -87,12 +87,17 @@ class FakeRedis:
                 return ["ERR_NOT_FOUND"]
             record = json.loads(raw)
             if (record.get("upload_id"), record.get("tenant_id"), record.get("app_id"), record.get("runtime_role")) != (
-                upload_id, tenant, app, role
+                upload_id,
+                tenant,
+                app,
+                role,
             ):
                 return ["ERR_NOT_FOUND"]
-            if record["status"] == "claimed" and record.get("client_message_id") == client_id and int(
-                record.get("claim_until", 0)
-            ) > now:
+            if (
+                record["status"] == "claimed"
+                and record.get("client_message_id") == client_id
+                and int(record.get("claim_until", 0)) > now
+            ):
                 prior_claim = prior_claim or record["claim_id"]
                 if prior_claim != record["claim_id"]:
                     return ["ERR_NOT_READY"]

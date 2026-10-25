@@ -550,14 +550,10 @@ def test_edit_patch_normalizer_accepts_snake_case_and_rejects_invalid_or_oversiz
 
 def test_edit_patch_rejects_unpaired_surrogates_in_path_and_lines() -> None:
     valid_patch = {
-        "structuredPatch": [
-            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
-        ]
+        "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]
     }
     surrogate_line_patch = {
-        "structuredPatch": [
-            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-\ud800"]}
-        ]
+        "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-\ud800"]}]
     }
 
     assert car._normalize_edit_tool_result(valid_patch, {"file_path": "/\ud800"}, succeeded=True) is None
@@ -565,18 +561,12 @@ def test_edit_patch_rejects_unpaired_surrogates_in_path_and_lines() -> None:
 
 
 def test_edit_patch_rejects_unsafe_integer_and_final_serialized_oversize(monkeypatch) -> None:
-    unsafe = {
-        "structuredPatch": [
-            {"oldStart": 10**3000, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-a"]}
-        ]
-    }
+    unsafe = {"structuredPatch": [{"oldStart": 10**3000, "oldLines": 1, "newStart": 1, "newLines": 0, "lines": ["-a"]}]}
     assert car._normalize_edit_tool_result(unsafe, {"file_path": "/x"}, succeeded=True) is None
 
     monkeypatch.setattr(car, "_EDIT_PATCH_MAX_BYTES", 150)
     structurally_small = {
-        "structuredPatch": [
-            {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
-        ]
+        "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]
     }
     assert car._normalize_edit_tool_result(structurally_small, {"file_path": "/x"}, succeeded=True) is None
 
@@ -590,9 +580,7 @@ def test_realtime_duplicate_edit_tool_use_id_never_generates_artifact() -> None:
         _user_tool_result(
             "tu-duplicate",
             tool_use_result={
-                "structuredPatch": [
-                    {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}
-                ]
+                "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]
             },
         )
     )

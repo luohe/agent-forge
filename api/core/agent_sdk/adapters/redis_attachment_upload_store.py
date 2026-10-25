@@ -147,8 +147,10 @@ class RedisAttachmentUploadStore:
         record = self._base_record(scope, upload_id, now=now)
         try:
             created = self._redis.set(
-                self.key(scope, upload_id), json.dumps(record, separators=(",", ":")),
-                ex=self._limits.upload_ttl_seconds, nx=True,
+                self.key(scope, upload_id),
+                json.dumps(record, separators=(",", ":")),
+                ex=self._limits.upload_ttl_seconds,
+                nx=True,
             )
         except RedisError as exc:
             raise AttachmentStateUnavailable("temporary upload state is unavailable") from exc
@@ -187,8 +189,13 @@ class RedisAttachmentUploadStore:
         claim_id = secrets.token_urlsafe(24)
         keys = [self.key(scope, upload_id) for upload_id in upload_ids]
         args: list[Any] = [
-            scope.tenant_id, scope.app_id, scope.runtime_role.value, client_message_id,
-            claim_id, timestamp, CLAIM_LEASE_SECONDS,
+            scope.tenant_id,
+            scope.app_id,
+            scope.runtime_role.value,
+            client_message_id,
+            claim_id,
+            timestamp,
+            CLAIM_LEASE_SECONDS,
             self._limits.max_attachments_per_message,
             self._limits.max_encoded_attachments_bytes,
             *upload_ids,
@@ -247,15 +254,28 @@ class RedisAttachmentUploadStore:
     @staticmethod
     def _base_record(scope: AttachmentScope, upload_id: str, *, now: float | None) -> dict[str, Any]:
         created_at = int(time.time() if now is None else now)
-        return {"upload_id": upload_id, "tenant_id": scope.tenant_id, "app_id": scope.app_id,
-                "runtime_role": scope.runtime_role.value, "status": "uploading", "created_at": created_at}
+        return {
+            "upload_id": upload_id,
+            "tenant_id": scope.tenant_id,
+            "app_id": scope.app_id,
+            "runtime_role": scope.runtime_role.value,
+            "status": "uploading",
+            "created_at": created_at,
+        }
 
     @staticmethod
     def _attachment_fields(attachment: ValidatedAttachment) -> dict[str, Any]:
-        return {"relative_path": attachment.relative_path, "original_name": attachment.original_name,
-                "kind": attachment.kind.value, "media_type": attachment.media_type, "size": attachment.size,
-                "encoded_size": encoded_size(attachment.kind, attachment.size), "sha256": attachment.sha256,
-                "width": attachment.width, "height": attachment.height}
+        return {
+            "relative_path": attachment.relative_path,
+            "original_name": attachment.original_name,
+            "kind": attachment.kind.value,
+            "media_type": attachment.media_type,
+            "size": attachment.size,
+            "encoded_size": encoded_size(attachment.kind, attachment.size),
+            "sha256": attachment.sha256,
+            "width": attachment.width,
+            "height": attachment.height,
+        }
 
     @staticmethod
     def _decode(raw: Any) -> dict[str, Any] | None:
@@ -272,12 +292,24 @@ class RedisAttachmentUploadStore:
     @staticmethod
     def _owns(record: dict[str, Any], scope: AttachmentScope, upload_id: str) -> bool:
         return (record.get("upload_id"), record.get("tenant_id"), record.get("app_id"), record.get("runtime_role")) == (
-            upload_id, scope.tenant_id, scope.app_id, scope.runtime_role.value)
+            upload_id,
+            scope.tenant_id,
+            scope.app_id,
+            scope.runtime_role.value,
+        )
 
     @staticmethod
     def _to_attachment(record: dict[str, Any]) -> ValidatedAttachment:
         scope = AttachmentScope(record["tenant_id"], record["app_id"], RuntimeRole(record["runtime_role"]))
-        return ValidatedAttachment(upload_id=record["upload_id"], scope=scope,
-            relative_path=record["relative_path"], original_name=record["original_name"],
-            kind=AttachmentKind(record["kind"]), media_type=record["media_type"], size=int(record["size"]),
-            sha256=record["sha256"], width=record.get("width"), height=record.get("height"))
+        return ValidatedAttachment(
+            upload_id=record["upload_id"],
+            scope=scope,
+            relative_path=record["relative_path"],
+            original_name=record["original_name"],
+            kind=AttachmentKind(record["kind"]),
+            media_type=record["media_type"],
+            size=int(record["size"]),
+            sha256=record["sha256"],
+            width=record.get("width"),
+            height=record.get("height"),
+        )

@@ -330,9 +330,7 @@ class WebhookService:
         return webhook_trigger
 
     @classmethod
-    def delete_webhook_trigger(
-        cls, *, webhook_id: str, app_id: str, tenant_id: str, session: Session
-    ) -> bool:
+    def delete_webhook_trigger(cls, *, webhook_id: str, app_id: str, tenant_id: str, session: Session) -> bool:
         """Delete a webhook trigger row and its backing ``AppTrigger`` status row.
 
         The ``webhook_id`` here is the ``WorkflowWebhookTrigger.id`` (the ``StringUUID``

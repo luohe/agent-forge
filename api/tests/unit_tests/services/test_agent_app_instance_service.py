@@ -705,9 +705,7 @@ def test_refresh_config_provisions_when_no_instance_yet(session_factory) -> None
     ensured: list[tuple] = []
     service = _provisioning_service(session_factory, ensured)
 
-    resolved = service.refresh_config(
-        app_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", tenant_id="t-1"
-    )
+    resolved = service.refresh_config(app_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", tenant_id="t-1")
 
     assert resolved is not None
     assert resolved.status == AppInstanceStatus.READY

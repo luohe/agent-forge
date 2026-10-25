@@ -641,6 +641,7 @@ def test_litellm_adapter_configures_sdk_before_default_call(monkeypatch) -> None
         async def __aiter__(self):
             async def values():
                 yield b'{"type":"message_stop"}'
+
             return values()
 
         async def aclose(self):

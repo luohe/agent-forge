@@ -27,9 +27,7 @@ class NodeCompletionReporter:
         token: str,
         attempts: int = 3,
     ) -> None:
-        self._url = (
-            f"{node_url.rstrip('/')}/nodes/apps/{app_id}/roles/{runtime_role}/internal/completions"
-        )
+        self._url = f"{node_url.rstrip('/')}/nodes/apps/{app_id}/roles/{runtime_role}/internal/completions"
         self._instance_id = instance_id
         self._generation = generation
         self._token = token

@@ -336,10 +336,9 @@ def test_stop_uses_target_session_id_and_other_reads_delegate() -> None:
     client = FakeNodeClient()
     gateway = NodeSessionGateway(client)
 
-    assert (
-        gateway.stop(_key(), StopTarget(session_id="session-target", run_id="run-a"), client_message_id="message-1")
-        == {"accepted": True}
-    )
+    assert gateway.stop(
+        _key(), StopTarget(session_id="session-target", run_id="run-a"), client_message_id="message-1"
+    ) == {"accepted": True}
     assert gateway.list_sessions(_key()) == [{"session_id": "session-a"}]
     assert gateway.history(_key(), "session-a") == [{"role": "user", "content": "hello"}]
     client.stop.assert_called_once_with(_key(), "session-target", run_id="run-a", client_message_id="message-1")
@@ -361,6 +360,7 @@ def test_stop_uses_target_session_id_and_other_reads_delegate() -> None:
 )
 def test_node_attachment_errors_map_to_stable_domain_faults(status: int, code: str, expected: str) -> None:
     from core.agent_sdk.application.attachments import errors as attachment_errors
+
     client = FakeNodeClient()
     response = httpx.Response(
         status,

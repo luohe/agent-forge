@@ -250,9 +250,7 @@ class SecurePosixWorkspaceStore:
             return self._entry(command.path.value, name, self._stat_at(parent_fd, name))
 
     @classmethod
-    def _require_expected_revision(
-        cls, command: WriteFileCommand, name: str, existing: os.stat_result | None
-    ) -> None:
+    def _require_expected_revision(cls, command: WriteFileCommand, name: str, existing: os.stat_result | None) -> None:
         if command.expected_revision is None:
             return
         if existing is None or cls._entry(command.path.value, name, existing).revision != command.expected_revision:

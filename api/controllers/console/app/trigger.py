@@ -67,8 +67,8 @@ class ScheduleCreatePayload(BaseModel):
     # user-authored trigger title (falls back to the resolved cron expression when empty)
     title: str | None = Field(default=None, description="Schedule trigger title")
     # visual mode: resolved server-side into a cron expression via ScheduleService.visual_to_cron
-    mode: Literal['cron', 'visual'] = Field(default='cron', description="Authoring surface")
-    frequency: Literal['hourly', 'daily', 'weekly', 'monthly'] | None = Field(
+    mode: Literal["cron", "visual"] = Field(default="cron", description="Authoring surface")
+    frequency: Literal["hourly", "daily", "weekly", "monthly"] | None = Field(
         default=None, description="Visual-mode frequency"
     )
     visual_config: VisualConfig | None = Field(default=None, description="Visual-mode settings")
@@ -79,8 +79,8 @@ class ScheduleUpdatePayload(BaseModel):
     cron_expression: str | None = Field(default=None, description="Five-field cron expression")
     timezone: str | None = Field(default=None, description="Timezone for cron evaluation")
     title: str | None = Field(default=None, description="Schedule trigger title")
-    mode: Literal['cron', 'visual'] = Field(default='cron', description="Authoring surface")
-    frequency: Literal['hourly', 'daily', 'weekly', 'monthly'] | None = Field(
+    mode: Literal["cron", "visual"] = Field(default="cron", description="Authoring surface")
+    frequency: Literal["hourly", "daily", "weekly", "monthly"] | None = Field(
         default=None, description="Visual-mode frequency"
     )
     visual_config: VisualConfig | None = Field(default=None, description="Visual-mode settings")
@@ -312,11 +312,7 @@ class AppTriggerEnableController(Resource):
         # every attribute expired; use the client-supplied id to re-fetch fresh.
         trigger = db.session.get(AppTrigger, payload.trigger_id)
         webhooks = {w.id: w for w in _load_webhooks(current_tenant_id, app_model.id)}
-        schedule = (
-            _load_schedule(current_tenant_id, app_model.id, trigger.source_id)
-            if trigger.source_id
-            else None
-        )
+        schedule = _load_schedule(current_tenant_id, app_model.id, trigger.source_id) if trigger.source_id else None
         return _serialize_trigger(trigger, webhook=webhooks.get(trigger.source_id), schedule=schedule)
 
 

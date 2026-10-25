@@ -28,9 +28,7 @@ class PluginTriggerService:
     """Service for binding plugin subscriptions to agents as PLUGIN AppTriggers."""
 
     @classmethod
-    def _resolve_subscription(
-        cls, tenant_id: str, subscription_id: str, session: Session
-    ) -> TriggerSubscription:
+    def _resolve_subscription(cls, tenant_id: str, subscription_id: str, session: Session) -> TriggerSubscription:
         """Resolve a tenant-owned subscription, or raise ``ValueError`` when absent.
 
         The subscription is the binding target: an agent is bound to an event source,

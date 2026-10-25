@@ -59,9 +59,7 @@ class RunExecution(EventSubscription, Protocol):
 
 
 class SessionGateway(Protocol):
-    def execute_run(
-        self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput
-    ) -> RunExecution: ...
+    def execute_run(self, key: RuntimeInstanceKey, session_id: str, runtime_input: RuntimeInput) -> RunExecution: ...
 
     def send(
         self,

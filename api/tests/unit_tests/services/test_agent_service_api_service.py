@@ -104,9 +104,7 @@ def test_blocking_redacts_terminal_failure_message():
     facade.execute_run.return_value = execution
 
     with pytest.raises(AgentServiceRunError) as exc_info:
-        AgentServiceApiService(facade=facade).run_blocking(
-            request_data(), "session-1", "hello", timeout=10
-        )
+        AgentServiceApiService(facade=facade).run_blocking(request_data(), "session-1", "hello", timeout=10)
 
     assert exc_info.value.code == "provider_error"
     assert exc_info.value.status == 502
@@ -116,9 +114,7 @@ def test_blocking_redacts_terminal_failure_message():
 
 def test_streaming_redacts_terminal_and_unexpected_error_messages():
     secret = "credential=secret"
-    terminal_execution = Execution(
-        [event("terminal", {"code": "provider_error", "status": 502, "message": secret})]
-    )
+    terminal_execution = Execution([event("terminal", {"code": "provider_error", "status": 502, "message": secret})])
     facade = Mock()
     facade.execute_run.return_value = terminal_execution
     service = AgentServiceApiService(facade=facade)
@@ -168,9 +164,7 @@ def test_blocking_failure_preserves_raw_payload_in_details():
     facade.execute_run.return_value = execution
 
     with pytest.raises(AgentServiceRunError) as exc_info:
-        AgentServiceApiService(facade=facade).run_blocking(
-            request_data(), "session-1", "hello", timeout=10
-        )
+        AgentServiceApiService(facade=facade).run_blocking(request_data(), "session-1", "hello", timeout=10)
 
     assert exc_info.value.details == {"code": "provider_error", "status": 502, "message": secret}
 
