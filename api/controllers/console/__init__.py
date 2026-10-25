@@ -194,6 +194,7 @@ __all__ = [
     "tool_providers",
     "trial",
     "trigger",
+    "trigger_login_bindings",
     "trigger_providers",
     "version",
     "website",
