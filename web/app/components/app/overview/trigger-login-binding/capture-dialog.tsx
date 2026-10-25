@@ -552,6 +552,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
             >
               {t(($) => $['overview.triggerInfo.loginBinding.dialog.forwardWarn'], {
                 ns: 'appOverview',
+                domain: row.registered_domain,
               })}
             </div>
           )}
