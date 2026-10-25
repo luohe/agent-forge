@@ -1452,6 +1452,10 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Proactive subscription refresh threshold in seconds",
         default=60 * 60,
     )
+    TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS: int = Field(
+        description="Hard cap (seconds) on trigger login binding effective_expires_at. Default 90 days.",
+        default=7776000,
+    )
 
 
 class PositionConfig(BaseSettings):

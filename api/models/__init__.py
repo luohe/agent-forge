@@ -138,6 +138,13 @@ from .trigger import (
     TriggerSubscription,
     WorkflowSchedulePlan,
 )
+from .trigger_login_binding import (
+    CaptureSource,
+    RevokedReason,
+    TriggerLoginBinding,
+    TriggerLoginBindingStatus,
+    UserExpiresPolicy,
+)
 from .web import PinnedConversation, SavedMessage
 from .workflow import (
     ConversationVariable,
@@ -273,9 +280,14 @@ __all__ = [
     "ToolModelInvoke",
     "TraceAppConfig",
     "TrialApp",
+    "CaptureSource",
+    "RevokedReason",
+    "TriggerLoginBinding",
+    "TriggerLoginBindingStatus",
     "TriggerOAuthSystemClient",
     "TriggerOAuthTenantClient",
     "TriggerSubscription",
+    "UserExpiresPolicy",
     "UploadFile",
     "Whitelist",
     "Workflow",

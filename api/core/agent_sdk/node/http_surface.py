@@ -842,9 +842,27 @@ def _attach_login_forward_context(
     runner_instance_id = body.get("instance_id")
     runner_generation = body.get("generation")
     forward_decl = next((d for d in declarations if d.source == "x-login-forward"), None)
+
+    # 决策 7 最小加法: run_binding.value.source == "trigger_login_binding" 时把
+    # ``LoginForwardContext.user_id`` 改为 ``trigger:{trigger_id}`` — Redis key 与 AAD
+    # 都随之切换到触发器命名空间。默认路径 (web 用户 run_binding 无 source) 完全不变。
+    # 防御性兜底: source 检测失败 (无 source / 无 trigger_id / source 是其他字符串)
+    # → 仍走带 actor user_id 的既有路径, 行为与改造前一致。
+    effective_user_id = user_id
+    if binding.get("source") == "trigger_login_binding":
+        trigger_id_value = binding.get("trigger_id")
+        if isinstance(trigger_id_value, str) and trigger_id_value:
+            effective_user_id = f"trigger:{trigger_id_value}"
+        else:
+            logger.warning(
+                "login-forward trigger binding missing trigger_id tenant_id=%s session_id=%s; fallback to actor user",
+                tenant_id,
+                session_id,
+            )
+
     tool._login_forward_ctx = LoginForwardContext(
         tenant_id=tenant_id,
-        user_id=user_id,
+        user_id=effective_user_id,
         actor_type=actor_type,
         session_id=session_id,
         user_token=binding["user_token"],

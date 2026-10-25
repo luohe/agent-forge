@@ -68,6 +68,7 @@ from .app import (
     site,
     statistic,
     trigger,
+    trigger_login_bindings,
 )
 
 # Import auth controllers

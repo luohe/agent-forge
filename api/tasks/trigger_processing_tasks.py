@@ -10,6 +10,7 @@ import logging
 import re
 from collections.abc import Mapping
 from typing import Any
+from uuid import uuid4
 
 from celery import shared_task
 
@@ -36,6 +37,10 @@ from services.system_triggered_session_service import (
     _resolve_tenant_owner,
 )
 from services.trigger.app_trigger_service import AppTriggerService
+from services.trigger.trigger_login_binding_crypto_service import (
+    cleanup_run_scoped_keys,
+    prepare_for_run,
+)
 from services.trigger.trigger_provider_service import TriggerProviderService
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from services.trigger.trigger_subscription_operator_service import TriggerSubscriptionOperatorService
@@ -219,17 +224,50 @@ def dispatch_triggered_workflow(
             # so a blank template never yields an empty Agent input.
             text = json.dumps(variables, ensure_ascii=False)
 
+        # 在 task 入口预生成 session_id (供 prepare_for_run + TriggerContext 共享)
+        session_id = str(uuid4())
+
+        # 决策 3 R2 + 决策 6: 解 KEK 写 Redis 键; skipped 不阻塞 bridge
+        login_binding_audit: dict[str, Any] | None = None
+        try:
+            prepare_result = prepare_for_run(
+                tenant_id=app_model.tenant_id,
+                trigger_id=app_trigger.id,
+                session_id=session_id,
+            )
+            if prepare_result.skipped:
+                logger.warning(
+                    "trigger %s 跳过 %d 个 binding 失效: %s",
+                    app_trigger.id,
+                    len(prepare_result.skipped),
+                    [s.binding_id for s in prepare_result.skipped],
+                )
+            if prepare_result.ok or prepare_result.skipped:
+                login_binding_audit = {
+                    "active_count": prepare_result.active_count,
+                    "skipped": [
+                        {"binding_id": s.binding_id, "registered_domain": s.registered_domain, "reason": s.reason}
+                        for s in prepare_result.skipped
+                    ],
+                }
+        except Exception:
+            # 业务保底(决策 3 双保险): prepare 失败不阻塞 trigger run
+            logger.exception("prepare_for_run failed for plugin trigger %s", app_trigger.id)
+
+        metadata: dict[str, Any] = {
+            "provider_id": subscription.provider_id,
+            "endpoint_id": subscription.endpoint_id,
+            "event_name": event_name,
+            "subscription_id": subscription.id,
+            "event_variables": variables,
+        }
+        if login_binding_audit is not None:
+            metadata["login_binding_inject"] = login_binding_audit
         context = TriggerContext(
             trigger_type="plugin",
             text=text,
-            metadata={
-                "provider_id": subscription.provider_id,
-                "endpoint_id": subscription.endpoint_id,
-                "event_name": event_name,
-                "subscription_id": subscription.id,
-                "event_variables": variables,
-            },
-            session_id=None,
+            metadata=metadata,
+            session_id=session_id,
             timeout=dify_config.PLUGIN_TRIGGER_TIMEOUT,
         )
 
@@ -238,7 +276,24 @@ def dispatch_triggered_workflow(
         except Exception:
             quota_charge.refund()
             logger.exception("Failed to run Agent session for plugin trigger %s", app_trigger.id)
+            try:
+                cleanup_run_scoped_keys(
+                    tenant_id=app_model.tenant_id,
+                    trigger_id=app_trigger.id,
+                    session_id=session_id,
+                )
+            except Exception:
+                logger.exception("cleanup_run_scoped_keys failed for plugin trigger %s", app_trigger.id)
             continue
+
+        try:
+            cleanup_run_scoped_keys(
+                tenant_id=app_model.tenant_id,
+                trigger_id=app_trigger.id,
+                session_id=session_id,
+            )
+        except Exception:
+            logger.exception("cleanup_run_scoped_keys failed for plugin trigger %s", app_trigger.id)
 
         dispatched_count += 1
         logger.info(

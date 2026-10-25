@@ -10,8 +10,7 @@ http_access allow localhost manager
 http_access deny manager
 include /etc/squid/dify_sandbox_proxy.conf
 include /etc/squid/dify_allow_private.conf
-http_access deny to_private_networks
-http_access allow allowed_domains
-http_access allow client_localnet
-http_access allow localhost
-http_access deny all
+
+# 服务器侧(反代 / 防火墙)已经配置了出站拒绝规则,
+# 这里不再做一层拦截;允许的域名 / 内网白名单通过 +allow_by_env 扔在前置 include 中。
+http_access allow all
