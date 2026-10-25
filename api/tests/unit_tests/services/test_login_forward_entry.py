@@ -90,9 +90,7 @@ class TestDesiredApiProviderIds:
             "services.agent_runtime_resolver.load_desired_config",
             lambda session, tenant_id, agent, runtime_role: _FakeDesiredConfig(config_dict),
         )
-        return _desired_api_provider_ids(
-            agent=object(), session=object(), tenant_id="t1", runtime_role="preview"
-        )
+        return _desired_api_provider_ids(agent=object(), session=object(), tenant_id="t1", runtime_role="preview")
 
     def test_extracts_only_api_provider_ids(self, monkeypatch):
         config = {

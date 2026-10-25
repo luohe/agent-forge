@@ -221,9 +221,7 @@ class AgentSessionRuntimeFacade:
             run_id=result.get("run_id"),
         )
 
-    def execute_run(
-        self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput
-    ) -> RuntimeRunExecution:
+    def execute_run(self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput) -> RuntimeRunExecution:
         """Atomically start a finite Run after resolving the trusted runtime boundary."""
         if runtime_input.attachments:
             raise UnsupportedAttachment("legacy message attachments are not supported")
@@ -261,9 +259,7 @@ class AgentSessionRuntimeFacade:
         self._ownership.require(identity, request.principal, target.session_id)
         instance = self._require_instance(identity)
         try:
-            result = self._gateway(instance).stop(
-                instance.key, target, client_message_id=client_message_id
-            )
+            result = self._gateway(instance).stop(instance.key, target, client_message_id=client_message_id)
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
@@ -427,9 +423,7 @@ class AgentSessionRuntimeFacade:
         """
         if runtime_input.actor_id:
             return runtime_input
-        return runtime_input.model_copy(
-            update={"actor_type": principal.actor_type, "actor_id": principal.actor_id}
-        )
+        return runtime_input.model_copy(update={"actor_type": principal.actor_type, "actor_id": principal.actor_id})
 
     @staticmethod
     def _empty_detail(identity: ResolvedRuntimeIdentity, session_id: str, status: str) -> SessionDetail:

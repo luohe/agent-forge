@@ -76,9 +76,7 @@ class LoginForwardCrypto:
         digest = self.user_token_digest(user_token, tenant_id, user_id, domain_key)
         return self.hkdf_sha256(ikm=digest, salt=self._platform_salt, info=_KEY_INFO, length=32)
 
-    def encrypt(
-        self, plaintext: bytes, tenant_id: str, user_id: str, domain_key: str, user_token: str
-    ) -> bytes:
+    def encrypt(self, plaintext: bytes, tenant_id: str, user_id: str, domain_key: str, user_token: str) -> bytes:
         """AES-256-GCM 加密，返回 ``版本头 + nonce + 密文 + tag`` 序列化字节。"""
         key = self.derive_key(user_token, tenant_id, user_id, domain_key)
         aad = self._aad(tenant_id, user_id, domain_key)

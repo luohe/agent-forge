@@ -203,17 +203,14 @@ def _map_retrieval(retrieval: AgentKnowledgeRetrievalConfig) -> DifyKnowledgeRet
     if retrieval.weights is not None:
         # The runtime payload only consumes the nested vector/keyword settings;
         # ``weight_type`` is an API-side authoring detail and must not leak inward.
-        weights = (
-            {
-                key: value
-                for key, value in {
-                    "vector_setting": retrieval.weights.vector_setting,
-                    "keyword_setting": retrieval.weights.keyword_setting,
-                }.items()
-                if value is not None
-            }
-            or None
-        )
+        weights = {
+            key: value
+            for key, value in {
+                "vector_setting": retrieval.weights.vector_setting,
+                "keyword_setting": retrieval.weights.keyword_setting,
+            }.items()
+            if value is not None
+        } or None
     return DifyKnowledgeRetrievalConfig(
         mode=retrieval.mode,
         top_k=retrieval.top_k,

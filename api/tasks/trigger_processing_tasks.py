@@ -104,6 +104,7 @@ def _render_prompt_template(template: str, variables: Mapping[str, Any]) -> str:
     (nesting is not modelled; provider events are flat). A missing key is left
     as-is rather than blanked, so a stale template never silently loses text.
     """
+
     def _replace(match: re.Match) -> str:
         key = match.group(1)
         value = variables.get(key, None)
@@ -160,9 +161,7 @@ def dispatch_triggered_workflow(
             quota_charge = QuotaService.reserve(QuotaType.TRIGGER, subscription.tenant_id)
         except QuotaExceededError:
             AppTriggerService.mark_tenant_triggers_rate_limited(subscription.tenant_id)
-            logger.info(
-                "Tenant %s rate limited, skipping plugin trigger %s", subscription.tenant_id, app_trigger.id
-            )
+            logger.info("Tenant %s rate limited, skipping plugin trigger %s", subscription.tenant_id, app_trigger.id)
             return dispatched_count
 
         with session_factory.create_session() as session:
@@ -212,9 +211,7 @@ def dispatch_triggered_workflow(
 
         if invoke_response.cancelled:
             quota_charge.refund()
-            logger.info(
-                "Trigger ignored for app %s with trigger event %s", app_trigger.app_id, event_name
-            )
+            logger.info("Trigger ignored for app %s with trigger event %s", app_trigger.app_id, event_name)
             continue
 
         variables = dict(invoke_response.variables or {})

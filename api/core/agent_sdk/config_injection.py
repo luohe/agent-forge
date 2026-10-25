@@ -110,9 +110,7 @@ def build_runtime_env(*, config: AgentSoulConfig) -> dict[str, str]:
     return env
 
 
-def attach_dify_tool_descriptors(
-    runtime_env: dict[str, str], descriptors: list[dict[str, object]]
-) -> dict[str, str]:
+def attach_dify_tool_descriptors(runtime_env: dict[str, str], descriptors: list[dict[str, object]]) -> dict[str, str]:
     """Bolt resolved Dify tool descriptors into the launch-config JSON blob.
 
     ``build_runtime_env`` intentionally leaves ``dify_tools`` out of the launch

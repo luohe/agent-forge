@@ -190,9 +190,7 @@ def _maybe_write_login_run_binding(current_user: Account, agent_id: UUID, sessio
         if not tenant_id:
             return
         with session_factory.create_session() as session:
-            resolved = resolve_preview_agent_app(
-                session=session, tenant_id=tenant_id, agent_id=str(agent_id)
-            )
+            resolved = resolve_preview_agent_app(session=session, tenant_id=tenant_id, agent_id=str(agent_id))
             if resolved is None:
                 return
             agent = resolved[0]
@@ -205,9 +203,7 @@ def _maybe_write_login_run_binding(current_user: Account, agent_id: UUID, sessio
             declarations=declarations,
         )
     except Exception:
-        logging.getLogger(__name__).exception(
-            "login-state-forward run-binding write skipped (non-fatal)"
-        )
+        logging.getLogger(__name__).exception("login-state-forward run-binding write skipped (non-fatal)")
 
 
 def _validate_message(payload: PreviewMessagePayload) -> None:

@@ -238,9 +238,7 @@ class TestScheduleCreateController:
             patch(f"{_GMT}.AppTriggerService.create_trigger", return_value=_trigger_row()) as create_trigger,
             patch(f"{_GMT}.db.session.commit") as commit,
         ):
-            result, status = method(
-                api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1")
-            )
+            result, status = method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
 
         assert status == 201
         assert result["cron_expression"] == "0 12 * * *"

@@ -58,9 +58,17 @@ class _InMemoryPreviewStore:
     def __init__(self) -> None:
         self.store: dict[tuple[str, str], dict] = {}
 
-    def write(self, *, tenant_id: str, trigger_id: str, registered_domain: str,
-              declaration: dict, items: list[dict], item_expires_at: int,
-              capture_source: str) -> str:
+    def write(
+        self,
+        *,
+        tenant_id: str,
+        trigger_id: str,
+        registered_domain: str,
+        declaration: dict,
+        items: list[dict],
+        item_expires_at: int,
+        capture_source: str,
+    ) -> str:
         token = f"tok-{uuid4().hex[:12]}"
         self.store[(tenant_id, token)] = {
             "trigger_id": trigger_id,
@@ -168,9 +176,7 @@ def seeded(sqlite_session: Session):
     trigger = _new_trigger(tenant_id, app.id)
     sqlite_session.add(trigger)
     sqlite_session.flush()
-    return SimpleNamespace(
-        tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session
-    )
+    return SimpleNamespace(tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session)
 
 
 def _seed_provider_and_agent(seeded, *, host: str, kind: str, cookie_name: str = "thor") -> str:
@@ -264,9 +270,7 @@ def patch_loader(monkeypatch):
 
 
 class TestPreviewCaptureForward:
-    def test_preview_forward_returns_natural_lifetime(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_preview_forward_returns_natural_lifetime(self, seeded, in_memory_preview, patch_loader):
         """forward + JWT cookie: preview_token 一发, natural_ttl 与 JWT exp 对齐。"""
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
@@ -296,9 +300,7 @@ class TestPreviewCaptureForward:
         assert abs(result["cookie_natural_ttl_seconds"] - (jwt_exp - int(time.time()))) <= 2
         assert result["items_summary"] == [{"kind": "cookie", "name": "thor"}]
 
-    def test_preview_forward_cookie_missing_raises(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_preview_forward_cookie_missing_raises(self, seeded, in_memory_preview, patch_loader):
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
@@ -315,9 +317,7 @@ class TestPreviewCaptureForward:
                 session=seeded.session,
             )
 
-    def test_preview_forward_opaque_cookie_natural_ttl_is_none(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_preview_forward_opaque_cookie_natural_ttl_is_none(self, seeded, in_memory_preview, patch_loader):
         """决策 4 P5 修订: forward + cookie 不是 JWT 也无 default_ttl_seconds
         → cookie_natural_ttl/expires_at 都是 None (不要把写库兜底 now+TTL_CAP
         暴露成自然寿命, 让前端走 forwardLifetimeUnknown 分支)。"""
@@ -343,9 +343,7 @@ class TestPreviewCaptureForward:
 
 
 class TestPreviewCaptureExchange:
-    def test_preview_exchange_calls_perform_login_exchange(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_preview_exchange_calls_perform_login_exchange(self, seeded, in_memory_preview, patch_loader):
         """exchange 端通过 ``sink=collector`` 收 items,**sink 不写 Redis 不写 PG**。"""
         provider_id = _seed_provider_and_agent(seeded, host="api.example.com", kind="exchange")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
@@ -386,9 +384,7 @@ class TestPreviewCaptureExchange:
 
 
 class TestConfirmCapture:
-    def test_confirm_capture_consumes_preview_once(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_confirm_capture_consumes_preview_once(self, seeded, in_memory_preview, patch_loader):
         """preview → confirm 闭环: confirm 成功后 binding 落 PG, preview_token 销毁."""
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
@@ -431,9 +427,7 @@ class TestConfirmCapture:
                 session=seeded.session,
             )
 
-    def test_confirm_capture_expired_preview_400(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_confirm_capture_expired_preview_400(self, seeded, in_memory_preview, patch_loader):
         """preview_token 不存在 → PreviewNotFoundError (controller 译 400 invalid_input)."""
         with pytest.raises(PreviewNotFoundError):
             TriggerLoginBindingService.confirm_capture(
@@ -446,9 +440,7 @@ class TestConfirmCapture:
                 session=seeded.session,
             )
 
-    def test_confirm_capture_wrong_tenant_400(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_confirm_capture_wrong_tenant_400(self, seeded, in_memory_preview, patch_loader):
         """跨 tenant 拿 preview_token → 资源隐藏 (400, 不暴露存在性)."""
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
@@ -477,9 +469,7 @@ class TestConfirmCapture:
                 session=seeded.session,
             )
 
-    def test_capture_idempotent_via_persist_binding_unique_constraint(
-        self, seeded, in_memory_preview, patch_loader
-    ):
+    def test_capture_idempotent_via_persist_binding_unique_constraint(self, seeded, in_memory_preview, patch_loader):
         """同 (trigger, domain) 二次 capture (决策 7 唯一索引兜底):
 
         - preview → confirm 第一次成功 (落 active binding);
@@ -545,7 +535,11 @@ class TestWasCappedCalculation:
     """
 
     def _make_binding(
-        self, seeded, in_memory_preview, patch_loader, *,
+        self,
+        seeded,
+        in_memory_preview,
+        patch_loader,
+        *,
         policy: UserExpiresPolicy,
         custom_days: int | None = None,
         jwt_exp_offset: int = 7200,
@@ -585,7 +579,9 @@ class TestWasCappedCalculation:
         from controllers.console.app.trigger_login_bindings import _compute_was_capped
 
         binding = self._make_binding(
-            seeded, in_memory_preview, patch_loader,
+            seeded,
+            in_memory_preview,
+            patch_loader,
             policy=UserExpiresPolicy.FOLLOW_COOKIE,
         )
         assert _compute_was_capped(binding) is False
@@ -595,7 +591,9 @@ class TestWasCappedCalculation:
         from controllers.console.app.trigger_login_bindings import _compute_was_capped
 
         binding = self._make_binding(
-            seeded, in_memory_preview, patch_loader,
+            seeded,
+            in_memory_preview,
+            patch_loader,
             policy=UserExpiresPolicy.CUSTOM_DAYS,
             custom_days=90,
             jwt_exp_offset=7200,  # 2 小时
@@ -607,7 +605,9 @@ class TestWasCappedCalculation:
         from controllers.console.app.trigger_login_bindings import _compute_was_capped
 
         binding = self._make_binding(
-            seeded, in_memory_preview, patch_loader,
+            seeded,
+            in_memory_preview,
+            patch_loader,
             policy=UserExpiresPolicy.CUSTOM_DAYS,
             custom_days=1,
             jwt_exp_offset=30 * 86400,

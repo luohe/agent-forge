@@ -31,9 +31,7 @@ def _webhook_data() -> dict:
 class TestTriggerWorkflowExecution:
     @patch("tasks.webhook_tasks.run_webhook_trigger.delay")
     def test_dispatches_task_with_webhook_identity_and_payload(self, delay):
-        WebhookService.trigger_workflow_execution(
-            _webhook_trigger(), _webhook_data(), app=_app()
-        )
+        WebhookService.trigger_workflow_execution(_webhook_trigger(), _webhook_data(), app=_app())
 
         delay.assert_called_once_with(
             webhook_id="webhook-1",
@@ -47,9 +45,7 @@ class TestTriggerWorkflowExecution:
         data["body"] = {}
         data["query_params"] = {}
 
-        WebhookService.trigger_workflow_execution(
-            _webhook_trigger(), data, app=_app()
-        )
+        WebhookService.trigger_workflow_execution(_webhook_trigger(), data, app=_app())
 
         delay.assert_called_once_with(
             webhook_id="webhook-1",

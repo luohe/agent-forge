@@ -14,7 +14,6 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -29,7 +28,6 @@ from models.trigger import AppTrigger
 from models.trigger_login_binding import (
     CaptureSource,
     RevokedReason,
-    TriggerLoginBinding,
     TriggerLoginBindingStatus,
     UserExpiresPolicy,
 )
@@ -117,9 +115,7 @@ def seeded(sqlite_session: Session):
     trigger = _new_trigger(tenant_id, app.id)
     sqlite_session.add(trigger)
     sqlite_session.flush()
-    return SimpleNamespace(
-        tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session
-    )
+    return SimpleNamespace(tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session)
 
 
 # ─────── capture_forward ───────
@@ -171,7 +167,8 @@ class TestCaptureForward:
 
     def test_jwt_exp_wins(self, seeded):
         """cookie_value 是合法 JWT 时, item_expires_at 用 JWT exp(决策 2 优先级)。"""
-        import base64, json as _json
+        import base64
+        import json as _json
 
         future_exp = int(time.time()) + 7200
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": future_exp}).encode()).rstrip(b"=").decode()
@@ -272,7 +269,8 @@ class TestPersistBinding3LayerMin:
         decl = _new_forward_declaration("thor")
         now = int(time.time())
         # JWT exp = now + 3600 → item = now + 3600
-        import base64, json as _json
+        import base64
+        import json as _json
 
         exp = now + 3600
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
@@ -295,7 +293,8 @@ class TestPersistBinding3LayerMin:
     def test_custom_days_smallest_wins(self, seeded):
         """item=+30d, custom=+1d, cap=+90d → effective = custom."""
         decl = _new_forward_declaration("thor")
-        import base64, json as _json
+        import base64
+        import json as _json
 
         exp = int(time.time()) + 30 * 86400
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
@@ -620,9 +619,7 @@ paths: {{}}
 
     def test_forward_only_one_row(self, seeded):
         provider_id = self._seed_agent_and_provider(seeded, "example.com", "forward")
-        loader = self._make_loader(
-            [{"provider_type": "api", "provider_id": provider_id, "tool_name": "tool-a"}]
-        )
+        loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id, "tool_name": "tool-a"}])
         rows = TriggerLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
@@ -862,7 +859,8 @@ paths: {{}}
 
     def test_list_eligibility_forward_returns_cookie_natural_lifetime(self, seeded):
         """forward 类型 + JWT cookie → 两字段返回 JWT exp 对齐的值 (决策 2 优先级)。"""
-        import base64, json as _json
+        import base64
+        import json as _json
 
         provider_id = self._seed_provider(seeded, "example.com", "forward", "thor")
         loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
@@ -959,8 +957,6 @@ class TestDelete:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        TriggerLoginBindingService.delete_binding(
-            tenant_id=seeded.tenant_id, binding=binding, session=seeded.session
-        )
+        TriggerLoginBindingService.delete_binding(tenant_id=seeded.tenant_id, binding=binding, session=seeded.session)
         assert binding.status == TriggerLoginBindingStatus.REVOKED
         assert binding.revoked_reason == RevokedReason.MANUAL

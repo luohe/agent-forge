@@ -80,12 +80,12 @@ class NodeKnowledgeInvoker:
             query = (knowledge_set.get("query") or {}).get("value") if knowledge_set.get("query") else None
             logger.info(
                 "eager knowledge: set=%s query=%r (session=%s)",
-                knowledge_set.get("name"), query, session_id,
+                knowledge_set.get("name"),
+                query,
+                session_id,
             )
             if not query:
-                logger.warning(
-                    "eager knowledge: skipping set=%s (no query.value)", knowledge_set.get("name")
-                )
+                logger.warning("eager knowledge: skipping set=%s (no query.value)", knowledge_set.get("name"))
                 continue
             attempted += 1
             result = await self._post(
@@ -97,13 +97,15 @@ class NodeKnowledgeInvoker:
                 rejected += 1
                 logger.info(
                     "eager knowledge: set=%s rejected (session=%s)",
-                    knowledge_set.get("name"), session_id,
+                    knowledge_set.get("name"),
+                    session_id,
                 )
                 continue
             text = _content_text(result)
             logger.info(
                 "eager knowledge: set=%s -> %d chars",
-                knowledge_set.get("name"), len(text),
+                knowledge_set.get("name"),
+                len(text),
             )
             if text:
                 blocks.append(text)

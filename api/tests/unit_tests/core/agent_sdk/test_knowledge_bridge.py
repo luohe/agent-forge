@@ -120,9 +120,7 @@ def test_metadata_filtering_manual_conditions() -> None:
             conditions=[AgentKnowledgeMetadataCondition(name="品类", comparison_operator="is", value="手机")],
         ),
     )
-    layer = build_knowledge_layer_config(
-        _soul(_set(id="s1", name="n", datasets=["d1"], metadata_filtering=filtering))
-    )
+    layer = build_knowledge_layer_config(_soul(_set(id="s1", name="n", datasets=["d1"], metadata_filtering=filtering)))
     assert layer is not None
     mapped = layer.sets[0].metadata_filtering
     assert mapped.mode == "manual"
@@ -159,18 +157,14 @@ def test_split_generated_sets_to_single_tool_and_user_sets_to_eager() -> None:
 
 
 def test_no_generated_sets_yields_no_tool() -> None:
-    layer = build_knowledge_layer_config(
-        _soul(_set(id="s1", name="n", datasets=["d1"], mode="user_query", value="v"))
-    )
+    layer = build_knowledge_layer_config(_soul(_set(id="s1", name="n", datasets=["d1"], mode="user_query", value="v")))
     tools, eager = split_knowledge_runtime(layer)
     assert tools == []
     assert len(eager) == 1
 
 
 def test_no_user_query_sets_yields_no_eager() -> None:
-    layer = build_knowledge_layer_config(
-        _soul(_set(id="s1", name="n", datasets=["d1"], mode="generated_query"))
-    )
+    layer = build_knowledge_layer_config(_soul(_set(id="s1", name="n", datasets=["d1"], mode="generated_query")))
     tools, eager = split_knowledge_runtime(layer)
     assert len(tools) == 1
     assert eager == []

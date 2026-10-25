@@ -201,9 +201,7 @@ class SessionRegistry:
         actors = list(self._actors.values())
         if not actors:
             return 0
-        results = await asyncio.gather(
-            *(actor.drain(timeout) for actor in actors), return_exceptions=True
-        )
+        results = await asyncio.gather(*(actor.drain(timeout) for actor in actors), return_exceptions=True)
         return sum(1 for result in results if result is True)
 
     def idle_sessions(self, threshold_seconds: float) -> list[str]:
@@ -246,25 +244,34 @@ class SessionRegistry:
                     victims.append(sid)
                 logger.info(
                     "reap scan sid=%s idle=%.1fs active_run=%s -> %s",
-                    sid, idle, active_run, reason,
+                    sid,
+                    idle,
+                    active_run,
+                    reason,
                 )
                 continue
             if actor.has_active_service_run or actor.subscriber_count > 0:
                 logger.info(
                     "reap scan sid=%s idle=%.1fs active_run=%s service_run=%s subscribers=%d -> keep",
-                    sid, idle, active_run, service_run, subscribers,
+                    sid,
+                    idle,
+                    active_run,
+                    service_run,
+                    subscribers,
                 )
                 continue
             if actor.idle_seconds >= self._idle_reclaim_seconds:
                 victims.append(sid)
                 logger.info(
                     "reap scan sid=%s idle=%.1fs -> VICTIM (settled+idle)",
-                    sid, idle,
+                    sid,
+                    idle,
                 )
             else:
                 logger.info(
                     "reap scan sid=%s idle=%.1fs -> keep (below idle threshold)",
-                    sid, idle,
+                    sid,
+                    idle,
                 )
         for sid in victims:
             logger.info("reap close sid=%s", sid)

@@ -336,11 +336,7 @@ def _resolve_auto_approved(tools: list[str], explicit: list[str] | None) -> list
         return _auto_approved_subset(tools)
     chosen = set(explicit)
     visible = set(DEFAULT_TOOLS)
-    return [
-        tool
-        for tool in tools
-        if tool in chosen or (tool not in visible and tool not in _DANGEROUS_TOOLS)
-    ]
+    return [tool for tool in tools if tool in chosen or (tool not in visible and tool not in _DANGEROUS_TOOLS)]
 
 
 class _DynamicToolGate:
@@ -443,11 +439,15 @@ def build_options(
     # its invoker + payload ride the options object to :meth:`ClaudeAgentSdkRuntime.open`,
     # which fetches the results and bolts them into the system prompt before the SDK
     # session is created (see ``_resolve_create_or_resume`` / ``_inject_eager_knowledge``).
-    object.__setattr__(options, "_agentforge_eager_knowledge", _EagerKnowledgeCarrier(
-        queries=request.eager_knowledge_queries,
-        invoker=request.knowledge_eager_invoker,
-        session_id=request.session_id,
-    ))
+    object.__setattr__(
+        options,
+        "_agentforge_eager_knowledge",
+        _EagerKnowledgeCarrier(
+            queries=request.eager_knowledge_queries,
+            invoker=request.knowledge_eager_invoker,
+            session_id=request.session_id,
+        ),
+    )
     return options
 
 
@@ -1160,7 +1160,9 @@ class ClaudeAgentSdkRuntime:
         if not queries or invoker is None:
             logger.warning(
                 "eager knowledge: skipped for session %s (queries=%d invoker=%s)",
-                session_id, len(queries), invoker is not None,
+                session_id,
+                len(queries),
+                invoker is not None,
             )
             return resolved, KnowledgeInjectOutcome.skipped()
         # The invoker forwards ``session_id`` so the Node re-derives the real
@@ -1168,7 +1170,9 @@ class ClaudeAgentSdkRuntime:
         eager_session_id = carrier.session_id or session_id
         logger.info(
             "eager knowledge: injecting %d query set(s) for session %s (eager_session_id=%s)",
-            len(queries), session_id, eager_session_id,
+            len(queries),
+            session_id,
+            eager_session_id,
         )
         try:
             text = await asyncio.wait_for(
@@ -1185,13 +1189,9 @@ class ClaudeAgentSdkRuntime:
             logger.warning("eager knowledge retrieval failed for session %s: cannot fetch", session_id)
             return resolved, KnowledgeInjectOutcome.failed("failed")
         if not text.strip():
-            logger.warning(
-                "eager knowledge: empty result for session %s (nothing to inject)", session_id
-            )
+            logger.warning("eager knowledge: empty result for session %s (nothing to inject)", session_id)
             return resolved, KnowledgeInjectOutcome.empty()
-        logger.info(
-            "eager knowledge: got %d chars for session %s", len(text), session_id
-        )
+        logger.info("eager knowledge: got %d chars for session %s", len(text), session_id)
         if resolved.system_prompt is not None:
             block = _append_eager_block(resolved.system_prompt, text)
             logger.info(

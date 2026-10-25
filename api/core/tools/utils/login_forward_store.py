@@ -74,9 +74,7 @@ def write_login_state(
     _idx_add_domain(tenant_id, user_id, registered_domain)
 
 
-def read_login_state(
-    tenant_id: str, user_id: str, registered_domain: str
-) -> bytes | None:
+def read_login_state(tenant_id: str, user_id: str, registered_domain: str) -> bytes | None:
     """读取 per-domain 登录态密文；无键返回 None。返回二进制供 :func:`decrypt` 使用。"""
     raw = redis_client.get(_login_state_key(tenant_id, user_id, registered_domain))
     if raw is None:

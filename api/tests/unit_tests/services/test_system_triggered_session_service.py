@@ -78,9 +78,7 @@ class TestTriggerContext:
         assert ctx.session_id is None
 
     def test_trigger_context_can_reuse_session(self):
-        ctx = TriggerContext(
-            trigger_type="schedule", text="hello", metadata={}, session_id="session-9", timeout=60.0
-        )
+        ctx = TriggerContext(trigger_type="schedule", text="hello", metadata={}, session_id="session-9", timeout=60.0)
         assert ctx.session_id == "session-9"
         assert ctx.text == "hello"
 
@@ -157,9 +155,7 @@ class TestWriteTriggerLog:
     def _write(self, *, trigger_type="webhook", run_result=None, celery_meta=None) -> Mock:
         session = Mock()
         ctx = TriggerContext(trigger_type=trigger_type, text="hello", metadata={"k": "v"}, timeout=60.0)
-        status = (
-            WorkflowTriggerStatus(run_result.status) if run_result is not None else WorkflowTriggerStatus.SUCCEEDED
-        )
+        status = WorkflowTriggerStatus(run_result.status) if run_result is not None else WorkflowTriggerStatus.SUCCEEDED
         log = _write_trigger_log(
             session,
             app_model=_app(),

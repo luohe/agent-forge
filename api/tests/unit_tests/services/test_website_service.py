@@ -404,18 +404,18 @@ def test_get_crawl_status_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
 
     watercrawl_status = MagicMock(return_value={"status": "active", "job_id": "w"})
     monkeypatch.setattr(WebsiteService, "_get_watercrawl_status", watercrawl_status)
-    assert (
-        WebsiteService(providers=MagicMock()).get_crawl_status("job-2", "watercrawl")
-        == {"status": "active", "job_id": "w"}
-    )
+    assert WebsiteService(providers=MagicMock()).get_crawl_status("job-2", "watercrawl") == {
+        "status": "active",
+        "job_id": "w",
+    }
     watercrawl_status.assert_called_once_with("job-2", "k", {"base_url": "b"})
 
     jinareader_status = MagicMock(return_value={"status": "active", "job_id": "j"})
     monkeypatch.setattr(WebsiteService, "_get_jinareader_status", jinareader_status)
-    assert (
-        WebsiteService(providers=MagicMock()).get_crawl_status("job-3", "jinareader")
-        == {"status": "active", "job_id": "j"}
-    )
+    assert WebsiteService(providers=MagicMock()).get_crawl_status("job-3", "jinareader") == {
+        "status": "active",
+        "job_id": "j",
+    }
     jinareader_status.assert_called_once_with("job-3", "k")
 
 
@@ -676,18 +676,16 @@ def test_get_scrape_url_data_dispatches_and_rejects_invalid_provider(monkeypatch
 
     scrape_mock = MagicMock(return_value={"data": "x"})
     monkeypatch.setattr(WebsiteService, "_scrape_with_firecrawl", scrape_mock)
-    assert (
-        WebsiteService(providers=MagicMock()).get_scrape_url_data("firecrawl", "u", "tenant-1", True)
-        == {"data": "x"}
-    )
+    assert WebsiteService(providers=MagicMock()).get_scrape_url_data("firecrawl", "u", "tenant-1", True) == {
+        "data": "x"
+    }
     scrape_mock.assert_called_once()
 
     watercrawl_mock = MagicMock(return_value={"data": "y"})
     monkeypatch.setattr(WebsiteService, "_scrape_with_watercrawl", watercrawl_mock)
-    assert (
-        WebsiteService(providers=MagicMock()).get_scrape_url_data("watercrawl", "u", "tenant-1", False)
-        == {"data": "y"}
-    )
+    assert WebsiteService(providers=MagicMock()).get_scrape_url_data("watercrawl", "u", "tenant-1", False) == {
+        "data": "y"
+    }
     watercrawl_mock.assert_called_once()
 
     with pytest.raises(ValueError, match="Invalid provider"):

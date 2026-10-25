@@ -174,18 +174,14 @@ def test_write_requires_matching_expected_revision(store: SecurePosixWorkspaceSt
     path = WorkspacePath.parse("note.txt")
     created = store.write_file(WriteFileCommand(path=path, content=b"old"))
 
-    updated = store.write_file(
-        WriteFileCommand(path=path, content=b"new", expected_revision=created.revision)
-    )
+    updated = store.write_file(WriteFileCommand(path=path, content=b"new", expected_revision=created.revision))
 
     assert updated.revision != created.revision
     assert store.read_file(path, max_bytes=10).content == b"new"
 
 
 @pytest.mark.parametrize("existing", [True, False])
-def test_write_rejects_stale_or_missing_expected_revision(
-    store: SecurePosixWorkspaceStore, existing: bool
-) -> None:
+def test_write_rejects_stale_or_missing_expected_revision(store: SecurePosixWorkspaceStore, existing: bool) -> None:
     path = WorkspacePath.parse("note.txt")
     if existing:
         store.write_file(WriteFileCommand(path=path, content=b"old"))
@@ -226,9 +222,7 @@ def test_unsupported_optional_mutation_modes_are_rejected(store: SecurePosixWork
 def test_optional_mutation_modes_default_to_false() -> None:
     assert CreateDirectoryCommand(path=WorkspacePath.parse("dir")).parents is False
     assert RenameCommand(source=WorkspacePath.parse("a"), new_name="b").overwrite is False
-    assert MoveCommand(
-        source=WorkspacePath.parse("a"), destination=WorkspacePath.parse("b")
-    ).overwrite is False
+    assert MoveCommand(source=WorkspacePath.parse("a"), destination=WorkspacePath.parse("b")).overwrite is False
 
 
 def test_atomic_write_failure_preserves_existing_file(

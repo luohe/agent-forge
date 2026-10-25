@@ -56,10 +56,12 @@ def run_schedule_trigger(self, schedule_id: str) -> None:
             return
         owner = _resolve_tenant_owner(session, app.tenant_id)
         trigger = session.scalar(
-            select(AppTrigger).where(
+            select(AppTrigger)
+            .where(
                 AppTrigger.tenant_id == app.tenant_id,
                 AppTrigger.source_id == plan.id,
-            ).limit(1)
+            )
+            .limit(1)
         )
 
     # 在 task 入口预生成 session_id (供 prepare_for_run + TriggerContext 共享)

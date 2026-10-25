@@ -26,7 +26,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -413,9 +413,7 @@ def persist_exchange_captures(
         delete_login_state(ctx.tenant_id, ctx.user_id, rd)
 
     for rd, bucket in result.buckets.items():
-        blob = crypto.encrypt(
-            json.dumps(bucket.state).encode("utf-8"), ctx.tenant_id, ctx.user_id, rd, ctx.user_token
-        )
+        blob = crypto.encrypt(json.dumps(bucket.state).encode("utf-8"), ctx.tenant_id, ctx.user_id, rd, ctx.user_token)
         write_login_state(ctx.tenant_id, ctx.user_id, rd, blob, ttl_seconds=bucket.ttl)
         _audit(
             "exchange.ok",

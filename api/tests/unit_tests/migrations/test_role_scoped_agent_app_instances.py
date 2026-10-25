@@ -154,9 +154,12 @@ def test_downgrade_restores_app_unique_constraint_for_single_role() -> None:
     }
     assert ("app_id",) in unique_constraints
     with engine.begin() as connection:
-        assert connection.execute(
-            sa.text("SELECT local_data_path FROM agent_app_instances WHERE id = 'instance-preview'")
-        ).scalar_one() == "/runtime/apps/app-1"
+        assert (
+            connection.execute(
+                sa.text("SELECT local_data_path FROM agent_app_instances WHERE id = 'instance-preview'")
+            ).scalar_one()
+            == "/runtime/apps/app-1"
+        )
 
 
 def test_downgrade_rejects_apps_with_multiple_runtime_roles() -> None:

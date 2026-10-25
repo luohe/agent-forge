@@ -325,9 +325,7 @@ class BaseIndexProcessor(ABC):
         tenant_id = current_user.current_tenant_id if current_user else None
         if tenant_id is None:
             return None
-        tool_file = session.scalar(
-            select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id)
-        )
+        tool_file = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id))
         if not tool_file:
             return None
         blob = storage.load_once(tool_file.file_key)

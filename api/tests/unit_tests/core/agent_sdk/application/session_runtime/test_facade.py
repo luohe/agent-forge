@@ -439,9 +439,7 @@ def test_execute_run_mid_body_container_gone_heals_and_closes() -> None:
     gateway.execute_run.return_value = source
     instances.mark_unavailable.return_value = True
 
-    execution = facade.execute_run(
-        _request(), "session-a", RuntimeInput(client_message_id="message-a", text="hello")
-    )
+    execution = facade.execute_run(_request(), "session-a", RuntimeInput(client_message_id="message-a", text="hello"))
     assert list(execution) == []
 
     assert source.closed is True

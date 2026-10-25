@@ -38,6 +38,7 @@ def _provide_secret_key() -> Iterator[None]:
     finally:
         dify_config.SECRET_KEY = original
 
+
 _TENANT = "t-0001"
 _TRIGGER = "tri-0001"
 _DOMAIN = "example.com"

@@ -216,9 +216,7 @@ def _load_trigger_or_404(tenant_id: str, trigger_id: str, app: App) -> AppTrigge
     return trigger
 
 
-def _load_binding_or_404(
-    session: Session, *, tenant_id: str, app: App, binding_id: str
-) -> TriggerLoginBinding:
+def _load_binding_or_404(session: Session, *, tenant_id: str, app: App, binding_id: str) -> TriggerLoginBinding:
     binding = TriggerLoginBindingService.get_binding(tenant_id=tenant_id, binding_id=binding_id, session=session)
     if binding is None or binding.app_id != app.id:
         # 资源隐藏: 跨 tenant 或跨 app 都视为 404 (不暴露存在性)
@@ -578,9 +576,7 @@ class TriggerLoginBindingRecaptureApi(Resource):
                 session=session,
             )
             if declaration is None:
-                raise DeclarationNotFoundError(
-                    f"no x-login-{declaration_type} declaration for tool_id={tool_id}"
-                )
+                raise DeclarationNotFoundError(f"no x-login-{declaration_type} declaration for tool_id={tool_id}")
             user_policy = (
                 UserExpiresPolicy(payload.user_expires_policy) if payload.user_expires_policy is not None else None
             )
@@ -661,9 +657,7 @@ class TriggerLoginBindingRecapturePreviewApi(Resource):
                 session=session,
             )
             if declaration is None:
-                raise DeclarationNotFoundError(
-                    f"no x-login-{declaration_type} declaration for tool_id={tool_id}"
-                )
+                raise DeclarationNotFoundError(f"no x-login-{declaration_type} declaration for tool_id={tool_id}")
             exchange_url = ""
             if declaration_type == "exchange":
                 exchange_url = TriggerLoginBindingService.load_exchange_url(

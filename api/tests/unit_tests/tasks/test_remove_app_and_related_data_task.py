@@ -461,8 +461,9 @@ asyncio.run(main())
 
         monkeypatch.setattr(task_module, "_notify_node_destroy", boom)
 
-        with caplog.at_level(logging.WARNING, logger=task_module.logger.name), pytest.raises(
-            RuntimeError, match="agent app runtime cleanup did not converge"
+        with (
+            caplog.at_level(logging.WARNING, logger=task_module.logger.name),
+            pytest.raises(RuntimeError, match="agent app runtime cleanup did not converge"),
         ):
             _delete_agent_app_instance("tenant-1", "app-1")
 

@@ -68,10 +68,12 @@ def run_webhook_trigger(self, webhook_id: str, body: dict[str, Any], query_param
             return
         owner = _resolve_tenant_owner(session, app.tenant_id)
         trigger = session.scalar(
-            select(AppTrigger).where(
+            select(AppTrigger)
+            .where(
                 AppTrigger.tenant_id == app.tenant_id,
                 AppTrigger.source_id == webhook_trigger.id,
-            ).limit(1)
+            )
+            .limit(1)
         )
 
     # 在 task 入口预生成 session_id (供 prepare_for_run + TriggerContext 共享),

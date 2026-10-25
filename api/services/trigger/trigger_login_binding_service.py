@@ -544,9 +544,7 @@ class TriggerLoginBindingService:
             session=session,
         )
         if declaration is None:
-            raise DeclarationNotFoundError(
-                f"no x-login-{declaration_type} declaration for tool_id={tool_id}"
-            )
+            raise DeclarationNotFoundError(f"no x-login-{declaration_type} declaration for tool_id={tool_id}")
 
         now = int(time.time())
         items: list[dict[str, Any]]
@@ -710,9 +708,7 @@ class TriggerLoginBindingService:
         - ``_persist_binding`` 自身冲突 → ``BindingConflictError`` 冒泡 (决策 5.6 三层 min
           逻辑与首次创建完全等价).
         """
-        preview = trigger_login_capture_preview.read_capture_preview(
-            tenant_id=tenant_id, preview_token=preview_token
-        )
+        preview = trigger_login_capture_preview.read_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         if preview is None:
             raise PreviewNotFoundError("preview_token invalid or expired")
 
@@ -749,9 +745,7 @@ class TriggerLoginBindingService:
             custom_days=custom_days,
             session=session,
         )
-        trigger_login_capture_preview.delete_capture_preview(
-            tenant_id=tenant_id, preview_token=preview_token
-        )
+        trigger_login_capture_preview.delete_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         logger.info(
             "trigger_login_binding preview confirmed tenant_id=%s trigger_id=%s binding_id=%s capture_source=%s",
             tenant_id,
@@ -1027,7 +1021,9 @@ class TriggerLoginBindingService:
         kek = derive_kek(
             tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
         )
-        aad = build_aad(tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version)
+        aad = build_aad(
+            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
+        )
         wrapped = seal_capture(kek, items, aad=aad)
 
         binding.wrapped_capture = wrapped
@@ -1225,9 +1221,7 @@ class TriggerLoginBindingService:
         与首次创建 ``_persist_binding`` 不同 — 不做 (tenant, trigger, domain) 冲突检测,
         binding 自己就是这条记录。
         """
-        preview = trigger_login_capture_preview.read_capture_preview(
-            tenant_id=tenant_id, preview_token=preview_token
-        )
+        preview = trigger_login_capture_preview.read_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         if preview is None:
             raise PreviewNotFoundError("preview_token invalid or expired")
         if str(preview.get("binding_id") or "") != binding.id:
@@ -1250,7 +1244,9 @@ class TriggerLoginBindingService:
         kek = derive_kek(
             tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
         )
-        aad = build_aad(tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version)
+        aad = build_aad(
+            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
+        )
         wrapped = seal_capture(kek, items, aad=aad)
 
         binding.wrapped_capture = wrapped
@@ -1265,9 +1261,7 @@ class TriggerLoginBindingService:
         session.add(binding)
         session.flush()
 
-        trigger_login_capture_preview.delete_capture_preview(
-            tenant_id=tenant_id, preview_token=preview_token
-        )
+        trigger_login_capture_preview.delete_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         logger.info(
             "trigger_login_binding confirm_recapture tenant_id=%s binding_id=%s effective_expires_at=%s",
             tenant_id,
