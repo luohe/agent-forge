@@ -315,6 +315,32 @@ class TestPreviewCaptureForward:
                 session=seeded.session,
             )
 
+    def test_preview_forward_opaque_cookie_natural_ttl_is_none(
+        self, seeded, in_memory_preview, patch_loader
+    ):
+        """决策 4 P5 修订: forward + cookie 不是 JWT 也无 default_ttl_seconds
+        → cookie_natural_ttl/expires_at 都是 None (不要把写库兜底 now+TTL_CAP
+        暴露成自然寿命, 让前端走 forwardLifetimeUnknown 分支)。"""
+        provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
+        patch_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        result = TriggerLoginBindingService.preview_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            tool_id=provider_id,
+            declaration_type="forward",
+            registered_domain_value="example.com",
+            request_cookies={"thor": "BJ.opaque-not-a-jwt"},
+            session=seeded.session,
+        )
+        # 写库兜底仍然给 item_expires_at = now+TTL_CAP, 但对外 natural 字段必须 None
+        assert result["cookie_natural_ttl_seconds"] is None
+        assert result["cookie_natural_expires_at"] is None
+        assert result["capture_source"] == "forward"
+        assert result["preview_token"].startswith("tok-")
+
 
 class TestPreviewCaptureExchange:
     def test_preview_exchange_calls_perform_login_exchange(

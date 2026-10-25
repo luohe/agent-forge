@@ -647,6 +647,22 @@ class TriggerLoginBindingService:
             # 自然寿命, 让前端走 forwardLifetimeUnknown 分支 (禁用 follow_cookie)。
             cookie_natural_ttl_seconds: int | None = None
             cookie_natural_expires_at: int | None = None
+        elif declaration_type == "forward":
+            # 决策 4 P5 修订: item_expires_at 是写库兜底值(now+TTL_CAP), 不能直接
+            # 当作"自然寿命"暴露给前端。自然寿命应以用户实际持有的 cookie 为准 —
+            # 走 preview_cookie_natural_lifetime 严格的 JWT-only 路径, 拿不到就 None,
+            # 让前端走"无法预知"分支。否则 90 天兜底值会伪装成自然寿命。
+            natural = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+                cookies=request_cookies,
+                cookie_name=declaration.user_token_name,
+                default_ttl_seconds=default_ttl_seconds,
+            )
+            if natural is None:
+                cookie_natural_ttl_seconds = None
+                cookie_natural_expires_at = None
+            else:
+                cookie_natural_ttl_seconds = natural["ttl_seconds"]
+                cookie_natural_expires_at = natural["expires_at"]
         else:
             cookie_natural_ttl_seconds = max(0, item_expires_at - now)
             cookie_natural_expires_at = item_expires_at
