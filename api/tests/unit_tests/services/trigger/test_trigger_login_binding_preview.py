@@ -347,7 +347,8 @@ class TestPreviewCaptureExchange:
             tool_id=provider_id,
             declaration_type="exchange",
             registered_domain_value="example.com",
-            request_cookies={},  # exchange 不依赖浏览器 cookie
+            request_cookies={},  # exchange cookie 类不依赖浏览器 cookie;header 类来自 request_headers
+            request_headers={"Authorization": "test-sso-ticket"},
             session=seeded.session,
             perform_exchange_fn=fake_perform,
         )

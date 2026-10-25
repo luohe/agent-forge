@@ -422,6 +422,7 @@ class TriggerLoginBindingService:
         exchange_method: str = "post",
         default_ttl_seconds: int = 0,
         user_token: str = "",
+        request_cookies: dict[str, str] | None = None,
         session_id: str = "",
         session: Session,
         perform_exchange_fn: Callable[..., bool] | None = None,
@@ -453,12 +454,23 @@ class TriggerLoginBindingService:
             )
             holder["binding"] = binding
 
+        # exchange 必须有真实 user_token(空 ticket 目标站 500)
+        effective_user_token = user_token
+        if not effective_user_token:
+            if declaration.user_token_in != "cookie":
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            if request_cookies is None:
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            effective_user_token = request_cookies.get(declaration.user_token_name) or ""
+            if not effective_user_token:
+                raise MissingCookieError(cookie_name=declaration.user_token_name)
+
         ctx = LoginForwardContext(
             tenant_id=tenant_id,
             user_id=account.id,
             actor_type="account",
             session_id=session_id,
-            user_token=user_token,
+            user_token=effective_user_token,
             allowlist=None,  # type: ignore[arg-type]
             forward_declaration=None,
             exchange_declaration=declaration,
@@ -484,6 +496,7 @@ class TriggerLoginBindingService:
         declaration_type: Literal["forward", "exchange"],
         registered_domain_value: str,
         request_cookies: dict[str, str],
+        request_headers: dict[str, str] | None = None,
         default_ttl_seconds: int = 0,
         session: Session,
         perform_exchange_fn: Callable[..., bool] | None = None,
@@ -567,12 +580,23 @@ class TriggerLoginBindingService:
                     max(int(c.get("expires_at") or 0) for c in captured),
                 )
 
+            # exchange 类型: 用户真实 sso ticket 必须存在,否则目标站会拿空 ticket 500
+            # declaration.user_token_in == "cookie" → 从 request.cookies 提取该 cookie 的值
+            # declaration.user_token_in == "header" → 从 request.headers 提取该 header 的值
+            if declaration.user_token_in == "cookie":
+                user_token_value = request_cookies.get(declaration.user_token_name)
+                if not user_token_value:
+                    raise MissingCookieError(cookie_name=declaration.user_token_name)
+            else:
+                user_token_value = (request_headers or {}).get(declaration.user_token_name)
+                if not user_token_value:
+                    raise MissingCookieError(cookie_name=declaration.user_token_name)
             ctx = LoginForwardContext(
                 tenant_id=tenant_id,
                 user_id=account.id,
                 actor_type="account",
                 session_id="",
-                user_token="",
+                user_token=user_token_value,
                 allowlist=None,  # type: ignore[arg-type]
                 forward_declaration=None,
                 exchange_declaration=declaration,
@@ -947,12 +971,23 @@ class TriggerLoginBindingService:
                         max(int(c.get("expires_at") or 0) for c in captured),
                     )
 
+                # exchange 重捕获同样需要真实 user_token(空 ticket 会让目标站 500)
+                effective_user_token = user_token
+                if not effective_user_token:
+                    if declaration.user_token_in != "cookie":
+                        raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    if request_cookies is None:
+                        raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    effective_user_token = request_cookies.get(declaration.user_token_name) or ""
+                    if not effective_user_token:
+                        raise MissingCookieError(cookie_name=declaration.user_token_name)
+
                 ctx = LoginForwardContext(
                     tenant_id=tenant_id,
                     user_id=binding.account_id,
                     actor_type="account",
                     session_id=session_id,
-                    user_token=user_token,
+                    user_token=effective_user_token,
                     allowlist=None,  # type: ignore[arg-type]
                     forward_declaration=None,
                     exchange_declaration=declaration,

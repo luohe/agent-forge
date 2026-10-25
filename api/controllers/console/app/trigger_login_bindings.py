@@ -250,6 +250,16 @@ def _request_cookies_dict() -> dict[str, str]:
     return {str(k): str(v) for k, v in (request.cookies or {}).items()}
 
 
+def _request_headers_dict() -> dict[str, str]:
+    """提取原始请求 header(去除 Host / Content-Length / Connection 等无效的回放键)。
+    exchange 类型 declaration.user_token_in == "header" 时,真实 sso ticket 来自这里。"""
+    return {
+        str(k): str(v)
+        for k, v in (request.headers or {}).items()
+        if str(k).lower() not in {"host", "content-length", "connection", "transfer-encoding"}
+    }
+
+
 # ─────── Endpoints ───────
 
 
@@ -352,7 +362,7 @@ class TriggerLoginBindingListCreateApi(Resource):
                     registered_domain_value=payload.registered_domain,
                     exchange_url=exchange_url,
                     exchange_method="post",
-                    user_token="",
+                    request_cookies=_request_cookies_dict(),
                     user_expires_policy=user_policy,
                     custom_days=payload.custom_days,
                     session=session,
@@ -392,6 +402,7 @@ class TriggerLoginBindingPreviewApi(Resource):
                 declaration_type=payload.declaration_type,
                 registered_domain_value=payload.registered_domain,
                 request_cookies=_request_cookies_dict(),
+                request_headers=_request_headers_dict(),
                 session=session,
             )
             # preview 不写 PG, 仅查 schema + 写 Redis; 不需要 commit
@@ -584,7 +595,9 @@ class TriggerLoginBindingRecaptureApi(Resource):
             user_policy = (
                 UserExpiresPolicy(payload.user_expires_policy) if payload.user_expires_policy is not None else None
             )
-            request_cookies = _request_cookies_dict() if declaration_type == "forward" else None
+            # exchange 类型也需要从浏览器 cookie 提取 user_token(sso ticket)发起交换;
+            # forward 则需要 cookies 提取声明 cookie 值。两类都要 cookies,统一注入。
+            request_cookies = _request_cookies_dict()
             exchange_url = ""
             if declaration_type == "exchange":
                 exchange_url = TriggerLoginBindingService.load_exchange_url(
@@ -603,7 +616,6 @@ class TriggerLoginBindingRecaptureApi(Resource):
                 custom_days=payload.custom_days,
                 exchange_url=exchange_url,
                 exchange_method="post",
-                user_token="",
                 session=session,
             )
             session.commit()
