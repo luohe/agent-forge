@@ -289,9 +289,43 @@ class RequestFetchAppInfo(BaseModel):
     app_id: str
 
 
+class TriggerConversation(BaseModel):
+    """Plugin-provided conversation anchor for trigger-session-continuity.
+
+    The plugin decides which conversation thread this event belongs to.
+    The platform treats the key opaquely: it does not know the business semantics,
+    only reverses this key into a session id via the runtime facade.
+
+    The platform namespaces the key with the provider id
+    (``{provider_id}::{key}``) to prevent cross-plugin pollution.
+    """
+
+    key: str = Field(
+        description="Opaque conversation anchor, e.g. 'jdme:group:12345'. "
+        "Plugin decides the granularity (per-group, per-user, shared, etc.)"
+    )
+    continue_hint: bool = Field(
+        default=True,
+        description="Whether the platform should attempt to resume a previous session "
+        "for this key. False forces a fresh session regardless.",
+    )
+    metadata: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Optional UI hints (thread title, kind, member count, ...)",
+    )
+
+    model_config = ConfigDict(protected_namespaces=(), arbitrary_types_allowed=True)
+
+
 class TriggerInvokeEventResponse(BaseModel):
     variables: Mapping[str, Any] = Field(default_factory=dict)
     cancelled: bool = Field(default=False)
+    conversation: TriggerConversation | None = Field(
+        default=None,
+        description="Optional conversation anchor for trigger-session-continuity. "
+        "None means this plugin does not decide continuity; "
+        "the platform falls back to extractor / trigger / new-session semantics.",
+    )
 
     model_config = ConfigDict(protected_namespaces=(), arbitrary_types_allowed=True)
 

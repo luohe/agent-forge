@@ -272,6 +272,27 @@ class WorkflowTriggerLog(TypeBase):
     workflow_run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     session_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
+    conversation_key: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        default=None,
+        comment="Namespaced conversation key for this trigger firing (trigger-session-continuity P1)",
+    )
+    resume_attempted: Mapped[bool] = mapped_column(
+        sa.Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa.false(),
+        comment="Whether resume was attempted in this firing",
+    )
+    resume_outcome: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        default=None,
+        comment="Resume attribution enum: success / failed_no_hint / failed_conversation_not_found / "
+        "failed_session_not_found / failed_transcript_missing / failed_timeout_window / "
+        "failed_concurrency / failed_runtime_error / skipped_by_user",
+    )
     root_node_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     trigger_metadata: Mapped[str] = mapped_column(LongText, nullable=False)
     trigger_type: Mapped[str] = mapped_column(EnumText(AppTriggerType, length=50), nullable=False)
@@ -317,6 +338,9 @@ class WorkflowTriggerLog(TypeBase):
             "workflow_run_id": self.workflow_run_id,
             "session_id": self.session_id,
             "run_id": self.run_id,
+            "conversation_key": self.conversation_key,
+            "resume_attempted": self.resume_attempted,
+            "resume_outcome": self.resume_outcome,
             "root_node_id": self.root_node_id,
             "trigger_metadata": json.loads(self.trigger_metadata) if self.trigger_metadata else None,
             "trigger_type": self.trigger_type,
@@ -438,6 +462,26 @@ class AppTrigger(TypeBase):
         default=None,
         comment="Optional plugin event name. NULL listens to every event of the subscription; "
         "otherwise only the named event triggers this binding.",
+    )
+    conversation_key_mode: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        default=None,
+        comment='Conversation strategy: "none" (default per-trigger-new) / "trigger" (one main thread) '
+        '/ "extract" (webhook jsonpath chain). NULL treated as "none" for backward compatibility.',
+    )
+    conversation_key_extractor: Mapped[dict | None] = mapped_column(
+        sa.JSON,
+        nullable=True,
+        default=None,
+        comment="Webhook field-extraction DSL: sources[] (body/header/query jsonpath) + "
+        'fallback ("none" | "trigger" | "new_session") + optional template',
+    )
+    continuity_window_seconds: Mapped[int | None] = mapped_column(
+        sa.Integer,
+        nullable=True,
+        default=None,
+        comment="Reverse-lookup window in seconds; NULL treated as 1800 (30 minutes)",
     )
     status: Mapped[str] = mapped_column(
         EnumText(AppTriggerStatus, length=50), nullable=False, default=AppTriggerStatus.ENABLED

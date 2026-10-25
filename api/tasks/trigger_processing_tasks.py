@@ -10,7 +10,6 @@ import logging
 import re
 from collections.abc import Mapping
 from typing import Any
-from uuid import uuid4
 
 from celery import shared_task
 
@@ -29,6 +28,7 @@ from models import App
 from models.provider_ids import TriggerProviderID
 from models.trigger import AppTrigger, TriggerSubscription
 from services.agent_runtime_composition import build_system_triggered_session_service
+from services.conversation_key_resolver import resolver as conversation_key_resolver
 from services.errors.app import QuotaExceededError
 from services.quota_service import QuotaService, unlimited
 from services.system_triggered_session_service import (
@@ -37,10 +37,6 @@ from services.system_triggered_session_service import (
     _resolve_tenant_owner,
 )
 from services.trigger.app_trigger_service import AppTriggerService
-from services.trigger.trigger_login_binding_crypto_service import (
-    cleanup_run_scoped_keys,
-    prepare_for_run,
-)
 from services.trigger.trigger_provider_service import TriggerProviderService
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from services.trigger.trigger_subscription_operator_service import TriggerSubscriptionOperatorService
@@ -221,35 +217,19 @@ def dispatch_triggered_workflow(
             # so a blank template never yields an empty Agent input.
             text = json.dumps(variables, ensure_ascii=False)
 
-        # 在 task 入口预生成 session_id (供 prepare_for_run + TriggerContext 共享)
-        session_id = str(uuid4())
-
-        # 决策 3 R2 + 决策 6: 解 KEK 写 Redis 键; skipped 不阻塞 bridge
-        login_binding_audit: dict[str, Any] | None = None
-        try:
-            prepare_result = prepare_for_run(
-                tenant_id=app_model.tenant_id,
-                trigger_id=app_trigger.id,
-                session_id=session_id,
-            )
-            if prepare_result.skipped:
-                logger.warning(
-                    "trigger %s 跳过 %d 个 binding 失效: %s",
-                    app_trigger.id,
-                    len(prepare_result.skipped),
-                    [s.binding_id for s in prepare_result.skipped],
-                )
-            if prepare_result.ok or prepare_result.skipped:
-                login_binding_audit = {
-                    "active_count": prepare_result.active_count,
-                    "skipped": [
-                        {"binding_id": s.binding_id, "registered_domain": s.registered_domain, "reason": s.reason}
-                        for s in prepare_result.skipped
-                    ],
-                }
-        except Exception:
-            # 业务保底(决策 3 双保险): prepare 失败不阻塞 trigger run
-            logger.exception("prepare_for_run failed for plugin trigger %s", app_trigger.id)
+        # trigger-session-continuity P1: 由 ConversationKeyResolver 统一仲裁
+        # 优先级: plugin 自治 > webhook extractor > trigger 主线 > None。
+        # plugin 自治时插件决定 conversation_key,平台仅做 provider + trigger 命名空间。
+        plugin_conv = invoke_response.conversation
+        conversation_key = conversation_key_resolver.resolve(
+            trigger_id=app_trigger.id,
+            trigger_type="plugin",
+            provider_name=trigger_entity.identity.name if trigger_entity else None,
+            conversation_key_mode=app_trigger.conversation_key_mode,
+            plugin_conversation_key=plugin_conv.key if plugin_conv else None,
+            plugin_continue_hint=plugin_conv.continue_hint if plugin_conv else True,
+        )
+        continuity_window = app_trigger.continuity_window_seconds or 1800
 
         metadata: dict[str, Any] = {
             "provider_id": subscription.provider_id,
@@ -257,14 +237,16 @@ def dispatch_triggered_workflow(
             "event_name": event_name,
             "subscription_id": subscription.id,
             "event_variables": variables,
+            # bridge advisory lock + login_binding prepare 都依赖 trigger_id
+            "trigger_id": app_trigger.id,
         }
-        if login_binding_audit is not None:
-            metadata["login_binding_inject"] = login_binding_audit
         context = TriggerContext(
             trigger_type="plugin",
             text=text,
             metadata=metadata,
-            session_id=session_id,
+            session_id=None,  # session_id 由 bridge 统一决定(resume / 新建)
+            conversation_key=conversation_key,
+            continuity_window_seconds=continuity_window,
             timeout=dify_config.PLUGIN_TRIGGER_TIMEOUT,
         )
 
@@ -273,24 +255,7 @@ def dispatch_triggered_workflow(
         except Exception:
             quota_charge.refund()
             logger.exception("Failed to run Agent session for plugin trigger %s", app_trigger.id)
-            try:
-                cleanup_run_scoped_keys(
-                    tenant_id=app_model.tenant_id,
-                    trigger_id=app_trigger.id,
-                    session_id=session_id,
-                )
-            except Exception:
-                logger.exception("cleanup_run_scoped_keys failed for plugin trigger %s", app_trigger.id)
             continue
-
-        try:
-            cleanup_run_scoped_keys(
-                tenant_id=app_model.tenant_id,
-                trigger_id=app_trigger.id,
-                session_id=session_id,
-            )
-        except Exception:
-            logger.exception("cleanup_run_scoped_keys failed for plugin trigger %s", app_trigger.id)
 
         dispatched_count += 1
         logger.info(
