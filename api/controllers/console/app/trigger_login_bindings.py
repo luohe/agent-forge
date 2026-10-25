@@ -29,7 +29,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
-from configs import dify_config
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.wraps import get_app_model
@@ -74,7 +73,7 @@ class TriggerLoginBindingCreatePayload(BaseModel):
     registered_domain: str = Field(..., description="工具 servers[0].url 的注册域")
     tool_id: str = Field(..., description="目标 API 工具(ApiToolProvider) id")
     declaration_type: Literal["forward", "exchange"] = Field(..., description="声明类型(forward / exchange)")
-    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] = Field(
+    user_expires_policy: Literal["follow_cookie", "custom_days"] = Field(
         ..., description="用户配置的过期策略 (三层 min 之一)"
     )
     custom_days: int | None = Field(default=None, description="CUSTOM_DAYS 模式必填, 其他模式必须 None")
@@ -85,7 +84,7 @@ class TriggerLoginBindingUpdatePayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] = Field(...)
+    user_expires_policy: Literal["follow_cookie", "custom_days"] = Field(...)
     custom_days: int | None = Field(default=None)
 
 
@@ -94,7 +93,7 @@ class TriggerLoginBindingRecapturePayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] | None = Field(default=None)
+    user_expires_policy: Literal["follow_cookie", "custom_days"] | None = Field(default=None)
     custom_days: int | None = Field(default=None)
 
 
@@ -116,7 +115,7 @@ class TriggerLoginBindingConfirmPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     preview_token: str = Field(..., description="preview endpoint 返回的一次性 token")
-    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"] = Field(...)
+    user_expires_policy: Literal["follow_cookie", "custom_days"] = Field(...)
     custom_days: int | None = Field(default=None)
 
 
@@ -139,11 +138,12 @@ def _compute_was_capped(binding: TriggerLoginBinding) -> bool:
     推回 user_requested_expires_at:
     - follow_cookie → 等于 item_expires_at, 不会被自身压 (用户没主动收口)。
     - custom_days   → ``created_at + custom_days * 86400``。
-    - max_cap       → ``created_at + TTL_CAP``。
 
     ``was_capped = effective < user_requested``, 也即"用户本来想要的过期时间
     被 item / TTL_CAP 其中一方压小"。follow_cookie 的用户期望 = item 自然寿命,
     按定义不会 capped。
+
+    注: P5 起 ``max_cap`` policy 已下线(与 follow_cookie 数学等价), 故不再处理。
     """
     policy = binding.user_expires_policy
     if policy == UserExpiresPolicy.FOLLOW_COOKIE:
@@ -155,10 +155,8 @@ def _compute_was_capped(binding: TriggerLoginBinding) -> bool:
         if not binding.custom_days or binding.custom_days <= 0:
             return False
         user_requested = created_at_epoch + binding.custom_days * 86400
-    else:  # MAX_CAP
-        ttl_cap = int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
-        user_requested = created_at_epoch + ttl_cap
-    return int(binding.effective_expires_at) < user_requested
+        return int(binding.effective_expires_at) < user_requested
+    return False
 
 
 def _serialize_binding(binding: TriggerLoginBinding) -> dict[str, Any]:
@@ -413,7 +411,17 @@ class TriggerLoginBindingPreviewApi(Resource):
             return body, code
         finally:
             session.close()
-        return result, 200
+        # 决策 4 P5 修订: exchange 全 session cookie 时显式带 cookie_is_session=True,
+        # 前端据此禁用 follow_cookie 选项。缺省 False 兼容旧逻辑。
+        return {
+            "preview_token": result["preview_token"],
+            "capture_source": result["capture_source"],
+            "registered_domain": result["registered_domain"],
+            "cookie_natural_ttl_seconds": result.get("cookie_natural_ttl_seconds"),
+            "cookie_natural_expires_at": result.get("cookie_natural_expires_at"),
+            "cookie_is_session": result.get("cookie_is_session", False),
+            "items_summary": result.get("items_summary") or [],
+        }, 200
 
 
 @console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-bindings/confirm")

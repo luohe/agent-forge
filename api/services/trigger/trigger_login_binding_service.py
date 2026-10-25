@@ -164,6 +164,15 @@ def _try_jwt_exp(value: str) -> int | None:
         return None
 
 
+def _default_ttl_cap_seconds() -> int:
+    """读平台 TTL 上限 (决策 4 三层 min 中的 cap_floor)。
+
+    抽成独立函数便于测试 monkeypatch, 同时与 ``_persist_binding`` / ``patch_expiry`` /
+    ``recapture`` 共享同一来源。
+    """
+    return int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
+
+
 def _resolve_item_expires_at_from_value(
     *,
     value: str,
@@ -172,16 +181,17 @@ def _resolve_item_expires_at_from_value(
 ) -> int:
     """forward 类型 ``item_expires_at`` 计算 (决策 2 + TRD §4.1)。
 
-    优先级: JWT exp > default_ttl_seconds > 兜底 3600s。
+    优先级: JWT exp > default_ttl_seconds > 兜底 ``TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS``。
     (cookie 自带的 ``Expires`` / ``Max-Age`` 在 forward 场景由浏览器请求头剥离后已
-    不可得, 所以这里只能依赖 JWT exp 或声明默认。)
+    不可得, 所以这里只能依赖 JWT exp 或声明默认; 拿不到任一者时按平台 TTL 上限兜底,
+    与 max_cap 已下线后 follow_cookie 唯一兜底语义对齐 — 决策 4 P5 修订。)
     """
     jwt_exp = _try_jwt_exp(value)
     if jwt_exp:
         return jwt_exp
     if default_ttl_seconds and default_ttl_seconds > 0:
         return now + default_ttl_seconds
-    return now + 3600
+    return now + _default_ttl_cap_seconds()
 
 
 def _compute_effective_expires_at(
@@ -201,8 +211,10 @@ def _compute_effective_expires_at(
             user_computed = None  # 防御: CUSTOM_DAYS 缺 days 时退化成 follow_cookie
         else:
             user_computed = now + custom_days * 86400
-    else:  # MAX_CAP
-        user_computed = now + ttl_cap_seconds
+    else:
+        # 防御性 default: Pydantic schema 已把 policy 域收敛到
+        # follow_cookie / custom_days, 这个分支正常请求下不会到达; max_cap 已下线 (P5)。
+        raise ValueError(f"unknown user_expires_policy: {user_expires_policy}")
     cap_floor = now + ttl_cap_seconds
     candidates = [item_expires_at, cap_floor]
     if user_computed is not None:
@@ -535,6 +547,7 @@ class TriggerLoginBindingService:
 
         now = int(time.time())
         items: list[dict[str, Any]]
+        cookie_is_session = False  # 决策 4 P5 修订: 仅 exchange 分支可能置 True
 
         if declaration_type == "forward":
             if declaration.user_token_in != "cookie":
@@ -609,6 +622,11 @@ class TriggerLoginBindingService:
             fn(ctx, sink=_sink_collector)
             items, item_expires_at = collector["data"]
             capture_source_value = CaptureSource.EXCHANGE.value
+            # 决策 4 P5 修订 (cookie_is_session): 若 Set-Cookie 全是 session cookie
+            # (服务端拿不到 expires_at) → 落库的 max(expires_at) 会退化成 0,
+            # 不能表达"未知自然寿命"。通知前端走 forwardLifetimeUnknown 分支,
+            # 禁用 follow_cookie 选项。
+            cookie_is_session = all(int(c.get("expires_at") or 0) <= 0 for c in items)
 
         # 决策 5.5 + 5.6 + 7 : preview 只见 (tool_id, declaration_type) → domain;
         # schema 顺序第一个 domain 已确定, 此处把 schema 内 dump 出来 declaration
@@ -624,23 +642,32 @@ class TriggerLoginBindingService:
             capture_source=capture_source_value,
         )
 
-        cookie_natural_ttl_seconds = max(0, item_expires_at - now)
+        if cookie_is_session:
+            # 决策 4 P5 修订: session cookie 没有 expires_at, 不要把 0/now 伪造成
+            # 自然寿命, 让前端走 forwardLifetimeUnknown 分支 (禁用 follow_cookie)。
+            cookie_natural_ttl_seconds: int | None = None
+            cookie_natural_expires_at: int | None = None
+        else:
+            cookie_natural_ttl_seconds = max(0, item_expires_at - now)
+            cookie_natural_expires_at = item_expires_at
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
             "trigger_login_binding preview issued tenant_id=%s trigger_id=%s "
-            "capture_source=%s items_count=%s item_expires_at=%s",
+            "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
             tenant_id,
             trigger.id,
             capture_source_value,
             len(items),
             item_expires_at,
+            cookie_is_session,
         )
         return {
             "preview_token": preview_token,
             "capture_source": capture_source_value,
             "registered_domain": registered_domain_value,
             "cookie_natural_ttl_seconds": cookie_natural_ttl_seconds,
-            "cookie_natural_expires_at": item_expires_at,
+            "cookie_natural_expires_at": cookie_natural_expires_at,
+            "cookie_is_session": cookie_is_session,
             "items_summary": items_summary,
         }
 
@@ -1054,21 +1081,22 @@ class TriggerLoginBindingService:
     ) -> dict[str, int] | None:
         """从 cookies 字典解出 cookie 的自然寿命, 供 eligibility 预览用 (决策 4 UX 透明化)。
 
-        返回 ``{"ttl_seconds": int, "expires_at": int}``; ``cookie_name`` 不在
-        ``cookies`` 中或值为空时返回 ``None``(前端可据此隐藏预警)。
-
-        内部仍走 ``_resolve_item_expires_at_from_value``: JWT exp →
-        ``default_ttl_seconds`` → 兜底 3600s, 与 ``capture_forward`` 的语义完全对齐。
+        返回 ``{"ttl_seconds": int, "expires_at": int}``;以下情况返回 ``None``:
+        - ``cookie_name`` 不在 ``cookies`` 中或值为空;
+        - cookie 值不是合法 JWT 且声明未提供 ``default_ttl_seconds``(P5 决策 4 修订:
+          预览语义应与写库解耦, 拿不到任一者时返回 ``None`` 让前端走"未知"分支,
+          而不是把平台上限伪造成自然寿命)。
         """
         if cookie_name not in cookies or not cookies[cookie_name]:
             return None
+        value = cookies[cookie_name]
         now = int(time.time())
-        expires_at = _resolve_item_expires_at_from_value(
-            value=cookies[cookie_name],
-            default_ttl_seconds=default_ttl_seconds,
-            now=now,
-        )
-        return {"ttl_seconds": max(0, expires_at - now), "expires_at": expires_at}
+        jwt_exp = _try_jwt_exp(value)
+        if jwt_exp:
+            return {"ttl_seconds": max(0, jwt_exp - now), "expires_at": jwt_exp}
+        if default_ttl_seconds and default_ttl_seconds > 0:
+            return {"ttl_seconds": default_ttl_seconds, "expires_at": now + default_ttl_seconds}
+        return None
 
     @staticmethod
     def load_declaration(

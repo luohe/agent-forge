@@ -144,7 +144,7 @@ class TestCaptureForward:
         assert binding.status == TriggerLoginBindingStatus.ACTIVE
         assert binding.registered_domain == "example.com"
         assert binding.revoked_reason is None
-        # item_expires_at 兜底 3600s
+        # item_expires_at 兜底 TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS (P5 修订)
         assert binding.item_expires_at > int(time.time()) + 3000
         # wrapped_capture 可被 KEK 解出原 cookie
         kek = derive_kek(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
@@ -190,8 +190,10 @@ class TestCaptureForward:
         )
         assert binding.item_expires_at == future_exp
 
-    def test_fallback_3600s(self, seeded):
+    def test_fallback_ttl_cap_seconds(self, seeded):
+        """决策 4 P5 修订: 拿不到 JWT exp 也无 default_ttl → 兜底平台上限 TTL_CAP。"""
         decl = _new_forward_declaration("thor")
+        ttl_cap = int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
         before = int(time.time())
         binding = TriggerLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
@@ -205,7 +207,7 @@ class TestCaptureForward:
             session=seeded.session,
         )
         after = int(time.time())
-        assert before + 3600 <= binding.item_expires_at <= after + 3600
+        assert before + ttl_cap <= binding.item_expires_at <= after + ttl_cap
 
 
 # ─────── capture_exchange ───────
@@ -316,8 +318,9 @@ class TestPersistBinding3LayerMin:
         assert binding.status == TriggerLoginBindingStatus.ACTIVE
 
     def test_ttl_cap_floor_triggers_expired(self, seeded, monkeypatch):
-        """item=+90d+1s, custom=MAX_CAP+90d+1s, TTL_CAP=7_776_000 → effective=now+cap;
-        但我们 monkeypatch TTL_CAP 为极小值, 强制 ``effective <= now`` → CAP_FLOOR。"""
+        """TTL_CAP 极小值 → cap_floor = now → effective <= now → CAP_FLOOR。
+        P5 起 policy 取值只剩 follow_cookie / custom_days,这里用 follow_cookie
+        即可让 min 公式由 cap_floor 主导(item 自然寿命兜底为 now+TTL_CAP, 极小化后 == now)。"""
         monkeypatch.setattr(dify_config, "TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS", 0, raising=False)
         decl = _new_forward_declaration("thor")
         binding = TriggerLoginBindingService.capture_forward(
@@ -328,7 +331,7 @@ class TestPersistBinding3LayerMin:
             declaration=decl,
             registered_domain_value="example.com",
             request_cookies={"thor": "val"},
-            user_expires_policy=UserExpiresPolicy.MAX_CAP,
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
         assert binding.status == TriggerLoginBindingStatus.EXPIRED

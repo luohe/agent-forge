@@ -1,6 +1,20 @@
 # 触发器登录态绑定 — 接口与数据契约
 
 > 状态: 已确认 | 日期: 2026-10-25
+>
+> **P5 决策修订**:
+> 1. `user_expires_policy` 取值已下线 `max_cap`,只剩 `follow_cookie` / `custom_days`
+>    （数学上 `max_cap ≡ follow_cookie`,三层 min 里 `user_computed = now + TTL_CAP`
+>    与 `cap_floor = now + TTL_CAP` 相同,min 后无差别）。所有 endpoint 的 enum / Pydantic Literal 已收敛。
+> 2. forward 授权拿不到 JWT exp 也无 `default_ttl_seconds` 时,`_resolve_item_expires_at_from_value`
+>    兜底从 `now + 3600` 改为 `now + TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS`(与 max_cap 下线后的
+>    follow_cookie 唯一兜底语义对齐)。
+> 3. `preview_cookie_natural_lifetime` 与写库路径解耦:拿不到 JWT 也无 default 时返回 `None`,
+>    让前端走 forwardLifetimeUnknown 分支,而不是把平台上限伪造成自然寿命。
+> 4. `preview` exchange 分支新增响应字段 `cookie_is_session: bool`:当所有捕获 cookie
+>    都缺 `expires_at`(session cookie)时为 `true`,同时 `cookie_natural_ttl_seconds` /
+>    `cookie_natural_expires_at` 置 `None`,前端据此禁用 follow_cookie 选项。
+> 5. `_was_capped` 的 `max_cap` 分支已删,函数末尾默认 `return False`。
 
 ## 关联文档
 
@@ -235,6 +249,7 @@ TriggerLoginBindingUpdatePayload     — PATCH body
   "registered_domain": "example.com",
   "cookie_natural_ttl_seconds": 604800,
   "cookie_natural_expires_at": 1899999999,
+  "cookie_is_session": false,
   "items_summary": [{ "kind": "cookie", "name": "thor" }]
 }
 ```
@@ -244,8 +259,9 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 | `preview_token` | string | 一次性 32 字节 urlsafe token；5 min 后过期；confirm 一次性消费 |
 | `capture_source` | enum | `forward` / `exchange`（与请求 `declaration_type` 一致） |
 | `registered_domain` | string | 回显 |
-| `cookie_natural_ttl_seconds` | int | `item_expires_at - now`；max(items.expires_at) - now |
-| `cookie_natural_expires_at` | int | `max(items[*].expires_at)` epoch 秒 |
+| `cookie_natural_ttl_seconds` | int \| null | `item_expires_at - now`；`cookie_is_session=true` 时为 `null`（表示未知） |
+| `cookie_natural_expires_at` | int \| null | `max(items[*].expires_at)` epoch 秒；`cookie_is_session=true` 时为 `null` |
+| `cookie_is_session` | bool | exchange 分支专用（P5 新增）：所有捕获 cookie 都缺 `expires_at` 服务端拿不到 → `true`；forward 分支恒为 `false`。前端据此禁用 follow_cookie 选项 |
 | `items_summary` | list | 脱敏后的捕获摘要 `[{"kind", "name"}]`；**绝不**携带 value |
 
 **错误**: 同 §4.3 错误表（400 missing_cookie / 400 invalid_input / 401 unauthorized / 403 forbidden / 404 not_found / 409 already_exists / 500 provider_invoke_error)。
@@ -267,7 +283,7 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 | 字段 | 类型 | 必填 | 约束 |
 |---|---|---|---|
 | `preview_token` | string | 必填 | preview 端点返回的一次性 token |
-| `user_expires_policy` | enum | 必填 | `follow_cookie` / `custom_days` / `max_cap` |
+| `user_expires_policy` | enum | 必填 | `follow_cookie` / `custom_days`(`max_cap` 已下线，见下方说明） |
 | `custom_days` | int \| null | 条件必填 | 同 §4.3 创建 |
 
 **响应**（`200`,`TriggerLoginBindingEntity`):字段同 §4.2 行的 `current_binding`,**额外** 包含 `actual_cookie_ttl_seconds` 和 `was_capped`（见 §4.4 Binding 实体）。
@@ -301,14 +317,14 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 | `registered_domain` | string | 必填 | PSL 注册域格式（`example.com` / `sub.example.co.uk`）；**必须**是该 trigger 关联工具的 `x-login-*` 声明里出现的域 |
 | `tool_id` | string | 必填 | 服务端据此定位工具 schema 与 declaration；与 `registered_domain` 联合校验 |
 | `declaration_type` | enum | 必填 | `forward` / `exchange`；服务端据此走 `capture_forward` 或 `capture_exchange` 分支 |
-| `user_expires_policy` | enum | 必填 | `follow_cookie` / `custom_days` / `max_cap` 三选一 |
+| `user_expires_policy` | enum | 必填 | `follow_cookie` / `custom_days` 二选一（`max_cap` 已下线，见下方说明） |
 | `custom_days` | int \| null | 条件必填 | 当 `user_expires_policy == "custom_days"` 时必填，范围 `[1, 90]`；其他模式时**必须**为 `null` |
 
 **关键差异**(forward / exchange):
 
 - **`declaration_type == "forward"`**:
   - 后端从**当前 console 请求头**的 `Cookie:` 中按该工具的 `x-login-forward.cookie_name` 找出指定 cookie
-  - 计算 `item_expires_at`: 优先 cookie 内置 TTL (`Expires / Max-Age`) → `_try_jwt_exp(value)` → `default_ttl_seconds` → 兜底 3600s
+  - 计算 `item_expires_at`: 优先 cookie 内置 TTL (`Expires / Max-Age`) → `_try_jwt_exp(value)` → `default_ttl_seconds` → 兜底 `TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS`(P5 起从 3600s 改为平台上限）
   - 直接 `capture_source="forward"` 落库；**不调目标站**
   - 响应延迟 < 100ms
 
@@ -511,7 +527,7 @@ class TriggerLoginBindingEntity(BaseModel):
     capture_source: Literal["forward", "exchange"]
     credential_hint: str
     item_expires_at: int
-    user_expires_policy: Literal["follow_cookie", "custom_days", "max_cap"]
+    user_expires_policy: Literal["follow_cookie", "custom_days"]
     custom_days: int | None
     effective_expires_at: int
     status: Literal["active", "revoked", "expired"]

@@ -512,11 +512,10 @@ class TestConfirmCapture:
 
 
 class TestWasCappedCalculation:
-    """``_compute_was_capped`` 三档策略 (决策 4 UX 透明化):
+    """``_compute_was_capped`` 三档策略 (决策 4 UX 透明化, P5 起下线 max_cap):
 
     - follow_cookie → 永远 False (用户没主动收口)
     - custom_days → ``effective < created_at + custom_days * 86400``
-    - max_cap → ``effective < created_at + TTL_CAP`` (item 自然寿命比 cap 短时 True)
     """
 
     def _make_binding(
@@ -589,13 +588,151 @@ class TestWasCappedCalculation:
         )
         assert _compute_was_capped(binding) is False
 
-    def test_max_cap_capped_by_item(self, seeded, in_memory_preview, patch_loader):
-        """max_cap 但 cookie 仅 2 小时 (< TTL_CAP) → was_capped=True."""
-        from controllers.console.app.trigger_login_bindings import _compute_was_capped
 
-        binding = self._make_binding(
-            seeded, in_memory_preview, patch_loader,
-            policy=UserExpiresPolicy.MAX_CAP,
-            jwt_exp_offset=7200,
+class TestPreviewCaptureCookieIsSession:
+    """决策 4 P5 修订: exchange 全 session cookie → cookie_is_session=True,
+    响应里 natural_ttl/expires_at 都为 None,前端据此禁用 follow_cookie。"""
+
+    def test_preview_exchange_all_session_cookie(self, seeded, in_memory_preview, patch_loader):
+        """mock perform_login_exchange 返回的 items 全部 expires_at = 0 → cookie_is_session=True。"""
+        provider_id = _seed_provider_and_agent(seeded, host="api.example.com", kind="exchange")
+        patch_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        captured_items = [
+            {
+                "kind": "cookie",
+                "name": "session_id",
+                "value": "exchange-captured",
+                "domain": "example.com",
+                "path": "/",
+                # session cookie: 服务端拿不到 Expires / Max-Age, expires_at=0
+                "expires_at": 0,
+            },
+            {
+                "kind": "cookie",
+                "name": "other",
+                "value": "other-cookie",
+                "domain": "example.com",
+                "path": "/",
+                # 缺字段也等同 session cookie
+            },
+        ]
+
+        def fake_perform(ctx, *, sink):
+            sink(ctx, captured_items)
+            return True
+
+        result = TriggerLoginBindingService.preview_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            tool_id=provider_id,
+            declaration_type="exchange",
+            registered_domain_value="example.com",
+            request_cookies={},
+            request_headers={"Authorization": "test-sso-ticket"},
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
         )
-        assert _compute_was_capped(binding) is True
+        assert result["capture_source"] == "exchange"
+        assert result["cookie_is_session"] is True
+        assert result["cookie_natural_ttl_seconds"] is None
+        assert result["cookie_natural_expires_at"] is None
+
+    def test_preview_exchange_with_expires_at(self, seeded, in_memory_preview, patch_loader):
+        """只要有一个 cookie 有 expires_at → cookie_is_session=False, 走原逻辑。"""
+        provider_id = _seed_provider_and_agent(seeded, host="api.example.com", kind="exchange")
+        patch_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        future = int(time.time()) + 3600
+        captured_items = [
+            {
+                "kind": "cookie",
+                "name": "session_id",
+                "value": "exchange-captured",
+                "domain": "example.com",
+                "path": "/",
+                "expires_at": future,
+            }
+        ]
+
+        def fake_perform(ctx, *, sink):
+            sink(ctx, captured_items)
+            return True
+
+        result = TriggerLoginBindingService.preview_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            tool_id=provider_id,
+            declaration_type="exchange",
+            registered_domain_value="example.com",
+            request_cookies={},
+            request_headers={"Authorization": "test-sso-ticket"},
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+        assert result["cookie_is_session"] is False
+        assert result["cookie_natural_expires_at"] == future
+        assert result["cookie_natural_ttl_seconds"] is not None
+
+
+class TestPreviewCookieNaturalLifetimeNoneBranches:
+    """决策 4 P5 修订: ``preview_cookie_natural_lifetime`` 拿不到 JWT 也无 default
+    → 返回 None (与写库路径解耦) — 不再走 old 兜底 3600。"""
+
+    def test_returns_none_when_no_jwt_no_default(self):
+        from services.trigger.trigger_login_binding_service import (
+            TriggerLoginBindingService,
+        )
+
+        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+            cookies={"thor": "not-a-jwt"},
+            cookie_name="thor",
+            default_ttl_seconds=0,
+        )
+        assert out is None
+
+    def test_returns_none_when_cookie_absent(self):
+        from services.trigger.trigger_login_binding_service import (
+            TriggerLoginBindingService,
+        )
+
+        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+            cookies={}, cookie_name="thor", default_ttl_seconds=0
+        )
+        assert out is None
+
+    def test_returns_exp_when_jwt(self):
+        import base64
+        import json as _json
+
+        from services.trigger.trigger_login_binding_service import (
+            TriggerLoginBindingService,
+        )
+
+        exp = int(time.time()) + 7200
+        payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
+        jwt_value = f"hhh.{payload}.sig"
+        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+            cookies={"thor": jwt_value}, cookie_name="thor", default_ttl_seconds=0
+        )
+        assert out is not None
+        assert out["expires_at"] == exp
+
+    def test_returns_default_when_no_jwt_but_default(self):
+        from services.trigger.trigger_login_binding_service import (
+            TriggerLoginBindingService,
+        )
+
+        before = int(time.time())
+        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+            cookies={"thor": "not-a-jwt"},
+            cookie_name="thor",
+            default_ttl_seconds=600,
+        )
+        assert out is not None
+        assert out["ttl_seconds"] == 600
+        assert before + 600 <= out["expires_at"] <= int(time.time()) + 600

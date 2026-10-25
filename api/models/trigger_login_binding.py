@@ -40,11 +40,15 @@ class TriggerLoginBindingStatus(StrEnum):
 
 
 class UserExpiresPolicy(StrEnum):
-    """用户配置的过期策略(决策 4 三层 min 之一)"""
+    """用户配置的过期策略(决策 4 三层 min 之一)。
+
+    取值只剩 ``follow_cookie`` / ``custom_days``;P5 起 ``max_cap`` 已下线
+    (数学上与 ``follow_cookie`` 等价 — 三层 min 里 ``user_computed = now + TTL_CAP``
+    与 ``cap_floor = now + TTL_CAP`` 相同,min 后无差别)。
+    """
 
     FOLLOW_COOKIE = "follow_cookie"  # effective = item_expires_at(可能再被 TTL_CAP 削顶)
     CUSTOM_DAYS = "custom_days"  # effective = now + custom_days * 86400
-    MAX_CAP = "max_cap"  # effective = now + TTL_CAP
 
 
 class RevokedReason(StrEnum):
