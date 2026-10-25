@@ -366,13 +366,15 @@ class TriggerLoginBindingListCreateApi(Resource):
                     session=session,
                 )
             session.commit()
+            # 序列化必须在 session.close() 之前
+            result = _serialize_binding(binding)
         except TriggerLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
         finally:
             session.close()
-        return _serialize_binding(binding), 200
+        return result, 200
 
 
 @console_ns.route("/apps/<uuid:app_id>/triggers/<uuid:trigger_id>/login-bindings/preview")
@@ -455,13 +457,16 @@ class TriggerLoginBindingConfirmApi(Resource):
                 session.rollback()
                 raise PreviewNotFoundError("preview_token trigger mismatch")
             session.commit()
+            # 序列化必须在 session.close() 之前, 避免 server_default 字段
+            # (created_at / updated_at) 在 commit 后被 expire 触发 detached lazy refresh
+            result = _serialize_binding(binding)
         except TriggerLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
         finally:
             session.close()
-        return _serialize_binding(binding), 200
+        return result, 200
 
 
 @console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>")
@@ -499,13 +504,18 @@ class TriggerLoginBindingDetailApi(Resource):
                 session=session,
             )
             session.commit()
+            # 序列化必须在 session.close() 之前:
+            # updated_at 列声明 server_default + onupdate, commit 后 SQLAlchemy 会标 expired
+            # 待 refresh (即便 expire_on_commit=False); close 后再访问 detached instance 的
+            # expired 字段会抛 DetachedInstanceError。
+            result = _serialize_binding(updated)
         except TriggerLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
         finally:
             session.close()
-        return _serialize_binding(updated), 200
+        return result, 200
 
     @console_ns.doc("delete_trigger_login_binding")
     @login_required
@@ -549,13 +559,16 @@ class TriggerLoginBindingRevokeApi(Resource):
                 session=session,
             )
             session.commit()
+            # server_default/onupdate 列在 commit 后处于 expired 状态,
+            # 序列化必须在 session.close() 前完成,否则 DetachedInstanceError。
+            result = _serialize_binding(updated)
         except TriggerLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
         finally:
             session.close()
-        return _serialize_binding(updated), 200
+        return result, 200
 
 
 @console_ns.route("/apps/<uuid:app_id>/trigger-login-bindings/<uuid:binding_id>/recapture")
@@ -627,10 +640,13 @@ class TriggerLoginBindingRecaptureApi(Resource):
                 session=session,
             )
             session.commit()
+            # 同 PATCH/revoke:commit 后 server_default/onupdate 列 expired,
+            # 序列化必须在 close 前完成。
+            result = _serialize_binding(updated)
         except TriggerLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
         finally:
             session.close()
-        return _serialize_binding(updated), 200
+        return result, 200
