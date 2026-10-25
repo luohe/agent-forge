@@ -4,8 +4,11 @@
  * Renders the trigger's `(tool, registered_domain)` authorization slots:
  * loading skeleton → retry-on-error → empty state → row list.
  *
- * Owns the dialogs (capture / expiry / revoke) so each row stays purely presentational;
+ * Owns the dialogs (capture / revoke) so each row stays purely presentational;
  * eligibility data comes from `useTriggerLoginBindingEligibility`.
+ *
+ * 调整过期策略已下线 (讨论结论): 改 policy 统一走 capture dialog 的 recapture 两步
+ * (preview-recapture → confirm-recapture), 不再单独提供 PATCH 入口。
  */
 import {
   AlertDialog,
@@ -22,7 +25,6 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { CaptureDialog } from './capture-dialog'
 import { EligibilityRow } from './eligibility-row'
-import { ExpiryConfigDialog } from './expiry-config-form'
 import {
   parseTriggerLoginBindingError,
   useRevokeTriggerLoginBinding,
@@ -44,13 +46,11 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
   )
 
   const [captureRow, setCaptureRow] = React.useState<TriggerLoginBindingEligibilityRow | null>(null)
-  const [adjustRow, setAdjustRow] = React.useState<TriggerLoginBindingEligibilityRow | null>(null)
   const [revokeRow, setRevokeRow] = React.useState<TriggerLoginBindingEligibilityRow | null>(null)
 
   const { mutateAsync: revokeBinding, isPending: revokePending } = useRevokeTriggerLoginBinding()
 
   const handleAuthorize = (row: TriggerLoginBindingEligibilityRow) => setCaptureRow(row)
-  const handleAdjust = (row: TriggerLoginBindingEligibilityRow) => setAdjustRow(row)
   const handleRevokeClick = (row: TriggerLoginBindingEligibilityRow) => setRevokeRow(row)
   const handleRecapture = (row: TriggerLoginBindingEligibilityRow) => setCaptureRow(row)
 
@@ -132,7 +132,6 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
           key={`${row.tool_id}-${row.registered_domain}`}
           row={row}
           onAuthorize={handleAuthorize}
-          onAdjust={handleAdjust}
           onRevoke={handleRevokeClick}
           onRecapture={handleRecapture}
         />
@@ -149,19 +148,6 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
         row={captureRow}
         open={captureRow !== null}
         onClose={() => setCaptureRow(null)}
-      />
-
-      <ExpiryConfigDialog
-        key={
-          adjustRow
-            ? `${adjustRow.tool_id}-${adjustRow.registered_domain}-${adjustRow.current_binding?.id ?? 'new'}`
-            : 'expiry-none'
-        }
-        appId={appId}
-        triggerId={triggerId}
-        row={adjustRow}
-        open={adjustRow !== null}
-        onClose={() => setAdjustRow(null)}
       />
 
       <AlertDialog

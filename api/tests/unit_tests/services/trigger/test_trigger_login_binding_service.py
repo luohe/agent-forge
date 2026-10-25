@@ -364,40 +364,6 @@ class TestPersistBinding3LayerMin:
             )
 
 
-# ─────── patch_expiry ───────
-
-
-class TestPatchExpiry:
-    def test_shrink_to_expired(self, seeded):
-        """custom_days=1 → policy_shrink; effective <= now 时立即 expired (契约 §4.5)。"""
-        decl = _new_forward_declaration("thor")
-        binding = TriggerLoginBindingService.capture_forward(
-            tenant_id=seeded.tenant_id,
-            app=seeded.app,
-            trigger=seeded.trigger,
-            account=seeded.account,
-            declaration=decl,
-            registered_domain_value="example.com",
-            request_cookies={"thor": "raw"},
-            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
-            session=seeded.session,
-        )
-        # 把 item_expires_at 改到"过去" → 重算 effective 也会 <= now
-        binding.item_expires_at = int(time.time()) - 10
-        seeded.session.add(binding)
-        seeded.session.flush()
-
-        patched = TriggerLoginBindingService.patch_expiry(
-            tenant_id=seeded.tenant_id,
-            binding=binding,
-            user_expires_policy=UserExpiresPolicy.CUSTOM_DAYS,
-            custom_days=1,
-            session=seeded.session,
-        )
-        assert patched.status == TriggerLoginBindingStatus.EXPIRED
-        assert patched.revoked_reason == RevokedReason.POLICY_SHRINK
-
-
 # ─────── revoke ───────
 
 

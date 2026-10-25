@@ -122,11 +122,6 @@ export type TriggerLoginBindingRecaptureConfirmPayload = {
   custom_days?: number | null
 }
 
-export type TriggerLoginBindingUpdatePayload = {
-  user_expires_policy: TriggerLoginBindingUserExpiresPolicy
-  custom_days?: number | null
-}
-
 export type TriggerLoginBindingRevokeResponse = {
   id: string
   status: TriggerLoginBindingStatus

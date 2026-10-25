@@ -14,7 +14,10 @@
   - ``confirm_capture``: 拿 ``preview_token`` 出 Redis items → ``_persist_binding``
     落 PG → 一次性销毁 token。
 - ``_persist_binding``: 三层 min 算 ``effective_expires_at``, KEK 封套后落库 (决策 4 + 决策 8)。
-- CRUD: list / get / patch_expiry / revoke / delete_binding / recapture。
+- CRUD: list / get / revoke / delete_binding / recapture / preview_recapture / confirm_recapture。
+  一期 PATCH 调整过期策略已下线 — 改 policy 走 recapture-preview → recapture-confirm 两步,
+  等价于"重新授权"时同步更新 policy (讨论结论: cookie 还活着就换 policy
+  场景与绑定替换心智一致,合并入口减少 UX 分叉)。
 
 **日志安全约束 (决策 8 + TRD §5 "安全" 段)**:
 本模块任何 ``logger.×`` 调用都不允许出现在 keyword arguments / f-string 位置的
@@ -167,8 +170,8 @@ def _try_jwt_exp(value: str) -> int | None:
 def _default_ttl_cap_seconds() -> int:
     """读平台 TTL 上限 (决策 4 三层 min 中的 cap_floor)。
 
-    抽成独立函数便于测试 monkeypatch, 同时与 ``_persist_binding`` / ``patch_expiry`` /
-    ``recapture`` 共享同一来源。
+    抽成独立函数便于测试 monkeypatch, 与 ``_persist_binding`` / ``recapture`` /
+    ``confirm_recapture`` 共享同一来源。
     """
     return int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
 
@@ -869,46 +872,6 @@ class TriggerLoginBindingService:
                 TriggerLoginBinding.id == binding_id,
             )
         )
-
-    @staticmethod
-    def patch_expiry(
-        *,
-        tenant_id: str,
-        binding: TriggerLoginBinding,
-        user_expires_policy: UserExpiresPolicy,
-        custom_days: int | None,
-        session: Session,
-    ) -> TriggerLoginBinding:
-        """PATCH 调整过期策略 (契约 §4.5): 服务侧重算 ``effective_expires_at``;
-        ``<= now`` → ``status=expired, revoked_reason=POLICY_SHRINK``
-        (写路径 settle, 决策 6 路径 C)。
-        """
-        now = int(time.time())
-        ttl_cap = int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
-        effective = _compute_effective_expires_at(
-            item_expires_at=binding.item_expires_at,
-            user_expires_policy=user_expires_policy,
-            custom_days=custom_days,
-            now=now,
-            ttl_cap_seconds=ttl_cap,
-        )
-        binding.user_expires_policy = user_expires_policy
-        binding.custom_days = custom_days
-        binding.effective_expires_at = effective
-        if effective <= now and binding.status == TriggerLoginBindingStatus.ACTIVE:
-            binding.status = TriggerLoginBindingStatus.EXPIRED
-            binding.revoked_reason = RevokedReason.POLICY_SHRINK
-        session.add(binding)
-        session.flush()
-        logger.info(
-            "trigger_login_binding patched tenant_id=%s binding_id=%s new_policy=%s status=%s effective_expires_at=%s",
-            tenant_id,
-            binding.id,
-            user_expires_policy.value,
-            binding.status.value,
-            effective,
-        )
-        return binding
 
     @staticmethod
     def revoke(

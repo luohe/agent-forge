@@ -79,15 +79,6 @@ class TriggerLoginBindingCreatePayload(BaseModel):
     custom_days: int | None = Field(default=None, description="CUSTOM_DAYS 模式必填, 其他模式必须 None")
 
 
-class TriggerLoginBindingUpdatePayload(BaseModel):
-    """PATCH 调整过期策略 (契约 §4.5)。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    user_expires_policy: Literal["follow_cookie", "custom_days"] = Field(...)
-    custom_days: int | None = Field(default=None)
-
-
 class TriggerLoginBindingRecapturePayload(BaseModel):
     """POST recapture (契约 §4.4): 按原 ``capture_source`` 重捕获。"""
 
@@ -133,7 +124,6 @@ class TriggerLoginBindingRecaptureConfirmPayload(BaseModel):
 register_schema_models(
     console_ns,
     TriggerLoginBindingCreatePayload,
-    TriggerLoginBindingUpdatePayload,
     TriggerLoginBindingRecapturePayload,
     TriggerLoginBindingPreviewPayload,
     TriggerLoginBindingConfirmPayload,
@@ -494,40 +484,6 @@ class TriggerLoginBindingDetailApi(Resource):
         with Session(db.engine, expire_on_commit=False) as session:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
             return _serialize_binding(binding), 200
-
-    @console_ns.doc("patch_trigger_login_binding")
-    @console_ns.expect(console_ns.models[TriggerLoginBindingUpdatePayload.__name__])
-    @login_required
-    @account_initialization_required
-    @setup_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
-    @get_app_model
-    def patch(self, app_model: App, binding_id: str):
-        payload = TriggerLoginBindingUpdatePayload.model_validate(console_ns.payload)
-        _, tenant_id = _current_account_and_tenant()
-        session = Session(db.engine, expire_on_commit=False)
-        try:
-            binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
-            updated = TriggerLoginBindingService.patch_expiry(
-                tenant_id=tenant_id,
-                binding=binding,
-                user_expires_policy=UserExpiresPolicy(payload.user_expires_policy),
-                custom_days=payload.custom_days,
-                session=session,
-            )
-            session.commit()
-            # 序列化必须在 session.close() 之前:
-            # updated_at 列声明 server_default + onupdate, commit 后 SQLAlchemy 会标 expired
-            # 待 refresh (即便 expire_on_commit=False); close 后再访问 detached instance 的
-            # expired 字段会抛 DetachedInstanceError。
-            result = _serialize_binding(updated)
-        except TriggerLoginBindingError as exc:
-            session.rollback()
-            body, code = _translate_error(exc)
-            return body, code
-        finally:
-            session.close()
-        return result, 200
 
     @console_ns.doc("delete_trigger_login_binding")
     @login_required

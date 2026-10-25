@@ -69,7 +69,6 @@ const revokedReasonKey: Record<string, string> = {
 type EligibilityRowProps = {
   row: TriggerLoginBindingEligibilityRow
   onAuthorize: (row: TriggerLoginBindingEligibilityRow) => void
-  onAdjust: (row: TriggerLoginBindingEligibilityRow) => void
   onRevoke: (row: TriggerLoginBindingEligibilityRow) => void
   onRecapture: (row: TriggerLoginBindingEligibilityRow) => void
 }
@@ -77,14 +76,12 @@ type EligibilityRowProps = {
 export function EligibilityRow({
   row,
   onAuthorize,
-  onAdjust,
   onRevoke,
   onRecapture,
 }: EligibilityRowProps) {
   const { t, i18n } = useTranslation()
   const binding = row.current_binding
   const badge = binding ? resolveBindingBadge(binding) : null
-  const isActionable = binding !== null && badge?.key !== 'revoked'
 
   const reAuthorizePrimary =
     binding !== null && (badge?.key === 'expired' || badge?.key === 'revoked')
@@ -233,18 +230,6 @@ export function EligibilityRow({
                 ns: 'appOverview',
               })}
             </Button>
-            {isActionable && (
-              <Button
-                size="small"
-                variant="secondary"
-                data-testid="action-adjust"
-                onClick={() => onAdjust(row)}
-              >
-                {t(($) => $['overview.triggerInfo.loginBinding.action.adjustExpiry'], {
-                  ns: 'appOverview',
-                })}
-              </Button>
-            )}
             <Button
               size="small"
               variant="secondary"

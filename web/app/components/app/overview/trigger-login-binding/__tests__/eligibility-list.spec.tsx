@@ -105,7 +105,6 @@ describe('EligibilityRow rendering', () => {
       <EligibilityRow
         row={row}
         onAuthorize={() => {}}
-        onAdjust={() => {}}
         onRevoke={() => {}}
         onRecapture={() => {}}
       />,

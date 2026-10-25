@@ -16,7 +16,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 // oxlint-disable-next-line no-restricted-imports -- This adapter is the public boundary for trigger-login-binding REST calls until the generated console client exposes these paths.
-import { del, get, patch, post } from '@/service/base'
+import { del, get, post } from '@/service/base'
 import type {
   TriggerLoginBindingConfirmPayload,
   TriggerLoginBindingCreatePayload,
@@ -28,7 +28,6 @@ import type {
   TriggerLoginBindingRecaptureConfirmPayload,
   TriggerLoginBindingRecapturePayload,
   TriggerLoginBindingRevokeResponse,
-  TriggerLoginBindingUpdatePayload,
 } from '@/app/components/app/overview/trigger-login-binding/types'
 
 const NAME_SPACE = 'trigger-login-binding'
@@ -200,28 +199,6 @@ export const useConfirmRecaptureTriggerLoginBinding = () => {
     mutationFn: ({ appId, bindingId, payload }: ConfirmRecaptureBindingArgs) =>
       post<TriggerLoginBindingEntity>(
         `/apps/${appId}/trigger-login-bindings/${bindingId}/recapture-confirm`,
-        { body: payload },
-      ),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId, variables.triggerId)
-    },
-  })
-}
-
-type UpdateBindingArgs = {
-  appId: string
-  triggerId: string
-  bindingId: string
-  payload: TriggerLoginBindingUpdatePayload
-}
-
-export const useUpdateTriggerLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'update'],
-    mutationFn: ({ appId, bindingId, payload }: UpdateBindingArgs) =>
-      patch<TriggerLoginBindingEntity>(
-        `/apps/${appId}/trigger-login-bindings/${bindingId}`,
         { body: payload },
       ),
     onSettled: (_data, _error, variables) => {
