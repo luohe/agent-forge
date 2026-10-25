@@ -190,6 +190,42 @@ def _published_request(app_model: App, end_user: EndUser) -> RuntimeRequest:
     )
 
 
+def _maybe_write_login_run_binding_published(app_model: App, session_id: str) -> None:
+    """Publish 发消息前把入站登录态写入运行绑定键(与 preview 链路对称)。
+
+    仅当该 app 在 Published 配置里使用了带 ``x-login-exchange`` / ``x-login-forward``
+    声明的工具且本次入站请求带 ``userToken`` 时,才写 ``run_binding:{tenant}:{session}``。
+    失败只记日志、不阻断发消息 —— 与 preview 侧 `_maybe_write_login_run_binding`
+    同一兜底语义。
+    """
+    try:
+        from core.db.session_factory import session_factory
+        from services.agent_runtime_resolver import resolve_published_agent
+        from services.login_forward_entry_service import maybe_write_run_binding, resolve_entry_declarations
+
+        tenant_id = str(app_model.tenant_id)
+        with session_factory.create_session() as session:
+            agent = resolve_published_agent(session=session, tenant_id=tenant_id, app_id=str(app_model.id))
+            if agent is None:
+                return
+            declarations = resolve_entry_declarations(tenant_id, agent, RuntimeRole.PUBLISHED)
+        maybe_write_run_binding(
+            tenant_id=tenant_id,
+            session_id=session_id,
+            cookies=request.cookies.to_dict(),
+            headers=request.headers,
+            declarations=declarations,
+        )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "login-state-forward run-binding write skipped (non-fatal) app_id=%s session_id=%s",
+            app_model.id,
+            session_id,
+        )
+
+
 def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
     """Map shared-runtime faults to Web HTTP errors at the transport boundary.
 
@@ -331,6 +367,7 @@ class PublishedSessionMessagesApi(WebApiResource):
             raise MessageTooLargeHTTPError()
         if not payload.text.strip() and not payload.upload_ids:
             raise EmptyMessageHTTPError()
+        _maybe_write_login_run_binding_published(app_model, str(session_id))
         runtime_input = RuntimeInput(
             client_message_id=str(payload.client_message_id),
             text=payload.text,
