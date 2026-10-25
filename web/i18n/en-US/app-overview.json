@@ -153,6 +153,7 @@
   "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie obtained via exchange, natural lifetime: {{duration}} (until {{date}})",
   "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeHint": "Exchange runs server-side after authorization. The effective cookie lifetime is shown when the binding is created.",
   "overview.triggerInfo.loginBinding.dialog.expiryLabel": "Expiry",
+  "overview.triggerInfo.loginBinding.dialog.followCookieDisabled": "Cookie natural lifetime unknown; please use custom days",
   "overview.triggerInfo.loginBinding.dialog.forwardLifetimeUnknown": "The natural cookie lifetime could not be determined until the capture completes.",
   "overview.triggerInfo.loginBinding.dialog.forwardNaturalLifetime": "Current cookie natural lifetime: {{duration}} (until {{date}})",
   "overview.triggerInfo.loginBinding.dialog.forwardWarn": "This authorization captures the cookie of {{domain}} from your current browser session. If you log out of that domain, this authorization immediately stops working.",
@@ -173,10 +174,10 @@
   "overview.triggerInfo.loginBinding.expiry.customDaysInvalid": "Value must be an integer between 1 and {{max}}",
   "overview.triggerInfo.loginBinding.expiry.exceedsNaturalLifetime": "Exceeds cookie lifetime ({{naturalDays}} days). Will be capped to {{naturalDays}} days.",
   "overview.triggerInfo.loginBinding.expiry.followCookie": "Follow natural lifetime",
-  "overview.triggerInfo.loginBinding.expiry.maxCap": "Never exceed platform cap",
-  "overview.triggerInfo.loginBinding.expiry.maxCapCappedByCookie": "Cookie lifetime ({{naturalDays}} days) is shorter than the platform cap. Will be capped.",
   "overview.triggerInfo.loginBinding.expiry.title": "Adjust expiry",
   "overview.triggerInfo.loginBinding.expiry.updated": "Expiry updated",
+  "overview.triggerInfo.loginBinding.lifetime.days": "{{days}} days",
+  "overview.triggerInfo.loginBinding.lifetime.hours": "about {{hours}} hours",
   "overview.triggerInfo.loginBinding.recapture.success": "Re-authorization updated",
   "overview.triggerInfo.loginBinding.revoke.confirm.desc": "After revocation the trigger can no longer call APIs that depend on {{domain}}. Runs already in flight are not affected and finish within their 15-minute window. This action is irreversible.",
   "overview.triggerInfo.loginBinding.revoke.confirm.title": "Revoke trigger login binding?",
@@ -218,7 +219,5 @@
   "welcome.enterKeyTip": "enter your OpenAI API Key below",
   "welcome.firstStepTip": "To get started,",
   "welcome.getKeyTip": "Get your API Key from OpenAI dashboard",
-  "welcome.placeholder": "Your OpenAI API Key (eg.sk-xxxx)",
-  "overview.triggerInfo.loginBinding.lifetime.days": "{{days}} days",
-  "overview.triggerInfo.loginBinding.lifetime.hours": "about {{hours}} hours"
+  "welcome.placeholder": "Your OpenAI API Key (eg.sk-xxxx)"
 }

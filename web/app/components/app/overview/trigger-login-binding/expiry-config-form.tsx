@@ -3,7 +3,7 @@
 /**
  * Re-shapes an existing binding's user-driven expiry policy (frontend TRD §UI §4).
  *
- * Only renders the policy radio trio plus the optional `custom_days` input — the
+ * Only renders the policy radio pair plus the optional `custom_days` input — the
  * contract §4.4 PATCH endpoint expects exactly `{ user_expires_policy, custom_days }`,
  * so we never send anything else. Submit is disabled whenever policy and
  * `custom_days` disagree (mirrors server-side validation, prevents useless
@@ -145,19 +145,6 @@ export function ExpiryConfigDialog({
                   data-testid="expiry-custom-days-input"
                 />
               </span>
-            </label>
-
-            <label className="flex items-center gap-2 system-sm-regular text-text-primary">
-              <input
-                type="radio"
-                name="expiry-policy"
-                checked={policy === 'max_cap'}
-                onChange={() => setPolicy('max_cap')}
-                data-testid="expiry-policy-max-cap"
-              />
-              {t(($) => $['overview.triggerInfo.loginBinding.expiry.maxCap'], {
-                ns: 'appOverview',
-              })}
             </label>
           </div>
 

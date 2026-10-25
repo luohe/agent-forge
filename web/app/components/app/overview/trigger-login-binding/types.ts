@@ -9,7 +9,7 @@
 
 export type TriggerLoginBindingDeclarationType = 'forward' | 'exchange'
 
-export type TriggerLoginBindingUserExpiresPolicy = 'follow_cookie' | 'custom_days' | 'max_cap'
+export type TriggerLoginBindingUserExpiresPolicy = 'follow_cookie' | 'custom_days'
 
 export type TriggerLoginBindingStatus = 'active' | 'revoked' | 'expired'
 
@@ -37,7 +37,7 @@ export type TriggerLoginBindingEntity = {
   effective_expires_at: number
   /** cookie 自身的自然寿命(`item_expires_at - created_at`),秒;决策 4 UX 透明化用 */
   actual_cookie_ttl_seconds: number | null
-  /** 用户配的天数是否被三层 min 压到(决策 4);仅 custom_days / max_cap 可能为 true */
+  /** 用户配的天数是否被三层 min 压到(决策 4);仅 custom_days 可能为 true */
   was_capped: boolean
   status: TriggerLoginBindingStatus
   revoked_at: string | null
@@ -86,6 +86,12 @@ export type TriggerLoginBindingPreviewResponse = {
   registered_domain: string
   cookie_natural_ttl_seconds: number
   cookie_natural_expires_at: number
+  /**
+   * 后端在 exchange 时探测到 session cookie(无 Expires / Max-Age)时置 true;
+   * 此时 `cookie_natural_ttl_seconds` 不可信,前端禁用 follow_cookie(决策 C)。
+   * forward / not-applicable 时为 null 或 false。
+   */
+  cookie_is_session?: boolean | null
   items_summary: { kind: string; name: string }[]
 }
 

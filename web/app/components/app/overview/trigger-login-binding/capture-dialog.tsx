@@ -268,11 +268,45 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     customDaysNumber >= 1 &&
     customDaysNumber <= MAX_CUSTOM_DAYS
 
+  // follow_cookie 禁用条件收敛(决策 B + 决策 C):
+  // - forward + 无 JWT(natural_ttl=null)→ cookie 自然寿命不可知,follow_cookie 等价于"跟随一个未知量"
+  // - exchange + preview cookie_is_session=true → session cookie 无 Expires,自然寿命也不可知
+  // - recapture 路径不拿 preview,退化为 natural_ttl=null 判定
+  // 新授权路径必须等 preview 结束才能判定 — 还没拿到数据时 natural_ttl=null 是"未知"而不是
+  // "确知没有",不能据此禁用 (否则 dialog 一打开就先触发 auto-reset,preview ready 后状态错乱)。
+  // 后续 radio / canSubmit / auto-reset effect 都共用这一个 flag。注意 row 可能为 null
+  // (dialog 即将关闭时),因此所有访问走可选链;null 时视为"不禁用"。
+  const isForwardDeclaration = row?.declaration_type === 'forward'
+  const previewValueForDisable = !isRecapture && preview.state === 'ready' ? preview.value : null
+  const naturalTtlForDisable = isRecapture
+    ? row?.cookie_natural_ttl_seconds ?? null
+    : previewValueForDisable?.cookie_natural_ttl_seconds ?? null
+  const followCookieDisabled = isRecapture
+    ? naturalTtlForDisable === null &&
+      // recapture 用 row 数据;forward/exchange 都按"无自然寿命"判定 (决策 C 退化路径)
+      row !== null
+    : previewValueForDisable !== null &&
+      ((isForwardDeclaration && naturalTtlForDisable === null) ||
+        (!isForwardDeclaration && previewValueForDisable.cookie_is_session === true))
+
+  // 防御性 auto-reset:如果用户已选 follow_cookie 而条件变成 disabled(例如 dialog
+  // 初次打开时 current_binding.user_expires_policy === 'follow_cookie' 但后端返回
+  // cookie_is_session=true,或 forward 时浏览器 cookie 没有 JWT exp),把表单拉回
+  // custom_days 保持数据一致。UI 已 disabled,此 effect 仅同步两份状态。
+  React.useEffect(() => {
+    if (followCookieDisabled && policy === 'follow_cookie') {
+      // eslint-disable-next-line eslint-react/set-state-in-effect
+      setPolicy('custom_days')
+    }
+  }, [followCookieDisabled, policy])
+
   const canSubmit = React.useMemo(() => {
+    // follow_cookie 被禁用时,无论其他字段如何都不能提交(双保险,radio 本身已 disabled)。
+    if (policy === 'follow_cookie' && followCookieDisabled) return false
     if (policy === 'custom_days') return customDaysValid
-    // follow_cookie / max_cap: custom_days must be empty (decision 4 + contract §4.2).
+    // follow_cookie: custom_days must be empty (decision 4 + contract §4.2).
     return customDays.trim() === ''
-  }, [policy, customDays, customDaysValid])
+  }, [policy, customDays, customDaysValid, followCookieDisabled])
 
   const pending = confirmPending || recapturePending
 
@@ -314,11 +348,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     if (entity && entity.was_capped && entity.actual_cookie_ttl_seconds != null) {
       const actualDays = Math.max(1, Math.floor(entity.actual_cookie_ttl_seconds / SECONDS_PER_DAY))
       const userDays =
-        entity.user_expires_policy === 'custom_days'
-          ? entity.custom_days ?? actualDays
-          : entity.user_expires_policy === 'max_cap'
-            ? MAX_CUSTOM_DAYS
-            : actualDays
+        entity.user_expires_policy === 'custom_days' ? entity.custom_days ?? actualDays : actualDays
       toast.success(
         t(($) => $['overview.triggerInfo.loginBinding.capture.wasCappedToast'], {
           ns: 'appOverview',
@@ -411,8 +441,6 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     Number.isInteger(customDaysNumber) &&
     customDaysNumber > 0 &&
     customDaysNumber * SECONDS_PER_DAY > naturalTtlSeconds
-  const maxCapCappedByCookie =
-    naturalTtlSeconds != null && naturalTtlSeconds < MAX_CUSTOM_DAYS * SECONDS_PER_DAY
 
   const submitDisabledReason = (() => {
     if (pending) return 'pending'
@@ -565,20 +593,27 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
             </label>
 
             <div className="flex flex-col gap-2">
-              <label className="flex items-center gap-2 system-sm-regular text-text-primary">
+              <label
+                className={
+                  followCookieDisabled
+                    ? 'flex cursor-not-allowed items-center gap-2 system-sm-regular text-text-primary opacity-50'
+                    : 'flex items-center gap-2 system-sm-regular text-text-primary'
+                }
+              >
                 <input
                   type="radio"
                   name="expires-policy"
                   value="follow_cookie"
                   checked={policy === 'follow_cookie'}
                   onChange={() => setPolicy('follow_cookie')}
+                  disabled={followCookieDisabled}
                   data-testid="policy-follow-cookie"
                 />
                 <span>
                   {t(($) => $['overview.triggerInfo.loginBinding.expiry.followCookie'], {
                     ns: 'appOverview',
                   })}
-                  {isForward && naturalDuration != null && (
+                  {isForward && !followCookieDisabled && naturalDuration != null && (
                     <span className="text-text-tertiary">
                       {' '}
                       (
@@ -591,6 +626,19 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
                             ns: 'appOverview',
                             hours: naturalDuration.value,
                           })}
+                      )
+                    </span>
+                  )}
+                  {followCookieDisabled && (
+                    <span
+                      className="text-text-warning-secondary"
+                      data-testid="follow-cookie-disabled-hint"
+                    >
+                      {' '}
+                      (
+                      {t(($) => $['overview.triggerInfo.loginBinding.dialog.followCookieDisabled'], {
+                        ns: 'appOverview',
+                      })}
                       )
                     </span>
                   )}
@@ -623,20 +671,6 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
                   />
                 </span>
               </label>
-
-              <label className="flex items-center gap-2 system-sm-regular text-text-primary">
-                <input
-                  type="radio"
-                  name="expires-policy"
-                  value="max_cap"
-                  checked={policy === 'max_cap'}
-                  onChange={() => setPolicy('max_cap')}
-                  data-testid="policy-max-cap"
-                />
-                {t(($) => $['overview.triggerInfo.loginBinding.expiry.maxCap'], {
-                  ns: 'appOverview',
-                })}
-              </label>
             </div>
 
             {policy === 'custom_days' && !customDaysValid && customDays.trim() !== '' && (
@@ -654,18 +688,6 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
                 data-testid="custom-days-exceeds-natural"
               >
                 {t(($) => $['overview.triggerInfo.loginBinding.expiry.exceedsNaturalLifetime'], {
-                  ns: 'appOverview',
-                  naturalDays,
-                })}
-              </span>
-            )}
-
-            {policy === 'max_cap' && maxCapCappedByCookie && naturalDays != null && (
-              <span
-                className="system-2xs-regular text-text-destructive"
-                data-testid="max-cap-capped-by-cookie"
-              >
-                {t(($) => $['overview.triggerInfo.loginBinding.expiry.maxCapCappedByCookie'], {
                   ns: 'appOverview',
                   naturalDays,
                 })}

@@ -391,6 +391,62 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       }),
     )
   })
+
+  // 决策 B: forward + 浏览器 cookie 无 JWT exp (natural_ttl=null) → follow_cookie 禁用
+  it('forward + cookie without JWT exp → follow_cookie radio is disabled', async () => {
+    // preview 返回 natural_ttl=null 主要通过 isRecapture 路径;new-authorize 的 forward preview
+    // 不会返回 null (forward 总能拿到 cookie), 但 isRecapture 时 row.cookie_natural_ttl_seconds
+    // 可能为 null。这里直接走 recapture 路径模拟该状态。
+    const row = buildRow({
+      declaration_type: 'forward',
+      cookie_natural_ttl_seconds: null,
+      cookie_natural_expires_at: null,
+      current_binding: buildBinding({}),
+    })
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={row}
+        open
+        onClose={() => {}}
+      />,
+    )
+    const radio = screen.getByTestId('policy-follow-cookie') as HTMLInputElement
+    expect(radio).toBeDisabled()
+    // disabled hint 出现
+    expect(screen.getByTestId('follow-cookie-disabled-hint')).toBeInTheDocument()
+  })
+
+  // 决策 B 防御性 auto-reset: 已选 follow_cookie 又遇到 forward+null TTL → 自动切到 custom_days
+  it('forward + natural_ttl=null + previously selected follow_cookie → auto-reset to custom_days', async () => {
+    // current_binding 中保留 follow_cookie 策略,但 row.cookie_natural_ttl_seconds === null
+    // (例如浏览器 cookie 已不支持解析 JWT,或后端 eligibility 接口无法推出 TTL)
+    const row = buildRow({
+      declaration_type: 'forward',
+      cookie_natural_ttl_seconds: null,
+      cookie_natural_expires_at: null,
+      current_binding: buildBinding({ user_expires_policy: 'follow_cookie' }),
+    })
+    render(
+      <CaptureDialog
+        appId="a-1"
+        triggerId="tr-1"
+        row={row}
+        open
+        onClose={() => {}}
+      />,
+    )
+    // 等待 auto-reset effect 触发: follow_cookie 不再是 checked
+    await waitFor(() => {
+      const followRadio = screen.getByTestId('policy-follow-cookie') as HTMLInputElement
+      const customRadio = screen.getByTestId('policy-custom-days') as HTMLInputElement
+      expect(followRadio.checked).toBe(false)
+      expect(customRadio.checked).toBe(true)
+    })
+    // 同时 follow_cookie input 是 disabled 状态
+    expect(screen.getByTestId('policy-follow-cookie')).toBeDisabled()
+  })
 })
 
 describe('CaptureDialog recapture branch', () => {
