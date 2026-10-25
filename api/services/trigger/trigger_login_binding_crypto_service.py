@@ -31,7 +31,6 @@ from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.db.session_factory import session_factory
 from core.tools.utils import login_forward_store
 from core.tools.utils.login_forward_crypto import LoginForwardCrypto
@@ -121,9 +120,7 @@ def write_trigger_login_state(
     ciphertext = crypto.encrypt(
         json.dumps(state).encode("utf-8"), tenant_id, user_id_segment, registered_domain_value, run_user_token
     )
-    login_forward_store.write_login_state(
-        tenant_id, user_id_segment, registered_domain_value, ciphertext, ttl_seconds
-    )
+    login_forward_store.write_login_state(tenant_id, user_id_segment, registered_domain_value, ciphertext, ttl_seconds)
 
 
 # ─────── prepare_for_run ───────
@@ -172,17 +169,26 @@ def prepare_for_run(
         now = int(time.time())
         skipped: list[SkippedBinding] = []
         active_count = 0
-        last_run_user_token: str | None = None
+
+        # 多 binding 共享同一 run_user_token(决策 7 R2 修订):
+        # 原实现 per-binding 各生成一份,run_binding 后期循环覆盖前
+        # 期值、agent_node 拿到的 token 只能解开 last binding 的
+        # login_state,其他域 evict token_mismatch。
+        # 同 run 共享一个 token 后:
+        #   - 一次写 run_binding, items_by_domain 聚合多域
+        #   - 所有 login_state 用同一个 token 加密
+        #   - agent_node 只对 一次 token 可对账所有域
+        run_user_token = secrets.token_urlsafe(32)
+        items_by_domain_acc: dict[str, list[dict[str, Any]]] = {}
+        injected_binding_ids: list[str] = []
+        injected_ttl_seconds = 0
 
         for binding in bindings:
             # ── 1) 状态机校验(决策 3 双保险判活, TRD §6)──
             if binding.status == TriggerLoginBindingStatus.REVOKED:
                 skipped.append(SkippedBinding(binding.id, binding.registered_domain, "revoked"))
                 continue
-            if (
-                binding.status == TriggerLoginBindingStatus.EXPIRED
-                or int(binding.effective_expires_at) <= now
-            ):
+            if binding.status == TriggerLoginBindingStatus.EXPIRED or int(binding.effective_expires_at) <= now:
                 skipped.append(SkippedBinding(binding.id, binding.registered_domain, "expired"))
                 continue
             account = sess.get(Account, binding.account_id)
@@ -192,9 +198,7 @@ def prepare_for_run(
 
             # ── 2) 行级锁(for UPDATE), 防多 worker 同时解 KEK ──
             locked = sess.scalar(
-                select(TriggerLoginBinding)
-                .where(TriggerLoginBinding.id == binding.id)
-                .with_for_update()
+                select(TriggerLoginBinding).where(TriggerLoginBinding.id == binding.id).with_for_update()
             )
             if locked is None:
                 skipped.append(SkippedBinding(binding.id, binding.registered_domain, "decrypt_failed"))
@@ -219,28 +223,19 @@ def prepare_for_run(
                 )
                 continue
 
-            # ── 4) 生成 run_user_token 并写两类 Redis 键(决策 3 R2 + 决策 7)──
-            run_user_token = secrets.token_urlsafe(32)
+            # ── 4) 计算本 binding 的 ttl,聚合 items,写 per-domain login_state ──
+            # 决策 7 R2 修订:run_user_token 在 for 外生成,整个 run 共享;
+            # run_binding 不再 per-binding 覆盖,聚合 items_by_domain 后循环外统一一次写。
             binding_ttl = max(
                 60, min(login_forward_store.RUN_BINDING_MAX_TTL_SECONDS, int(locked.effective_expires_at) - now)
             )
+            items_by_domain_acc[locked.registered_domain] = items
+            injected_binding_ids.append(str(locked.id))
+            injected_ttl_seconds = max(injected_ttl_seconds, binding_ttl)
 
-            # 5a) run_binding: 不加密, 含 user_token + items_by_domain + source/binding_id/trigger_id
-            #     由于 ``login_forward_store.write_run_binding`` 签名仅支持 web 入口字段,
-            #     触发器态我们直接写完整 JSON value (含新增 4 个字段), 键名/前缀仍走
-            #     ``serialize_redis_name_arg`` 与 ``login_forward_store.RUN_BINDING_KEY``,
-            #     reader 侧 (http_surface) 读路径完全复用 ``read_run_binding``。
-            _write_trigger_run_binding(
-                tenant_id=tenant_id,
-                session_id=session_id,
-                user_token=run_user_token,
-                items_by_domain={locked.registered_domain: items},
-                binding_id=locked.id,
-                trigger_id=trigger_id,
-                ttl_seconds=binding_ttl,
-            )
-
-            # 5b) trigger_login_state: 加密, 用命名空间 ``trigger:{trigger_id}`` (决策 7 子前缀)
+            # login_state 加密键仍按 domain 拆开写(命名空间 ``trigger:{trigger_id}`` 决策 7);
+            # 加密 IKM 与 run_binding 共享 run_user_token,保证 agent_node 拿一个 token
+            # 能解开所有域的 login_state。
             write_trigger_login_state(
                 tenant_id=tenant_id,
                 trigger_id=trigger_id,
@@ -251,13 +246,13 @@ def prepare_for_run(
                 crypto=crypto,
             )
 
-            # ── 6) 审计字段(不动状态机)──
+            # ── 5) 审计字段(不动状态机)──
             locked.last_used_at = naive_utc_now()
             sess.add(locked)
             active_count += 1
-            last_run_user_token = run_user_token
             logger.info(
-                "trigger_login_binding injected tenant_id=%s trigger_id=%s binding_id=%s session_id=%s registered_domain=%s ttl_seconds=%s",
+                "trigger_login_binding injected "
+                "tenant_id=%s trigger_id=%s binding_id=%s session_id=%s registered_domain=%s ttl_seconds=%s",
                 tenant_id,
                 trigger_id,
                 locked.id,
@@ -266,13 +261,27 @@ def prepare_for_run(
                 binding_ttl,
             )
 
+        # ── 循环外统一一次写 run_binding,items_by_domain 聚合本 run 全部注入域 ──
+        # reader 侧 (http_surface) 读路径与原状完全一致;value 多了 binding_ids 列表
+        # (取代 per-binding binding_id 单值),向后兼容(老 reader 不读该字段)。
+        if active_count > 0:
+            _write_trigger_run_binding(
+                tenant_id=tenant_id,
+                session_id=session_id,
+                user_token=run_user_token,
+                items_by_domain=items_by_domain_acc,
+                binding_ids=injected_binding_ids,
+                trigger_id=trigger_id,
+                ttl_seconds=injected_ttl_seconds,
+            )
+
         sess.commit()
         rejected: str | None = skipped[0].reason if (active_count == 0 and skipped) else None
         return PrepareResult(
             ok=active_count > 0,
             active_count=active_count,
             skipped=skipped,
-            run_user_token=last_run_user_token,
+            run_user_token=run_user_token if active_count > 0 else None,
             rejected_reason=rejected,
         )
     finally:
@@ -286,36 +295,38 @@ def _write_trigger_run_binding(
     session_id: str,
     user_token: str,
     items_by_domain: dict[str, list[dict[str, Any]]],
-    binding_id: str,
+    binding_ids: list[str],
     trigger_id: str,
     ttl_seconds: int,
 ) -> None:
     """写 ``run_binding:{tenant}:{session}`` 触发器态 JSON value。
 
     ``login_forward_store.write_run_binding`` 的签名为 web 入口 (``user_token + cookies +
-    instance_id/generation``),不接纳 ``items_by_domain`` 与 ``source / binding_id /
-    trigger_id`` 字段。触发器态 value 形态见契约 §7.2:
+    instance_id/generation``),不接纳 ``items_by_domain`` 与 ``source / binding_ids /
+    trigger_id`` 字段。触发器态 value 形态见契约 §7.2(决策 7 R2 修订后):
 
     ```json
     {
       "user_token": "<32-byte urlsafe token>",
-      "items_by_domain": { "example.com": [ /* items */ ] },
+      "items_by_domain": { "example.com": [ /* items */ ], "other.com": [ /* ... */ ] },
       "source": "trigger_login_binding",
-      "binding_id": "<binding_uuid>",
+      "binding_ids": ["<binding_uuid>", "<binding_uuid>", ...],
       "trigger_id": "<trigger_uuid>",
       "cookies": {}
     }
     ```
 
     与 web 入口写入的 value 完全向前兼容 — ``cookies`` 字段保留(空 dict),
-    reader(``login_forward_store.read_run_binding``) 解析路径不变。
+    reader(``login_forward_store.read_run_binding``) 解析路径不变。多 binding 合并
+    后 ``items_by_domain`` 含本 run 全部注入域(决策 7 R2 修订:同 run 共享
+    run_user_token,一次写入;不再 per-binding 覆盖)。
     """
     value: dict[str, Any] = {
         "user_token": user_token,
         "cookies": {},
         "items_by_domain": items_by_domain,
         "source": "trigger_login_binding",
-        "binding_id": binding_id,
+        "binding_ids": binding_ids,
         "trigger_id": trigger_id,
     }
     ttl = (

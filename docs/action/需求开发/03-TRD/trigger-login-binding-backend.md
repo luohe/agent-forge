@@ -444,6 +444,17 @@ def prepare_for_run(tenant_id: str, trigger_id: str, session_id: str) -> InjectR
     ).all()
     skipped, active_count = [], 0
 
+    # 决策 7 R2 修订:同 run 共享一份 run_user_token,循环外生成 1 个。
+    # 原实现 per-binding 各生成一份会导致:
+    #   - run_binding 循环覆盖,items_by_domain 只剩最后一个 binding 的域
+    #   - 每个 binding 的 login_state 用不同 token 加密,agent_node 拿 run_binding 里的
+    #     token 只能解开 last binding 的 login_state,其余 evict.token_mismatch
+    # 修订后一次写 run_binding、所有 login_state 用同一 token IKM。
+    run_user_token = secrets.token_urlsafe(32)
+    items_by_domain_acc: dict[str, list] = {}
+    injected_binding_ids: list[str] = []
+    injected_ttl_seconds = 0
+
     for binding in bindings:
         account = session.get(Account, binding.account_id)
         if account is None or account.status != AccountStatus.ACTIVE:
@@ -464,29 +475,18 @@ def prepare_for_run(tenant_id: str, trigger_id: str, session_id: str) -> InjectR
             logger.warning("login_binding decrypt failed binding=%s", binding.id)
             continue
 
-        # 生成 run-scoped 一次性 userToken,把明文放进 Redis
-        run_user_token = secrets.token_urlsafe(32)
         binding_ttl = max(60, min(RUN_BINDING_MAX_TTL_SECONDS, locked.effective_expires_at - now))
-        login_forward_store.write_run_binding(
-            tenant_id=tenant_id,
-            session_id=session_id,
-            value={
-                "user_token": run_user_token,
-                "items_by_domain": {locked.registered_domain: items},
-                "instance_id": instance_id,
-                "generation": generation,
-                "source": "trigger_login_binding",
-                "binding_id": locked.id,
-                "trigger_id": trigger_id,
-            },
-            ttl_seconds=binding_ttl,
-        )
-        # 同时写触发器态 login_state 键(决策 7:命名空间独立,不与 web 用户互踢)
+        items_by_domain_acc[locked.registered_domain] = items
+        injected_binding_ids.append(str(locked.id))
+        injected_ttl_seconds = max(injected_ttl_seconds, binding_ttl)
+
+        # per-domain login_state 单独写(命名空间 ``trigger:{trigger_id}`` 决策 7);
+        # IKM 用同一 run_user_token,保证 agent_node 拿一个 token 对所有域都对得上。
         write_login_state(
             tenant_id=tenant_id,
             trigger_id=trigger_id,
             domain=locked.registered_domain,
-            user_token=run_user_token,    # IKM 材料(每次 run 一次性)
+            user_token=run_user_token,    # 共享 IKM(loop 外生成)
             items=items,
             ttl=binding_ttl,
         )
@@ -495,14 +495,34 @@ def prepare_for_run(tenant_id: str, trigger_id: str, session_id: str) -> InjectR
         session.add(binding)  # 调用方 commit
         active_count += 1
 
+    # 循环外统一一次写 run_binding,items_by_domain 聚合本 run 全部注入域。
+    # value 含 ``binding_ids`` 列表(替代旧 per-binding ``binding_id`` 单值),
+    # reader 路径不变(reader 不读 binding_ids)。
+    if active_count > 0:
+        login_forward_store.write_run_binding(
+            tenant_id=tenant_id,
+            session_id=session_id,
+            value={
+                "user_token": run_user_token,
+                "items_by_domain": items_by_domain_acc,
+                "instance_id": instance_id,
+                "generation": generation,
+                "source": "trigger_login_binding",
+                "binding_ids": injected_binding_ids,
+                "trigger_id": trigger_id,
+            },
+            ttl_seconds=injected_ttl_seconds,
+        )
+
     return InjectResult(all_rejected=(active_count == 0 and len(skipped) > 0), active_count, skipped)
 ```
 
 **关键规则（决策 7 后修订）**：
-- `login_forward_store.write_run_binding` 的 `value` 结构与发消息入口写入的结构**保持一致**(`user_token` + `items_by_domain` + `instance_id` + `generation`)，新增 `source` / `binding_id` / `trigger_id` 三个可选字段；web 场景缺省 None,reader 走既有路径
+- `login_forward_store.write_run_binding` 的 `value` 结构与发消息入口写入的结构**保持一致**(`user_token` + `items_by_domain` + `instance_id` + `generation`)，新增 `source` / `binding_ids` / `trigger_id` 三个可选字段；web 场景缺省 None,reader 走既有路径
 - **login_state 命名空间隔离**：写入触发器态键 `login_state:{tenant}:trigger:{trigger_id}:{domain}`(**不再**用 `binding.account_id` 作为 user 段）,IKM 用 `run_user_token` 派生，AAD 用 `tenant\0trigger:{trigger_id}\0{domain}`。reader 侧（`http_surface._execute`）根据 `run_binding.value.source` 选择命名空间
 - reader 侧改动**仅限 `_execute` 入口的命名空间路由**(source 检测）,`load_playback` / 解密主流程不变
 - 绑定归属（配置者 account_id）只在 PG 表表达；Redis 键结构里**不放配置者信息**——避免跟 web 用户态握手
+- **决策 7 R2 修订：run_user_token 在循环外生成一次，同一 run 多 binding 共享**。早期 per-binding 各自生成 token + 循环里覆盖写 run_binding,**多 binding 场景只剩最后一个 binding 的 items_by_domain 且只有它的 login_state 能匹配上 agent_node 拿到的 token**;N-1 个域 evict.token_mismatch 直观表现就是"业务报『用户登陆凭证为空』"。修订后 items_by_domain 聚合所有域,binding_ids 列表代替单值,**reader(http_surface)只检 source / trigger_id,完全不读 binding_ids**,零破坏兼容性
 
 ### 7. task 入口注入
 

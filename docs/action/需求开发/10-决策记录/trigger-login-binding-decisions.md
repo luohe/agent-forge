@@ -234,9 +234,39 @@ effective_expires_at = min(
 - `run_binding.value.source` 字段已在 [05-接口与数据契约 §7.2](../05-接口与数据契约/trigger-login-binding.md) 定义，本决策复用做命名空间路由
 - digest evict 代码参照 [login_forward_lifecycle.py:301-320](../../../api/core/tools/utils/login_forward_lifecycle.py) `persist_exchange_captures`
 
-**锚点:**
-- `run_binding.value.source` 字段已在 [05-接口与数据契约 §7.2](../05-接口与数据契约/trigger-login-binding.md) 定义，本决策复用做命名空间路由
-- digest evict 代码参照 [login_forward_lifecycle.py:301-320](../../../api/core/tools/utils/login_forward_lifecycle.py) `persist_exchange_captures`
+---
+
+## 决策 7 R2 修订：同一 run 共享 `run_user_token`，多 binding 不再 per-binding 隔离
+
+**背景（2026-10-25 实测暴露）**: 决策 7 初版实现把 `run_user_token = secrets.token_urlsafe(32)` 放在 `prepare_for_run` 的 for-loop 内，且每个 binding 独立写一次 `run_binding:{tenant}:{session}`。当 `(tenant, trigger)` 下挂载多个 binding（例如 `jd.com` 与 `imdada.cn` 同时授权），出现两类失败：
+
+1. **run_binding 相互覆盖** — 循环最后一次写入把前面的覆盖，`items_by_domain` 只剩最后一个 domain,reader 拿不到其他域 items。
+2. **AES-GCM IKM 不一致 → `evict.token_mismatch`** — 每个 binding 自己的 login_state 用各自的 IKM 加密；agent_node 凭 run_binding 里那份"最后写入"的 `run_user_token` 解所有域，前 N-1 个 binding 的 `login_state` 因 `user_token_digest` 不匹配被 [login_forward_lifecycle.py](../../../api/core/tools/utils/login_forward_lifecycle.py) 的 digest-check 直接 evict，下次跑再读，明文已无，表现为「用户登陆凭证为空」。
+
+**决策（覆盖决策 7 在该点的初版实现）**: 同一 `(tenant, trigger, session)` run 内**共享**一份 `run_user_token`，循环外生成一次：
+
+| 项 | 决策 7 初版 | 决策 7 R2 修订 |
+|---|---|---|
+| `run_user_token` 生成时机 | 每个 binding 各一份 | **run 级别一份**，循环外生成 |
+| `run_binding` 写入次数 | per-binding 各写一次（互相覆盖） | **循环外统一写一次**,`items_by_domain` 聚合全部注入域 |
+| `login_state` 每域 IKM | per-binding 独立 | 与 `run_binding.user_token` 同一份（reader 一次对账全部域） |
+| `run_binding.value.binding_id` | 单值 `<uuid>` | **list** `binding_ids: ["<uuid>", ...]`，向后兼容（老 reader 不读该字段） |
+| `run_binding.value.ttl_seconds` | per-binding 本域 TTL | 取 `max(per-domain TTLs)`，确保覆盖最久那个域 |
+
+**理由**:
+- `run_user_token` 的设计意图本来就是"agent_node 一次性对账本次 run 的 login_state"——同 run 应当一份；per-binding 反而割裂了"一次 run 一次 token"的语义。
+- 共享后 aad 仍按 `(tenant, trigger:{id}, domain)` 三元组构造，**域间密文仍不可互换**，命名空间隔离的强度不变。
+- reader 侧（[http_surface.py](../../../api/core/agent_sdk/node/http_surface.py) 读取路径）不变 —— 它只看 `source == "trigger_login_binding"` 与 `trigger_id`，然后拿 `user_token` 对各 `items_by_domain[domain]` 做 digest-check 解各域 login_state，正好与新形态契合。
+- 老数据无需迁移：`binding_id` → `binding_ids` 是 value 形态的向后兼容扩展（老 reader 忽略新字段）。
+
+**影响面（不改）**:
+- HKDF/AES-GCM 加密原语不动
+- AAD 三元组拼法不动（`tenant\0trigger:{trigger_id}\0{domain}`)
+- login_state Redis 键路径不动（`login_state:{t}:trigger:{trigger_id}:{domain}`)
+- run_binding Redis 键路径不动（`run_binding:{tenant}:{session}`)
+- `decision 8` 的"哪些字段加密、哪些字段明文"边界不动
+
+**单测锚点**: `test_multi_binding_shares_run_user_token_and_writes_run_binding_once`（同 run 两 domain 共享 token,run_binding 写一次，`items_by_domain` 含两域，`binding_ids` 是两个 binding id 排序后的列表）。
 
 ---
 

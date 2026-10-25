@@ -4,8 +4,8 @@
 1. **状态机过滤**: revoked / expired / account_inactive / 解密失败 全部走 ``skipped``,
    且不写 Redis; 一个 binding 失败不阻断其它 binding。
 2. **Redis 键前缀 (决策 7)**: 写出的 ``login_state`` user 段含字面量 ``trigger:{trigger_id}``。
-3. **run_binding value 形态**: 含 ``source="trigger_login_binding"`` / ``binding_id`` /
-   ``trigger_id`` / ``items_by_domain`` 字段 (与契约 §7.2 一致)。
+3. **run_binding value 形态**: 含 ``source="trigger_login_binding"`` / ``binding_ids`` /
+   ``trigger_id`` / ``items_by_domain`` 字段 (与契约 §7.2 + 决策 7 R2 修订一致)。
 4. **日志安全 (决策 8)**: logger 输出不出现 ``items / cookie_value / wrapped_capture /
    kek / user_token`` 关键词。
 5. **PG 行 last_used_at 被刷新**, 状态机字段不被修改。
@@ -30,10 +30,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.tools.utils import login_forward_store
 from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, seal_capture
-from extensions import ext_redis
-from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus
 from models.model import App
 from models.trigger import AppTrigger
@@ -152,9 +149,7 @@ def seeded(sqlite_session: Session):
     trigger = _new_trigger(tenant_id, app.id)
     sqlite_session.add(trigger)
     sqlite_session.flush()
-    return SimpleNamespace(
-        tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session
-    )
+    return SimpleNamespace(tenant_id=tenant_id, account=account, app=app, trigger=trigger, session=sqlite_session)
 
 
 def _redis_set_calls(redis_mock) -> list[tuple[str, object, int | None]]:
@@ -366,6 +361,54 @@ class TestPrepareForRunMultiDomain:
         assert any(f"trigger:{seeded.trigger.id}:a.com" in k for k in keys)
         assert any(f"trigger:{seeded.trigger.id}:b.com" in k for k in keys)
 
+    def test_multi_binding_shares_run_user_token_and_writes_run_binding_once(self, seeded):
+        """决策 7 R2 修订:同一 run 内多个 active binding 共享同一个 run_user_token;
+        run_binding 只在循环外统一写一次,items_by_domain 聚合所有注入域。
+
+        背景:旧实现 per-binding 各生成一份 token + per-binding 覆盖写 run_binding,
+        agent_node 拿到的 token 只能解开 last binding 的 login_state,其余 evict.token_mismatch。
+        """
+        from extensions.ext_redis import redis_client as redis_mock
+
+        active_a = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="a.com",
+        )
+        active_b = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            trigger_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="b.com",
+        )
+        seeded.session.add_all([active_a, active_b])
+        seeded.session.flush()
+
+        redis_mock.set.reset_mock()
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            trigger_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is True
+        assert result.active_count == 2
+        assert result.run_user_token is not None
+
+        # ── run_binding 只写一次,聚合 items_by_domain + binding_ids ──
+        run_binding_calls = [call for call in redis_mock.set.call_args_list if "run_binding:" in str(call.args[0])]
+        assert len(run_binding_calls) == 1, f"run_binding should be written exactly once, got {len(run_binding_calls)}"
+        raw_value = run_binding_calls[0].args[1]
+        parsed = json.loads(raw_value)
+        assert parsed["source"] == "trigger_login_binding"
+        assert parsed["user_token"] == result.run_user_token
+        assert sorted(parsed["items_by_domain"].keys()) == ["a.com", "b.com"]
+        assert sorted(parsed["binding_ids"]) == sorted([str(active_a.id), str(active_b.id)])
+        assert parsed["trigger_id"] == seeded.trigger.id
+
 
 # ─────── prepare_for_run: 命名空间隔离(决策 7)───────
 
@@ -400,7 +443,9 @@ class TestPrepareForRunNamespace:
         assert web_keys == []
 
     def test_run_binding_value_has_source_binding_trigger(self, seeded):
-        """run_binding value 含 source / binding_id / trigger_id / items_by_domain (契约 §7.2)。"""
+        """run_binding value 含 source / binding_ids / trigger_id / items_by_domain (契约 §7.2, 决策 7 R2 修订)。"""
+        # 决策 7 R2 修订:同 run 共享 run_user_token,一次写 run_binding;
+        # 字段从 binding_id 单值改为 binding_ids 列表,覆盖本 run 全部注入 binding。
         from extensions.ext_redis import redis_client as redis_mock
 
         binding = _make_binding(
@@ -429,12 +474,13 @@ class TestPrepareForRunNamespace:
         raw_value = run_binding_call.args[1]
         parsed = json.loads(raw_value)
         assert parsed["source"] == "trigger_login_binding"
-        assert parsed["binding_id"] == binding.id
+        assert parsed["binding_ids"] == [str(binding.id)]
         assert parsed["trigger_id"] == seeded.trigger.id
         assert "items_by_domain" in parsed
         assert "example.com" in parsed["items_by_domain"]
         # user_token 非空且随机
-        assert isinstance(parsed.get("user_token"), str) and len(parsed["user_token"]) > 20
+        assert isinstance(parsed.get("user_token"), str)
+        assert len(parsed["user_token"]) > 20
 
 
 # ─────── prepare_for_run: 日志安全(决策 8)───────
@@ -472,9 +518,7 @@ class TestLoggerSafety:
             )
         # 只关心我们 service 的 logger;不动 login_forward_store 内部
         service_log_records = [
-            r
-            for r in caplog.records
-            if r.name.startswith("services.trigger.trigger_login_binding_crypto_service")
+            r for r in caplog.records if r.name.startswith("services.trigger.trigger_login_binding_crypto_service")
         ]
         all_text = "\n".join(r.getMessage() for r in service_log_records)
         for token in self.SENSITIVE_TOKENS:
@@ -561,6 +605,4 @@ class TestCleanupRunScopedKeys:
         deleted_keys = [str(c.args[0]) for c in redis_mock.delete.call_args_list]
         assert any("run_binding:" in k for k in deleted_keys)
         # idx 键存在则 domain 一一删
-        assert any(
-            f"login_state:{seeded.tenant_id}:{trigger_user_segment}:example.com" in k for k in deleted_keys
-        )
+        assert any(f"login_state:{seeded.tenant_id}:{trigger_user_segment}:example.com" in k for k in deleted_keys)
