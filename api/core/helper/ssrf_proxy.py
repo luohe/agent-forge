@@ -122,11 +122,25 @@ def _create_proxy_mounts(verify: bool) -> dict[str, httpx.HTTPTransport]:
 
 
 def _build_ssrf_client(verify: bool) -> httpx.Client:
+    """构造独立 SSRF 客户端(不走 make_request 的调用方共用此入口)。
+
+    原本不传 timeout,httpx 库默认 connect/read/write/pool 各 5s。
+    让 login_forward / 直连 _get_ssrf_client 的调用方也能感知 SSRF_DEFAULT_*_TIME_OUT,
+    保持与 make_request 同一超时策略(TRD §5/§8)。
+    """
+    timeout = httpx.Timeout(
+        timeout=dify_config.SSRF_DEFAULT_TIME_OUT,
+        connect=dify_config.SSRF_DEFAULT_CONNECT_TIME_OUT,
+        read=dify_config.SSRF_DEFAULT_READ_TIME_OUT,
+        write=dify_config.SSRF_DEFAULT_WRITE_TIME_OUT,
+    )
+
     if dify_config.SSRF_PROXY_ALL_URL:
         return httpx.Client(
             proxy=dify_config.SSRF_PROXY_ALL_URL,
             verify=verify,
             limits=_SSRF_CLIENT_LIMITS,
+            timeout=timeout,
         )
 
     if dify_config.SSRF_PROXY_HTTP_URL and dify_config.SSRF_PROXY_HTTPS_URL:
@@ -134,9 +148,10 @@ def _build_ssrf_client(verify: bool) -> httpx.Client:
             mounts=_create_proxy_mounts(verify=verify),
             verify=verify,
             limits=_SSRF_CLIENT_LIMITS,
+            timeout=timeout,
         )
 
-    return httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS)
+    return httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS, timeout=timeout)
 
 
 def _get_ssrf_client(ssl_verify_enabled: bool) -> httpx.Client:

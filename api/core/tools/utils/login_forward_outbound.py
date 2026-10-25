@@ -268,10 +268,11 @@ def perform_login_forward_request(
     target_path = str(httpx.URL(url).path or "/")
     route = _proxy_route_summary()
     logger.info(
-        "login-forward begin tool=%s url=%s route=%s timeout=httpx-default-5s backoff=%.1fs*x",
+        "login-forward begin tool=%s url=%s route=%s read_timeout=%ss backoff=%.1fs*x",
         ctx.tool_key,
         url,
         route,
+        ssrf_proxy.dify_config.SSRF_DEFAULT_READ_TIME_OUT,
         _BACKOFF_FACTOR,
     )
 
