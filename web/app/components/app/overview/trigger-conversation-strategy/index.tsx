@@ -18,6 +18,7 @@ import type {
 } from '@/service/use-tools'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   Select,
   SelectContent,
@@ -99,6 +100,73 @@ export function conversationStrategyToPatch(
 
 type SourceRow = NonNullable<ConversationStrategyPatch['conversation_key_extractor']>['sources'][number]
 
+/** python sdk 示例 — 与 api/core/plugin/entities/request.py::TriggerConversation 同步,改动需手工同步俩处。 */
+const PLUGIN_PROTOCOL_CODE = `conversation = TriggerConversation(
+    key="issue:42",        # 必填: 会话锚点, 粒度由 plugin 定
+    continue_hint=True,    # 可选: False = 强制每次新建
+)` as const
+
+/** plugin trigger 专属的协议参考 popover;开发者在配置页就能翻到接口契约。 */
+function PluginProtocolTip() {
+  const { t } = useTranslation()
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        aria-label={t(($) => $['overview.triggerInfo.continuity.pluginProtocolAria'], { ns: 'appOverview' })}
+        render={(
+          <button
+            type="button"
+            className="inline-flex items-center text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:text-text-secondary"
+          />
+        )}
+      >
+        <span aria-hidden className="i-ri-information-line size-3.5" />
+      </PopoverTrigger>
+      <PopoverContent
+        placement="right"
+        popupClassName="max-w-md rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4 shadow-lg"
+      >
+        <div className="flex flex-col gap-2 text-xs text-text-secondary">
+          <div className="system-xs-semibold text-text-primary">
+            {t(($) => $['overview.triggerInfo.continuity.pluginProtocolTitle'], { ns: 'appOverview' })}
+          </div>
+          <pre className="overflow-x-auto rounded-md bg-components-input-bg-normal p-2 font-mono text-[11px] leading-snug text-text-secondary">
+            {PLUGIN_PROTOCOL_CODE}
+          </pre>
+          <div>
+            <div className="system-xs-semibold text-text-primary">
+              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorHeading'], { ns: 'appOverview' })}
+            </div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <li>
+                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorResume'], { ns: 'appOverview' })}
+              </li>
+              <li>
+                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorSkip'], { ns: 'appOverview' })}
+              </li>
+              <li>
+                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorNone'], { ns: 'appOverview' })}
+              </li>
+            </ul>
+          </div>
+          <div>
+            <div className="system-xs-semibold text-text-primary">
+              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolNamespaceHeading'], { ns: 'appOverview' })}
+            </div>
+            <div className="mt-1 font-mono text-[11px] text-text-secondary">
+              {'{provider}::{trigger_id}::{key}'}
+            </div>
+            <div className="mt-0.5 text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolNamespaceDesc'], { ns: 'appOverview' })}
+            </div>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export function ConversationStrategyEditor({ triggerType, value, onChange }: EditorProps) {
   const { t } = useTranslation()
   // plugin 源不允许按字段分对话(没有 webhook payload 上下文);plugin 自治靠 TriggerConversation
@@ -176,8 +244,9 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
 
   return (
     <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
-      <label className="block text-xs font-medium text-text-tertiary">
+      <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
         {t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], { ns: 'appOverview' })}
+        {triggerType === 'trigger-plugin' && <PluginProtocolTip />}
       </label>
 
       {/*
