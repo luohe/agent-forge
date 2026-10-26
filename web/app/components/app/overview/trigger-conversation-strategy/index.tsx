@@ -24,7 +24,6 @@ import {
   SelectItem,
   SelectItemText,
   SelectTrigger,
-  SelectValue,
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -158,7 +157,11 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
         onValueChange={(v) => setMode((v as ConversationMode) ?? 'none')}
       >
         <SelectTrigger className="w-full">
-          <SelectValue />
+          {value.mode === 'trigger'
+            ? t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })
+            : value.mode === 'extract'
+              ? t(($) => $['overview.triggerInfo.continuity.modeExtract'], { ns: 'appOverview' })
+              : t(($) => $['overview.triggerInfo.continuity.modeNone'], { ns: 'appOverview' })}
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="none">
@@ -209,7 +212,9 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
                 onValueChange={(v) => updateSource(idx, { type: v as SourceRow['type'] })}
               >
                 <SelectTrigger className="w-32">
-                  <SelectValue />
+                  {t(($) => $[`overview.triggerInfo.continuity.extractSourceType.${source.type}`], {
+                    ns: 'appOverview',
+                  })}
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="body">
@@ -277,7 +282,9 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
             </span>
             <Select value={value.extractor.fallback ?? 'new_session'} onValueChange={setFallback}>
               <SelectTrigger className="w-56">
-                <SelectValue />
+                {(value.extractor.fallback ?? 'new_session') === 'trigger'
+                  ? t(($) => $['overview.triggerInfo.continuity.fallbackTrigger'], { ns: 'appOverview' })
+                  : t(($) => $['overview.triggerInfo.continuity.fallbackNewSession'], { ns: 'appOverview' })}
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="trigger">
