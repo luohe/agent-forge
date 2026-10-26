@@ -205,7 +205,7 @@
   "overview.triggerInfo.continuity.modeExtract": "按字段分对话",
   "overview.triggerInfo.continuity.modeExtractTip": "按 webhook payload 中抽取的字段把触发划分到不同的会话。",
   "overview.triggerInfo.continuity.modePlugin": "由插件决定",
-  "overview.triggerInfo.continuity.modePluginTip": "插件在 invoke 响应里返回 TriggerConversation(key, continue_hint);平台按 {provider}::{trigger_id}::{key} 命名空间隔离。continue_hint=false 表示跳过 resume,每次新建。",
+  "overview.triggerInfo.continuity.modePluginTip": "插件可在 invoke 响应里返回 TriggerConversation(key, continue_hint);plugin 返回时优先 (按 {provider}::{trigger_id}::{key} 命名空间隔离),否则按上方选择运行。",
   "overview.triggerInfo.continuity.extractSources": "抽取规则",
   "overview.triggerInfo.continuity.extractSourceType.body": "Body 字段",
   "overview.triggerInfo.continuity.extractSourceType.query": "Query 参数",

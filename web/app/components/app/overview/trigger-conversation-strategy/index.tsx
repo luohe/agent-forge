@@ -190,14 +190,17 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
         </SelectContent>
       </Select>
 
-      <div className="system-xs-regular text-text-tertiary">
-        {triggerType === 'trigger-plugin' && value.mode === 'none'
-          ? t(($) => $['overview.triggerInfo.continuity.modePluginTip'], { ns: 'appOverview' })
-          : value.mode === 'trigger'
+      <div className="system-xs-regular flex flex-col gap-1 text-text-tertiary">
+        <div>
+          {value.mode === 'trigger'
             ? t(($) => $['overview.triggerInfo.continuity.modeTriggerTip'], { ns: 'appOverview' })
             : value.mode === 'extract'
               ? t(($) => $['overview.triggerInfo.continuity.modeExtractTip'], { ns: 'appOverview' })
               : t(($) => $['overview.triggerInfo.continuity.modeNoneTip'], { ns: 'appOverview' })}
+        </div>
+        {triggerType === 'trigger-plugin' && (
+          <div>{t(($) => $['overview.triggerInfo.continuity.modePluginTip'], { ns: 'appOverview' })}</div>
+        )}
       </div>
 
       {allowExtract && value.mode === 'extract' && (
