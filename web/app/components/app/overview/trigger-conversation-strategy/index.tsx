@@ -158,26 +158,38 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
         {t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], { ns: 'appOverview' })}
       </label>
 
+      {/*
+        plugin 触发器专属:Select label / tip 都换成"由插件决定 + 兜底"叙事,
+        把"插件自治优先"在 label 层直接说出来,避免分开两行产生决策权混淆。
+      */}
       <Select
         value={value.mode}
         onValueChange={(v) => setMode((v as ConversationMode) ?? 'none')}
       >
         <SelectTrigger className="w-full">
-          {value.mode === 'trigger'
-            ? t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })
-            : value.mode === 'extract'
-              ? t(($) => $['overview.triggerInfo.continuity.modeExtract'], { ns: 'appOverview' })
-              : t(($) => $['overview.triggerInfo.continuity.modeNone'], { ns: 'appOverview' })}
+          {triggerType === 'trigger-plugin'
+            ? value.mode === 'trigger'
+              ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginLabel'], { ns: 'appOverview' })
+              : t(($) => $['overview.triggerInfo.continuity.modeNonePluginLabel'], { ns: 'appOverview' })
+            : value.mode === 'trigger'
+              ? t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })
+              : value.mode === 'extract'
+                ? t(($) => $['overview.triggerInfo.continuity.modeExtract'], { ns: 'appOverview' })
+                : t(($) => $['overview.triggerInfo.continuity.modeNone'], { ns: 'appOverview' })}
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="none">
             <SelectItemText>
-              {t(($) => $['overview.triggerInfo.continuity.modeNone'], { ns: 'appOverview' })}
+              {triggerType === 'trigger-plugin'
+                ? t(($) => $['overview.triggerInfo.continuity.modeNonePluginLabel'], { ns: 'appOverview' })
+                : t(($) => $['overview.triggerInfo.continuity.modeNone'], { ns: 'appOverview' })}
             </SelectItemText>
           </SelectItem>
           <SelectItem value="trigger">
             <SelectItemText>
-              {t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })}
+              {triggerType === 'trigger-plugin'
+                ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginLabel'], { ns: 'appOverview' })
+                : t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })}
             </SelectItemText>
           </SelectItem>
           {allowExtract && (
@@ -191,16 +203,23 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
       </Select>
 
       <div className="system-xs-regular flex flex-col gap-1 text-text-tertiary">
-        <div>
-          {value.mode === 'trigger'
-            ? t(($) => $['overview.triggerInfo.continuity.modeTriggerTip'], { ns: 'appOverview' })
-            : value.mode === 'extract'
-              ? t(($) => $['overview.triggerInfo.continuity.modeExtractTip'], { ns: 'appOverview' })
-              : t(($) => $['overview.triggerInfo.continuity.modeNoneTip'], { ns: 'appOverview' })}
-        </div>
-        {triggerType === 'trigger-plugin' && (
-          <div>{t(($) => $['overview.triggerInfo.continuity.modePluginTip'], { ns: 'appOverview' })}</div>
-        )}
+        {triggerType === 'trigger-plugin'
+          ? (
+              <div>
+                {value.mode === 'trigger'
+                  ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginTip'], { ns: 'appOverview' })
+                  : t(($) => $['overview.triggerInfo.continuity.modeNonePluginTip'], { ns: 'appOverview' })}
+              </div>
+            )
+          : (
+              <div>
+                {value.mode === 'trigger'
+                  ? t(($) => $['overview.triggerInfo.continuity.modeTriggerTip'], { ns: 'appOverview' })
+                  : value.mode === 'extract'
+                    ? t(($) => $['overview.triggerInfo.continuity.modeExtractTip'], { ns: 'appOverview' })
+                    : t(($) => $['overview.triggerInfo.continuity.modeNoneTip'], { ns: 'appOverview' })}
+              </div>
+            )}
       </div>
 
       {allowExtract && value.mode === 'extract' && (
