@@ -119,11 +119,29 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
   const setExtractor = (next: ConversationStrategyValue['extractor']) =>
     onChange({ ...value, extractor: next })
 
-  const addSource = () =>
+  /**
+   * template 自动填充规则:
+   * - sources < 2 → 清空(单 source 用不上拼接)
+   * - template 为空 → 填默认拼接 `{1}:{2}:...`
+   * - template 是"纯默认形态"(只含 {N}: 分隔符)→ 重写为当前 sources 数量的默认拼接
+   * - 其他(用户手动改过)→ 保留
+   */
+  const autoExtendTemplate = (sources: SourceRow[], currentTpl: string | undefined): string | undefined => {
+    if (sources.length < 2) return undefined
+    const defaultTpl = Array.from({ length: sources.length }, (_, i) => `{${i + 1}}`).join(':')
+    if (!currentTpl || currentTpl.trim() === '') return defaultTpl
+    const isDefaultForm = /^\{\d+\}(:\{\d+\})*$/.test(currentTpl.trim())
+    return isDefaultForm ? defaultTpl : currentTpl
+  }
+
+  const addSource = () => {
+    const nextSources = [...value.extractor.sources, { type: 'body' as const, path: '' }]
     setExtractor({
       ...value.extractor,
-      sources: [...value.extractor.sources, { type: 'body', path: '' }],
+      sources: nextSources,
+      template: autoExtendTemplate(nextSources, value.extractor.template),
     })
+  }
 
   const updateSource = (idx: number, patch: Partial<SourceRow>) => {
     const next = value.extractor.sources.slice()
@@ -141,7 +159,11 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
   const removeSource = (idx: number) => {
     const next = value.extractor.sources.slice()
     next.splice(idx, 1)
-    setExtractor({ ...value.extractor, sources: next })
+    setExtractor({
+      ...value.extractor,
+      sources: next,
+      template: autoExtendTemplate(next, value.extractor.template),
+    })
   }
 
   const setFallback = (fb: string | null) =>
