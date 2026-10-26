@@ -74,17 +74,21 @@ export function conversationStrategyToPatch(
   const patch: ConversationStrategyPatch = {}
   patch.conversation_key_mode = value.mode
   if (value.mode === 'extract' && triggerType === 'trigger-webhook') {
-    // 过滤掉空 source(没填 path/name 的)
-    const cleaned = {
-      sources: value.extractor.sources.filter((s) => {
-        if (s.type === 'body') return !!(s.path && s.path.trim())
-        return !!(s.name && s.name.trim())
-      }),
+    // 过滤掉空 source(没填 path/name 的);template 仅在 ≥2 个有效 source 时才有意义
+    const sources = value.extractor.sources.filter((s) => {
+      if (s.type === 'body') return !!(s.path && s.path.trim())
+      return !!(s.name && s.name.trim())
+    })
+    const cleaned: NonNullable<ConversationStrategyPatch['conversation_key_extractor']> = {
+      sources,
       fallback: value.extractor.fallback ?? 'new_session',
     }
+    const tpl = value.extractor.template?.trim()
+    if (sources.length >= 2 && tpl) cleaned.template = tpl
     patch.conversation_key_extractor = cleaned
-  } else if (value.mode !== 'extract') {
-    // 显式清空,避免编辑时旧 extractor 残留干扰
+  } else {
+    // 兜底分支:mode ≠ extract(显式清空残留);或 mode = extract 但 trigger 不支持
+    // extractor(schedule/plugin),此时也清空避免脏数据残留。
     patch.conversation_key_extractor = null
   }
   if (value.continuityWindow && value.continuityWindow > 0)
@@ -145,6 +149,8 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
       ...value.extractor,
       fallback: (fb === 'trigger' ? 'trigger' : 'new_session') as 'trigger' | 'new_session',
     })
+
+  const setTemplate = (tpl: string) => setExtractor({ ...value.extractor, template: tpl })
 
   return (
     <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
@@ -275,6 +281,29 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
               </Button>
             </div>
           ))}
+
+          {value.extractor.sources.length >= 2 && (
+            <div className="flex flex-col gap-1">
+              <label className="block text-xs font-medium text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.continuity.extractTemplateLabel'], {
+                  ns: 'appOverview',
+                })}
+              </label>
+              <Input
+                value={value.extractor.template ?? ''}
+                onChange={(e) => setTemplate(e.target.value)}
+                placeholder={t(
+                  ($) => $['overview.triggerInfo.continuity.extractTemplatePlaceholder'],
+                  { ns: 'appOverview' },
+                )}
+              />
+              <span className="system-xs-regular text-text-tertiary">
+                {t(($) => $['overview.triggerInfo.continuity.extractTemplateTip'], {
+                  ns: 'appOverview',
+                })}
+              </span>
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <span className="text-xs text-text-tertiary">
