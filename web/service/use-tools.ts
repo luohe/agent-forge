@@ -298,6 +298,21 @@ export const useInvalidateRAGRecommendedPlugins = () => {
   }
 }
 
+// trigger-session-continuity P1: 会话策略 patch。None=不改;"none"/{}/0=清空。
+export type ConversationStrategyPatch = {
+  conversation_key_mode?: 'none' | 'trigger' | 'extract' | null
+  conversation_key_extractor?: {
+    sources: Array<{
+      type: 'body' | 'header' | 'query'
+      path?: string
+      name?: string
+    }>
+    fallback?: 'none' | 'trigger' | 'new_session'
+    template?: string
+  } | null
+  continuity_window_seconds?: number | null
+}
+
 // App Triggers API hooks
 export type AppTrigger = {
   id: string
@@ -328,6 +343,10 @@ export type AppTrigger = {
   prompt?: string | null
   // plugin trigger single-event scope (null/absent = listen to all events)
   event_name?: string | null
+  // trigger-session-continuity P1: 会话策略(backend None=默认值)
+  conversation_key_mode?: 'none' | 'trigger' | 'extract' | null
+  conversation_key_extractor?: ConversationStrategyPatch['conversation_key_extractor']
+  continuity_window_seconds?: number | null
 }
 
 export const useAppTriggers = (
@@ -419,6 +438,7 @@ export const useUpdateSchedule = () => {
         monthly_days?: (number | 'last')[]
       }
       prompt?: string
+      conversationStrategy?: ConversationStrategyPatch
     }) => {
       const {
         appId,
@@ -430,6 +450,7 @@ export const useUpdateSchedule = () => {
         frequency,
         visualConfig,
         prompt,
+        conversationStrategy,
       } = payload
       return put<AppTrigger>(`/apps/${appId}/triggers/schedule/${scheduleId}`, {
         body: {
@@ -440,6 +461,7 @@ export const useUpdateSchedule = () => {
           frequency,
           visual_config: visualConfig,
           prompt,
+          ...(conversationStrategy ?? {}),
         },
       })
     },
@@ -479,12 +501,14 @@ export const useUpdateWebhook = () => {
       webhookId: string
       title?: string
       prompt?: string
+      conversationStrategy?: ConversationStrategyPatch
     }) => {
-      const { appId, webhookId, title, prompt } = payload
+      const { appId, webhookId, title, prompt, conversationStrategy } = payload
       return put<AppTrigger>(`/apps/${appId}/triggers/webhook/${webhookId}`, {
         body: {
           title,
           prompt,
+          ...(conversationStrategy ?? {}),
         },
       })
     },
@@ -533,13 +557,15 @@ export const useUpdatePluginTrigger = () => {
       title?: string
       prompt?: string
       eventName?: string | null
+      conversationStrategy?: ConversationStrategyPatch
     }) => {
-      const { appId, triggerId, title, prompt, eventName } = payload
+      const { appId, triggerId, title, prompt, eventName, conversationStrategy } = payload
       return put<AppTrigger>(`/apps/${appId}/triggers/plugin/${triggerId}`, {
         body: {
           title,
           prompt,
           ...(eventName !== undefined ? { event_name: eventName || null } : {}),
+          ...(conversationStrategy ?? {}),
         },
       })
     },

@@ -75,7 +75,28 @@ class ScheduleCreatePayload(BaseModel):
     prompt: str = Field(..., description="Agent instruction text (required)")
 
 
-class ScheduleUpdatePayload(BaseModel):
+class ConversationStrategyMixin(BaseModel):
+    """trigger-session-continuity P1: 会话策略字段(reusable across update payloads).
+
+    三列一起持久化到 ``AppTrigger``,NULL 视为默认("none" / 1800s)。
+    """
+
+    conversation_key_mode: Literal["none", "trigger", "extract"] | None = Field(
+        default=None,
+        description=(
+            'Conversation key mode: "none" (per-trigger-new) / "trigger" '
+            '(one main thread) / "extract" (webhook jsonpath)'
+        ),
+    )
+    conversation_key_extractor: dict[str, Any] | None = Field(
+        default=None, description="Webhook extractor DSL {sources[], fallback, template?}"
+    )
+    continuity_window_seconds: int | None = Field(
+        default=None, description="Reverse-lookup window, NULL treated as 1800"
+    )
+
+
+class ScheduleUpdatePayload(ConversationStrategyMixin):
     cron_expression: str | None = Field(default=None, description="Five-field cron expression")
     timezone: str | None = Field(default=None, description="Timezone for cron evaluation")
     title: str | None = Field(default=None, description="Schedule trigger title")
@@ -93,7 +114,7 @@ class WebhookCreatePayload(BaseModel):
     prompt: str = Field(..., description="Agent instruction text (required)")
 
 
-class WebhookUpdatePayload(BaseModel):
+class WebhookUpdatePayload(ConversationStrategyMixin):
     title: str | None = Field(default=None, description="Webhook trigger title")
     prompt: str | None = Field(default=None, description="Agent instruction text")
 
@@ -107,7 +128,7 @@ class PluginTriggerCreatePayload(BaseModel):
     event_name: str | None = Field(default=None, description="Subscription event name to scope to")
 
 
-class PluginTriggerUpdatePayload(BaseModel):
+class PluginTriggerUpdatePayload(ConversationStrategyMixin):
     title: str | None = Field(default=None, description="Plugin trigger title")
     prompt: str | None = Field(default=None, description="Agent instruction template")
     # partial update: None leaves the field unchanged, "" clears it back to "all events"
@@ -138,6 +159,10 @@ class AppTriggerResponse(ResponseModel):
     prompt: str | None = None
     # plugin binding single-event scope (None = all events)
     event_name: str | None = None
+    # trigger-session-continuity P1
+    conversation_key_mode: str | None = None
+    conversation_key_extractor: dict[str, Any] | None = None
+    continuity_window_seconds: int | None = None
 
 
 register_schema_models(
@@ -150,6 +175,7 @@ register_schema_models(
     PluginTriggerCreatePayload,
     PluginTriggerUpdatePayload,
     AppTriggerResponse,
+    ConversationStrategyMixin,
 )
 
 
@@ -169,6 +195,10 @@ def _serialize_trigger(
         "created_at": to_timestamp(trigger.created_at) if trigger.created_at else None,
         "updated_at": to_timestamp(trigger.updated_at) if trigger.updated_at else None,
         "source_id": trigger.source_id,
+        # trigger-session-continuity P1: 会话策略(set=None 时前端走默认 1800s/none)
+        "conversation_key_mode": trigger.conversation_key_mode,
+        "conversation_key_extractor": trigger.conversation_key_extractor,
+        "continuity_window_seconds": trigger.continuity_window_seconds,
     }
 
     if webhook is not None:
@@ -427,6 +457,7 @@ class AppScheduleTriggerItemController(Resource):
             raise NotFound("Trigger not found")
         if payload.title is not None:
             trigger.title = payload.title
+        _apply_conversation_strategy(trigger, payload)
         db.session.commit()
         return _serialize_trigger(trigger, webhook=None, schedule=schedule)
 
@@ -518,6 +549,8 @@ class AppWebhookTriggerItemController(Resource):
         trigger = _find_trigger_by_source(current_tenant_id, app_model.id, str(webhook_id))
         if trigger is None:
             raise NotFound("Trigger not found")
+        _apply_conversation_strategy(trigger, payload)
+        db.session.commit()
         return _serialize_trigger(trigger, webhook=webhook, schedule=None)
 
     @console_ns.doc("delete_webhook_trigger")
@@ -543,6 +576,23 @@ class AppWebhookTriggerItemController(Resource):
             raise NotFound("Webhook not found")
         db.session.commit()
         return "", 204
+
+
+def _apply_conversation_strategy(trigger: AppTrigger, payload: ConversationStrategyMixin) -> None:
+    """trigger-session-continuity P1: 把 update payload 中的会话策略字段写入 AppTrigger。
+
+    None 表示不改变;显式 "none" / {} / 0 表示清空或归位默认。
+    """
+    if payload.conversation_key_mode is not None:
+        trigger.conversation_key_mode = (
+            None if payload.conversation_key_mode == "none" else payload.conversation_key_mode
+        )
+    if payload.conversation_key_extractor is not None:
+        trigger.conversation_key_extractor = payload.conversation_key_extractor
+    if payload.continuity_window_seconds is not None:
+        trigger.continuity_window_seconds = (
+            None if payload.continuity_window_seconds <= 0 else payload.continuity_window_seconds
+        )
 
 
 def _find_trigger_by_source(tenant_id: str, app_id: str, source_id: str) -> AppTrigger | None:
@@ -619,6 +669,10 @@ class AppPluginTriggerItemController(Resource):
             )
         except ValueError as exc:
             raise NotFound(str(exc)) from exc
+        db.session.commit()
+        # trigger may be detached after service commit; reload and apply strategy patch.
+        trigger = db.session.get(AppTrigger, str(trigger_id)) or trigger
+        _apply_conversation_strategy(trigger, payload)
         db.session.commit()
         return _serialize_trigger(trigger, webhook=None, schedule=None)
 

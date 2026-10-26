@@ -72,6 +72,8 @@ import OnMinuteSelector from './schedule-trigger/components/on-minute-selector'
 import TimezoneSelector from './schedule-trigger/components/timezone-selector'
 import WeekdaySelector from './schedule-trigger/components/weekday-selector'
 import { LoginBindingPanel } from './trigger-login-binding'
+import { ConversationStrategyEditor, conversationStrategyFromTrigger, conversationStrategyToPatch } from './trigger-conversation-strategy'
+import type { ConversationStrategyValue } from './trigger-conversation-strategy'
 import type { TriggerEditTab } from './trigger-login-binding/trigger-edit-tabs'
 import { TriggerEditTabBar } from './trigger-login-binding/trigger-edit-tabs'
 
@@ -140,6 +142,7 @@ type ScheduleSubmitValue = {
   frequency?: ScheduleFrequency
   visualConfig?: ScheduleTriggerPayload['visual_config']
   prompt: string
+  conversationStrategy: ConversationStrategyValue
 }
 
 type ScheduleFormProps = {
@@ -153,6 +156,7 @@ type ScheduleFormProps = {
   initialCron?: string
   initialTimezone?: string
   initialPrompt?: string
+  initialStrategy?: ConversationStrategyValue
   isPending: boolean
   /** Present only when editing an existing trigger; enables the "Login state" tab. */
   appId: string
@@ -177,6 +181,7 @@ function ScheduleFormDialog({
   initialCron = '',
   initialTimezone = 'UTC',
   initialPrompt = '',
+  initialStrategy,
   isPending,
   appId,
   triggerId,
@@ -189,6 +194,9 @@ function ScheduleFormDialog({
   const [frequency, setFrequency] = React.useState<ScheduleFrequency>(initialFrequency)
   const [prompt, setPrompt] = React.useState(initialPrompt)
   const [promptError, setPromptError] = React.useState(false)
+  const [strategy, setStrategy] = React.useState<ConversationStrategyValue>(
+    initialStrategy ?? conversationStrategyFromTrigger({}),
+  )
   const [visualConfig, setVisualConfig] = React.useState<
     NonNullable<ScheduleTriggerPayload['visual_config']>
   >({
@@ -232,6 +240,7 @@ function ScheduleFormDialog({
         cronExpression: cronExpression.trim(),
         timezone: timezone_,
         prompt: prompt_,
+        conversationStrategy: strategy,
       })
     } else {
       await onSubmit({
@@ -241,6 +250,7 @@ function ScheduleFormDialog({
         frequency,
         visualConfig: buildVisualConfig(),
         prompt: prompt_,
+        conversationStrategy: strategy,
       })
     }
   }
@@ -405,6 +415,12 @@ function ScheduleFormDialog({
             )}
           </div>
 
+          <ConversationStrategyEditor
+            triggerType="trigger-schedule"
+            value={strategy}
+            onChange={setStrategy}
+          />
+
           <NextExecutionTimes data={previewPayload} />
             </>
           )}
@@ -428,9 +444,10 @@ function ScheduleFormDialog({
 type WebhookFormProps = {
   open: boolean
   onClose: () => void
-  onSubmit: (value: { title: string; prompt: string }) => Promise<void>
+  onSubmit: (value: { title: string; prompt: string; conversationStrategy?: ConversationStrategyValue }) => Promise<void>
   initialTitle?: string
   initialPrompt?: string
+  initialStrategy?: ConversationStrategyValue
   webhookUrl?: string
   isPending: boolean
   /** Present only when editing an existing trigger; enables the "Login state" tab. */
@@ -444,6 +461,7 @@ function WebhookFormDialog({
   onSubmit,
   initialTitle = '',
   initialPrompt = '',
+  initialStrategy,
   webhookUrl,
   isPending,
   appId,
@@ -453,6 +471,9 @@ function WebhookFormDialog({
   const [title, setTitle] = React.useState(initialTitle)
   const [prompt, setPrompt] = React.useState(initialPrompt)
   const [promptError, setPromptError] = React.useState(false)
+  const [strategy, setStrategy] = React.useState<ConversationStrategyValue>(
+    initialStrategy ?? conversationStrategyFromTrigger({}),
+  )
 
   const handleSubmit = async () => {
     const prompt_ = prompt.trim()
@@ -461,7 +482,7 @@ function WebhookFormDialog({
       return
     }
     setPromptError(false)
-    await onSubmit({ title: title.trim() || '', prompt: prompt_ })
+    await onSubmit({ title: title.trim() || '', prompt: prompt_, conversationStrategy: strategy })
   }
 
   const canSubmit = !isPending && prompt.trim().length > 0
@@ -545,6 +566,12 @@ function WebhookFormDialog({
               </span>
             )}
           </div>
+
+          <ConversationStrategyEditor
+            triggerType="trigger-webhook"
+            value={strategy}
+            onChange={setStrategy}
+          />
             </>
           )}
 
@@ -640,6 +667,7 @@ type PluginTriggerSubmitValue = {
   subscriptionId: string
   prompt: string
   eventName: string
+  conversationStrategy?: ConversationStrategyValue
 }
 
 type PluginTriggerFormProps = {
@@ -651,6 +679,7 @@ type PluginTriggerFormProps = {
   initialProviderName?: string
   initialPrompt?: string
   initialEventName?: string
+  initialStrategy?: ConversationStrategyValue
   isPending: boolean
   /** Present only when editing an existing trigger; enables the "Login state" tab. */
   appId: string
@@ -670,6 +699,7 @@ function PluginTriggerDialog({
   initialProviderName = '',
   initialPrompt = '',
   initialEventName = '',
+  initialStrategy,
   isPending,
   appId,
   triggerId,
@@ -680,6 +710,9 @@ function PluginTriggerDialog({
   const [prompt, setPrompt] = React.useState(initialPrompt)
   const [promptError, setPromptError] = React.useState(false)
   const [eventName, setEventName] = React.useState(initialEventName)
+  const [strategy, setStrategy] = React.useState<ConversationStrategyValue>(
+    initialStrategy ?? conversationStrategyFromTrigger({}),
+  )
 
   // Selected provider route id. In edit mode the bound trigger's `provider_name` already holds
   // this exact string; in create mode it starts empty until the user picks a provider.
@@ -733,7 +766,7 @@ function PluginTriggerDialog({
       return
     }
     setPromptError(false)
-    await onSubmit({ subscriptionId, prompt: prompt_, eventName })
+    await onSubmit({ subscriptionId, prompt: prompt_, eventName, conversationStrategy: strategy })
   }
 
   const canSubmit = !isPending && !!subscriptionId && prompt.trim().length > 0
@@ -880,6 +913,12 @@ function PluginTriggerDialog({
               </span>
             )}
           </div>
+
+          <ConversationStrategyEditor
+            triggerType="trigger-plugin"
+            value={strategy}
+            onChange={setStrategy}
+          />
             </>
           )}
 
@@ -1020,7 +1059,7 @@ function TriggerCard({
 
   const onSubmitSchedule = async (value: ScheduleSubmitValue) => {
     if (!canEditApp) return
-    const { title, mode, cronExpression, timezone, frequency, visualConfig, prompt } = value
+    const { title, mode, cronExpression, timezone, frequency, visualConfig, prompt, conversationStrategy } = value
     const schedulePayload = {
       appId,
       title,
@@ -1036,6 +1075,7 @@ function TriggerCard({
         await updateSchedule({
           ...schedulePayload,
           scheduleId: editingSchedule.source_id ?? editingSchedule.id,
+          conversationStrategy: conversationStrategyToPatch('trigger-schedule', conversationStrategy),
         })
       } else {
         await createSchedule(schedulePayload)
@@ -1058,9 +1098,9 @@ function TriggerCard({
     setWebhookFormOpen(true)
   }
 
-  const onSubmitWebhook = async (value: { title: string; prompt: string }) => {
+  const onSubmitWebhook = async (value: { title: string; prompt: string; conversationStrategy?: ConversationStrategyValue }) => {
     if (!canEditApp) return
-    const { title, prompt } = value
+    const { title, prompt, conversationStrategy } = value
     try {
       if (editingWebhook) {
         await updateWebhook({
@@ -1068,6 +1108,9 @@ function TriggerCard({
           webhookId: editingWebhook.source_id ?? editingWebhook.id,
           title,
           prompt,
+          conversationStrategy: conversationStrategy
+            ? conversationStrategyToPatch('trigger-webhook', conversationStrategy)
+            : undefined,
         })
       } else {
         await createWebhook({ appId, title, prompt })
@@ -1124,9 +1167,10 @@ function TriggerCard({
     subscriptionId: string
     prompt: string
     eventName: string
+    conversationStrategy?: ConversationStrategyValue
   }) => {
     if (!canEditApp) return
-    const { subscriptionId, prompt, eventName } = value
+    const { subscriptionId, prompt, eventName, conversationStrategy } = value
     try {
       if (editingPlugin) {
         await updatePluginTrigger({
@@ -1134,6 +1178,9 @@ function TriggerCard({
           triggerId: editingPlugin.id,
           prompt,
           eventName: eventName || null,
+          conversationStrategy: conversationStrategy
+            ? conversationStrategyToPatch('trigger-plugin', conversationStrategy)
+            : undefined,
         })
       } else {
         await createPluginTrigger({ appId, subscriptionId, prompt, eventName: eventName || null })
@@ -1396,6 +1443,7 @@ function TriggerCard({
           initialCron={editingCron}
           initialTimezone={editingTimezone}
           initialPrompt={editingPrompt}
+          initialStrategy={editingSchedule ? conversationStrategyFromTrigger(editingSchedule) : undefined}
           isPending={creatingSchedule}
           appId={appId}
           triggerId={editingSchedule?.id ?? null}
@@ -1408,6 +1456,7 @@ function TriggerCard({
           onSubmit={onSubmitWebhook}
           initialTitle={editingWebhook?.title ?? ''}
           initialPrompt={editingWebhook?.prompt ?? ''}
+          initialStrategy={editingWebhook ? conversationStrategyFromTrigger(editingWebhook) : undefined}
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
           appId={appId}
@@ -1424,6 +1473,7 @@ function TriggerCard({
           initialProviderName={editingPlugin?.provider_name ?? ''}
           initialPrompt={editingPlugin?.prompt ?? ''}
           initialEventName={editingPlugin?.event_name ?? ''}
+          initialStrategy={editingPlugin ? conversationStrategyFromTrigger(editingPlugin) : undefined}
           isPending={creatingPluginTrigger || updatingPluginTrigger}
           appId={appId}
           triggerId={editingPlugin?.id ?? null}
@@ -1666,6 +1716,7 @@ function TriggerCard({
           initialCron={editingCron}
           initialTimezone={editingTimezone}
           initialPrompt={editingPrompt}
+          initialStrategy={editingSchedule ? conversationStrategyFromTrigger(editingSchedule) : undefined}
           isPending={creatingSchedule}
           appId={appId}
           triggerId={editingSchedule?.id ?? null}
@@ -1678,6 +1729,7 @@ function TriggerCard({
           onSubmit={onSubmitWebhook}
           initialTitle={editingWebhook?.title ?? ''}
           initialPrompt={editingWebhook?.prompt ?? ''}
+          initialStrategy={editingWebhook ? conversationStrategyFromTrigger(editingWebhook) : undefined}
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
           appId={appId}
@@ -1694,6 +1746,7 @@ function TriggerCard({
           initialProviderName={editingPlugin?.provider_name ?? ''}
           initialPrompt={editingPlugin?.prompt ?? ''}
           initialEventName={editingPlugin?.event_name ?? ''}
+          initialStrategy={editingPlugin ? conversationStrategyFromTrigger(editingPlugin) : undefined}
           isPending={creatingPluginTrigger || updatingPluginTrigger}
           appId={appId}
           triggerId={editingPlugin?.id ?? null}
