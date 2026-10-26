@@ -19,7 +19,7 @@
 
 所有列默认 NULL,既有行不受影响,完全向后兼容。
 
-Revision ID: a1b2c3d4e5f6
+Revision ID: a7f3c1d95e82
 Revises: 20261025trlgb
 Create Date: 2026-10-26 10:00:00.000000
 """
@@ -28,7 +28,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "a1b2c3d4e5f6"
+revision = "a7f3c1d95e82"
 down_revision = "20261025trlgb"
 branch_labels = None
 depends_on = None
