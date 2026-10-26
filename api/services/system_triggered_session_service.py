@@ -305,7 +305,7 @@ class SystemTriggeredSessionService:
                 try:
                     result = self._execute_and_consume(runtime_request, session_id, trigger_context, deadline, start)
                 except AgentServiceRunTimeoutError as exc:
-                    self._stop_timed_out_run(runtime_request, session_id, "")
+                    # _execute_and_consume 内已 stop(execution.run_id);此处不再重复 stop。
                     result = self._failed_result(session_id, "", exc, self._clock() - start)
                 except AgentServiceRunError as exc:
                     # resume 失败时归因到 resume_outcome,并降级到新建 session

@@ -98,15 +98,75 @@ def test_run_schedule_trigger_runs_once_with_expected_context(monkeypatch):
     context = args[2]
     assert context.trigger_type == "schedule"
     assert context.text == ""
-    # 决策 3 R2: session_id 由 task 入口预生成, 不再为 None
-    assert isinstance(context.session_id, str) and context.session_id
+    # P1: session_id 不在 task 入口预生成, 由 bridge 决定 (resume / 新建)
+    assert context.session_id is None
+    # 无 binding trigger (scalar side_effect 第二个返回 None) → resolver 兜底 None
+    assert context.conversation_key is None
+    assert context.continuity_window_seconds == 1800
     assert context.timeout == 600
     assert context.metadata["schedule_id"] == "schedule-1"
     assert context.metadata["cron_expression"] == "0 9 * * *"
     assert context.metadata["timezone"] == "UTC"
     assert "triggered_at" in context.metadata
+    # 决策 3 R2 hook: metadata 仍带 trigger_id 供 bridge advisory lock 使用
+    assert context.metadata["trigger_id"] == ""
 
     celery_meta = kwargs["celery_meta"]
     assert celery_meta.task_id == "celery-task-id"
     assert celery_meta.queue_name == "triggered_workflow_dispatcher"
     assert celery_meta.retry_count == 2
+
+
+def test_run_schedule_trigger_resolves_conversation_key_from_binding(monkeypatch):
+    """binding AppTrigger.conversation_key_mode='trigger' → context 拿到 trigger:<id>。"""
+    import tasks.workflow_schedule_tasks as task_module
+
+    session = MagicMock()
+    plan = MagicMock(app_id="app-1", cron_expression="0 9 * * *", timezone="UTC", prompt="hi", id=1)
+    trigger_row = MagicMock(
+        id="trigger-9",
+        conversation_key_mode="trigger",
+        continuity_window_seconds=900,
+        conversation_key_extractor=None,
+    )
+
+    session.scalar.side_effect = [plan, trigger_row]
+    session.get.return_value = MagicMock(tenant_id="tenant-1")
+    monkeypatch.setattr(task_module, "session_factory", _mock_session_factory(session))
+    monkeypatch.setattr(task_module, "_resolve_tenant_owner", lambda _session, _tenant_id: MagicMock())
+    monkeypatch.setattr(task_module.dify_config, "SCHEDULE_TRIGGER_TIMEOUT", 600)
+    service = _mock_service(monkeypatch, task_module)
+
+    _run(task_module, schedule_id="schedule-1", request=_make_request())
+
+    context = service.run.call_args.args[2]
+    assert context.conversation_key == "trigger:trigger-9"
+    assert context.continuity_window_seconds == 900
+    assert context.metadata["trigger_id"] == "trigger-9"
+
+
+def test_run_schedule_trigger_no_mode_passes_none_conversation_key(monkeypatch):
+    """binding 存在但 mode=None → resolver 兜底 None, 每次新建 session。"""
+    import tasks.workflow_schedule_tasks as task_module
+
+    session = MagicMock()
+    plan = MagicMock(app_id="app-1", cron_expression="0 9 * * *", timezone="UTC", prompt="hi", id=1)
+    trigger_row = MagicMock(
+        id="trigger-9",
+        conversation_key_mode=None,
+        continuity_window_seconds=None,  # → 兜底 1800
+        conversation_key_extractor=None,
+    )
+
+    session.scalar.side_effect = [plan, trigger_row]
+    session.get.return_value = MagicMock(tenant_id="tenant-1")
+    monkeypatch.setattr(task_module, "session_factory", _mock_session_factory(session))
+    monkeypatch.setattr(task_module, "_resolve_tenant_owner", lambda _session, _tenant_id: MagicMock())
+    monkeypatch.setattr(task_module.dify_config, "SCHEDULE_TRIGGER_TIMEOUT", 600)
+    service = _mock_service(monkeypatch, task_module)
+
+    _run(task_module, schedule_id="schedule-1", request=_make_request())
+
+    context = service.run.call_args.args[2]
+    assert context.conversation_key is None
+    assert context.continuity_window_seconds == 1800

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -136,13 +137,19 @@ class ConversationKeyResolver:
                     # 无需模板,直接取胜
                     return extracted_values[idx + 1]
 
-        # 如果有 template,把所有 source 的值都收集完
+        # 如果有 template,把所有 source 的值都收集完。
+        # template 用 1-based 位置标记 "{1}", "{2}", ... 对应 sources 声明顺序;
+        # 不走 str.format / format_map(不接受数字 key),只做受限字符串替换:
+        # "{N}" -> str(extracted_values[N]);"{N.xxx}" 等复杂表达式不支持。
         if template and extracted_values:
-            try:
-                return template.format(**{str(k): v for k, v in extracted_values.items()})
-            except (KeyError, IndexError) as e:
-                logger.warning("webhook extractor template %r failed: %s", template, e)
+            rendered = template
+            for k, v in extracted_values.items():
+                rendered = rendered.replace("{" + str(k) + "}", v)
+            # 替换后还有未配对的大括号,视为模板非法
+            if re.search(r"\{[^{}]*\}", rendered):
+                logger.warning("webhook extractor template %r has unresolved markers", template)
                 return None
+            return rendered or None
 
         return None
 

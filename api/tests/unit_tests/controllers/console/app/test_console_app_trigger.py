@@ -42,6 +42,10 @@ def _trigger_row(**overrides) -> SimpleNamespace:
         "status": AppTriggerStatus.ENABLED,
         "created_at": _UTC,
         "updated_at": _UTC,
+        # trigger-session-continuity P1 三列
+        "conversation_key_mode": None,
+        "conversation_key_extractor": None,
+        "continuity_window_seconds": None,
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)

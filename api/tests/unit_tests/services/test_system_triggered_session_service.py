@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent, RuntimeRole, RuntimeStreamItem
 from models.account import AccountStatus, TenantAccountRole
 from models.enums import WorkflowTriggerStatus
-from services.agent_service_api_service import AgentServiceRunTimeoutError
+from services.agent_service_api_service import AgentServiceRunError, AgentServiceRunTimeoutError
 from services.system_triggered_session_service import (
     CeleryMeta,
     SystemTriggeredSessionService,
@@ -108,7 +108,6 @@ class TestSystemRuntimeRequest:
         [AccountStatus.PENDING, AccountStatus.UNINITIALIZED, AccountStatus.BANNED, AccountStatus.CLOSED],
     )
     def test_non_active_account_raises_principal_unavailable(self, status):
-        from services.agent_service_api_service import AgentServiceRunError
 
         with pytest.raises(AgentServiceRunError) as exc_info:
             _system_runtime_request(_app(), _account(status))
@@ -130,7 +129,6 @@ class TestResolveTenantOwner:
         assert result.id == "owner-1"
 
     def test_no_owner_raises_principal_unavailable(self):
-        from services.agent_service_api_service import AgentServiceRunError
 
         session = Mock()
         session.scalar.return_value = None
@@ -140,7 +138,6 @@ class TestResolveTenantOwner:
         assert exc_info.value.code == "principal_unavailable"
 
     def test_owner_account_missing_raises_principal_unavailable(self):
-        from services.agent_service_api_service import AgentServiceRunError
 
         session = Mock()
         session.scalar.return_value = _join(TenantAccountRole.OWNER)
@@ -322,3 +319,311 @@ class TestSystemTriggeredSessionService:
 
         written = db_session.add.call_args.args[0]
         assert written.status.value == "failed"
+
+
+class TestBridgeContinuity:
+    """trigger-session-continuity P1: bridge.run() 的 resume / 降级 / 归因路径。"""
+
+    def _service(self, facade, factory):
+        return SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+    def _ctx(self, **kwargs):
+        defaults = {
+            "trigger_type": "schedule",
+            "text": "hello",
+            "metadata": {"trigger_id": "tid-1"},
+            "timeout": 60.0,
+        }
+        defaults.update(kwargs)
+        return TriggerContext(**defaults)
+
+    def test_no_conversation_key_marks_failed_no_hint(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        result = service.run(_app(), _account(), self._ctx(conversation_key=None))
+
+        assert result.resume_attempted is False
+        assert result.resume_outcome == "failed_no_hint"
+        facade.create_session.assert_called_once()
+        written = db_session.add.call_args.args[0]
+        assert written.resume_attempted is False
+        assert written.resume_outcome == "failed_no_hint"
+        assert written.conversation_key is None
+
+    def test_conversation_key_resumes_last_session(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value="sess-prev",
+        ) as find_mock:
+            result = service.run(
+                _app(),
+                _account(),
+                self._ctx(conversation_key="trigger:tid-1", continuity_window_seconds=1800),
+            )
+
+        assert result.resume_attempted is True
+        assert result.resume_outcome == "success"
+        facade.create_session.assert_not_called()
+        assert facade.execute_run.call_args.args[1] == "sess-prev"
+        assert result.session_id == "sess-prev"
+        find_mock.assert_called_once()
+        assert find_mock.call_args.kwargs["within_seconds"] == 1800
+        written = db_session.add.call_args.args[0]
+        assert written.conversation_key == "trigger:tid-1"
+        assert written.resume_attempted is True
+        assert written.resume_outcome == "success"
+
+    def test_conversation_key_no_match_creates_new_with_attribution(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value=None,
+        ):
+            result = service.run(
+                _app(),
+                _account(),
+                self._ctx(conversation_key="trigger:tid-1"),
+            )
+
+        assert result.resume_attempted is True
+        assert result.resume_outcome == "failed_conversation_not_found"
+        facade.create_session.assert_called_once()
+        assert result.session_id == "session-1"
+        written = db_session.add.call_args.args[0]
+        assert written.resume_attempted is True
+        assert written.resume_outcome == "failed_conversation_not_found"
+
+    def test_lookup_exception_attributed_failed_runtime_error(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            side_effect=RuntimeError("pg down"),
+        ):
+            result = service.run(
+                _app(),
+                _account(),
+                self._ctx(conversation_key="trigger:tid-1"),
+            )
+
+        assert result.resume_attempted is True
+        assert result.resume_outcome == "failed_runtime_error"
+        facade.create_session.assert_called_once()
+        assert result.status == "succeeded"
+
+    def test_resume_failure_falls_back_to_new_session(self):
+        first = Execution([event("terminal", {"code": "session_not_found", "status": 404})], run_id="run-old")
+        second = Execution([event("terminal", {"code": "completed"})], run_id="run-new")
+        facade = Mock()
+        facade.create_session.return_value = SimpleNamespace(session_id="session-new")
+        facade.execute_run.side_effect = [first, second]
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value="sess-old",
+        ):
+            result = service.run(
+                _app(),
+                _account(),
+                self._ctx(conversation_key="trigger:tid-1"),
+            )
+
+        assert result.resume_attempted is True
+        assert result.resume_outcome == "failed_session_not_found"
+        assert result.status == "succeeded"
+        assert result.session_id == "session-new"
+        facade.create_session.assert_called_once()
+        assert facade.execute_run.call_count == 2
+        assert facade.execute_run.call_args_list[0].args[1] == "sess-old"
+        assert facade.execute_run.call_args_list[1].args[1] == "session-new"
+
+    def test_non_resume_failure_does_not_fall_back(self):
+        facade = _facade([event("terminal", {"code": "provider_error", "status": 502})])
+        factory, _ = _session_factory()
+        service = self._service(facade, factory)
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value="sess-old",
+        ):
+            result = service.run(
+                _app(),
+                _account(),
+                self._ctx(conversation_key="trigger:tid-1"),
+            )
+
+        assert result.status == "failed"
+        assert "provider_error" in result.error
+        facade.create_session.assert_not_called()
+        facade.execute_run.assert_called_once()
+
+
+class TestAdvisoryLock:
+    """决策 6: advisory lock 依赖 metadata["trigger_id"] sha256 派生的 PG bigint。"""
+
+    def _service(self, facade, factory):
+        return SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+    def test_advisory_lock_called_with_sha256_derived_bigint(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        ctx = TriggerContext(
+            trigger_type="schedule",
+            text="hello",
+            metadata={"trigger_id": "tid-42"},
+            timeout=60.0,
+        )
+        service.run(_app(), _account(), ctx)
+
+        execute_calls = [c for c in db_session.execute.call_args_list if "pg_advisory_xact_lock" in str(c.args[0])]
+        assert execute_calls, "expected pg_advisory_xact_lock call"
+        # session.execute(text(...), {"lid": lock}) — params 走 positional 而非 kwargs
+        params = execute_calls[0].args[1]
+        lid = params["lid"]
+        assert isinstance(lid, int)
+        assert -(2**63) <= lid < 2**63
+
+    def test_no_trigger_id_skips_lock(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory()
+        service = self._service(facade, factory)
+
+        ctx = TriggerContext(
+            trigger_type="schedule",
+            text="hello",
+            metadata={},
+            timeout=60.0,
+        )
+        service.run(_app(), _account(), ctx)
+
+        execute_calls = [c for c in db_session.execute.call_args_list if "pg_advisory_xact_lock" in str(c.args[0])]
+        assert not execute_calls
+
+
+class TestBridgeLoginBinding:
+    """bridge 内调 login_binding prepare/cleanup 的决策路径(决策:bridge 内调 prepare)。
+
+    patch 点: services.system_triggered_session_service.{prepare_for_run, cleanup_run_scoped_keys}
+    (bridge 在模块 import 后引用,直接 patch 模块属性即可)。
+    """
+
+    def _service(self, facade, factory):
+        return SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+    def _ctx(self, trigger_id="tid-1", **kwargs):
+        return TriggerContext(
+            trigger_type="schedule",
+            text="hello",
+            metadata={"trigger_id": trigger_id},
+            timeout=60.0,
+            **kwargs,
+        )
+
+    def test_happy_path_prepare_called_and_metadata_injected(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = self._service(facade, factory)
+
+        prep = Mock(skipped=[], ok=True, active_count=2)
+        ctx = self._ctx()
+        with (
+            patch("services.system_triggered_session_service.prepare_for_run", return_value=prep) as prepare,
+            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
+        ):
+            service.run(_app(), _account(), ctx)
+
+        # prepare 拿到的 session_id 一定是最终生效的 session_id (没有 resume 时即 facade 返回)
+        prepare.assert_called_once_with(tenant_id="tenant-1", trigger_id="tid-1", session_id="session-1")
+        # metadata.login_binding_inject 注入了 active_count
+        assert ctx.metadata["login_binding_inject"]["active_count"] == 2
+        assert ctx.metadata["login_binding_inject"]["skipped"] == []
+        # finally 块 cleanup
+        cleanup.assert_called_once_with(tenant_id="tenant-1", trigger_id="tid-1", session_id="session-1")
+
+    def test_prepare_raises_is_swallowed_and_run_proceeds(self):
+        """_prepare_login_binding 吞掉所有 prepare 异常,业务保底 (契约:登录绑定失败不阻塞 trigger)。"""
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = self._service(facade, factory)
+
+        ctx = self._ctx()
+        with (
+            patch(
+                "services.system_triggered_session_service.prepare_for_run",
+                side_effect=RuntimeError("redis down"),
+            ),
+            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
+        ):
+            result = service.run(_app(), _account(), ctx)
+
+        assert result.status == "succeeded"
+        assert "login_binding_inject" not in ctx.metadata
+        # 即便 prepare 炸了, cleanup 依然跑(finally)
+        cleanup.assert_called_once()
+
+    def test_no_trigger_id_skips_login_binding_calls(self):
+        """无 trigger_id → _prepare_login_binding 早退 None, both helpers 不被调。"""
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = self._service(facade, factory)
+
+        ctx = TriggerContext(trigger_type="schedule", text="hello", metadata={}, timeout=60.0)
+        with (
+            patch("services.system_triggered_session_service.prepare_for_run") as prepare,
+            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
+        ):
+            service.run(_app(), _account(), ctx)
+
+        prepare.assert_not_called()
+        cleanup.assert_not_called()
+
+    def test_resume_failure_cleans_old_then_prepares_new(self):
+        """resume 失败 → 旧 session cleanup 在 fallback 前先调, 新 session prepare 在新 session_id 上,
+        finally 不再重复清理旧 session (cleaned_session_ids 守护)。"""
+        first = Execution([event("terminal", {"code": "session_not_found", "status": 404})], run_id="run-old")
+        second = Execution([event("terminal", {"code": "completed"})], run_id="run-new")
+        facade = Mock()
+        facade.create_session.return_value = SimpleNamespace(session_id="session-new")
+        facade.execute_run.side_effect = [first, second]
+        factory, _ = _session_factory()
+        service = self._service(facade, factory)
+
+        ctx = self._ctx(conversation_key="trigger:tid-1")
+        with (
+            patch(
+                "services.system_triggered_session_service.find_session_by_conversation_key",
+                return_value="sess-old",
+            ),
+            patch(
+                "services.system_triggered_session_service.prepare_for_run",
+                return_value=Mock(skipped=[], ok=True, active_count=1),
+            ) as prepare,
+            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
+        ):
+            result = service.run(_app(), _account(), ctx)
+
+        assert result.status == "succeeded"
+        assert result.session_id == "session-new"
+
+        # prepare 调了 2 次:旧 sess-old 一次, 新 session-new 一次
+        prepare_calls = [c.kwargs["session_id"] for c in prepare.call_args_list]
+        assert prepare_calls == ["sess-old", "session-new"]
+
+        # cleanup 调了 2 次:fallback 内部清理 sess-old + finally 清理 session-new
+        cleanup_calls = [c.kwargs["session_id"] for c in cleanup.call_args_list]
+        assert cleanup_calls == ["sess-old", "session-new"]

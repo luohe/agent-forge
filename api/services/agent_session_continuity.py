@@ -9,12 +9,13 @@ P3 可切换读 Session Catalog,接口对外不变。
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Literal
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from libs.datetime_utils import naive_utc_now
 from models.trigger import WorkflowTriggerLog
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ def find_session_by_conversation_key(
     if not conversation_key:
         return None
 
-    cutoff = datetime.utcnow() - timedelta(seconds=within_seconds)
+    cutoff = naive_utc_now() - timedelta(seconds=within_seconds)
 
     stmt = (
         select(WorkflowTriggerLog.session_id)

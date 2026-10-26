@@ -137,3 +137,75 @@ def test_failed_last_attempt_logs_failure(monkeypatch):
     _, kwargs = service.run.call_args
     assert kwargs["log_failure"] is True
     self.retry.assert_not_called()
+
+
+def _setup_resolved_with_trigger(monkeypatch, task_module, trigger_row):
+    """scalar side_effect:webhook_trigger 命中;再返回 binding trigger_row。"""
+    session = MagicMock()
+    app = MagicMock(tenant_id="tenant-1")
+    owner = MagicMock()
+    webhook_trigger = MagicMock(app_id="app-1", webhook_id="webhook-1", prompt="")
+    session.scalar.side_effect = [webhook_trigger, trigger_row]
+    session.get.return_value = app
+    monkeypatch.setattr(task_module, "session_factory", _mock_session_factory(session))
+    monkeypatch.setattr(task_module, "_resolve_tenant_owner", lambda _session, _tenant_id: owner)
+    monkeypatch.setattr(task_module.dify_config, "WEBHOOK_TRIGGER_TIMEOUT", 300)
+    return session, app, owner
+
+
+def test_run_webhook_extractor_mode_pulls_key_from_body(monkeypatch):
+    """webhook extractor DSL: 从 body.user.id 抽取 → conversation_key=webhook:<tid>:u-42。"""
+    import tasks.webhook_tasks as task_module
+
+    trigger_row = MagicMock(
+        id="trigger-9",
+        conversation_key_mode="extract",
+        continuity_window_seconds=900,
+        conversation_key_extractor={"sources": [{"type": "body", "path": "user.id"}], "fallback": "none"},
+    )
+    _setup_resolved_with_trigger(monkeypatch, task_module, trigger_row)
+    service = _mock_service(monkeypatch, task_module, status="succeeded")
+
+    fn = task_module.run_webhook_trigger.run.__func__
+    fn(_make_self(_make_request()), "webhook-1", {"user": {"id": "u-42"}}, {})
+
+    context = service.run.call_args.args[2]
+    assert context.conversation_key == "webhook:trigger-9:u-42"
+    assert context.continuity_window_seconds == 900
+    assert context.session_id is None  # P1: session_id 由 bridge 决定
+
+
+def test_run_webhook_extractor_fallback_to_trigger(monkeypatch):
+    """extract 模式但 body 缺字段 → fallback='trigger' 时退化为 trigger:<tid>。"""
+    import tasks.webhook_tasks as task_module
+
+    trigger_row = MagicMock(
+        id="trigger-9",
+        conversation_key_mode="extract",
+        continuity_window_seconds=1800,
+        conversation_key_extractor={"sources": [{"type": "body", "path": "user.id"}], "fallback": "trigger"},
+    )
+    _setup_resolved_with_trigger(monkeypatch, task_module, trigger_row)
+    service = _mock_service(monkeypatch, task_module, status="succeeded")
+
+    fn = task_module.run_webhook_trigger.run.__func__
+    fn(_make_self(_make_request()), "webhook-1", {"other": "x"}, {})
+
+    context = service.run.call_args.args[2]
+    assert context.conversation_key == "trigger:trigger-9"
+
+
+def test_run_webhook_no_trigger_binding_yields_none_conversation_key(monkeypatch):
+    """无 binding AppTrigger 时 (scalar 第二发返回 None) → 兜底 None + 默认窗口。"""
+    import tasks.webhook_tasks as task_module
+
+    _setup_resolved_with_trigger(monkeypatch, task_module, None)
+    service = _mock_service(monkeypatch, task_module, status="succeeded")
+
+    fn = task_module.run_webhook_trigger.run.__func__
+    fn(_make_self(_make_request()), "webhook-1", {"key": "value"}, {})
+
+    context = service.run.call_args.args[2]
+    assert context.conversation_key is None
+    assert context.continuity_window_seconds == 1800
+    assert context.metadata["trigger_id"] == ""  # metadata 兜底空字符串

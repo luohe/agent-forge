@@ -225,3 +225,69 @@ class TestDispatchTriggeredWorkflow:
             subscription_id=subscription.id,
             event_name="issue.opened",
         )
+
+    def test_dispatch_forwards_provider_namespaced_conversation_key(self, subscription, app_trigger, dispatch_mocks):
+        """Plugin 自治: invoke_response.conversation.key 携带时,
+        resolver 产出 ``<provider>::<tid>::<key>`` 并交给 bridge。"""
+        app_trigger.id = "plugin-trigger-9"
+        app_trigger.conversation_key_mode = None  # plugin 自治优先
+        app_trigger.continuity_window_seconds = 900
+
+        plugin_conv = dispatch_mocks["invoke_response"].conversation = MagicMock(
+            key="issue-42",
+            continue_hint=True,
+        )
+
+        dispatch_triggered_workflow(
+            user_id="user-123",
+            subscription=subscription,
+            event_name="test_event",
+            request_id="request-123",
+        )
+
+        context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
+        assert context.conversation_key == "Test Plugin::plugin-trigger-9::issue-42"
+        assert context.continuity_window_seconds == 900
+        assert context.metadata["trigger_id"] == "plugin-trigger-9"
+        assert context.session_id is None  # session_id 由 bridge 决定
+        assert plugin_conv.continue_hint is True
+
+    def test_dispatch_plugin_continue_hint_false_yields_none(self, subscription, app_trigger, dispatch_mocks):
+        """Plugin 显式 continue_hint=False → 兜底 None (每次新建 session)。"""
+        app_trigger.id = "plugin-trigger-9"
+        app_trigger.conversation_key_mode = None
+        app_trigger.continuity_window_seconds = None  # 兜底 1800
+
+        dispatch_mocks["invoke_response"].conversation = MagicMock(
+            key="issue-42",
+            continue_hint=False,
+        )
+
+        dispatch_triggered_workflow(
+            user_id="user-123",
+            subscription=subscription,
+            event_name="test_event",
+            request_id="request-123",
+        )
+
+        context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
+        assert context.conversation_key is None
+        assert context.continuity_window_seconds == 1800
+
+    def test_dispatch_no_plugin_conversation_falls_back_to_mode(self, subscription, app_trigger, dispatch_mocks):
+        """Plugin 未返回 conversation,而 binding 选了 trigger 主线模式 → trigger:<tid>。"""
+        app_trigger.id = "plugin-trigger-9"
+        app_trigger.conversation_key_mode = "trigger"
+        app_trigger.continuity_window_seconds = None
+
+        dispatch_mocks["invoke_response"].conversation = None
+
+        dispatch_triggered_workflow(
+            user_id="user-123",
+            subscription=subscription,
+            event_name="test_event",
+            request_id="request-123",
+        )
+
+        context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
+        assert context.conversation_key == "trigger:plugin-trigger-9"

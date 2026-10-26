@@ -272,27 +272,6 @@ class WorkflowTriggerLog(TypeBase):
     workflow_run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     session_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     run_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
-    conversation_key: Mapped[str | None] = mapped_column(
-        String(255),
-        nullable=True,
-        default=None,
-        comment="Namespaced conversation key for this trigger firing (trigger-session-continuity P1)",
-    )
-    resume_attempted: Mapped[bool] = mapped_column(
-        sa.Boolean,
-        nullable=False,
-        default=False,
-        server_default=sa.false(),
-        comment="Whether resume was attempted in this firing",
-    )
-    resume_outcome: Mapped[str | None] = mapped_column(
-        String(32),
-        nullable=True,
-        default=None,
-        comment="Resume attribution enum: success / failed_no_hint / failed_conversation_not_found / "
-        "failed_session_not_found / failed_transcript_missing / failed_timeout_window / "
-        "failed_concurrency / failed_runtime_error / skipped_by_user",
-    )
     root_node_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     trigger_metadata: Mapped[str] = mapped_column(LongText, nullable=False)
     trigger_type: Mapped[str] = mapped_column(EnumText(AppTriggerType, length=50), nullable=False)
@@ -315,6 +294,30 @@ class WorkflowTriggerLog(TypeBase):
     )
     triggered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+
+    # trigger-session-continuity P1: 命名空间化的 conversation_key + resume 归因。
+    # 放在所有 default 列后面,保证 dataclass init 顺序合法(root_node_id 等 non-default 必须在前)。
+    conversation_key: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        default=None,
+        comment="Namespaced conversation key for this trigger firing (trigger-session-continuity P1)",
+    )
+    resume_attempted: Mapped[bool] = mapped_column(
+        sa.Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa.false(),
+        comment="Whether resume was attempted in this firing",
+    )
+    resume_outcome: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        default=None,
+        comment="Resume attribution enum: success / failed_no_hint / failed_conversation_not_found / "
+        "failed_session_not_found / failed_transcript_missing / failed_timeout_window / "
+        "failed_concurrency / failed_runtime_error / skipped_by_user",
+    )
 
     @property
     def created_by_account(self):
