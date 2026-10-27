@@ -12,6 +12,11 @@
  * 决定,UI 上仅做提示。extractor 在 schedule/plugin 模式下不渲染。
  *
  * 同时也编辑 ``continuity_window_seconds``(秒),空或 0 默认 1800。
+ * 窗口期编辑器:webhook/schedule 仅在 mode ≠ none 时渲染;plugin 始终渲染 ——
+ * 插件可在任何 mode 下返回 conversation.key,续跑窗口与"未提供 key 的兜底"无关。
+ * webhook extract 模式下窗口期移入抽取面板并置于 fallback 之前,避免被误读为
+ * "落空路径的窗口";windowExtractTip / fallbackTip 一并声明各自作用域。
+ * 所有说明文字统一收敛到标题旁的悬停提示(HintTip),控件下方不渲染内联小字。
  */
 import type {
   ConversationStrategyPatch,
@@ -105,6 +110,32 @@ const PLUGIN_PROTOCOL_CODE = `conversation = TriggerConversation(
     key="issue:42",        # 必填: 会话锚点, 粒度由 plugin 定
     continue_hint=True,    # 可选: False = 强制每次新建
 )` as const
+
+/** 标题旁的悬停说明:统一承载原本内联在控件下方的小字提示。 */
+function HintTip({ content, ariaLabel }: { content: React.ReactNode, ariaLabel: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        aria-label={ariaLabel}
+        render={(
+          <button
+            type="button"
+            className="inline-flex items-center text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:text-text-secondary"
+          />
+        )}
+      >
+        <span aria-hidden className="i-ri-information-line size-3.5" />
+      </PopoverTrigger>
+      <PopoverContent
+        placement="right"
+        popupClassName="max-w-xs rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-3 shadow-lg"
+      >
+        <div className="text-xs leading-relaxed text-text-secondary">{content}</div>
+      </PopoverContent>
+    </Popover>
+  )
+}
 
 /** plugin trigger 专属的协议参考 popover;开发者在配置页就能翻到接口契约。 */
 function PluginProtocolTip() {
@@ -242,11 +273,65 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
 
   const setTemplate = (tpl: string) => setExtractor({ ...value.extractor, template: tpl })
 
+  /** extract 模式:窗口期移入抽取面板(置于 fallback 之上),否则默认渲染在表单末尾。 */
+  const isExtractMode = allowExtract && value.mode === 'extract'
+  const showWindow = value.mode !== 'none' || triggerType === 'trigger-plugin'
+
+  /** 「会话策略」标题旁的说明:按当前 mode 给出该模式的语义。plugin 走 PluginProtocolTip,不用此文案。 */
+  const modeTipText = (): string => {
+    if (value.mode === 'trigger')
+      return t(($) => $['overview.triggerInfo.continuity.modeTriggerTip'], { ns: 'appOverview' })
+    if (value.mode === 'extract')
+      return t(($) => $['overview.triggerInfo.continuity.modeExtractTip'], { ns: 'appOverview' })
+    return t(($) => $['overview.triggerInfo.continuity.modeNoneTip'], { ns: 'appOverview' })
+  }
+
+  /** 窗口期 tip 按 source 分流,把"它管哪条路的续跑"写在窗上。 */
+  const windowTipText = (): string => {
+    if (triggerType === 'trigger-plugin')
+      return t(($) => $['overview.triggerInfo.continuity.windowPluginTip'], { ns: 'appOverview' })
+    if (isExtractMode)
+      return (value.extractor.fallback ?? 'new_session') === 'trigger'
+        ? t(($) => $['overview.triggerInfo.continuity.windowExtractTriggerTip'], { ns: 'appOverview' })
+        : t(($) => $['overview.triggerInfo.continuity.windowExtractTip'], { ns: 'appOverview' })
+    return t(($) => $['overview.triggerInfo.continuity.windowTip'], { ns: 'appOverview' })
+  }
+
+  const windowEditor = showWindow
+    ? (
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
+            {t(($) => $['overview.triggerInfo.continuity.windowLabel'], { ns: 'appOverview' })}
+            <HintTip
+              ariaLabel={t(($) => $['overview.triggerInfo.continuity.windowLabel'], { ns: 'appOverview' })}
+              content={windowTipText()}
+            />
+          </label>
+          <Input
+            type="number"
+            min={1}
+            value={String(windowInput)}
+            onChange={(e) => setWindow(e.target.value)}
+            placeholder={t(($) => $['overview.triggerInfo.continuity.windowPlaceholder'], {
+              ns: 'appOverview',
+            })}
+          />
+        </div>
+      )
+    : null
+
   return (
     <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
       <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
         {t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], { ns: 'appOverview' })}
-        {triggerType === 'trigger-plugin' && <PluginProtocolTip />}
+        {triggerType === 'trigger-plugin'
+          ? <PluginProtocolTip />
+          : (
+              <HintTip
+                ariaLabel={t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], { ns: 'appOverview' })}
+                content={modeTipText()}
+              />
+            )}
       </label>
 
       {/*
@@ -292,26 +377,6 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
           )}
         </SelectContent>
       </Select>
-
-      <div className="system-xs-regular flex flex-col gap-1 text-text-tertiary">
-        {triggerType === 'trigger-plugin'
-          ? (
-              <div>
-                {value.mode === 'trigger'
-                  ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginTip'], { ns: 'appOverview' })
-                  : t(($) => $['overview.triggerInfo.continuity.modeNonePluginTip'], { ns: 'appOverview' })}
-              </div>
-            )
-          : (
-              <div>
-                {value.mode === 'trigger'
-                  ? t(($) => $['overview.triggerInfo.continuity.modeTriggerTip'], { ns: 'appOverview' })
-                  : value.mode === 'extract'
-                    ? t(($) => $['overview.triggerInfo.continuity.modeExtractTip'], { ns: 'appOverview' })
-                    : t(($) => $['overview.triggerInfo.continuity.modeNoneTip'], { ns: 'appOverview' })}
-              </div>
-            )}
-      </div>
 
       {allowExtract && value.mode === 'extract' && (
         <div className="flex flex-col gap-3 rounded-lg border border-divider-subtle p-3">
@@ -397,10 +462,18 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
 
           {value.extractor.sources.length >= 2 && (
             <div className="flex flex-col gap-1">
-              <label className="block text-xs font-medium text-text-tertiary">
+              <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
                 {t(($) => $['overview.triggerInfo.continuity.extractTemplateLabel'], {
                   ns: 'appOverview',
                 })}
+                <HintTip
+                  ariaLabel={t(($) => $['overview.triggerInfo.continuity.extractTemplateLabel'], {
+                    ns: 'appOverview',
+                  })}
+                  content={t(($) => $['overview.triggerInfo.continuity.extractTemplateTip'], {
+                    ns: 'appOverview',
+                  })}
+                />
               </label>
               <Input
                 value={value.extractor.template ?? ''}
@@ -410,17 +483,19 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
                   { ns: 'appOverview' },
                 )}
               />
-              <span className="system-xs-regular text-text-tertiary">
-                {t(($) => $['overview.triggerInfo.continuity.extractTemplateTip'], {
-                  ns: 'appOverview',
-                })}
-              </span>
             </div>
           )}
 
+          {/* 窗口期置于 fallback 之上:它管"命中分线"的续跑,落空去向由下方「全部落空时」决定 */}
+          {windowEditor}
+
           <div className="flex items-center gap-2">
-            <span className="text-xs text-text-tertiary">
+            <span className="flex items-center gap-1 text-xs text-text-tertiary">
               {t(($) => $['overview.triggerInfo.continuity.extractFallback'], { ns: 'appOverview' })}
+              <HintTip
+                ariaLabel={t(($) => $['overview.triggerInfo.continuity.extractFallback'], { ns: 'appOverview' })}
+                content={t(($) => $['overview.triggerInfo.continuity.fallbackTip'], { ns: 'appOverview' })}
+              />
             </span>
             <Select value={value.extractor.fallback ?? 'new_session'} onValueChange={setFallback}>
               <SelectTrigger className="w-56">
@@ -445,25 +520,8 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
         </div>
       )}
 
-      {value.mode !== 'none' && (
-        <div className="flex flex-col gap-1">
-          <label className="block text-xs font-medium text-text-tertiary">
-            {t(($) => $['overview.triggerInfo.continuity.windowLabel'], { ns: 'appOverview' })}
-          </label>
-          <Input
-            type="number"
-            min={1}
-            value={String(windowInput)}
-            onChange={(e) => setWindow(e.target.value)}
-            placeholder={t(($) => $['overview.triggerInfo.continuity.windowPlaceholder'], {
-              ns: 'appOverview',
-            })}
-          />
-          <span className="system-xs-regular text-text-tertiary">
-            {t(($) => $['overview.triggerInfo.continuity.windowTip'], { ns: 'appOverview' })}
-          </span>
-        </div>
-      )}
+      {/* extract 模式下窗口期已移入抽取面板;其余模式(含 plugin)在表单末尾渲染 */}
+      {!isExtractMode && windowEditor}
     </div>
   )
 }

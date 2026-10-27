@@ -298,7 +298,8 @@ export const useInvalidateRAGRecommendedPlugins = () => {
   }
 }
 
-// trigger-session-continuity P1: 会话策略 patch。None=不改;"none"/{}/0=清空。
+// trigger-session-continuity P1: 会话策略 patch。字段缺席=不改(PATCH);
+// 显式 null=清空/归位默认("none" 亦归位默认 mode)。
 export type ConversationStrategyPatch = {
   conversation_key_mode?: 'none' | 'trigger' | 'extract' | null
   conversation_key_extractor?: {

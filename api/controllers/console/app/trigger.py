@@ -581,18 +581,21 @@ class AppWebhookTriggerItemController(Resource):
 def _apply_conversation_strategy(trigger: AppTrigger, payload: ConversationStrategyMixin) -> None:
     """trigger-session-continuity P1: 把 update payload 中的会话策略字段写入 AppTrigger。
 
-    None 表示不改变;显式 "none" / {} / 0 表示清空或归位默认。
+    PATCH 语义按 ``model_fields_set`` 区分:
+    - 字段**缺席** → 不改变(老客户端/局部更新不受影响);
+    - 字段**显式 null** → 清空/归位默认(前端 ``conversationStrategyToPatch``
+      固定全量发送三个字段,用 null 表达"清掉"),对应列的 NULL = 默认
+      (mode "none" / 窗口 1800s / 无 extractor)。
     """
-    if payload.conversation_key_mode is not None:
-        trigger.conversation_key_mode = (
-            None if payload.conversation_key_mode == "none" else payload.conversation_key_mode
-        )
-    if payload.conversation_key_extractor is not None:
+    fields_set = payload.model_fields_set
+    if "conversation_key_mode" in fields_set:
+        mode = payload.conversation_key_mode
+        trigger.conversation_key_mode = None if mode in (None, "none") else mode
+    if "conversation_key_extractor" in fields_set:
         trigger.conversation_key_extractor = payload.conversation_key_extractor
-    if payload.continuity_window_seconds is not None:
-        trigger.continuity_window_seconds = (
-            None if payload.continuity_window_seconds <= 0 else payload.continuity_window_seconds
-        )
+    if "continuity_window_seconds" in fields_set:
+        window = payload.continuity_window_seconds
+        trigger.continuity_window_seconds = window if window and window > 0 else None
 
 
 def _find_trigger_by_source(tenant_id: str, app_id: str, source_id: str) -> AppTrigger | None:

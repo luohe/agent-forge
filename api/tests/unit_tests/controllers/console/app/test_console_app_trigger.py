@@ -17,6 +17,8 @@ from controllers.console.app.trigger import (
     AppTriggerListController,
     AppWebhookTriggerController,
     AppWebhookTriggerItemController,
+    WebhookUpdatePayload,
+    _apply_conversation_strategy,
     _serialize_trigger,
 )
 from core.workflow.nodes.trigger_schedule.exc import (
@@ -423,6 +425,70 @@ class TestWebhookController:
         ):
             with pytest.raises(NotFound):
                 method(api, "tenant-1", "user-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+
+class TestApplyConversationStrategy:
+    """PATCH null 语义:字段缺席 = 不改变;显式 null = 清空/归位默认。
+
+    前端 conversationStrategyToPatch 固定全量发送三个字段,用 null 表达"清掉";
+    若把 None 一律当"不改变",窗口期/抽取器会永远改不回默认(脏数据残留)。
+    """
+
+    _EXTRACTOR = {"sources": [{"type": "body", "path": "user.id"}], "fallback": "trigger"}
+
+    def _stale_trigger(self) -> SimpleNamespace:
+        return _trigger_row(
+            conversation_key_mode="extract",
+            conversation_key_extractor=self._EXTRACTOR,
+            continuity_window_seconds=3600,
+        )
+
+    def test_absent_fields_leave_columns_unchanged(self):
+        trigger = self._stale_trigger()
+        _apply_conversation_strategy(trigger, WebhookUpdatePayload())
+        assert trigger.conversation_key_mode == "extract"
+        assert trigger.conversation_key_extractor == self._EXTRACTOR
+        assert trigger.continuity_window_seconds == 3600
+
+    def test_explicit_null_resets_columns_to_defaults(self):
+        trigger = self._stale_trigger()
+        _apply_conversation_strategy(
+            trigger,
+            WebhookUpdatePayload(
+                conversation_key_mode=None,
+                conversation_key_extractor=None,
+                continuity_window_seconds=None,
+            ),
+        )
+        assert trigger.conversation_key_mode is None
+        assert trigger.conversation_key_extractor is None
+        assert trigger.continuity_window_seconds is None
+
+    def test_mode_none_string_and_non_positive_window_normalize_to_null(self):
+        trigger = self._stale_trigger()
+        _apply_conversation_strategy(
+            trigger,
+            WebhookUpdatePayload(conversation_key_mode="none", continuity_window_seconds=0),
+        )
+        assert trigger.conversation_key_mode is None
+        assert trigger.continuity_window_seconds is None
+        # 未显式提供的 extractor 不改变
+        assert trigger.conversation_key_extractor == self._EXTRACTOR
+
+    def test_explicit_values_are_written(self):
+        trigger = _trigger_row()
+        extractor = {"sources": [{"type": "query", "name": "tid"}], "fallback": "new_session"}
+        _apply_conversation_strategy(
+            trigger,
+            WebhookUpdatePayload(
+                conversation_key_mode="extract",
+                conversation_key_extractor=extractor,
+                continuity_window_seconds=900,
+            ),
+        )
+        assert trigger.conversation_key_mode == "extract"
+        assert trigger.conversation_key_extractor == extractor
+        assert trigger.continuity_window_seconds == 900
 
 
 class TestWebhookItemController:
