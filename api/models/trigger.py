@@ -295,28 +295,15 @@ class WorkflowTriggerLog(TypeBase):
     triggered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
-    # trigger-session-continuity P1: 命名空间化的 conversation_key + resume 归因。
+    # trigger-session-continuity P1: 命名空间化的 conversation_key(resume 反查键)。
     # 放在所有 default 列后面,保证 dataclass init 顺序合法(root_node_id 等 non-default 必须在前)。
+    # 注意:resume_attempted / resume_outcome 等归因账本刻意不做 —— Claude Agent SDK
+    # 的 session transcript 已能反推 resume,平台层不重复记账。
     conversation_key: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
         default=None,
-        comment="Namespaced conversation key for this trigger firing (trigger-session-continuity P1)",
-    )
-    resume_attempted: Mapped[bool] = mapped_column(
-        sa.Boolean,
-        nullable=False,
-        default=False,
-        server_default=sa.false(),
-        comment="Whether resume was attempted in this firing",
-    )
-    resume_outcome: Mapped[str | None] = mapped_column(
-        String(32),
-        nullable=True,
-        default=None,
-        comment="Resume attribution enum: success / failed_no_hint / failed_conversation_not_found / "
-        "failed_session_not_found / failed_transcript_missing / failed_timeout_window / "
-        "failed_concurrency / failed_runtime_error / skipped_by_user",
+        comment="Namespaced conversation key (resume 反查键,trigger-session-continuity P1)",
     )
 
     @property
@@ -342,8 +329,6 @@ class WorkflowTriggerLog(TypeBase):
             "session_id": self.session_id,
             "run_id": self.run_id,
             "conversation_key": self.conversation_key,
-            "resume_attempted": self.resume_attempted,
-            "resume_outcome": self.resume_outcome,
             "root_node_id": self.root_node_id,
             "trigger_metadata": json.loads(self.trigger_metadata) if self.trigger_metadata else None,
             "trigger_type": self.trigger_type,

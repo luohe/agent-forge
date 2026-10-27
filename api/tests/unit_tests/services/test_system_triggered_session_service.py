@@ -337,19 +337,16 @@ class TestBridgeContinuity:
         defaults.update(kwargs)
         return TriggerContext(**defaults)
 
-    def test_no_conversation_key_marks_failed_no_hint(self):
+    def test_no_conversation_key_goes_straight_to_new_session(self):
         facade = _facade([event("terminal", {"code": "completed"})])
         factory, db_session = _session_factory()
         service = self._service(facade, factory)
 
         result = service.run(_app(), _account(), self._ctx(conversation_key=None))
 
-        assert result.resume_attempted is False
-        assert result.resume_outcome == "failed_no_hint"
         facade.create_session.assert_called_once()
+        assert result.status == "succeeded"
         written = db_session.add.call_args.args[0]
-        assert written.resume_attempted is False
-        assert written.resume_outcome == "failed_no_hint"
         assert written.conversation_key is None
 
     def test_conversation_key_resumes_last_session(self):
@@ -367,8 +364,6 @@ class TestBridgeContinuity:
                 self._ctx(conversation_key="trigger:tid-1", continuity_window_seconds=1800),
             )
 
-        assert result.resume_attempted is True
-        assert result.resume_outcome == "success"
         facade.create_session.assert_not_called()
         assert facade.execute_run.call_args.args[1] == "sess-prev"
         assert result.session_id == "sess-prev"
@@ -376,10 +371,8 @@ class TestBridgeContinuity:
         assert find_mock.call_args.kwargs["within_seconds"] == 1800
         written = db_session.add.call_args.args[0]
         assert written.conversation_key == "trigger:tid-1"
-        assert written.resume_attempted is True
-        assert written.resume_outcome == "success"
 
-    def test_conversation_key_no_match_creates_new_with_attribution(self):
+    def test_conversation_key_no_match_creates_new(self):
         facade = _facade([event("terminal", {"code": "completed"})])
         factory, db_session = _session_factory()
         service = self._service(facade, factory)
@@ -394,15 +387,10 @@ class TestBridgeContinuity:
                 self._ctx(conversation_key="trigger:tid-1"),
             )
 
-        assert result.resume_attempted is True
-        assert result.resume_outcome == "failed_conversation_not_found"
         facade.create_session.assert_called_once()
         assert result.session_id == "session-1"
-        written = db_session.add.call_args.args[0]
-        assert written.resume_attempted is True
-        assert written.resume_outcome == "failed_conversation_not_found"
 
-    def test_lookup_exception_attributed_failed_runtime_error(self):
+    def test_lookup_exception_silently_falls_back_to_new(self):
         facade = _facade([event("terminal", {"code": "completed"})])
         factory, db_session = _session_factory()
         service = self._service(facade, factory)
@@ -417,8 +405,6 @@ class TestBridgeContinuity:
                 self._ctx(conversation_key="trigger:tid-1"),
             )
 
-        assert result.resume_attempted is True
-        assert result.resume_outcome == "failed_runtime_error"
         facade.create_session.assert_called_once()
         assert result.status == "succeeded"
 
@@ -441,8 +427,6 @@ class TestBridgeContinuity:
                 self._ctx(conversation_key="trigger:tid-1"),
             )
 
-        assert result.resume_attempted is True
-        assert result.resume_outcome == "failed_session_not_found"
         assert result.status == "succeeded"
         assert result.session_id == "session-new"
         facade.create_session.assert_called_once()

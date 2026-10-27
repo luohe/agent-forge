@@ -87,8 +87,6 @@ class TriggerRunResult:
     answer: str
     error: str | None = None
     elapsed_time: float = 0.0
-    resume_attempted: bool = False
-    resume_outcome: str | None = None
 
 
 def _system_runtime_request(app_model: Any, account: Account) -> RuntimeRequest:
@@ -187,8 +185,6 @@ def _write_trigger_log(
         session_id=run_result.session_id if run_result else trigger_context.session_id,
         run_id=run_result.run_id if run_result else None,
         conversation_key=trigger_context.conversation_key,
-        resume_attempted=run_result.resume_attempted if run_result else False,
-        resume_outcome=run_result.resume_outcome if run_result else None,
         root_node_id=None,
         trigger_metadata=json.dumps(trigger_context.metadata, ensure_ascii=False),
         trigger_type=_TRIGGER_TYPE[trigger_context.trigger_type],
@@ -250,14 +246,14 @@ class SystemTriggeredSessionService:
             if trigger_id:
                 self._acquire_trigger_advisory_lock(lock_session, trigger_id)
 
-            resume_attempted = False
-            resume_outcome: str | None = None
             session_id: str | None = trigger_context.session_id
+            did_resume = False
 
-            # 决策 5/7: 反查由内嵌的 services.agent_session_continuity 完成,
-            # 反查失败/超窗/找不到都归因到 resume_outcome,不静默吞。
+            # 决策 5/7: 反查由内嵌的 services.agent_session_continuity 完成。
+            # 反查失败/超窗/找不到全部静默降级到新建 session,worker stack 已能定位;
+            # 平台层不再写 resume_attempted / resume_outcome 审计(Claude Agent SDK
+            # 的 session transcript 已经能反推 resume,平台侧不重复记账)。
             if trigger_context.conversation_key:
-                resume_attempted = True
                 last_sid: str | None = None
                 try:
                     last_sid = find_session_by_conversation_key(
@@ -275,15 +271,10 @@ class SystemTriggeredSessionService:
                         app_model.id,
                         trigger_context.conversation_key,
                     )
-                    resume_outcome = "failed_runtime_error"
 
                 if last_sid:
                     session_id = last_sid
-                    resume_outcome = "success"  # 暂记;若后续 execute_run 失败则改为具体归因
-                elif resume_outcome is None:
-                    resume_outcome = "failed_conversation_not_found"
-            else:
-                resume_outcome = "failed_no_hint"
+                    did_resume = True
 
             if session_id is None:
                 session_id = self._facade.create_session(runtime_request).session_id
@@ -308,12 +299,11 @@ class SystemTriggeredSessionService:
                     # _execute_and_consume 内已 stop(execution.run_id);此处不再重复 stop。
                     result = self._failed_result(session_id, "", exc, self._clock() - start)
                 except AgentServiceRunError as exc:
-                    # resume 失败时归因到 resume_outcome,并降级到新建 session
-                    if resume_attempted and self._is_resume_failure(exc) and trigger_context.conversation_key:
-                        resume_outcome = self._categorize_resume_failure(exc)
+                    # resume 失败时仅打 stderr 日志,降级到新建 session;不再写归因列。
+                    if did_resume and self._is_resume_failure(exc) and trigger_context.conversation_key:
                         logger.info(
                             "resume failed (%s), falling back to new session: tenant=%s trigger_id=%s key=%s",
-                            resume_outcome,
+                            self._categorize_resume_failure(exc),
                             app_model.tenant_id,
                             trigger_id,
                             trigger_context.conversation_key,
@@ -354,8 +344,6 @@ class SystemTriggeredSessionService:
                     answer=result.answer,
                     error=result.error,
                     elapsed_time=result.elapsed_time,
-                    resume_attempted=resume_attempted,
-                    resume_outcome=result.resume_outcome or resume_outcome,
                 )
 
                 if log_failure or result.status == "succeeded":
@@ -511,7 +499,7 @@ class SystemTriggeredSessionService:
 
     @staticmethod
     def _categorize_resume_failure(exc: AgentServiceRunError) -> str:
-        """把异常归因到 resume_outcome 枚举。"""
+        """把异常归类到短标签,只用于 worker stderr 日志,不入库。"""
         code = exc.code
         if code in {"session_not_found", "session_missing", "session_reclaimed"}:
             return "failed_session_not_found"

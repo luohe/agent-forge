@@ -9,10 +9,10 @@
      (决策 10 受限 jsonpath chain + fallback)。
    - ``continuity_window_seconds``: INT,反查窗口秒数,NULL 视为 1800。
 
-2. ``workflow_trigger_logs`` 新增三列,用于审计每次触发的 resume 归因:
-   - ``conversation_key``: 本次触发解析出的 namespaced conversation_key。
-   - ``resume_attempted``: 是否尝试 resume。
-   - ``resume_outcome``: 归因枚举(success / failed_no_hint / ...)。
+2. ``workflow_trigger_logs`` 新增一列 ``conversation_key``:本次触发解析出的
+   namespaced conversation_key,是 resume 反查 (``find_session_by_conversation_key``)
+   的查找键,不是审计列 —— resume_attempted / resume_outcome 类归因账本刻意不做,
+   Claude Agent SDK 的 session transcript 已经能反推 resume,平台层不重复记账。
 
 3. 新增索引 ``idx_workflow_trigger_logs_conversation_resume``
    支持 facade.find_session_by_conversation_key 的反查。
@@ -69,24 +69,7 @@ def upgrade():
                 "conversation_key",
                 sa.String(length=255),
                 nullable=True,
-                comment="Namespaced conversation key for this trigger firing",
-            )
-        )
-        batch_op.add_column(
-            sa.Column(
-                "resume_attempted",
-                sa.Boolean(),
-                nullable=False,
-                server_default=sa.false(),
-                comment="Whether resume was attempted in this firing",
-            )
-        )
-        batch_op.add_column(
-            sa.Column(
-                "resume_outcome",
-                sa.String(length=32),
-                nullable=True,
-                comment="Attribution enum: success / failed_no_hint / failed_conversation_not_found / failed_session_not_found / failed_transcript_missing / failed_timeout_window / failed_concurrency / failed_runtime_error / skipped_by_user",
+                comment="Namespaced conversation key for this trigger firing (resume 反查键)",
             )
         )
 
@@ -110,8 +93,6 @@ def downgrade():
     )
 
     with op.batch_alter_table("workflow_trigger_logs", schema=None) as batch_op:
-        batch_op.drop_column("resume_outcome")
-        batch_op.drop_column("resume_attempted")
         batch_op.drop_column("conversation_key")
 
     with op.batch_alter_table("app_triggers", schema=None) as batch_op:
