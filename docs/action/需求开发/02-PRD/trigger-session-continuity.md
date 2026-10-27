@@ -1,4 +1,5 @@
 > 状态: 已确认 | 日期: 2026-10-24
+> 修订: 2026-10-28 — US-4 / FR-7 / §5.4 / §3.2 标注"本期不做"。resume_attempted / resume_outcome 归因账本被删,因 Claude Agent SDK 的 session transcript 已能反推 resume,平台层不重复记账。详见 [commit abb5ff76](../../../) 与下文 §6 不承诺清单。
 
 # PRD:触发器会话持续性(trigger-session-continuity)
 
@@ -24,9 +25,16 @@
 > 我配置一个 schedule 每天 09:00 触发"昨日舆情巡检",勾选"同一对话"。
 > **预期行为**:agent 在今天能引用昨天的发现做对比("今天新增了 3 条,与昨天相比...")。
 
-**US-4 配置者看到连续性结果(P1 必备)**
-> 我在 trigger 历史页能看到每次触发的:是否尝试续跑、续跑结果、降级的明确原因。
-> **预期行为**:可观测、可诊断,不需要登进容器看日志。
+**US-4 配置者看到连续性结果(本期不做)**
+> ~~我在 trigger 历史页能看到每次触发的:是否尝试续跑、续跑结果、降级的明确原因。~~
+> ~~**预期行为**:可观测、可诊断,不需要登进容器看日志。~~
+
+> **2026-10-28 修订 — 砍掉**:实现中删除了 `resume_attempted` / `resume_outcome` 两列
+> (Claude Agent SDK 的 session transcript 已能反推 resume,平台层不重复记账),US-4
+> 所需的 resume badge 数据源不复存在。诊断可走 Claude 的 session transcript(含完整
+> messages / tool calls / 错误),运维触发数与对错仍可读 `workflow_trigger_logs`
+> (P0 已有的 status / session_id 列)。如未来要做 F2,需要先决策是否补回归因列
+> 或改用其他数据源。
 
 ### 2.2 终端消费者(P2 才有显著体验差异)
 
@@ -76,14 +84,18 @@ trigger-card 在 trigger 配置表单中显示统一的"会话策略"区(三种�
 
 ### 3.2 trigger-card 历史列表
 
-新增字段(每次触发一行):
+~~新增字段(每次触发一行):~~
 
-| 列名 | 取值 | 含义 |
-|---|---|---|
-| 状态 | succeeded / failed | 触发本身成败 |
-| resume | ✓ 续跑 / ⚠ 降级 / — 未尝试 | resume_outcome 简化显示 |
-| 锚点 | conversation_key 摘要(f"jdme:group:12345" 或 "trigger:xxx") | 提示归到哪个对话线 |
-| 会话 | session_id 短链 | 点击查看 transcript |
+~~| 列名 | 取值 | 含义 |~~
+~~|---|---|---|~~
+~~| 状态 | succeeded / failed | 触发本身成败 |~~
+~~| resume | ✓ 续跑 / ⚠ 降级 / — 未尝试 | resume_outcome 简化显示 |~~
+~~| 锚点 | conversation_key 摘要(f"jdme:group:12345" 或 "trigger:xxx") | 提示归到哪个对话线 |~~
+~~| 会话 | session_id 短链 | 点击查看 transcript |~~
+
+> **2026-10-28 修订 — 砍掉**:resume 列(✓续跑/⚠降级/—未尝试)依赖
+> `resume_outcome` 字段,已随归因账本一并删除。触发历史仍走 P0 已有的
+> status / session_id / conversation_key 仅作排查参考,不加新展示列。
 
 ## 4. 功能需求(P1)
 
@@ -181,7 +193,7 @@ ALTER TABLE workflow_trigger_logs
 - 触发器配置表单新增"会话策略"区(三种触发器类型共用);
 - webhook 类型显示 extractor 配置;
 - plugin 类型显示"由插件决定"提示;
-- 历史列表新增 resume/badge/锚点/会话链接。
+- ~~历史列表新增 resume/badge/锚点/会话链接。~~(**2026-10-28 修订 — 砍掉**:依赖 `resume_outcome`,该列已随归因账本删除。保留 P0 已有的 status / session_id / conversation_key 列。)
 
 ## 5. 非功能需求
 
@@ -204,11 +216,12 @@ ALTER TABLE workflow_trigger_logs
 - `conversation.key` 不透传到 prompt,仅作 metadata;
 - 跨 trigger、跨 app、跨 tenant 完全隔离。
 
-### 5.4 可观测
+### 5.4 可观测(2026-10-28 修订 — 收缩)
 
-- 每次触发必写 `WorkflowTriggerLog`,含 resume_attempted/resume_outcome/conversation_key;
-- 降级文案按 outcome 精细化;
-- 前端可复制单条 Log 链接供运维诊断。
+- 每次触发必写 `WorkflowTriggerLog`,保留 `conversation_key`(resume 反查键)+ `session_id` + `status`;
+- ~~含 resume_attempted/resume_outcome;~~(已删除,Claude Agent SDK 的 session transcript 已含同等信息);
+- ~~降级文案按 outcome 精细化;~~(同上没有数据源,降级诊断走 worker stderr + Claude transcript);
+- 前端可复制单条 Log 链接供运维诊断(保留 P0 行为)。
 
 ## 6. P1 不承诺清单(显式)
 
@@ -219,7 +232,8 @@ ALTER TABLE workflow_trigger_logs
 - ❌ 长程对话(没有 SDK 原生窗口管理);
 - ❌ 跨 trigger 类型的 session 复用(同一 trigger_id 但 trigger 类型变了,不算同一主线);
 - ❌ chat↔trigger 通道共享(独立需求);
-- ❌ HITL / takeover(独立需求)。
+- ❌ HITL / takeover(独立需求);
+- ❌ 历史运行 resume badge + 降级文案(2026-10-28 修订):`resume_attempted` / `resume_outcome` 归因列已删除,Claude Agent SDK transcript 已含同等信息,不再单独标注。
 
 ## 7. P2 范围(预告,不在本需求)
 
