@@ -1,5 +1,6 @@
 > 状态: 已确认 | 日期: 2026-10-24
 > 修订: 2026-10-28 — US-4 / FR-7 / §5.4 / §3.2 标注"本期不做"。resume_attempted / resume_outcome 归因账本被删,因 Claude Agent SDK 的 session transcript 已能反推 resume,平台层不重复记账。详见 [commit abb5ff76](../../../) 与下文 §6 不承诺清单。
+> 修订: 2026-10-28(T1 验收)— FR-4 / FR-5 / FR-6 改窄锁模型:锁只管锚点分配(RUNNING 先行落库),run 串行交 runner actor 排队;drop ephemeral;错误归一 failed→celery retry;login-binding 键 TTL 化不主动删。详见 [决策 6 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-6并发同一-trigger-串行化用-pg-advisory-lock不用-redis-分布式锁)。
 
 # PRD:触发器会话持续性(trigger-session-continuity)
 
@@ -151,18 +152,31 @@ async def find_session_by_conversation_key(
 
 P1 实现读 `WorkflowTriggerLog`,P3 可切换读 Catalog,接口不变。
 
+> **2026-10-28 修订(窄锁)**:反查条件扩为 `status IN (running, succeeded)`,
+> 时间窗与排序取 `coalesce(finished_at, created_at)` —— 锁内先锚 RUNNING
+> 行、锁外跑 run,并发后继必须在锚点尚未 succeeded 时就能看到该分配。
+
 详见 [决策 5](../10-决策记录/trigger-session-continuity-decisions.md#决策-5resume-反查能力归属-runtimefacade-层不放-trigger-层)。
 
-### FR-5 bridge 串行化与 resume 调用
+### FR-5 bridge 窄锁锚点与 resume 调用(2026-10-28 修订)
 
-`SystemTriggeredSessionService.run()` 增加:
+`SystemTriggeredSessionService.run()` 采用窄锁两阶段模型:
 
-1. `pg_advisory_xact_lock(f"trigger:{trigger_id}")` 串行化;
-2. 调用 facade `find_session_by_conversation_key` 得到 last_session_id;
-3. 把 last_session_id 作为 `TriggerContext.session_id` 传给 runtime(运行时尝试 resume);
-4. 捕获 runtime resume 失败异常,归因到 `resume_outcome` 枚举。
+1. **锁内(毫秒级)**:`pg_advisory_xact_lock(f"trigger:{trigger_id}")` 包
+   "反查 / 首次分配 + 写 `status=running` 锚点行 + commit",随即放锁;
+2. **锁外(秒级)**:login-binding 注入 → `execute_run` → 终态由
+   `_finalize_trigger_log` UPDATE 同一行锚点;
+3. **run 的串行交给 runner**:`SessionActor.start_run` 从 fail-fast
+   (`SessionBusyError`)改为 `_start_gate` 排队,同 session 的后续 run 按
+   FIFO 等前驱 terminal 推进;closed-but-registered 竞态由 registry 透明
+   重建 + `close` 身份守卫 + HTTP surface `409 runtime_control_rejected` 收尾;
+4. **不再下发 `ephemeral=True`**(终态自回收杀 CLI 与紧随其后的 resume
+   结构性冲突);session 回收交回 idle/stuck sweep;
+5. **错误归一**:非 `AgentServiceRunError` 族异常(未映射 HTTPStatusError /
+   SessionBusy / RuntimeControlRejected / InstanceUnavailable 等)统一归一
+   failed result,task 层按 result.status 决策 retry,末次 attempt 落 FAILED 行。
 
-详见 [决策 6](../10-决策记录/trigger-session-continuity-decisions.md#决策-6并发同一-trigger-串行化用-pg-advisory-lock不用-redis-分布式锁) 与 [决策 7](../10-决策记录/trigger-session-continuity-decisions.md#决策-7resume-失败必须显式归因不允许静默-fallback)。
+详见 [决策 6 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-6并发同一-trigger-串行化用-pg-advisory-lock不用-redis-分布式锁)。
 
 ### FR-6 WorkflowTriggerLog 审计扩展
 
@@ -175,18 +189,17 @@ ALTER TABLE workflow_trigger_logs
   ADD COLUMN resume_outcome VARCHAR(32) NULL;
 ```
 
-`resume_outcome` 枚举:
-- `success`
-- `failed_no_hint`
-- `failed_conversation_not_found`
-- `failed_session_not_found`
-- `failed_transcript_missing`
-- `failed_timeout_window`
-- `failed_concurrency`
-- `failed_runtime_error`
-- `skipped_by_user`
+~~`resume_outcome` 枚举:~~(**2026-10-28 修订 — 全删**:`resume_attempted` /
+`resume_outcome` 归因账本连同列定义一并移除,Claude Agent SDK 的 session
+transcript 已能反推 resume,平台层不重复记账,见 [commit abb5ff76](../../../))
+- ~~`success` / `failed_no_hint` / `failed_conversation_not_found` /
+  `failed_session_not_found` / `failed_transcript_missing` /
+  `failed_timeout_window` / `failed_concurrency` / `failed_runtime_error` /
+  `skipped_by_user`~~
 
-详见 [决策 7](../10-决策记录/trigger-session-continuity-decisions.md#决策-7resume-失败必须显式归因不允许静默-fallback)。
+**2026-10-28 修订(窄锁)**:`conversation_key` 行在锁内即以
+`status=running` 锚点提交,锁外 finalize 回填终态;诊断 resume 走 Claude
+session transcript 与 worker stderr。
 
 ### FR-7 前端 trigger-card 配置 + 历史展示
 
@@ -251,10 +264,10 @@ P1 必须通过:
 
 1. **机制可用**:三种触发器都能解析 conversation_key 并传递给 runtime;
 2. **优先序正确**:plugin > extractor > trigger > none;
-3. **失败可观测**:5 种以上失败原因能在 Log 中区分;
-4. **并发正确**:同 trigger 并发 5 个,反查结果串行,无幻影;
-5. **行为不变**:存量 trigger 升级后零差异;
-6. **可降级**:伪 session_id/删除 transcript 等场景稳定复现显式降级。
+3. **失败可观测**:失败 run 必有 FAILED 终态行(含异常归一后的 unexpected_error payload),诊断走 worker stderr + Claude transcript;
+4. **并发正确**:同 trigger 并发 5 个,反查无幻影(首个锚定 key→session 后,后继锁内即见 RUNNING 锚点),5 个 run 在同一 session 上 FIFO 排队推进、全部终态落行,transcript 轮次有序;
+5. **行为不变**:存量 trigger(未配会话策略)升级后零差异;
+6. **可降级**:伪 session_id/删除 transcript 等场景稳定复现显式降级(resume 失败即新建重跑)。
 
 ## 9. 关联文档
 

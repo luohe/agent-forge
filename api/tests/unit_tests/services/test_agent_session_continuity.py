@@ -97,3 +97,28 @@ class TestLookup:
         assert "finished_at" in sql
         assert "DESC" in sql.upper()
         assert "LIMIT" in sql.upper()
+
+    def test_statement_covers_running_anchor_rows(self, session):
+        """窄锁审计模型(决策 6 修订):RUNNING 锚点行也是反查候选。
+
+        锁内先锚(status=running,finished_at NULL)、锁外 run;并发后继必须在锚点
+        尚未 succeeded 时就能看到该分配,因此过滤为 status IN (running, succeeded),
+        时间窗与排序走 coalesce(finished_at, created_at)。
+        """
+        session.execute.return_value.first.return_value = ("sess-anchor",)
+
+        result = find_session_by_conversation_key(
+            session,
+            scope="trigger",
+            conversation_key="trigger:tid",
+            tenant_id="t",
+            app_id="a",
+            within_seconds=1800,
+        )
+
+        assert result == "sess-anchor"
+        stmt = session.execute.call_args.args[0]
+        sql = str(stmt.compile(compile_kwargs={"literal_binds": False}))
+        assert " IN " in sql.upper()
+        assert "COALESCE" in sql.upper()
+        assert "created_at" in sql

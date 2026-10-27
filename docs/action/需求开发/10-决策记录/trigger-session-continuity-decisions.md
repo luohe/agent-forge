@@ -173,6 +173,48 @@ async with pg_advisory_xact_lock(f"trigger:{trigger_id}"):
 - 同一 trigger 的并发从"可能分裂为多条会话"变为"严格串行,后到者看到前驱已写的 Log,反查命中前驱 session";
 - PRD 显式声明:同 trigger 并发不承诺连续性,串行化只是为了反查"读不到幻影"。
 
+### 2026-10-28 修订 — 窄锁模型:锁只管锚点分配,run 串行交给 runner actor
+
+**触发(T1 验收)**:整段 run 包在 advisory lock 事务内时,并发 5 个 webhook 实测
+"1 成 4 败 500"。根因链:bridge 下发 `ephemeral=True` → runner actor 终态自回收杀
+CLI → 100ms 内排队的 resume 命中 closed-but-registered actor → `RuntimeControlError`
+未被 HTTP surface 映射 → 500;且裸 `HTTPStatusError` 逃出 bridge → celery task 死、
+不重试、无 FAILED 行。同时长锁把整个 run(秒级)做串行,远超"锚点分配"(毫秒级)
+的真实需求。
+
+**修订内容(四件套)**:
+
+1. **窄锁 + RUNNING 锚点先行**:advisory lock 只包"反查 / 首次分配 + 写
+   `status=running` 锚点行 + commit"(毫秒级),随后立即放锁;run 在锁外执行,
+   终态由 `_finalize_trigger_log` UPDATE 同一行。反查条件相应扩为
+   `status IN (running, succeeded)`、时间窗与排序取
+   `coalesce(finished_at, created_at)`。
+2. **actor `start_run` 排队,不再 fail-fast**:runner `SessionActor.start_run`
+   从 `SessionBusyError` 租约改为 `_start_gate` 排队循环 —— 同 session 的后续
+   start_run 按 FIFO 等前驱 terminal 后推进,back-to-back trigger 不再撞
+   `session_busy`。租约关闭竞态由 `SessionRegistry.get_or_create` 透明重建
+   (closed + disconnected → 换新 actor)、`close(sid, actor)` 身份守卫
+   (防 ephemeral 回收回调摘掉重建的新 actor)、以及 runner HTTP surface
+   `RuntimeControlError → 409 runtime_control_rejected` 收尾。
+3. **drop `ephemeral=True`**:trigger run 不再申请"终态自回收"。ephemeral
+   自回收(杀 CLI)与紧随其后的 resume 结构性冲突;session 回收交回
+   registry 的 idle/stuck sweep。
+4. **bridge 错误归一(C)**:非 `AgentServiceRunError` 族异常(未映射
+   `HTTPStatusError`、`SessionBusy`、`RuntimeControlRejected`、
+   `InstanceUnavailable` 等)在 bridge 内统一归一为 `failed` result —
+   task 层按 `result.status` 决策 retry,末次 attempt 落 FAILED 行;裸异常
+   不再逃出 bridge(celery task 死、不重试、无审计的旧行为废止)。
+
+**连带修订(login-binding TTL 化)**:bridge 不再主动调
+`cleanup_run_scoped_keys` —— 并发同 session 的多个 run 共享同一 run-scoped
+binding,先收尾的 run 删键会让仍在排队的 run 拿不到注入;Redis 键统一靠
+≤15min TTL 自然过期。函数本身保留(调用方归零),退出条件注释在
+`trigger_login_binding_crypto_service` 模块 docstring。
+
+**审计口径变化**:`log_failure=False` 的 celery 中间 attempt 原本"不留审计
+痕迹";当 `conversation_key` 存在时锚点必须先行(并发分配原子性),该行无论
+如何都会留下并随终态更新。无连续性的旧行为(仅终态一次性写入)保持不变。
+
 ---
 
 ## 决策 7:resume 失败必须显式归因,不允许静默 fallback

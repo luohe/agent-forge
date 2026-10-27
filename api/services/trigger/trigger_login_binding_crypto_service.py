@@ -9,8 +9,11 @@
       决策 7 命名空间隔离)
   同时刷新 ``binding.last_used_at = now``。
 
-- ``cleanup_run_scoped_keys``: run 结束 / session 终止时清理,删 ``run_binding`` 与
-  本 trigger 命名空间下所有 ``trigger_login_state`` 键(由索引 ``read_login_state_domains`` 找域)。
+- ``cleanup_run_scoped_keys``: 保留的旧清理函数,**当前无调用方**(trigger-session-
+  continuity 窄锁修订后,run-scoped Redis 键统一靠 TTL 自然过期,bridge 不再主动
+  删键 —— 并发同 session 的多个 run 共享同一 binding,先收尾的 run 删键会让仍在
+  排队的 run 拿不到注入)。如需恢复"立即失效"再接入调用;退出条件:确认无并发
+  共享场景。
 
 **日志安全约束(决策 8)**:
 本模块 logger.X 不允许出现在 keyword 位置 ``items / cookie_value / wrapped_capture /

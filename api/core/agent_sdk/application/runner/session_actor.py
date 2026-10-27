@@ -120,7 +120,10 @@ CompletionCallback = Callable[[MessageCompletion], Awaitable[None]]
 
 # Invoked after an ephemeral actor has closed itself, so the registry can drop
 # the actor from ``_actors`` without the actor holding a registry reference.
-CloseCallback = Callable[[str], Awaitable[None]]
+# The callback receives ``(session_id, actor)`` so the registry can skip the
+# close when the map entry has since been rebuilt to a different actor —
+# tearing down the replacement would kill its live CLI session.
+CloseCallback = Callable[[str, "SessionActor"], Awaitable[None]]
 
 # Invoked synchronously when the actor's reclamation eligibility may have changed
 # (a run settles, a subscriber disconnects) so the registry's semi-lazy scheduler
@@ -239,6 +242,12 @@ class SessionActor:
         # fresh actor has no active run.
         self._idle_event = asyncio.Event()
         self._idle_event.set()
+        # Start gate for queueing ``start_run``: set while the actor can accept a
+        # new Service Run (no lease, no in-flight run, no pending HITL). Any
+        # busy-transition clears it so blocked callers re-check the full condition
+        # under ``_run_start_lock`` instead of spinning on a stale set.
+        self._start_gate = asyncio.Event()
+        self._start_gate.set()
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -264,8 +273,15 @@ class SessionActor:
         await self._commands.put(command)
 
     async def start_run(self, command: ExecuteRunCommand | SendMessageCommand) -> RunExecution:
-        """Atomically acquire the Service lease, subscribe, then enqueue the Run."""
-        self._ensure_writer_running()
+        """Queue for the Service lease, subscribe, then enqueue the Run.
+
+        A Run arriving while another Run or Interaction owns the session waits
+        for its terminal instead of failing fast: same-session runs then
+        serialize on the writer loop in arrival order, so back-to-back service
+        triggers (and any other Service caller) never see ``session_busy``.
+        ``SessionBusyError`` stays for paths where queueing would be wrong
+        (``enqueue`` / control while a blocking policy owns the session).
+        """
         if not isinstance(command, ExecuteRunCommand):
             command = ExecuteRunCommand.model_validate(command.model_dump())
         policy = command.execution_policy
@@ -274,26 +290,35 @@ class SessionActor:
         # remaining runs (a use-and-discard session never resumes as reusable).
         if command.ephemeral:
             self._ephemeral = True
-        async with self._run_start_lock:
-            if self._active_service_run_id is not None or self.has_active_run or self.has_pending_interactions:
-                raise SessionBusyError("session already has an active run or interaction")
-            run_id = uuid.uuid4().hex
-            subscription = _RunSubscription(asyncio.Queue(maxsize=self._run_queue_size))
-            self._run_subscriptions[run_id] = subscription
-            self._active_service_run_id = run_id
-            if policy.response_mode == "blocking":
-                self._active_execution_policy = policy
-            try:
-                await self._commands.put(_StartRun(command=command, run_id=run_id))
-            except BaseException:
-                self._release_run(run_id, release_lease=True)
-                raise
-        self._touch()
-        return RunExecution(
-            run_id=run_id,
-            events=self._run_events(run_id, subscription),
-            response_mode=policy.response_mode,
-        )
+        while True:
+            async with self._run_start_lock:
+                self._ensure_writer_running()
+                if (
+                    self._active_service_run_id is None
+                    and not self.has_active_run
+                    and not self.has_pending_interactions
+                ):
+                    run_id = uuid.uuid4().hex
+                    subscription = _RunSubscription(asyncio.Queue(maxsize=self._run_queue_size))
+                    self._run_subscriptions[run_id] = subscription
+                    self._active_service_run_id = run_id
+                    self._start_gate.clear()
+                    if policy.response_mode == "blocking":
+                        self._active_execution_policy = policy
+                    try:
+                        await self._commands.put(_StartRun(command=command, run_id=run_id))
+                    except BaseException:
+                        self._release_run(run_id, release_lease=True)
+                        raise
+                    self._touch()
+                    return RunExecution(
+                        run_id=run_id,
+                        events=self._run_events(run_id, subscription),
+                        response_mode=policy.response_mode,
+                    )
+            await self._start_gate.wait()
+            if self._closed:
+                raise RuntimeControlError("runtime session is closed")
 
     async def execute_control(self, command: _ControlCommand) -> None:
         """Apply a control command in queue order and report its real outcome."""
@@ -396,6 +421,16 @@ class SessionActor:
         """True while at least one Run has not yet reached its terminal."""
         return bool(self._pending_run_ids)
 
+    @property
+    def is_closed(self) -> bool:
+        """True once teardown ran (writer/reader cancelled, stream ended)."""
+        return self._closed
+
+    def _update_start_gate(self) -> None:
+        """Set the start gate exactly when a new Service Run could acquire."""
+        if self._active_service_run_id is None and not self._pending_run_ids and not self._interactions.has_pending():
+            self._start_gate.set()
+
     async def close(self) -> None:
         """Tear down coroutines and the SDK session; end the event stream.
 
@@ -411,6 +446,10 @@ class SessionActor:
                 await self._disconnect_sdk()
             return
         self._closed = True
+        # Wake queued start_run waiters so they observe ``_closed`` and raise
+        # RuntimeControlError instead of waiting on a gate that will never be
+        # re-set by an already-closed actor.
+        self._start_gate.set()
         logger.info("actor close: sid=%s begin", self._session_id)
         # Settle every pending HITL future before tearing the client down, so no
         # callback coroutine is left awaiting a decision that can never arrive
@@ -545,6 +584,7 @@ class SessionActor:
         self._pending_inputs.append(command)
         self._run_output_counts.setdefault(run_id, 0)
         self._idle_event.clear()  # a run is now in flight; drain must wait for it
+        self._start_gate.clear()  # and queued start_run callers must keep waiting
         await self._emit(
             sse_events.message_accepted(
                 session_id=self._session_id,
@@ -629,6 +669,7 @@ class SessionActor:
             )
         run_id = self._pending_run_ids[0] if self._pending_run_ids else None
         registered = self._interactions.register(request, run_id=run_id)
+        self._start_gate.clear()  # pending HITL blocks queued start_run callers
         await self._emit(
             sse_events.interaction_required(
                 session_id=self._session_id,
@@ -659,6 +700,7 @@ class SessionActor:
             interrupt=command.interrupt,
         )
         pending = self._interactions.resolve(command.request_id, decision, run_id=command.run_id)
+        self._update_start_gate()
         await self._emit(
             sse_events.interaction_resolved(
                 session_id=self._session_id,
@@ -953,6 +995,7 @@ class SessionActor:
             # this actor's idle toward the reclaim threshold.
             if self._state_change is not None:
                 self._state_change()
+        self._update_start_gate()
         # Ephemeral sessions recycle at the terminal regardless of outcome
         # (success / failed / aborted all converge here). ``_finish_run`` runs on
         # the actor's reader/writer coroutine, and ``close()`` cancels both of
@@ -970,7 +1013,7 @@ class SessionActor:
                 # in the map so the semi-lazy scheduler retries on a later sweep
                 # instead of orphaning the CLI process.
                 if self.is_disconnected and self._close_callback is not None:
-                    await self._close_callback(self._session_id)
+                    await self._close_callback(self._session_id, self)
                 logger.info(
                     "ephemeral self-recycle: sid=%s done (disconnected=%s)",
                     self._session_id,
@@ -1049,6 +1092,7 @@ class SessionActor:
         )
         if not self._pending_run_ids:
             self._idle_event.set()
+        self._update_start_gate()
 
     def _count_transcript_absorbs(self) -> int:
         """Count ``absorbed_mid_turn`` markers in the Claude session transcript."""
@@ -1183,12 +1227,14 @@ class SessionActor:
         for run_id in list(self._run_subscriptions):
             await self._emit_run_error(run_id, code=code, message=message)
         self._active_service_run_id = None
+        self._update_start_gate()
 
     def _finish_run_stream(self, run_id: str, subscription: _RunSubscription | None, *, release_lease: bool) -> None:
         if subscription is not None and self._run_subscriptions.get(run_id) is subscription:
             subscription.queue.put_nowait(_EVENTS_DONE)
         if release_lease and self._active_service_run_id == run_id:
             self._active_service_run_id = None
+        self._update_start_gate()
 
     def _release_run(self, run_id: str, *, release_lease: bool) -> None:
         subscription = self._run_subscriptions.pop(run_id, None)
@@ -1199,6 +1245,7 @@ class SessionActor:
                 pass
         if release_lease and self._active_service_run_id == run_id:
             self._active_service_run_id = None
+        self._update_start_gate()
 
     def _writer_finished(self, task: asyncio.Task[None]) -> None:
         if task.cancelled():

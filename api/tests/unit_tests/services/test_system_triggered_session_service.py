@@ -66,6 +66,20 @@ def _db_session():
 
 def _session_factory(db_session=None):
     db_session = db_session or _db_session()
+    # 两阶段审计模型:run() 锁内 add RUNNING 锚点 → 锁外 finalize 用 session.get 取回
+    # 同一行做 UPDATE。这里模拟"add 之后 get 能读回同一行(PK=id)"的最小语义,
+    # 同时快照每次 add 时的 status 供断言"锚点确实先以 RUNNING 提交"。
+    added: list = []
+    status_snapshots: list[str] = []
+
+    def _record_add(obj):
+        added.append(obj)
+        status_snapshots.append(obj.status.value)
+
+    db_session.add.side_effect = _record_add
+    db_session.get.side_effect = lambda _model, log_id: next((o for o in added if o.id == log_id), None)
+    db_session.added = added  # type: ignore[attr-defined]
+    db_session.status_snapshots = status_snapshots  # type: ignore[attr-defined]
     factory = Mock()
     factory.create_session.return_value = MagicMock()
     factory.create_session.return_value.__enter__.return_value = db_session
@@ -264,8 +278,12 @@ class TestSystemTriggeredSessionService:
         assert runtime_input.response_mode == "blocking"
 
         assert db_session.commit.called
-        written = db_session.add.call_args.args[0]
+        # 两阶段审计:锁内 RUNNING 锚点先行,锁外 finalize 回填同一行终态
+        assert db_session.status_snapshots == ["running"]
+        written = db_session.added[0]
         assert written.status.value == "succeeded"
+        assert written.run_id == "run-1"
+        assert json.loads(written.outputs) == {"answer": "hello "}
 
     def test_reuses_session_when_session_id_provided(self):
         facade = _facade([event("terminal", {"code": "completed"})])
@@ -289,7 +307,7 @@ class TestSystemTriggeredSessionService:
         assert result.answer == ""
         assert "provider_error" in result.error
 
-        written = db_session.add.call_args.args[0]
+        written = db_session.added[0]
         assert written.status.value == "failed"
         assert "provider_error" in written.error
 
@@ -317,7 +335,7 @@ class TestSystemTriggeredSessionService:
         stop_target = facade.stop.call_args.args[1]
         assert (stop_target.session_id, stop_target.run_id) == ("session-1", "run-1")
 
-        written = db_session.add.call_args.args[0]
+        written = db_session.added[0]
         assert written.status.value == "failed"
 
 
@@ -346,7 +364,7 @@ class TestBridgeContinuity:
 
         facade.create_session.assert_called_once()
         assert result.status == "succeeded"
-        written = db_session.add.call_args.args[0]
+        written = db_session.added[0]
         assert written.conversation_key is None
 
     def test_conversation_key_resumes_last_session(self):
@@ -369,8 +387,9 @@ class TestBridgeContinuity:
         assert result.session_id == "sess-prev"
         find_mock.assert_called_once()
         assert find_mock.call_args.kwargs["within_seconds"] == 1800
-        written = db_session.add.call_args.args[0]
+        written = db_session.added[0]
         assert written.conversation_key == "trigger:tid-1"
+        assert written.session_id == "sess-prev"
 
     def test_conversation_key_no_match_creates_new(self):
         facade = _facade([event("terminal", {"code": "completed"})])
@@ -500,10 +519,14 @@ class TestAdvisoryLock:
 
 
 class TestBridgeLoginBinding:
-    """bridge 内调 login_binding prepare/cleanup 的决策路径(决策:bridge 内调 prepare)。
+    """bridge 内调 login_binding prepare 的决策路径(决策:bridge 内调 prepare)。
 
-    patch 点: services.system_triggered_session_service.{prepare_for_run, cleanup_run_scoped_keys}
+    patch 点: services.system_triggered_session_service.prepare_for_run
     (bridge 在模块 import 后引用,直接 patch 模块属性即可)。
+
+    TTL 化后 bridge 不再调 cleanup_run_scoped_keys:并发同 session 的多个 run 共享
+    同一 run-scoped binding,先收尾的 run 删键会让仍在排队的 run 拿不到注入;
+    Redis 键统一靠 ≤15min TTL 自然过期。
     """
 
     def _service(self, facade, factory):
@@ -525,10 +548,7 @@ class TestBridgeLoginBinding:
 
         prep = Mock(skipped=[], ok=True, active_count=2)
         ctx = self._ctx()
-        with (
-            patch("services.system_triggered_session_service.prepare_for_run", return_value=prep) as prepare,
-            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
-        ):
+        with patch("services.system_triggered_session_service.prepare_for_run", return_value=prep) as prepare:
             service.run(_app(), _account(), ctx)
 
         # prepare 拿到的 session_id 一定是最终生效的 session_id (没有 resume 时即 facade 返回)
@@ -536,8 +556,6 @@ class TestBridgeLoginBinding:
         # metadata.login_binding_inject 注入了 active_count
         assert ctx.metadata["login_binding_inject"]["active_count"] == 2
         assert ctx.metadata["login_binding_inject"]["skipped"] == []
-        # finally 块 cleanup
-        cleanup.assert_called_once_with(tenant_id="tenant-1", trigger_id="tid-1", session_id="session-1")
 
     def test_prepare_raises_is_swallowed_and_run_proceeds(self):
         """_prepare_login_binding 吞掉所有 prepare 异常,业务保底 (契约:登录绑定失败不阻塞 trigger)。"""
@@ -546,39 +564,29 @@ class TestBridgeLoginBinding:
         service = self._service(facade, factory)
 
         ctx = self._ctx()
-        with (
-            patch(
-                "services.system_triggered_session_service.prepare_for_run",
-                side_effect=RuntimeError("redis down"),
-            ),
-            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
+        with patch(
+            "services.system_triggered_session_service.prepare_for_run",
+            side_effect=RuntimeError("redis down"),
         ):
             result = service.run(_app(), _account(), ctx)
 
         assert result.status == "succeeded"
         assert "login_binding_inject" not in ctx.metadata
-        # 即便 prepare 炸了, cleanup 依然跑(finally)
-        cleanup.assert_called_once()
 
     def test_no_trigger_id_skips_login_binding_calls(self):
-        """无 trigger_id → _prepare_login_binding 早退 None, both helpers 不被调。"""
+        """无 trigger_id → _prepare_login_binding 早退 None,prepare 不被调。"""
         facade = _facade([event("terminal", {"code": "completed"})])
         factory, _ = _session_factory()
         service = self._service(facade, factory)
 
         ctx = TriggerContext(trigger_type="schedule", text="hello", metadata={}, timeout=60.0)
-        with (
-            patch("services.system_triggered_session_service.prepare_for_run") as prepare,
-            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
-        ):
+        with patch("services.system_triggered_session_service.prepare_for_run") as prepare:
             service.run(_app(), _account(), ctx)
 
         prepare.assert_not_called()
-        cleanup.assert_not_called()
 
-    def test_resume_failure_cleans_old_then_prepares_new(self):
-        """resume 失败 → 旧 session cleanup 在 fallback 前先调, 新 session prepare 在新 session_id 上,
-        finally 不再重复清理旧 session (cleaned_session_ids 守护)。"""
+    def test_resume_failure_reprepares_new_session(self):
+        """resume 失败 → 新 session 上以新 session_id 重新 prepare;旧键靠 TTL 过期,不主动删。"""
         first = Execution([event("terminal", {"code": "session_not_found", "status": 404})], run_id="run-old")
         second = Execution([event("terminal", {"code": "completed"})], run_id="run-new")
         facade = Mock()
@@ -597,17 +605,88 @@ class TestBridgeLoginBinding:
                 "services.system_triggered_session_service.prepare_for_run",
                 return_value=Mock(skipped=[], ok=True, active_count=1),
             ) as prepare,
-            patch("services.system_triggered_session_service.cleanup_run_scoped_keys") as cleanup,
         ):
             result = service.run(_app(), _account(), ctx)
 
         assert result.status == "succeeded"
         assert result.session_id == "session-new"
 
-        # prepare 调了 2 次:旧 sess-old 一次, 新 session-new 一次
+        # prepare 调了 2 次:锁外先按 resume 的 sess-old, fallback 后按 session-new
         prepare_calls = [c.kwargs["session_id"] for c in prepare.call_args_list]
         assert prepare_calls == ["sess-old", "session-new"]
 
-        # cleanup 调了 2 次:fallback 内部清理 sess-old + finally 清理 session-new
-        cleanup_calls = [c.kwargs["session_id"] for c in cleanup.call_args_list]
-        assert cleanup_calls == ["sess-old", "session-new"]
+
+class TestBridgeErrorNormalization:
+    """决策 C:非 AgentServiceRunError 族异常统一归一 failed result,不透出 bridge。
+
+    未映射的 HTTPStatusError / SessionBusy / RuntimeControlRejected / InstanceUnavailable
+    等落在 task 层按 result.status 决策 retry,末次 attempt 落 FAILED 行;裸异常不应
+    逃出(旧行为:celery task 死、不重试、无审计行)。
+    """
+
+    def _ctx(self, **kwargs):
+        defaults = {
+            "trigger_type": "schedule",
+            "text": "hello",
+            "metadata": {"trigger_id": "tid-1"},
+            "timeout": 60.0,
+        }
+        defaults.update(kwargs)
+        return TriggerContext(**defaults)
+
+    def test_unmapped_runtime_exception_becomes_failed_result(self):
+        facade = Mock()
+        facade.create_session.return_value = SimpleNamespace(session_id="session-1")
+        facade.execute_run.side_effect = RuntimeError("node http 500")
+        factory, db_session = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+        result = service.run(_app(), _account(), self._ctx())
+
+        assert result.status == "failed"
+        assert result.error is not None
+        payload = json.loads(result.error)
+        assert payload["code"] == "unexpected_error"
+        assert payload["type"] == "RuntimeError"
+        assert "node http 500" in payload["message"]
+        # 锚点行已从 RUNNING finalize 为 failed,异常不带出 bridge
+        written = db_session.added[0]
+        assert db_session.status_snapshots == ["running"]
+        assert written.status.value == "failed"
+
+    def test_resume_fallback_inner_unmapped_exception_also_normalized(self):
+        first = Execution([event("terminal", {"code": "session_not_found", "status": 404})], run_id="run-old")
+        facade = Mock()
+        facade.create_session.return_value = SimpleNamespace(session_id="session-new")
+        facade.execute_run.side_effect = [first, RuntimeError("node http 500")]
+        factory, db_session = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value="sess-old",
+        ):
+            result = service.run(_app(), _account(), self._ctx(conversation_key="trigger:tid-1"))
+
+        assert result.status == "failed"
+        assert json.loads(result.error)["type"] == "RuntimeError"
+        written = db_session.added[0]
+        assert written.status.value == "failed"
+
+
+class TestRuntimeInputShape:
+    def test_trigger_run_never_requests_ephemeral_actor(self):
+        """ephemeral 自回收与紧随其后的 resume 冲突(T1 并发根因),必须不再下发。"""
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+
+        service.run(
+            _app(),
+            _account(),
+            TriggerContext(trigger_type="schedule", text="hello", metadata={}, timeout=60.0),
+        )
+
+        runtime_input = facade.execute_run.call_args.args[2]
+        assert runtime_input.ephemeral is False
+        assert runtime_input.response_mode == "blocking"

@@ -175,6 +175,10 @@ async def _post_run(request: web.Request) -> web.StreamResponse:
         execution = await actor.start_run(command)
     except SessionBusyError as error:
         return web.json_response({"code": "session_busy", "message": str(error)}, status=409)
+    except RuntimeControlError as error:
+        # The actor closed while a resume raced it (e.g. an ephemeral recycle
+        # whose disconnect retry is still pending): a retriable 409, not a 500.
+        return web.json_response({"code": "runtime_control_rejected", "message": str(error)}, status=409)
 
     response = web.StreamResponse(
         status=200,

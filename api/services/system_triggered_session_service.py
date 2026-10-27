@@ -43,10 +43,7 @@ from services.agent_service_api_service import (
     iter_until,
 )
 from services.agent_session_continuity import find_session_by_conversation_key
-from services.trigger.trigger_login_binding_crypto_service import (
-    cleanup_run_scoped_keys,
-    prepare_for_run,
-)
+from services.trigger.trigger_login_binding_crypto_service import prepare_for_run
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +164,7 @@ def _write_trigger_log(
     account: Account,
     trigger_context: TriggerContext,
     status: WorkflowTriggerStatus,
+    session_id: str | None = None,
     run_result: TriggerRunResult | None = None,
     celery_meta: CeleryMeta | None = None,
 ) -> WorkflowTriggerLog:
@@ -182,7 +180,8 @@ def _write_trigger_log(
         app_id=str(app_model.id),
         workflow_id=str(app_model.id),
         workflow_run_id=None,
-        session_id=run_result.session_id if run_result else trigger_context.session_id,
+        # session_id 取值序:终态 run_result > 锁内锚点解析结果 > trigger 源传入
+        session_id=run_result.session_id if run_result else (session_id or trigger_context.session_id),
         run_id=run_result.run_id if run_result else None,
         conversation_key=trigger_context.conversation_key,
         root_node_id=None,
@@ -238,26 +237,30 @@ class SystemTriggeredSessionService:
         start = self._clock()
         runtime_request = _system_runtime_request(app_model, account)
 
-        # trigger-session-continuity P1: 串行化同 trigger 并发(决策 6)。
-        # advisory lock 与 Log 写入同事务,保证后续并发能看到之前的 Log,
-        # 反查不会出现幻影。trigger_id 来自 metadata(由 trigger 任务层设置)。
+        # trigger-session-continuity P1 窄锁模型(决策 6 修订):
+        #   advisory lock 只承担"conversation_key → session_id 首次分配 + RUNNING 锚点
+        #   落库"的原子性(毫秒级);run 本身的串行交给 runner SessionActor(start_run
+        #   排队)。锚点提交后立即放锁,并发后继在同一 session 上排队推进,同 trigger
+        #   并发不再被锁串行等待。
         trigger_id = str(trigger_context.metadata.get("trigger_id", ""))
-        with self._session_factory.create_session() as lock_session:
+        session_id: str | None = trigger_context.session_id
+        did_resume = False
+        anchor_log_id: str | None = None
+
+        # 决策 5/7: 反查由 services.agent_session_continuity 完成;失败/超窗/找不到
+        # 静默降级新建(反查含 running|succeeded 锚点,见 agent_session_continuity)。
+        # webhook celery 重试的中间 attempt(log_failure=False)原本"不留审计痕迹";
+        # 但 conversation_key 存在时锚点必须先行(并发分配原子性),该行无论如何都留下。
+        write_anchor = bool(trigger_context.conversation_key) or log_failure
+        with self._session_factory.create_session() as anchor_session:
             if trigger_id:
-                self._acquire_trigger_advisory_lock(lock_session, trigger_id)
+                self._acquire_trigger_advisory_lock(anchor_session, trigger_id)
 
-            session_id: str | None = trigger_context.session_id
-            did_resume = False
-
-            # 决策 5/7: 反查由内嵌的 services.agent_session_continuity 完成。
-            # 反查失败/超窗/找不到全部静默降级到新建 session,worker stack 已能定位;
-            # 平台层不再写 resume_attempted / resume_outcome 审计(Claude Agent SDK
-            # 的 session transcript 已经能反推 resume,平台侧不重复记账)。
             if trigger_context.conversation_key:
                 last_sid: str | None = None
                 try:
                     last_sid = find_session_by_conversation_key(
-                        lock_session,
+                        anchor_session,
                         scope="trigger",
                         conversation_key=trigger_context.conversation_key,
                         tenant_id=str(app_model.tenant_id),
@@ -279,95 +282,117 @@ class SystemTriggeredSessionService:
             if session_id is None:
                 session_id = self._facade.create_session(runtime_request).session_id
 
-            login_binding_audit: dict[str, Any] | None = None
-            cleaned_session_ids: set[str] = set()
-            try:
-                login_binding_audit = self._prepare_login_binding(
+            if write_anchor:
+                anchor_log_id = _write_trigger_log(
+                    anchor_session,
+                    app_model=app_model,
+                    account=account,
+                    trigger_context=trigger_context,
+                    status=WorkflowTriggerStatus.RUNNING,
+                    session_id=session_id,
+                    celery_meta=celery_meta,
+                ).id
+            anchor_session.commit()
+
+        # ── Phase 2(锁外):login-binding 注入 + execute + 终态回填 ──
+        login_binding_audit = self._prepare_login_binding(
+            tenant_id=str(app_model.tenant_id),
+            trigger_id=trigger_id,
+            session_id=session_id,
+            trigger_context=trigger_context,
+        )
+        self._inject_login_binding(trigger_context, login_binding_audit)
+        try:
+            result = self._execute_with_resume_fallback(
+                runtime_request,
+                app_model=app_model,
+                trigger_id=trigger_id,
+                did_resume=did_resume,
+                session_id=session_id,
+                trigger_context=trigger_context,
+                start=start,
+            )
+        except Exception as exc:
+            # 非 AgentServiceRunError 族(未映射的 HTTPStatusError、SessionBusy、
+            # RuntimeControlRejected、InstanceUnavailable 等)统一归一 failed:
+            # task 层按 result.status 决策 retry,末次 attempt 落 FAILED 行;
+            # 裸异常不可逃出 bridge(旧行为:celery task 直接死、不重试、无审计)。
+            logger.exception("trigger run failed with non-run error: session=%s trigger=%s", session_id, trigger_id)
+            result = self._failed_generic_result(session_id, exc, self._clock() - start)
+
+        # login-binding 的 run-scoped Redis 键改为 TTL 自然过期(≤15min),bridge 不再
+        # 主动删键:并发同 session 的多个 run 共享同一 binding,先收尾的 run 删键会让
+        # 仍在排队的 run 拿不到注入(TTL 化决策)。
+
+        if anchor_log_id is not None:
+            self._finalize_trigger_log(
+                log_id=anchor_log_id,
+                trigger_context=trigger_context,
+                result=result,
+            )
+        elif log_failure or result.status == "succeeded":
+            self._write_audit_and_commit(
+                app_model,
+                account,
+                trigger_context,
+                (WorkflowTriggerStatus.SUCCEEDED if result.status == "succeeded" else WorkflowTriggerStatus.FAILED),
+                result,
+                celery_meta,
+            )
+        return result
+
+    def _execute_with_resume_fallback(
+        self,
+        runtime_request: RuntimeRequest,
+        *,
+        app_model: Any,
+        trigger_id: str,
+        did_resume: bool,
+        session_id: str,
+        trigger_context: TriggerContext,
+        start: float,
+    ) -> TriggerRunResult:
+        """执行一次 run;resume 可行性失败时降级新建 session 重跑一次。"""
+        deadline = start + trigger_context.timeout
+        try:
+            return self._execute_and_consume(runtime_request, session_id, trigger_context, deadline, start)
+        except AgentServiceRunTimeoutError as exc:
+            # _execute_and_consume 内已 stop(execution.run_id);此处不再重复 stop。
+            return self._failed_result(session_id, "", exc, self._clock() - start)
+        except AgentServiceRunError as exc:
+            if not (did_resume and self._is_resume_failure(exc) and trigger_context.conversation_key):
+                return self._failed_result(session_id, "", exc, self._clock() - start)
+            # resume 失败:仅打 stderr 日志,降级到新建 session;平台不写归因列
+            # (Claude Agent SDK 的 session transcript 已能反推 resume)。
+            logger.info(
+                "resume failed (%s), falling back to new session: tenant=%s trigger_id=%s key=%s",
+                self._categorize_resume_failure(exc),
+                app_model.tenant_id,
+                trigger_id,
+                trigger_context.conversation_key,
+            )
+            new_session_id = self._facade.create_session(runtime_request).session_id
+            # 新 session 需要重新准备 run-scoped binding keys(TTL 化后旧键自然过期)。
+            self._inject_login_binding(
+                trigger_context,
+                self._prepare_login_binding(
                     tenant_id=str(app_model.tenant_id),
                     trigger_id=trigger_id,
-                    session_id=session_id,
+                    session_id=new_session_id,
                     trigger_context=trigger_context,
-                )
-                if login_binding_audit is not None:
-                    trigger_context.metadata["login_binding_inject"] = login_binding_audit
+                ),
+            )
+            try:
+                return self._execute_and_consume(runtime_request, new_session_id, trigger_context, deadline, start)
+            except AgentServiceRunTimeoutError as inner_timeout:
+                return self._failed_result(new_session_id, "", inner_timeout, self._clock() - start)
+            except AgentServiceRunError as inner:
+                return self._failed_result(new_session_id, "", inner, self._clock() - start)
 
-                deadline = start + trigger_context.timeout
-                result: TriggerRunResult | None = None
-                try:
-                    result = self._execute_and_consume(runtime_request, session_id, trigger_context, deadline, start)
-                except AgentServiceRunTimeoutError as exc:
-                    # _execute_and_consume 内已 stop(execution.run_id);此处不再重复 stop。
-                    result = self._failed_result(session_id, "", exc, self._clock() - start)
-                except AgentServiceRunError as exc:
-                    # resume 失败时仅打 stderr 日志,降级到新建 session;不再写归因列。
-                    if did_resume and self._is_resume_failure(exc) and trigger_context.conversation_key:
-                        logger.info(
-                            "resume failed (%s), falling back to new session: tenant=%s trigger_id=%s key=%s",
-                            self._categorize_resume_failure(exc),
-                            app_model.tenant_id,
-                            trigger_id,
-                            trigger_context.conversation_key,
-                        )
-                        # 清理 resume 失败的旧 session 的 run-scoped keys,避免泄漏
-                        self._cleanup_login_binding(
-                            tenant_id=str(app_model.tenant_id),
-                            trigger_id=trigger_id,
-                            session_id=session_id,
-                        )
-                        cleaned_session_ids.add(session_id)
-
-                        session_id = self._facade.create_session(runtime_request).session_id
-                        # 新 session_id 需要重新写 run-scoped keys
-                        login_binding_audit = self._prepare_login_binding(
-                            tenant_id=str(app_model.tenant_id),
-                            trigger_id=trigger_id,
-                            session_id=session_id,
-                            trigger_context=trigger_context,
-                        )
-                        if login_binding_audit is not None:
-                            trigger_context.metadata["login_binding_inject"] = login_binding_audit
-
-                        try:
-                            result = self._execute_and_consume(
-                                runtime_request, session_id, trigger_context, deadline, start
-                            )
-                        except AgentServiceRunError as inner:
-                            result = self._failed_result(session_id, "", inner, self._clock() - start)
-                    else:
-                        result = self._failed_result(session_id, "", exc, self._clock() - start)
-
-                assert result is not None
-                result = TriggerRunResult(
-                    session_id=result.session_id,
-                    run_id=result.run_id,
-                    status=result.status,
-                    answer=result.answer,
-                    error=result.error,
-                    elapsed_time=result.elapsed_time,
-                )
-
-                if log_failure or result.status == "succeeded":
-                    self._write_audit_and_commit_in_session(
-                        lock_session,
-                        app_model,
-                        account,
-                        trigger_context,
-                        (
-                            WorkflowTriggerStatus.SUCCEEDED
-                            if result.status == "succeeded"
-                            else WorkflowTriggerStatus.FAILED
-                        ),
-                        result,
-                        celery_meta,
-                    )
-                return result
-            finally:
-                if session_id and session_id not in cleaned_session_ids:
-                    self._cleanup_login_binding(
-                        tenant_id=str(app_model.tenant_id),
-                        trigger_id=trigger_id,
-                        session_id=session_id,
-                    )
+    @staticmethod
+    def _inject_login_binding(trigger_context: TriggerContext, audit: dict[str, Any] | None) -> None:
+        if audit is not None:
+            trigger_context.metadata["login_binding_inject"] = audit
 
     def _execute_and_consume(
         self,
@@ -385,7 +410,10 @@ class SystemTriggeredSessionService:
                 client_message_id=str(uuid4()),
                 text=trigger_context.text,
                 response_mode="blocking",
-                ephemeral=True,
+                # 不再 ephemeral=True:actor terminal 自回收(杀 CLI)与紧随其后的
+                # resume(T1 并发模型)冲突 —— 回收竞态会让 next run 命中
+                # closed-but-registered actor 直接 500。session 回收交回
+                # registry 的 idle/stuck sweep(决策 6 修订)。
             ),
         )
         try:
@@ -462,30 +490,6 @@ class SystemTriggeredSessionService:
         }
 
     @staticmethod
-    def _cleanup_login_binding(
-        *,
-        tenant_id: str,
-        trigger_id: str,
-        session_id: str,
-    ) -> None:
-        """清理 run-scoped Redis 键;失败仅记日志。"""
-        if not trigger_id:
-            return
-        try:
-            cleanup_run_scoped_keys(
-                tenant_id=tenant_id,
-                trigger_id=trigger_id,
-                session_id=session_id,
-            )
-        except Exception:
-            logger.exception(
-                "cleanup_run_scoped_keys failed tenant=%s trigger=%s session=%s",
-                tenant_id,
-                trigger_id,
-                session_id,
-            )
-
-    @staticmethod
     def _is_resume_failure(exc: AgentServiceRunError) -> bool:
         """判定异常是否属于 resume 失败(vs 业务执行失败)。"""
         return exc.code in {
@@ -549,6 +553,21 @@ class SystemTriggeredSessionService:
             elapsed_time=elapsed,
         )
 
+    @staticmethod
+    def _failed_generic_result(session_id: str, exc: BaseException, elapsed: float) -> TriggerRunResult:
+        """非 AgentServiceRunError 族异常的归一 failed 行(决策:C 错误归一)。"""
+        return TriggerRunResult(
+            session_id=session_id,
+            run_id="",
+            status="failed",
+            answer="",
+            error=json.dumps(
+                {"code": "unexpected_error", "type": type(exc).__name__, "message": str(exc)},
+                ensure_ascii=False,
+            ),
+            elapsed_time=elapsed,
+        )
+
     def _write_audit_and_commit(
         self,
         app_model: Any,
@@ -573,9 +592,10 @@ class SystemTriggeredSessionService:
         run_result: TriggerRunResult,
         celery_meta: CeleryMeta | None,
     ) -> None:
-        """与 advisory_lock 同事务的 Log 写入。
+        """锁外一次性终态落库(无锚点路径:无连续性且 log_failure/succeeded)。
 
-        决策 6:Log 写入必须在 advisory lock 释放之前,否则下一个并发的反查询不到本次。
+        有 conversation_key 的走锁内 RUNNING 锚点 + :meth:`_finalize_trigger_log`
+        锁外回填;本条仅覆盖"first try 就成功且无需锚点"的旧行为兼容路径。
         """
         _write_trigger_log(
             session,
@@ -587,3 +607,34 @@ class SystemTriggeredSessionService:
             celery_meta=celery_meta,
         )
         session.commit()
+
+    def _finalize_trigger_log(
+        self,
+        *,
+        log_id: str,
+        trigger_context: TriggerContext,
+        result: TriggerRunResult,
+    ) -> None:
+        """锁外终态回填:UPDATE 锁内 RUNNING 锚点行为 succeeded/failed。
+
+        补充 run_id / answer / error / finished_at / elapsed_time,并把
+        resume-fallback 后的最终 session_id 与 metadata(可能已带
+        login_binding_inject)一并回写。
+        """
+        with self._session_factory.create_session() as session:
+            log = session.get(WorkflowTriggerLog, log_id)
+            if log is None:
+                logger.warning("trigger anchor log vanished before finalize: id=%s", log_id)
+                return
+            log.session_id = result.session_id
+            log.run_id = result.run_id or None
+            log.trigger_metadata = json.dumps(trigger_context.metadata, ensure_ascii=False)
+            log.trigger_data = json.dumps(trigger_context.metadata, ensure_ascii=False)
+            log.outputs = json.dumps({"answer": result.answer}, ensure_ascii=False)
+            log.status = (
+                WorkflowTriggerStatus.SUCCEEDED if result.status == "succeeded" else WorkflowTriggerStatus.FAILED
+            )
+            log.error = result.error
+            log.finished_at = naive_utc_now()
+            log.elapsed_time = result.elapsed_time
+            session.commit()

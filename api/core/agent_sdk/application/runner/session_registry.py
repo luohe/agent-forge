@@ -52,10 +52,18 @@ class SessionRegistry:
         self._reclaim_task: asyncio.Task[None] | None = None
 
     async def get_or_create(self, session_id: str) -> SessionActor:
-        """Return the existing actor for ``session_id`` or start a new one."""
+        """Return the live actor for ``session_id``, rebuilding a closed one.
+
+        A closed-but-still-registered actor (e.g. an ephemeral one whose
+        self-recycle is racing the next run for the same Session) is
+        transparently replaced once its SDK disconnect finished. While a
+        disconnect retry is pending the closed actor stays in the map so the
+        reclaim sweep can retry it — callers handed that actor surface
+        ``RuntimeControlError`` (409 at the HTTP surface) instead.
+        """
         async with self._lock:
             actor = self._actors.get(session_id)
-            if actor is not None:
+            if actor is not None and (not actor.is_closed or not actor.is_disconnected):
                 return actor
             actor = SessionActor(
                 session_id=session_id,
@@ -74,22 +82,32 @@ class SessionRegistry:
         """Return the actor if present, without creating one."""
         return self._actors.get(session_id)
 
-    async def close(self, session_id: str) -> None:
+    async def close(self, session_id: str, actor: SessionActor | None = None) -> None:
         """Close and drop one Session's actor (idle release / explicit close).
 
         The actor entry is only removed once its SDK subprocess is actually
         freed. A transient ``disconnect()`` failure leaves the actor in the map
         (its teardown already ran) so a later :meth:`reap_idle` sweep retries the
         disconnect rather than orphaning the CLI process.
+
+        When ``actor`` is given (the self-recycle callback), the close is
+        skipped if the registry entry has since been rebuilt to a different
+        actor — tearing down the replacement would kill its live CLI session.
+        The pop is likewise guarded so a late recycle never drops the rebuilt
+        entry.
         """
         async with self._lock:
-            actor = self._actors.get(session_id)
-        if actor is None:
+            registered = self._actors.get(session_id)
+        if registered is None:
             return
-        await actor.close()
-        if actor.is_disconnected:
+        if actor is not None and registered is not actor:
+            logger.info("registry close skipped: sid=%s entry rebuilt", session_id)
+            return
+        await registered.close()
+        if registered.is_disconnected:
             async with self._lock:
-                self._actors.pop(session_id, None)
+                if self._actors.get(session_id) is registered:
+                    self._actors.pop(session_id, None)
 
     async def close_all(self) -> None:
         """Close every actor (node shutdown)."""

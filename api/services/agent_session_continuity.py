@@ -12,7 +12,7 @@ import logging
 from datetime import timedelta
 from typing import Literal
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from libs.datetime_utils import naive_utc_now
@@ -33,7 +33,12 @@ def find_session_by_conversation_key(
     app_id: str,
     within_seconds: int,
 ) -> str | None:
-    """按 conversation_key 反查最近 succeeded 的 session_id。
+    """按 conversation_key 反查最近活跃(running|succeeded)的 session_id。
+
+    窄锁模型(决策 6 修订):bridge 在锁内以 RUNNING 状态提交锚点行后立即放锁,
+    并发后继必须在锚点 run 尚未 succeeded 时就能看到该分配 —— 因此反查包含
+    ``running``;窗口与排序取 ``coalesce(finished_at, created_at)``(running 行
+    尚无 finished_at)。
 
     conversation_key 必须是**命名空间化的唯一键**,由 ConversationKeyResolver 生成;
     命名空间已隐含 trigger 边界(如 "trigger:<tid>" / "webhook:<tid>:xxx" / "<provider>::<tid>::<key>"),
@@ -53,6 +58,7 @@ def find_session_by_conversation_key(
         return None
 
     cutoff = naive_utc_now() - timedelta(seconds=within_seconds)
+    active_at = func.coalesce(WorkflowTriggerLog.finished_at, WorkflowTriggerLog.created_at)
 
     stmt = (
         select(WorkflowTriggerLog.session_id)
@@ -60,11 +66,10 @@ def find_session_by_conversation_key(
             WorkflowTriggerLog.tenant_id == tenant_id,
             WorkflowTriggerLog.app_id == app_id,
             WorkflowTriggerLog.conversation_key == conversation_key,
-            WorkflowTriggerLog.status == "succeeded",
-            WorkflowTriggerLog.finished_at.isnot(None),
-            WorkflowTriggerLog.finished_at >= cutoff,
+            WorkflowTriggerLog.status.in_(["running", "succeeded"]),
+            active_at >= cutoff,
         )
-        .order_by(desc(WorkflowTriggerLog.finished_at))
+        .order_by(desc(active_at))
         .limit(1)
     )
     row = db_session.execute(stmt).first()

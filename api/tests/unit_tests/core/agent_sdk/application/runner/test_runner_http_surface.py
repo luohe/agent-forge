@@ -284,6 +284,32 @@ def test_runs_endpoint_maps_busy_to_stable_conflict() -> None:
     asyncio.run(run())
 
 
+def test_runs_endpoint_maps_runtime_control_rejection_to_stable_conflict() -> None:
+    """closed-but-registered actor(ephemeral 回收竞态)→ 409 runtime_control_rejected,
+    不再是 500 —— 调用方按稳定错误码重试。"""
+    from core.agent_sdk.application.runner.session_actor import RuntimeControlError
+
+    class ClosedActor(FakeActor):
+        async def start_run(self, command: object):
+            raise RuntimeControlError("runtime session is closed")
+
+    async def run() -> None:
+        registry = FakeRegistry()
+        registry.actors["s1"] = ClosedActor("s1")
+        client, _ = _make_client(asyncio.get_running_loop(), registry=registry)
+        await client.start_server()
+        try:
+            response = await client.post("/sessions/s1/runs", json=_msg(), headers=_auth())
+            assert response.status == 409
+            body = await response.json()
+            assert body["code"] == "runtime_control_rejected"
+            assert "closed" in body["message"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_drain_requires_token_and_returns_count() -> None:
     async def run() -> None:
         loop = asyncio.get_running_loop()

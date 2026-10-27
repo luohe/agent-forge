@@ -801,43 +801,106 @@ def test_blocking_run_rejects_runtime_control_until_policy_restores() -> None:
     asyncio.run(run())
 
 
-def test_blocking_run_rejects_ordinary_active_run_and_interaction() -> None:
-    from core.agent_sdk.application.runner.session_actor import SessionBusyError
-
+def test_blocking_run_queues_behind_ordinary_active_run() -> None:
+    """start_run 排队语义(决策 6 修订):普通 run 在途时 blocking start_run
+    排队等待而非 fail-fast;FIFO 推进。"""
     async def run() -> None:
         h = ActorHarness()
         await h.start()
         await h.enqueue(user_msg("ordinary"))
         await h.drain()
-        with pytest.raises(SessionBusyError):
-            await h.actor.start_run(
+
+        blocking_task = asyncio.create_task(
+            h.actor.start_run(
                 ExecuteRunCommand(
                     client_message_id="c2", text="blocking", execution_policy=RunExecutionPolicy.blocking()
                 )
             )
+        )
+        await h.drain()
+        # 普通 run 未 terminal:blocking start_run 在排队,CLI 只收到了 ordinary
+        assert not blocking_task.done()
+        assert h.runtime.send_calls == ["ordinary"]
+
+        await h.runtime.emit_success_result("ordinary done")
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if blocking_task.done():
+                break
+        assert blocking_task.done()
+        execution = blocking_task.result()
+        assert execution.response_mode == "blocking"
+        await h.drain()
+        assert h.runtime.send_calls == ["ordinary", "blocking"]
+
+        await h.runtime.emit_success_result("blocking done")
+        await h.drain()
+        assert [event async for event in execution.events][-1].event == "message_end"
         await h.actor.close()
 
     asyncio.run(run())
 
 
-def test_second_service_run_is_rejected_until_first_terminal() -> None:
-    from core.agent_sdk.application.runner.session_actor import SessionBusyError
-
+def test_second_service_run_queues_until_first_terminal() -> None:
+    """start_run 排队语义(决策 6 修订):同 actor 并发 start_run 按 FIFO 串行
+    推进,不再 fail-fast —— back-to-back service trigger 不会看到 session_busy。"""
     async def run() -> None:
         h = ActorHarness()
         await h.start()
 
         first = await h.actor.start_run(user_msg("first", client_message_id="c1"))
-        with pytest.raises(SessionBusyError):
-            await h.actor.start_run(user_msg("second", client_message_id="c2"))
+        second_task = asyncio.create_task(h.actor.start_run(user_msg("second", client_message_id="c2")))
+        await h.drain()
+        # 第一个 run 未 terminal:第二个仍在排队,writer 只喂了 first
+        assert not second_task.done()
+        assert h.runtime.send_calls == ["first"]
 
         await h.runtime.emit_success_result("done")
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if second_task.done():
+                break
+        assert second_task.done()
+        second = second_task.result()
+        assert second.run_id != first.run_id
+        await h.drain()
+        # FIFO:first terminal 后 second 才被喂给 CLI
+        assert h.runtime.send_calls == ["first", "second"]
+
+        await h.runtime.emit_success_result("done again")
         await h.drain()
         assert [event async for event in first.events][-1].event == "message_end"
-
-        second = await h.actor.start_run(user_msg("second", client_message_id="c2"))
-        assert second.run_id != first.run_id
+        assert [event async for event in second.events][-1].event == "message_end"
         await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_queued_start_run_wakes_and_raises_when_actor_closes() -> None:
+    """排队中的 start_run 在 actor close 时被唤醒并以 RuntimeControlError 失败,
+    不会挂在永不重置的 gate 上(registry 透明重建后由新 actor 承接)。"""
+    from core.agent_sdk.application.runner.session_actor import RuntimeControlError
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        execution = await h.actor.start_run(user_msg("first", client_message_id="c1"))
+        second_task = asyncio.create_task(h.actor.start_run(user_msg("second", client_message_id="c2")))
+        await h.drain()
+        assert not second_task.done()
+
+        await h.actor.close()
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if second_task.done():
+                break
+        with pytest.raises(RuntimeControlError, match="closed"):
+            second_task.result()
+        # 在途 run 的订阅者收到 runtime_lost
+        events = [event async for event in execution.events]
+        assert events[-1].event == "error"
+        assert events[-1].payload["code"] == "runtime_lost"
 
     asyncio.run(run())
 
@@ -899,9 +962,8 @@ def test_stale_queued_targeted_stop_does_not_interrupt_newer_run() -> None:
     asyncio.run(run())
 
 
-def test_disconnecting_run_stream_keeps_lease_until_terminal() -> None:
-    from core.agent_sdk.application.runner.session_actor import SessionBusyError
-
+def test_disconnecting_run_stream_does_not_release_lease_early() -> None:
+    """订阅端断开 ≠ run 结束:租约保留到 terminal,后继 start_run 继续排队。"""
     async def run() -> None:
         h = ActorHarness()
         await h.start()
@@ -913,12 +975,23 @@ def test_disconnecting_run_stream_keeps_lease_until_terminal() -> None:
 
         assert h.actor.run_subscriber_count == 0
         assert h.actor.has_active_service_run is True
-        with pytest.raises(SessionBusyError):
-            await h.actor.start_run(user_msg("second"))
+
+        second_task = asyncio.create_task(h.actor.start_run(user_msg("second")))
+        await h.drain()
+        assert not second_task.done()
+        assert h.runtime.send_calls == ["service"]
 
         await h.runtime.emit_success_result("done")
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if second_task.done():
+                break
+        assert second_task.done()
+        second = second_task.result()
+        assert second.run_id != execution.run_id
         await h.drain()
-        assert h.actor.has_active_service_run is False
+        # 第一个租约在 terminal 后才放行第二个 run(FIFO)
+        assert h.runtime.send_calls == ["service", "second"]
         await h.actor.close()
 
     asyncio.run(run())
@@ -1958,7 +2031,7 @@ def test_ephemeral_run_self_closes_and_invokes_close_callback() -> None:
         port = FakeRuntimePort()
         closed_ids: list[str] = []
 
-        async def close_callback(session_id: str) -> None:
+        async def close_callback(session_id: str, _actor: object) -> None:
             closed_ids.append(session_id)
 
         actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
@@ -1986,7 +2059,7 @@ def test_ephemeral_failed_run_also_self_closes() -> None:
         port = FakeRuntimePort()
         closed_ids: list[str] = []
 
-        async def close_callback(session_id: str) -> None:
+        async def close_callback(session_id: str, _actor: object) -> None:
             closed_ids.append(session_id)
 
         actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
@@ -2011,7 +2084,7 @@ def test_non_ephemeral_run_stays_open() -> None:
         port = FakeRuntimePort()
         closed_ids: list[str] = []
 
-        async def close_callback(session_id: str) -> None:
+        async def close_callback(session_id: str, _actor: object) -> None:
             closed_ids.append(session_id)
 
         actor = SessionActor(session_id="sess-1", runtime=port, options=None, close_callback=close_callback)
