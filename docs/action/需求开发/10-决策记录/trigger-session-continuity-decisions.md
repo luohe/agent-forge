@@ -491,6 +491,28 @@ CLI 全新开档（新 jsonl 首条 `parentUuid=null`),全程无错误浮出，b
 
 ---
 
+## 决策 16:daemon 丢弃 conversation 顶层字段,锚点经 reserved 变量 `__conversation__` 代传
+
+### 背景
+
+决策 9(plugin 自治会话锚点)依赖插件响应顶层 `TriggerInvokeEventResponse.conversation` 回传锚点。2026-10-29 jdme-trigger E2E 实测:插件侧完美产出 `{"key":"jdme:group:...","metadata":{...}}`(加调试 print 实证),但平台侧 `invoke_response.conversation` 恒为 None——当前 Go daemon 反序列化响应时丢弃未知顶层字段(`/app/main` strings 仅见 `conversation_id`,无 trigger conversation 概念),而 `variables`(map)通道完整透明。
+
+### 决策
+
+锚点改走**双通道**,以 reserved 变量为主信道:
+
+- 插件(`jdme-trigger/_conversation_patch.py`)同时发顶层 `conversation`(为 daemon 升级预留)与 `variables["__conversation__"]`(兜底);
+- 平台 `dispatch_triggered_workflow`(commit `c55d1933`)`variables.pop("__conversation__", None)`,顶层缺省时还原为 `TriggerConversation` 走既有 resolver;
+- 还原后丢弃该 reserved key,不进 `event_variables`、不参与提示词渲染(实测零残留)。
+
+### 后果
+
+- 正面:锚点链路在 daemon 不升级的前提下端到端打通(E2E 4/4:同群续跑、跨群分线、单聊 dm 线全绿);reserved key 零泄漏。
+- 负面:`__conversation__` 是插件 SDK 与 dify 侧之间的隐式契约,两边需同步维护;插件响应模型靠 `_conversation_patch.py` 子类化,SDK 原生支持后该 patch 与变量代传一并删除。
+- 风险:daemon 未来若原生透传 conversation,双通道并存时顶层优先(代码 `plugin_conv is None` 才回退变量通道),语义不冲突。
+
+---
+
 ## 关联文档
 
 - 需求池: [trigger-session-continuity](../01-需求池/trigger-session-continuity.md)

@@ -1,6 +1,7 @@
 > 状态: 已确认 | 日期: 2026-10-24
 > 修订: 2026-10-28(T1/T2 验收)— T1 并发窄锁模型已验收(commit e1b56b2d);T2 失联降级实测修订:删 transcript/伪 session_id 由 runner 探针静默同 id 重建(run succeeded,断点 transcript `parentUuid=null`),不再触发 bridge 新建;§2.2 已按实测改写。另:`resume_attempted`/`resume_outcome` 归因列已于 2026-10-28 删除(commit abb5ff76),§1.3 / §2.1 中 resume_* 期望随之作废,断言改看 Log 终态 status/session_id 与 transcript,见 [决策 13 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-13p1-验收必须可测试降级路径用伪-session-id-或-transcript-删除)。
 > 修订: 2026-10-28(现场验收 T1–T4 全过)— T1 并发 5 发同 key:5/5 succeeded、同 session、零幻影、actor 严格 FIFO(复测两轮);T2 失联降级:同 id 重建 + `parentUuid=null` 断点(复测一轮);T3 mode=每次新对话:两发 key=NULL、各自新 session;T4 mode=同一对话(trigger 主线,window=120s):两发 key=`trigger:<id>`、同 session、第二发 resume 续上文(实测暗号续接 banana42)。P1 验收标准 §8 第 1/4/5/6 条现场达标。
+> 修订: 2026-10-29(plugin 自治锚点 E2E 全绿,jdme-trigger 合成事件)— 决策 9 US 落地验收:锚点矩阵 4/4 —— 同群连发两条同 key=`{provider}::{trigger_id}::jdme:group:g-e2e-001` 同 session(transcript 单根、两轮齐,续接成立),跨群 `g-e2e-002` 独立 session(分线),单聊 `jdme:dm:alice` 独立线;`__conversation__` reserved 变量零残留;清理临时调试代码后回归通过(同 session 续跑)。期间实测发现 Go daemon 丢弃响应顶层 conversation 字段,兜底方案见 [决策 16](../10-决策记录/trigger-session-continuity-decisions.md#决策-16daemon-丢弃-conversation-顶层字段锚点经-reserved-变量-__conversation__-代传),平台侧 commit `c55d1933`。E1 用例达成。
 
 # 测试验收:trigger-session-continuity
 
@@ -93,7 +94,7 @@ P1 验收必须通过以下全部用例;每条用例必须可确定性复现。
 
 | # | 场景 | 验收点 |
 |---|---|---|
-| E1 | 京 me 群机器人(待插件改造) | 群内多次 @ 机器人,trigger 历史显示 `✓续跑`(若 idle 内) 或 `⚠降级`;conversation_key 显示 `jdme::<robot>:group:<gid>` |
+| E1 | 京 me 群机器人(2026-10-29 已实测,合成事件) | 插件锚点 auto 模式实测:群→`jdme:group:<gid>`、单聊→`jdme:dm:<pin>`;群连发续跑同 session、跨群/单聊各自分线(见顶部 2026-10-29 修订记录);真京ME 推送回验待内网回调地址就绪 |
 | E2 | 工单 webhook by ticket_id | 不同 ticket 进不同 conversation_key;同一 ticket 多次回调续跑 |
 | E3 | 每日巡检 schedule 主线 | Day 1 → 首次;Day 2 → resume;Day 3 → resume;每次 Log 一致 |
 | E4 | 简单 schedule "每次新对话" | Log.conversation_key=None,无 resume 尝试 |
