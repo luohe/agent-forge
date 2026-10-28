@@ -216,7 +216,13 @@ def dispatch_triggered_workflow(
         # variables key "__conversation__" 代传。这里 pop 出并还原为 TriggerConversation,
         # 保证 reserved key 不进 event_variables 元数据、不进提示词渲染。
         piggyback_conv = variables.pop("__conversation__", None)
+        # 同族 reserved key "__event_text__":插件设定"应随提示词一起给 agent 看的
+        # 事件正文",这里在模板渲染后拼接于末尾——提示词保持纯指令文本,不需要
+        # 手写 {{event.xxx}} 占位符;pop 保证不进 event_variables 元数据。
+        plugin_event_text = variables.pop("__event_text__", None)
         text = _render_prompt_template(app_trigger.prompt or "", variables)
+        if isinstance(plugin_event_text, str) and plugin_event_text.strip():
+            text = f"{text}\n\n{plugin_event_text}" if text.strip() else plugin_event_text
         if not text.strip():
             # A bound agent without a prompt falls back to the raw event payload,
             # so a blank template never yields an empty Agent input.

@@ -205,6 +205,40 @@ class TestDispatchTriggeredWorkflow:
         assert context.text == "Hello world"
         dispatch_mocks["quota_charge"].refund.assert_not_called()
 
+    def test_dispatch_appends_plugin_event_text_after_prompt(self, subscription, app_trigger, dispatch_mocks):
+        """Plugin-set reserved key ``__event_text__`` is concatenated after the rendered
+        prompt (so the user's template stays a pure instruction), and popped from
+        ``event_variables`` metadata."""
+        dispatch_mocks["invoke_response"].variables = {"name": "world", "__event_text__": "[京ME 群:g1] 用户a:你好"}
+
+        dispatched = dispatch_triggered_workflow(
+            user_id="user-123",
+            subscription=subscription,
+            event_name="test_event",
+            request_id="request-123",
+        )
+
+        assert dispatched == 1
+        context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
+        assert context.text == "Hello world\n\n[京ME 群:g1] 用户a:你好"
+        assert "__event_text__" not in context.metadata["event_variables"]
+
+    def test_dispatch_event_text_alone_when_prompt_blank(self, subscription, app_trigger, dispatch_mocks):
+        """Blank template + plugin event text → text is just the event text, no JSON fallback."""
+        app_trigger.prompt = "   "
+        dispatch_mocks["invoke_response"].variables = {"__event_text__": "事件正文"}
+
+        dispatched = dispatch_triggered_workflow(
+            user_id="user-123",
+            subscription=subscription,
+            event_name="test_event",
+            request_id="request-123",
+        )
+
+        assert dispatched == 1
+        context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
+        assert context.text == "事件正文"
+
     def test_dispatch_passes_event_name_to_subscriber_lookup(self, subscription, dispatch_mocks):
         """The incoming event name is forwarded to the reverse-subscriber lookup so it
         can filter bindings scoped to that single event."""
