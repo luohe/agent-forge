@@ -16,7 +16,7 @@ from celery import shared_task
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.entities.request import TriggerInvokeEventResponse
+from core.plugin.entities.request import TriggerConversation, TriggerInvokeEventResponse
 from core.plugin.impl.exc import PluginInvokeError
 from core.trigger.debug.event_bus import TriggerDebugEventBus
 from core.trigger.debug.events import PluginTriggerDebugEvent, build_plugin_pool_key
@@ -211,6 +211,11 @@ def dispatch_triggered_workflow(
             continue
 
         variables = dict(invoke_response.variables or {})
+        # daemon 未知字段透传兜底(2026-10-29 实测):当前 Go daemon 会丢弃
+        # TriggerInvokeEventResponse.conversation,允许插件把锚点放进 reserved
+        # variables key "__conversation__" 代传。这里 pop 出并还原为 TriggerConversation,
+        # 保证 reserved key 不进 event_variables 元数据、不进提示词渲染。
+        piggyback_conv = variables.pop("__conversation__", None)
         text = _render_prompt_template(app_trigger.prompt or "", variables)
         if not text.strip():
             # A bound agent without a prompt falls back to the raw event payload,
@@ -221,6 +226,11 @@ def dispatch_triggered_workflow(
         # 优先级: plugin 自治 > webhook extractor > trigger 主线 > None。
         # plugin 自治时插件决定 conversation_key,平台仅做 provider + trigger 命名空间。
         plugin_conv = invoke_response.conversation
+        if plugin_conv is None and isinstance(piggyback_conv, Mapping) and piggyback_conv.get("key"):
+            plugin_conv = TriggerConversation(
+                key=str(piggyback_conv["key"]),
+                metadata=dict(piggyback_conv.get("metadata") or {}),
+            )
         conversation_key = conversation_key_resolver.resolve(
             trigger_id=app_trigger.id,
             trigger_type="plugin",
