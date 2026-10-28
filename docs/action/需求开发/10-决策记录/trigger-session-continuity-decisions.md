@@ -513,6 +513,28 @@ CLI 全新开档（新 jsonl 首条 `parentUuid=null`),全程无错误浮出，b
 
 ---
 
+## 决策 17:插件事件正文经 reserved 变量 `__event_text__` 拼接,提示词模板保持纯指令文本
+
+### 背景
+
+原实现要求用户在提示词模板里手写 `{{event.xxx}}` 占位符,事件内容才能进 agent 输入;用户真实使用方式是"模板只写指令(如'你收到一条京ME消息,分析下内容'),插件给的消息内容应该自动拼在后面一起给 agent"。UI 提示文案本来也承诺"指令会与事件负载拼接",但代码并未兑现。
+
+### 决策
+
+与 `__conversation__`(决策 16)同族的第二个 reserved variables key:
+
+- 插件把"该随提示词给 agent 看的事件正文"放进 `variables["__event_text__"]`(内容由插件设定,如 jdme 的 utterance + reply_context);
+- 平台 `dispatch_triggered_workflow` 在模板渲染后将其拼接于末尾(`{prompt}\n\n{event_text}`);模板渲染仍支持 `{{event.xxx}}`,两条机制并存;
+- pop 出变量表,不进 `event_variables` 元数据;模板与正文都空时才回退 `json.dumps(variables)`。
+
+### 后果
+
+- 正面:用户模板就是"自己的话"(用户实测原话:"我的提示词是我自己的");事件内容是否给 agent、给什么,完全由插件自治(与决策 9 同向);E2E 实测 agent 从泛答变为精确解析事件+利用 reply_context 规划回复。
+- 负面:若模板同时写 `{{event.xxx}}` 占位符而插件也设了 `__event_text__`,同一段内容可能出现两次——文档写明二选一;插件不设该 key 则行为与决策前完全一致(兼容)。
+- 风险:reserved key 族在膨胀(`__conversation__`/`__event_text__`),未来 plugin SDK 应把这两个概念提升为响应模型的一等字段,届时 reserved key 退役。
+
+---
+
 ## 关联文档
 
 - 需求池: [trigger-session-continuity](../01-需求池/trigger-session-continuity.md)
