@@ -1,6 +1,7 @@
 > 状态: 已确认 | 日期: 2026-10-24
 > 修订: 2026-10-28 — US-4 / FR-7 / §5.4 / §3.2 标注"本期不做"。resume_attempted / resume_outcome 归因账本被删,因 Claude Agent SDK 的 session transcript 已能反推 resume,平台层不重复记账。详见 [commit abb5ff76](../../../) 与下文 §6 不承诺清单。
 > 修订: 2026-10-28(T1 验收)— FR-4 / FR-5 / FR-6 改窄锁模型:锁只管锚点分配(RUNNING 先行落库),run 串行交 runner actor 排队;drop ephemeral;错误归一 failed→celery retry;login-binding 键 TTL 化不主动删。详见 [决策 6 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-6并发同一-trigger-串行化用-pg-advisory-lock不用-redis-分布式锁)。
+> 修订: 2026-10-28(T2 验收)— §8.6 降级口径修订:transcript 丢失/伪 session_id 实测由 runner 探针静默降格为同 id create(run succeeded),断点经 transcript `parentUuid=null` 诊断;bridge 新建 session 仅兜底 CLI resume 真报错。详见 [决策 13 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-13p1-验收必须可测试降级路径用伪-session-id-或-transcript-删除)。
 
 # PRD:触发器会话持续性(trigger-session-continuity)
 
@@ -267,7 +268,9 @@ P1 必须通过:
 3. **失败可观测**:失败 run 必有 FAILED 终态行(含异常归一后的 unexpected_error payload),诊断走 worker stderr + Claude transcript;
 4. **并发正确**:同 trigger 并发 5 个,反查无幻影(首个锚定 key→session 后,后继锁内即见 RUNNING 锚点),5 个 run 在同一 session 上 FIFO 排队推进、全部终态落行,transcript 轮次有序;
 5. **行为不变**:存量 trigger(未配会话策略)升级后零差异;
-6. **可降级**:伪 session_id/删除 transcript 等场景稳定复现显式降级(resume 失败即新建重跑)。
+6. **可降级**(2026-10-28 T2 修订,实测口径):
+   - transcript 丢失或 session 失联(删 jsonl / 伪 session_id):run 必 succeeded —— runner 侧 `_resolve_create_or_resume` 探针查不到本地 transcript 即把 resume 静默降格为**同 session_id 的全新 create**,断点由新 transcript 首条 `parentUuid=null` 诊断(T2 已实测,见决策 13 修订);后继触发自然 resume 进新 transcript,断点后重新接续;
+   - CLI resume 真报错(如 transcript 损坏抢在探针与 spawn 之间):bridge 归一 failed → 走既有 fallback 在**新 session id** 上重跑;该路径由单测 mock 覆盖,不要求集成确定性复现。
 
 ## 9. 关联文档
 

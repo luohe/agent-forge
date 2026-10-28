@@ -1,4 +1,5 @@
 > 状态: 已确认 | 日期: 2026-10-24
+> 修订: 2026-10-28(T1/T2 验收)— T1 并发窄锁模型已验收(commit e1b56b2d);T2 失联降级实测修订:删 transcript/伪 session_id 由 runner 探针静默同 id 重建(run succeeded,断点 transcript `parentUuid=null`),不再触发 bridge 新建;§2.2 已按实测改写。另:`resume_attempted`/`resume_outcome` 归因列已于 2026-10-28 删除(commit abb5ff76),§1.3 / §2.1 中 resume_* 期望随之作废,断言改看 Log 终态 status/session_id 与 transcript,见 [决策 13 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-13p1-验收必须可测试降级路径用伪-session-id-或-transcript-删除)。
 
 # 测试验收:trigger-session-continuity
 
@@ -39,7 +40,7 @@ P1 验收必须通过以下全部用例;每条用例必须可确定性复现。
 | U1.3.2 | 反查→None | facade mock 返回 None | resume_outcome=`failed_conversation_not_found` |
 | U1.3.3 | 反查→sid,resume 成功 | facade mock 返回 sid, execute_run 正常 | resume_outcome=`success` |
 | U1.3.4 | 反查→sid,SessionNotFound | execute_run 抛 SessionNotFoundError | resume_outcome=`failed_session_not_found`,且调用了 create_session |
-| U1.3.5 | 反查→sid,TranscriptMissing | execute_run 抛 TranscriptMissingError | resume_outcome=`failed_transcript_missing`,降级新建 |
+| U1.3.5 | 反查→sid,CLI resume 真报错(mock TranscriptMissing 类 AgentServiceRunError) | execute_run 抛 resume 类错误(mock;探针静默降格的存在使该路径集成不可复现,见决策 13 修订) | bridge 在**新 session id** 上重新 prepare+inject+execute,终态按第二次结果落 Log(归因列已删,断言看 status/session_id) |
 | U1.3.6 | 反查→sid,其它 runtime 异常 | execute_run 抛未知异常 | resume_outcome=`failed_runtime_error`,异常上抛 |
 | U1.3.7 | advisory lock 串行化 | 并发 2 个 run 同 trigger_id,单测 mock lock | 两个调用串行,日志中第二个能看到第一个的 Log |
 
@@ -61,11 +62,12 @@ P1 验收必须通过以下全部用例;每条用例必须可确定性复现。
 
 ### 2.2 失败降级确定性
 
-| # | 用例 | 方法 |
-|---|---|---|
-| I2.2.1 | 伪 session_id 触发 `failed_session_not_found` | 直接 INSERT Log 一条 succeeded 行,session_id="00000000-0000-0000-0000-000000000000";同 trigger 触发,resume 必失败 |
-| I2.2.2 | 删除 transcript 触发 `failed_transcript_missing` | 先成功跑一次拿到 session_x;手工删除容器内 session_x 的 transcript 文件;再触发 |
-| I2.2.3 | 超窗触发 `failed_timeout_window` | mock 时间 (+35min) 或调短 continuity_window_seconds |
+| # | 用例 | 方法 | 期望(2026-10-28 T2 实测修订) |
+|---|---|---|---|
+| I2.2.1 | 伪 session_id → 静默同 id 重建 | 直接 INSERT Log 一条 succeeded 行,session_id="00000000-0000-0000-0000-000000000000";同 trigger 触发 | runner 探针查无 → 同 session_id 全新 create,run succeeded;新 transcript 首条 `parentUuid=null` |
+| I2.2.2 | 删除 transcript → 静默同 id 重建(T2 已实测通过) | 先成功跑一次拿到 session_x;重启容器清内存 actor;手工删除 session_x 的 transcript jsonl;再触发 | 同上:run succeeded 于 session_x,transcript 重写且首条 `parentUuid=null`,retry 0、无 error(实测证据见决策 13 修订) |
+| I2.2.3 | 超窗 → 反查返回 None → 新建 session | mock 时间 (+35min) 或调短 continuity_window_seconds | facade 反查被时间窗截断 → Log 锚新 session_id |
+| I2.2.4 | CLI resume 真报错 → bridge 新建 | 集成不可确定性复现(探针先行降格,见决策 13 修订);由单测 U1.3.5 mock 覆盖 | bridge 在新 session id 上重跑并落终态 |
 
 注意:**不**用 idle_reclaim=1s 的 timing 测试(CI flaky)。
 

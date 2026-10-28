@@ -417,6 +417,34 @@ P1 验收"显式降级"需要在测试里稳定复现 resume 失败;但稳态环
 - 三类测试粒度覆盖(单元/集成/E2E);
 - 失败用例和成功用例都必须在 08-测试验收 中显式列出。
 
+### 2026-10-28 修订(T2 实测)— 失联降级由 runner 探针静默同 id 重建,bridge fallback 改用 mock 单测覆盖
+
+**触发(T2 验收)**:按 I2.2.2 实测"重启容器 + 删 session transcript + 再触发",
+预期走 `failed_transcript_missing` → bridge 新建新 session;实测 run 在**同一
+session id 上 succeeded**(5s,retry 0,无 error),fallback 分支未触发。
+
+**根因**:runner `_resolve_create_or_resume`(为浏览器重开 App 防 CLI 报
+"Session ID already in use" 的既有机制）用 `get_session_info` 探测本地
+transcript —— 查不到即把 resume **静默降格为同 session_id 的全新 create**。
+CLI 全新开档（新 jsonl 首条 `parentUuid=null`),全程无错误浮出，bridge 永远
+拿不到 fallback 触发条件。同理"伪 session_id"也必然被降格成 create —— 失联
+类降级在 open 阶段不可能失败。
+
+**修订后的降级口径**:
+
+1. **失联类降级(删 transcript / 伪 session_id / 容器重建后 transcript 丢
+   失)**：验收标准是"run 必 succeeded、同 session_id、新 transcript 首条
+   `parentUuid=null`"。语义等同降级（上下文确实丢失）,trigger 主线锚点是
+   "桶"不是"承诺",断点后自然接续，比换 session id 更合理;诊断经
+   transcript 断点，与"归因账本已删、诊断走 transcript"的前置修订一致。
+2. **bridge 新建 session 的 fallback** 保留为 CLI resume **真报错**(如
+   transcript 损坏介于探针与 spawn 之间）的兜底；因探针先行，该路径在集成
+   环境不可确定性复现，改由 bridge 单测 mock resume 类 AgentServiceRunError
+   覆盖（验收文档 U1.3.5)。
+3. 原"伪 session_id → failed_session_not_found"、"删 transcript →
+   failed_transcript_missing" 两条集成复现法**作废**;I2.2.1 / I2.2.2 期望
+   已按实测改写。
+
 ---
 
 ## 决策 14:京 me 等具体插件改造不在本需求,只提供协议扩展点
