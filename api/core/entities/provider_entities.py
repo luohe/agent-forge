@@ -208,7 +208,9 @@ class ProviderConfig(BasicProviderConfig):
 
     scope: AppSelectorScope | ModelSelectorScope | ToolSelectorScope | None = None
     required: bool = False
-    default: Union[int, str, float, bool] | None = None
+    # multiple=True 的 select 允许以 list 作为默认值,与
+    # core/trigger/entities/entities.py 中 EventParameter.default 的联合类型保持一致
+    default: Union[int, str, float, bool, list[Any]] | None = None
     options: list[Option] | None = None
     multiple: bool = False
     label: I18nObject | None = None
