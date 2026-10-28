@@ -1,5 +1,8 @@
 > 状态: 已确认 | 日期: 2026-10-24
 > 修订: 2026-10-28(T1/T2 验收)— T1 并发窄锁模型已验收(commit e1b56b2d);T2 失联降级实测修订:删 transcript/伪 session_id 由 runner 探针静默同 id 重建(run succeeded,断点 transcript `parentUuid=null`),不再触发 bridge 新建;§2.2 已按实测改写。另:`resume_attempted`/`resume_outcome` 归因列已于 2026-10-28 删除(commit abb5ff76),§1.3 / §2.1 中 resume_* 期望随之作废,断言改看 Log 终态 status/session_id 与 transcript,见 [决策 13 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-13p1-验收必须可测试降级路径用伪-session-id-或-transcript-删除)。
+> 修订: 2026-10-28(现场验收 T1–T4 全过)— T1 并发 5 发同 key:5/5 succeeded、同 session、零幻影、actor 严格 FIFO(复测两轮);T2 失联降级:同 id 重建 + `parentUuid=null` 断点(复测一轮);T3 mode=每次新对话:两发 key=NULL、各自新 session;T4 mode=同一对话(trigger 主线,window=120s):两发 key=`trigger:<id>`、同 session、第二发 resume 续上文(实测暗号续接 banana42)。P1 验收标准 §8 第 1/4/5/6 条现场达标。
+
+# 测试验收:trigger-session-continuity
 
 # 测试验收:trigger-session-continuity
 
