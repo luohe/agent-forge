@@ -100,6 +100,7 @@ vi.mock('../hooks/use-workspace-files', async (importOriginal) => ({
 }))
 
 vi.mock('@monaco-editor/react', () => ({
+  loader: { config: vi.fn() },
   default: function MonacoEditorMock({
     value,
     onChange,

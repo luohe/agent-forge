@@ -18,6 +18,7 @@ import {
   useWorkspaceMutations,
 } from './hooks/use-workspace-files'
 import { WorkspaceExplorerTree } from './workspace-explorer-tree'
+import '@/utils/monaco-loader'
 
 type WorkspaceFilesPanelProps = {
   transport: WorkspaceTransport
