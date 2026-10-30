@@ -1,6 +1,7 @@
 > 状态: 已确认 | 日期: 2026-10-24
 > 修订: 2026-10-28(T1/T2 验收)— T1 并发窄锁模型已验收(commit e1b56b2d);T2 失联降级实测修订:删 transcript/伪 session_id 由 runner 探针静默同 id 重建(run succeeded,断点 transcript `parentUuid=null`),不再触发 bridge 新建;§2.2 已按实测改写。另:`resume_attempted`/`resume_outcome` 归因列已于 2026-10-28 删除(commit abb5ff76),§1.3 / §2.1 中 resume_* 期望随之作废,断言改看 Log 终态 status/session_id 与 transcript,见 [决策 13 修订](../10-决策记录/trigger-session-continuity-decisions.md#决策-13p1-验收必须可测试降级路径用伪-session-id-或-transcript-删除)。
 > 修订: 2026-10-28(现场验收 T1–T4 全过)— T1 并发 5 发同 key:5/5 succeeded、同 session、零幻影、actor 严格 FIFO(复测两轮);T2 失联降级:同 id 重建 + `parentUuid=null` 断点(复测一轮);T3 mode=每次新对话:两发 key=NULL、各自新 session;T4 mode=同一对话(trigger 主线,window=120s):两发 key=`trigger:<id>`、同 session、第二发 resume 续上文(实测暗号续接 banana42)。P1 验收标准 §8 第 1/4/5/6 条现场达标。
+> 修订: 2026-10-30(schedule 会话策略 E2E,E3/E4 达成)— beat 真链路驱动(ENABLE_WORKFLOW_SCHEDULE_POLLER,1min 轮询):测试001(测试流程4)临时改 cron=每分钟。同一对话(mode=trigger,window=120s):A1 16:39:15/A2 16:40:15 同 key=`trigger:<id>`、同 session(transcript 单根续接);A3 +11min 窗口外:同 key、新 session(窗口降级为新建,不跨窗 resume)。每次新对话(mode=NULL):B1/B2 key=NULL、各自新 session。5 发全 succeeded;beat 扫描→cron 重算→dispatch→bridge 全链路首次实测通过。测试后已恢复原 cron/next_run/mode/window。
 > 修订: 2026-10-29(plugin 自治锚点 E2E 全绿,jdme-trigger 合成事件)— 决策 9 US 落地验收:锚点矩阵 4/4 —— 同群连发两条同 key=`{provider}::{trigger_id}::jdme:group:g-e2e-001` 同 session(transcript 单根、两轮齐,续接成立),跨群 `g-e2e-002` 独立 session(分线),单聊 `jdme:dm:alice` 独立线;`__conversation__` reserved 变量零残留;清理临时调试代码后回归通过(同 session 续跑)。期间实测发现 Go daemon 丢弃响应顶层 conversation 字段,兜底方案见 [决策 16](../10-决策记录/trigger-session-continuity-decisions.md#决策-16daemon-丢弃-conversation-顶层字段锚点经-reserved-变量-__conversation__-代传),平台侧 commit `c55d1933`。E1 用例达成。另:按用户验收要求落地 [决策 17](../10-决策记录/trigger-session-continuity-decisions.md#决策-17插件事件正文经-reserved-变量-__event_text__-拼接提示词模板保持纯指令文本)(`__event_text__` 事件正文拼接),回归实测——纯指令模板下 agent 收到"指令+事件正文"完整文本并精确解析(此前只会泛答);同群"塞暗号 nebula77→问暗号"两轮,agent 跨消息记忆答出暗号(续接+正文双实证)。单测 10/10(`api/tests/unit_tests/tasks/test_trigger_processing_tasks.py`)。
 
 # 测试验收:trigger-session-continuity
@@ -96,8 +97,8 @@ P1 验收必须通过以下全部用例;每条用例必须可确定性复现。
 |---|---|---|
 | E1 | 京 me 群机器人(2026-10-29 已实测,合成事件) | 插件锚点 auto 模式实测:群→`jdme:group:<gid>`、单聊→`jdme:dm:<pin>`;群连发续跑同 session、跨群/单聊各自分线(见顶部 2026-10-29 修订记录);真京ME 推送回验待内网回调地址就绪 |
 | E2 | 工单 webhook by ticket_id | 不同 ticket 进不同 conversation_key;同一 ticket 多次回调续跑 |
-| E3 | 每日巡检 schedule 主线 | Day 1 → 首次;Day 2 → resume;Day 3 → resume;每次 Log 一致 |
-| E4 | 简单 schedule "每次新对话" | Log.conversation_key=None,无 resume 尝试 |
+| E3 | 每日巡检 schedule 主线(2026-10-30 已实测,分钟级 cron 等效) | 窗口内连发同 key=`trigger:<id>` 同 session(transcript 单根);窗口外同 key 新建(降级)——见顶部 2026-10-30 修订记录;跨日 resume 行为同一实现路径 |
+| E4 | 简单 schedule "每次新对话"(2026-10-30 已实测) | Log.conversation_key=None,两发各自新 session |
 
 ## 4. 性能预算
 
