@@ -11,13 +11,35 @@ const getStringConfig = (envVar: string | undefined, defaultValue: string) => {
   return defaultValue
 }
 
-export const API_PREFIX = getStringConfig(
-  env.NEXT_PUBLIC_API_PREFIX,
-  'http://localhost:5001/console/api',
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '::1'])
+
+// 本地开发时页面可能经 hosts 别名（如 dify.jd.com）访问，而配置的 API 前缀固定指向
+// localhost。跨站 fetch 不会携带 SameSite=Lax 的会话 Cookie，登录态随之失效。
+// 浏览器端检测到 API 指向回环地址而页面主机名不同，就把 API 主机名对齐页面主机名
+// （页面在 localhost 则 API 走 localhost，页面在 dify.jd.com 则 API 走 dify.jd.com）。
+// SSR/route handler（无 window）与已是正式域名的配置保持原样。
+export const resolveLoopbackAwareApiPrefix = (configured: string, pageHostname?: string) => {
+  const hostname = pageHostname ?? (typeof window !== 'undefined' ? window.location.hostname : undefined)
+  if (!hostname) return configured
+
+  try {
+    const apiUrl = new URL(configured)
+    if (!LOOPBACK_HOSTNAMES.has(apiUrl.hostname)) return configured
+    if (apiUrl.hostname === hostname) return configured
+
+    const port = apiUrl.port ? `:${apiUrl.port}` : ''
+    return `${apiUrl.protocol}//${hostname}${port}${apiUrl.pathname.replace(/\/+$/, '')}`
+  }
+  catch {
+    return configured
+  }
+}
+
+export const API_PREFIX = resolveLoopbackAwareApiPrefix(
+  getStringConfig(env.NEXT_PUBLIC_API_PREFIX, 'http://localhost:5001/console/api'),
 )
-export const PUBLIC_API_PREFIX = getStringConfig(
-  env.NEXT_PUBLIC_PUBLIC_API_PREFIX,
-  'http://localhost:5001/api',
+export const PUBLIC_API_PREFIX = resolveLoopbackAwareApiPrefix(
+  getStringConfig(env.NEXT_PUBLIC_PUBLIC_API_PREFIX, 'http://localhost:5001/api'),
 )
 export const MARKETPLACE_API_PREFIX = getStringConfig(
   env.NEXT_PUBLIC_MARKETPLACE_API_PREFIX,

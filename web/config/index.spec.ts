@@ -1,4 +1,4 @@
-import { resetReg, validPassword, VAR_REGEX } from './index'
+import { resetReg, resolveLoopbackAwareApiPrefix, validPassword, VAR_REGEX } from './index'
 
 describe('config test', () => {
   const passwordRegex = validPassword
@@ -75,5 +75,44 @@ describe('config test', () => {
       expect(VAR_REGEX.test(variable)).toBe(true)
       resetReg()
     })
+  })
+})
+
+describe('resolveLoopbackAwareApiPrefix', () => {
+  const consoleApi = 'http://localhost:5001/console/api'
+
+  it('keeps the configured prefix when page hostname matches the API hostname', () => {
+    expect(resolveLoopbackAwareApiPrefix(consoleApi, 'localhost')).toBe(consoleApi)
+  })
+
+  it('mirrors the page hostname when the page is opened via a hosts alias', () => {
+    expect(resolveLoopbackAwareApiPrefix(consoleApi, 'dify.jd.com'))
+      .toBe('http://dify.jd.com:5001/console/api')
+    expect(resolveLoopbackAwareApiPrefix('http://localhost:5001/api', 'dify.jd.com'))
+      .toBe('http://dify.jd.com:5001/api')
+  })
+
+  it('aligns 127.0.0.1 pages with a localhost-configured API to keep cookies same-site', () => {
+    expect(resolveLoopbackAwareApiPrefix(consoleApi, '127.0.0.1'))
+      .toBe('http://127.0.0.1:5001/console/api')
+  })
+
+  it('never rewrites non-loopback API origins such as production domains', () => {
+    const prod = 'https://console-api.dify.ai/console/api'
+    expect(resolveLoopbackAwareApiPrefix(prod, 'dify.jd.com')).toBe(prod)
+    expect(resolveLoopbackAwareApiPrefix(prod, 'console.dify.ai')).toBe(prod)
+  })
+
+  it('falls back to the configured prefix when no page hostname is available (SSR)', () => {
+    expect(resolveLoopbackAwareApiPrefix(consoleApi)).toBe(consoleApi)
+  })
+
+  it('preserves scheme and drops the port segment when the API has no explicit port', () => {
+    expect(resolveLoopbackAwareApiPrefix('https://localhost/console/api', 'dify.jd.com'))
+      .toBe('https://dify.jd.com/console/api')
+  })
+
+  it('returns the original value unchanged for malformed prefixes', () => {
+    expect(resolveLoopbackAwareApiPrefix('not-a-url', 'dify.jd.com')).toBe('not-a-url')
   })
 })
