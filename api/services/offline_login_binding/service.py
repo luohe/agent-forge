@@ -39,6 +39,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.tools.utils import trigger_login_capture_preview
 from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration, parse_login_forward
 from core.tools.utils.login_forward_domain import registered_domain
@@ -264,6 +265,24 @@ def _binding_view_status(binding: OfflineLoginBinding, *, now: int) -> str:
     return binding.status.value if isinstance(binding.status, OfflineLoginBindingStatus) else str(binding.status)
 
 
+def _resolve_scope(
+    *,
+    trigger: AppTrigger | None,
+    scope_type: OfflineLoginBindingScope | None,
+    scope_id: str | None,
+) -> tuple[OfflineLoginBindingScope, str]:
+    """scope 二选一入口归一化 (M2): ``trigger`` 形参(trigger 面板)或显式
+    ``(scope_type, scope_id)`` (service_api 面板)。
+
+    trigger 路径与 M1 语义逐字节一致 (``scope_id = trigger.id``)。
+    """
+    if trigger is not None:
+        return OfflineLoginBindingScope.TRIGGER, str(trigger.id)
+    if scope_type is None or not scope_id:
+        raise OfflineLoginBindingError("trigger 与 (scope_type, scope_id) 必须提供其一")
+    return scope_type, str(scope_id)
+
+
 # ─────── Service ───────
 
 
@@ -279,30 +298,41 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
+        trigger: AppTrigger | None = None,
+        scope_type: OfflineLoginBindingScope | None = None,
+        scope_id: str | None = None,
+        runtime_role: RuntimeRole | None = None,
         session: Session,
         desired_config_loader: Callable[..., Any] | None = None,
         request_cookies: dict[str, str] | None = None,
     ) -> list[EligibilityRow]:
-        """列出该 trigger 关联工具集中所有声明了 ``x-login-forward`` / ``x-login-exchange``
+        """列出该 scope 关联工具集中所有声明了 ``x-login-forward`` / ``x-login-exchange``
         的 (tool, registered_domain) 资格行, 域粒度去重 (TRD §3 + 决策 5.6)。
 
-        - 数据源: ``Agent(app_id=app.id)`` → ``load_desired_config(PREVIEW)``
+        - scope 入口二选一 (M2): ``trigger`` 形参(trigger 面板)或显式
+          ``(scope_type, scope_id)`` (service_api 面板, scope_id = app.id)。
+        - 数据源: ``Agent(app_id=app.id)`` → ``load_desired_config(runtime_role)``
           → ``config.tools.dify_tools[provider_type="api"]``
           → 按 ``provider_id`` 查 ``ApiToolProvider.schema`` → ``parse_login_forward``。
+          trigger 面板 ``runtime_role`` 缺省 PREVIEW (与 M1 一致);
+          service_api 面板由 controller 显式传 PUBLISHED (TRD §6)。
         - 单 schema 解析失败行级 tolerate, 整体不抛 (契约 §4.2 兜底)。
         - LEFT JOIN ``offline_login_bindings`` 按
-          ``(tenant_id, scope_type='trigger', scope_id=trigger.id, registered_domain)``;
+          ``(tenant_id, scope_type, scope_id, registered_domain)``;
           ``current_binding_status_view`` 字段承载"读路径视图为 expired"语义, 不写 DB。
         - 当 ``request_cookies`` 非空且声明为 forward 类型 ``user_token_in="cookie"``
           时, 顺便算 ``cookie_natural_ttl_seconds`` / ``cookie_natural_expires_at``
           供前端"超自然寿命会 capped"提示 (决策 4 UX 透明化)。
         """
+        resolved_scope_type, resolved_scope_id = _resolve_scope(
+            trigger=trigger, scope_type=scope_type, scope_id=scope_id
+        )
         providers = OfflineLoginBindingService._list_provider_declarations(
             session,
             tenant_id=tenant_id,
             app=app,
             desired_config_loader=desired_config_loader,
+            runtime_role=runtime_role,
         )
         rows: list[EligibilityRow] = []
         now = int(time.time())
@@ -322,7 +352,11 @@ class OfflineLoginBindingService:
                     continue
 
                 binding = OfflineLoginBindingService._find_binding_by_domain(
-                    session, tenant_id=tenant_id, trigger_id=trigger.id, registered_domain_value=rd
+                    session,
+                    tenant_id=tenant_id,
+                    scope_type=resolved_scope_type,
+                    scope_id=resolved_scope_id,
+                    registered_domain_value=rd,
                 )
                 view_status = _binding_view_status(binding, now=now) if binding is not None else None
 
@@ -351,7 +385,7 @@ class OfflineLoginBindingService:
                         current_binding_status_view=view_status,
                     )
                 )
-        # 域去重: 同一 trigger 同一 domain 取 schema 顺序第一个 (决策 5.6)
+        # 域去重: 同一 scope 同一 domain 取 schema 顺序第一个 (决策 5.6)
         seen: set[str] = set()
         deduped: list[EligibilityRow] = []
         for row in rows:
@@ -368,12 +402,14 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
         account: Account,
         declaration: LoginForwardDeclaration,
         registered_domain_value: str,
         request_cookies: dict[str, str],
         user_expires_policy: UserExpiresPolicy,
+        trigger: AppTrigger | None = None,
+        scope_type: OfflineLoginBindingScope | None = None,
+        scope_id: str | None = None,
         custom_days: int | None = None,
         default_ttl_seconds: int = 0,
         session: Session,
@@ -411,13 +447,15 @@ class OfflineLoginBindingService:
         return OfflineLoginBindingService._persist_binding(
             tenant_id=tenant_id,
             app=app,
-            trigger=trigger,
             account=account,
             registered_domain_value=registered_domain_value,
             capture_source=CaptureSource.FORWARD,
             items=items,
             item_expires_at=item_expires_at,
             user_expires_policy=user_expires_policy,
+            trigger=trigger,
+            scope_type=scope_type,
+            scope_id=scope_id,
             custom_days=custom_days,
             session=session,
         )
@@ -429,13 +467,15 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
         account: Account,
         declaration: LoginForwardDeclaration,
         registered_domain_value: str,
         user_expires_policy: UserExpiresPolicy,
-        custom_days: int | None = None,
         exchange_url: str,
+        trigger: AppTrigger | None = None,
+        scope_type: OfflineLoginBindingScope | None = None,
+        scope_id: str | None = None,
+        custom_days: int | None = None,
         exchange_method: str = "post",
         default_ttl_seconds: int = 0,
         user_token: str = "",
@@ -450,6 +490,9 @@ class OfflineLoginBindingService:
         ``perform_exchange_fn`` 仅测试注入用; 生产缺省 ``perform_login_exchange``。
         ``user_token`` 由 controller 从平台层机制注入 (决策 2 信任链复用)。
         """
+        resolved_scope_type, resolved_scope_id = _resolve_scope(
+            trigger=trigger, scope_type=scope_type, scope_id=scope_id
+        )
         holder: dict[str, OfflineLoginBinding] = {}
 
         def _sink(ctx: LoginForwardContext, items: list[dict[str, Any]]) -> None:
@@ -459,13 +502,14 @@ class OfflineLoginBindingService:
             binding = OfflineLoginBindingService._persist_binding(
                 tenant_id=tenant_id,
                 app=app,
-                trigger=trigger,
                 account=account,
                 registered_domain_value=registered_domain_value,
                 capture_source=CaptureSource.EXCHANGE,
                 items=items,
                 item_expires_at=item_expires_at,
                 user_expires_policy=user_expires_policy,
+                scope_type=resolved_scope_type,
+                scope_id=resolved_scope_id,
                 custom_days=custom_days,
                 session=session,
             )
@@ -491,7 +535,7 @@ class OfflineLoginBindingService:
             allowlist=None,  # type: ignore[arg-type]
             forward_declaration=None,
             exchange_declaration=declaration,
-            tool_key=f"trigger:{trigger.id}",
+            tool_key=f"{resolved_scope_type.value}:{resolved_scope_id}",
             exchange_url=exchange_url,
             exchange_method=exchange_method,
             default_ttl_seconds=default_ttl_seconds,
@@ -507,12 +551,15 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
         account: Account,
         tool_id: str,
         declaration_type: Literal["forward", "exchange"],
         registered_domain_value: str,
         request_cookies: dict[str, str],
+        trigger: AppTrigger | None = None,
+        scope_type: OfflineLoginBindingScope | None = None,
+        scope_id: str | None = None,
+        runtime_role: RuntimeRole | None = None,
         request_headers: dict[str, str] | None = None,
         default_ttl_seconds: int = 0,
         session: Session,
@@ -537,12 +584,16 @@ class OfflineLoginBindingService:
         决策 8 日志安全: ``items`` / ``items_summary.name`` 都可以出现在日志,
         ``items[*].value`` **绝不**进任何 log 字段。
         """
+        resolved_scope_type, resolved_scope_id = _resolve_scope(
+            trigger=trigger, scope_type=scope_type, scope_id=scope_id
+        )
         declaration = OfflineLoginBindingService.load_declaration(
             tenant_id=tenant_id,
             app=app,
             trigger=trigger,
             tool_id=tool_id,
             declaration_type=declaration_type,
+            runtime_role=runtime_role,
             session=session,
         )
         if declaration is None:
@@ -584,6 +635,7 @@ class OfflineLoginBindingService:
                 app=app,
                 trigger=trigger,
                 tool_id=tool_id,
+                runtime_role=runtime_role,
                 session=session,
             )
             collector: dict[str, tuple[list[dict[str, Any]], int]] = {}
@@ -616,7 +668,7 @@ class OfflineLoginBindingService:
                 allowlist=None,  # type: ignore[arg-type]
                 forward_declaration=None,
                 exchange_declaration=declaration,
-                tool_key=f"trigger:{trigger.id}",
+                tool_key=f"{resolved_scope_type.value}:{resolved_scope_id}",
                 exchange_url=exchange_url,
                 exchange_method="post",
                 default_ttl_seconds=default_ttl_seconds,
@@ -637,7 +689,13 @@ class OfflineLoginBindingService:
         declaration_dump = _dump_declaration(declaration)
         preview_token = trigger_login_capture_preview.write_capture_preview(
             tenant_id=tenant_id,
-            trigger_id=trigger.id,
+            **(
+                # trigger 面板路径保持泛化前 payload 形态(trigger_id 键位逐字节);
+                # 显式 scope 路径走 scope_type/scope_id 键位 (M2)。
+                {"trigger_id": resolved_scope_id}
+                if resolved_scope_type == OfflineLoginBindingScope.TRIGGER
+                else {"scope_type": resolved_scope_type.value, "scope_id": resolved_scope_id}
+            ),
             registered_domain=registered_domain_value,
             declaration=declaration_dump,
             items=items,
@@ -671,10 +729,11 @@ class OfflineLoginBindingService:
             cookie_natural_expires_at = item_expires_at
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
-            "offline_login_binding preview issued tenant_id=%s trigger_id=%s "
+            "offline_login_binding preview issued tenant_id=%s scope_type=%s scope_id=%s "
             "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
             tenant_id,
-            trigger.id,
+            resolved_scope_type.value,
+            resolved_scope_id,
             capture_source_value,
             len(items),
             item_expires_at,
@@ -714,44 +773,66 @@ class OfflineLoginBindingService:
         if preview is None:
             raise PreviewNotFoundError("preview_token invalid or expired")
 
-        trigger_id = str(preview.get("trigger_id") or "")
+        # scope 分派 (M2): 旧 trigger 面板 token 只有 ``trigger_id`` 键;
+        # M2 显式 scope token 带 ``scope_type``/``scope_id`` 键。
+        raw_scope_type = str(preview.get("scope_type") or "")
         registered_domain_value = str(preview.get("registered_domain") or "")
         capture_source_value = str(preview.get("capture_source") or "")
         items = preview.get("items") or []
         item_expires_at = int(preview.get("item_expires_at") or 0)
-        if not trigger_id or not registered_domain_value or not items or item_expires_at <= 0:
+        if raw_scope_type:
+            resolved_scope_id = str(preview.get("scope_id") or "")
+            try:
+                resolved_scope_type = OfflineLoginBindingScope(raw_scope_type)
+            except ValueError as exc:
+                raise PreviewNotFoundError("preview_token malformed scope_type") from exc
+            if not resolved_scope_id:
+                raise PreviewNotFoundError("preview_token malformed payload")
+            # service_api scope 的归属校验: scope_id 必须就是当前 app
+            # (resource 隐藏语义,与 trigger 路径的 trigger.app_id 校验同级)。
+            if resolved_scope_type == OfflineLoginBindingScope.SERVICE_API and resolved_scope_id != app.id:
+                raise PreviewNotFoundError("preview_token scope not in app boundary")
+        else:
+            resolved_scope_type = OfflineLoginBindingScope.TRIGGER
+            resolved_scope_id = str(preview.get("trigger_id") or "")
+            if not resolved_scope_id:
+                raise PreviewNotFoundError("preview_token malformed payload")
+            trigger = session.scalar(
+                select(AppTrigger).where(
+                    AppTrigger.tenant_id == tenant_id,
+                    AppTrigger.id == resolved_scope_id,
+                )
+            )
+            if trigger is None or trigger.app_id != app.id:
+                # 跨 tenant / 跨 app 隐藏存在 (与 controller _load_trigger_or_404 一致的资源隐藏)
+                raise PreviewNotFoundError("preview_token trigger not in app scope")
+
+        if not registered_domain_value or not items or item_expires_at <= 0:
             raise PreviewNotFoundError("preview_token malformed payload")
         if capture_source_value not in (CaptureSource.FORWARD.value, CaptureSource.EXCHANGE.value):
             raise PreviewNotFoundError("preview_token malformed capture_source")
 
-        trigger = session.scalar(
-            select(AppTrigger).where(
-                AppTrigger.tenant_id == tenant_id,
-                AppTrigger.id == trigger_id,
-            )
-        )
-        if trigger is None or trigger.app_id != app.id:
-            # 跨 tenant / 跨 app 隐藏存在 (与 controller _load_trigger_or_404 一致的资源隐藏)
-            raise PreviewNotFoundError("preview_token trigger not in app scope")
-
         binding = OfflineLoginBindingService._persist_binding(
             tenant_id=tenant_id,
             app=app,
-            trigger=trigger,
             account=account,
             registered_domain_value=registered_domain_value,
             capture_source=CaptureSource(capture_source_value),
             items=items,
             item_expires_at=item_expires_at,
             user_expires_policy=user_expires_policy,
+            scope_type=resolved_scope_type,
+            scope_id=resolved_scope_id,
             custom_days=custom_days,
             session=session,
         )
         trigger_login_capture_preview.delete_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         logger.info(
-            "offline_login_binding preview confirmed tenant_id=%s trigger_id=%s binding_id=%s capture_source=%s",
+            "offline_login_binding preview confirmed tenant_id=%s scope_type=%s scope_id=%s "
+            "binding_id=%s capture_source=%s",
             tenant_id,
-            trigger_id,
+            resolved_scope_type.value,
+            resolved_scope_id,
             binding.id,
             capture_source_value,
         )
@@ -764,7 +845,6 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
         account: Account,
         registered_domain_value: str,
         capture_source: CaptureSource,
@@ -773,9 +853,12 @@ class OfflineLoginBindingService:
         user_expires_policy: UserExpiresPolicy,
         custom_days: int | None,
         session: Session,
+        trigger: AppTrigger | None = None,
+        scope_type: OfflineLoginBindingScope | None = None,
+        scope_id: str | None = None,
     ) -> OfflineLoginBinding:
         """统一持久化 (TRD §5):
-        1. 冲突检测: 同 (tenant, trigger, domain) 已有 active → ``BindingConflictError``。
+        1. 冲突检测: 同 (tenant, scope, domain) 已有 active → ``BindingConflictError``。
         2. 三层 min 算 ``effective_expires_at`` (决策 4)。
         3. KEK + AES-GCM 封套。
         4. INSERT + flush (调用方决定 commit 边界)。
@@ -785,13 +868,20 @@ class OfflineLoginBindingService:
 
         日志只放结构化 metadata, 不出现明文敏感词 (决策 8)。
         """
+        resolved_scope_type, resolved_scope_id = _resolve_scope(
+            trigger=trigger, scope_type=scope_type, scope_id=scope_id
+        )
         existing = OfflineLoginBindingService._find_binding_by_domain(
-            session, tenant_id=tenant_id, trigger_id=trigger.id, registered_domain_value=registered_domain_value
+            session,
+            tenant_id=tenant_id,
+            scope_type=resolved_scope_type,
+            scope_id=resolved_scope_id,
+            registered_domain_value=registered_domain_value,
         )
         if existing is not None and existing.status == OfflineLoginBindingStatus.ACTIVE:
             raise BindingConflictError(
-                f"binding already active for (tenant, trigger, domain)="
-                f"({tenant_id}, {trigger.id}, {registered_domain_value})"
+                f"binding already active for (tenant, scope, domain)=({tenant_id}, "
+                f"{resolved_scope_type.value}:{resolved_scope_id}, {registered_domain_value})"
             )
 
         now = int(time.time())
@@ -804,11 +894,10 @@ class OfflineLoginBindingService:
             ttl_cap_seconds=ttl_cap,
         )
 
-        # 本 service 只服务 trigger 面板:scope 恒为 trigger,scope_id = trigger.id
-        # (与泛化前 (tenant, trigger, domain) 盐逐字节一致,零重加密)。
-        scope_id = trigger.id
-        kek = derive_kek(tenant_id, scope_id, registered_domain_value, version=1)
-        aad = build_aad(tenant_id, scope_id, registered_domain_value, version=1)
+        # KEK/AAD 以 scope_id 为盐:trigger 行 scope_id=trigger.id(与泛化前
+        # (tenant, trigger, domain) 盐逐字节一致,零重加密);service_api 行 scope_id=app.id。
+        kek = derive_kek(tenant_id, resolved_scope_id, registered_domain_value, version=1)
+        aad = build_aad(tenant_id, resolved_scope_id, registered_domain_value, version=1)
         wrapped = seal_capture(kek, items, aad=aad)
 
         initial_status = OfflineLoginBindingStatus.ACTIVE
@@ -820,8 +909,8 @@ class OfflineLoginBindingService:
         binding = OfflineLoginBinding(
             tenant_id=tenant_id,
             app_id=app.id,
-            scope_type=OfflineLoginBindingScope.TRIGGER,
-            scope_id=scope_id,
+            scope_type=resolved_scope_type,
+            scope_id=resolved_scope_id,
             account_id=account.id,
             registered_domain=registered_domain_value,
             capture_source=capture_source,
@@ -836,10 +925,11 @@ class OfflineLoginBindingService:
         session.add(binding)
         session.flush()
         logger.info(
-            "offline_login_binding persisted tenant_id=%s trigger_id=%s binding_id=%s "
+            "offline_login_binding persisted tenant_id=%s scope_type=%s scope_id=%s binding_id=%s "
             "capture_source=%s status=%s effective_expires_at=%s",
             tenant_id,
-            trigger.id,
+            resolved_scope_type.value,
+            resolved_scope_id,
             binding.id,
             capture_source.value,
             initial_status.value,
@@ -854,13 +944,31 @@ class OfflineLoginBindingService:
         *, tenant_id: str, app: App, trigger: AppTrigger, session: Session
     ) -> list[OfflineLoginBinding]:
         """列该 trigger 下所有 binding (不过滤 status;视图调整由 controller / 序列化层负责)。"""
+        return OfflineLoginBindingService.list_bindings_by_scope(
+            tenant_id=tenant_id,
+            app=app,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=str(trigger.id),
+            session=session,
+        )
+
+    @staticmethod
+    def list_bindings_by_scope(
+        *,
+        tenant_id: str,
+        app: App,
+        scope_type: OfflineLoginBindingScope,
+        scope_id: str,
+        session: Session,
+    ) -> list[OfflineLoginBinding]:
+        """列该 scope 下所有 binding (M2 scope 化;不过滤 status)。"""
         stmt = (
             select(OfflineLoginBinding)
             .where(
                 OfflineLoginBinding.tenant_id == tenant_id,
                 OfflineLoginBinding.app_id == app.id,
-                OfflineLoginBinding.scope_type == OfflineLoginBindingScope.TRIGGER,
-                OfflineLoginBinding.scope_id == trigger.id,
+                OfflineLoginBinding.scope_type == scope_type,
+                OfflineLoginBinding.scope_id == scope_id,
             )
             .order_by(OfflineLoginBinding.created_at, OfflineLoginBinding.id)
         )
@@ -1000,7 +1108,7 @@ class OfflineLoginBindingService:
                     allowlist=None,  # type: ignore[arg-type]
                     forward_declaration=None,
                     exchange_declaration=declaration,
-                    tool_key=f"trigger:{binding.scope_id}",
+                    tool_key=f"{binding.scope_type.value}:{binding.scope_id}",
                     exchange_url=exchange_url,
                     exchange_method=exchange_method,
                     default_ttl_seconds=default_ttl_seconds,
@@ -1145,7 +1253,7 @@ class OfflineLoginBindingService:
                 allowlist=None,  # type: ignore[arg-type]
                 forward_declaration=None,
                 exchange_declaration=declaration,
-                tool_key=f"trigger:{binding.scope_id}",
+                tool_key=f"{binding.scope_type.value}:{binding.scope_id}",
                 exchange_url=exchange_url,
                 exchange_method=exchange_method,
                 default_ttl_seconds=default_ttl_seconds,
@@ -1158,7 +1266,13 @@ class OfflineLoginBindingService:
         declaration_dump = _dump_declaration(declaration)
         preview_token = trigger_login_capture_preview.write_capture_preview(
             tenant_id=tenant_id,
-            trigger_id=binding.scope_id,
+            **(
+                # trigger binding 保持泛化前 payload 形态(trigger_id 键位逐字节);
+                # 其余 scope (M2 service_api) 走 scope_type/scope_id 键位。
+                {"trigger_id": binding.scope_id}
+                if binding.scope_type == OfflineLoginBindingScope.TRIGGER
+                else {"scope_type": binding.scope_type.value, "scope_id": binding.scope_id}
+            ),
             registered_domain=binding.registered_domain,
             declaration=declaration_dump,
             items=items,
@@ -1233,6 +1347,14 @@ class OfflineLoginBindingService:
         if str(preview.get("binding_id") or "") != binding.id:
             # token 是为别的 binding 签发的; controller 译 400 资源隐藏
             raise PreviewNotFoundError("preview_token binding mismatch")
+        # scope 一致性防御 (M2): 旧 trigger 面板 token 无 scope_type 键, 缺省按 trigger 处理
+        # (与泛化前形态兼容); 显式 scope token 必须与 binding 行内 scope 完全一致。
+        payload_scope_type = str(preview.get("scope_type") or OfflineLoginBindingScope.TRIGGER.value)
+        payload_scope_id = str(preview.get("scope_id") or preview.get("trigger_id") or "")
+        if payload_scope_type != binding.scope_type.value or (
+            payload_scope_id and payload_scope_id != binding.scope_id
+        ):
+            raise PreviewNotFoundError("preview_token scope mismatch")
         items = preview.get("items") or []
         item_expires_at = int(preview.get("item_expires_at") or 0)
         if not items or item_expires_at <= 0:
@@ -1304,9 +1426,10 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
+        trigger: AppTrigger | None = None,
         tool_id: str,
         declaration_type: Literal["forward", "exchange"],
+        runtime_role: RuntimeRole | None = None,
         session: Session,
     ) -> LoginForwardDeclaration | None:
         """按 ``(tool_id, declaration_type)`` 在 eligibility 计算路径上回查声明。
@@ -1314,9 +1437,12 @@ class OfflineLoginBindingService:
         Controller 用此把 transformer 输入 (``tool_id + declaration_type``) 还原成
         ``LoginForwardDeclaration``, 不进 controller 私有 _list_provider_declarations。
         返回 ``None`` 时由调用方译 ``DeclarationNotFoundError`` → 400 invalid_input。
+
+        ``trigger`` 形参仅承载调用方语义 (声明源本身只依赖 app, 不依赖 trigger);
+        ``runtime_role`` 缺省 PREVIEW (trigger 面板), service_api 面板传 PUBLISHED。
         """
         providers = OfflineLoginBindingService._list_provider_declarations(
-            session, tenant_id=tenant_id, app=app, desired_config_loader=None
+            session, tenant_id=tenant_id, app=app, desired_config_loader=None, runtime_role=runtime_role
         )
         target_source = "x-login-forward" if declaration_type == "forward" else "x-login-exchange"
         for provider in providers:
@@ -1332,8 +1458,9 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
+        trigger: AppTrigger | None = None,
         tool_id: str,
+        runtime_role: RuntimeRole | None = None,
         session: Session,
     ) -> str:
         """从 schema 中拼出 ``x-login-exchange`` 完整地址 (``servers[0].url + decl.path``)。
@@ -1342,7 +1469,7 @@ class OfflineLoginBindingService:
         找不到 exchange 声明或 servers 配置缺失时返回空串。
         """
         providers = OfflineLoginBindingService._list_provider_declarations(
-            session, tenant_id=tenant_id, app=app, desired_config_loader=None
+            session, tenant_id=tenant_id, app=app, desired_config_loader=None, runtime_role=runtime_role
         )
         for provider in providers:
             if provider.provider_id != tool_id:
@@ -1362,13 +1489,14 @@ class OfflineLoginBindingService:
         *,
         tenant_id: str,
         app: App,
-        trigger: AppTrigger,
+        trigger: AppTrigger | None = None,
         registered_domain_value: str,
+        runtime_role: RuntimeRole | None = None,
         session: Session,
     ) -> str | None:
         """recapture 反查: 按 ``registered_domain`` 找到当初声明该域的 ``tool_id``。"""
         providers = OfflineLoginBindingService._list_provider_declarations(
-            session, tenant_id=tenant_id, app=app, desired_config_loader=None
+            session, tenant_id=tenant_id, app=app, desired_config_loader=None, runtime_role=runtime_role
         )
         for provider in providers:
             rd = _extract_registered_domain(provider.root)
@@ -1380,13 +1508,18 @@ class OfflineLoginBindingService:
 
     @staticmethod
     def _find_binding_by_domain(
-        session: Session, *, tenant_id: str, trigger_id: str, registered_domain_value: str
+        session: Session,
+        *,
+        tenant_id: str,
+        scope_type: OfflineLoginBindingScope,
+        scope_id: str,
+        registered_domain_value: str,
     ) -> OfflineLoginBinding | None:
         return session.scalar(
             select(OfflineLoginBinding).where(
                 OfflineLoginBinding.tenant_id == tenant_id,
-                OfflineLoginBinding.scope_type == OfflineLoginBindingScope.TRIGGER,
-                OfflineLoginBinding.scope_id == trigger_id,
+                OfflineLoginBinding.scope_type == scope_type,
+                OfflineLoginBinding.scope_id == scope_id,
                 OfflineLoginBinding.registered_domain == registered_domain_value,
             )
         )
@@ -1398,12 +1531,14 @@ class OfflineLoginBindingService:
         tenant_id: str,
         app: App,
         desired_config_loader: Callable[..., Any] | None,
+        runtime_role: RuntimeRole | None = None,
     ) -> list[_ProviderDeclarations]:
-        """按 app_id 反查 Agent, 从 PREVIEW role 的 config 拉 dify_tools 中的 api provider_id,
+        """按 app_id 反查 Agent, 从指定 role 的 config 拉 dify_tools 中的 api provider_id,
         逐 provider 读 schema + parse_login_forward。单 schema 失败行级 tolerate (契约 §4.2)。
-        """
-        from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 
+        role 参数化 (M2 / TRD §6): 缺省 ``PREVIEW``(trigger 面板, 与 M1 一致);
+        service_api 面板由 controller 显式传 ``PUBLISHED``(脱机运行消费的就是发布态配置)。
+        """
         loader = desired_config_loader or load_desired_config
         agent = session.scalar(
             select(Agent).where(
@@ -1413,7 +1548,7 @@ class OfflineLoginBindingService:
         )
         if agent is None:
             return []
-        desired = loader(session, tenant_id=tenant_id, agent=agent, runtime_role=RuntimeRole.PREVIEW)
+        desired = loader(session, tenant_id=tenant_id, agent=agent, runtime_role=runtime_role or RuntimeRole.PREVIEW)
         if desired is None:
             return []
         tools = (desired.config_dict or {}).get("tools") or {}

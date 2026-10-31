@@ -103,7 +103,7 @@ class OfflineLoginBinding(TypeBase):
     # ─────── 归属(owner chain,全部必需)───────
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    scope_type: Mapped[str] = mapped_column(
+    scope_type: Mapped[OfflineLoginBindingScope] = mapped_column(
         EnumText(OfflineLoginBindingScope, length=16),
         nullable=False,
         comment="脱机入口判别: trigger | service_api",

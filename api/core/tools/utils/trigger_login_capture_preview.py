@@ -42,12 +42,14 @@ def _preview_key(tenant_id: str, preview_token: str) -> str:
 def write_capture_preview(
     *,
     tenant_id: str,
-    trigger_id: str,
     registered_domain: str,
     declaration: dict[str, Any],
     items: list[dict[str, Any]],
     item_expires_at: int,
     capture_source: str,
+    trigger_id: str | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
     binding_id: str | None = None,
 ) -> str:
     """生成一次性 ``preview_token``, 把 capture 暂存进 Redis 短 TTL, 返回 token。
@@ -56,13 +58,16 @@ def write_capture_preview(
     Confirm 阶段要据此重建 declaration dataclass, 不进 Redis 明文也行 — 当前
     最小实现先把 declaration 整体以 JSON 塞进 value。
 
+    Scope 二选一(决策 1 统一表):
+    - ``trigger_id`` — trigger 面板路径; payload 形态与泛化前逐字节一致。
+    - ``scope_type`` + ``scope_id`` — M2 起的显式 scope 路径 (如 ``service_api``)。
+
     ``binding_id`` 仅 recapture 路径需要 — 让 confirm 校验 preview_token 与目标
     binding 匹配, 防止跨 binding 顶替。
     """
     preview_token = secrets.token_urlsafe(_TOKEN_BYTES)
     issued_at = int(time.time())
-    payload = {
-        "trigger_id": trigger_id,
+    payload: dict[str, Any] = {
         "registered_domain": registered_domain,
         "declaration": declaration,
         "items": items,
@@ -70,6 +75,14 @@ def write_capture_preview(
         "capture_source": capture_source,
         "issued_at": issued_at,
     }
+    if scope_type:
+        # 显式 scope 路径 (M2): scope_type/scope_id 承载归属, 不复用 trigger_id 键位。
+        payload["scope_type"] = scope_type
+        payload["scope_id"] = scope_id
+    else:
+        # trigger 面板路径: 保持泛化前 payload 形态 (trigger_id 位于首键不可依赖,
+        # 但键集合与取值类型逐字节一致)。
+        payload["trigger_id"] = trigger_id
     if binding_id:
         payload["binding_id"] = binding_id
     key = _preview_key(tenant_id, preview_token)
