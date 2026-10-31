@@ -15,7 +15,7 @@
 
 ## 一句话
 
-把 [trigger-login-binding](./trigger-login-binding.md) 确立的「**脱机登录态绑定**」领域收敛为**单一统一表**:绑定归属 App(或 App 下的具体 trigger),KEK/捕获/状态机/过期/撤销机制共享;Service API 作为第二条脱机调用面纳入该机制——App 持有者对 App 关联工具声明的 `x-login-*` 域授权捕获一次,schedule / webhook / plugin / Service API 等全部脱机入口按需取用。
+把 [trigger-login-binding](./trigger-login-binding.md) 确立的「**脱机登录态绑定**」领域收敛为**单一统一表**:绑定归属 App(或 App 下的具体 trigger),KEK/捕获/状态机/过期/撤销机制共享;Service API 作为第二条脱机调用面纳入该机制——绑定分三级:入口专属级(各 trigger、Service API,独立捕获/撤销/TTL,互不影响)与 app 共享级(一次授权全部脱机入口按需取用),同域命中时入口专属级优先。
 
 ## 优先级
 
@@ -43,7 +43,7 @@
 
 - 存储统一:`trigger_login_bindings` → `offline_login_bindings` 重命名 + `scope_type`/`scope_id` 加列 + 唯一约束重建 `(tenant_id, scope_type, scope_id, registered_domain)`;既有 trigger 行 backfill,KEK 盐不变**零重加密**
 - KEK 派生泛化:`derive_kek(tenant, scope_id, domain, version)`,不产生第二套 crypto 模块
-- Console 管理面:Agent 详情 access 页 `ServiceApiAccessCard` 增加"登录态管理"入口(app-scope);trigger 面板交互不变(查询谓词加 scope)
+- Console 管理面:Agent 详情 access 页 `ServiceApiAccessCard` 增加"登录态管理"入口(Modal 分两区:service_api 专属 + app 共享);trigger 面板交互不变(查询谓词加 scope)
 - 捕获沿用 forward / exchange 双轨 + 既有 sink 解耦
 - Service API 运行时取用:prepare(查表→判活→行锁→解 KEK→写 run-scoped Redis)→ 既有回放链路;**键生命周期 TTL-only,无主动 cleanup**(同名 session 键新鲜时 prepare 幂等复用 token);挂在 `AgentServiceApiService` 执行路径,streaming / blocking 共用
 - 运行时查询 union:trigger run = `{scope=trigger, 本 trigger}` ∪ `{scope=app, 本 app}`,同域冲突 trigger 级优先;schedule/webhook/plugin 自动获得 app-scope 覆盖
@@ -76,11 +76,11 @@
 | 议题 | 选择 | 理由 |
 |---|---|---|
 | 存储 | **统一表** `offline_login_bindings` + `scope_type/scope_id` 判别;trigger 表重命名迁移 | 同一领域;双表=全部机制双份维护 |
-| 绑定粒度 | App 级 `(scope=app, app)` 新增;trigger 级保留;**无 end_user 维度** | App 是脱机调用的归属实体;end_user 不是安全边界(agent-service-api 决策 2) |
+| 绑定粒度 | scope 三级:trigger 级(既有)/ **service_api 级(新增,Service API 入口专属)** / app 级(全部脱机入口共享兜底);**无 end_user 维度** | App 是脱机调用的归属实体;每个入口可独立管理,也可靠 app 级共享;end_user 不是安全边界(agent-service-api 决策 2) |
 | 加密 | KEK 派生第二段泛化为 `scope_id`;既有行零重加密 | salt 本就含对象 id,泛化即兼容 |
 | 明文进入 binding | forward / exchange 双轨,复用 trigger 已做好的 sink 解耦 | 零新 SSRF 面 |
 | 运行时取用 | 服务层 prepare(TTL-only 键生命周期,键新鲜时幂等复用 token),不改回放主流程 | 回放链路只认 Redis 键存在;主动删键会抽走在跑 run 的注入(trigger 已否决同方案) |
-| 运行时查找 | union(trigger 级 ∪ app 级),同域 trigger 级优先 | scope 更具体者优先;schedule/webhook 红利 |
+| 运行时查找 | 按入口 union:trigger run = trigger ∪ app;Service API run = service_api ∪ app;同域入口专属级优先 | scope 更具体者优先;schedule/webhook 红利 |
 | 命名空间 | Service API:session 级 `service_api:{app}:{session}`;trigger 路径不变 | 同 app 并发 run 是常态;trigger 的 advisory lock 不可用;session 级隔离异 session 互踩,同 session 并发竞态由 prepare 幂等收敛 |
 | 撤销/过期/感知 | 全部沿用 trigger 决策 4/5/6;统一表后级联与 badge 天然覆盖 | 语义同构,无新决策成本 |
 
@@ -100,7 +100,7 @@
 | SECRET_KEY 派生 KEK,泄漏则全量 binding 可解 | 高 | 与 trigger 同结论:接受平台层面守护责任,后续转 `agent-secret-store` key reference |
 | App Key 泄漏 + app-scope 绑定登录态的组合暴露 | 中 | App Key 本即完全信任域;工具声明域 allowlist + SSRF 防护不变;登录态只流向声明域 |
 | 表重命名 + backfill 迁移出错影响既有 trigger 授权 | 中 | 迁移单测锁定:既有行 (scope_type='trigger', scope_id=原 trigger_id) 查询/解密结果与迁移前逐字节一致;分步 deploy(先兼容代码后迁移) |
-| union 查找语义错配(app 级意外覆盖 trigger 级) | 中 | 冲突规则明确"更具体 scope 优先";单元测试覆盖三情形(仅 trigger、仅 app、双绑冲突) |
+| union 查找语义错配(app 级意外覆盖入口专属级) | 中 | 冲突规则"入口专属级优先";单测覆盖两组候选集(trigger∪app / service_api∪app)各三情形(仅专属 / 仅 app / 双绑冲突) |
 | 配置者离职/INACTIVE 后 binding 残留 | 中 | 登出级联 revoke + prepare 双保险判活(沿用 trigger;统一表天然覆盖) |
 | 同 session 并发请求 prepare 交换复写窗口 → token_mismatch | 中 | prepare 幂等化:同名 session 键新鲜则复用 token 仅续 TTL;残余过期重建窗口与 trigger 现网同语义 |
 | 15min 键 TTL < blocking 默认 1200s,login_state 先于 run 结束过期 | 中 | 工具回调续 run_binding 时同步续同命名空间 login_state(trigger 遗留结构缺陷,本需求顺带修复) |
