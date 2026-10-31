@@ -5,7 +5,7 @@
 ## 关联文档
 
 - 需求来源: [service-api-login-binding](../01-需求池/service-api-login-binding.md)
-- PRD: [service-api-login-binding](../02-PRD/service-api-login-binding.md);TRD/接口契约/交互流程: 未建(按链路补齐时回链本文件)
+- PRD: [service-api-login-binding](../02-PRD/service-api-login-binding.md);TRD: [backend](../03-TRD/service-api-login-binding-backend.md)、[frontend](../03-TRD/service-api-login-binding-frontend.md);接口契约/交互流程: 未建(补齐时回链本文件)
 - 同源领域: [trigger-login-binding-decisions](./trigger-login-binding-decisions.md)
 - 信任边界前置: [agent-service-api-decisions](./agent-service-api-decisions.md)(决策 2)
 - 加密对照: [login-state-forward](../02-PRD/login-state-forward.md)、[login-state-exchange-lifecycle](../03-TRD/login-state-exchange-lifecycle.md)
