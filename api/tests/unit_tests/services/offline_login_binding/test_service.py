@@ -1,4 +1,4 @@
-"""TriggerLoginBindingService 单测 (TRD §3-§10, 决策 2/4/5/5.5/6/7/8)。
+"""OfflineLoginBindingService 单测 (TRD §3-§10, 决策 2/4/5/5.5/6/7/8)。
 
 测试形态:
 - DB 走 ``sqlite_session`` fixture (真实 SQLite schema + ORM, 不用 mock)。这覆盖了
@@ -21,20 +21,20 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.tools.utils.login_forward import LoginForwardDeclaration
-from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, open_capture
+from core.tools.utils.offline_login_crypto import build_aad, derive_kek, open_capture
 from models.account import Account, AccountStatus
 from models.model import App
-from models.trigger import AppTrigger
-from models.trigger_login_binding import (
+from models.offline_login_binding import (
     CaptureSource,
+    OfflineLoginBindingStatus,
     RevokedReason,
-    TriggerLoginBindingStatus,
     UserExpiresPolicy,
 )
-from services.trigger.trigger_login_binding_service import (
+from models.trigger import AppTrigger
+from services.offline_login_binding.service import (
     BindingConflictError,
     MissingCookieError,
-    TriggerLoginBindingService,
+    OfflineLoginBindingService,
 )
 
 _TEST_SECRET = "trigger-login-binding-service-unit-test-secret"
@@ -124,7 +124,7 @@ def seeded(sqlite_session: Session):
 class TestCaptureForward:
     def test_cookie_hit_basic(self, seeded):
         decl = _new_forward_declaration("thor")
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -137,7 +137,7 @@ class TestCaptureForward:
             session=seeded.session,
         )
         assert binding.capture_source == CaptureSource.FORWARD
-        assert binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert binding.status == OfflineLoginBindingStatus.ACTIVE
         assert binding.registered_domain == "example.com"
         assert binding.revoked_reason is None
         # item_expires_at 兜底 TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS (P5 修订)
@@ -152,7 +152,7 @@ class TestCaptureForward:
     def test_missing_cookie_raises(self, seeded):
         decl = _new_forward_declaration("thor")
         with pytest.raises(MissingCookieError) as exc_info:
-            TriggerLoginBindingService.capture_forward(
+            OfflineLoginBindingService.capture_forward(
                 tenant_id=seeded.tenant_id,
                 app=seeded.app,
                 trigger=seeded.trigger,
@@ -174,7 +174,7 @@ class TestCaptureForward:
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": future_exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
         decl = _new_forward_declaration("thor")
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -192,7 +192,7 @@ class TestCaptureForward:
         decl = _new_forward_declaration("thor")
         ttl_cap = int(dify_config.TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS)
         before = int(time.time())
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -236,7 +236,7 @@ class TestCaptureExchange:
             sink(ctx, captured_items)
             return True
 
-        binding = TriggerLoginBindingService.capture_exchange(
+        binding = OfflineLoginBindingService.capture_exchange(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -275,7 +275,7 @@ class TestPersistBinding3LayerMin:
         exp = now + 3600
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -288,7 +288,7 @@ class TestPersistBinding3LayerMin:
             session=seeded.session,
         )
         assert binding.effective_expires_at == exp
-        assert binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert binding.status == OfflineLoginBindingStatus.ACTIVE
 
     def test_custom_days_smallest_wins(self, seeded):
         """item=+30d, custom=+1d, cap=+90d → effective = custom."""
@@ -300,7 +300,7 @@ class TestPersistBinding3LayerMin:
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
         before = int(time.time())
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -314,7 +314,7 @@ class TestPersistBinding3LayerMin:
         )
         after = int(time.time())
         assert before + 86400 <= binding.effective_expires_at <= after + 86400
-        assert binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert binding.status == OfflineLoginBindingStatus.ACTIVE
 
     def test_ttl_cap_floor_triggers_expired(self, seeded, monkeypatch):
         """TTL_CAP 极小值 → cap_floor = now → effective <= now → CAP_FLOOR。
@@ -322,7 +322,7 @@ class TestPersistBinding3LayerMin:
         即可让 min 公式由 cap_floor 主导(item 自然寿命兜底为 now+TTL_CAP, 极小化后 == now)。"""
         monkeypatch.setattr(dify_config, "TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS", 0, raising=False)
         decl = _new_forward_declaration("thor")
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -333,12 +333,12 @@ class TestPersistBinding3LayerMin:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        assert binding.status == TriggerLoginBindingStatus.EXPIRED
+        assert binding.status == OfflineLoginBindingStatus.EXPIRED
         assert binding.revoked_reason == RevokedReason.CAP_FLOOR
 
     def test_conflict_active_raises(self, seeded):
         decl = _new_forward_declaration("thor")
-        TriggerLoginBindingService.capture_forward(
+        OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -350,7 +350,7 @@ class TestPersistBinding3LayerMin:
             session=seeded.session,
         )
         with pytest.raises(BindingConflictError):
-            TriggerLoginBindingService.capture_forward(
+            OfflineLoginBindingService.capture_forward(
                 tenant_id=seeded.tenant_id,
                 app=seeded.app,
                 trigger=seeded.trigger,
@@ -368,7 +368,7 @@ class TestPersistBinding3LayerMin:
 
 class TestRevoke:
     def test_revoke_from_active(self, seeded):
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -379,19 +379,19 @@ class TestRevoke:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        revoked = TriggerLoginBindingService.revoke(
+        revoked = OfflineLoginBindingService.revoke(
             tenant_id=seeded.tenant_id,
             binding=binding,
             current_user_id=seeded.account.id,
             session=seeded.session,
         )
-        assert revoked.status == TriggerLoginBindingStatus.REVOKED
+        assert revoked.status == OfflineLoginBindingStatus.REVOKED
         assert revoked.revoked_reason == RevokedReason.MANUAL
         assert revoked.revoked_by == seeded.account.id
         assert revoked.revoked_at is not None
 
     def test_revoke_idempotent(self, seeded):
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -403,20 +403,20 @@ class TestRevoke:
             session=seeded.session,
         )
         # 第一次
-        TriggerLoginBindingService.revoke(
+        OfflineLoginBindingService.revoke(
             tenant_id=seeded.tenant_id,
             binding=binding,
             current_user_id=seeded.account.id,
             session=seeded.session,
         )
         # 第二次再调, 仍 200 (幂等)
-        again = TriggerLoginBindingService.revoke(
+        again = OfflineLoginBindingService.revoke(
             tenant_id=seeded.tenant_id,
             binding=binding,
             current_user_id=seeded.account.id,
             session=seeded.session,
         )
-        assert again.status == TriggerLoginBindingStatus.REVOKED
+        assert again.status == OfflineLoginBindingStatus.REVOKED
 
 
 # ─────── recapture ───────
@@ -424,7 +424,7 @@ class TestRevoke:
 
 class TestRecapture:
     def test_recapture_resets_revoked_fields(self, seeded):
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -435,23 +435,23 @@ class TestRecapture:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        TriggerLoginBindingService.revoke(
+        OfflineLoginBindingService.revoke(
             tenant_id=seeded.tenant_id,
             binding=binding,
             current_user_id=seeded.account.id,
             session=seeded.session,
         )
-        assert binding.status == TriggerLoginBindingStatus.REVOKED
+        assert binding.status == OfflineLoginBindingStatus.REVOKED
 
         decl = _new_forward_declaration("thor")
-        result = TriggerLoginBindingService.recapture(
+        result = OfflineLoginBindingService.recapture(
             tenant_id=seeded.tenant_id,
             binding=binding,
             declaration=decl,
             request_cookies={"thor": "new-cookie"},
             session=seeded.session,
         )
-        assert result.status == TriggerLoginBindingStatus.ACTIVE
+        assert result.status == OfflineLoginBindingStatus.ACTIVE
         assert result.revoked_at is None
         assert result.revoked_by is None
         assert result.revoked_reason is None
@@ -463,7 +463,7 @@ class TestRecapture:
 
     def test_recapture_missing_cookie_returns_unchanged(self, seeded):
         """失败 → 不改原 binding, 仅 touch updated_at。"""
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -476,7 +476,7 @@ class TestRecapture:
         )
         original_wrapped = binding.wrapped_capture
         decl = _new_forward_declaration("thor")
-        result = TriggerLoginBindingService.recapture(
+        result = OfflineLoginBindingService.recapture(
             tenant_id=seeded.tenant_id,
             binding=binding,
             declaration=decl,
@@ -484,7 +484,7 @@ class TestRecapture:
             session=seeded.session,
         )
         assert result.wrapped_capture == original_wrapped
-        assert result.status == TriggerLoginBindingStatus.ACTIVE
+        assert result.status == OfflineLoginBindingStatus.ACTIVE
 
 
 # ─────── CRUD: list / get ───────
@@ -496,7 +496,7 @@ class TestCrudListAndGet:
         seeded.session.add(other_trigger)
         seeded.session.flush()
 
-        binding_1 = TriggerLoginBindingService.capture_forward(
+        binding_1 = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -507,19 +507,19 @@ class TestCrudListAndGet:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        rows = TriggerLoginBindingService.list_bindings_by_trigger(
+        rows = OfflineLoginBindingService.list_bindings_by_trigger(
             tenant_id=seeded.tenant_id, app=seeded.app, trigger=seeded.trigger, session=seeded.session
         )
         assert len(rows) == 1
         assert rows[0].id == binding_1.id
 
-        rows_other = TriggerLoginBindingService.list_bindings_by_trigger(
+        rows_other = OfflineLoginBindingService.list_bindings_by_trigger(
             tenant_id=seeded.tenant_id, app=seeded.app, trigger=other_trigger, session=seeded.session
         )
         assert rows_other == []
 
     def test_get_binding_cross_tenant_returns_none(self, seeded):
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -530,11 +530,11 @@ class TestCrudListAndGet:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        found = TriggerLoginBindingService.get_binding(
+        found = OfflineLoginBindingService.get_binding(
             tenant_id=seeded.tenant_id, binding_id=binding.id, session=seeded.session
         )
         assert found is not None
-        cross = TriggerLoginBindingService.get_binding(
+        cross = OfflineLoginBindingService.get_binding(
             tenant_id=str(uuid4()), binding_id=binding.id, session=seeded.session
         )
         assert cross is None
@@ -620,7 +620,7 @@ paths: {{}}
     def test_forward_only_one_row(self, seeded):
         provider_id = self._seed_agent_and_provider(seeded, "example.com", "forward")
         loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id, "tool_name": "tool-a"}])
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -645,7 +645,7 @@ paths: {{}}
                 {"provider_type": "api", "provider_id": pid_b, "tool_name": "b"},
             ]
         )
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -669,7 +669,7 @@ paths: {{}}
                 {"provider_type": "api", "provider_id": pid_b, "tool_name": "b"},
             ]
         )
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -682,7 +682,7 @@ paths: {{}}
 
     def test_left_join_with_active_binding(self, seeded):
         pid = self._seed_agent_and_provider(seeded, "example.com", "forward", "thor")
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -694,7 +694,7 @@ paths: {{}}
             session=seeded.session,
         )
         loader = self._make_loader([{"provider_type": "api", "provider_id": pid, "tool_name": "t"}])
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -705,13 +705,13 @@ paths: {{}}
         assert rows[0].current_binding is not None
         assert rows[0].current_binding.id == binding.id
         # ORM binding.status 没被改:仍然是 active
-        assert rows[0].current_binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert rows[0].current_binding.status == OfflineLoginBindingStatus.ACTIVE
         assert rows[0].current_binding_status_view == "active"
 
     def test_read_path_expired_view_not_written(self, seeded):
         """effective<=now 时视图返回 expired, 但 DB 行 status 仍 active (读路径不写)。"""
         pid = self._seed_agent_and_provider(seeded, "example.com", "forward", "thor")
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -728,7 +728,7 @@ paths: {{}}
         seeded.session.flush()
 
         loader = self._make_loader([{"provider_type": "api", "provider_id": pid, "tool_name": "t"}])
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -737,7 +737,7 @@ paths: {{}}
         )
         assert rows[0].current_binding_status_view == "expired"
         # 但 DB 行未被回写
-        assert rows[0].current_binding.status == TriggerLoginBindingStatus.ACTIVE
+        assert rows[0].current_binding.status == OfflineLoginBindingStatus.ACTIVE
 
     def test_schema_parse_failure_tolerated(self, seeded):
         """单 schema parse 失败, 其它 provider 仍返回。"""
@@ -766,7 +766,7 @@ paths: {{}}
                 {"provider_type": "api", "provider_id": pid_good, "tool_name": "good"},
             ]
         )
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -869,7 +869,7 @@ paths: {{}}
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": jwt_exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
 
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -889,7 +889,7 @@ paths: {{}}
         provider_id = self._seed_provider(seeded, "example.com", "exchange")
         loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
 
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -908,7 +908,7 @@ paths: {{}}
         provider_id = self._seed_provider(seeded, "example.com", "forward", "thor")
         loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
 
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -927,7 +927,7 @@ paths: {{}}
         provider_id = self._seed_provider(seeded, "example.com", "forward", "thor")
         loader = self._make_loader([{"provider_type": "api", "provider_id": provider_id}])
 
-        rows = TriggerLoginBindingService.list_eligibility(
+        rows = OfflineLoginBindingService.list_eligibility(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -946,7 +946,7 @@ paths: {{}}
 
 class TestDelete:
     def test_soft_delete_marks_revoked(self, seeded):
-        binding = TriggerLoginBindingService.capture_forward(
+        binding = OfflineLoginBindingService.capture_forward(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -957,6 +957,6 @@ class TestDelete:
             user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
             session=seeded.session,
         )
-        TriggerLoginBindingService.delete_binding(tenant_id=seeded.tenant_id, binding=binding, session=seeded.session)
-        assert binding.status == TriggerLoginBindingStatus.REVOKED
+        OfflineLoginBindingService.delete_binding(tenant_id=seeded.tenant_id, binding=binding, session=seeded.session)
+        assert binding.status == OfflineLoginBindingStatus.REVOKED
         assert binding.revoked_reason == RevokedReason.MANUAL

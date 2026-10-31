@@ -3,14 +3,14 @@
 Exposes the management surface the new trigger login-binding UI consumes:
 eligibility listing, capture (forward / exchange dual), read / patch / revoke /
 delete, and recapture. All routes are thin adapters over
-``TriggerLoginBindingService``. Sessions are committed at the controller
+``OfflineLoginBindingService``. Sessions are committed at the controller
 boundary; services are flush-only (后端 TRD §5)。
 
 错误协议（契约 §4.3）:
 - ``BindingConflictError`` → 409 ``{"error": "already_exists"}``
 - ``DeclarationNotFoundError`` → 400 ``{"error": "invalid_input"}``
 - ``MissingCookieError`` → 400 ``{"error": "missing_cookie", "cookie_name": ...}``
-- 其他 ``TriggerLoginBindingError`` → 500 ``{"error": "internal"}``
+- 其他 ``OfflineLoginBindingError`` → 500 ``{"error": "internal"}``
 - 资源不存在或跨 tenant/app → 404 (资源隐藏,不暴露存在性)
 
 **Payload 边界(决策 5.5)**: 创建/更新模型 ``extra="forbid"``, 绝不允许
@@ -43,21 +43,21 @@ from extensions.ext_database import db
 from libs.login import current_account_with_tenant, login_required
 from models.account import Account
 from models.model import App
-from models.trigger import AppTrigger
-from models.trigger_login_binding import (
+from models.offline_login_binding import (
     CaptureSource,
-    TriggerLoginBinding,
+    OfflineLoginBinding,
     UserExpiresPolicy,
 )
-from services.trigger.app_trigger_service import AppTriggerService
-from services.trigger.trigger_login_binding_service import (
+from models.trigger import AppTrigger
+from services.offline_login_binding.service import (
     BindingConflictError,
     DeclarationNotFoundError,
     MissingCookieError,
+    OfflineLoginBindingError,
+    OfflineLoginBindingService,
     PreviewNotFoundError,
-    TriggerLoginBindingError,
-    TriggerLoginBindingService,
 )
+from services.trigger.app_trigger_service import AppTriggerService
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +134,7 @@ register_schema_models(
 # ─────── 序列化 ───────
 
 
-def _compute_was_capped(binding: TriggerLoginBinding) -> bool:
+def _compute_was_capped(binding: OfflineLoginBinding) -> bool:
     """判断用户配置的过期策略是否被三层 min 压到 (决策 4 UX 透明化)。
 
     推回 user_requested_expires_at:
@@ -161,7 +161,7 @@ def _compute_was_capped(binding: TriggerLoginBinding) -> bool:
     return False
 
 
-def _serialize_binding(binding: TriggerLoginBinding) -> dict[str, Any]:
+def _serialize_binding(binding: OfflineLoginBinding) -> dict[str, Any]:
     """序列化 binding 至契约 §4.2 响应。**绝不**回传 ``wrapped_capture`` 或任何明文。"""
     created_at_epoch = int(binding.created_at.timestamp()) if binding.created_at else None
     actual_cookie_ttl_seconds = (
@@ -171,7 +171,7 @@ def _serialize_binding(binding: TriggerLoginBinding) -> dict[str, Any]:
         "id": binding.id,
         "tenant_id": binding.tenant_id,
         "app_id": binding.app_id,
-        "trigger_id": binding.trigger_id,
+        "trigger_id": binding.scope_id,
         "account_id": binding.account_id,
         "registered_domain": binding.registered_domain,
         "capture_source": binding.capture_source.value,
@@ -216,8 +216,8 @@ def _load_trigger_or_404(tenant_id: str, trigger_id: str, app: App) -> AppTrigge
     return trigger
 
 
-def _load_binding_or_404(session: Session, *, tenant_id: str, app: App, binding_id: str) -> TriggerLoginBinding:
-    binding = TriggerLoginBindingService.get_binding(tenant_id=tenant_id, binding_id=binding_id, session=session)
+def _load_binding_or_404(session: Session, *, tenant_id: str, app: App, binding_id: str) -> OfflineLoginBinding:
+    binding = OfflineLoginBindingService.get_binding(tenant_id=tenant_id, binding_id=binding_id, session=session)
     if binding is None or binding.app_id != app.id:
         # 资源隐藏: 跨 tenant 或跨 app 都视为 404 (不暴露存在性)
         raise NotFound("binding not found")
@@ -227,7 +227,7 @@ def _load_binding_or_404(session: Session, *, tenant_id: str, app: App, binding_
 # ─────── 异常翻译 ───────
 
 
-def _translate_error(exc: TriggerLoginBindingError) -> tuple[dict[str, Any], int]:
+def _translate_error(exc: OfflineLoginBindingError) -> tuple[dict[str, Any], int]:
     if isinstance(exc, BindingConflictError):
         return {"error": "already_exists"}, 409
     if isinstance(exc, DeclarationNotFoundError):
@@ -274,7 +274,7 @@ class TriggerLoginBindingEligibilityApi(Resource):
         _, tenant_id = _current_account_and_tenant()
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
         with Session(db.engine, expire_on_commit=False) as session:
-            rows = TriggerLoginBindingService.list_eligibility(
+            rows = OfflineLoginBindingService.list_eligibility(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -297,7 +297,7 @@ class TriggerLoginBindingListCreateApi(Resource):
         _, tenant_id = _current_account_and_tenant()
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
         with Session(db.engine, expire_on_commit=False) as session:
-            bindings = TriggerLoginBindingService.list_bindings_by_trigger(
+            bindings = OfflineLoginBindingService.list_bindings_by_trigger(
                 tenant_id=tenant_id, app=app_model, trigger=trigger, session=session
             )
         return {"data": [_serialize_binding(b) for b in bindings]}, 200
@@ -317,7 +317,7 @@ class TriggerLoginBindingListCreateApi(Resource):
 
         session = Session(db.engine, expire_on_commit=False)
         try:
-            declaration = TriggerLoginBindingService.load_declaration(
+            declaration = OfflineLoginBindingService.load_declaration(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -331,7 +331,7 @@ class TriggerLoginBindingListCreateApi(Resource):
                 )
             user_policy = UserExpiresPolicy(payload.user_expires_policy)
             if payload.declaration_type == "forward":
-                binding = TriggerLoginBindingService.capture_forward(
+                binding = OfflineLoginBindingService.capture_forward(
                     tenant_id=tenant_id,
                     app=app_model,
                     trigger=trigger,
@@ -344,14 +344,14 @@ class TriggerLoginBindingListCreateApi(Resource):
                     session=session,
                 )
             else:
-                exchange_url = TriggerLoginBindingService.load_exchange_url(
+                exchange_url = OfflineLoginBindingService.load_exchange_url(
                     tenant_id=tenant_id,
                     app=app_model,
                     trigger=trigger,
                     tool_id=payload.tool_id,
                     session=session,
                 )
-                binding = TriggerLoginBindingService.capture_exchange(
+                binding = OfflineLoginBindingService.capture_exchange(
                     tenant_id=tenant_id,
                     app=app_model,
                     trigger=trigger,
@@ -368,7 +368,7 @@ class TriggerLoginBindingListCreateApi(Resource):
             session.commit()
             # 序列化必须在 session.close() 之前
             result = _serialize_binding(binding)
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -393,7 +393,7 @@ class TriggerLoginBindingPreviewApi(Resource):
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
         session = Session(db.engine, expire_on_commit=False)
         try:
-            result = TriggerLoginBindingService.preview_capture(
+            result = OfflineLoginBindingService.preview_capture(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -407,7 +407,7 @@ class TriggerLoginBindingPreviewApi(Resource):
             )
             # preview 不写 PG, 仅查 schema + 写 Redis; 不需要 commit
             session.rollback()
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -443,7 +443,7 @@ class TriggerLoginBindingConfirmApi(Resource):
         trigger = _load_trigger_or_404(tenant_id, str(trigger_id), app_model)
         session = Session(db.engine, expire_on_commit=False)
         try:
-            binding = TriggerLoginBindingService.confirm_capture(
+            binding = OfflineLoginBindingService.confirm_capture(
                 tenant_id=tenant_id,
                 app=app_model,
                 account=account,
@@ -452,7 +452,7 @@ class TriggerLoginBindingConfirmApi(Resource):
                 custom_days=payload.custom_days,
                 session=session,
             )
-            if binding.trigger_id != str(trigger.id):
+            if binding.scope_id != str(trigger.id):
                 # preview_token 触发 trigger 校验失败, 资源隐藏
                 session.rollback()
                 raise PreviewNotFoundError("preview_token trigger mismatch")
@@ -460,7 +460,7 @@ class TriggerLoginBindingConfirmApi(Resource):
             # 序列化必须在 session.close() 之前, 避免 server_default 字段
             # (created_at / updated_at) 在 commit 后被 expire 触发 detached lazy refresh
             result = _serialize_binding(binding)
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -494,9 +494,9 @@ class TriggerLoginBindingDetailApi(Resource):
         session = Session(db.engine, expire_on_commit=False)
         try:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
-            TriggerLoginBindingService.delete_binding(tenant_id=tenant_id, binding=binding, session=session)
+            OfflineLoginBindingService.delete_binding(tenant_id=tenant_id, binding=binding, session=session)
             session.commit()
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -518,7 +518,7 @@ class TriggerLoginBindingRevokeApi(Resource):
         session = Session(db.engine, expire_on_commit=False)
         try:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
-            updated = TriggerLoginBindingService.revoke(
+            updated = OfflineLoginBindingService.revoke(
                 tenant_id=tenant_id,
                 binding=binding,
                 current_user_id=account.id,
@@ -528,7 +528,7 @@ class TriggerLoginBindingRevokeApi(Resource):
             # server_default/onupdate 列在 commit 后处于 expired 状态,
             # 序列化必须在 session.close() 前完成,否则 DetachedInstanceError。
             result = _serialize_binding(updated)
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -552,8 +552,8 @@ class TriggerLoginBindingRecaptureApi(Resource):
         session = Session(db.engine, expire_on_commit=False)
         try:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
-            trigger = _load_trigger_or_404(tenant_id, binding.trigger_id, app_model)
-            tool_id = TriggerLoginBindingService.find_tool_id_by_domain(
+            trigger = _load_trigger_or_404(tenant_id, binding.scope_id, app_model)
+            tool_id = OfflineLoginBindingService.find_tool_id_by_domain(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -567,7 +567,7 @@ class TriggerLoginBindingRecaptureApi(Resource):
             declaration_type: Literal["forward", "exchange"] = (
                 "forward" if binding.capture_source == CaptureSource.FORWARD else "exchange"
             )
-            declaration = TriggerLoginBindingService.load_declaration(
+            declaration = OfflineLoginBindingService.load_declaration(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -585,14 +585,14 @@ class TriggerLoginBindingRecaptureApi(Resource):
             request_cookies = _request_cookies_dict()
             exchange_url = ""
             if declaration_type == "exchange":
-                exchange_url = TriggerLoginBindingService.load_exchange_url(
+                exchange_url = OfflineLoginBindingService.load_exchange_url(
                     tenant_id=tenant_id,
                     app=app_model,
                     trigger=trigger,
                     tool_id=tool_id,
                     session=session,
                 )
-            updated = TriggerLoginBindingService.recapture(
+            updated = OfflineLoginBindingService.recapture(
                 tenant_id=tenant_id,
                 binding=binding,
                 declaration=declaration,
@@ -607,7 +607,7 @@ class TriggerLoginBindingRecaptureApi(Resource):
             # 同 PATCH/revoke:commit 后 server_default/onupdate 列 expired,
             # 序列化必须在 close 前完成。
             result = _serialize_binding(updated)
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -633,8 +633,8 @@ class TriggerLoginBindingRecapturePreviewApi(Resource):
         session = Session(db.engine, expire_on_commit=False)
         try:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
-            trigger = _load_trigger_or_404(tenant_id, binding.trigger_id, app_model)
-            tool_id = TriggerLoginBindingService.find_tool_id_by_domain(
+            trigger = _load_trigger_or_404(tenant_id, binding.scope_id, app_model)
+            tool_id = OfflineLoginBindingService.find_tool_id_by_domain(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -648,7 +648,7 @@ class TriggerLoginBindingRecapturePreviewApi(Resource):
             declaration_type: Literal["forward", "exchange"] = (
                 "forward" if binding.capture_source == CaptureSource.FORWARD else "exchange"
             )
-            declaration = TriggerLoginBindingService.load_declaration(
+            declaration = OfflineLoginBindingService.load_declaration(
                 tenant_id=tenant_id,
                 app=app_model,
                 trigger=trigger,
@@ -660,14 +660,14 @@ class TriggerLoginBindingRecapturePreviewApi(Resource):
                 raise DeclarationNotFoundError(f"no x-login-{declaration_type} declaration for tool_id={tool_id}")
             exchange_url = ""
             if declaration_type == "exchange":
-                exchange_url = TriggerLoginBindingService.load_exchange_url(
+                exchange_url = OfflineLoginBindingService.load_exchange_url(
                     tenant_id=tenant_id,
                     app=app_model,
                     trigger=trigger,
                     tool_id=tool_id,
                     session=session,
                 )
-            result = TriggerLoginBindingService.preview_recapture(
+            result = OfflineLoginBindingService.preview_recapture(
                 tenant_id=tenant_id,
                 binding=binding,
                 declaration=declaration,
@@ -679,7 +679,7 @@ class TriggerLoginBindingRecapturePreviewApi(Resource):
             )
             # preview 不写 PG; rollback 清掉 schema load 的隐式 transaction
             session.rollback()
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code
@@ -716,7 +716,7 @@ class TriggerLoginBindingRecaptureConfirmApi(Resource):
         session = Session(db.engine, expire_on_commit=False)
         try:
             binding = _load_binding_or_404(session, tenant_id=tenant_id, app=app_model, binding_id=str(binding_id))
-            updated = TriggerLoginBindingService.confirm_recapture(
+            updated = OfflineLoginBindingService.confirm_recapture(
                 tenant_id=tenant_id,
                 binding=binding,
                 preview_token=payload.preview_token,
@@ -728,7 +728,7 @@ class TriggerLoginBindingRecaptureConfirmApi(Resource):
             # 与其它写路径相同: commit 后 updated_at/created_at 处于 expired 状态,
             # 必须先序列化再 close, 否则 DetachedInstanceError。
             result = _serialize_binding(updated)
-        except TriggerLoginBindingError as exc:
+        except OfflineLoginBindingError as exc:
             session.rollback()
             body, code = _translate_error(exc)
             return body, code

@@ -2,7 +2,7 @@
 
 职责:
 - ``list_eligibility``: 拉该 trigger 所在 app 的全部 API 工具 schema, 解析 x-login-*
-  声明, 域粒度去重, LEFT JOIN ``trigger_login_bindings`` 生成授权资格行。读路径
+  声明, 域粒度去重, LEFT JOIN ``offline_login_bindings`` 生成授权资格行。读路径
   对 ``{active 且 effective<=now}`` 行仅在响应里把 status 改 ``expired``, 不回写 DB
   (读路径不写, 决策 6 + TRD §8 路径 C)。
 - ``capture_forward`` / ``capture_exchange``: 双轨捕获 (决策 5.5, 旧单步创建路径保留)。
@@ -43,20 +43,21 @@ from core.tools.utils import trigger_login_capture_preview
 from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration, parse_login_forward
 from core.tools.utils.login_forward_domain import registered_domain
 from core.tools.utils.login_forward_lifecycle import perform_login_exchange
-from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, seal_capture
+from core.tools.utils.offline_login_crypto import build_aad, derive_kek, seal_capture
 from libs.datetime_utils import naive_utc_now
 from models.account import Account
 from models.agent import Agent
 from models.model import App
-from models.tools import ApiToolProvider
-from models.trigger import AppTrigger
-from models.trigger_login_binding import (
+from models.offline_login_binding import (
     CaptureSource,
+    OfflineLoginBinding,
+    OfflineLoginBindingScope,
+    OfflineLoginBindingStatus,
     RevokedReason,
-    TriggerLoginBinding,
-    TriggerLoginBindingStatus,
     UserExpiresPolicy,
 )
+from models.tools import ApiToolProvider
+from models.trigger import AppTrigger
 from services.agent_runtime_resolver import load_desired_config
 
 logger = logging.getLogger(__name__)
@@ -65,11 +66,11 @@ logger = logging.getLogger(__name__)
 # ─────── 自定义异常(由 controller 翻译到 HTTP)───────
 
 
-class TriggerLoginBindingError(Exception):
+class OfflineLoginBindingError(Exception):
     """基类。"""
 
 
-class MissingCookieError(TriggerLoginBindingError):
+class MissingCookieError(OfflineLoginBindingError):
     """forward 类型且当前请求头缺少指定 cookie (契约 §4.3 missing_cookie)。"""
 
     def __init__(self, cookie_name: str) -> None:
@@ -77,19 +78,19 @@ class MissingCookieError(TriggerLoginBindingError):
         self.cookie_name = cookie_name
 
 
-class BindingNotFoundError(TriggerLoginBindingError):
+class BindingNotFoundError(OfflineLoginBindingError):
     """binding 不存在 / 跨 tenant / 跨 trigger (资源隐藏语义 → controller 译 404)。"""
 
 
-class BindingConflictError(TriggerLoginBindingError):
+class BindingConflictError(OfflineLoginBindingError):
     """同一 (trigger, domain) 已有 active binding (契约 §4.3 409)。"""
 
 
-class DeclarationNotFoundError(TriggerLoginBindingError):
+class DeclarationNotFoundError(OfflineLoginBindingError):
     """该 trigger 关联工具集内未找到匹配的 x-login-* 声明。"""
 
 
-class PreviewNotFoundError(TriggerLoginBindingError):
+class PreviewNotFoundError(OfflineLoginBindingError):
     """preview_token 已过期 / 不存在 / 销毁 — controller 译 400 invalid_input 资源隐藏。"""
 
 
@@ -113,7 +114,7 @@ class EligibilityRow(BaseModel):
     cookie_name: str | None
     cookie_natural_ttl_seconds: int | None = None
     cookie_natural_expires_at: int | None = None
-    current_binding: TriggerLoginBinding | None
+    current_binding: OfflineLoginBinding | None
     current_binding_status_view: str | None = None
 
 
@@ -253,20 +254,20 @@ def _dump_declaration(decl: LoginForwardDeclaration) -> dict[str, Any]:
     }
 
 
-def _binding_view_status(binding: TriggerLoginBinding, *, now: int) -> str:
+def _binding_view_status(binding: OfflineLoginBinding, *, now: int) -> str:
     """读路径视图状态 (TRD §8 路径 C): ``{active AND effective <= now}`` → ``expired``。
 
     返回字符串而非修改 ORM 对象本身, 避免脏检查把视图变化写回 DB。
     """
-    if binding.status == TriggerLoginBindingStatus.ACTIVE and int(binding.effective_expires_at) <= now:
-        return TriggerLoginBindingStatus.EXPIRED.value
-    return binding.status.value if isinstance(binding.status, TriggerLoginBindingStatus) else str(binding.status)
+    if binding.status == OfflineLoginBindingStatus.ACTIVE and int(binding.effective_expires_at) <= now:
+        return OfflineLoginBindingStatus.EXPIRED.value
+    return binding.status.value if isinstance(binding.status, OfflineLoginBindingStatus) else str(binding.status)
 
 
 # ─────── Service ───────
 
 
-class TriggerLoginBindingService:
+class OfflineLoginBindingService:
     """业务编排入口。公开方法为 staticmethod, 与 ``AppTriggerService`` 等现有
     trigger 服务保持同一形态。``session`` 全部由调用方注入 (controller),
     service 不掌握 commit 边界 — 写方法是 flush-only。"""
@@ -290,13 +291,14 @@ class TriggerLoginBindingService:
           → ``config.tools.dify_tools[provider_type="api"]``
           → 按 ``provider_id`` 查 ``ApiToolProvider.schema`` → ``parse_login_forward``。
         - 单 schema 解析失败行级 tolerate, 整体不抛 (契约 §4.2 兜底)。
-        - LEFT JOIN ``trigger_login_bindings`` 按 ``(tenant_id, trigger_id, registered_domain)``;
+        - LEFT JOIN ``offline_login_bindings`` 按
+          ``(tenant_id, scope_type='trigger', scope_id=trigger.id, registered_domain)``;
           ``current_binding_status_view`` 字段承载"读路径视图为 expired"语义, 不写 DB。
         - 当 ``request_cookies`` 非空且声明为 forward 类型 ``user_token_in="cookie"``
           时, 顺便算 ``cookie_natural_ttl_seconds`` / ``cookie_natural_expires_at``
           供前端"超自然寿命会 capped"提示 (决策 4 UX 透明化)。
         """
-        providers = TriggerLoginBindingService._list_provider_declarations(
+        providers = OfflineLoginBindingService._list_provider_declarations(
             session,
             tenant_id=tenant_id,
             app=app,
@@ -319,7 +321,7 @@ class TriggerLoginBindingService:
                 else:
                     continue
 
-                binding = TriggerLoginBindingService._find_binding_by_domain(
+                binding = OfflineLoginBindingService._find_binding_by_domain(
                     session, tenant_id=tenant_id, trigger_id=trigger.id, registered_domain_value=rd
                 )
                 view_status = _binding_view_status(binding, now=now) if binding is not None else None
@@ -327,7 +329,7 @@ class TriggerLoginBindingService:
                 cookie_natural_ttl_seconds: int | None = None
                 cookie_natural_expires_at: int | None = None
                 if decl_type == "forward" and decl.user_token_in == "cookie" and decl.user_token_name:
-                    preview = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+                    preview = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                         cookies=cookies,
                         cookie_name=decl.user_token_name,
                     )
@@ -375,7 +377,7 @@ class TriggerLoginBindingService:
         custom_days: int | None = None,
         default_ttl_seconds: int = 0,
         session: Session,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """forward 类型直接落库: 从 ``request_cookies`` 取声明的 cookie 值,
         不调目标站, 延迟 < 100ms (决策 5.5 + TRD §4.1)。Flush-only, 调用方 commit。
         """
@@ -406,7 +408,7 @@ class TriggerLoginBindingService:
                 "created_at": now,
             }
         ]
-        return TriggerLoginBindingService._persist_binding(
+        return OfflineLoginBindingService._persist_binding(
             tenant_id=tenant_id,
             app=app,
             trigger=trigger,
@@ -441,20 +443,20 @@ class TriggerLoginBindingService:
         session_id: str = "",
         session: Session,
         perform_exchange_fn: Callable[..., bool] | None = None,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """exchange 类型: 复用 ``perform_login_exchange`` 调目标站 (决策 2 + TRD §4.2),
         通过 ``sink`` 参数把写盘目标从 Redis 替换为 PG binding。
 
         ``perform_exchange_fn`` 仅测试注入用; 生产缺省 ``perform_login_exchange``。
         ``user_token`` 由 controller 从平台层机制注入 (决策 2 信任链复用)。
         """
-        holder: dict[str, TriggerLoginBinding] = {}
+        holder: dict[str, OfflineLoginBinding] = {}
 
         def _sink(ctx: LoginForwardContext, items: list[dict[str, Any]]) -> None:
             if not items:
-                raise TriggerLoginBindingError("exchange 未捕获到任何 cookie/header")
+                raise OfflineLoginBindingError("exchange 未捕获到任何 cookie/header")
             item_expires_at = max(int(c.get("expires_at") or 0) for c in items)
-            binding = TriggerLoginBindingService._persist_binding(
+            binding = OfflineLoginBindingService._persist_binding(
                 tenant_id=tenant_id,
                 app=app,
                 trigger=trigger,
@@ -535,7 +537,7 @@ class TriggerLoginBindingService:
         决策 8 日志安全: ``items`` / ``items_summary.name`` 都可以出现在日志,
         ``items[*].value`` **绝不**进任何 log 字段。
         """
-        declaration = TriggerLoginBindingService.load_declaration(
+        declaration = OfflineLoginBindingService.load_declaration(
             tenant_id=tenant_id,
             app=app,
             trigger=trigger,
@@ -577,7 +579,7 @@ class TriggerLoginBindingService:
             ]
             capture_source_value = CaptureSource.FORWARD.value
         else:
-            exchange_url = TriggerLoginBindingService.load_exchange_url(
+            exchange_url = OfflineLoginBindingService.load_exchange_url(
                 tenant_id=tenant_id,
                 app=app,
                 trigger=trigger,
@@ -588,7 +590,7 @@ class TriggerLoginBindingService:
 
             def _sink_collector(ctx: LoginForwardContext, captured: list[dict[str, Any]]) -> None:
                 if not captured:
-                    raise TriggerLoginBindingError("exchange 未捕获到任何 cookie/header")
+                    raise OfflineLoginBindingError("exchange 未捕获到任何 cookie/header")
                 collector["data"] = (
                     captured,
                     max(int(c.get("expires_at") or 0) for c in captured),
@@ -653,7 +655,7 @@ class TriggerLoginBindingService:
             # 当作"自然寿命"暴露给前端。自然寿命应以用户实际持有的 cookie 为准 —
             # 走 preview_cookie_natural_lifetime 严格的 JWT-only 路径, 拿不到就 None,
             # 让前端走"无法预知"分支。否则 90 天兜底值会伪装成自然寿命。
-            natural = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+            natural = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                 cookies=request_cookies,
                 cookie_name=declaration.user_token_name,
                 default_ttl_seconds=default_ttl_seconds,
@@ -669,7 +671,7 @@ class TriggerLoginBindingService:
             cookie_natural_expires_at = item_expires_at
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
-            "trigger_login_binding preview issued tenant_id=%s trigger_id=%s "
+            "offline_login_binding preview issued tenant_id=%s trigger_id=%s "
             "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
             tenant_id,
             trigger.id,
@@ -698,7 +700,7 @@ class TriggerLoginBindingService:
         user_expires_policy: UserExpiresPolicy,
         custom_days: int | None,
         session: Session,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """两步授权的第 2 步: 拿 ``preview_token`` 出 Redis 暂存 → ``_persist_binding`` 落 PG,
         一次性消费 (dec 决策 8: preview 短寿命 + 一次性 + tenant 一致校验).
 
@@ -732,7 +734,7 @@ class TriggerLoginBindingService:
             # 跨 tenant / 跨 app 隐藏存在 (与 controller _load_trigger_or_404 一致的资源隐藏)
             raise PreviewNotFoundError("preview_token trigger not in app scope")
 
-        binding = TriggerLoginBindingService._persist_binding(
+        binding = OfflineLoginBindingService._persist_binding(
             tenant_id=tenant_id,
             app=app,
             trigger=trigger,
@@ -747,7 +749,7 @@ class TriggerLoginBindingService:
         )
         trigger_login_capture_preview.delete_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         logger.info(
-            "trigger_login_binding preview confirmed tenant_id=%s trigger_id=%s binding_id=%s capture_source=%s",
+            "offline_login_binding preview confirmed tenant_id=%s trigger_id=%s binding_id=%s capture_source=%s",
             tenant_id,
             trigger_id,
             binding.id,
@@ -771,7 +773,7 @@ class TriggerLoginBindingService:
         user_expires_policy: UserExpiresPolicy,
         custom_days: int | None,
         session: Session,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """统一持久化 (TRD §5):
         1. 冲突检测: 同 (tenant, trigger, domain) 已有 active → ``BindingConflictError``。
         2. 三层 min 算 ``effective_expires_at`` (决策 4)。
@@ -783,12 +785,13 @@ class TriggerLoginBindingService:
 
         日志只放结构化 metadata, 不出现明文敏感词 (决策 8)。
         """
-        existing = TriggerLoginBindingService._find_binding_by_domain(
+        existing = OfflineLoginBindingService._find_binding_by_domain(
             session, tenant_id=tenant_id, trigger_id=trigger.id, registered_domain_value=registered_domain_value
         )
-        if existing is not None and existing.status == TriggerLoginBindingStatus.ACTIVE:
+        if existing is not None and existing.status == OfflineLoginBindingStatus.ACTIVE:
             raise BindingConflictError(
-                f"binding already active for (tenant, trigger, domain)=({tenant_id}, {trigger.id}, {registered_domain_value})"
+                f"binding already active for (tenant, trigger, domain)="
+                f"({tenant_id}, {trigger.id}, {registered_domain_value})"
             )
 
         now = int(time.time())
@@ -801,20 +804,24 @@ class TriggerLoginBindingService:
             ttl_cap_seconds=ttl_cap,
         )
 
-        kek = derive_kek(tenant_id, trigger.id, registered_domain_value, version=1)
-        aad = build_aad(tenant_id, trigger.id, registered_domain_value, version=1)
+        # 本 service 只服务 trigger 面板:scope 恒为 trigger,scope_id = trigger.id
+        # (与泛化前 (tenant, trigger, domain) 盐逐字节一致,零重加密)。
+        scope_id = trigger.id
+        kek = derive_kek(tenant_id, scope_id, registered_domain_value, version=1)
+        aad = build_aad(tenant_id, scope_id, registered_domain_value, version=1)
         wrapped = seal_capture(kek, items, aad=aad)
 
-        initial_status = TriggerLoginBindingStatus.ACTIVE
+        initial_status = OfflineLoginBindingStatus.ACTIVE
         revoked_reason: RevokedReason | None = None
         if effective <= now:
-            initial_status = TriggerLoginBindingStatus.EXPIRED
+            initial_status = OfflineLoginBindingStatus.EXPIRED
             revoked_reason = RevokedReason.CAP_FLOOR
 
-        binding = TriggerLoginBinding(
+        binding = OfflineLoginBinding(
             tenant_id=tenant_id,
             app_id=app.id,
-            trigger_id=trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=scope_id,
             account_id=account.id,
             registered_domain=registered_domain_value,
             capture_source=capture_source,
@@ -829,7 +836,8 @@ class TriggerLoginBindingService:
         session.add(binding)
         session.flush()
         logger.info(
-            "trigger_login_binding persisted tenant_id=%s trigger_id=%s binding_id=%s capture_source=%s status=%s effective_expires_at=%s",
+            "offline_login_binding persisted tenant_id=%s trigger_id=%s binding_id=%s "
+            "capture_source=%s status=%s effective_expires_at=%s",
             tenant_id,
             trigger.id,
             binding.id,
@@ -844,26 +852,27 @@ class TriggerLoginBindingService:
     @staticmethod
     def list_bindings_by_trigger(
         *, tenant_id: str, app: App, trigger: AppTrigger, session: Session
-    ) -> list[TriggerLoginBinding]:
+    ) -> list[OfflineLoginBinding]:
         """列该 trigger 下所有 binding (不过滤 status;视图调整由 controller / 序列化层负责)。"""
         stmt = (
-            select(TriggerLoginBinding)
+            select(OfflineLoginBinding)
             .where(
-                TriggerLoginBinding.tenant_id == tenant_id,
-                TriggerLoginBinding.app_id == app.id,
-                TriggerLoginBinding.trigger_id == trigger.id,
+                OfflineLoginBinding.tenant_id == tenant_id,
+                OfflineLoginBinding.app_id == app.id,
+                OfflineLoginBinding.scope_type == OfflineLoginBindingScope.TRIGGER,
+                OfflineLoginBinding.scope_id == trigger.id,
             )
-            .order_by(TriggerLoginBinding.created_at, TriggerLoginBinding.id)
+            .order_by(OfflineLoginBinding.created_at, OfflineLoginBinding.id)
         )
         return list(session.scalars(stmt).all())
 
     @staticmethod
-    def get_binding(*, tenant_id: str, binding_id: str, session: Session) -> TriggerLoginBinding | None:
+    def get_binding(*, tenant_id: str, binding_id: str, session: Session) -> OfflineLoginBinding | None:
         """按 id 读 binding; tenant 不属返 None (资源隐藏 → controller 译 404)。"""
         return session.scalar(
-            select(TriggerLoginBinding).where(
-                TriggerLoginBinding.tenant_id == tenant_id,
-                TriggerLoginBinding.id == binding_id,
+            select(OfflineLoginBinding).where(
+                OfflineLoginBinding.tenant_id == tenant_id,
+                OfflineLoginBinding.id == binding_id,
             )
         )
 
@@ -871,36 +880,36 @@ class TriggerLoginBindingService:
     def revoke(
         *,
         tenant_id: str,
-        binding: TriggerLoginBinding,
+        binding: OfflineLoginBinding,
         current_user_id: str,
         session: Session,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """主动撤销 (契约 §4.8): status=revoked; 幂等(已 revoked / 已 expired 也返 200)。"""
-        if binding.status != TriggerLoginBindingStatus.REVOKED:
-            binding.status = TriggerLoginBindingStatus.REVOKED
+        if binding.status != OfflineLoginBindingStatus.REVOKED:
+            binding.status = OfflineLoginBindingStatus.REVOKED
             binding.revoked_at = naive_utc_now()
             binding.revoked_by = current_user_id
             binding.revoked_reason = RevokedReason.MANUAL
         session.add(binding)
         session.flush()
         logger.info(
-            "trigger_login_binding revoked tenant_id=%s binding_id=%s status=revoked",
+            "offline_login_binding revoked tenant_id=%s binding_id=%s status=revoked",
             tenant_id,
             binding.id,
         )
         return binding
 
     @staticmethod
-    def delete_binding(*, tenant_id: str, binding: TriggerLoginBinding, session: Session) -> None:
+    def delete_binding(*, tenant_id: str, binding: OfflineLoginBinding, session: Session) -> None:
         """软删除 (契约 §4.9): 语义同 revoke, 由 controller 决定走哪条。"""
-        if binding.status != TriggerLoginBindingStatus.REVOKED:
-            binding.status = TriggerLoginBindingStatus.REVOKED
+        if binding.status != OfflineLoginBindingStatus.REVOKED:
+            binding.status = OfflineLoginBindingStatus.REVOKED
             binding.revoked_at = naive_utc_now()
             binding.revoked_reason = RevokedReason.MANUAL
             session.add(binding)
             session.flush()
         logger.info(
-            "trigger_login_binding soft-deleted tenant_id=%s binding_id=%s",
+            "offline_login_binding soft-deleted tenant_id=%s binding_id=%s",
             tenant_id,
             binding.id,
         )
@@ -911,7 +920,7 @@ class TriggerLoginBindingService:
     def recapture(
         *,
         tenant_id: str,
-        binding: TriggerLoginBinding,
+        binding: OfflineLoginBinding,
         declaration: LoginForwardDeclaration,
         request_cookies: dict[str, str] | None = None,
         user_expires_policy: UserExpiresPolicy | None = None,
@@ -923,7 +932,7 @@ class TriggerLoginBindingService:
         session_id: str = "",
         session: Session,
         perform_exchange_fn: Callable[..., bool] | None = None,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """重捕获 (契约 §4.4): 按原 ``capture_source`` 走 forward / exchange 分支。
         成功 → 覆写 ``wrapped_capture`` / ``item_expires_at`` / ``effective_expires_at``,
         ``status`` 重置回 active, 清空 ``revoked_*``。
@@ -965,7 +974,7 @@ class TriggerLoginBindingService:
 
                 def _sink(ctx: LoginForwardContext, captured: list[dict[str, Any]]) -> None:
                     if not captured:
-                        raise TriggerLoginBindingError("exchange 未捕获到任何 cookie/header")
+                        raise OfflineLoginBindingError("exchange 未捕获到任何 cookie/header")
                     holder["data"] = (
                         captured,
                         max(int(c.get("expires_at") or 0) for c in captured),
@@ -991,7 +1000,7 @@ class TriggerLoginBindingService:
                     allowlist=None,  # type: ignore[arg-type]
                     forward_declaration=None,
                     exchange_declaration=declaration,
-                    tool_key=f"trigger:{binding.trigger_id}",
+                    tool_key=f"trigger:{binding.scope_id}",
                     exchange_url=exchange_url,
                     exchange_method=exchange_method,
                     default_ttl_seconds=default_ttl_seconds,
@@ -999,10 +1008,10 @@ class TriggerLoginBindingService:
                 fn = perform_exchange_fn or perform_login_exchange
                 fn(ctx, sink=_sink)
                 items, item_expires_at = holder["data"]
-        except TriggerLoginBindingError:
+        except OfflineLoginBindingError:
             session.flush()  # touch updated_at only, 不改其它字段
             logger.info(
-                "trigger_login_binding recapture failed tenant_id=%s binding_id=%s capture_source=%s",
+                "offline_login_binding recapture failed tenant_id=%s binding_id=%s capture_source=%s",
                 tenant_id,
                 binding.id,
                 binding.capture_source.value,
@@ -1018,12 +1027,8 @@ class TriggerLoginBindingService:
             now=now,
             ttl_cap_seconds=ttl_cap,
         )
-        kek = derive_kek(
-            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
-        )
-        aad = build_aad(
-            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
-        )
+        kek = derive_kek(tenant_id, binding.scope_id, binding.registered_domain, version=binding.tenant_capture_version)
+        aad = build_aad(tenant_id, binding.scope_id, binding.registered_domain, version=binding.tenant_capture_version)
         wrapped = seal_capture(kek, items, aad=aad)
 
         binding.wrapped_capture = wrapped
@@ -1031,14 +1036,15 @@ class TriggerLoginBindingService:
         binding.effective_expires_at = effective
         binding.user_expires_policy = policy
         binding.custom_days = days
-        binding.status = TriggerLoginBindingStatus.ACTIVE
+        binding.status = OfflineLoginBindingStatus.ACTIVE
         binding.revoked_at = None
         binding.revoked_by = None
         binding.revoked_reason = None
         session.add(binding)
         session.flush()
         logger.info(
-            "trigger_login_binding recaptured tenant_id=%s binding_id=%s capture_source=%s status=active effective_expires_at=%s",
+            "offline_login_binding recaptured tenant_id=%s binding_id=%s capture_source=%s "
+            "status=active effective_expires_at=%s",
             tenant_id,
             binding.id,
             binding.capture_source.value,
@@ -1057,7 +1063,7 @@ class TriggerLoginBindingService:
     def preview_recapture(
         *,
         tenant_id: str,
-        binding: TriggerLoginBinding,
+        binding: OfflineLoginBinding,
         declaration: LoginForwardDeclaration,
         request_cookies: dict[str, str] | None = None,
         request_headers: dict[str, str] | None = None,
@@ -1074,7 +1080,7 @@ class TriggerLoginBindingService:
         - 不查 (tenant, trigger, domain) 冲突 — 本身就是替换该 binding
         - Redis preview payload 内额外塞 ``binding_id``, confirm 校验匹配
 
-        失败抛 ``MissingCookieError`` / ``TriggerLoginBindingError`` (与 preview_capture 相同)。
+        失败抛 ``MissingCookieError`` / ``OfflineLoginBindingError`` (与 preview_capture 相同)。
         """
         now = int(time.time())
         items: list[dict[str, Any]]
@@ -1112,7 +1118,7 @@ class TriggerLoginBindingService:
 
             def _sink(ctx: LoginForwardContext, captured: list[dict[str, Any]]) -> None:
                 if not captured:
-                    raise TriggerLoginBindingError("exchange 未捕获到任何 cookie/header")
+                    raise OfflineLoginBindingError("exchange 未捕获到任何 cookie/header")
                 holder["data"] = (
                     captured,
                     max(int(c.get("expires_at") or 0) for c in captured),
@@ -1139,7 +1145,7 @@ class TriggerLoginBindingService:
                 allowlist=None,  # type: ignore[arg-type]
                 forward_declaration=None,
                 exchange_declaration=declaration,
-                tool_key=f"trigger:{binding.trigger_id}",
+                tool_key=f"trigger:{binding.scope_id}",
                 exchange_url=exchange_url,
                 exchange_method=exchange_method,
                 default_ttl_seconds=default_ttl_seconds,
@@ -1152,7 +1158,7 @@ class TriggerLoginBindingService:
         declaration_dump = _dump_declaration(declaration)
         preview_token = trigger_login_capture_preview.write_capture_preview(
             tenant_id=tenant_id,
-            trigger_id=binding.trigger_id,
+            trigger_id=binding.scope_id,
             registered_domain=binding.registered_domain,
             declaration=declaration_dump,
             items=items,
@@ -1166,7 +1172,7 @@ class TriggerLoginBindingService:
             cookie_natural_ttl_seconds: int | None = None
             cookie_natural_expires_at: int | None = None
         elif binding.capture_source == CaptureSource.FORWARD:
-            natural = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+            natural = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                 cookies=request_cookies or {},
                 cookie_name=declaration.user_token_name,
                 default_ttl_seconds=default_ttl_seconds,
@@ -1183,7 +1189,7 @@ class TriggerLoginBindingService:
 
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
-            "trigger_login_binding preview_recapture issued tenant_id=%s binding_id=%s "
+            "offline_login_binding preview_recapture issued tenant_id=%s binding_id=%s "
             "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
             tenant_id,
             binding.id,
@@ -1207,12 +1213,12 @@ class TriggerLoginBindingService:
     def confirm_recapture(
         *,
         tenant_id: str,
-        binding: TriggerLoginBinding,
+        binding: OfflineLoginBinding,
         preview_token: str,
         user_expires_policy: UserExpiresPolicy,
         custom_days: int | None,
         session: Session,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         """两步重授权第 2 步: 校验 preview_token → UPDATE 该 binding 行.
 
         - token 缺失 / tenant 不匹配 / binding_id 不匹配 → ``PreviewNotFoundError``
@@ -1241,12 +1247,8 @@ class TriggerLoginBindingService:
             now=now,
             ttl_cap_seconds=ttl_cap,
         )
-        kek = derive_kek(
-            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
-        )
-        aad = build_aad(
-            tenant_id, binding.trigger_id, binding.registered_domain, version=binding.tenant_capture_version
-        )
+        kek = derive_kek(tenant_id, binding.scope_id, binding.registered_domain, version=binding.tenant_capture_version)
+        aad = build_aad(tenant_id, binding.scope_id, binding.registered_domain, version=binding.tenant_capture_version)
         wrapped = seal_capture(kek, items, aad=aad)
 
         binding.wrapped_capture = wrapped
@@ -1254,7 +1256,7 @@ class TriggerLoginBindingService:
         binding.effective_expires_at = effective
         binding.user_expires_policy = user_expires_policy
         binding.custom_days = custom_days
-        binding.status = TriggerLoginBindingStatus.ACTIVE
+        binding.status = OfflineLoginBindingStatus.ACTIVE
         binding.revoked_at = None
         binding.revoked_by = None
         binding.revoked_reason = None
@@ -1263,7 +1265,7 @@ class TriggerLoginBindingService:
 
         trigger_login_capture_preview.delete_capture_preview(tenant_id=tenant_id, preview_token=preview_token)
         logger.info(
-            "trigger_login_binding confirm_recapture tenant_id=%s binding_id=%s effective_expires_at=%s",
+            "offline_login_binding confirm_recapture tenant_id=%s binding_id=%s effective_expires_at=%s",
             tenant_id,
             binding.id,
             effective,
@@ -1313,7 +1315,7 @@ class TriggerLoginBindingService:
         ``LoginForwardDeclaration``, 不进 controller 私有 _list_provider_declarations。
         返回 ``None`` 时由调用方译 ``DeclarationNotFoundError`` → 400 invalid_input。
         """
-        providers = TriggerLoginBindingService._list_provider_declarations(
+        providers = OfflineLoginBindingService._list_provider_declarations(
             session, tenant_id=tenant_id, app=app, desired_config_loader=None
         )
         target_source = "x-login-forward" if declaration_type == "forward" else "x-login-exchange"
@@ -1339,7 +1341,7 @@ class TriggerLoginBindingService:
         与 ``http_surface._attach_login_forward_context`` 的拼接规则保持一致。
         找不到 exchange 声明或 servers 配置缺失时返回空串。
         """
-        providers = TriggerLoginBindingService._list_provider_declarations(
+        providers = OfflineLoginBindingService._list_provider_declarations(
             session, tenant_id=tenant_id, app=app, desired_config_loader=None
         )
         for provider in providers:
@@ -1365,7 +1367,7 @@ class TriggerLoginBindingService:
         session: Session,
     ) -> str | None:
         """recapture 反查: 按 ``registered_domain`` 找到当初声明该域的 ``tool_id``。"""
-        providers = TriggerLoginBindingService._list_provider_declarations(
+        providers = OfflineLoginBindingService._list_provider_declarations(
             session, tenant_id=tenant_id, app=app, desired_config_loader=None
         )
         for provider in providers:
@@ -1379,12 +1381,13 @@ class TriggerLoginBindingService:
     @staticmethod
     def _find_binding_by_domain(
         session: Session, *, tenant_id: str, trigger_id: str, registered_domain_value: str
-    ) -> TriggerLoginBinding | None:
+    ) -> OfflineLoginBinding | None:
         return session.scalar(
-            select(TriggerLoginBinding).where(
-                TriggerLoginBinding.tenant_id == tenant_id,
-                TriggerLoginBinding.trigger_id == trigger_id,
-                TriggerLoginBinding.registered_domain == registered_domain_value,
+            select(OfflineLoginBinding).where(
+                OfflineLoginBinding.tenant_id == tenant_id,
+                OfflineLoginBinding.scope_type == OfflineLoginBindingScope.TRIGGER,
+                OfflineLoginBinding.scope_id == trigger_id,
+                OfflineLoginBinding.registered_domain == registered_domain_value,
             )
         )
 
@@ -1455,7 +1458,7 @@ class TriggerLoginBindingService:
                 )
             except Exception:
                 logger.warning(
-                    "trigger_login_binding eligibility schema parse failed tenant_id=%s provider_id=%s",
+                    "offline_login_binding eligibility schema parse failed tenant_id=%s provider_id=%s",
                     tenant_id,
                     provider_id,
                 )
@@ -1469,7 +1472,7 @@ __all__ = [
     "DeclarationNotFoundError",
     "EligibilityRow",
     "MissingCookieError",
+    "OfflineLoginBindingError",
+    "OfflineLoginBindingService",
     "PreviewNotFoundError",
-    "TriggerLoginBindingError",
-    "TriggerLoginBindingService",
 ]

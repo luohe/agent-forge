@@ -1,7 +1,7 @@
-"""TriggerLoginBindingService ``preview_capture`` / ``confirm_capture`` 单测
+"""OfflineLoginBindingService ``preview_capture`` / ``confirm_capture`` 单测
 (两步授权 preview → confirm 流程, 决策 4 / 决策 8 / 决策 5.5).
 
-测试形态与既有 ``test_trigger_login_binding_service`` 一致:
+测试形态与既有 ``test_service``(原 test_trigger_login_binding_service)一致:
 - DB 走 ``sqlite_session`` fixture (真实 SQLite schema + ORM, 不用 mock).
 - SECRET_KEY autouse 注入测试常量 (KEK 需要).
 - ``time.time`` 通过 monkeypatch 锁定边界可重复.
@@ -25,16 +25,17 @@ from core.tools.utils import trigger_login_capture_preview
 from core.tools.utils.login_forward import LoginForwardDeclaration
 from models.account import Account, AccountStatus
 from models.model import App
-from models.trigger import AppTrigger
-from models.trigger_login_binding import (
+from models.offline_login_binding import (
     CaptureSource,
-    TriggerLoginBinding,
+    OfflineLoginBinding,
+    OfflineLoginBindingScope,
     UserExpiresPolicy,
 )
-from services.trigger.trigger_login_binding_service import (
+from models.trigger import AppTrigger
+from services.offline_login_binding.service import (
     MissingCookieError,
+    OfflineLoginBindingService,
     PreviewNotFoundError,
-    TriggerLoginBindingService,
 )
 
 _TEST_SECRET = "trigger-login-binding-preview-unit-test-secret"
@@ -259,7 +260,7 @@ def patch_loader(monkeypatch):
     def _apply(dify_tools):
         loader = _make_loader(dify_tools)
         monkeypatch.setattr(
-            "services.trigger.trigger_login_binding_service.load_desired_config",
+            "services.offline_login_binding.service.load_desired_config",
             loader,
         )
 
@@ -282,7 +283,7 @@ class TestPreviewCaptureForward:
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": jwt_exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -305,7 +306,7 @@ class TestPreviewCaptureForward:
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
         with pytest.raises(MissingCookieError):
-            TriggerLoginBindingService.preview_capture(
+            OfflineLoginBindingService.preview_capture(
                 tenant_id=seeded.tenant_id,
                 app=seeded.app,
                 trigger=seeded.trigger,
@@ -324,7 +325,7 @@ class TestPreviewCaptureForward:
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -363,7 +364,7 @@ class TestPreviewCaptureExchange:
             sink(ctx, captured_items)
             return True
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -380,7 +381,7 @@ class TestPreviewCaptureExchange:
         assert result["registered_domain"] == "example.com"
         assert result["cookie_natural_expires_at"] == int(captured_items[0]["expires_at"])
         # PG 还没写 binding — 决策 5.5 preview 不落库
-        assert seeded.session.query(TriggerLoginBinding).count() == 0
+        assert seeded.session.query(OfflineLoginBinding).count() == 0
 
 
 class TestConfirmCapture:
@@ -389,7 +390,7 @@ class TestConfirmCapture:
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -401,7 +402,7 @@ class TestConfirmCapture:
             session=seeded.session,
         )
         token = result["preview_token"]
-        binding = TriggerLoginBindingService.confirm_capture(
+        binding = OfflineLoginBindingService.confirm_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             account=seeded.account,
@@ -417,7 +418,7 @@ class TestConfirmCapture:
 
         # 二次消费同一 token → PreviewNotFoundError (400)
         with pytest.raises(PreviewNotFoundError):
-            TriggerLoginBindingService.confirm_capture(
+            OfflineLoginBindingService.confirm_capture(
                 tenant_id=seeded.tenant_id,
                 app=seeded.app,
                 account=seeded.account,
@@ -430,7 +431,7 @@ class TestConfirmCapture:
     def test_confirm_capture_expired_preview_400(self, seeded, in_memory_preview, patch_loader):
         """preview_token 不存在 → PreviewNotFoundError (controller 译 400 invalid_input)."""
         with pytest.raises(PreviewNotFoundError):
-            TriggerLoginBindingService.confirm_capture(
+            OfflineLoginBindingService.confirm_capture(
                 tenant_id=seeded.tenant_id,
                 app=seeded.app,
                 account=seeded.account,
@@ -445,7 +446,7 @@ class TestConfirmCapture:
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -459,7 +460,7 @@ class TestConfirmCapture:
         token = result["preview_token"]
         other_tenant = str(uuid4())
         with pytest.raises(PreviewNotFoundError):
-            TriggerLoginBindingService.confirm_capture(
+            OfflineLoginBindingService.confirm_capture(
                 tenant_id=other_tenant,
                 app=seeded.app,
                 account=seeded.account,
@@ -476,13 +477,13 @@ class TestConfirmCapture:
         - 二次同 (trigger, domain) 再 preview → confirm 时 ``_persist_binding`` 把
           active-binding 冲突抛 ``BindingConflictError`` (409) — 与首次 capture 行为完全等价.
         """
-        from services.trigger.trigger_login_binding_service import BindingConflictError
+        from services.offline_login_binding.service import BindingConflictError
 
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
         # 第 1 次 preview + confirm
-        first = TriggerLoginBindingService.preview_capture(
+        first = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -493,7 +494,7 @@ class TestConfirmCapture:
             request_cookies={"thor": "v1"},
             session=seeded.session,
         )
-        TriggerLoginBindingService.confirm_capture(
+        OfflineLoginBindingService.confirm_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             account=seeded.account,
@@ -504,7 +505,7 @@ class TestConfirmCapture:
         )
 
         # 第 2 次 preview + confirm → 冲突 409
-        second = TriggerLoginBindingService.preview_capture(
+        second = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -516,7 +517,7 @@ class TestConfirmCapture:
             session=seeded.session,
         )
         with pytest.raises(BindingConflictError):
-            TriggerLoginBindingService.confirm_capture(
+            OfflineLoginBindingService.confirm_capture(
                 tenant_id=seeded.tenant_id,
                 app=seeded.app,
                 account=seeded.account,
@@ -543,7 +544,7 @@ class TestWasCappedCalculation:
         policy: UserExpiresPolicy,
         custom_days: int | None = None,
         jwt_exp_offset: int = 7200,
-    ) -> TriggerLoginBinding:
+    ) -> OfflineLoginBinding:
         provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
         patch_loader([{"provider_type": "api", "provider_id": provider_id}])
 
@@ -554,7 +555,7 @@ class TestWasCappedCalculation:
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": jwt_exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -565,7 +566,7 @@ class TestWasCappedCalculation:
             request_cookies={"thor": jwt_value},
             session=seeded.session,
         )
-        return TriggerLoginBindingService.confirm_capture(
+        return OfflineLoginBindingService.confirm_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             account=seeded.account,
@@ -648,7 +649,7 @@ class TestPreviewCaptureCookieIsSession:
             sink(ctx, captured_items)
             return True
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -687,7 +688,7 @@ class TestPreviewCaptureCookieIsSession:
             sink(ctx, captured_items)
             return True
 
-        result = TriggerLoginBindingService.preview_capture(
+        result = OfflineLoginBindingService.preview_capture(
             tenant_id=seeded.tenant_id,
             app=seeded.app,
             trigger=seeded.trigger,
@@ -710,11 +711,11 @@ class TestPreviewCookieNaturalLifetimeNoneBranches:
     → 返回 None (与写库路径解耦) — 不再走 old 兜底 3600。"""
 
     def test_returns_none_when_no_jwt_no_default(self):
-        from services.trigger.trigger_login_binding_service import (
-            TriggerLoginBindingService,
+        from services.offline_login_binding.service import (
+            OfflineLoginBindingService,
         )
 
-        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+        out = OfflineLoginBindingService.preview_cookie_natural_lifetime(
             cookies={"thor": "not-a-jwt"},
             cookie_name="thor",
             default_ttl_seconds=0,
@@ -722,11 +723,11 @@ class TestPreviewCookieNaturalLifetimeNoneBranches:
         assert out is None
 
     def test_returns_none_when_cookie_absent(self):
-        from services.trigger.trigger_login_binding_service import (
-            TriggerLoginBindingService,
+        from services.offline_login_binding.service import (
+            OfflineLoginBindingService,
         )
 
-        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+        out = OfflineLoginBindingService.preview_cookie_natural_lifetime(
             cookies={}, cookie_name="thor", default_ttl_seconds=0
         )
         assert out is None
@@ -735,26 +736,26 @@ class TestPreviewCookieNaturalLifetimeNoneBranches:
         import base64
         import json as _json
 
-        from services.trigger.trigger_login_binding_service import (
-            TriggerLoginBindingService,
+        from services.offline_login_binding.service import (
+            OfflineLoginBindingService,
         )
 
         exp = int(time.time()) + 7200
         payload = base64.urlsafe_b64encode(_json.dumps({"exp": exp}).encode()).rstrip(b"=").decode()
         jwt_value = f"hhh.{payload}.sig"
-        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+        out = OfflineLoginBindingService.preview_cookie_natural_lifetime(
             cookies={"thor": jwt_value}, cookie_name="thor", default_ttl_seconds=0
         )
         assert out is not None
         assert out["expires_at"] == exp
 
     def test_returns_default_when_no_jwt_but_default(self):
-        from services.trigger.trigger_login_binding_service import (
-            TriggerLoginBindingService,
+        from services.offline_login_binding.service import (
+            OfflineLoginBindingService,
         )
 
         before = int(time.time())
-        out = TriggerLoginBindingService.preview_cookie_natural_lifetime(
+        out = OfflineLoginBindingService.preview_cookie_natural_lifetime(
             cookies={"thor": "not-a-jwt"},
             cookie_name="thor",
             default_ttl_seconds=600,
@@ -762,3 +763,48 @@ class TestPreviewCookieNaturalLifetimeNoneBranches:
         assert out is not None
         assert out["ttl_seconds"] == 600
         assert before + 600 <= out["expires_at"] <= int(time.time()) + 600
+
+
+class TestSerializeBindingContract:
+    """wire 契约 zero-change(ADR 决策 2 护栏,M1 门禁):
+
+    scope 判别落表后,trigger 面板响应仍带原 ``trigger_id`` 字段(以 ``scope_id``
+    回填),且**不**新增 ``scope_id`` / ``scope_type`` 字段(前端零改动)。
+    """
+
+    def _make_binding_row(self, seeded, in_memory_preview, patch_loader) -> OfflineLoginBinding:
+        provider_id = _seed_provider_and_agent(seeded, host="example.com", kind="forward", cookie_name="thor")
+        patch_loader([{"provider_type": "api", "provider_id": provider_id}])
+        result = OfflineLoginBindingService.preview_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            tool_id=provider_id,
+            declaration_type="forward",
+            registered_domain_value=f"serialize-{uuid4().hex[:6]}.com",
+            request_cookies={"thor": f"v{uuid4().hex[:6]}"},
+            session=seeded.session,
+        )
+        return OfflineLoginBindingService.confirm_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            account=seeded.account,
+            preview_token=result["preview_token"],
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            custom_days=None,
+            session=seeded.session,
+        )
+
+    def test_trigger_row_serializes_trigger_id_from_scope_id(self, seeded, in_memory_preview, patch_loader):
+        from controllers.console.app.trigger_login_bindings import _serialize_binding
+
+        binding = self._make_binding_row(seeded, in_memory_preview, patch_loader)
+        assert binding.scope_type == OfflineLoginBindingScope.TRIGGER
+        assert binding.scope_id == str(seeded.trigger.id)
+
+        payload = _serialize_binding(binding)
+        assert payload["trigger_id"] == str(seeded.trigger.id) == binding.scope_id
+        assert "scope_id" not in payload
+        assert "scope_type" not in payload
+        assert "wrapped_capture" not in payload

@@ -9,6 +9,7 @@ import pytest
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent, RuntimeRole, RuntimeStreamItem
 from models.account import AccountStatus, TenantAccountRole
 from models.enums import WorkflowTriggerStatus
+from models.offline_login_binding import OfflineLoginBindingScope
 from services.agent_service_api_service import AgentServiceRunError, AgentServiceRunTimeoutError
 from services.system_triggered_session_service import (
     CeleryMeta,
@@ -552,7 +553,12 @@ class TestBridgeLoginBinding:
             service.run(_app(), _account(), ctx)
 
         # prepare 拿到的 session_id 一定是最终生效的 session_id (没有 resume 时即 facade 返回)
-        prepare.assert_called_once_with(tenant_id="tenant-1", trigger_id="tid-1", session_id="session-1")
+        prepare.assert_called_once_with(
+            tenant_id="tenant-1",
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id="tid-1",
+            session_id="session-1",
+        )
         # metadata.login_binding_inject 注入了 active_count
         assert ctx.metadata["login_binding_inject"]["active_count"] == 2
         assert ctx.metadata["login_binding_inject"]["skipped"] == []

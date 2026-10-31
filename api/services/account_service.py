@@ -662,15 +662,16 @@ class AccountService:
         if refresh_token:
             AccountService._delete_refresh_token(refresh_token.decode("utf-8"), account.id)
 
-        # 决策 6: logout 触发该 account 名下所有 active trigger_login_bindings 的级联 revoke。
+        # 决策 6: logout 触发该 account 名下所有 active offline_login_bindings 的级联 revoke
+        # (跨 trigger / service_api 全部 scope)。
         # 异步执行, 失败不阻塞 logout 主路径 (非关键语义)。明文永远不进 Celery payload。
         try:
-            from tasks.trigger_login_binding_revoke_tasks import cascade_revoke_trigger_login_bindings
+            from tasks.offline_login_binding_revoke_tasks import cascade_revoke_offline_login_bindings
 
-            cascade_revoke_trigger_login_bindings.delay(str(account.id))
+            cascade_revoke_offline_login_bindings.delay(str(account.id))
         except Exception:
             logger.exception(
-                "cascade_revoke_trigger_login_bindings dispatch failed account_id=%s",
+                "cascade_revoke_offline_login_bindings dispatch failed account_id=%s",
                 account.id,
             )
 

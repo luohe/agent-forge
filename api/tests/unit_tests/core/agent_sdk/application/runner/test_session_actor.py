@@ -804,6 +804,7 @@ def test_blocking_run_rejects_runtime_control_until_policy_restores() -> None:
 def test_blocking_run_queues_behind_ordinary_active_run() -> None:
     """start_run 排队语义(决策 6 修订):普通 run 在途时 blocking start_run
     排队等待而非 fail-fast;FIFO 推进。"""
+
     async def run() -> None:
         h = ActorHarness()
         await h.start()
@@ -844,6 +845,7 @@ def test_blocking_run_queues_behind_ordinary_active_run() -> None:
 def test_second_service_run_queues_until_first_terminal() -> None:
     """start_run 排队语义(决策 6 修订):同 actor 并发 start_run 按 FIFO 串行
     推进,不再 fail-fast —— back-to-back service trigger 不会看到 session_busy。"""
+
     async def run() -> None:
         h = ActorHarness()
         await h.start()
@@ -964,6 +966,7 @@ def test_stale_queued_targeted_stop_does_not_interrupt_newer_run() -> None:
 
 def test_disconnecting_run_stream_does_not_release_lease_early() -> None:
     """订阅端断开 ≠ run 结束:租约保留到 terminal,后继 start_run 继续排队。"""
+
     async def run() -> None:
         h = ActorHarness()
         await h.start()

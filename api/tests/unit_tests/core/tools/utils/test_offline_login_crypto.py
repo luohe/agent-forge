@@ -17,7 +17,7 @@ import pytest
 from cryptography.exceptions import InvalidTag
 
 from configs import dify_config
-from core.tools.utils.trigger_login_crypto import (
+from core.tools.utils.offline_login_crypto import (
     build_aad,
     derive_kek,
     open_capture,
@@ -193,3 +193,51 @@ class TestKekLengthValidation:
         wrapped = seal_capture(kek, _ITEMS, aad=aad)
         with pytest.raises(ValueError, match="KEK 长度非法"):
             open_capture(b"\x00" * 16, wrapped, aad=aad)
+
+
+class TestByteCompatibilityVectors:
+    """零重加密闸门(ADR 决策 2 迁移约束 1, M1 门禁):
+
+    冻结切改前 ``derive_kek/build_aad`` 的已知输出(固定 tenant/scope_id/domain/version/
+    SECRET_KEY 打桩)。任何对 HKDF 输入拼接、info 前缀、env 覆盖或 AAD 结构的
+    意外改动,都会使这些断言逐字节退化——触发人工复核而非静默放过。
+    """
+
+    _SECRET = "offline-login-vector-secret-v1"
+    _TENANT = "tenant-vector-0001"
+    _SCOPE = "tri-vector-0001"
+    _DOMAIN = "apm.example.com"
+
+    _KEK_V1_B64 = "bTa3SRu2NiGz7jbKDNzUc2i9BtyvSCgULflBlVasAd0="
+    _KEK_V2_B64 = "uyJJWfjIzZuCUBDEm4xUbAO3ktfomTlq+8pd6p9q3FU="
+    _AAD_V1_B64 = "dGVuYW50LXZlY3Rvci0wMDAxAHRyaS12ZWN0b3ItMDAwMQBhcG0uZXhhbXBsZS5jb20AdjE="
+
+    def _freeze_inputs(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import core.tools.utils.offline_login_crypto as mod
+
+        monkeypatch.setattr(dify_config, "SECRET_KEY", self._SECRET)
+        monkeypatch.setattr(mod, "_KEK_INFO_PREFIX", b"trigger-login-kek-v")
+
+    def test_kek_v1_byte_identical(self, monkeypatch: pytest.MonkeyPatch):
+        self._freeze_inputs(monkeypatch)
+        assert base64.b64encode(derive_kek(self._TENANT, self._SCOPE, self._DOMAIN, 1)).decode() == self._KEK_V1_B64
+
+    def test_kek_v2_byte_identical(self, monkeypatch: pytest.MonkeyPatch):
+        self._freeze_inputs(monkeypatch)
+        assert base64.b64encode(derive_kek(self._TENANT, self._SCOPE, self._DOMAIN, 2)).decode() == self._KEK_V2_B64
+
+    def test_aad_byte_identical(self, monkeypatch: pytest.MonkeyPatch):
+        self._freeze_inputs(monkeypatch)
+        aad = build_aad(self._TENANT, self._SCOPE, self._DOMAIN, 1)
+        assert base64.b64encode(aad).decode() == self._AAD_V1_B64
+        # 裸拼接: tenant\0scope\0domain\0v1,不带任何前缀字符串
+        assert (
+            aad == self._TENANT.encode() + b"\x00" + self._SCOPE.encode() + b"\x00" + self._DOMAIN.encode() + b"\x00v1"
+        )
+
+    def test_seal_open_round_trip_with_frozen_kek(self, monkeypatch: pytest.MonkeyPatch):
+        self._freeze_inputs(monkeypatch)
+        kek = derive_kek(self._TENANT, self._SCOPE, self._DOMAIN, 1)
+        aad = build_aad(self._TENANT, self._SCOPE, self._DOMAIN, 1)
+        wrapped = seal_capture(kek, _ITEMS, aad=aad)
+        assert open_capture(kek, wrapped, aad=aad) == _ITEMS

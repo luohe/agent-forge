@@ -17,7 +17,7 @@ sink 拆分(决策 5.5 / 后端 TRD §4.3):
 ``persist_exchange_captures`` 拆为 ``compute_captures``(纯函数,不写 Redis) + 薄包装写 Redis;
 ``perform_login_exchange`` 接受可选 ``sink`` 参数,缺省 = 模块级 ``persist_exchange_captures``,
 保持既有 web 场景行为完全等价;触发器场景传入 ``sink=write_captures_to_trigger_binding``,
-把捕获项写 PG ``trigger_login_bindings`` 而不是 Redis ``login_state``。
+把捕获项写 PG ``offline_login_bindings`` 而不是 Redis ``login_state``。
 """
 
 from __future__ import annotations
@@ -283,7 +283,7 @@ def _merge_items(existing: list[dict], new: list[dict], key_fields: tuple) -> li
 
 # sink 形态(决策 5.5): ``Callable[[LoginForwardContext, list[dict]], None]``
 # - web 场景缺省 = ``persist_exchange_captures``(本模块),写 Redis ``login_state``
-# - 触发器场景由 ``trigger_login_binding_service`` 传入写 PG binding 的 sink
+# - 触发器场景由 ``offline_login_binding.service`` 传入写 PG binding 的 sink
 LoginCaptureSink = Callable[["LoginForwardContext", "list[dict[str, Any]]"], None]
 
 

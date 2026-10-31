@@ -36,6 +36,7 @@ from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntim
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
 from models.enums import AppTriggerType, CreatorUserRole, WorkflowTriggerStatus
+from models.offline_login_binding import OfflineLoginBindingScope
 from models.trigger import WorkflowTriggerLog
 from services.agent_service_api_service import (
     AgentServiceRunError,
@@ -43,7 +44,7 @@ from services.agent_service_api_service import (
     iter_until,
 )
 from services.agent_session_continuity import find_session_by_conversation_key
-from services.trigger.trigger_login_binding_crypto_service import prepare_for_run
+from services.offline_login_binding.crypto_service import prepare_for_run
 
 logger = logging.getLogger(__name__)
 
@@ -461,7 +462,8 @@ class SystemTriggeredSessionService:
         try:
             prep = prepare_for_run(
                 tenant_id=tenant_id,
-                trigger_id=trigger_id,
+                scope_type=OfflineLoginBindingScope.TRIGGER,
+                scope_id=trigger_id,
                 session_id=session_id,
             )
         except Exception:

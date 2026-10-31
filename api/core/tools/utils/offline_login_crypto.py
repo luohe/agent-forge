@@ -1,14 +1,17 @@
-"""触发器登录态绑定 — KEK 派生与封套(后端 TRD §2 / 决策 1 / 决策 8)。
+"""脱机登录态绑定 — KEK 派生与封套(原 trigger_login_crypto,service-api ADR 决策 2 泛化)。
 
 不复用 ``login_forward_crypto._PLATFORM_SALT_INFO``:
 - ``login_forward_crypto`` 的 IKM 是 userToken(身份绑定),用户在场才能解;
-- 触发器登录态必须在用户不在位时也能解,IKM 只能是 ``SECRET_KEY`` 派生(决策 1)。
+- 脱机登录态必须在用户不在位时也能解,IKM 只能是 ``SECRET_KEY`` 派生(决策 1)。
 
 KEK 派生:
-- ``HKDF(ikm=SECRET_KEY, salt=(tenant, trigger, domain), info="trigger-login-kek-v{version}")``
+- ``HKDF(ikm=SECRET_KEY, salt=(tenant, scope_id, domain), info="trigger-login-kek-v{version}")``
+- 第二段由 trigger_id 泛化为 scope_id(trigger 行 scope_id == 原 trigger_id,盐逐字节不变);
 - ``version`` 默认 1,密钥轮换时 +1(PG ``tenant_capture_version`` 跟随)。
+- **冻结契约**:info 前缀字面量与 env ``TRIGGER_LOGIN_KEK_INFO_PREFIX`` 不得改名,
+  改名即全量既有行 KEK 失效。
 
-AES-256-GCM,AAD = ``tenant\\0trigger:{trigger_id}\\0{domain}\\0v{version}``(决策 7)。
+AES-256-GCM,AAD = ``tenant\\0{scope_id}\\0{domain}\\0v{version}``(裸字符串拼接,无 ``trigger:`` 前缀)。
 
 风险:``SECRET_KEY`` 泄漏则全量 binding 可解(决策 1 已列);后续
 ``agent-secret-store`` 落地后改为 key reference。
@@ -32,6 +35,7 @@ from configs import dify_config
 
 #: KEK 派生 info 前缀;与 ``login-state-salt-v0`` 字面量严格不同(决策 1)。
 #: 可由环境变量 ``TRIGGER_LOGIN_KEK_INFO_PREFIX`` 覆盖(供平台期密钥轮换联动)。
+#: **冻结契约**:字面量与 env 名保留历史 trigger- 字样,与既有行 KEK 绑定,禁止改名。
 _KEK_INFO_PREFIX: bytes = os.environ.get("TRIGGER_LOGIN_KEK_INFO_PREFIX", "trigger-login-kek-v").encode()
 
 _AAD_SEPARATOR: bytes = b"\x00"
@@ -61,24 +65,25 @@ def _hkdf_sha256(*, ikm: bytes, salt: bytes, info: bytes, length: int) -> bytes:
     return out[:length]
 
 
-# ─────── KEK 派生(决策 1)───────
+# ─────── KEK 派生(决策 1;scope 泛化 = service-api ADR 决策 2)───────
 
 
 def _kek_info(version: int) -> bytes:
     return _KEK_INFO_PREFIX + str(int(version)).encode()
 
 
-def derive_kek(tenant_id: str, trigger_id: str, domain: str, version: int = 1) -> bytes:
-    """派生触发器登录态 KEK。
+def derive_kek(tenant_id: str, scope_id: str, domain: str, version: int = 1) -> bytes:
+    """派生脱机登录态 KEK。
 
     不变量(单测锁定):
-    - 相同 (tenant, trigger, domain, version) → 相同 KEK(确定性派生,无随机)。
+    - 相同 (tenant, scope_id, domain, version) → 相同 KEK(确定性派生,无随机)。
     - 任一维度不同 → KEK 完全不同(HKDF 雪崩)。
+    - trigger 行 ``scope_id == 原 trigger_id``,迁移后既有行盐逐字节不变(零重加密)。
     """
     secret_key = dify_config.SECRET_KEY or ""
     if not secret_key:
-        raise RuntimeError("SECRET_KEY 未配置,无法派生 trigger_login 绑定 KEK")
-    salt = _AAD_SEPARATOR.join([tenant_id.encode("utf-8"), trigger_id.encode("utf-8"), domain.encode("utf-8")])
+        raise RuntimeError("SECRET_KEY 未配置,无法派生 offline_login 绑定 KEK")
+    salt = _AAD_SEPARATOR.join([tenant_id.encode("utf-8"), scope_id.encode("utf-8"), domain.encode("utf-8")])
     return _hkdf_sha256(
         ikm=secret_key.encode(),
         salt=salt,
@@ -90,16 +95,16 @@ def derive_kek(tenant_id: str, trigger_id: str, domain: str, version: int = 1) -
 # ─────── AAD(决策 7)───────
 
 
-def build_aad(tenant_id: str, trigger_id: str, domain: str, version: int) -> bytes:
-    """构造 AES-GCM AAD,字面量 ``tenant\\0trigger_id\\0domain\\0v{version}``。
+def build_aad(tenant_id: str, scope_id: str, domain: str, version: int) -> bytes:
+    """构造 AES-GCM AAD,字面量 ``tenant\\0{scope_id}\\0{domain}\\0v{version}``(裸拼接,无前缀)。
 
     与 ``login_forward_crypto._aad(tenant, user_id, domain_key)`` 不同:
-    本 AAD 把 ``trigger_id`` 直接绑进密文,即使 KEK 碰撞也无法跨 trigger 解出明文。
+    本 AAD 把 ``scope_id`` 直接绑进密文,即使 KEK 碰撞也无法跨 scope 解出明文。
     """
     return _AAD_SEPARATOR.join(
         [
             tenant_id.encode("utf-8"),
-            trigger_id.encode("utf-8"),
+            scope_id.encode("utf-8"),
             domain.encode("utf-8"),
             f"v{int(version)}".encode(),
         ]

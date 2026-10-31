@@ -107,6 +107,14 @@ from .model import (
     UploadFile,
 )
 from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
+from .offline_login_binding import (
+    CaptureSource,
+    OfflineLoginBinding,
+    OfflineLoginBindingScope,
+    OfflineLoginBindingStatus,
+    RevokedReason,
+    UserExpiresPolicy,
+)
 from .onboarding import AccountStepByStepTourState
 from .provider import (
     LoadBalancingModelConfig,
@@ -137,13 +145,6 @@ from .trigger import (
     TriggerOAuthTenantClient,
     TriggerSubscription,
     WorkflowSchedulePlan,
-)
-from .trigger_login_binding import (
-    CaptureSource,
-    RevokedReason,
-    TriggerLoginBinding,
-    TriggerLoginBindingStatus,
-    UserExpiresPolicy,
 )
 from .web import PinnedConversation, SavedMessage
 from .workflow import (
@@ -252,6 +253,9 @@ __all__ = [
     "Node",
     "NodeStatus",
     "OAuthAccessToken",
+    "OfflineLoginBinding",
+    "OfflineLoginBindingScope",
+    "OfflineLoginBindingStatus",
     "OperationLog",
     "PermissionEnum",
     "PinnedConversation",
@@ -282,8 +286,6 @@ __all__ = [
     "ToolModelInvoke",
     "TraceAppConfig",
     "TrialApp",
-    "TriggerLoginBinding",
-    "TriggerLoginBindingStatus",
     "TriggerOAuthSystemClient",
     "TriggerOAuthTenantClient",
     "TriggerSubscription",

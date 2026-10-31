@@ -1,6 +1,6 @@
-"""``trigger_login_binding_crypto_service`` 单测 (后端 TRD §6 / 决策 3 / 决策 7 / 决策 8)。
+"""``offline_login_binding.crypto_service`` 单测 (后端 TRD §6 / 决策 3 / 决策 7 / 决策 8)。
 
-锁定不变量:
+由 trigger_login_binding_crypto_service 泛化而来。锁定不变量:
 1. **状态机过滤**: revoked / expired / account_inactive / 解密失败 全部走 ``skipped``,
    且不写 Redis; 一个 binding 失败不阻断其它 binding。
 2. **Redis 键前缀 (决策 7)**: 写出的 ``login_state`` user 段含字面量 ``trigger:{trigger_id}``。
@@ -30,21 +30,19 @@ import pytest
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.tools.utils.trigger_login_crypto import build_aad, derive_kek, seal_capture
+from core.tools.utils.offline_login_crypto import build_aad, derive_kek, seal_capture
 from models.account import Account, AccountStatus
 from models.model import App
-from models.trigger import AppTrigger
-from models.trigger_login_binding import (
+from models.offline_login_binding import (
     CaptureSource,
+    OfflineLoginBinding,
+    OfflineLoginBindingScope,
+    OfflineLoginBindingStatus,
     RevokedReason,
-    TriggerLoginBinding,
-    TriggerLoginBindingStatus,
     UserExpiresPolicy,
 )
-from services.trigger.trigger_login_binding_crypto_service import (
-    cleanup_run_scoped_keys,
-    prepare_for_run,
-)
+from models.trigger import AppTrigger
+from services.offline_login_binding.crypto_service import prepare_for_run
 
 _TEST_SECRET = "trigger-login-binding-crypto-service-unit-test-secret"
 
@@ -100,13 +98,14 @@ def _make_binding(
     *,
     tenant_id: str,
     app_id: str,
-    trigger_id: str,
+    scope_id: str,
     account_id: str,
     registered_domain: str,
-    status: TriggerLoginBindingStatus = TriggerLoginBindingStatus.ACTIVE,
+    scope_type: OfflineLoginBindingScope = OfflineLoginBindingScope.TRIGGER,
+    status: OfflineLoginBindingStatus = OfflineLoginBindingStatus.ACTIVE,
     item_expires_delta_seconds: int = 3600,
     revoked_reason: RevokedReason | None = None,
-) -> TriggerLoginBinding:
+) -> OfflineLoginBinding:
     """构造一个真实 service 写入路径下产生的 binding (含加密 wrapped_capture)。"""
     now = int(time.time())
     items = [
@@ -119,13 +118,14 @@ def _make_binding(
             "expires_at": now + item_expires_delta_seconds,
         }
     ]
-    kek = derive_kek(tenant_id, trigger_id, registered_domain, version=1)
-    aad = build_aad(tenant_id, trigger_id, registered_domain, version=1)
+    kek = derive_kek(tenant_id, scope_id, registered_domain, version=1)
+    aad = build_aad(tenant_id, scope_id, registered_domain, version=1)
     wrapped = seal_capture(kek, items, aad=aad)
-    return TriggerLoginBinding(
+    return OfflineLoginBinding(
         tenant_id=tenant_id,
         app_id=app_id,
-        trigger_id=trigger_id,
+        scope_type=scope_type,
+        scope_id=scope_id,
         account_id=account_id,
         registered_domain=registered_domain,
         capture_source=CaptureSource.FORWARD,
@@ -174,7 +174,7 @@ class TestPrepareForRunHappyPath:
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="example.com",
         )
@@ -183,7 +183,8 @@ class TestPrepareForRunHappyPath:
 
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
             crypto=None,
@@ -209,11 +210,11 @@ class TestPrepareForRunHappyPath:
 
 
 class TestPrepareForRunStateFilter:
-    def _seed_binding(self, seeded, **overrides) -> TriggerLoginBinding:
+    def _seed_binding(self, seeded, **overrides) -> OfflineLoginBinding:
         kwargs = {
             "tenant_id": seeded.tenant_id,
             "app_id": seeded.app.id,
-            "trigger_id": seeded.trigger.id,
+            "scope_id": seeded.trigger.id,
             "account_id": seeded.account.id,
             "registered_domain": "example.com",
         }
@@ -228,13 +229,14 @@ class TestPrepareForRunStateFilter:
 
         self._seed_binding(
             seeded,
-            status=TriggerLoginBindingStatus.REVOKED,
+            status=OfflineLoginBindingStatus.REVOKED,
             revoked_reason=RevokedReason.MANUAL,
         )
         redis_mock.set.reset_mock()
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -250,7 +252,7 @@ class TestPrepareForRunStateFilter:
         from extensions.ext_redis import redis_client as redis_mock
 
         expired_binding = self._seed_binding(
-            seeded, status=TriggerLoginBindingStatus.EXPIRED, revoked_reason=RevokedReason.CAP_FLOOR
+            seeded, status=OfflineLoginBindingStatus.EXPIRED, revoked_reason=RevokedReason.CAP_FLOOR
         )
         # 标记 effective_expires_at 在过去
         expired_binding.effective_expires_at = int(time.time()) - 100
@@ -260,7 +262,8 @@ class TestPrepareForRunStateFilter:
         redis_mock.set.reset_mock()
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -278,7 +281,8 @@ class TestPrepareForRunStateFilter:
         redis_mock.set.reset_mock()
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -294,7 +298,7 @@ class TestPrepareForRunStateFilter:
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=banned.id,
             registered_domain="example.com",
         )
@@ -303,7 +307,8 @@ class TestPrepareForRunStateFilter:
         redis_mock.set.reset_mock()
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -321,24 +326,24 @@ class TestPrepareForRunMultiDomain:
         active_a = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="a.com",
         )
         active_b = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="b.com",
         )
         revoked = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="revoked.com",
-            status=TriggerLoginBindingStatus.REVOKED,
+            status=OfflineLoginBindingStatus.REVOKED,
             revoked_reason=RevokedReason.MANUAL,
         )
         seeded.session.add_all([active_a, active_b, revoked])
@@ -347,7 +352,8 @@ class TestPrepareForRunMultiDomain:
         redis_mock.set.reset_mock()
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -373,14 +379,14 @@ class TestPrepareForRunMultiDomain:
         active_a = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="a.com",
         )
         active_b = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="b.com",
         )
@@ -390,7 +396,8 @@ class TestPrepareForRunMultiDomain:
         redis_mock.set.reset_mock()
         result = prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -421,7 +428,7 @@ class TestPrepareForRunNamespace:
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="example.com",
         )
@@ -430,7 +437,8 @@ class TestPrepareForRunNamespace:
         redis_mock.set.reset_mock()
         prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -451,7 +459,7 @@ class TestPrepareForRunNamespace:
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="example.com",
         )
@@ -460,7 +468,8 @@ class TestPrepareForRunNamespace:
         redis_mock.set.reset_mock()
         prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
@@ -502,7 +511,7 @@ class TestLoggerSafety:
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="example.com",
         )
@@ -512,20 +521,21 @@ class TestLoggerSafety:
         with caplog.at_level(logging.DEBUG):
             prepare_for_run(
                 tenant_id=seeded.tenant_id,
-                trigger_id=seeded.trigger.id,
+                scope_type=OfflineLoginBindingScope.TRIGGER,
+                scope_id=seeded.trigger.id,
                 session_id="sess-1",
                 session=seeded.session,
             )
         # 只关心我们 service 的 logger;不动 login_forward_store 内部
         service_log_records = [
-            r for r in caplog.records if r.name.startswith("services.trigger.trigger_login_binding_crypto_service")
+            r for r in caplog.records if r.name.startswith("services.offline_login_binding.crypto_service")
         ]
         all_text = "\n".join(r.getMessage() for r in service_log_records)
         for token in self.SENSITIVE_TOKENS:
             assert token not in all_text, f"logger leaked sensitive token: {token!r}\n=======\n{all_text}"
 
         # 但应至少有"injected"或"decrypt failed"等结构化打点 (证明不是空 log)
-        assert any("trigger_login_binding" in r.getMessage() for r in service_log_records)
+        assert any("offline_login_binding" in r.getMessage() for r in service_log_records)
 
 
 # ─────── prepare_for_run: PG 行审计字段(last_used_at 刷新、状态机不动)───
@@ -536,7 +546,7 @@ class TestLastUsedAtAndStatePreservation:
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="example.com",
         )
@@ -546,30 +556,108 @@ class TestLastUsedAtAndStatePreservation:
 
         prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
         seeded.session.expire_all()
-        refreshed = seeded.session.get(TriggerLoginBinding, binding.id)
+        refreshed = seeded.session.get(OfflineLoginBinding, binding.id)
         assert refreshed.last_used_at is not None
         # 状态机不动
-        assert refreshed.status == TriggerLoginBindingStatus.ACTIVE
+        assert refreshed.status == OfflineLoginBindingStatus.ACTIVE
         assert refreshed.revoked_at is None
         assert refreshed.revoked_reason is None
 
 
-# ─────── cleanup_run_scoped_keys ───────
+# ─────── scope 谓词隔离与 service_api 命名空间(ADR 决策 1/2/5, M1 门禁)───────
 
 
-class TestCleanupRunScopedKeys:
-    def test_deletes_run_binding_and_trigger_login_state(self, seeded):
+class TestScopeIsolationAndServiceApi:
+    def test_trigger_prepare_ignores_service_api_rows(self, seeded):
+        """同 app 下 service_api scope 行不得被 trigger prepare 命中(scope 谓词护栏)。"""
+        from extensions.ext_redis import redis_client as redis_mock
+
+        trigger_row = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            scope_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="trigger.com",
+        )
+        service_api_row = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            scope_id=seeded.app.id,
+            account_id=seeded.account.id,
+            registered_domain="service.com",
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+        )
+        seeded.session.add_all([trigger_row, service_api_row])
+        seeded.session.flush()
+
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok is True
+        assert result.active_count == 1
+
+        keys = [k for k, _v, _e in _redis_set_calls(redis_mock)]
+        assert any(":trigger.com" in k and f":trigger:{seeded.trigger.id}:" in k for k in keys)
+        assert not any(":service.com" in k for k in keys)
+        assert not any(":service_api:" in k for k in keys)
+
+    def test_service_api_prepare_writes_service_api_namespace(self, seeded):
+        """service_api scope 判活通过 → KEK 用行内 scope_id 解出,写 service_api 命名空间与 value。"""
+        from extensions.ext_redis import redis_client as redis_mock
+
+        svc_binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            scope_id=seeded.app.id,
+            account_id=seeded.account.id,
+            registered_domain="service.com",
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+        )
+        seeded.session.add(svc_binding)
+        seeded.session.flush()
+
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+            scope_id=seeded.app.id,
+            session_id="sess-9",
+            session=seeded.session,
+        )
+        # 解密成功本身即证明:KEK/AAD 第二段用的是**行内** scope_id(== app.id)
+        # (否则 open_capture InvalidTag 落入 skipped)— open_capture 会 InvalidTag 落入 skipped。
+        assert result.ok is True
+        assert result.active_count == 1
+
+        sets = _redis_set_calls(redis_mock)
+        keys = [k for k, _v, _e in sets]
+        # login_state user 段 = service_api:{app_id}:{session_id}(决策 5)
+        assert any(f":service_api:{seeded.app.id}:sess-9:" in k for k in keys)
+
+        run_binding_sets = [(v) for k, v, _e in sets if "run_binding:" in k]
+        assert run_binding_sets, "run_binding 键缺失"
+        parsed = json.loads(run_binding_sets[0])
+        assert parsed["source"] == "service_api_login_binding"
+        assert parsed["app_id"] == seeded.app.id
+        assert parsed["session_id"] == "sess-9"
+
+    def test_trigger_run_binding_value_keeps_trigger_source_and_key(self, seeded):
+        """跨进程带内契约:trigger 态 value 的 source / trigger_id 键逐字节不变。"""
         from extensions.ext_redis import redis_client as redis_mock
 
         binding = _make_binding(
             tenant_id=seeded.tenant_id,
             app_id=seeded.app.id,
-            trigger_id=seeded.trigger.id,
+            scope_id=seeded.trigger.id,
             account_id=seeded.account.id,
             registered_domain="example.com",
         )
@@ -578,31 +666,16 @@ class TestCleanupRunScopedKeys:
 
         prepare_for_run(
             tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
             session_id="sess-1",
             session=seeded.session,
         )
-        redis_mock.delete.reset_mock()
-        # 真实 redis_mock.get 返回 None → read_login_state_domains 拿不到 idx,
-        # 我们手动 stub 它的返回让其发现一个 domain
-        redis_mock.get.reset_mock()
-        trigger_user_segment = f"trigger:{seeded.trigger.id}"
-        idx_key_prefix = f"login_state_idx:{seeded.tenant_id}:{trigger_user_segment}"
-
-        def fake_get(key):
-            key_str = key if isinstance(key, str) else key.decode("utf-8")
-            if key_str.endswith(f"login_state_idx:{seeded.tenant_id}:{trigger_user_segment}"):
-                return json.dumps(["example.com"])
-            return None
-
-        redis_mock.get.side_effect = fake_get
-        cleanup_run_scoped_keys(
-            tenant_id=seeded.tenant_id,
-            trigger_id=seeded.trigger.id,
-            session_id="sess-1",
-        )
-        # 一定有 delete run_binding
-        deleted_keys = [str(c.args[0]) for c in redis_mock.delete.call_args_list]
-        assert any("run_binding:" in k for k in deleted_keys)
-        # idx 键存在则 domain 一一删
-        assert any(f"login_state:{seeded.tenant_id}:{trigger_user_segment}:example.com" in k for k in deleted_keys)
+        sets = _redis_set_calls(redis_mock)
+        run_binding_sets = [(v) for k, v, _e in sets if "run_binding:" in k]
+        assert run_binding_sets
+        parsed = json.loads(run_binding_sets[0])
+        assert parsed["source"] == "trigger_login_binding"
+        assert parsed["trigger_id"] == seeded.trigger.id
+        assert "app_id" not in parsed
+        assert "session_id" not in parsed

@@ -165,7 +165,7 @@ def init_app(app: DifyApp) -> Celery:
     imports = [
         "tasks.trigger_processing_tasks",  # async trigger processing
         "tasks.webhook_tasks",  # webhook-triggered Agent Session dispatch
-        "tasks.trigger_login_binding_revoke_tasks",  # cascading revoke on user logout (trigger-login-binding)
+        "tasks.offline_login_binding_revoke_tasks",  # cascading revoke on user logout (offline-login-binding)
         "tasks.generate_summary_index_task",  # summary index generation
         "tasks.regenerate_summary_index_task",  # summary index regeneration
         "tasks.initialize_created_app_rbac_access_task",  # app access initialization
