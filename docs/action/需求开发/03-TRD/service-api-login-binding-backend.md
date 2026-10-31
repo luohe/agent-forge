@@ -22,7 +22,7 @@
 | 里程碑(PRD §11) | 本文档章节 | 说明 |
 |---|---|---|
 | M1 存储与泛化 | §2 迁移、§3 改造总览、§4 签名与数据流、§5 改名对照 | ✅ 已落地(commit `3384d0ee`);存量 trigger **零行为变更**(428 单测通过、字节向量锁定) |
-| M2 Console 管理面 | §6 | service_api-scope 授权/列表/badge |
+| M2 Console 管理面 | §6 | ✅ 后端已落地(commit `668e7aae`);前端 Modal 待续(见前端 TRD) |
 | M3 运行时链路 | §7 | prepare 挂载 + 幂等 + source 分支 + login_state 续期 |
 | M4 验收 | §8 测试计划 + PRD §7 | 真实 E2E 用已配置的 apm 类工具 |
 
@@ -103,11 +103,14 @@ def _run_user_id_segment(scope_type: ScopeType, scope_id: str, session_id: str) 
 
 不改名:**URL 路径**(trigger 面板 wire 契约)、run_binding 的 `"trigger_id"` 键与 `source="trigger_login_binding"` 字符串、env 名(`TRIGGER_LOGIN_KEK_INFO_PREFIX`、`TRIGGER_LOGIN_BINDING_TTL_CAP_SECONDS`)、console payload 字段名。
 
-## 6. Console 管理面(M2 前瞻,接口契约随 M2 补建)
+## 6. Console 管理面(M2,后端已落地 commit `668e7aae`)
 
-- 新 Resource 文件 `controllers/console/app/offline_login_bindings.py`,前缀 `/console/api/apps/<app_id>/offline-login-bindings`:`GET /eligibility`、`GET|POST /`、`POST /<binding_id>/revoke`、`PATCH /<binding_id>`(过期策略)、recapture 两阶段(preview/confirm)——复用 service 层,scope 固定 `service_api`;鉴权与 trigger 面板同级(App 管理权限,`@setup_required` + `@get_app_model`)。
-- `_list_provider_declarations` 按 scope/role 参数化(app 侧取 **published**,trigger 侧 PREVIEW 不动)。
-- trigger 面板前端 **零改动**(响应 `trigger_id` 回填保证);web 侧实现见前端 TRD。
+- 新 Resource 文件 `controllers/console/app/offline_login_bindings.py`,前缀 `/console/api/apps/<app_id>/offline-login-bindings`:`GET /eligibility`、`GET|POST /`、`POST /<binding_id>/revoke`、两步授权(preview/confirm)、recapture 三跳(recapture / recapture-preview / recapture-confirm)——复用 service 层,scope 固定 `service_api`,scope_id=app.id;鉴权与 trigger 面板同级(App 管理权限,`@setup_required` + `@get_app_model` + CREDENTIAL 三档)。
+- **调整过期收敛**:与 trigger 面板一致,改过期策略统一走 recapture 两步(preview-recapture → confirm-recapture),**无独立 PATCH** 入口(前端 eligibility-list 既有注释背书)。
+- `_list_provider_declarations` 按 scope/role 参数化(service_api 侧取 **PUBLISHED**,trigger 侧 PREVIEW 不动);service 公开方法全面支持显式 `(scope_type, scope_id)` 入口,trigger 面板调用形态零变化。
+- preview store 泛化:scope 路径写 `scope_type/scope_id` 键,trigger 路径 payload 逐字节不变;confirm 按 scope 分派归属校验(service_api 要求 `scope_id==app.id`),旧 `trigger_id` token 向后兼容。
+- serializer:行带 `scope_type/scope_id` 键、**无** `trigger_id`;`_load_binding_or_404` 四重归属断言(tenant+app+scope_type+scope_id)全部资源隐藏为 404。
+- trigger 面板前端 **零改动**(响应 `trigger_id` 回填保证);web 侧实现见前端 TRD(M2 前端待续)。
 
 ## 7. Service API 运行时(M3 前瞻)
 
