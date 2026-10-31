@@ -1,6 +1,6 @@
 # Service API 登录态绑定(Service API 纳入统一的脱机登录态绑定)
 
-> 状态: 评审中 | 日期: 2026-10-31
+> 状态: 已确认 | 日期: 2026-10-31
 
 ## 关联文档
 
@@ -8,7 +8,7 @@
 - 前置(信任边界): [agent-service-api](./agent-service-api.md)
 - 前置(加密与回放机制参照): [login-state-forward](./login-state-forward.md)、[login-state-exchange-lifecycle](./login-state-exchange-lifecycle.md)
 - 决策记录: [service-api-login-binding-decisions](../10-决策记录/service-api-login-binding-decisions.md)(本需求的议题收敛处)
-- PRD: 未建(待决策确认后补)
+- PRD: [service-api-login-binding](../02-PRD/service-api-login-binding.md)
 - TRD: 未建(待 PRD 确认后补)
 
 ---

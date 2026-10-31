@@ -100,6 +100,12 @@ Claude Agent SDK Client 迁移的 **Preview 功能主体已实现**；2026-08-30
 |---|---|---|---|
 | [agent-node-placement](../01-需求池/agent-node-placement.md) | 已确认 | P1 | 创建 Agent 应用时指定已注册节点；预览与已发布同节点；按工作区、名额和 CPU/内存/可写层预留校验 |
 
+### 运行分区 · 脱机入口登录态
+
+| 需求 | 状态 | 优先级 | 依赖 / 说明 |
+|---|---|---|---|
+| [service-api-login-binding](../01-需求池/service-api-login-binding.md) | 已确认 | P2 | trigger 登录态机制泛化为统一脱机登录态领域（统一表 + scope 判别）；Service API 以入口专属 scope(`service_api`）纳入，与 trigger 平行独立管理；app 共享级列为后备；存量 trigger 零行为变更 |
+
 ### 运行分区 · 后续工程（配置注入 ADR 明确"独立后续"）
 
 | 需求 | 状态 | 优先级 | 依赖 / 说明 |

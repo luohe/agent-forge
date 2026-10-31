@@ -1,11 +1,11 @@
 # Service API 登录态绑定 — 设计决策记录
 
-> 状态: 评审中 | 日期: 2026-10-31
+> 状态: 已确认 | 日期: 2026-10-31
 
 ## 关联文档
 
 - 需求来源: [service-api-login-binding](../01-需求池/service-api-login-binding.md)
-- PRD: 未建;TRD/接口契约/交互流程: 未建(待本决策确认后按链路补齐,补齐时回链本文件)
+- PRD: [service-api-login-binding](../02-PRD/service-api-login-binding.md);TRD/接口契约/交互流程: 未建(按链路补齐时回链本文件)
 - 同源领域: [trigger-login-binding-decisions](./trigger-login-binding-decisions.md)
 - 信任边界前置: [agent-service-api-decisions](./agent-service-api-decisions.md)(决策 2)
 - 加密对照: [login-state-forward](../02-PRD/login-state-forward.md)、[login-state-exchange-lifecycle](../03-TRD/login-state-exchange-lifecycle.md)
