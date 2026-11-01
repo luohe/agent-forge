@@ -9,7 +9,8 @@
 - 决策记录: [service-api-login-binding-decisions](../10-决策记录/service-api-login-binding-decisions.md)(下称 ADR,决策以编号引用)
 - 前端 TRD: [service-api-login-binding-frontend](./service-api-login-binding-frontend.md)(M2 的 web 侧)
 - 上游 TRD: [trigger-login-binding-backend](../03-TRD/trigger-login-binding-backend.md)(被平移方的后端方案)
-- 接口与数据契约 / 交互与流程: 随 M2 表面落地时补建,回链本文档与 ADR
+- 接口与数据契约: [service-api-login-binding](../05-接口与数据契约/service-api-login-binding.md)(M2 console surface 契约基线)
+- 交互与流程: [service-api-login-binding](../06-交互与流程/service-api-login-binding.md)(入口/两步流/状态机/异常流)
 
 ## 概述
 

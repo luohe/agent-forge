@@ -10,7 +10,8 @@
 - 信任边界: [agent-service-api](./agent-service-api.md)([决策 2](../10-决策记录/agent-service-api-decisions.md): API Key = App 级完全信任边界)
 - 加密与回放机制参照: [login-state-forward](./login-state-forward.md)、[login-state-exchange-lifecycle](../03-TRD/login-state-exchange-lifecycle.md)
 - TRD: [service-api-login-binding-backend](../03-TRD/service-api-login-binding-backend.md)、[service-api-login-binding-frontend](../03-TRD/service-api-login-binding-frontend.md)
-- 接口与数据契约 / 交互与流程: 未建(随 M2 surface 落地补齐,补齐时回链本文件)
+- 接口与数据契约: [service-api-login-binding](../05-接口与数据契约/service-api-login-binding.md)(M2 console surface)
+- 交互与流程: [service-api-login-binding](../06-交互与流程/service-api-login-binding.md)
 
 本文档是需求说明,不是当前代码事实。实现前以代码和测试为准。
 

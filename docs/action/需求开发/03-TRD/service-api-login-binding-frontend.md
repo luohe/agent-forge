@@ -7,7 +7,9 @@
 - 需求来源: [service-api-login-binding](../01-需求池/service-api-login-binding.md)
 - PRD: [service-api-login-binding](../02-PRD/service-api-login-binding.md)
 - 决策记录: [service-api-login-binding-decisions](../10-决策记录/service-api-login-binding-decisions.md)
-- 后端 TRD: [service-api-login-binding-backend](./service-api-login-binding-backend.md)(API surface 以它 §6 为准,契约随 M2 补建至 `05-接口与数据契约/`)
+- 后端 TRD: [service-api-login-binding-backend](./service-api-login-binding-backend.md)(API surface 以它 §6 为准)
+- 接口与数据契约: [service-api-login-binding](../05-接口与数据契约/service-api-login-binding.md)(wire 形态以此为准,含 epoch int 时间字段)
+- 交互与流程: [service-api-login-binding](../06-交互与流程/service-api-login-binding.md)
 
 本文档覆盖 `web/` 侧 M2 改造。M1 无前端改动。
 
