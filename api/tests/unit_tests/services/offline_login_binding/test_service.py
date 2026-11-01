@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -256,6 +257,105 @@ class TestCaptureExchange:
         aad = build_aad(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
         items = open_capture(kek, binding.wrapped_capture, aad=aad)
         assert len(items) == 2
+
+    def test_source_decoupled_cookie_name(self, seeded):
+        """``userToken.source``(取值↔发送解耦): 浏览器只有 ``sso.jd.com``, 目标站要求
+        名为 ``ssa.ticket`` 值同 —— 取值侧走 source.name, 发送侧(目标站所见)仍用
+        declaration.user_token_name, 不落文案外键名混淆。"""
+        decl = LoginForwardDeclaration(
+            source="x-login-exchange",
+            user_token_in="cookie",
+            user_token_name="ssa.ticket",
+            user_token_source_in="cookie",
+            user_token_source_name="sso.jd.com",
+            forward="all",
+        )
+        seen: dict[str, Any] = {}
+
+        def fake_perform(ctx, *, sink):
+            seen["user_token"] = ctx.user_token
+            seen["send_name"] = ctx.exchange_declaration.user_token_name if ctx.exchange_declaration else ""
+            sink(
+                ctx,
+                [
+                    {
+                        "kind": "cookie",
+                        "name": "dauth",
+                        "value": "dauth-value",
+                        "domain": "example.com",
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                ],
+            )
+            return True
+
+        binding = OfflineLoginBindingService.capture_exchange(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            exchange_url="https://example.com/account/jd/ticket/sso",
+            user_token="",
+            request_cookies={"sso.jd.com": "visa-ticket-value"},
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+        assert binding.capture_source == CaptureSource.EXCHANGE
+        # 取值来自 source 名(sso.jd.com), 发送名留给 ssa.ticket
+        assert seen["user_token"] == "visa-ticket-value"
+        assert seen["send_name"] == "ssa.ticket"
+
+    def test_source_missing_falls_back_name(self, seeded):
+        """未配置 source 时取值侧回落发送名(向后兼容,行为与改造前一致)。"""
+        decl = LoginForwardDeclaration(
+            source="x-login-exchange",
+            user_token_in="cookie",
+            user_token_name="thor",
+            forward="all",
+        )
+
+        def fake_perform(ctx, *, sink):
+            sink(
+                ctx,
+                [
+                    {
+                        "kind": "cookie",
+                        "name": "dauth",
+                        "value": "v",
+                        "domain": "example.com",
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                ],
+            )
+            return True
+
+        seen: dict[str, Any] = {}
+
+        orig_fn = fake_perform
+
+        def wrap(ctx, *, sink):
+            seen["user_token"] = ctx.user_token
+            return orig_fn(ctx, sink=sink)
+
+        binding = OfflineLoginBindingService.capture_exchange(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            exchange_url="https://example.com/login",
+            user_token="",
+            request_cookies={"thor": "direct-value"},
+            session=seeded.session,
+            perform_exchange_fn=wrap,
+        )
+        assert binding.capture_source == CaptureSource.EXCHANGE
+        assert seen["user_token"] == "direct-value"
 
 
 # ─────── _persist_binding 三层 min 边界 ───────

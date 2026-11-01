@@ -295,3 +295,82 @@ def test_root_exchange_hides_lingering_operation_path():
     }
     bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(schema)
     assert [b.operation_id for b in bundles] == ["getBaseInfo"]
+
+
+# ─────── userToken.source(取值↔发送解耦)───────
+
+
+def test_user_token_source_parsed():
+    """``userToken.source``:浏览器侧键名与目标站键名不同(典型:浏览器只有
+    ``sso.jd.com`` 但目标站要求名为 ``ssa.ticket``、值同)——解析进
+    ``user_token_source_*`` 字段,发送侧字段保持声明原值。"""
+    decls = parse_login_forward(
+        {
+            **SCHEMA_ROOT_EXCHANGE,
+            "x-login-exchange": {
+                **SCHEMA_ROOT_EXCHANGE["x-login-exchange"],
+                "userToken": {
+                    "in": "cookie",
+                    "name": "ssa.ticket",
+                    "source": {"in": "cookie", "name": "sso.jd.com"},
+                },
+            },
+        }
+    )
+    assert len(decls) == 1
+    d = decls[0]
+    assert d.user_token_in == "cookie"
+    assert d.user_token_name == "ssa.ticket"
+    assert d.user_token_source_in == "cookie"
+    assert d.user_token_source_name == "sso.jd.com"
+    assert d.source_user_token_in == "cookie"
+    assert d.source_user_token_name == "sso.jd.com"
+
+
+def test_user_token_source_defaults_to_same_name():
+    """未配置 ``source`` 时取值回落与发送同名同向(与改造前行为逐字节一致)。"""
+    decls = parse_login_forward(SCHEMA_ROOT_EXCHANGE)
+    d = decls[0]
+    assert d.user_token_source_in == ""
+    assert d.user_token_source_name == ""
+    assert d.source_user_token_in == d.user_token_in
+    assert d.source_user_token_name == d.user_token_name
+
+
+def test_user_token_source_invalid_ignored():
+    """source 非法(非 dict / in 不在枚举 / 缺 name)整体忽略,回落同名同向。"""
+    for bad_source in (None, "sso.jd.com", {"in": "body", "name": "x"}, {"in": "cookie"}, {"in": "header", "name": ""}):
+        raw_ut: dict = {"in": "cookie", "name": "ssa.ticket"}
+        if bad_source is not None:
+            raw_ut["source"] = bad_source
+        decls = parse_login_forward(
+            {
+                **SCHEMA_ROOT_EXCHANGE,
+                "x-login-exchange": {**SCHEMA_ROOT_EXCHANGE["x-login-exchange"], "userToken": raw_ut},
+            }
+        )
+        assert len(decls) == 1
+        d = decls[0]
+        assert d.source_user_token_in == "cookie"
+        assert d.source_user_token_name == "ssa.ticket"
+
+
+def test_user_token_source_header_source_variable():
+    """来源与发送位置允许不同:取 cookie、发 header。"""
+    decls = parse_login_forward(
+        {
+            **SCHEMA_ROOT_EXCHANGE,
+            "x-login-exchange": {
+                **SCHEMA_ROOT_EXCHANGE["x-login-exchange"],
+                "userToken": {
+                    "in": "header",
+                    "name": "X-SSO-Ticket",
+                    "source": {"in": "cookie", "name": "sso.jd.com"},
+                },
+            },
+        }
+    )
+    d = decls[0]
+    assert d.user_token_in == "header"
+    assert d.source_user_token_in == "cookie"
+    assert d.source_user_token_name == "sso.jd.com"

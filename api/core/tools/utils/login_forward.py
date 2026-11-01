@@ -39,6 +39,11 @@ class LoginForwardDeclaration:
     source: str  # "x-login-forward"（根）| "x-login-exchange"（某操作）
     user_token_in: str  # "cookie" | "header"
     user_token_name: str
+    # ``userToken.source`` 可选：把「从浏览器/console 请求侧取值」与「向目标站发送」
+    # 解耦（典型：浏览器只有 sso.jd.com，目标站要求名为 ssa.ticket、值同）。
+    # 缺省 = 未配置该能力，行为与改造前逐字节一致（取、发同名同向）。
+    user_token_source_in: str = ""
+    user_token_source_name: str = ""
     forward: str | dict[str, list[str]] = "all"
     captures: list[CaptureRule] = field(default_factory=list)
     # 交换接口的相对路径与方法（仅 x-login-exchange；供构造完整交换地址）
@@ -48,6 +53,16 @@ class LoginForwardDeclaration:
     # （例如门户交换需要 ``{"url": ..., "userType": 1}``），这些值来自 schema
     # 声明而非模型参数，因此按字面量原样发出。
     body: dict[str, Any] | None = None
+
+    @property
+    def source_user_token_in(self) -> str:
+        """从请求侧取 userToken 值的位置（cookie/header）；未配 ``source`` 时回落 ``user_token_in``。"""
+        return self.user_token_source_in or self.user_token_in
+
+    @property
+    def source_user_token_name(self) -> str:
+        """从请求侧取 userToken 值的键名；未配 ``source`` 时回落 ``user_token_name``。"""
+        return self.user_token_source_name or self.user_token_name
 
     @property
     def forward_all(self) -> bool:
@@ -191,6 +206,28 @@ def parse_user_token(decl: dict[str, Any]) -> tuple[str, str] | None:
     return loc, name
 
 
+def parse_user_token_source(decl: dict[str, Any]) -> tuple[str, str] | None:
+    """可选 ``userToken.source``：把「从浏览器/console 请求侧取值」与「向目标站发送」
+    解耦。形态 ``{"in": "cookie"|"header", "name": "..."}``。
+
+    缺失、非 dict 或字段非法一律返回 None —— 声明方把 ``user_token_source_*`` 置空，
+    运行时经 property 回落与 ``userToken`` 同名同向，向后兼容逐字节。
+    """
+    ut = decl.get("userToken")
+    if not isinstance(ut, dict):
+        return None
+    raw = ut.get("source")
+    if not isinstance(raw, dict):
+        return None
+    loc = strip_ctrl(str(raw.get("in", "")))
+    if loc not in {"cookie", "header"}:
+        return None
+    name = strip_ctrl(str(raw.get("name", "")))
+    if not name:
+        return None
+    return loc, name
+
+
 def parse_x_login_exchange(operation: dict[str, Any]) -> LoginForwardDeclaration | None:
     """解析单个操作上的 ``x-login-exchange`` 声明。"""
     raw = operation.get("x-login-exchange")
@@ -199,11 +236,14 @@ def parse_x_login_exchange(operation: dict[str, Any]) -> LoginForwardDeclaration
     ut = parse_user_token(raw)
     if ut is None:
         return None
+    ut_source = parse_user_token_source(raw)
     body = raw.get("body")
     return LoginForwardDeclaration(
         source="x-login-exchange",
         user_token_in=ut[0],
         user_token_name=ut[1],
+        user_token_source_in=ut_source[0] if ut_source else "",
+        user_token_source_name=ut_source[1] if ut_source else "",
         forward=_parse_forward(raw.get("forward")),
         captures=_parse_captures(raw.get("capture")),
         body=dict(body) if isinstance(body, dict) else None,
@@ -218,10 +258,13 @@ def parse_x_login_forward(schema_root: dict[str, Any]) -> LoginForwardDeclaratio
     ut = parse_user_token(raw)
     if ut is None:
         return None
+    ut_source = parse_user_token_source(raw)
     return LoginForwardDeclaration(
         source="x-login-forward",
         user_token_in=ut[0],
         user_token_name=ut[1],
+        user_token_source_in=ut_source[0] if ut_source else "",
+        user_token_source_name=ut_source[1] if ut_source else "",
         forward=_parse_forward(raw.get("forward")),
         captures=_parse_captures(raw.get("capture")),
     )
@@ -250,11 +293,14 @@ def parse_root_x_login_exchange(schema_root: dict[str, Any]) -> LoginForwardDecl
     method = strip_ctrl(str(raw.get("method", "post"))).lower() or "post"
     if method not in {"get", "post", "put", "delete", "patch", "head", "options", "trace"}:
         return None
+    ut_source = parse_user_token_source(raw)
     body = raw.get("body")
     return LoginForwardDeclaration(
         source="x-login-exchange",
         user_token_in=ut[0],
         user_token_name=ut[1],
+        user_token_source_in=ut_source[0] if ut_source else "",
+        user_token_source_name=ut_source[1] if ut_source else "",
         forward=_parse_forward(raw.get("forward")),
         captures=_parse_captures(raw.get("capture")),
         body=dict(body) if isinstance(body, dict) else None,

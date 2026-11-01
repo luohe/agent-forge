@@ -344,7 +344,9 @@ class OfflineLoginBindingService:
             for decl in provider.declarations:
                 if decl.source == "x-login-forward":
                     decl_type: Literal["forward", "exchange"] = "forward"
-                    cookie_name: str | None = decl.user_token_name if decl.user_token_in == "cookie" else None
+                    cookie_name: str | None = (
+                        decl.source_user_token_name if decl.source_user_token_in == "cookie" else None
+                    )
                 elif decl.source == "x-login-exchange":
                     decl_type = "exchange"
                     cookie_name = None
@@ -362,10 +364,10 @@ class OfflineLoginBindingService:
 
                 cookie_natural_ttl_seconds: int | None = None
                 cookie_natural_expires_at: int | None = None
-                if decl_type == "forward" and decl.user_token_in == "cookie" and decl.user_token_name:
+                if decl_type == "forward" and decl.source_user_token_in == "cookie" and decl.source_user_token_name:
                     preview = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                         cookies=cookies,
-                        cookie_name=decl.user_token_name,
+                        cookie_name=decl.source_user_token_name,
                     )
                     if preview is not None:
                         cookie_natural_ttl_seconds = preview["ttl_seconds"]
@@ -417,11 +419,11 @@ class OfflineLoginBindingService:
         """forward 类型直接落库: 从 ``request_cookies`` 取声明的 cookie 值,
         不调目标站, 延迟 < 100ms (决策 5.5 + TRD §4.1)。Flush-only, 调用方 commit。
         """
-        if declaration.user_token_in != "cookie":
-            raise MissingCookieError(cookie_name=declaration.user_token_name)
-        cookie_value = request_cookies.get(declaration.user_token_name)
+        if declaration.source_user_token_in != "cookie":
+            raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+        cookie_value = request_cookies.get(declaration.source_user_token_name)
         if not cookie_value:
-            raise MissingCookieError(cookie_name=declaration.user_token_name)
+            raise MissingCookieError(cookie_name=declaration.source_user_token_name)
 
         now = int(time.time())
         item_expires_at = _resolve_item_expires_at_from_value(
@@ -516,15 +518,16 @@ class OfflineLoginBindingService:
             holder["binding"] = binding
 
         # exchange 必须有真实 user_token(空 ticket 目标站 500)
+        # 取值用 source_user_token_*(浏览器侧键名),与发送侧 user_token_in/name 解耦。
         effective_user_token = user_token
         if not effective_user_token:
-            if declaration.user_token_in != "cookie":
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            if declaration.source_user_token_in != "cookie":
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
             if request_cookies is None:
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
-            effective_user_token = request_cookies.get(declaration.user_token_name) or ""
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+            effective_user_token = request_cookies.get(declaration.source_user_token_name) or ""
             if not effective_user_token:
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
 
         ctx = LoginForwardContext(
             tenant_id=tenant_id,
@@ -604,11 +607,11 @@ class OfflineLoginBindingService:
         cookie_is_session = False  # 决策 4 P5 修订: 仅 exchange 分支可能置 True
 
         if declaration_type == "forward":
-            if declaration.user_token_in != "cookie":
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
-            cookie_value = request_cookies.get(declaration.user_token_name)
+            if declaration.source_user_token_in != "cookie":
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+            cookie_value = request_cookies.get(declaration.source_user_token_name)
             if not cookie_value:
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
             item_expires_at = _resolve_item_expires_at_from_value(
                 value=cookie_value,
                 default_ttl_seconds=default_ttl_seconds,
@@ -649,16 +652,16 @@ class OfflineLoginBindingService:
                 )
 
             # exchange 类型: 用户真实 sso ticket 必须存在,否则目标站会拿空 ticket 500
-            # declaration.user_token_in == "cookie" → 从 request.cookies 提取该 cookie 的值
-            # declaration.user_token_in == "header" → 从 request.headers 提取该 header 的值
-            if declaration.user_token_in == "cookie":
-                user_token_value = request_cookies.get(declaration.user_token_name)
+            # source_user_token_* 是取值侧(浏览器/console 请求);与发往目标站的
+            # user_token_in/name 解耦(声明 userToken.source, 缺省回落同名同向)。
+            if declaration.source_user_token_in == "cookie":
+                user_token_value = request_cookies.get(declaration.source_user_token_name)
                 if not user_token_value:
-                    raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    raise MissingCookieError(cookie_name=declaration.source_user_token_name)
             else:
-                user_token_value = (request_headers or {}).get(declaration.user_token_name)
+                user_token_value = (request_headers or {}).get(declaration.source_user_token_name)
                 if not user_token_value:
-                    raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    raise MissingCookieError(cookie_name=declaration.source_user_token_name)
             ctx = LoginForwardContext(
                 tenant_id=tenant_id,
                 user_id=account.id,
@@ -715,7 +718,7 @@ class OfflineLoginBindingService:
             # 让前端走"无法预知"分支。否则 90 天兜底值会伪装成自然寿命。
             natural = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                 cookies=request_cookies,
-                cookie_name=declaration.user_token_name,
+                cookie_name=declaration.source_user_token_name,
                 default_ttl_seconds=default_ttl_seconds,
             )
             if natural is None:
@@ -1053,10 +1056,10 @@ class OfflineLoginBindingService:
         try:
             if binding.capture_source == CaptureSource.FORWARD:
                 if request_cookies is None:
-                    raise MissingCookieError(cookie_name=declaration.user_token_name)
-                cookie_value = request_cookies.get(declaration.user_token_name)
+                    raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+                cookie_value = request_cookies.get(declaration.source_user_token_name)
                 if not cookie_value:
-                    raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    raise MissingCookieError(cookie_name=declaration.source_user_token_name)
                 now = int(time.time())
                 item_expires_at = _resolve_item_expires_at_from_value(
                     value=cookie_value,
@@ -1091,13 +1094,13 @@ class OfflineLoginBindingService:
                 # exchange 重捕获同样需要真实 user_token(空 ticket 会让目标站 500)
                 effective_user_token = user_token
                 if not effective_user_token:
-                    if declaration.user_token_in != "cookie":
-                        raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    if declaration.source_user_token_in != "cookie":
+                        raise MissingCookieError(cookie_name=declaration.source_user_token_name)
                     if request_cookies is None:
-                        raise MissingCookieError(cookie_name=declaration.user_token_name)
-                    effective_user_token = request_cookies.get(declaration.user_token_name) or ""
+                        raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+                    effective_user_token = request_cookies.get(declaration.source_user_token_name) or ""
                     if not effective_user_token:
-                        raise MissingCookieError(cookie_name=declaration.user_token_name)
+                        raise MissingCookieError(cookie_name=declaration.source_user_token_name)
 
                 ctx = LoginForwardContext(
                     tenant_id=tenant_id,
@@ -1195,13 +1198,13 @@ class OfflineLoginBindingService:
         cookie_is_session = False
 
         if binding.capture_source == CaptureSource.FORWARD:
-            if declaration.user_token_in != "cookie":
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
+            if declaration.source_user_token_in != "cookie":
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
             if request_cookies is None:
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
-            cookie_value = request_cookies.get(declaration.user_token_name)
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+            cookie_value = request_cookies.get(declaration.source_user_token_name)
             if not cookie_value:
-                raise MissingCookieError(cookie_name=declaration.user_token_name)
+                raise MissingCookieError(cookie_name=declaration.source_user_token_name)
             item_expires_at = _resolve_item_expires_at_from_value(
                 value=cookie_value,
                 default_ttl_seconds=default_ttl_seconds,
@@ -1235,14 +1238,14 @@ class OfflineLoginBindingService:
             # exchange 重捕获同样需要真实 user_token(空 ticket 会让目标站 500)
             effective_user_token = user_token
             if not effective_user_token:
-                if declaration.user_token_in == "cookie":
+                if declaration.source_user_token_in == "cookie":
                     if request_cookies is None:
-                        raise MissingCookieError(cookie_name=declaration.user_token_name)
-                    effective_user_token = request_cookies.get(declaration.user_token_name) or ""
+                        raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+                    effective_user_token = request_cookies.get(declaration.source_user_token_name) or ""
                 else:
-                    effective_user_token = (request_headers or {}).get(declaration.user_token_name) or ""
+                    effective_user_token = (request_headers or {}).get(declaration.source_user_token_name) or ""
                 if not effective_user_token:
-                    raise MissingCookieError(cookie_name=declaration.user_token_name)
+                    raise MissingCookieError(cookie_name=declaration.source_user_token_name)
 
             ctx = LoginForwardContext(
                 tenant_id=tenant_id,
@@ -1288,7 +1291,7 @@ class OfflineLoginBindingService:
         elif binding.capture_source == CaptureSource.FORWARD:
             natural = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                 cookies=request_cookies or {},
-                cookie_name=declaration.user_token_name,
+                cookie_name=declaration.source_user_token_name,
                 default_ttl_seconds=default_ttl_seconds,
             )
             if natural is None:
