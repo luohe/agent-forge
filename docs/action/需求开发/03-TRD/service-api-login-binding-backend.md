@@ -24,7 +24,7 @@
 |---|---|---|
 | M1 存储与泛化 | §2 迁移、§3 改造总览、§4 签名与数据流、§5 改名对照 | ✅ 已落地(commit `3384d0ee`);存量 trigger **零行为变更**(428 单测通过、字节向量锁定) |
 | M2 Console 管理面 | §6 | ✅ 后端已落地(commit `668e7aae`);前端 Modal 待续(见前端 TRD) |
-| M3 运行时链路 | §7 | prepare 挂载 + 幂等 + source 分支 + login_state 续期 |
+| M3 运行时链路 | §7 | ✅ 已落地(commit `e650e2b3`);E2E 实网验证通过(apm 直传 / imdada 交换 / 同 session 幂等复用)。另有配套 DSL 增强 userToken.source(commit `046b2d36`) |
 | M4 验收 | §8 测试计划 + PRD §7 | 真实 E2E 用已配置的 apm 类工具 |
 
 各里程碑独立提交(stage commits),不 push 由用户决定。
