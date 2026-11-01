@@ -172,3 +172,112 @@ class TestUserIdNamespaceSwitch:
         ctx = tool._login_forward_ctx
         assert ctx is not None
         assert ctx.user_id == "u42"
+
+
+class TestServiceApiNamespaceSwitch:
+    """M3 (TRD service-api §7): source=service_api_login_binding → user_id 切到
+    ``service_api:{app_id}:{session_id}`` 命名空间 (两段都取自 value,不回查请求)。"""
+
+    def test_service_api_binding_prefixes_user_id(self, attach_args):
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "u42"),
+            binding={
+                "user_token": "tok",
+                "source": "service_api_login_binding",
+                "app_id": "app-x",
+                "session_id": "sess-x",
+            },
+        )
+        ctx = tool._login_forward_ctx
+        assert ctx is not None
+        assert ctx.user_id == "service_api:app-x:sess-x"
+
+    def test_service_api_binding_missing_app_id_falls_back(self, attach_args):
+        """关键字段缺失 → 防御性兜底,不切命名空间。"""
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "u42"),
+            binding={
+                "user_token": "tok",
+                "source": "service_api_login_binding",
+                "session_id": "sess-x",
+                # 故意缺 app_id
+            },
+        )
+        ctx = tool._login_forward_ctx
+        assert ctx is not None
+        assert ctx.user_id == "u42"
+
+
+class TestOfflineNamespaceLoginStateRefresh:
+    """M3: 续 run_binding 时同步续脱机命名空间全部 login_state 键;
+    web 用户路径(无 source)不续,行为与改造前一致。"""
+
+    def _recorder(self, monkeypatch):
+        calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            "core.tools.utils.login_forward_store.refresh_login_states",
+            lambda tid, uid: calls.append((tid, uid)) or [],
+        )
+        return calls
+
+    def test_trigger_source_refreshes_namespaced_login_states(self, attach_args, monkeypatch):
+        calls = self._recorder(monkeypatch)
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "u42"),
+            binding={"user_token": "tok", "source": "trigger_login_binding", "trigger_id": _TRIGGER_ID},
+        )
+        assert calls == [(_TENANT, f"trigger:{_TRIGGER_ID}")]
+
+    def test_service_api_source_refreshes_namespaced_login_states(self, attach_args, monkeypatch):
+        calls = self._recorder(monkeypatch)
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "u42"),
+            binding={
+                "user_token": "tok",
+                "source": "service_api_login_binding",
+                "app_id": "app-x",
+                "session_id": "sess-x",
+            },
+        )
+        assert calls == [(_TENANT, "service_api:app-x:sess-x")]
+
+    def test_web_path_does_not_refresh_login_states(self, attach_args, monkeypatch):
+        calls = self._recorder(monkeypatch)
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "u42"),
+            binding={"user_token": "tok"},  # web 路径: 无 source
+        )
+        assert calls == []
+
+    def test_fallback_path_does_not_refresh_login_states(self, attach_args, monkeypatch):
+        """source 声明了但关键字段缺失(兜底回 actor user) → 不续任何命名空间。"""
+        calls = self._recorder(monkeypatch)
+        make_tool, run = attach_args
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "u42"),
+            binding={"user_token": "tok", "source": "service_api_login_binding"},  # 缺 app_id/session_id
+        )
+        assert calls == []

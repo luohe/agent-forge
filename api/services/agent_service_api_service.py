@@ -14,7 +14,9 @@ from uuid import uuid4
 from controllers.common.agent_session_wire import encode_session_event
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInput, RuntimeRequest, StopTarget
 from core.agent_sdk.application.session_runtime.facade import AgentSessionRuntimeFacade, RuntimeRunExecution
+from models.offline_login_binding import OfflineLoginBindingScope
 from services.app_invocation_guardrail import AppInvocationLease
+from services.offline_login_binding.crypto_service import prepare_for_run
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +149,7 @@ class AgentServiceApiService:
         *,
         response_mode: Literal["blocking", "streaming"],
     ) -> RuntimeRunExecution:
+        self._mount_offline_login_bindings(runtime_request, session_id)
         return self._facade.execute_run(
             runtime_request,
             session_id,
@@ -156,6 +159,43 @@ class AgentServiceApiService:
                 response_mode=response_mode,
             ),
         )
+
+    @staticmethod
+    def _mount_offline_login_bindings(runtime_request: RuntimeRequest, session_id: str) -> None:
+        """M3（service-api TRD §7）：Service API run 前把 (tenant, app) 下全部 active
+        绑定解 KEK 写入 run-scoped Redis 键（``run_binding`` + per-domain ``login_state``）。
+
+        契约：**任何失败仅记日志、不阻塞 run**（业务保底）；``authenticated_app_id``
+        缺失时静默跳过（非 Service API 形态不可能到这里，防御兜底）；
+        无 binding 时 ``prepare_for_run`` 自身返回 ok=False，不视为错误。
+        """
+        app_id = getattr(runtime_request.principal, "authenticated_app_id", None)
+        if not app_id:
+            return
+        tenant_id = runtime_request.principal.tenant_id
+        try:
+            prep = prepare_for_run(
+                tenant_id=tenant_id,
+                scope_type=OfflineLoginBindingScope.SERVICE_API,
+                scope_id=app_id,
+                session_id=session_id,
+            )
+        except Exception:
+            logger.exception(
+                "service_api login binding prepare failed tenant_id=%s app_id=%s session_id=%s",
+                tenant_id,
+                app_id,
+                session_id,
+            )
+            return
+        if prep.skipped:
+            logger.warning(
+                "service_api login binding skipped tenant_id=%s app_id=%s session_id=%s binding_ids=%s",
+                tenant_id,
+                app_id,
+                session_id,
+                [s.binding_id for s in prep.skipped],
+            )
 
     def run_streaming(
         self,

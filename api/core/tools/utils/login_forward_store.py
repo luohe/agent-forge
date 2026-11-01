@@ -197,6 +197,26 @@ def refresh_run_binding(tenant_id: str, session_id: str) -> None:
     redis_client.expire(_run_binding_key(tenant_id, session_id), RUN_BINDING_MAX_TTL_SECONDS)
 
 
+def refresh_login_states(tenant_id: str, user_id: str) -> list[str]:
+    """续期某 user 命名空间下全部 ``login_state`` 键（含索引键），返回续期到的 domain 列表。
+
+    与 ``refresh_run_binding`` 同语义：只 EXPIRE、不碰值，键不存在静默跳过。调用点是
+    http_surface 工具回调层 —— 每次 attach 上下文成功续 run_binding 的同时，把脱机命名
+    空间（``trigger:{id}`` / ``service_api:{app}:{session}``）内的登录态一并续到同档 TTL
+    （TRD service-api §7：trigger 态同步受益）；web 用户路径不调用本函数。
+
+    TTL 取 run_binding 同档（15min）：键 TTL 只是「最近活跃窗口」的宿主，键内每项
+    expires_at 由使用侧（lifecycle）逐项判断，续期不构成更长授权。
+    """
+    domains = read_login_state_domains(tenant_id, user_id)
+    if not domains:
+        return []
+    for domain in domains:
+        redis_client.expire(_login_state_key(tenant_id, user_id, domain), RUN_BINDING_MAX_TTL_SECONDS)
+    redis_client.expire(_login_state_idx_key(tenant_id, user_id), RUN_BINDING_MAX_TTL_SECONDS)
+    return domains
+
+
 # ─────── TTL 工具 ───────
 
 
@@ -227,6 +247,7 @@ __all__ = [
     "read_login_state",
     "read_login_state_domains",
     "read_run_binding",
+    "refresh_login_states",
     "refresh_run_binding",
     "write_login_state",
     "write_run_binding",

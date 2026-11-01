@@ -793,7 +793,11 @@ def _attach_login_forward_context(
     """
     from core.tools.custom_tool.tool import ApiTool
     from core.tools.utils.login_forward import LoginForwardContext, build_allowlist
-    from core.tools.utils.login_forward_store import read_run_binding, refresh_run_binding
+    from core.tools.utils.login_forward_store import (
+        read_run_binding,
+        refresh_login_states,
+        refresh_run_binding,
+    )
 
     if not isinstance(tool, ApiTool):
         return
@@ -845,20 +849,43 @@ def _attach_login_forward_context(
 
     # 决策 7 最小加法: run_binding.value.source == "trigger_login_binding" 时把
     # ``LoginForwardContext.user_id`` 改为 ``trigger:{trigger_id}`` — Redis key 与 AAD
-    # 都随之切换到触发器命名空间。默认路径 (web 用户 run_binding 无 source) 完全不变。
-    # 防御性兜底: source 检测失败 (无 source / 无 trigger_id / source 是其他字符串)
+    # 都随之切换到触发器命名空间。service-api M3 (TRD service-api §7) 追加
+    # ``service_api_login_binding`` 分支 → ``service_api:{app_id}:{session_id}``
+    # (两段都取自 value, 不回查请求)。默认路径 (web 用户 run_binding 无 source) 完全不变。
+    # 防御性兜底: source 检测失败 (无 source / 关键字段缺失 / source 是其他字符串)
     # → 仍走带 actor user_id 的既有路径, 行为与改造前一致。
     effective_user_id = user_id
-    if binding.get("source") == "trigger_login_binding":
+    offline_namespace = False
+    source = binding.get("source")
+    if source == "trigger_login_binding":
         trigger_id_value = binding.get("trigger_id")
         if isinstance(trigger_id_value, str) and trigger_id_value:
             effective_user_id = f"trigger:{trigger_id_value}"
+            offline_namespace = True
         else:
             logger.warning(
                 "login-forward trigger binding missing trigger_id tenant_id=%s session_id=%s; fallback to actor user",
                 tenant_id,
                 session_id,
             )
+    elif source == "service_api_login_binding":
+        app_id_value = binding.get("app_id")
+        session_id_value = binding.get("session_id")
+        if isinstance(app_id_value, str) and app_id_value and isinstance(session_id_value, str) and session_id_value:
+            effective_user_id = f"service_api:{app_id_value}:{session_id_value}"
+            offline_namespace = True
+        else:
+            logger.warning(
+                "login-forward service_api binding missing app_id/session_id tenant_id=%s session_id=%s; "
+                "fallback to actor user",
+                tenant_id,
+                session_id,
+            )
+
+    # M3: 续 run_binding 时同步续脱机命名空间下全部 login_state 键 (trigger / service_api
+    # 源才续; web 用户路径行为不变)。
+    if offline_namespace:
+        refresh_login_states(tenant_id, effective_user_id)
 
     tool._login_forward_ctx = LoginForwardContext(
         tenant_id=tenant_id,

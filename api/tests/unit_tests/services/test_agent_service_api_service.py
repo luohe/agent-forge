@@ -182,3 +182,75 @@ def test_iter_until_consumes_without_any_sse_subscriber():
     assert [i.kind for i in items] == ["event", "event"]
     assert [i.event.type for i in items] == ["text", "terminal"]
     assert execution.closed is True
+
+
+class TestExecuteMountsOfflineLoginBindings:
+    """M3 (TRD service-api §7): execute() 前先 prepare_for_run(scope=service_api)。
+
+    锁定:
+    - 以 (tenant_id, scope_id=app_id, session_id) 三元组调 prepare,发生在 execute_run 之前;
+    - prepare 任何异常仅记日志、不阻塞 run;
+    - principal 无 authenticated_app_id(非 Service API 形态)→ 不 prepare。
+    """
+
+    def _request(self, **principal_overrides):
+        principal = SimpleNamespace(
+            tenant_id="tenant-1",
+            actor_type="service_end_user",
+            actor_id="end-user-1",
+            authenticated_app_id="app-1",
+            **principal_overrides,
+        )
+        return SimpleNamespace(principal=principal)
+
+    def test_execute_prepares_bindings_before_run(self, monkeypatch):
+        calls: list[dict] = []
+        monkeypatch.setattr(
+            "services.agent_service_api_service.prepare_for_run",
+            lambda **kw: calls.append(kw) or SimpleNamespace(skipped=[]),
+        )
+        execution = Execution([event("terminal", {"code": "completed"})])
+        facade = Mock()
+        facade.execute_run.return_value = execution
+
+        service = AgentServiceApiService(facade=facade)
+        result = service.execute(self._request(), "session-1", "hello", response_mode="blocking")
+
+        assert result is execution
+        assert len(calls) == 1
+        assert calls[0]["tenant_id"] == "tenant-1"
+        assert calls[0]["scope_id"] == "app-1"
+        assert calls[0]["session_id"] == "session-1"
+        facade.execute_run.assert_called_once()
+
+    def test_execute_prepare_failure_does_not_block_run(self, monkeypatch):
+        def _boom(**_kw):
+            raise RuntimeError("redis down")
+
+        monkeypatch.setattr("services.agent_service_api_service.prepare_for_run", _boom)
+        execution = Execution([event("terminal", {"code": "completed"})])
+        facade = Mock()
+        facade.execute_run.return_value = execution
+
+        service = AgentServiceApiService(facade=facade)
+        result = service.execute(self._request(), "session-1", "hello", response_mode="blocking")
+
+        assert result is execution
+        facade.execute_run.assert_called_once()
+
+    def test_execute_skips_prepare_without_app_id(self, monkeypatch):
+        calls: list[dict] = []
+        monkeypatch.setattr(
+            "services.agent_service_api_service.prepare_for_run",
+            lambda **kw: calls.append(kw) or SimpleNamespace(skipped=[]),
+        )
+        execution = Execution([event("terminal", {"code": "completed"})])
+        facade = Mock()
+        facade.execute_run.return_value = execution
+
+        request = SimpleNamespace(principal=SimpleNamespace(actor_id="user-1"))  # 无 authenticated_app_id
+        service = AgentServiceApiService(facade=facade)
+        service.execute(request, "session-1", "hello", response_mode="blocking")
+
+        assert calls == []
+        facade.execute_run.assert_called_once()

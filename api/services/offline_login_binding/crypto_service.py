@@ -77,6 +77,9 @@ class PrepareResult:
      调用方不应把它当 sign-in credential 透传给外部。
     - ``rejected_reason``: 所有 binding 均不可用且数量 ≥ 1 时, 首个 rejected reason;
       用于调用方写 ``workflow_trigger_logs.metadata.login_binding_inject``。
+    - ``idempotent``: M3 (TRD service-api §7) — 命中幂等短路时为 True: run_binding
+      存在且未过期且 ``items_by_domain`` 键集合与本次判活域集合一致, 本次仅 EXPIRE
+      两类键并复用 token, 不解 KEK 不重写。
     """
 
     ok: bool
@@ -84,6 +87,7 @@ class PrepareResult:
     skipped: list[SkippedBinding] = field(default_factory=list)
     run_user_token: str | None = None
     rejected_reason: str | None = None
+    idempotent: bool = False
 
 
 # ─────── Redis 键构造(决策 5:命名空间跟随运行入口,不跟随 binding scope)───────
@@ -180,6 +184,19 @@ def prepare_for_run(
         )
         if not bindings:
             return PrepareResult(ok=False, active_count=0, skipped=[], rejected_reason=None)
+
+        # ── M3 幂等短路(仅 service_api; trigger 由 advisory lock 串行化、语义不变)──
+        if scope_type == OfflineLoginBindingScope.SERVICE_API:
+            reused = _try_reuse_run_binding(
+                sess,
+                tenant_id=tenant_id,
+                scope_id=scope_id,
+                session_id=session_id,
+                bindings=bindings,
+            )
+            if reused is not None:
+                sess.commit()
+                return reused
 
         crypto = crypto or LoginForwardCrypto()
         now = int(time.time())
@@ -308,6 +325,77 @@ def prepare_for_run(
     finally:
         if own_session and sess_ctx is not None:
             sess_ctx.close()
+
+
+def _try_reuse_run_binding(
+    sess: Session,
+    *,
+    tenant_id: str,
+    scope_id: str,
+    session_id: str,
+    bindings: list[OfflineLoginBinding],
+) -> PrepareResult | None:
+    """M3 幂等短路(TRD service-api §7,仅 service_api 入口调用):
+
+    ``run_binding:{tenant}:{session}`` 存在且未过期(Redis TTL 内能读到即未过期)
+    且归属本 scope 且 ``items_by_domain`` 键集合 == 本次判活通过的域集合 → 复用
+    token, 仅 EXPIRE run_binding 与同命名空间全部 login_state 键 + 刷新
+    ``last_used_at``, 不解 KEK、不重写任何键。
+
+    任一条件不符返回 None, 调用方走全量注入路径。「判活」只含状态机检查
+    (status / effective_expires_at / account)；任一 binding 判活失败直接返回
+    None —— 域集合变化、skipped 报告与 binding 级修复都由全量路径负责。
+
+    约定: TTL-only 语义下, 本函数不删任何旧键；判活失败或域集合漂移后,
+    旧 run_binding / login_state 靠 ≤15min TTL 自然收口(ADR 决策 4)。
+    """
+    existing = login_forward_store.read_run_binding(tenant_id, session_id)
+    if not existing or not existing.get("user_token"):
+        return None
+    if existing.get("source") != "service_api_login_binding" or existing.get("app_id") != scope_id:
+        return None
+    items_by_domain = existing.get("items_by_domain")
+    if not isinstance(items_by_domain, dict) or not items_by_domain:
+        return None
+
+    now = int(time.time())
+    eligible: list[OfflineLoginBinding] = []
+    for binding in bindings:
+        if binding.status != OfflineLoginBindingStatus.ACTIVE or int(binding.effective_expires_at) <= now:
+            return None
+        account = sess.get(Account, binding.account_id)
+        if account is None or account.status != AccountStatus.ACTIVE:
+            return None
+        eligible.append(binding)
+
+    if not eligible or set(items_by_domain.keys()) != {b.registered_domain for b in eligible}:
+        return None
+
+    user_id_segment = _run_user_id_segment(OfflineLoginBindingScope.SERVICE_API, scope_id, session_id)
+    login_forward_store.refresh_run_binding(tenant_id, session_id)
+    login_forward_store.refresh_login_states(tenant_id, user_id_segment)
+
+    for binding in eligible:
+        locked = sess.scalar(select(OfflineLoginBinding).where(OfflineLoginBinding.id == binding.id).with_for_update())
+        if locked is not None:
+            locked.last_used_at = naive_utc_now()
+            sess.add(locked)
+
+    logger.info(
+        "offline_login_binding idempotent reuse tenant_id=%s scope_type=%s scope_id=%s session_id=%s domains=%d",
+        tenant_id,
+        str(OfflineLoginBindingScope.SERVICE_API),
+        scope_id,
+        session_id,
+        len(eligible),
+    )
+    return PrepareResult(
+        ok=True,
+        active_count=len(eligible),
+        skipped=[],
+        run_user_token=str(existing["user_token"]),
+        idempotent=True,
+    )
 
 
 def _write_offline_run_binding(

@@ -679,3 +679,142 @@ class TestScopeIsolationAndServiceApi:
         assert parsed["trigger_id"] == seeded.trigger.id
         assert "app_id" not in parsed
         assert "session_id" not in parsed
+
+
+class TestServiceApiIdempotentReuse:
+    """M3 幂等短路 (TRD service-api §7): run_binding 未过期且 items_by_domain 键集合
+    == 本次判活域集合 → 复用 token、仅 EXPIRE 两类键 + 刷新 last_used_at,不解 KEK。
+
+    锁定:
+    - 命中幂等 → ``PrepareResult(idempotent=True)``,``run_user_token`` 复用存储值,
+      全程不调用 ``open_capture``,不重写任何 Redis 键(``set`` 调用数为 0);
+      run_binding 与同命名空间 login_state 数据键/索引键都被 EXPIRE。
+    - 域集合变化(新增/摘除 binding)→ 幂等未命中,回落至全量注入。
+    - trigger scope 永不走幂等(不读 run_binding),保持现网语义。
+    """
+
+    def _seed_service_api_binding(self, seeded, domain: str):
+        svc_binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            scope_id=seeded.app.id,
+            account_id=seeded.account.id,
+            registered_domain=domain,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+        )
+        seeded.session.add(svc_binding)
+        seeded.session.flush()
+        return svc_binding
+
+    def _first_prepare_and_capture(self, seeded, session_id: str = "sess-9") -> dict:
+        from extensions.ext_redis import redis_client as redis_mock
+
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+            scope_id=seeded.app.id,
+            session_id=session_id,
+            session=seeded.session,
+        )
+        assert result.ok and not result.idempotent
+        sets = _redis_set_calls(redis_mock)
+        run_binding_sets = [v for k, v, _e in sets if "run_binding:" in k]
+        assert run_binding_sets, "run_binding 键缺失"
+        redis_mock.reset_mock()
+        return json.loads(run_binding_sets[0])
+
+    def test_idempotent_reuse_reuses_token_without_decrypt(self, seeded, monkeypatch):
+        import services.offline_login_binding.crypto_service as cs
+        from core.tools.utils import login_forward_store
+        from extensions.ext_redis import redis_client as redis_mock
+
+        self._seed_service_api_binding(seeded, "service.com")
+        stored = self._first_prepare_and_capture(seeded)
+
+        # Redis 全局 mock 的 get 返回索引键内容,让 refresh_login_states 能续到数据键
+        redis_mock.get.return_value = json.dumps(["service.com"]).encode()
+        monkeypatch.setattr(login_forward_store, "read_run_binding", lambda _tid, _sid: stored)
+
+        def _boom(*_a, **_k):
+            raise AssertionError("幂等路径不得解 KEK")
+
+        monkeypatch.setattr(cs, "open_capture", _boom)
+
+        second = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+            scope_id=seeded.app.id,
+            session_id="sess-9",
+            session=seeded.session,
+        )
+        assert second.ok
+        assert second.idempotent is True
+        assert second.active_count == 1
+        assert second.run_user_token == stored["user_token"]
+
+        # 不重写任何 Redis 键
+        assert redis_mock.set.call_count == 0
+        # run_binding + login_state 数据键/索引键都被 EXPIRE
+        expire_keys = [str(call.args[0]) for call in redis_mock.expire.call_args_list]
+        assert any("run_binding:" in key for key in expire_keys)
+        assert any(f":service_api:{seeded.app.id}:sess-9:service.com" in key for key in expire_keys)
+        assert any(
+            f"login_state_idx:{seeded.tenant_id}:service_api:{seeded.app.id}:sess-9" in key for key in expire_keys
+        )
+
+    def test_idempotent_miss_when_binding_set_changed(self, seeded, monkeypatch):
+        from core.tools.utils import login_forward_store
+        from extensions.ext_redis import redis_client as redis_mock
+
+        self._seed_service_api_binding(seeded, "service.com")
+        stored = self._first_prepare_and_capture(seeded)
+
+        # 同一 app 下新增第二个域 → 判活域集合(2)≠ stored 键集合(1) → 幂等未命中
+        self._seed_service_api_binding(seeded, "other.com")
+        monkeypatch.setattr(login_forward_store, "read_run_binding", lambda _tid, _sid: stored)
+
+        second = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+            scope_id=seeded.app.id,
+            session_id="sess-9",
+            session=seeded.session,
+        )
+        assert second.ok
+        assert second.idempotent is False
+        assert second.active_count == 2
+
+        sets = _redis_set_calls(redis_mock)
+        run_binding_sets = [v for k, v, _e in sets if "run_binding:" in k]
+        assert run_binding_sets, "幂等未命中后必须全量重写 run_binding"
+        parsed = json.loads(run_binding_sets[0])
+        assert set(parsed["items_by_domain"].keys()) == {"service.com", "other.com"}
+
+    def test_trigger_scope_never_takes_idempotent_path(self, seeded, monkeypatch):
+        """trigger scope 不读 run_binding、永不幂等——即使 Redis 里躺着现成值也照样全量注入。"""
+        from core.tools.utils import login_forward_store
+
+        binding = _make_binding(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            scope_id=seeded.trigger.id,
+            account_id=seeded.account.id,
+            registered_domain="example.com",
+        )
+        seeded.session.add(binding)
+        seeded.session.flush()
+
+        def _boom(*_a, **_k):
+            raise AssertionError("trigger 路径不得读 run_binding")
+
+        monkeypatch.setattr(login_forward_store, "read_run_binding", _boom)
+
+        result = prepare_for_run(
+            tenant_id=seeded.tenant_id,
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=seeded.trigger.id,
+            session_id="sess-1",
+            session=seeded.session,
+        )
+        assert result.ok
+        assert result.idempotent is False
