@@ -1,6 +1,6 @@
 # Service API 登录态绑定 — 后端 TRD
 
-> 状态: 进行中 | 日期: 2026-10-31
+> 状态: 已完成 | 日期: 2026-11-01
 
 ## 关联文档
 
@@ -25,7 +25,7 @@
 | M1 存储与泛化 | §2 迁移、§3 改造总览、§4 签名与数据流、§5 改名对照 | ✅ 已落地(commit `3384d0ee`);存量 trigger **零行为变更**(428 单测通过、字节向量锁定) |
 | M2 Console 管理面 | §6 | ✅ 后端已落地(commit `668e7aae`);前端 Modal 待续(见前端 TRD) |
 | M3 运行时链路 | §7 | ✅ 已落地(commit `e650e2b3`);E2E 实网验证通过(apm 直传 / imdada 交换 / 同 session 幂等复用)。另有配套 DSL 增强 userToken.source(commit `046b2d36`) |
-| M4 验收 | §8 测试计划 + PRD §7 | 真实 E2E 用已配置的 apm 类工具 |
+| M4 验收 | §8 测试计划 + PRD §7 | ✅ 已验收:PRD §7 M/A/R/C/G 全勾,详见 [验收文档](../08-测试验收/service-api-login-binding.md)；真实 E2E 用 apm(jd.com 直传)与 imdada(dauth 交换)两链 |
 
 各里程碑独立提交(stage commits),不 push 由用户决定。
 

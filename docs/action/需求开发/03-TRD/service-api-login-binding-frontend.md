@@ -1,6 +1,8 @@
 # Service API 登录态绑定 — 前端 TRD
 
-> 状态: 草稿 | 日期: 2026-10-31
+> 状态: 已完成 | 日期: 2026-11-01
+
+M2 前端已落地(commit `3ccd0108`,34 文件):Modal 组件/eligibility 列表/badge/捕获对话框 + service client + 23 locale;vitest 41/41、eslint rc=0、tsc rc=0;验收见 [08-测试验收/service-api-login-binding](../08-测试验收/service-api-login-binding.md)。
 
 ## 关联文档
 
