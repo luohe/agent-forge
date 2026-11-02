@@ -38,6 +38,7 @@ from .agent_app_instance import (
     NodeStatus,
 )
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
+from .app_login_binding_bulk_config import AppLoginBindingBulkConfig
 from .comment import (
     WorkflowComment,
     WorkflowCommentMention,
@@ -198,6 +199,7 @@ __all__ = [
     "AppAnnotationSetting",
     "AppDatasetJoin",
     "AppInstanceStatus",
+    "AppLoginBindingBulkConfig",
     "AppMCPServer",
     "AppMode",
     "AppModelConfig",
