@@ -17,7 +17,6 @@ describe('plugin routes', () => {
 
   it.each([
     [{ tab: 'trigger' }, '/integrations/trigger'],
-    [{ tab: 'agent-strategy' }, '/integrations/agent-strategy'],
     [{ tab: 'extension' }, '/integrations/extension'],
     [
       {
@@ -69,11 +68,6 @@ describe('plugin routes', () => {
       '/integrations/model-provider?package-ids=%5B%22langgenius%2Fopenai%22%5D',
     ],
     [
-      'agent-strategy',
-      { 'package-ids': '["junjiem/mcp_see_agent"]' },
-      '/integrations/agent-strategy?package-ids=%5B%22junjiem%2Fmcp_see_agent%22%5D',
-    ],
-    [
       'trigger',
       {
         tab: 'plugins',
@@ -95,14 +89,6 @@ describe('plugin routes', () => {
   )
 
   it.each([
-    [
-      {
-        category: 'agent-strategy',
-        'package-ids': '["junjiem/mcp_see_agent"]',
-        source: 'https://marketplace.dify.ai',
-      },
-      '/integrations/agent-strategy?package-ids=%5B%22junjiem%2Fmcp_see_agent%22%5D',
-    ],
     [
       {
         tab: 'trigger',

@@ -575,13 +575,13 @@ describe('PluginPage Component', () => {
     it('should redirect supported plugin categories to integrations before opening the modal', async () => {
       const mockSetInstallState = vi.fn()
       vi.mocked(usePluginInstallation).mockReturnValue([
-        { packageId: 'junjiem/mcp_see_agent:0.2.4@test', bundleInfo: null },
+        { packageId: 'langgenius/telegram_trigger:0.2.4@test', bundleInfo: null },
         mockSetInstallState,
       ])
 
       vi.mocked(fetchManifestFromMarketPlace).mockResolvedValue({
         data: {
-          plugin: { org: 'junjiem', name: 'mcp_see_agent', category: 'agent-strategy' },
+          plugin: { org: 'langgenius', name: 'telegram_trigger', category: 'trigger' },
           version: { version: '0.2.4' },
         },
       } as unknown as Awaited<ReturnType<typeof fetchManifestFromMarketPlace>>)
@@ -590,7 +590,7 @@ describe('PluginPage Component', () => {
 
       await waitFor(() => {
         expect(mockRouterReplace).toHaveBeenCalledWith(
-          '/integrations/agent-strategy?package-ids=%5B%22junjiem%2Fmcp_see_agent%3A0.2.4%40test%22%5D',
+          '/integrations/trigger?package-ids=%5B%22langgenius%2Ftelegram_trigger%3A0.2.4%40test%22%5D',
         )
       })
       expect(screen.queryByTestId('install-marketplace-modal')).not.toBeInTheDocument()

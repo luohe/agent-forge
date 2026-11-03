@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/client'
 import { categoryKeys, tagKeys } from './constants'
-import { PluginCategoryEnum, PluginSource } from './types'
+import { PluginSource } from './types'
 
 export type Tag = {
   name: TagKey
@@ -58,14 +58,6 @@ export const useCategories = (isSingle?: boolean) => {
 
   const categories = useMemo(() => {
     return categoryKeys.map((category) => {
-      if (category === PluginCategoryEnum.agent) {
-        return {
-          name: PluginCategoryEnum.agent,
-          label: isSingle
-            ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
-            : t(($) => $['category.agents'], { ns: 'plugin' }),
-        }
-      }
       return {
         name: category,
         label: isSingle

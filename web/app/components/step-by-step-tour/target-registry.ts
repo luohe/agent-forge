@@ -46,7 +46,6 @@ export const STEP_BY_STEP_TOUR_TARGETS = {
   integrationSwaggerToolGrid: 'step-by-step-tour-integration-swagger-tool-grid',
   integrationDataSourceFirstCard: 'step-by-step-tour-integration-data-source-first-card',
   integrationTriggerGrid: 'step-by-step-tour-integration-trigger-grid',
-  integrationAgentStrategyEmpty: 'step-by-step-tour-integration-agent-strategy-empty',
   integrationExtensionGrid: 'step-by-step-tour-integration-extension-grid',
   integrationCustomEndpointEmpty: 'step-by-step-tour-integration-custom-endpoint-empty',
 } as const

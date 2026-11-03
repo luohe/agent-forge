@@ -46,7 +46,6 @@ const headerDescriptionDocPaths = {
   'custom-endpoint': '/develop-plugin/dev-guides-and-walkthroughs/endpoint',
   trigger: '/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin',
   extension: '/use-dify/workspace/api-extension/api-extension',
-  'agent-strategy': '/develop-plugin/dev-guides-and-walkthroughs/agent-strategy-plugin',
 } satisfies Partial<Record<IntegrationSection, DocPathWithoutLang>>
 
 type DescriptionWithLearnMoreProps = {

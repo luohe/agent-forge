@@ -199,7 +199,6 @@ export const getMarketplaceListCondition = (pluginType: string) => {
   if (
     [
       PluginCategoryEnum.tool,
-      PluginCategoryEnum.agent,
       PluginCategoryEnum.model,
       PluginCategoryEnum.datasource,
       PluginCategoryEnum.trigger,

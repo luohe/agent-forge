@@ -6,7 +6,6 @@ describe('isValidSettingsTab', () => {
     ['preferences', true],
     ['provider', true],
     ['mcp', true],
-    ['agent-strategy', true],
     ['invalid', false],
     [null, false],
   ])('validates %s', (tab, expected) => {

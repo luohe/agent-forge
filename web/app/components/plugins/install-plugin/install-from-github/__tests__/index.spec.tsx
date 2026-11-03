@@ -1384,7 +1384,7 @@ describe('Install Plugin Utils', () => {
         org: 'github-org',
         icon: 'icon.png',
         label: {} as PluginManifestInMarket['label'],
-        category: PluginCategoryEnum.agent,
+        category: PluginCategoryEnum.trigger,
         version: '0.1.0',
         latest_version: '0.2.0',
         brief: {} as PluginManifestInMarket['brief'],

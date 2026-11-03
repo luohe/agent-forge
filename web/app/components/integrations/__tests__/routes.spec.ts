@@ -18,7 +18,6 @@ describe('integration routes', () => {
       'data-source': '/integrations/data-source',
       'custom-endpoint': '/integrations/custom-endpoint',
       trigger: '/integrations/trigger',
-      'agent-strategy': '/integrations/agent-strategy',
       extension: '/integrations/extension',
     })
     expect(buildIntegrationPath('custom-tool')).toBe('/integrations/tools/api')
@@ -34,7 +33,6 @@ describe('integration routes', () => {
       'data-source': '/plugins/datasource',
       'custom-endpoint': '/plugins/extension',
       trigger: '/plugins/trigger',
-      'agent-strategy': '/plugins/agent-strategy',
       extension: '/plugins/extension',
     })
     expect(buildMarketplaceUrlPathByIntegrationSection('provider')).toBe('/plugins/model')
@@ -59,12 +57,7 @@ describe('integration routes', () => {
     [['data-source'], { type: 'section', section: 'data-source' }],
     [['custom-endpoint'], { type: 'section', section: 'custom-endpoint' }],
     [['trigger'], { type: 'section', section: 'trigger' }],
-    [['agent-strategy'], { type: 'section', section: 'agent-strategy' }],
     [['extension'], { type: 'section', section: 'extension' }],
-    [
-      ['agent-strategy', 'plugins'],
-      { type: 'redirect', destination: '/integrations/agent-strategy' },
-    ],
     [['trigger', 'plugins'], { type: 'redirect', destination: '/integrations/trigger' }],
     [
       ['tools', 'built-in', 'plugins'],
@@ -94,17 +87,6 @@ describe('integration routes', () => {
     ).toEqual({
       type: 'redirect',
       destination: '/integrations/tools/api?q=slack&tags=a&tags=b',
-    })
-  })
-
-  it('preserves marketplace install query params when redirecting nested marketplace callbacks', () => {
-    expect(
-      getIntegrationRouteTargetBySlug(['agent-strategy', 'plugins'], {
-        'package-ids': '["junjiem/mcp_see_agent"]',
-      }),
-    ).toEqual({
-      type: 'redirect',
-      destination: '/integrations/agent-strategy?package-ids=%5B%22junjiem%2Fmcp_see_agent%22%5D',
     })
   })
 

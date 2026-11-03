@@ -14,7 +14,6 @@ import { useCallback, useEffect } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ReadmeEntrance } from '../readme-panel/entrance'
 import ActionList from './action-list'
-import AgentStrategyList from './agent-strategy-list'
 import DatasourceActionList from './datasource-action-list'
 import DetailHeader from './detail-header'
 import EndpointList from './endpoint-list'
@@ -102,9 +101,6 @@ const PluginDetailPanel: FC<Props> = ({
                           </>
                         )}
                         {!!detail.declaration.tool && <ActionList detail={detail} />}
-                        {!!detail.declaration.agent_strategy && (
-                          <AgentStrategyList detail={detail} />
-                        )}
                         {!!detail.declaration.endpoint && <EndpointList detail={detail} />}
                         {!!detail.declaration.model && <ModelList detail={detail} />}
                         {!!detail.declaration.datasource && (

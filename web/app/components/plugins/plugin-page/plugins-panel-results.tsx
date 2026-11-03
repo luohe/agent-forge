@@ -67,7 +67,6 @@ type PluginsPanelResultsProps = {
   hasToolMarketplacePanel: boolean
   hasVisibleBuiltinTools: boolean
   hasVisiblePlugins: boolean
-  isAgentStrategyIntegrationPage: boolean
   isFetching: boolean
   isLastPage: boolean
   keywords: string
@@ -91,7 +90,6 @@ const PluginsPanelResults = ({
   hasToolMarketplacePanel,
   hasVisibleBuiltinTools,
   hasVisiblePlugins,
-  isAgentStrategyIntegrationPage,
   isFetching,
   isLastPage,
   keywords,
@@ -115,9 +113,7 @@ const PluginsPanelResults = ({
         className="overscroll-contain"
         role={scrollAreaLabel ? 'region' : undefined}
       >
-        <ScrollAreaContent
-          className={cn('flex min-h-full flex-col', isAgentStrategyIntegrationPage && 'pt-2')}
-        >
+        <ScrollAreaContent className={'flex min-h-full flex-col'}>
           {(hasVisiblePlugins || hasVisibleBuiltinTools) && (
             <List
               pluginList={filteredList}

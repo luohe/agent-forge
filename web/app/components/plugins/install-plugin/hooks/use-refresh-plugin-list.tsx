@@ -11,7 +11,6 @@ import {
   useInvalidateCheckInstalled,
   useInvalidateInstalledPluginList,
 } from '@/service/use-plugins'
-import { useInvalidateStrategyProviders } from '@/service/use-strategy'
 import {
   useInvalidateAllBuiltInTools,
   useInvalidateAllToolProviders,
@@ -48,8 +47,6 @@ const useRefreshPluginList = () => {
   const invalidateAllDataSources = useInvalidDataSourceList()
 
   const invalidateDataSourceListAuth = useInvalidDataSourceListAuth()
-
-  const invalidateStrategyProviders = useInvalidateStrategyProviders()
 
   const invalidateAllTriggerPlugins = useInvalidateAllTriggerPlugins()
 
@@ -92,10 +89,6 @@ const useRefreshPluginList = () => {
         refetchTTSModelList()
         SYSTEM_MODEL_TYPES.forEach((type) => invalidateDefaultModel(type))
       }
-
-      // agent select
-      if ((manifest && PluginCategoryEnum.agent.includes(manifest.category)) || refreshAllType)
-        invalidateStrategyProviders()
     },
   }
 }

@@ -23,7 +23,6 @@ type Props = Readonly<{
 type CategoryTarget = {
   labelKey:
     | 'menus.tools'
-    | 'settings.agentStrategy'
     | 'settings.dataSource'
     | 'settings.extension'
     | 'settings.provider'
@@ -47,10 +46,6 @@ const categoryTargetMap: Partial<Record<PluginCategoryEnum, CategoryTarget>> = {
   [PluginCategoryEnum.trigger]: {
     labelKey: 'settings.trigger',
     path: buildIntegrationPath('trigger'),
-  },
-  [PluginCategoryEnum.agent]: {
-    labelKey: 'settings.agentStrategy',
-    path: buildIntegrationPath('agent-strategy'),
   },
   [PluginCategoryEnum.extension]: {
     labelKey: 'settings.extension',

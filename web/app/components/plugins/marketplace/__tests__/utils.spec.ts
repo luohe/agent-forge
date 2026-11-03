@@ -149,11 +149,6 @@ describe('getMarketplaceListCondition', () => {
     expect(getMarketplaceListCondition(PluginCategoryEnum.model)).toBe('category=model')
   })
 
-  it('should return category condition for agent', async () => {
-    const { getMarketplaceListCondition } = await import('../utils')
-    expect(getMarketplaceListCondition(PluginCategoryEnum.agent)).toBe('category=agent-strategy')
-  })
-
   it('should return category condition for datasource', async () => {
     const { getMarketplaceListCondition } = await import('../utils')
     expect(getMarketplaceListCondition(PluginCategoryEnum.datasource)).toBe('category=datasource')
@@ -200,7 +195,7 @@ describe('getMarketplaceListFilterType', () => {
     const { getMarketplaceListFilterType } = await import('../utils')
     expect(getMarketplaceListFilterType(PLUGIN_TYPE_SEARCH_MAP.tool)).toBe('plugin')
     expect(getMarketplaceListFilterType(PLUGIN_TYPE_SEARCH_MAP.model)).toBe('plugin')
-    expect(getMarketplaceListFilterType(PLUGIN_TYPE_SEARCH_MAP.agent)).toBe('plugin')
+    expect(getMarketplaceListFilterType(PLUGIN_TYPE_SEARCH_MAP.trigger)).toBe('plugin')
   })
 })
 

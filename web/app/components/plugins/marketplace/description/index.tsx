@@ -204,10 +204,6 @@ const Description = ({
             {t(($) => $['category.triggers'])}
           </span>
           ,
-          <span className="relative z-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-            {t(($) => $['category.agents'])}
-          </span>
-          ,
           <span className="relative z-1 mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
             {t(($) => $['category.extensions'])}
           </span>

@@ -32,7 +32,6 @@ const mockCategoriesMap: Record<string, { label: string }> = {
   tool: { label: 'Tool' },
   model: { label: 'Model' },
   extension: { label: 'Extension' },
-  'agent-strategy': { label: 'Agent' },
   datasource: { label: 'Datasource' },
   trigger: { label: 'Trigger' },
   bundle: { label: 'Bundle' },
@@ -886,7 +885,6 @@ describe('PluginMutationModal', () => {
       { category: PluginCategoryEnum.tool, label: 'Tool' },
       { category: PluginCategoryEnum.model, label: 'Model' },
       { category: PluginCategoryEnum.extension, label: 'Extension' },
-      { category: PluginCategoryEnum.agent, label: 'Agent' },
       { category: PluginCategoryEnum.datasource, label: 'Datasource' },
       { category: PluginCategoryEnum.trigger, label: 'Trigger' },
     ]

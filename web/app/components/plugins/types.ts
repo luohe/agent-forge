@@ -9,7 +9,6 @@ export enum PluginCategoryEnum {
   tool = 'tool',
   model = 'model',
   extension = 'extension',
-  agent = 'agent-strategy',
   datasource = 'datasource',
   trigger = 'trigger',
 }
@@ -93,6 +92,16 @@ export type PluginTriggerSubscriptionConstructor = {
   credentials_schema: CredentialsSchema[]
   oauth_schema: OauthSchema
   parameters: ParametersSchema[]
+}
+
+type Identity = {
+  author: string
+  name: string
+  label: Record<Locale, string>
+  description: Record<Locale, string>
+  icon: string
+  icon_dark?: string
+  tags: string[]
 }
 
 type PluginTriggerDefinition = {
@@ -508,68 +517,6 @@ export type VersionProps = {
   toInstallVersion: string
 }
 
-export type StrategyParamItem = {
-  name: string
-  label: Record<Locale, string>
-  help: Record<Locale, string>
-  placeholder: Record<Locale, string>
-  type: string
-  scope: string
-  required: boolean
-  default: any
-  options: any[]
-  template: {
-    enabled: boolean
-  }
-  auto_generate: {
-    type: string
-  }
-}
-
-export type StrategyDetail = {
-  identity: {
-    author: string
-    name: string
-    icon: string
-    label: Record<Locale, string>
-    provider: string
-  }
-  parameters: StrategyParamItem[]
-  description: Record<Locale, string>
-  output_schema: Record<string, any>
-  features: AgentFeature[]
-}
-
-const AgentFeature = {
-  HISTORY_MESSAGES: 'history-messages',
-} as const
-
-type AgentFeature = (typeof AgentFeature)[keyof typeof AgentFeature]
-
-type Identity = {
-  author: string
-  name: string
-  label: Record<Locale, string>
-  description: Record<Locale, string>
-  icon: string
-  icon_dark?: string
-  tags: string[]
-}
-
-type StrategyDeclaration = {
-  identity: Identity
-  plugin_id: string
-  strategies: StrategyDetail[]
-}
-
 export type PluginMeta = {
   version: string // the version of dify sdk
-}
-
-export type StrategyPluginDetail = {
-  provider: string
-  plugin_unique_identifier: string
-  plugin_id: string
-  declaration: StrategyDeclaration
-  meta: PluginMeta
 }

@@ -9,7 +9,6 @@ const PACKAGE_IDS_SEARCH_PARAM = 'package-ids'
 
 const integrationPluginPathByTab = new Map<string, string>([
   ['trigger', '/integrations/trigger'],
-  ['agent-strategy', '/integrations/agent-strategy'],
   ['extension', '/integrations/extension'],
 ])
 
@@ -18,7 +17,6 @@ const integrationPluginPathByInstallCategory = new Map<string, string>([
   ['tool', '/integrations/tools/built-in'],
   ['datasource', '/integrations/data-source'],
   ['trigger', '/integrations/trigger'],
-  ['agent-strategy', '/integrations/agent-strategy'],
   ['extension', '/integrations/extension'],
 ])
 

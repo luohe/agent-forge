@@ -127,7 +127,6 @@ describe('PluginCategoryPage', () => {
   it.each([
     [PluginCategoryEnum.tool, true],
     [PluginCategoryEnum.trigger, true],
-    [PluginCategoryEnum.agent, true],
     [PluginCategoryEnum.extension, true],
   ])('sets drop install availability for %s', (category, enabled) => {
     render(<PluginCategoryPage category={category} />)
@@ -164,7 +163,7 @@ describe('PluginCategoryPage', () => {
   it('disables drop install when local packages are restricted', () => {
     mockPluginInstallationPermission.restrict_to_marketplace_only = true
 
-    render(<PluginCategoryPage category={PluginCategoryEnum.agent} />)
+    render(<PluginCategoryPage category={PluginCategoryEnum.tool} />)
 
     expect(mockUseUploader).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -174,7 +173,7 @@ describe('PluginCategoryPage', () => {
   })
 
   it('disables panel and drop installs when install permission is unavailable', () => {
-    render(<PluginCategoryPage canInstall={false} category={PluginCategoryEnum.agent} />)
+    render(<PluginCategoryPage canInstall={false} category={PluginCategoryEnum.tool} />)
 
     expect(screen.getByTestId('plugins-panel')).toHaveAttribute('data-can-install', 'false')
     expect(mockUseUploader).toHaveBeenCalledWith(
@@ -196,7 +195,7 @@ describe('PluginCategoryPage', () => {
       <PluginCategoryPage
         canInstall={false}
         isInstallPermissionLoading
-        category={PluginCategoryEnum.agent}
+        category={PluginCategoryEnum.tool}
       />,
     )
 
@@ -216,7 +215,7 @@ describe('PluginCategoryPage', () => {
       mockSetInstallState,
     ])
 
-    render(<PluginCategoryPage canInstall={false} category={PluginCategoryEnum.agent} />)
+    render(<PluginCategoryPage canInstall={false} category={PluginCategoryEnum.tool} />)
 
     await waitFor(() => {
       expect(mockSetInstallState).toHaveBeenCalledWith(null)
@@ -281,7 +280,7 @@ describe('PluginCategoryPage', () => {
   })
 
   it('ignores dropped files when install permission is unavailable', () => {
-    render(<PluginCategoryPage canInstall={false} category={PluginCategoryEnum.agent} />)
+    render(<PluginCategoryPage canInstall={false} category={PluginCategoryEnum.tool} />)
 
     const uploaderOptions = mockUseUploader.mock.calls[0]![0] as UploaderOptions
     act(() => {

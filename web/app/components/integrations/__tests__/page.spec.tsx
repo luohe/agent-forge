@@ -415,9 +415,6 @@ describe('IntegrationsPage', () => {
       navText.indexOf('plugin.categorySingle.trigger'),
     )
     expect(navText.indexOf('plugin.categorySingle.trigger')).toBeLessThan(
-      navText.indexOf('plugin.categorySingle.agent'),
-    )
-    expect(navText.indexOf('plugin.categorySingle.agent')).toBeLessThan(
       navText.indexOf('plugin.categorySingle.extension'),
     )
     expect(navText.indexOf('plugin.categorySingle.extension')).toBeLessThan(
@@ -514,15 +511,6 @@ describe('IntegrationsPage', () => {
     )
 
     triggerView.unmount()
-    const agentStrategyView = renderIntegrationsPage({ section: 'agent-strategy' })
-
-    expect(screen.getByTestId('plugin-category-agent-strategy')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'plugin.categorySingle.agent' })).toHaveAttribute(
-      'href',
-      '/integrations/agent-strategy',
-    )
-
-    agentStrategyView.unmount()
     renderIntegrationsPage({ section: 'extension' })
 
     expect(screen.getByTestId('plugin-category-extension')).toBeInTheDocument()
@@ -907,12 +895,6 @@ describe('IntegrationsPage', () => {
       'common.extensionPage.description',
       'https://docs.dify.ai/en/self-host/use-dify/workspace/api-extension/api-extension',
     ],
-    [
-      'agent-strategy',
-      'plugin.categorySingle.agent',
-      'common.agentStrategyPage.description',
-      'https://docs.dify.ai/en/develop-plugin/dev-guides-and-walkthroughs/agent-strategy-plugin',
-    ],
   ] as const)('renders the %s header with a docs link', (section, title, description, href) => {
     renderIntegrationsPage({ section })
 
@@ -946,7 +928,6 @@ describe('IntegrationsPage', () => {
     ['data-source', 'common.dataSourcePage.description'],
     ['trigger', 'common.triggerPage.description'],
     ['extension', 'common.extensionPage.description'],
-    ['agent-strategy', 'common.agentStrategyPage.description'],
   ] as const)('renders an unbordered header for %s', (section, description) => {
     renderIntegrationsPage({ section })
 
@@ -955,7 +936,7 @@ describe('IntegrationsPage', () => {
     ).not.toHaveClass('border-b', 'border-divider-subtle')
   })
 
-  it.each(['builtin', 'trigger', 'extension', 'agent-strategy'] as const)(
+  it.each(['builtin', 'trigger', 'extension'] as const)(
     'renders plugin update settings action in the category toolbar for %s',
     (section) => {
       renderIntegrationsPage({ section })

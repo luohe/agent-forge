@@ -145,8 +145,6 @@ const normalizePluginCategory = (
       return PluginCategoryEnum.datasource
     case PluginCategoryEnum.trigger:
       return PluginCategoryEnum.trigger
-    case PluginCategoryEnum.agent:
-      return PluginCategoryEnum.agent
     case PluginCategoryEnum.extension:
       return PluginCategoryEnum.extension
   }

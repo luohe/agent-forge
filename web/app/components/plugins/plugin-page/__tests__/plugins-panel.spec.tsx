@@ -523,41 +523,6 @@ describe('PluginsPanel', () => {
     expect(screen.getByText('update setting')).toBeInTheDocument()
   })
 
-  it('uses the Figma agent strategy toolbar frame and renders the toolbar action', () => {
-    render(
-      <PluginsPanel
-        contentInset="compact"
-        fixedCategory={PluginCategoryEnum.agent}
-        toolbarAction={<button type="button">update setting</button>}
-      />,
-    )
-
-    expect(screen.getByTestId('filter-management-wrap').parentElement).toHaveClass(
-      'h-12',
-      'py-2',
-      'max-w-[1600px]',
-      'px-6',
-    )
-    expect(screen.getByTestId('filter-management-wrap').parentElement).not.toHaveClass(
-      'sticky',
-      'top-0',
-      'z-10',
-    )
-    expect(screen.getByTestId('filter-management-wrap').parentElement).toHaveClass(
-      'bg-components-panel-bg',
-    )
-    expect(screen.getByTestId('filter-management')).toHaveAttribute(
-      'data-hide-category-filter',
-      'true',
-    )
-    expect(screen.getByTestId('filter-management')).toHaveAttribute('data-hide-tag-filter', 'true')
-    expect(screen.getByText('update setting')).toBeInTheDocument()
-    expect(screen.getByTestId('empty-state')).toHaveAttribute(
-      'data-variant',
-      'integrationsAgentStrategy',
-    )
-  })
-
   it('passes install permission to the integration category empty state', () => {
     render(
       <PluginsPanel
@@ -641,11 +606,6 @@ describe('PluginsPanel', () => {
       STEP_BY_STEP_TOUR_TARGETS.integrationTriggerGrid,
     ],
     [
-      PluginCategoryEnum.agent,
-      'agent-plugin',
-      STEP_BY_STEP_TOUR_TARGETS.integrationAgentStrategyEmpty,
-    ],
-    [
       PluginCategoryEnum.extension,
       'extension-plugin',
       STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid,
@@ -671,7 +631,7 @@ describe('PluginsPanel', () => {
     mockState.filters.searchQuery = 'missing'
     mockPluginListWithLatestVersion.mockReturnValue([
       createPlugin('trigger-plugin', 'Trigger Plugin', [], PluginCategoryEnum.trigger),
-      createPlugin('agent-plugin', 'Agent Plugin', [], PluginCategoryEnum.agent),
+      createPlugin('extension-plugin', 'Extension Plugin', [], PluginCategoryEnum.extension),
     ])
 
     render(<PluginsPanel contentInset="compact" fixedCategory={PluginCategoryEnum.trigger} />)

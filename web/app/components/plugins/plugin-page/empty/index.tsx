@@ -42,13 +42,6 @@ const TriggerEmptyIcon = () => (
   <span aria-hidden className="i-custom-vender-integrations-trigger-active size-6 shrink-0" />
 )
 
-const AgentStrategyEmptyIcon = () => (
-  <span
-    aria-hidden
-    className="i-custom-vender-integrations-agent-strategy-active size-6 shrink-0"
-  />
-)
-
 const ExtensionEmptyIcon = () => (
   <span aria-hidden className="i-custom-vender-integrations-extension-active size-6 shrink-0" />
 )
@@ -58,11 +51,7 @@ type EmptyProps = {
   contentInset?: PluginPageContentInset
   installContextCategory?: PluginCategoryEnum
   onSwitchToMarketplace?: () => void
-  variant?:
-    | 'default'
-    | 'integrationsAgentStrategy'
-    | 'integrationsExtension'
-    | 'integrationsTrigger'
+  variant?: 'default' | 'integrationsExtension' | 'integrationsTrigger'
 }
 
 const Empty = ({
@@ -146,10 +135,8 @@ const Empty = ({
   const canInstallLocalPackage =
     canInstall && !plugin_installation_permission.restrict_to_marketplace_only
   const isIntegrationsTrigger = variant === 'integrationsTrigger'
-  const isIntegrationsAgentStrategy = variant === 'integrationsAgentStrategy'
   const isIntegrationsExtension = variant === 'integrationsExtension'
-  const isIntegrationsCategory =
-    isIntegrationsTrigger || isIntegrationsAgentStrategy || isIntegrationsExtension
+  const isIntegrationsCategory = isIntegrationsTrigger || isIntegrationsExtension
   const supportsDropInstall = isIntegrationsCategory
   const showDropInstallTip = supportsDropInstall && canInstallLocalPackage
   const contentFrameClassName = cn(
@@ -158,18 +145,14 @@ const Empty = ({
   )
   const emptyText = isIntegrationsTrigger
     ? t(($) => $['list.noTriggerFound'], { ns: 'plugin' })
-    : isIntegrationsAgentStrategy
-      ? t(($) => $['list.noAgentStrategyFound'], { ns: 'plugin' })
-      : isIntegrationsExtension
-        ? t(($) => $['list.noExtensionFound'], { ns: 'plugin' })
-        : text
+    : isIntegrationsExtension
+      ? t(($) => $['list.noExtensionFound'], { ns: 'plugin' })
+      : text
   const emptyTarget = isIntegrationsTrigger
     ? STEP_BY_STEP_TOUR_TARGETS.integrationTriggerGrid
-    : isIntegrationsAgentStrategy
-      ? STEP_BY_STEP_TOUR_TARGETS.integrationAgentStrategyEmpty
-      : isIntegrationsExtension
-        ? STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid
-        : undefined
+    : isIntegrationsExtension
+      ? STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid
+      : undefined
   const placeholderItemCount = isIntegrationsCategory ? 14 : 20
 
   return (
@@ -226,13 +209,7 @@ const Empty = ({
               >
                 {isIntegrationsCategory ? (
                   <span className="text-text-tertiary">
-                    {isIntegrationsAgentStrategy ? (
-                      <AgentStrategyEmptyIcon />
-                    ) : isIntegrationsExtension ? (
-                      <ExtensionEmptyIcon />
-                    ) : (
-                      <TriggerEmptyIcon />
-                    )}
+                    {isIntegrationsExtension ? <ExtensionEmptyIcon /> : <TriggerEmptyIcon />}
                   </span>
                 ) : (
                   <Group className="size-5 text-text-tertiary" />

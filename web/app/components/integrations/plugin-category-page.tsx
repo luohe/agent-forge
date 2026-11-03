@@ -46,7 +46,6 @@ const PluginCategoryPageContent = ({
   const supportsDropInstall =
     category === PluginCategoryEnum.tool ||
     category === PluginCategoryEnum.trigger ||
-    category === PluginCategoryEnum.agent ||
     category === PluginCategoryEnum.extension
   const canDropLocalPackage =
     canInstall && supportsDropInstall && !pluginInstallationPermission.restrict_to_marketplace_only

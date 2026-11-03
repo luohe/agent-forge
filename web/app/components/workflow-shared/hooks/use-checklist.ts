@@ -1,4 +1,3 @@
-import type { AgentNodeType } from '../nodes/agent/types'
 import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { KnowledgeBaseNodeType } from '../nodes/knowledge-base/types'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
@@ -32,7 +31,6 @@ import { useGetLanguage } from '@/context/i18n'
 import { useProviderContextSelector } from '@/context/provider-context'
 import { consoleQuery } from '@/service/client'
 import { fetchDatasets } from '@/service/datasets'
-import { useStrategyProviders } from '@/service/use-strategy'
 import {
   useAllBuiltInTools,
   useAllCustomTools,
@@ -144,7 +142,6 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
   const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
   const dataSourceList = useStore((s) => s.dataSourceList)
-  const { data: strategyProviders } = useStrategyProviders()
   const { data: triggerPlugins } = useAllTriggerPlugins()
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const getToolIcon = useGetToolIcon()
@@ -321,19 +318,13 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
 
       const toolIcon = getToolIcon(node!.data)
       if (node!.data.type === BlockEnum.Agent && !isAgentV2NodeData(node!.data)) {
-        const data = node!.data as AgentNodeType
-        const isReadyForCheckValid = !!strategyProviders
-        const provider = strategyProviders?.find(
-          (provider) => provider.declaration.identity.name === data.agent_strategy_provider_name,
-        )
-        const strategy = provider?.declaration.strategies?.find(
-          (s) => s.identity.name === data.agent_strategy_name,
-        )
+        // 旧 workflow Agent(v1)节点的策略校验数据源自 /agent-providers API 下线后已不可用,
+        // 按"未就绪"处理;整块将随旧 workflow 引擎残留一起清理。
         moreDataForCheckValid = {
-          provider,
-          strategy,
+          provider: undefined,
+          strategy: undefined,
           language,
-          isReadyForCheckValid,
+          isReadyForCheckValid: false,
         }
       } else {
         usedVars = getNodeUsedVars(node!).filter((v) => v.length > 0)
@@ -492,7 +483,6 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
     dataSourceList,
     triggerPlugins,
     getToolIcon,
-    strategyProviders,
     getCheckData,
     t,
     map,
@@ -517,7 +507,6 @@ export const useChecklistBeforePublish = () => {
   const queryClient = useQueryClient()
   const store = useStoreApi()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const { data: strategyProviders } = useStrategyProviders()
   const modelProviders = useProviderContextSelector((s) => s.modelProviders)
   const updateDatasetsDetail = useDatasetsDetailStore((s) => s.updateDatasetsDetail)
   const updateTimeRef = useRef(0)
@@ -665,19 +654,13 @@ export const useChecklistBeforePublish = () => {
         )
 
       if (node!.data.type === BlockEnum.Agent && !isAgentV2NodeData(node!.data)) {
-        const data = node!.data as AgentNodeType
-        const isReadyForCheckValid = !!strategyProviders
-        const provider = strategyProviders?.find(
-          (provider) => provider.declaration.identity.name === data.agent_strategy_provider_name,
-        )
-        const strategy = provider?.declaration.strategies?.find(
-          (s) => s.identity.name === data.agent_strategy_name,
-        )
+        // 旧 workflow Agent(v1)节点的策略校验数据源自 /agent-providers API 下线后已不可用,
+        // 按"未就绪"处理;整块将随旧 workflow 引擎残留一起清理。
         moreDataForCheckValid = {
-          provider,
-          strategy,
+          provider: undefined,
+          strategy: undefined,
           language,
-          isReadyForCheckValid,
+          isReadyForCheckValid: false,
         }
       } else {
         usedVars = getNodeUsedVars(node!).filter((v) => v.length > 0)
@@ -797,7 +780,6 @@ export const useChecklistBeforePublish = () => {
     language,
     getCheckData,
     queryClient,
-    strategyProviders,
     modelProviders,
     flowType,
   ])

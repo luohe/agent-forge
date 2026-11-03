@@ -27,7 +27,6 @@ vi.mock('../detail-header', () => ({
 }))
 
 vi.mock('../action-list', () => ({ default: () => <div>Actions</div> }))
-vi.mock('../agent-strategy-list', () => ({ default: () => <div>Agent strategies</div> }))
 vi.mock('../endpoint-list', () => ({ default: () => <div>Endpoints</div> }))
 vi.mock('../model-list', () => ({ default: () => <div>Models</div> }))
 vi.mock('../datasource-action-list', () => ({ default: () => <div>Data sources</div> }))
@@ -127,7 +126,6 @@ describe('PluginDetailPanel', () => {
 
   it.each([
     ['tool', { tool: {} }, 'Actions'],
-    ['agent strategy', { agent_strategy: {} }, 'Agent strategies'],
     ['endpoint', { endpoint: {} }, 'Endpoints'],
     ['model', { model: {} }, 'Models'],
     ['data source', { datasource: {} }, 'Data sources'],

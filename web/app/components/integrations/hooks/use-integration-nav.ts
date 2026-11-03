@@ -13,7 +13,6 @@ export type IntegrationHeader = {
 export const getPluginCategoryBySection = (section: IntegrationSection) => {
   if (section === 'builtin') return PluginCategoryEnum.tool
   if (section === 'trigger') return PluginCategoryEnum.trigger
-  if (section === 'agent-strategy') return PluginCategoryEnum.agent
   if (section === 'extension') return PluginCategoryEnum.extension
 }
 
@@ -89,12 +88,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationTriggerNav,
       },
       {
-        section: 'agent-strategy',
-        label: t(($) => $['categorySingle.agent'], { ns: 'plugin' }),
-        icon: 'i-custom-vender-integrations-agent-strategy',
-        iconClassName: 'h-[14.5px] w-[15.5px]',
-      },
-      {
         section: 'extension',
         label: t(($) => $['categorySingle.extension'], { ns: 'plugin' }),
         icon: 'i-custom-vender-integrations-extension',
@@ -146,11 +139,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         return {
           title: t(($) => $['categorySingle.extension'], { ns: 'plugin' }),
           description: t(($) => $['extensionPage.description'], { ns: 'common' }),
-        }
-      case 'agent-strategy':
-        return {
-          title: t(($) => $['categorySingle.agent'], { ns: 'plugin' }),
-          description: t(($) => $['agentStrategyPage.description'], { ns: 'common' }),
         }
       default:
         return null

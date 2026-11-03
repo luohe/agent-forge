@@ -80,10 +80,6 @@ const Marketplace = ({
               {t(($) => $['category.triggers'], { ns: 'plugin' })}
             </span>
             ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-              {t(($) => $['category.agents'], { ns: 'plugin' })}
-            </span>
-            ,
             <span className="relative mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.extensions'], { ns: 'plugin' })}
             </span>

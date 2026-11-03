@@ -27,7 +27,6 @@ export const categoryKeys = [
   PluginCategoryEnum.model,
   PluginCategoryEnum.tool,
   PluginCategoryEnum.datasource,
-  PluginCategoryEnum.agent,
   PluginCategoryEnum.extension,
   'bundle',
   PluginCategoryEnum.trigger,

@@ -197,45 +197,6 @@ describe('Empty Component', () => {
       )
     })
 
-    it('should render the Figma agent strategy empty layout at the shared center position', async () => {
-      // Arrange & Act
-      const { container } = render(
-        <Empty contentInset="compact" variant="integrationsAgentStrategy" />,
-      )
-      await flushEffects()
-
-      // Assert
-      expect(screen.getByText('plugin.list.noAgentStrategyFound')).toBeInTheDocument()
-      expect(screen.getByText('plugin.installModal.dropIntegrationToInstall')).toBeInTheDocument()
-      expect(container.querySelector('.i-ri-drag-drop-line')).toBeInTheDocument()
-      expect(container.firstElementChild).toHaveClass('bg-components-panel-bg')
-
-      expect(container.querySelector('.items-center')).toBeInTheDocument()
-      expect(container.querySelector('.-translate-y-7')).not.toBeInTheDocument()
-      expect(
-        container.querySelector('.i-custom-vender-integrations-agent-strategy-active'),
-      ).toHaveClass('size-6', 'shrink-0')
-    })
-
-    it('should anchor the agent strategy tour target to the empty state content instead of the grow root', async () => {
-      const { container } = render(
-        <Empty contentInset="compact" variant="integrationsAgentStrategy" />,
-      )
-      await flushEffects()
-
-      const selector = getStepByStepTourTargetSelector(
-        STEP_BY_STEP_TOUR_TARGETS.integrationAgentStrategyEmpty,
-      )
-      const target = document.querySelector<HTMLElement>(selector)
-
-      expect(container.firstElementChild).not.toHaveAttribute('data-step-by-step-tour-target')
-      expect(target).toContainElement(screen.getByText('plugin.list.noAgentStrategyFound'))
-      expect(target).toContainElement(screen.getByText('plugin.source.marketplace'))
-      expect(target).not.toContainElement(
-        screen.getByText('plugin.installModal.dropIntegrationToInstall'),
-      )
-    })
-
     it('should render the Figma extension empty layout with extension copy', async () => {
       // Arrange & Act
       const { container } = render(<Empty contentInset="compact" variant="integrationsExtension" />)

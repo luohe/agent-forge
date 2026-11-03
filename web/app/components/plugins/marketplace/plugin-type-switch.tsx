@@ -7,7 +7,6 @@ import {
   RiDatabase2Line,
   RiHammerLine,
   RiPuzzle2Line,
-  RiSpeakAiLine,
 } from '@remixicon/react'
 import { useSetAtom } from 'jotai'
 import { Fragment } from 'react'
@@ -54,11 +53,6 @@ const PluginTypeSwitch = ({ className, variant = 'default' }: PluginTypeSwitchPr
       value: PLUGIN_TYPE_SEARCH_MAP.datasource,
       text: t(($) => $['category.datasources'], { ns: 'plugin' }),
       icon: <RiDatabase2Line className={iconClassName} />,
-    },
-    {
-      value: PLUGIN_TYPE_SEARCH_MAP.agent,
-      text: t(($) => $['category.agents'], { ns: 'plugin' }),
-      icon: <RiSpeakAiLine className={iconClassName} />,
     },
     {
       value: PLUGIN_TYPE_SEARCH_MAP.trigger,

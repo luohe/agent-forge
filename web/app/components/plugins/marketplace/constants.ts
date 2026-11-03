@@ -11,7 +11,6 @@ export const PLUGIN_TYPE_SEARCH_MAP = {
   all: 'all',
   model: PluginCategoryEnum.model,
   tool: PluginCategoryEnum.tool,
-  agent: PluginCategoryEnum.agent,
   extension: PluginCategoryEnum.extension,
   datasource: PluginCategoryEnum.datasource,
   trigger: PluginCategoryEnum.trigger,

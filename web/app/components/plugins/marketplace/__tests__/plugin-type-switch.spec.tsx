@@ -32,7 +32,6 @@ describe('PluginTypeSwitch', () => {
     expect(screen.getByText('category.models')).toBeInTheDocument()
     expect(screen.getByText('category.tools')).toBeInTheDocument()
     expect(screen.getByText('category.datasources')).toBeInTheDocument()
-    expect(screen.getByText('category.agents')).toBeInTheDocument()
     expect(screen.getByText('category.triggers')).toBeInTheDocument()
     expect(screen.getByText('category.extensions')).toBeInTheDocument()
     expect(screen.getByText('category.bundles')).toBeInTheDocument()

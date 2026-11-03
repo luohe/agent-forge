@@ -132,8 +132,6 @@ const IntegrationSectionRenderer = ({
       return <ApiBasedExtensionPage layout={renderScrollableLayout} />
     case 'trigger':
       return renderPluginCategoryPage(PluginCategoryEnum.trigger)
-    case 'agent-strategy':
-      return renderPluginCategoryPage(PluginCategoryEnum.agent)
     case 'extension':
       return renderPluginCategoryPage(PluginCategoryEnum.extension)
     default:

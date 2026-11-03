@@ -38,7 +38,6 @@ const ToolPicker: FC<Props> = ({
     { key: PLUGIN_TYPE_SEARCH_MAP.all, name: t(($) => $['category.all'], { ns: 'plugin' }) },
     { key: PLUGIN_TYPE_SEARCH_MAP.model, name: t(($) => $['category.models'], { ns: 'plugin' }) },
     { key: PLUGIN_TYPE_SEARCH_MAP.tool, name: t(($) => $['category.tools'], { ns: 'plugin' }) },
-    { key: PLUGIN_TYPE_SEARCH_MAP.agent, name: t(($) => $['category.agents'], { ns: 'plugin' }) },
     {
       key: PLUGIN_TYPE_SEARCH_MAP.extension,
       name: t(($) => $['category.extensions'], { ns: 'plugin' }),

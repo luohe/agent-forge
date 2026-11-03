@@ -76,13 +76,9 @@ const PluginsPanel = ({
   const setFilters = usePluginPageContext((v) => v.setFilters)
   const isToolIntegrationPage = fixedCategory === PluginCategoryEnum.tool
   const isTriggerIntegrationPage = fixedCategory === PluginCategoryEnum.trigger
-  const isAgentStrategyIntegrationPage = fixedCategory === PluginCategoryEnum.agent
   const isExtensionIntegrationPage = fixedCategory === PluginCategoryEnum.extension
   const isIntegrationCategoryPage =
-    isToolIntegrationPage ||
-    isTriggerIntegrationPage ||
-    isAgentStrategyIntegrationPage ||
-    isExtensionIntegrationPage
+    isToolIntegrationPage || isTriggerIntegrationPage || isExtensionIntegrationPage
   const supportsTagFilter = !fixedCategory || isToolIntegrationPage || isTriggerIntegrationPage
   const { data: enableMarketplace } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -182,27 +178,21 @@ const PluginsPanel = ({
   )
   const emptyVariant = isTriggerIntegrationPage
     ? 'integrationsTrigger'
-    : isAgentStrategyIntegrationPage
-      ? 'integrationsAgentStrategy'
-      : isExtensionIntegrationPage
-        ? 'integrationsExtension'
-        : 'default'
+    : isExtensionIntegrationPage
+      ? 'integrationsExtension'
+      : 'default'
   const scrollAreaLabel = isTriggerIntegrationPage
     ? t(($) => $['categorySingle.trigger'], { ns: 'plugin' })
-    : isAgentStrategyIntegrationPage
-      ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
-      : isExtensionIntegrationPage
-        ? t(($) => $['categorySingle.extension'], { ns: 'plugin' })
-        : isToolIntegrationPage
-          ? t(($) => $['categorySingle.tool'], { ns: 'plugin' })
-          : undefined
+    : isExtensionIntegrationPage
+      ? t(($) => $['categorySingle.extension'], { ns: 'plugin' })
+      : isToolIntegrationPage
+        ? t(($) => $['categorySingle.tool'], { ns: 'plugin' })
+        : undefined
   const resultTarget = isTriggerIntegrationPage
     ? STEP_BY_STEP_TOUR_TARGETS.integrationTriggerGrid
-    : isAgentStrategyIntegrationPage
-      ? STEP_BY_STEP_TOUR_TARGETS.integrationAgentStrategyEmpty
-      : isExtensionIntegrationPage
-        ? STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid
-        : undefined
+    : isExtensionIntegrationPage
+      ? STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid
+      : undefined
 
   const toolbar = (
     <div
@@ -255,7 +245,6 @@ const PluginsPanel = ({
               hasToolMarketplacePanel={hasToolMarketplacePanel}
               hasVisibleBuiltinTools={hasVisibleBuiltinTools}
               hasVisiblePlugins={hasVisiblePlugins}
-              isAgentStrategyIntegrationPage={isAgentStrategyIntegrationPage}
               isFetching={isFetching}
               isLastPage={isLastPage}
               keywords={filters.searchQuery}

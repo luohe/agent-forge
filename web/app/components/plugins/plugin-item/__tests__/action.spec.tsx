@@ -895,13 +895,7 @@ describe('Action Component', () => {
   describe('Prop Variations', () => {
     it('should handle all category types', () => {
       // Arrange
-      const categories = [
-        'tool',
-        'model',
-        'extension',
-        'agent-strategy',
-        'datasource',
-      ] as PluginCategoryEnum[]
+      const categories = ['tool', 'model', 'extension', 'datasource'] as PluginCategoryEnum[]
 
       categories.forEach((category) => {
         const props = createActionProps({

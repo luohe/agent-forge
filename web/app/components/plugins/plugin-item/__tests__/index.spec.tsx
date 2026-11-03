@@ -27,7 +27,6 @@ const mockCategoriesMap: Record<string, { name: string; label: string }> = {
   tool: { name: 'tool', label: 'Tools' },
   model: { name: 'model', label: 'Models' },
   extension: { name: 'extension', label: 'Extensions' },
-  'agent-strategy': { name: 'agent-strategy', label: 'Agents' },
   datasource: { name: 'datasource', label: 'Data Sources' },
 }
 vi.mock('../../hooks', () => ({
@@ -924,7 +923,6 @@ describe('PluginItem', () => {
         PluginCategoryEnum.tool,
         PluginCategoryEnum.model,
         PluginCategoryEnum.extension,
-        PluginCategoryEnum.agent,
         PluginCategoryEnum.datasource,
       ]
 

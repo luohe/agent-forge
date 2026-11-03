@@ -6,7 +6,6 @@ export const INTEGRATION_SECTION_VALUES = [
   'data-source',
   'custom-endpoint',
   'trigger',
-  'agent-strategy',
   'extension',
 ] as const
 
@@ -73,7 +72,6 @@ export const marketplaceUrlPathByIntegrationSection: Partial<Record<IntegrationS
   'data-source': '/plugins/datasource',
   'custom-endpoint': '/plugins/extension',
   trigger: '/plugins/trigger',
-  'agent-strategy': '/plugins/agent-strategy',
   extension: '/plugins/extension',
 }
 
@@ -85,7 +83,6 @@ export const integrationPathBySection: Record<IntegrationSection, string> = {
   'data-source': '/integrations/data-source',
   'custom-endpoint': '/integrations/custom-endpoint',
   trigger: '/integrations/trigger',
-  'agent-strategy': '/integrations/agent-strategy',
   extension: '/integrations/extension',
 }
 
@@ -183,8 +180,6 @@ export const getIntegrationRouteTargetBySlug = (
       return { type: 'section', section: 'custom-endpoint' }
     case 'trigger':
       return { type: 'section', section: 'trigger' }
-    case 'agent-strategy':
-      return { type: 'section', section: 'agent-strategy' }
     case 'extension':
       return { type: 'section', section: 'extension' }
     default:

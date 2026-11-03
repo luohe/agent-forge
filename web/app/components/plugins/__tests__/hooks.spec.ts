@@ -87,15 +87,15 @@ describe('useCategories', () => {
       const { result } = renderHook(() => useCategories())
 
       expect(result.current.categoriesMap.tool!.label).toBe('plugin.category.tools')
-      expect(result.current.categoriesMap['agent-strategy']!.label).toBe('plugin.category.agents')
+      expect(result.current.categoriesMap.datasource!.label).toBe('plugin.category.datasources')
     })
 
     it('should use singular labels when isSingle is true', () => {
       const { result } = renderHook(() => useCategories(true))
 
       expect(result.current.categoriesMap.tool!.label).toBe('plugin.categorySingle.tool')
-      expect(result.current.categoriesMap['agent-strategy']!.label).toBe(
-        'plugin.categorySingle.agent',
+      expect(result.current.categoriesMap.datasource!.label).toBe(
+        'plugin.categorySingle.datasource',
       )
     })
   })

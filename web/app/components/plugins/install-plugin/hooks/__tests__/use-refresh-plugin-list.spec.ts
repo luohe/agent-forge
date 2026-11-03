@@ -16,7 +16,6 @@ const mockInvalidateAllToolProviders = vi.fn()
 const mockInvalidateAllBuiltInTools = vi.fn()
 const mockInvalidateAllDataSources = vi.fn()
 const mockInvalidateDataSourceListAuth = vi.fn()
-const mockInvalidateStrategyProviders = vi.fn()
 const mockInvalidateAllTriggerPlugins = vi.fn()
 const mockInvalidateRAGRecommendedPlugins = vi.fn()
 
@@ -65,10 +64,6 @@ vi.mock('@/service/use-pipeline', () => ({
 
 vi.mock('@/service/use-datasource', () => ({
   useInvalidDataSourceListAuth: () => mockInvalidateDataSourceListAuth,
-}))
-
-vi.mock('@/service/use-strategy', () => ({
-  useInvalidateStrategyProviders: () => mockInvalidateStrategyProviders,
 }))
 
 vi.mock('@/service/use-triggers', () => ({
@@ -137,14 +132,6 @@ describe('useRefreshPluginList', () => {
     expect(mockInvalidateAllTriggerPlugins).toHaveBeenCalledTimes(1)
   })
 
-  it('should refresh strategy providers for agent category manifest', () => {
-    const { result } = renderHook(() => useRefreshPluginList())
-
-    result.current.refreshPluginList({ category: PluginCategoryEnum.agent } as never)
-
-    expect(mockInvalidateStrategyProviders).toHaveBeenCalledTimes(1)
-  })
-
   it('should refresh all types when refreshAllType is true', () => {
     const { result } = renderHook(() => useRefreshPluginList())
 
@@ -164,7 +151,6 @@ describe('useRefreshPluginList', () => {
     expect(mockRefetchSpeech2textModelList).toHaveBeenCalledTimes(1)
     expect(mockRefetchTTSModelList).toHaveBeenCalledTimes(1)
     expect(mockInvalidateDefaultModel).toHaveBeenCalledTimes(5)
-    expect(mockInvalidateStrategyProviders).toHaveBeenCalledTimes(1)
   })
 
   it('should not refresh category-specific lists when manifest is null', () => {
@@ -177,7 +163,6 @@ describe('useRefreshPluginList', () => {
     expect(mockRefreshModelProviders).not.toHaveBeenCalled()
     expect(mockInvalidateAllDataSources).not.toHaveBeenCalled()
     expect(mockInvalidateAllTriggerPlugins).not.toHaveBeenCalled()
-    expect(mockInvalidateStrategyProviders).not.toHaveBeenCalled()
   })
 
   it('should not refresh unrelated categories for a specific manifest', () => {
@@ -189,6 +174,5 @@ describe('useRefreshPluginList', () => {
     expect(mockRefreshModelProviders).not.toHaveBeenCalled()
     expect(mockInvalidateAllDataSources).not.toHaveBeenCalled()
     expect(mockInvalidateAllTriggerPlugins).not.toHaveBeenCalled()
-    expect(mockInvalidateStrategyProviders).not.toHaveBeenCalled()
   })
 })

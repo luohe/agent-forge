@@ -40,7 +40,7 @@ describe('Description', () => {
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('marketplace.empower')
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
-      /^marketplace\.discovercategory\.models,category\.tools,category\.datasources,category\.triggers,category\.agents,category\.extensionsmarketplace\.andcategory\.bundlesoperation\.inmarketplace\.difyMarketplace$/,
+      /^marketplace\.discovercategory\.models,category\.tools,category\.datasources,category\.triggers,category\.extensionsmarketplace\.andcategory\.bundlesoperation\.inmarketplace\.difyMarketplace$/,
     )
   })
 
@@ -49,7 +49,7 @@ describe('Description', () => {
     render(<Description />)
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
-      /^operation\.inmarketplace\.difyMarketplacemarketplace\.discovercategory\.models,category\.tools,category\.datasources,category\.triggers,category\.agents,category\.extensionsmarketplace\.andcategory\.bundles$/,
+      /^operation\.inmarketplace\.difyMarketplacemarketplace\.discovercategory\.models,category\.tools,category\.datasources,category\.triggers,category\.extensionsmarketplace\.andcategory\.bundles$/,
     )
   })
 
