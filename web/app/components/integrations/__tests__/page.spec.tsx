@@ -470,10 +470,8 @@ describe("IntegrationsPage", () => {
     expect(navText.indexOf("common.settings.dataSource")).toBeLessThan(
       navText.indexOf("plugin.categorySingle.trigger"),
     );
-    expect(navText.indexOf("plugin.categorySingle.trigger")).toBeLessThan(
-      navText.indexOf("plugin.categorySingle.extension"),
-    );
     expect(navText.indexOf("common.settings.customEndpoint")).toBe(-1);
+    expect(navText.indexOf("plugin.categorySingle.extension")).toBe(-1);
   });
 
   it("anchors step-by-step tour targets inside stable sidebar rows", () => {
@@ -570,8 +568,8 @@ describe("IntegrationsPage", () => {
 
     expect(screen.getByTestId("plugin-category-extension")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "plugin.categorySingle.extension" }),
-    ).toHaveAttribute("href", "/integrations/extension");
+      screen.queryByRole("link", { name: "plugin.categorySingle.extension" }),
+    ).not.toBeInTheDocument();
   });
 
   it.each([
@@ -1018,12 +1016,6 @@ describe("IntegrationsPage", () => {
       "common.triggerPage.description",
       "https://docs.dify.ai/en/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin",
     ],
-    [
-      "extension",
-      "plugin.categorySingle.extension",
-      "common.extensionPage.description",
-      "https://docs.dify.ai/en/self-host/use-dify/workspace/api-extension/api-extension",
-    ],
   ] as const)(
     "renders the %s header with a docs link",
     (section, title, description, href) => {
@@ -1039,6 +1031,23 @@ describe("IntegrationsPage", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("renders the extension header with a docs link without a sidebar entry", () => {
+    renderIntegrationsPage({ section: "extension" });
+
+    expect(screen.getAllByText("plugin.categorySingle.extension")).toHaveLength(
+      1,
+    );
+    expect(
+      screen.getByText("common.extensionPage.description"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /common\.modelProvider\.learnMore/i }),
+    ).toHaveAttribute(
+      "href",
+      "https://docs.dify.ai/en/self-host/use-dify/workspace/api-extension/api-extension",
+    );
+  });
 
   it("renders the workflow as tool header with a docs link", () => {
     renderIntegrationsPage({ section: "workflow-tool" });

@@ -151,6 +151,11 @@ export default function IntegrationsPage({
     secondaryItems,
     toolItems,
   } = useIntegrationNav(section);
+  // Extension entry hidden until plugin reverse-invocation to the Agent runtime
+  // ships; see docs/action/需求开发/01-需求池/plugin-reverse-invoke-app.md
+  const visibleSecondaryItems = secondaryItems.filter(
+    (item) => item.section !== "extension",
+  );
   const isToolSection = Boolean(toolCategoryBySection[section]);
   const [isToolsExpanded, setIsToolsExpanded] = useState(isToolSection);
   useEffect(() => {
@@ -330,7 +335,7 @@ export default function IntegrationsPage({
               onSelect={onSectionChange}
               section={section}
             />
-            {secondaryItems.map((item) => (
+            {visibleSecondaryItems.map((item) => (
               <IntegrationSidebarNavItem
                 key={item.label}
                 item={item}
