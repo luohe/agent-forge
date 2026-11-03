@@ -57,6 +57,10 @@ class Storage:
                 from extensions.storage.huawei_obs_storage import HuaweiObsStorage
 
                 return HuaweiObsStorage
+            case StorageType.JDCLOUD_OSS:
+                from extensions.storage.jdcloud_oss_storage import JDCloudOSSStorage
+
+                return JDCloudOSSStorage
             case StorageType.BAIDU_OBS:
                 from extensions.storage.baidu_obs_storage import BaiduObsStorage
 

@@ -95,6 +95,29 @@ systemctl daemon-reload && systemctl enable --now agent-node
 | `web` / `db_*` / `redis` / `plugin_daemon` / `nginx` / `ssrf_proxy` / `certbot` | — | 是 | 基础设施 |
 | 向量库(pgvector/weaviate/milvus…) | — | 按 `VECTOR_STORE` | profile 门控,按需启一个 |
 
+## 对象存储配置(含京东云 OSS)
+
+默认 `STORAGE_TYPE=opendal`(本地 fs)。切换到云对象存储时的环境变量注入信道:
+
+- `api` / `worker` / `worker_beat`:经 `env_file: docker/envs/core-services/shared.env` 注入。
+- `agent_node` 单机部署:经 compose `${...}` 从 `docker/.env` 透传同名变量。
+
+京东云 OSS 专属后端 `jdcloud-oss`(S3 兼容协议,复用 boto3 依赖,不引入京东云 SDK):
+
+```bash
+# docker/envs/core-services/shared.env(agent_node 则填 docker/.env)
+STORAGE_TYPE=jdcloud-oss
+JDCLOUD_OSS_ACCESS_KEY=<京东云 AccessKey>      # secrets 段已有占位
+JDCLOUD_OSS_SECRET_KEY=<京东云 SecretKey>
+JDCLOUD_OSS_BUCKET_NAME=<bucket>
+JDCLOUD_OSS_REGION=cn-north-1                  # 默认 cn-north-1
+JDCLOUD_OSS_ENDPOINT=                          # 留空自动推导 https://oss.<region>.jcloudcs.com;内网改 *.internal.jcloudcs.com
+JDCLOUD_OSS_ADDRESS_STYLE=path                 # JD Cloud 用 path 最稳
+JDCLOUD_OSS_PATH=                              # 可选:桶内统一前缀
+```
+
+注意:bucket 建议在京东云控制台预建;启动时 `head_bucket` 返回 404 才会尝试自动建(403 静默放行)。插件存储(`PLUGIN_STORAGE_TYPE`)独立,不随 `STORAGE_TYPE` 切换。
+
 ## 风险与注意
 
 - **改 compose/nginx/env/healthcheck/启动命令**时,说明兼容性与部署风险;变更后先用 `docker compose config` 只读验证,不直接上生产。

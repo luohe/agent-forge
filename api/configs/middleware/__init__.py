@@ -14,6 +14,7 @@ from .storage.baidu_obs_storage_config import BaiduOBSStorageConfig
 from .storage.clickzetta_volume_storage_config import ClickZettaVolumeStorageConfig
 from .storage.google_cloud_storage_config import GoogleCloudStorageConfig
 from .storage.huawei_obs_storage_config import HuaweiCloudOBSStorageConfig
+from .storage.jdcloud_oss_storage_config import JDCloudOSSStorageConfig
 from .storage.oci_storage_config import OCIStorageConfig
 from .storage.opendal_storage_config import OpenDALStorageConfig
 from .storage.supabase_storage_config import SupabaseStorageConfig
@@ -59,6 +60,7 @@ _VALID_STORAGE_TYPE = Literal[
     "clickzetta-volume",
     "google-storage",
     "huawei-obs",
+    "jdcloud-oss",
     "oci-storage",
     "tencent-cos",
     "volcengine-tos",
@@ -71,8 +73,8 @@ class StorageConfig(BaseSettings):
     STORAGE_TYPE: _VALID_STORAGE_TYPE = Field(
         description="Type of storage to use."
         " Options: 'opendal', '(deprecated) local', 's3', 'aliyun-oss', 'azure-blob', 'baidu-obs', "
-        "'clickzetta-volume', 'google-storage', 'huawei-obs', 'oci-storage', 'tencent-cos', "
-        "'volcengine-tos', 'supabase'. Default is 'opendal'.",
+        "'clickzetta-volume', 'google-storage', 'huawei-obs', 'jdcloud-oss', 'oci-storage', "
+        "'tencent-cos', 'volcengine-tos', 'supabase'. Default is 'opendal'.",
         default=cast(_VALID_STORAGE_TYPE, "opendal"),
     )
 
@@ -367,6 +369,7 @@ class MiddlewareConfig(
     ClickZettaVolumeStorageConfig,
     GoogleCloudStorageConfig,
     HuaweiCloudOBSStorageConfig,
+    JDCloudOSSStorageConfig,
     OCIStorageConfig,
     OpenDALStorageConfig,
     S3StorageConfig,

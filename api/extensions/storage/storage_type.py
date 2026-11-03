@@ -8,6 +8,7 @@ class StorageType(StrEnum):
     CLICKZETTA_VOLUME = "clickzetta-volume"
     GOOGLE_STORAGE = "google-storage"
     HUAWEI_OBS = "huawei-obs"
+    JDCLOUD_OSS = "jdcloud-oss"
     LOCAL = "local"
     OCI_STORAGE = "oci-storage"
     OPENDAL = "opendal"
