@@ -1,4 +1,4 @@
-> 状态: 评审中 | 日期: 2026-11-03 | 调研负责人: Claude Code
+> 状态: 已确认 | 日期: 2026-11-03 | 调研负责人: Claude Code
 
 # Agent Workspace 持久化方向选型 — 决策记录
 
@@ -8,9 +8,8 @@
 - 上游约束 ADR: [ADR-1 会话持久化从对象存储 SessionStore 转为节点本地文件](./claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-1会话持久化从对象存储-sessionstore-转为节点本地文件)、[ADR-2 App 绑定节点](./claude-agent-sdk-client-migration-app-runtime-decisions.md#adr-2app-绑定节点每-app-一个容器替代全局共享-worker--跨-worker-恢复)
 - 对象存储后端: 本仓库 [jdcloud-oss storage](../../../api/extensions/storage/jdcloud_oss_storage.py)(commit `b2739cdb` / `4059970d`)
 - 节点承载与隔离: [agent-node-placement PRD](../02-PRD/agent-node-placement.md)、[App 容器运行时架构](../04-架构设计/claude-agent-sdk-client-migration-app-runtime-architecture.md)
-- 待关联: PRD/TRD 创建后按 [决策记录 CLAUDE.md](./CLAUDE.md) 回链本文档
-
-待关联提醒：本 ADR 先于 PRD 落成。一旦 `02-PRD/agent-workspace-backup.md` 建立，在其中添加 “相关决策” 反向链接。
+- PRD: [agent-workspace-backup](../02-PRD/agent-workspace-backup.md)
+- TRD: [后端](../03-TRD/agent-workspace-backup-backend.md) / [前端](../03-TRD/agent-workspace-backup-frontend.md)
 
 ## 背景
 
