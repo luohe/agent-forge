@@ -94,7 +94,7 @@ class JdSsoConfig(BaseSettings):
     JD_SSO_LOGIN_URL: str = Field(default="https://ssa.jd.com/sso/login", description="SSO login page URL")
 ```
 
-`JD_SSO_ENABLED=true` 且 `JD_SSO_KEY/JD_SSO_TOKEN/JD_SSO_APP_URL` 任一为空 → 启动时报配置错(沿用 dify 既有 config validation 模式)。
+`JD_SSO_ENABLED=true` 但 `KEY/TOKEN/APP_URL` 任一为空 → **优雅降级**(决策 D-7):服务正常启动;`SystemFeature.enable_jd_sso_login === false`(由后端 `JD_SSO_ENABLED and KEY and TOKEN and APP_URL` 四元组判定,见 backend TRD §3.5);sso.py 端点调用返回 400;前端按钮不出现——JD SSO 是可选登录方式而非平台运行依赖,配置错误不砸整站。启动 `WARNING` 日志一行(不带明文凭证)提示管理员"JD SSO enabled but missing credentials"。
 
 ### FR-2 验票 Gateway(单一职责)
 

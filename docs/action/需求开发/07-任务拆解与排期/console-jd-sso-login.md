@@ -76,10 +76,13 @@
 ### B1. `AuthConfig` 配置扩展(0.25d)
 
 - [ ] B1.1 [api/configs/feature/__init__.py](../../../api/configs/feature/__init__.py) `AuthConfig` 类追加 6 个 `JD_SSO_*` 字段(backend TRD §3.1 字段表)
-- [ ] B1.2 启动期校验:`JD_SSO_ENABLED=true` 且 `KEY/TOKEN/APP_URL` 任一空 → 启动 raise(沿用 dify 既有 config validation 模式)
+- [ ] B1.2 缺配行为(决策 D-7 优雅降级):`JD_SSO_ENABLED=true` 且 `KEY/TOKEN/APP_URL` 任一空 → **不 raise**,启动时 `logger.warning('JD SSO enabled but missing KEY/TOKEN/APP_URL')`(**不带明文凭证**);`SystemFeature.enable_jd_sso_login` 由四元组判定返 `false`(backend TRD §3.5);sso.py 端点统一 400
 - [ ] B1.3 `.env.example` 增量 6 键 + 注释(不移除其他)
 - [ ] B1.4 `docker/.env.example`(若存在)同步增量
-- [ ] B1.5 **单测落点**:`api/tests/unit_tests/configs/` 下新建或并入既有 config 测试文件;`JD_SSO_ENABLED=true+任一 KEY 空` → 启动 raise;`JD_SSO_ENABLED=false` → 6 字段全默认,不 raise
+- [ ] B1.5 **单测落点**:`api/tests/unit_tests/configs/` 下新建或并入既有 config 测试文件:
+  - `JD_SSO_ENABLED=true+任一 KEY/TOKEN/APP_URL 空` → 默认值/读取路径**不 raise**,WARN log 一条且不含明文凭证
+  - `JD_SSO_ENABLED=false` → 6 字段全默认,零 WARN
+  - `JD_SSO_ENABLED=true+四项全配` → 配置正确加载,无 WARN
 
 **验收**: B1.5 单测通过;`uv run --project api python -c "from configs import dify_config; print(dify_config.JD_SSO_ENABLED)"` 缺省 False。
 
@@ -252,7 +255,7 @@
   - AC-1 老 ssa 用户首次 SSO 登录 → DB `account_integrates` 出现 `(account_id, 'jd_sso', username.lower())`
   - AC-2 全新用户 → `accounts + account_integrates + owner tenant` 三行新增;`is_allow_register=false` 时 302 register denied
   - AC-3 既有邮箱账号 email 匹配 → 绑定在同账号,`password` 不清空
-  - AC-4 `JD_SSO_ENABLED=true` 但缺 KEY → systemFeatures 返回 `enable_jd_sso_login=false`,前端按钮不出现,后端首次启动 raise
+  - AC-4 `JD_SSO_ENABLED=true` 但缺 KEY/TOKEN/APP_URL 任一项 → 服务启动正常,GET `/sso/login` / `/sso/callback` 均 400;`systemFeatures.enable_jd_sso_login === false`;前端按钮不出现;启动日志 WARN 一条(`JD SSO enabled but missing ...`,不带明文凭证)
   - AC-5 `JD_SSO_ENABLED=false` → 所有 sso 端点 400,零差异
   - AC-6 invite_token → invite-settings 流转(V1 若有降级按降级流程)
   - AC-7 伪造 ticket → 后端 WARN 一行无明文 + 302 message

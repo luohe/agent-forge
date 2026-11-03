@@ -8,7 +8,7 @@
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)(基线: 7 US / 10 FR / 14 AC)
 - 前端 TRD: [console-jd-sso-login-frontend](./console-jd-sso-login-frontend.md)
 - 任务拆解: [console-jd-sso-login](../07-任务拆解与排期/console-jd-sso-login.md)
-- 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率;D-2~D-6 本文档 §3.9 收敛)
+- 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率;D-2~D-7 本文档 §3.9 收敛)
 - 参照(账号生命周期复用): [oauth.py](../../../api/controllers/console/auth/oauth.py) `_generate_account` / `_redirect_with_console_session`
 - 参照(协议实现): o2o/configcenter `src/modules/auth/auth.service.ts`(verifyTicket 签名协议)
 - 官方协议: [SSO SDK 经典版](https://joyspace.jd.com/pages/K1kzMQvXhTVM0PSqoRrI) §5 非 Java HTTP 接口 / [SSO SDK 3.0](https://joyspace.jd.com/pages/zSovxYW4CUVXpZh3q8dE) / [JoyID 平台](https://joyspace.jd.com/pages/mg3qbq38BnNkKgPgPxtX)
@@ -73,7 +73,7 @@
 
 **为什么不单列 `JdSsoConfig`**:AuthConfig 注释已明示 "Changed from OAuthConfig to AuthConfig",即上游已将此类收敛为认证主题;JD SSO 字段与 GITHUB/GOOGLE 同形态(开关 + IdP 凭证),并列放入不增组合面。
 
-**启动期校验**:`JD_SSO_ENABLED=true` 且 `KEY/TOKEN/APP_URL` 任一空 → 启动时 raise(与 dify 既有 config validation 模式同),不运行一个注定 500 的端点。
+**缺配行为(决策 D-7,优雅降级)**:`JD_SSO_ENABLED=true` 但 `KEY/TOKEN/APP_URL` 任一空 → **不**启动 raise(与早期草案不同),服务正常起来;`SystemFeature.enable_jd_sso_login` 四元组判定返 `false`(见 §3.5),sso.py 端点对任何请求统一 400 返回 `{"error":"SSO login is not configured"}`;启动时打一条 `WARNING'JD SSO enabled but missing KEY/TOKEN/APP_URL'`(**不带明文凭证**)。dify 已有 field_validator raise 先例,但 JD SSO 是可选登录方式而非平台运行依赖,**避免配置错误砸整站**。
 
 ### 3.2 `libs/jd_sso.py` — Gateway(PRD FR-2 落地)
 
@@ -291,7 +291,7 @@ Browser                dify Console                  ssa.jd.com
   │◀──200 + 新 cookies─────│
 ```
 
-### 3.9 决策记录 D-2~D-6 逐条落地
+### 3.9 决策记录 D-2~D-7 逐条落地
 
 | ADR | TRD 结论 |
 |---|---|
@@ -300,6 +300,7 @@ Browser                dify Console                  ssa.jd.com
 | **D-4**(state 透传) | 走 ReturnUrl query(`?state=...` base64url),**假设 ssa 回跳原样保留 query**;实现 PR 之前必做实测(见 §5 测试清单),失败则**降级**为 cookie 方案,属性表见本表下方 |
 | **D-5**(域名) | 本期只 agent-forge.jd.com(PRD §2 已决);本文档部署章节仅覆盖 agent-forge.jd.com 的 env;合并到 h2o 子路径属部署层独立需求 |
 | **D-6**(开关扩展字段) | SystemFeature 不加 `sso_login_button_label` 等——i18n 硬编码文案;将来多部署形态多文案时再扩展 |
+| **D-7**(缺配行为,2026-11-03 反转) | `JD_SSO_ENABLED=true + KEY/TOKEN/APP_URL 任一缺` → **优雅降级**:服务启动正常;SystemFeature 四元组返 false;sso.py 端点统一 400;启动 WARN log 一条不带明文凭证;不 raise——避免可选登录方式成为部署瘫痪面 |
 
 **延伸记录**(非 D- 决策,但与实现强相关):
 
