@@ -6,6 +6,7 @@
 
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)
+- TRD: [console-jd-sso-login-backend](../03-TRD/console-jd-sso-login-backend.md) / [console-jd-sso-login-frontend](../03-TRD/console-jd-sso-login-frontend.md)
 
 ---
 
@@ -64,10 +65,12 @@ configcenter(我们唯一 o2o 参考实现)之所以真正做到"每请求真打
 
 ## 遗留决策点(TRD 阶段产出)
 
-| # | 决策题 | 建议方向 | 状态 |
+**状态汇总**:D-2/D-3/D-5/D-6 已收敛进 [backend TRD §3.9](../03-TRD/console-jd-sso-login-backend.md);D-4 已选方案(ReturnUrl query 透传)但**实现 PR 之前必须实测**(backend TRD §5 实测清单),失败则走 TRD 中登记的 cookie 降级路径,不另开新决策。
+
+| # | 决策题 | 结论 | 状态 |
 |---|---|---|---|
-| D-2 | `RefreshTokenApi` 加 sso 分支时的异常表述形式,如何与水既有 `Unauthorized/AccountNotFoundError` 错误体系对齐 | 沿用 `UnauthorizedException` + message 参数 | TRD 阶段 |
-| D-3 | cookie 拒绝时 message 文案:用户是通过 sso 绑定过来的,前端提示应提示"请重新登录"还是"请走 sso" | 通用 message `SSO 登录已过期,请重新登录`,复用既有 message banner | TRD 阶段 |
-| D-4 | callback 里 state(invite_token)透传方式:ssa ReturnUrl 本身带 query 是否会被无剥 query 转发 | TRD 阶段实测测试;实测不通过则状态用 cookie 仅存 | TRD 阶段 |
-| D-5 | 生产域名是否当时同时上 dify.jd.com 和 h2o.jd.com(后续合并时机),还是第一期只 dify.jd.com | 本期仅 dify.jd.com;合并属部署层独立需求 | PRD §2 已决,TRD 读者不会改 |
-| D-6 | SystemFeature JSON 中除了 `enable_jd_sso_login` 是否还需要额外字段(如 `sso_login_button_label`)| 本期不加,i18n 固定文案,避免配置冗余 | TRD 阶段 |
+| D-2 | `RefreshTokenApi` 加 sso 分支时的异常表述形式,如何与水既有 `Unauthorized/AccountNotFoundError` 错误体系对齐 | 沿用 `SimpleResultMessageResponse(result="fail", message=...)+ 401`,controller 边界转 message,不引入包裹异常到 HTTP 面 | **已收敛** → backend TRD §3.9 |
+| D-3 | cookie 拒绝时 message 文案 | 续期 `SSO 登录已过期,请重新登录`;callback `SSO 登录失败,请重试` / `sso 登录服务暂不可用,请稍后重试`,复用既有 `/signin?message=...` banner 机制 | **已收敛** → backend TRD §3.9 |
+| D-4 | callback 里 state(invite_token)透传方式:ssa ReturnUrl 本身带 query 是否会被无剥 query 转发 | 选 ReturnUrl query 透传;实现 PR 之前必做实测(backend TRD §5 清单),实测不通过降级为 10min 过期 cookie `jd_sso_state` | **方案已定,待实测验证** |
+| D-5 | 生产域名是否当时同时上 dify.jd.com 和 h2o.jd.com(后续合并时机),还是第一期只 dify.jd.com | 本期仅 dify.jd.com;合并属部署层独立需求 | **已收敛** → PRD §2 + backend TRD §3.9 |
+| D-6 | SystemFeature JSON 中除了 `enable_jd_sso_login` 是否还需要额外字段(如 `sso_login_button_label`)| 本期不加,i18n 固定文案,避免配置冗余;将来多部署形态多文案时再扩展 | **已收敛** → backend TRD §3.9 / frontend TRD §3.4 |

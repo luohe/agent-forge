@@ -1,12 +1,12 @@
 # Console 京东 SSO 登录 PRD
 
-> 状态: 草稿 | 日期: 2026-10-31
+> 状态: 已确认 | 日期: 2026-10-31
 
 ## 关联文档
 
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
 - 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率已定;遗留 D-2~D-6 TRD 阶段收敛)
-- TRD: 未建(待 PRD 确认后补)
+- TRD: [console-jd-sso-login-backend](../03-TRD/console-jd-sso-login-backend.md) / [console-jd-sso-login-frontend](../03-TRD/console-jd-sso-login-frontend.md)
 - 前置(账号生命周期): 上游 dify 既有 `api/controllers/console/auth/{login,oauth}.py` 与 `RegisterService/AccountService`,本 PRD 零改动复用
 - 前置(脱机登录态): [trigger-login-binding](./trigger-login-binding.md)、[login-state-forward](./login-state-forward.md)——解决"用户不在场"的运行时登录态,与本 PRD"用户在场"的控制台登录正交
 - 外部参照(同协议实现): o2o/configcenter(NestJS) `src/modules/auth/auth.{guard,service}.ts`
