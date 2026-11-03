@@ -18,7 +18,7 @@
 
 | Phase | 范围 | 预估工期 | 依赖 |
 |---|---|---|---|
-| **T0** | D-4 实测收口(ReturnUrl state 透传最终判定) | 0.5 个工作日(用户侧 browser 联调) | 公用凭据 test3 + agent-forge.jdtest.net hosts |
+| **T0** | D-4 实测收口(ReturnUrl state 透传最终判定) | 0.5 个工作日(用户侧 browser 联调) | 公用凭据 test3 + agent-forge.jdtest.net hosts | **✅ 已完成(2026-11-04)**——V0.1.4 实测 query `?state=ABC123` 原样保留,主方案立,TRD §3.9 降级 cookie 方案作为未启用备份保留 |
 | **T1** | 后端基础(`AuthConfig` 6 字段 + `libs/jd_sso.py` Gateway + Gateway 单测) | 1 个工作日 | 无 |
 | **T2** | 后端业务(`sso.py` controller + `jd_sso_service.py` + `AccountService` 公共化 + refresh guard + controller/service 单测) | 1.5 个工作日 | T1 |
 | **T3** | 前端(`jd-sso-auth.tsx` + `normal-form` 组合 + `SystemFeature` 类型 + i18n 全 locale) | 1 个工作日 | T2 契约稳定(`enable_jd_sso_login` 字段落定即可,可与 T2 并行) |
@@ -50,22 +50,22 @@
 
 **目标**: 把 backend TRD §5 的 D-4 实测清单从"部分实证"收起为"全部判定"。
 
-**现状**(2026-11-03 实测已落 ADR):
+**✅ T0 已完成(2026-11-04)**:V0.1.4 实测 ReturnUrl 回跳 URL 原样含 `?state=ABC123`,**query 零截损,主方案立**;TRD §3.9 降级 cookie 方案保留为未启用备份;三处文档已回写(backend TRD §3.9 / §5 实测清单 / ADR D-4)。
+
+**实测记录**(2026-11-03/04 全部通关):
 
 - ✅ cookie 确认(用户 DevTools 已复制到 ticket 并 curl 通过)
 - ✅ verifyTicket 协议三字段完整(实证记录见 memory `ssa-login-protocols`)
-- ⏳ **待定**: ReturnUrl query `state=xxx` 是否保留(T1 完成前必须收口)
+- ✅ ReturnUrl query `state=xxx` 保留——ssa.jdtest.net 对嵌套 URL encode/decode 处理正确,无截损
 
 ### V0.1 ReturnUrl state 透传最终判定(0.5d,用户执行)
 
-- [ ] V0.1.1 hosts 已配 `127.0.0.1 agent-forge.jdtest.net`(否则现配)
-- [ ] V0.1.2 本地 80 端口起 200 占位服务器(`python3 -m http.server 80`)
-- [ ] V0.1.3 浏览器走一遍 `https://ssa.jdtest.net/sso/login?ReturnUrl=https%3A%2F%2Fagent-forge.jdtest.net%2Fcallback%3Fstate%3DABC123`,DevTools → Network 看 302 链
-- [ ] V0.1.4 **判定**:回跳的 URL 中 `?state=ABC123` 是否原样保留?
-  - ✅ **全保留** → TRD 现方案立,T0 收口
-  - ❌ **query 被剥** → 触发 backend TRD §3.9 D-4 降级分支:改用 10min 过期 cookie `jd_sso_state` 存 state(T1 时同步改代码,TRD 同步更新)
+- [x] V0.1.1 hosts 已配 `127.0.0.1 agent-forge.jdtest.net`(2026-11-04)
+- [x] V0.1.2 本地 80 端口起 200 占位服务器(`python3 -m http.server 80`)(2026-11-04)
+- [x] V0.1.3 浏览器走一遍 `https://ssa.jdtest.net/sso/login?ReturnUrl=https%3A%2F%2Fagent-forge.jdtest.net%2Fcallback%3Fstate%3DABC123`,DevTools → Network 看 302 链(2026-11-04)
+- [x] V0.1.4 **判定**:✅ 回跳的 URL 中 `?state=ABC123` 原样保留,**TRD 现方案立**(2026-11-04)
 
-**验收**: 把结果回写 ADR D-4 行状态 + TRD §5 清单勾掉;不阻塞 T1 开工(降级方案 < 20 行代码)。
+**验收**: ADR D-4 行已标"已收敛(2026-11-04)";TRD §5 实测清单三项全勾;T1 可开工,无需降级代码分支。
 
 ---
 

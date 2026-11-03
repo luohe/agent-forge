@@ -297,7 +297,7 @@ Browser                dify Console                  ssa.jd.com
 |---|---|
 | **D-2**(refresh 错误形态) | 沿用 `SimpleResultMessageResponse(result="fail", message=...)+ 401`,与 `LoginApi` 现有 Unauthorized 分支同构;`SsoRefreshRejectedError` 只在 service 层,controller 边界转成 message,不引入新异常类型到 HTTP 面 |
 | **D-3**(文案) | 续期失败 message 统一 `SSO 登录已过期,请重新登录`;callback 失败 `SSO 登录失败,请重试` / `SSO 登录服务暂不可用,请稍后重试`——与 `oauth.py` `redirect("/signin?message=...")` 机制 1:1 |
-| **D-4**(state 透传) | 走 ReturnUrl query(`?state=...` base64url),**假设 ssa 回跳原样保留 query**;实现 PR 之前必做实测(见 §5 测试清单),失败则**降级**为 cookie 方案,属性表见本表下方 |
+| **D-4**(state 透传) | 走 ReturnUrl query(`?state=...` base64url);**2026-11-04 实测通过**——agent-forge.jdtest.net hosts 回环 + 本地 80 占位服务器 + ssa.jdtest.net 手动登录 → 回跳 URL 原样含 `?state=ABC123`,query 零截损。下方降级 cookie 方案作为未启用的备份保留 |
 | **D-5**(域名) | 本期只 agent-forge.jd.com(PRD §2 已决);本文档部署章节仅覆盖 agent-forge.jd.com 的 env;合并到 h2o 子路径属部署层独立需求 |
 | **D-6**(开关扩展字段) | SystemFeature 不加 `sso_login_button_label` 等——i18n 硬编码文案;将来多部署形态多文案时再扩展 |
 | **D-7**(缺配行为,2026-11-03 反转) | `JD_SSO_ENABLED=true + KEY/TOKEN/APP_URL 任一缺` → **优雅降级**:服务启动正常;SystemFeature 四元组返 false;sso.py 端点统一 400;启动 WARN log 一条不带明文凭证;不 raise——避免可选登录方式成为部署瘫痪面 |
@@ -309,7 +309,7 @@ Browser                dify Console                  ssa.jd.com
 | **TRD-补充 A**(SystemFeature 判定式收紧) | 相比 PRD FR-4 原文 `JD_SSO_ENABLED and bool(JD_SSO_KEY)`(只判 KEY),本 TRD §3.5 收紧为四元组 `ENABLED and KEY and TOKEN and APP_URL`——防止"配置名配 KEY 未配 TOKEN/URL"的半成品状态漏显按钮;PRD 保持不变,TRD 视为对 PRD 的细化非矛盾 |
 | **TRD-补充 B**(sso ticket 生命周期,2026-11-03 实测) | ticket `createTime→expireTime` ≈ 16h,远大于 dify access TTL 60min——sso cookie 几乎总是比 access token 活得久,**不需要**定时刷新 retry 机制;cookie 被用户清理或满 16h 后自然失效,触发 `SSO 登录已过期` 401 |
 
-**D-4 降级 cookie 方案细表**(仅 V0.1.4 实测"query 被剥"时启用):
+**D-4 降级 cookie 方案细表**(**未启用,仅作备份**;2026-11-04 V0.1.4 实测 query 原样保留,主方案立;若后续京东 ssa 行为变更或跨域名形态发电,再启用本表):
 
 | 属性 | 值 | 理由 |
 |---|---|---|
@@ -360,9 +360,9 @@ JD_SSO_APP_URL=
 
 ### 实现 PR 前的 D-4 实测清单
 
-- [ ] 真实浏览器走一次 ssa.jdtest.net → ReturnUrl callback?state=xxx,检查 state 是否保留
-- [ ] callback 中能读取到 cookie `sso.jd.com`
-- [ ] verify_ticket 真实返回 REQ_DATA 字段集(username/email/fullname)完整
+- [x] 真实浏览器走一次 ssa.jdtest.net → ReturnUrl callback?state=xxx,检查 state 是否保留(**2026-11-04 PASS**:回跳 URL 原样含 `?state=ABC123`,query 零截损)
+- [x] callback 中能读取到 cookie `sso.jd.com`(2026-11-03 curl + DevTools 已实证)
+- [x] verify_ticket 真实返回 REQ_DATA 字段集(username/email/fullname)完整(2026-11-03 实证,ticket `BJ.*`,REQ_DATA 完整字段集)
 
 ## 风险与缓解
 
