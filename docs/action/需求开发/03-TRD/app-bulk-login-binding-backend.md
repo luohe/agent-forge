@@ -46,6 +46,14 @@ Minor 同步修: 异常命名 `BulkConfigMissingError / BulkDisabledError`、`Bu
 | M10 | §7 骨架自创 `BulkConfigMissingHTTPError / BulkDisabledHTTPError` 于 sibling 文件 | T4 端点直接从 `controllers.console.app.login_binding_bulk_config` import 已实现的 `BulkConfigMissing` / `BulkDisabled`,保持单一定义 |
 | M11 | 未提及测试基建的 `import X.Y.Z as w` 陷阱 | `controllers/console/__init__.py` 执行 `from .app import app` 后包属性 `controllers.console.app` 被重绑定为 `app.py` 子模块;测试/代码中必须用 `from controllers.console.app import <module>` 形态(`import a.b.c.d as x` 的 IMPORT_FROM 属性链会拿到 app.py)。controller 测试用 monkeypatch 模块级 `Session` + `db` stub 替换真实引擎 |
 
+**修订记录(2026-11-03 M3 实现期)**:
+
+| 编号 | 问题 | 修订后 |
+|---|---|---|
+| M12 | §5.5 直接调 `recapture()` → 缺 cookie 行会被误报成功 | 实测 `recapture()`(`service.py`)`except OfflineLoginBindingError` **内部吞咽**含 `MissingCookieError` 在内的全部领域异常并返回原 binding(单行端点"失败 → 不改原 binding 返原行"语义);bulk 决策 3 的行级失败信号会丢。修订:`_capture_row_in_txn` 分流 A 在调用 `recapture` **之前**按 recapture 自身取值规则自检声明 cookie(`source_user_token_in != "cookie"` 或值缺失 → `MissingCookieError` 冒泡),失败码精确保真。已知残余:exchange sink 空捕获(`"exchange 未捕获到任何 cookie/header"`)同样被吞咽记"成功",与单行端点信号质量一致,接受 |
+| M13 | §5.1 签名漏测试注入缝;结果模型落点未定 | ① `bulk_authorize` 追加 `perform_exchange_fn: Callable \| None = None`,与 `capture_exchange`/`recapture` 同位置"仅测试注入"习惯一致,单测不 mock 模块全局;② `BulkRowSuccess/Failure/BulkAuthorizeResult/_BulkRowInput` 以 `@dataclass(frozen=True)` 落在 `service.py`,与 `EligibilityRow` 同址,不新开 `bulk_types.py`;③ `service.py` ↔ `bulk_config_service.py` 循环 import(bulk_config 已 import 本模块 `OfflineLoginBindingError`)由 `bulk_authorize` **体内延迟 import** 消解,controller 侧直接从 `bulk_config_service` import 配置异常 |
+| M14 | §8 矩阵未提示注册域折叠对多行用例几何的影响 | eligibility 按**注册域**(PSL 折叠)去重是既有行为(决策 5.6);"1 forward 成功 + 1 forward 缺 cookie + 1 exchange 失败"这类多行用例里,三行必须占**三个独立注册域**(`alpha.io` / `beta.io` / `gamma.io`);同族子域(`ok.example.com` / `boom.example.com`)会折叠成同一域被去重成一行,用例几何静默坍缩 |
+
 ## 1. 范围与里程碑映射
 
 | 里程碑(PRD §11) | 本文档章节 | 说明 |
@@ -288,6 +296,7 @@ def bulk_authorize(
     cookies: Mapping[str, str],          # caller 显式携带(console controller 从 request.cookies 提取的 dict)
     session: Session,                     # controller 注入;capture flush 到该 session,controller 统一 commit
     desired_config_loader: Callable[..., Any] | None = None,   # 测试注入,与 list_eligibility 对齐
+    perform_exchange_fn: Callable[..., bool] | None = None,    # 仅测试注入(修订记录 M13),透传 capture_exchange / recapture
 ) -> BulkAuthorizeResult: ...
 ```
 

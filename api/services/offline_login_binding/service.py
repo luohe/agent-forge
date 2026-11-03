@@ -30,16 +30,19 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.tools.errors import ToolInvokeError, ToolSSRFError
 from core.tools.utils import trigger_login_capture_preview
 from core.tools.utils.login_forward import LoginForwardContext, LoginForwardDeclaration, parse_login_forward
 from core.tools.utils.login_forward_domain import registered_domain
@@ -129,6 +132,62 @@ class _ProviderDeclarations(BaseModel):
     tool_index: int
     root: dict[str, Any]
     declarations: list[LoginForwardDeclaration]
+
+
+# ─────── 一键授权 (bulk_authorize) 结果模型 (app-bulk-login-binding TRD §5) ───────
+
+
+@dataclass(frozen=True)
+class BulkRowSuccess:
+    """bulk 单行成功结果 (契约 §4.2 succeeded[]); ``effective_expires_at`` 为 epoch 秒。"""
+
+    scope_type: OfflineLoginBindingScope
+    scope_id: str
+    tool_id: str
+    tool_title: str
+    registered_domain: str
+    binding_id: str
+    effective_expires_at: int
+
+
+@dataclass(frozen=True)
+class BulkRowFailure:
+    """bulk 单行失败结果 (契约 §4.2 failed[]);reason_code 取值见 决策 3
+    (missing_cookie / ssrf_blocked / target_rejected / target_unreachable / internal_error)。"""
+
+    scope_type: OfflineLoginBindingScope
+    scope_id: str
+    tool_id: str
+    tool_title: str
+    registered_domain: str
+    reason_code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class BulkAuthorizeResult:
+    """bulk_authorize 聚合返回 (决策 3 best-effort: 行级成败各自聚合, 整体不因行失败出异常)。"""
+
+    total_rows: int
+    succeeded: list[BulkRowSuccess]
+    failed: list[BulkRowFailure]
+    duration_ms: int
+
+
+@dataclass(frozen=True)
+class _BulkRowInput:
+    """内部: 一份待捕获行 (scope × eligibility 展开), 由 _list_eligibility_all_scopes 产出。"""
+
+    scope_type: OfflineLoginBindingScope
+    scope_id: str
+    trigger: AppTrigger | None
+    runtime_role: RuntimeRole | None
+    tool_id: str
+    tool_title: str
+    registered_domain: str
+    declaration_type: Literal["forward", "exchange"]
+    cookie_name: str | None
+    current_binding: OfflineLoginBinding | None
 
 
 # ─────── 内部工具函数 ───────
@@ -1424,6 +1483,86 @@ class OfflineLoginBindingService:
             return {"ttl_seconds": default_ttl_seconds, "expires_at": now + default_ttl_seconds}
         return None
 
+    # ─────── bulk_authorize (app-bulk-login-binding 后端 TRD §5) ───────
+
+    @staticmethod
+    def bulk_authorize(
+        *,
+        app: App,
+        tenant_id: str,
+        account: Account,
+        cookies: Mapping[str, str],
+        session: Session,
+        desired_config_loader: Callable[..., Any] | None = None,
+        perform_exchange_fn: Callable[..., bool] | None = None,
+    ) -> BulkAuthorizeResult:
+        """App 级一键授权: 对 service_api + 全部 trigger 的每个 (scope, domain) 资格行
+        串行执行行级 SAVEPOINT 捕获 (决策 2: active 行无短路一律 recapture;
+        决策 3: best-effort, 行失败聚合 reason_code, 不中断其他行)。
+
+        仅 flush, 不 commit — Session 由 controller 持有并提交, 与既有写方法同一约定。
+        整体失败 (未配置 / ``enabled=False``) 在行循环**之前**抛出:
+        ``BulkConfigMissingError`` / ``BulkDisabledError``(controller 翻
+        404 ``bulk_config_missing`` / 400 ``bulk_disabled``)。
+
+        ``cookies`` 从 controller 全量透传, 仅驻当前调用栈, 由 ``capture_*`` 内部
+        按声明单键取值; **禁止**出现在任何 logger 调用 (决策 8 红线)。
+        ``desired_config_loader`` 是远程预置 (``enabled_remote``) 的注入缝 (决策 7),
+        本期 console controller 恒传 ``None``; ``perform_exchange_fn`` 仅测试注入,
+        透传给 ``capture_exchange`` / ``recapture``。
+        """
+        # 延迟 import 防循环: bulk_config_service 已 import 本模块的 OfflineLoginBindingError。
+        from services.offline_login_binding.bulk_config_service import (
+            AppLoginBindingBulkConfigService,
+            BulkDisabledError,
+        )
+
+        started = time.monotonic()
+        cfg = AppLoginBindingBulkConfigService.require(tenant_id=tenant_id, app_id=app.id, session=session)
+        if not cfg.enabled:
+            raise BulkDisabledError(f"bulk authorize disabled for app {app.id}")
+
+        rows = _list_eligibility_all_scopes(
+            tenant_id=tenant_id,
+            app=app,
+            cookies=cookies,
+            session=session,
+            desired_config_loader=desired_config_loader,
+        )
+
+        succeeded: list[BulkRowSuccess] = []
+        failed: list[BulkRowFailure] = []
+        for row in rows:
+            outcome = _capture_row_safe(
+                row=row,
+                app=app,
+                tenant_id=tenant_id,
+                account=account,
+                cookies=cookies,
+                policy=cfg.default_expires_policy,
+                custom_days=cfg.custom_days,
+                session=session,
+                perform_exchange_fn=perform_exchange_fn,
+            )
+            if isinstance(outcome, BulkRowSuccess):
+                succeeded.append(outcome)
+            else:
+                failed.append(outcome)
+
+        duration_ms = int((time.monotonic() - started) * 1000)
+        # 审计单条; 只有结构化 metadata, 绝无 cookies/明文 (决策 8 红线)。
+        logger.info(
+            "offline_login_binding bulk_authorize tenant_id=%s app_id=%s "
+            "total_rows=%d succeeded=%d failed=%d duration_ms=%d",
+            tenant_id,
+            app.id,
+            len(rows),
+            len(succeeded),
+            len(failed),
+            duration_ms,
+        )
+        return BulkAuthorizeResult(total_rows=len(rows), succeeded=succeeded, failed=failed, duration_ms=duration_ms)
+
     @staticmethod
     def load_declaration(
         *,
@@ -1604,9 +1743,344 @@ class OfflineLoginBindingService:
         return providers
 
 
+# ─────── bulk_authorize 模块级私有函数 (TRD §5.3-§5.5) ───────
+
+
+def _list_eligibility_all_scopes(
+    *,
+    tenant_id: str,
+    app: App,
+    cookies: Mapping[str, str],
+    session: Session,
+    desired_config_loader: Callable[..., Any] | None = None,
+) -> list[_BulkRowInput]:
+    """展开该 App 全部应重捕获的 (scope, domain) 行 (TRD §5.3):
+
+    - service_api 一份 (``scope_id=app.id``, ``runtime_role=PUBLISHED``);
+    - 每个 ``AppTrigger`` 一份 (``runtime_role`` 缺省 PREVIEW, 与 trigger 面板一致)。
+
+    ``scope_type='app'`` 显式不计 (ADR 决策 1)。行序 = service_api 先行, 后按
+    trigger PG 查询序 — 纯展示序, 无业务语义。
+    """
+    rows: list[_BulkRowInput] = []
+
+    def _collect(
+        eligibility: list[EligibilityRow],
+        *,
+        scope_type: OfflineLoginBindingScope,
+        scope_id: str,
+        trigger: AppTrigger | None,
+        runtime_role: RuntimeRole | None,
+    ) -> None:
+        for er in eligibility:
+            rows.append(
+                _BulkRowInput(
+                    scope_type=scope_type,
+                    scope_id=scope_id,
+                    trigger=trigger,
+                    runtime_role=runtime_role,
+                    tool_id=er.tool_id,
+                    tool_title=er.tool_title,
+                    registered_domain=er.registered_domain,
+                    declaration_type=er.declaration_type,
+                    cookie_name=er.cookie_name,
+                    current_binding=er.current_binding,
+                )
+            )
+
+    service_api_scope_id = str(app.id)
+    _collect(
+        OfflineLoginBindingService.list_eligibility(
+            tenant_id=tenant_id,
+            app=app,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+            scope_id=service_api_scope_id,
+            runtime_role=RuntimeRole.PUBLISHED,
+            session=session,
+            desired_config_loader=desired_config_loader,
+            request_cookies=dict(cookies),
+        ),
+        scope_type=OfflineLoginBindingScope.SERVICE_API,
+        scope_id=service_api_scope_id,
+        trigger=None,
+        runtime_role=RuntimeRole.PUBLISHED,
+    )
+
+    triggers = (
+        session.execute(select(AppTrigger).where(AppTrigger.tenant_id == tenant_id, AppTrigger.app_id == app.id))
+        .scalars()
+        .all()
+    )
+    for trigger in triggers:
+        _collect(
+            OfflineLoginBindingService.list_eligibility(
+                tenant_id=tenant_id,
+                app=app,
+                trigger=trigger,
+                session=session,
+                desired_config_loader=desired_config_loader,
+                request_cookies=dict(cookies),
+            ),
+            scope_type=OfflineLoginBindingScope.TRIGGER,
+            scope_id=trigger.id,
+            trigger=trigger,
+            runtime_role=None,
+        )
+    return rows
+
+
+def _capture_row_safe(
+    *,
+    row: _BulkRowInput,
+    app: App,
+    tenant_id: str,
+    account: Account,
+    cookies: Mapping[str, str],
+    policy: UserExpiresPolicy,
+    custom_days: int | None,
+    session: Session,
+    perform_exchange_fn: Callable[..., bool] | None,
+) -> BulkRowSuccess | BulkRowFailure:
+    """单行捕获 + 失败映射 (TRD §5.4)。
+
+    红线: **不**调用 ``session.rollback()`` / ``session.commit()`` — 行隔离靠
+    ``session.begin_nested()`` SAVEPOINT, 异常出 with 即自动回退本行工作,
+    其余行的 flush 在外层事务中不受影响, 由 controller 统一 commit。
+    """
+    metadata = {
+        "tenant_id": tenant_id,
+        "scope_type": row.scope_type.value,
+        "scope_id": row.scope_id,
+        "registered_domain": row.registered_domain,
+    }
+
+    def _fail(reason_code: str, message: str) -> BulkRowFailure:
+        return BulkRowFailure(
+            scope_type=row.scope_type,
+            scope_id=row.scope_id,
+            tool_id=row.tool_id,
+            tool_title=row.tool_title,
+            registered_domain=row.registered_domain,
+            reason_code=reason_code,
+            message=message,
+        )
+
+    def _succeed(binding: OfflineLoginBinding) -> BulkRowSuccess:
+        return BulkRowSuccess(
+            scope_type=row.scope_type,
+            scope_id=row.scope_id,
+            tool_id=row.tool_id,
+            tool_title=row.tool_title,
+            registered_domain=row.registered_domain,
+            binding_id=binding.id,
+            effective_expires_at=binding.effective_expires_at,
+        )
+
+    try:
+        with session.begin_nested():
+            binding = _capture_row_in_txn(
+                row=row,
+                app=app,
+                tenant_id=tenant_id,
+                account=account,
+                cookies=cookies,
+                policy=policy,
+                custom_days=custom_days,
+                session=session,
+                perform_exchange_fn=perform_exchange_fn,
+            )
+        return _succeed(binding)
+    except IntegrityError:
+        # 并发安全网 (TRD §5.5 `retry_after_conflict`): 唯一约束兜底说明对手已写入
+        # 该 (scope, domain) 行 — SAVEPOINT 已回退本行 INSERT, 重读既有行改走 recapture。
+        # 正常 bulk 流程不进入此路径; recapture 对任意 status 行幂等原位 UPDATE。
+        logger.warning(
+            "offline_login_binding bulk row conflict, retry as recapture "
+            "tenant_id=%(tenant_id)s scope_type=%(scope_type)s scope_id=%(scope_id)s "
+            "registered_domain=%(registered_domain)s",
+            metadata,
+        )
+        try:
+            with session.begin_nested():
+                binding = _capture_row_in_txn(
+                    row=row,
+                    app=app,
+                    tenant_id=tenant_id,
+                    account=account,
+                    cookies=cookies,
+                    policy=policy,
+                    custom_days=custom_days,
+                    session=session,
+                    perform_exchange_fn=perform_exchange_fn,
+                    retry_after_conflict=True,
+                )
+            return _succeed(binding)
+        except Exception:
+            logger.warning(
+                "offline_login_binding bulk row conflict retry failed "
+                "tenant_id=%(tenant_id)s scope_type=%(scope_type)s scope_id=%(scope_id)s "
+                "registered_domain=%(registered_domain)s",
+                metadata,
+            )
+            return _fail("internal_error", "retry after conflict failed")
+    except MissingCookieError as exc:
+        return _fail("missing_cookie", f"cookie {exc.cookie_name} not in request")
+    except ToolSSRFError as exc:
+        return _fail("ssrf_blocked", str(exc))
+    except ToolInvokeError as exc:
+        message = str(exc)
+        lowered = message.lower()
+        if any(token in lowered for token in ("401", "403", "unauthor", "forbidden", "状态码: 4")):
+            return _fail("target_rejected", message)
+        return _fail("target_unreachable", message)
+    except OfflineLoginBindingError as exc:
+        return _fail("internal_error", type(exc).__name__)
+    except Exception as exc:
+        logger.exception(
+            "offline_login_binding bulk row unexpected error "
+            "tenant_id=%(tenant_id)s scope_type=%(scope_type)s scope_id=%(scope_id)s "
+            "registered_domain=%(registered_domain)s",
+            metadata,
+        )
+        return _fail("internal_error", type(exc).__name__)
+
+
+def _capture_row_in_txn(
+    *,
+    row: _BulkRowInput,
+    app: App,
+    tenant_id: str,
+    account: Account,
+    cookies: Mapping[str, str],
+    policy: UserExpiresPolicy,
+    custom_days: int | None,
+    session: Session,
+    perform_exchange_fn: Callable[..., bool] | None,
+    retry_after_conflict: bool = False,
+) -> OfflineLoginBinding:
+    """单分行流 (TRD §5.5, 全函数在调用方的 begin_nested SAVEPOINT 内运行):
+
+    - 分流 A — ``row.current_binding`` 非空 (**任意 status**, 含 revoked/expired):
+      一律 ``recapture()`` 原位 UPDATE (决策 2, 无 idempotent 短路)。
+    - 分流 B — 无行: ``capture_forward`` / ``capture_exchange`` 首捕获 INSERT。
+    - ``retry_after_conflict=True``: IntegrityError 重试专用 — 先按 (scope, domain)
+      重查并发对手可能已写入的既有行, 命中即转分流 A; 正常 bulk 流程不进入。
+    """
+    binding = row.current_binding
+    if retry_after_conflict and binding is None:
+        binding = OfflineLoginBindingService._find_binding_by_domain(
+            session,
+            tenant_id=tenant_id,
+            scope_type=row.scope_type,
+            scope_id=row.scope_id,
+            registered_domain_value=row.registered_domain,
+        )
+
+    if binding is not None:
+        # 分流 A: recapture。声明类型跟 binding.capture_source 对齐而非 row.declaration_type
+        # (同一 (scope, domain) 声明可能被改过, 以既有行的来源事实为准)。
+        declaration_type: Literal["forward", "exchange"] = (
+            "forward" if binding.capture_source == CaptureSource.FORWARD else "exchange"
+        )
+        declaration = OfflineLoginBindingService.load_declaration(
+            tenant_id=tenant_id,
+            app=app,
+            trigger=row.trigger,
+            tool_id=row.tool_id,
+            declaration_type=declaration_type,
+            runtime_role=row.runtime_role,
+            session=session,
+        )
+        if declaration is None:
+            raise DeclarationNotFoundError(f"no x-login-{declaration_type} declaration for tool_id={row.tool_id}")
+        # recapture 内部吞咽 OfflineLoginBindingError (含 MissingCookieError) 并返回原
+        # binding — 那是单行端点的既有语义;bulk 的行级成败信号 (决策 3) 不能丢, 故在调用
+        # 前按 recapture 自己的取值规则自检声明 cookie, 缺失即让 MissingCookieError 冒泡。
+        if declaration.source_user_token_in != "cookie":
+            raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+        if not cookies.get(declaration.source_user_token_name):
+            raise MissingCookieError(cookie_name=declaration.source_user_token_name)
+        exchange_url = ""
+        if declaration_type == "exchange":
+            exchange_url = OfflineLoginBindingService.load_exchange_url(
+                tenant_id=tenant_id,
+                app=app,
+                trigger=row.trigger,
+                tool_id=row.tool_id,
+                runtime_role=row.runtime_role,
+                session=session,
+            )
+        return OfflineLoginBindingService.recapture(
+            tenant_id=tenant_id,
+            binding=binding,
+            declaration=declaration,
+            request_cookies=dict(cookies),
+            user_expires_policy=policy,
+            custom_days=custom_days,
+            exchange_url=exchange_url,
+            exchange_method="post",
+            session=session,
+            perform_exchange_fn=perform_exchange_fn,
+        )
+
+    # 分流 B: 首捕获。
+    declaration = OfflineLoginBindingService.load_declaration(
+        tenant_id=tenant_id,
+        app=app,
+        trigger=row.trigger,
+        tool_id=row.tool_id,
+        declaration_type=row.declaration_type,
+        runtime_role=row.runtime_role,
+        session=session,
+    )
+    if declaration is None:
+        raise DeclarationNotFoundError(f"no x-login-{row.declaration_type} declaration for tool_id={row.tool_id}")
+    if row.declaration_type == "forward":
+        return OfflineLoginBindingService.capture_forward(
+            tenant_id=tenant_id,
+            app=app,
+            account=account,
+            declaration=declaration,
+            registered_domain_value=row.registered_domain,
+            request_cookies=dict(cookies),
+            user_expires_policy=policy,
+            scope_type=row.scope_type,
+            scope_id=row.scope_id,
+            custom_days=custom_days,
+            session=session,
+        )
+    exchange_url = OfflineLoginBindingService.load_exchange_url(
+        tenant_id=tenant_id,
+        app=app,
+        trigger=row.trigger,
+        tool_id=row.tool_id,
+        runtime_role=row.runtime_role,
+        session=session,
+    )
+    return OfflineLoginBindingService.capture_exchange(
+        tenant_id=tenant_id,
+        app=app,
+        account=account,
+        declaration=declaration,
+        registered_domain_value=row.registered_domain,
+        user_expires_policy=policy,
+        scope_type=row.scope_type,
+        scope_id=row.scope_id,
+        exchange_url=exchange_url,
+        exchange_method="post",
+        request_cookies=dict(cookies),
+        custom_days=custom_days,
+        session=session,
+        perform_exchange_fn=perform_exchange_fn,
+    )
+
+
 __all__ = [
     "BindingConflictError",
     "BindingNotFoundError",
+    "BulkAuthorizeResult",
+    "BulkRowFailure",
+    "BulkRowSuccess",
     "DeclarationNotFoundError",
     "EligibilityRow",
     "MissingCookieError",
