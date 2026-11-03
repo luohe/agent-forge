@@ -1,61 +1,75 @@
-'use client'
+"use client";
 
-import type { CSSProperties, ReactNode } from 'react'
-import type { IntegrationSection } from '@/app/components/integrations/routes'
-import type { DocPathWithoutLang } from '@/types/doc-paths'
-import { cn } from '@langgenius/dify-ui/cn'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
-import { useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import UpdateSettingDialog from '@/app/components/header/account-setting/update-setting-dialog'
+import type { CSSProperties, ReactNode } from "react";
+import type { IntegrationSection } from "@/app/components/integrations/routes";
+import type { DocPathWithoutLang } from "@/types/doc-paths";
+import { cn } from "@langgenius/dify-ui/cn";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@langgenius/dify-ui/collapsible";
+import { ScrollArea } from "@langgenius/dify-ui/scroll-area";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import UpdateSettingDialog from "@/app/components/header/account-setting/update-setting-dialog";
 import {
   buildIntegrationPath,
   buildMarketplaceUrlPathByIntegrationSection,
   toolCategoryBySection,
-} from '@/app/components/integrations/routes'
-import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
-import { getMarketplaceUrl } from '@/utils/var'
-import { STEP_BY_STEP_TOUR_TARGETS } from '../step-by-step-tour/target-registry'
-import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
-import { useIntegrationPermissions } from './hooks/use-integration-permissions'
-import { useIntegrationSection } from './hooks/use-integration-section'
-import IntegrationSectionRenderer from './section-renderer'
-import { IntegrationSidebarActions, IntegrationSidebarUtilityActions } from './sidebar-actions'
-import { IntegrationSidebarNavItem } from './sidebar-nav-item'
+} from "@/app/components/integrations/routes";
+import { useDocLink } from "@/context/i18n";
+import Link from "@/next/link";
+import { useRouter } from "@/next/navigation";
+import { getMarketplaceUrl } from "@/utils/var";
+import { STEP_BY_STEP_TOUR_TARGETS } from "../step-by-step-tour/target-registry";
+import {
+  getPluginCategoryBySection,
+  useIntegrationNav,
+} from "./hooks/use-integration-nav";
+import { useIntegrationPermissions } from "./hooks/use-integration-permissions";
+import { useIntegrationSection } from "./hooks/use-integration-section";
+import IntegrationSectionRenderer from "./section-renderer";
+import {
+  IntegrationSidebarActions,
+  IntegrationSidebarUtilityActions,
+} from "./sidebar-actions";
+import { IntegrationSidebarNavItem } from "./sidebar-nav-item";
 import {
   integrationSidebarInactiveNavItemClassName,
   integrationSidebarNavItemClassName,
-} from './sidebar-nav-item-styles'
+} from "./sidebar-nav-item-styles";
 
 type IntegrationsPageProps = {
-  onSectionChange?: (section: IntegrationSection) => void
-  onSwitchToMarketplace?: (path: string) => void
-  section?: IntegrationSection
-}
+  onSectionChange?: (section: IntegrationSection) => void;
+  onSwitchToMarketplace?: (path: string) => void;
+  section?: IntegrationSection;
+};
 
 const headerDescriptionDocPaths = {
-  provider: '/use-dify/workspace/model-providers',
-  'data-source':
-    '/develop-plugin/dev-guides-and-walkthroughs/datasource-plugin#data-source-plugin-types',
-  builtin: '/use-dify/workspace/tools',
-  'custom-tool': '/use-dify/workspace/tools#swagger-api',
-  mcp: '/use-dify/workspace/tools#mcp',
-  'custom-endpoint': '/develop-plugin/dev-guides-and-walkthroughs/endpoint',
-  trigger: '/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin',
-  extension: '/use-dify/workspace/api-extension/api-extension',
-} satisfies Partial<Record<IntegrationSection, DocPathWithoutLang>>
+  provider: "/use-dify/workspace/model-providers",
+  "data-source":
+    "/develop-plugin/dev-guides-and-walkthroughs/datasource-plugin#data-source-plugin-types",
+  builtin: "/use-dify/workspace/tools",
+  "custom-tool": "/use-dify/workspace/tools#swagger-api",
+  mcp: "/use-dify/workspace/tools#mcp",
+  "custom-endpoint": "/develop-plugin/dev-guides-and-walkthroughs/endpoint",
+  trigger: "/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin",
+  extension: "/use-dify/workspace/api-extension/api-extension",
+} satisfies Partial<Record<IntegrationSection, DocPathWithoutLang>>;
 
 type DescriptionWithLearnMoreProps = {
-  children: ReactNode
-  href: string
-  label: string
-}
+  children: ReactNode;
+  href: string;
+  label: string;
+};
 
-const DescriptionWithLearnMore = ({ children, href, label }: DescriptionWithLearnMoreProps) => {
-  const title = typeof children === 'string' ? children : undefined
+const DescriptionWithLearnMore = ({
+  children,
+  href,
+  label,
+}: DescriptionWithLearnMoreProps) => {
+  const title = typeof children === "string" ? children : undefined;
 
   return (
     <span className="inline-flex min-w-0 items-center gap-0.5">
@@ -72,8 +86,8 @@ const DescriptionWithLearnMore = ({ children, href, label }: DescriptionWithLear
         <span aria-hidden className="i-ri-external-link-line size-3" />
       </Link>
     </span>
-  )
-}
+  );
+};
 
 function ToolsDisclosureIcon({ className }: { className?: string }) {
   return (
@@ -100,7 +114,7 @@ function ToolsDisclosureIcon({ className }: { className?: string }) {
         fill="currentColor"
       />
     </svg>
-  )
+  );
 }
 
 export default function IntegrationsPage({
@@ -108,10 +122,10 @@ export default function IntegrationsPage({
   onSwitchToMarketplace,
   section: routeSection,
 }: IntegrationsPageProps) {
-  const { t } = useTranslation()
-  const docLink = useDocLink()
-  const router = useRouter()
-  const section = useIntegrationSection(routeSection)
+  const { t } = useTranslation();
+  const docLink = useDocLink();
+  const router = useRouter();
+  const section = useIntegrationSection(routeSection);
   const {
     canDebugger,
     canInstallPlugin,
@@ -123,108 +137,123 @@ export default function IntegrationsPage({
     permission,
     showPermissionQuickPanel,
     showPluginCategorySetting,
-  } = useIntegrationPermissions(section)
-  const [providerSearchText, setProviderSearchText] = useState('')
-  const showInstallAction = canInstallPlugin
-  const reserveInstallActionSlot = showInstallAction || isReferenceSettingLoading
-  const showUtilityActions = canDebugger || showPermissionQuickPanel
+  } = useIntegrationPermissions(section);
+  const [providerSearchText, setProviderSearchText] = useState("");
+  const showInstallAction = canInstallPlugin;
+  const reserveInstallActionSlot =
+    showInstallAction || isReferenceSettingLoading;
+  const showUtilityActions = canDebugger || showPermissionQuickPanel;
   const {
     activeItem,
-    customEndpointItem,
     dataSourceItem,
     integrationHeader,
     providerItem,
     secondaryItems,
     toolItems,
-  } = useIntegrationNav(section)
-  const isToolSection = Boolean(toolCategoryBySection[section])
-  const [isToolsExpanded, setIsToolsExpanded] = useState(isToolSection)
+  } = useIntegrationNav(section);
+  const isToolSection = Boolean(toolCategoryBySection[section]);
+  const [isToolsExpanded, setIsToolsExpanded] = useState(isToolSection);
   useEffect(() => {
-    if (!isToolSection) return undefined
+    if (!isToolSection) return undefined;
 
-    const animationFrame = window.requestAnimationFrame(() => setIsToolsExpanded(true))
+    const animationFrame = window.requestAnimationFrame(() =>
+      setIsToolsExpanded(true),
+    );
 
-    return () => window.cancelAnimationFrame(animationFrame)
-  }, [isToolSection])
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [isToolSection]);
   const useFillLayout =
-    section === 'provider' ||
-    section === 'data-source' ||
-    section === 'custom-endpoint' ||
+    section === "provider" ||
+    section === "data-source" ||
+    section === "custom-endpoint" ||
     isToolSection ||
-    isPluginCategory
-  const scrollAreaLabel = integrationHeader?.title ?? activeItem?.label
+    isPluginCategory;
+  const scrollAreaLabel = integrationHeader?.title ?? activeItem?.label;
   const sidebarWidthStyle = {
-    '--integrations-sidebar-width': '200px',
-    '--model-provider-warning-left': 'calc(240px + 200px)',
+    "--integrations-sidebar-width": "200px",
+    "--model-provider-warning-left": "calc(240px + 200px)",
   } as CSSProperties &
-    Record<'--integrations-sidebar-width' | '--model-provider-warning-left', string>
-  const pluginSettingCategory = getPluginCategoryBySection(section)
+    Record<
+      "--integrations-sidebar-width" | "--model-provider-warning-left",
+      string
+    >;
+  const pluginSettingCategory = getPluginCategoryBySection(section);
   const pluginSettingAction =
     showPluginCategorySetting && pluginSettingCategory ? (
       <div
         data-step-by-step-tour-target={
-          section === 'builtin' ? STEP_BY_STEP_TOUR_TARGETS.integrationUpdateSettings : undefined
+          section === "builtin"
+            ? STEP_BY_STEP_TOUR_TARGETS.integrationUpdateSettings
+            : undefined
         }
       >
         <UpdateSettingDialog category={pluginSettingCategory} />
       </div>
-    ) : undefined
-  const marketplaceUrlPath = buildMarketplaceUrlPathByIntegrationSection(section)
+    ) : undefined;
+  const marketplaceUrlPath =
+    buildMarketplaceUrlPathByIntegrationSection(section);
   const headerDescription =
     integrationHeader?.description ??
-    (section === 'provider' ? t(($) => $['modelProvider.pageDesc'], { ns: 'common' }) : undefined)
-  const headerDescriptionDocPath = headerDescriptionDocPaths[section]
+    (section === "provider"
+      ? t(($) => $["modelProvider.pageDesc"], { ns: "common" })
+      : undefined);
+  const headerDescriptionDocPath = headerDescriptionDocPaths[section];
   const headerDescriptionWithLink =
     headerDescription && headerDescriptionDocPath ? (
       <DescriptionWithLearnMore
         href={docLink(headerDescriptionDocPath)}
-        label={t(($) => $['modelProvider.learnMore'], { ns: 'common' })}
+        label={t(($) => $["modelProvider.learnMore"], { ns: "common" })}
       >
         {headerDescription}
       </DescriptionWithLearnMore>
     ) : (
       headerDescription
-    )
+    );
   const handleSwitchToMarketplace = () => {
     if (onSwitchToMarketplace) {
-      onSwitchToMarketplace(marketplaceUrlPath)
-      return
+      onSwitchToMarketplace(marketplaceUrlPath);
+      return;
     }
 
     window.open(
-      getMarketplaceUrl(marketplaceUrlPath, undefined, { source: window.location.origin }),
-      '_blank',
-      'noopener,noreferrer',
-    )
-  }
+      getMarketplaceUrl(marketplaceUrlPath, undefined, {
+        source: window.location.origin,
+      }),
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
   const handleSelectSection = (nextSection: IntegrationSection) => {
     if (onSectionChange) {
-      onSectionChange(nextSection)
-      return
+      onSectionChange(nextSection);
+      return;
     }
 
-    router.push(buildIntegrationPath(nextSection))
-  }
+    router.push(buildIntegrationPath(nextSection));
+  };
   const handleToolsOpenChange = (open: boolean) => {
-    setIsToolsExpanded(open)
-    if (open && section !== 'builtin') handleSelectSection('builtin')
-  }
+    setIsToolsExpanded(open);
+    if (open && section !== "builtin") handleSelectSection("builtin");
+  };
   const toolsNavItemClassName = cn(
     integrationSidebarNavItemClassName,
     integrationSidebarInactiveNavItemClassName,
-    'group',
-  )
+    "group",
+  );
   const toolsNavItemContent = (
     <>
-      <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
+      <span
+        aria-hidden
+        className="flex size-5 shrink-0 items-center justify-center"
+      >
         <ToolsDisclosureIcon className="h-3.5 w-3 group-hover:hidden group-focus-visible:hidden" />
         <span className="i-ri-arrow-down-s-line hidden size-4 transition-transform duration-100 ease-out group-hover:inline-block group-focus-visible:inline-block group-data-panel-open:rotate-180 motion-reduce:transition-none" />
       </span>
       <span className="min-w-0 flex-1 truncate">
-        {t(($) => $['menus.tools'], { ns: 'common' })}
+        {t(($) => $["menus.tools"], { ns: "common" })}
       </span>
     </>
-  )
+  );
 
   return (
     <div
@@ -233,21 +262,21 @@ export default function IntegrationsPage({
     >
       <aside
         className={cn(
-          'flex shrink-0 flex-col border-r border-divider-burn bg-components-panel-bg px-2 py-2 transition-[width]',
-          'w-50 items-end',
+          "flex shrink-0 flex-col border-r border-divider-burn bg-components-panel-bg px-2 py-2 transition-[width]",
+          "w-50 items-end",
         )}
         data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integration}
       >
         <div className="flex min-h-0 w-46 flex-1 flex-col gap-0.5 pb-4">
           <div
             className={cn(
-              'flex shrink-0 items-start pr-0 pl-2.5',
-              reserveInstallActionSlot ? 'h-14 pt-1 pb-7' : 'mb-3 pt-1 pb-0.5',
+              "flex shrink-0 items-start pr-0 pl-2.5",
+              reserveInstallActionSlot ? "h-14 pt-1 pb-7" : "mb-3 pt-1 pb-0.5",
             )}
           >
             <div className="flex h-6 min-w-0 flex-1 items-center justify-center">
               <div className="min-w-0 flex-1 title-2xl-semi-bold text-text-primary">
-                {t(($) => $['settings.integrations'], { ns: 'common' })}
+                {t(($) => $["settings.integrations"], { ns: "common" })}
               </div>
             </div>
           </div>
@@ -261,18 +290,26 @@ export default function IntegrationsPage({
           {!showInstallAction && reserveInstallActionSlot && (
             <div aria-hidden="true" className="h-8 w-full shrink-0" />
           )}
-          <nav className={cn('shrink-0 space-y-px', reserveInstallActionSlot ? 'mt-6' : 'py-4')}>
+          <nav
+            className={cn(
+              "shrink-0 space-y-px",
+              reserveInstallActionSlot ? "mt-6" : "py-4",
+            )}
+          >
             <IntegrationSidebarNavItem
               item={providerItem}
               onSelect={onSectionChange}
               section={section}
             />
-            <Collapsible open={isToolsExpanded} onOpenChange={handleToolsOpenChange}>
+            <Collapsible
+              open={isToolsExpanded}
+              onOpenChange={handleToolsOpenChange}
+            >
               <CollapsibleTrigger
-                aria-label={t(($) => $['menus.tools'], { ns: 'common' })}
+                aria-label={t(($) => $["menus.tools"], { ns: "common" })}
                 className={cn(
                   toolsNavItemClassName,
-                  'border-none bg-transparent data-panel-open:text-components-menu-item-text',
+                  "border-none bg-transparent data-panel-open:text-components-menu-item-text",
                 )}
               >
                 {toolsNavItemContent}
@@ -301,11 +338,8 @@ export default function IntegrationsPage({
                 section={section}
               />
             ))}
-            <IntegrationSidebarNavItem
-              item={customEndpointItem}
-              onSelect={onSectionChange}
-              section={section}
-            />
+            {/* Custom endpoint entry hidden until its execution chain is wired; see
+                docs/action/需求开发/11-系统缺陷/custom-endpoint-not-wired.md */}
           </nav>
         </div>
         {showUtilityActions && (
@@ -341,8 +375,8 @@ export default function IntegrationsPage({
             className="min-h-0 flex-1 overflow-hidden"
             label={scrollAreaLabel}
             slotClassNames={{
-              viewport: 'overscroll-contain',
-              content: 'min-h-full',
+              viewport: "overscroll-contain",
+              content: "min-h-full",
             }}
           >
             <IntegrationSectionRenderer
@@ -363,5 +397,5 @@ export default function IntegrationsPage({
         )}
       </section>
     </div>
-  )
+  );
 }
