@@ -1,3 +1,4 @@
+import type { BulkAuthorizeSettings } from '../settings-store'
 import type { BulkAuthorizeResult } from '@/service/bulk-login-binding'
 import type { AppTrigger } from '@/service/use-tools'
 import { toast } from '@langgenius/dify-ui/toast'
@@ -6,10 +7,17 @@ import userEvent from '@testing-library/user-event'
 import { BulkAuthorizeModal } from '../bulk-authorize-modal'
 
 const authorizeFn = vi.fn()
+const saveSettingsFn = vi.fn()
 
 let mockServiceEligibility: object | undefined
 let mockTriggerEligibilities: object[] = []
 let mockTriggers: AppTrigger[] = []
+let mockStoredSettings: BulkAuthorizeSettings | undefined
+
+vi.mock('../settings-store', () => ({
+  useBulkAuthorizeSettings: () => mockStoredSettings,
+  useSaveBulkAuthorizeSettings: () => saveSettingsFn,
+}))
 
 vi.mock('@/service/bulk-login-binding', async () => {
   const actual = await vi.importActual<typeof import('@/service/bulk-login-binding')>(
@@ -119,6 +127,8 @@ describe('BulkAuthorizeModal (v2 选择式授权弹窗)', () => {
   beforeEach(() => {
     seedRows()
     authorizeFn.mockReset().mockResolvedValue(buildResult())
+    mockStoredSettings = undefined
+    saveSettingsFn.mockReset()
     vi.clearAllMocks()
   })
 
@@ -293,5 +303,74 @@ describe('BulkAuthorizeModal (v2 选择式授权弹窗)', () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('result.forbidden'))
     })
+  })
+
+  it('v2.2 行级设置回灌: 打开弹窗以已保存设置为准(勾选与策略),无设置行回源 binding', () => {
+    mockStoredSettings = new Map([
+      [
+        'service_api:app-1:tool-1:alpha.io',
+        { selected: false, policy: 'custom_days', customDays: 12 },
+      ],
+      // tool-3 行 binding 是 custom_days=45,设置里显式改回 follow_cookie → 以设置为准
+      [
+        'trigger:trg-1:tool-3:gamma.io',
+        { selected: true, policy: 'follow_cookie', customDays: null },
+      ],
+    ])
+    render(<BulkAuthorizeModal appId="app-1" open onOpenChange={vi.fn()} onSubmitted={vi.fn()} />)
+
+    // tool-1: 去勾 + custom_days=12
+    expect(rowCheckbox('tool-1 title', 'alpha.io')).toHaveAttribute('aria-checked', 'false')
+    expect(customDaysRadios()[0]).toHaveAttribute('aria-checked', 'true')
+    expect(daysFieldOf('tool-1 title').value).toBe('12')
+    // tool-2: 无设置行 → 回源 binding (follow_cookie)
+    expect(followCookieRadios()[1]).toHaveAttribute('aria-checked', 'true')
+    // tool-3: 设置 follow_cookie 覆盖 binding custom_days=45
+    expect(followCookieRadios()[2]).toHaveAttribute('aria-checked', 'true')
+    expect(daysFieldOf('tool-3 title')).toBeDisabled()
+    // 提交按钮计数 = 已选两行
+    expect(screen.getByRole('button', { name: /authorizeModal.submit/ })).toHaveTextContent('2')
+  })
+
+  it('v2.2 提交成功 → 全量行草稿(含去勾项)落本地设置,供主按钮直达使用', async () => {
+    const user = userEvent.setup()
+    render(<BulkAuthorizeModal appId="app-1" open onOpenChange={vi.fn()} onSubmitted={vi.fn()} />)
+
+    await user.click(rowCheckbox('tool-2 title', 'beta.io'))
+    await user.click(screen.getByRole('button', { name: /authorizeModal.submit/ }))
+
+    await waitFor(() => {
+      expect(saveSettingsFn).toHaveBeenCalledTimes(1)
+    })
+    expect(saveSettingsFn).toHaveBeenCalledWith(
+      'app-1',
+      new Map([
+        [
+          'service_api:app-1:tool-1:alpha.io',
+          { selected: true, policy: 'follow_cookie', customDays: null },
+        ],
+        [
+          'service_api:app-1:tool-2:beta.io',
+          { selected: false, policy: 'follow_cookie', customDays: null },
+        ],
+        [
+          'trigger:trg-1:tool-3:gamma.io',
+          { selected: true, policy: 'custom_days', customDays: 45 },
+        ],
+      ]),
+    )
+  })
+
+  it('v2.2 提交整体失败 → 不落行级设置(下次按钮行为不受失败尝试污染)', async () => {
+    authorizeFn.mockRejectedValue(Object.assign(new Error('boom'), { status: 403 }))
+    const user = userEvent.setup()
+    render(<BulkAuthorizeModal appId="app-1" open onOpenChange={vi.fn()} onSubmitted={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /authorizeModal.submit/ }))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalled()
+    })
+    expect(saveSettingsFn).not.toHaveBeenCalled()
   })
 })

@@ -26,6 +26,8 @@
   "agentDetail.access.bulkLoginBinding.result.forbidden": "目前帳號無權執行一鍵授權",
   "agentDetail.access.bulkLoginBinding.result.partial": "成功 {{success}} 條，失敗 {{fail}} 條",
   "agentDetail.access.bulkLoginBinding.result.success": "已成功授權 {{count}} 條登入態",
+  "agentDetail.access.bulkLoginBinding.settingsButton.label": "一鍵授權設定",
+  "agentDetail.access.bulkLoginBinding.settingsButton.tooltip": "選擇每次授權的範圍與過期策略。設定後點「一鍵授權所有登入態」將依此設定直接執行,無需再次開啟彈窗。",
   "agentDetail.access.copyAccessUrl": "複製存取 URL",
   "agentDetail.access.copyFailed": "引用複製失敗。",
   "agentDetail.access.copyServiceEndpoint": "複製服務 API 端點",

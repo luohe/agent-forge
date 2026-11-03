@@ -26,6 +26,8 @@
   "agentDetail.access.bulkLoginBinding.result.forbidden": "You don't have permission to run bulk authorization.",
   "agentDetail.access.bulkLoginBinding.result.partial": "{{success}} succeeded, {{fail}} failed.",
   "agentDetail.access.bulkLoginBinding.result.success": "Authorized {{count}} login bindings.",
+  "agentDetail.access.bulkLoginBinding.settingsButton.label": "Bulk authorization settings",
+  "agentDetail.access.bulkLoginBinding.settingsButton.tooltip": "Choose which entries to authorize and their expiration policy. After that, clicking the main button authorizes them directly without reopening the dialog.",
   "agentDetail.access.copyAccessUrl": "Salin URL akses",
   "agentDetail.access.copyFailed": "Gagal menyalin referensi.",
   "agentDetail.access.copyServiceEndpoint": "Salin endpoint API layanan",

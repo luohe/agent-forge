@@ -26,6 +26,8 @@
   "agentDetail.access.bulkLoginBinding.result.forbidden": "一括認可を実行する権限がありません",
   "agentDetail.access.bulkLoginBinding.result.partial": "成功 {{success}} 件、失敗 {{fail}} 件",
   "agentDetail.access.bulkLoginBinding.result.success": "{{count}} 件のログイン状態を認可しました",
+  "agentDetail.access.bulkLoginBinding.settingsButton.label": "一括認可の設定",
+  "agentDetail.access.bulkLoginBinding.settingsButton.tooltip": "認可する対象と有効期限ポリシーを選択します。設定後は「すべてのログイン状態を一括認可」をクリックするだけで、ポップアップを開かずこの設定どおりに直接実行されます。",
   "agentDetail.access.copyAccessUrl": "アクセス URL をコピー",
   "agentDetail.access.copyFailed": "参照のコピーに失敗しました。",
   "agentDetail.access.copyServiceEndpoint": "サービス API エンドポイントをコピー",

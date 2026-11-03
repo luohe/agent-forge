@@ -26,6 +26,8 @@
   "agentDetail.access.bulkLoginBinding.result.forbidden": "当前账号无权执行一键授权",
   "agentDetail.access.bulkLoginBinding.result.partial": "成功 {{success}} 条，失败 {{fail}} 条",
   "agentDetail.access.bulkLoginBinding.result.success": "已成功授权 {{count}} 条登录态",
+  "agentDetail.access.bulkLoginBinding.settingsButton.label": "一键授权设置",
+  "agentDetail.access.bulkLoginBinding.settingsButton.tooltip": "选择每次授权的范围与过期策略。设置后点「一键授权所有登录态」将按此设置直接执行,无需再次打开弹窗。",
   "agentDetail.access.copyAccessUrl": "复制访问 URL",
   "agentDetail.access.copyFailed": "引用复制失败。",
   "agentDetail.access.copyServiceEndpoint": "复制服务 API 端点",
