@@ -290,7 +290,7 @@ GET /sso/callback → verify_ticket 返回 REQ_FLAG=false
 | AC-1 | JD_SSO_ENABLED=true + 已登录 ssa 的测试域用户点登录按钮 | 302 → ssa → 回 callback → 302 工作台,DB 有 `(jd_sso, username)` 绑定 |
 | AC-2 | 新用户 SSO 首次登录 | 自动注册 + 自动建 owner tenant + 302 到 /apps;`is_allow_register=false` 时 302 到 `/signin?message=Invalid email or password` |
 | AC-3 | 既有邮箱账号 + email 相同 | 同账号绑定 openid,`password` 字段清空与否保持原值(不清空) |
-| AC-4 | JD_SSO_ENABLED=true 但缺 KEY/TOKEN | 后端 POST 到 sso.py 返回 400 `/sso/login` 400;`systemFeatures.enable_jd_sso_login === false`;前端按钮不出现 |
+| AC-4 | JD_SSO_ENABLED=true 但缺 KEY/TOKEN | 后端 GET `sso.py` 端点返回 400(`/sso/login` / `/sso/callback` 双 GET);`systemFeatures.enable_jd_sso_login === false`;前端按钮不出现 |
 | AC-5 | JD_SSO_ENABLED=false | 所有 sso 端点 400;前端 0 渲染差异;邮箱/OAuth 行为与上游逐字节一致(回归用例) |
 | AC-6 | invite_token=XXX + sso 登录 | invite_token 透传到 callback;email 匹配时走 invite 分支到 invite-settings;email 不匹配时 `/signin?message=This invitation was sent to another account.` |
 | AC-7 | 伪造 cookie(不合法 ticket) | callback 302 到 `/signin?message=SSO 登录失败,请重试`;后端 WARN 日志一行,无明文 ticket 落 log |

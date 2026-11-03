@@ -102,7 +102,9 @@ def verify_ticket(ticket: str, request_url: str) -> JdSsoUserInfo:
 
 - **签名字节级一致**:与 configcenter `auth.service.ts:34-40` 对齐(`crypto.createHash('md5').update(token+time+ticket).digest('hex')` = Python `hashlib.md5(s.encode()).hexdigest()`,Node 默认 utf8 小写 hex,确定性同输出)
 - **ip 取自本机内网 IPv4**(非请求方 remote_addr):configcenter 用 `getLocalIp()`;本实现同样实现一个 `_get_local_ip()`(socket 法,单测可注入 fake),语义与 `utils.ts getLocalIp` 对齐
+- **URL 拼接尾斜杠 normalize**:`JD_SSO_APP_URL` 可能有/无尾 `/`(部署表三态混——`https://ssa.jdtest.net/` 有、`http://ssa.jd.local` 无);`verify_ticket` 内部拼 `{APP_URL.rstrip('/')}/api/verifyTicket` 避免 `//api/...` 拼坏请求。配置侧 §9 部署表已给出混形态,代码侧必须归一
 - **不落任何明文 ticket/token/REQ_DATA 日志**;异常包装后上抛,日志由 service 层带出(且不带明文物料)
+  - 若调试期需要打印 REQ_DATA 用户身份,按 PRD §6 脱敏格式落到 DEBUG 级:仅 `username[:3] + "***"`,fullname/email/personId 均不落盘,避免实现侧"TRD 禁一切"与"PRD 可脱敏 DEBUG"两种口径漂移
 
 ### 3.3 `controllers/console/auth/sso.py` — Thin Adapter(PRD FR-3 落地)
 
@@ -150,12 +152,23 @@ return _complete_sso_login(oauth_user, request)           # = OAuthCallback.get(
 | 用户信息源 | 已验证的 `JdSsoUserInfo`(同步) | provider.get_user_info(token)(含 token 交换) |
 | state 解析 | 从 callback query 读 `state`(ReturnUrl 透传) | 同 |
 | provider 字符串 | `"jd_sso"` | `"github"/"google"` |
+| invite 分支 | **复制** oauth.py:212-232 ~20 行(invite email 校验 / `RegisterService.is_valid_invite_token` / `AccountService.link_account_integrate` / 302 invite-settings) | 内联在方法体,非模块级函数,无 import 路径可复用 |
 
 **复用的模块级函数**(oauth.py 已是模块级定义,sso.py 直接 import,**不修改 oauth.py 一行**):`_generate_account`、`_redirect_with_console_session`、`_get_redirect_target`、`_validated_timezone`、`_validated_language`。`_get_account_by_openid_or_email` 若需直接用到也同法 import。
+
+**invite 分支的复制**是"不动 oauth.py 一行"的工整代价——若将来 oauth.py 把 invite 分支提炼为模块级函数,sso.py 可以直接 import 该函数删掉复制(~20 行);本期不打扰 oauth.py。
 
 ### 3.4 续期二次验票(决策 1 + PRD FR-9 落地)
 
 #### `services/jd_sso_service.py` — guard
+
+**异常定义**(本模块独占,controller 从 services 层 import):
+
+```python
+class SsoRefreshRejectedError(Exception):
+    """jd_sso 绑定用户在 refresh 时二次验票被确定拒绝(ticket 缺失/REQ_FLAG=false)。
+    网络/ssa 不可达(SsoServiceError)不抛本异常,走 fail-open。"""
+```
 
 ```python
 def is_jd_sso_bound(account_id: str, session: Session) -> bool:
@@ -173,17 +186,20 @@ def assert_refresh_ticket_valid(refresh_token: str, request: Request) -> None:
     """
 ```
 
-**account_id 获取方式**:不解析 refresh_token 的 JWT payload(避免独立实现与主链路的不同步),而是给 `AccountService` 新增一个 1 行公共方法:
+**account_id 获取方式**:不解析 refresh_token 的 JWT payload(避免独立实现与主链路的不同步),而是给 `AccountService` 新增公共静态方法:
 
 ```python
 @staticmethod
 def get_account_id_by_refresh_token(refresh_token: str) -> str | None:
     key = AccountService._get_refresh_token_key(refresh_token)  # 既有私有方法公共化调用
-    return redis_client.get(key)
+    value = redis_client.get(key)
+    return value.decode("utf-8") if value else None  # redis 返回 bytes;与主链路 account_service.py:663/685 decode 同形态
 ```
 
 - 把本方法放 `AccountService` 静态方法是**最小加法**(不改既有 `refresh_token` 主链路,只暴露查询)
 - account_id 返回 None → guard 直接 return,主流程走既有 `RefreshTokenNotFoundError` → 401(guard 不重复产生错误响应)
+
+**同日附注(实测 2026-11-03)**:ssa ticket 自身 TTL ≈ 16 小时(createTime→expireTime),远大于 dify access TTL 60min——即大多数情况下 sso cookie 在多个 refresh 周期内持续有效,**不需要**定时清理 retry 等额外机制;cookie 被用户清理或满 16h 后自然失效,触发 SSO 过期 401 分支。此为背景事实,不改变 guard 代码路径。
 
 #### `controllers/console/auth/login.py` `RefreshTokenApi.post()` 集成
 
@@ -281,9 +297,29 @@ Browser                dify Console                  ssa.jd.com
 |---|---|
 | **D-2**(refresh 错误形态) | 沿用 `SimpleResultMessageResponse(result="fail", message=...)+ 401`,与 `LoginApi` 现有 Unauthorized 分支同构;`SsoRefreshRejectedError` 只在 service 层,controller 边界转成 message,不引入新异常类型到 HTTP 面 |
 | **D-3**(文案) | 续期失败 message 统一 `SSO 登录已过期,请重新登录`;callback 失败 `SSO 登录失败,请重试` / `SSO 登录服务暂不可用,请稍后重试`——与 `oauth.py` `redirect("/signin?message=...")` 机制 1:1 |
-| **D-4**(state 透传) | 走 ReturnUrl query(`?state=...` base64url),**假设 ssa 回跳原样保留 query**;实现 PR 之前必做实测(见 §5 测试清单),失败则降级为 cookie 方案(`jd_sso_state` 10min 过期 cookie,plain-text,仅作 invite_token 载体非密态) |
+| **D-4**(state 透传) | 走 ReturnUrl query(`?state=...` base64url),**假设 ssa 回跳原样保留 query**;实现 PR 之前必做实测(见 §5 测试清单),失败则**降级**为 cookie 方案,属性表见本表下方 |
 | **D-5**(域名) | 本期只 agent-forge.jd.com(PRD §2 已决);本文档部署章节仅覆盖 agent-forge.jd.com 的 env;合并到 h2o 子路径属部署层独立需求 |
 | **D-6**(开关扩展字段) | SystemFeature 不加 `sso_login_button_label` 等——i18n 硬编码文案;将来多部署形态多文案时再扩展 |
+
+**延伸记录**(非 D- 决策,但与实现强相关):
+
+| 项 | 内容 |
+|---|---|
+| **TRD-补充 A**(SystemFeature 判定式收紧) | 相比 PRD FR-4 原文 `JD_SSO_ENABLED and bool(JD_SSO_KEY)`(只判 KEY),本 TRD §3.5 收紧为四元组 `ENABLED and KEY and TOKEN and APP_URL`——防止"配置名配 KEY 未配 TOKEN/URL"的半成品状态漏显按钮;PRD 保持不变,TRD 视为对 PRD 的细化非矛盾 |
+| **TRD-补充 B**(sso ticket 生命周期,2026-11-03 实测) | ticket `createTime→expireTime` ≈ 16h,远大于 dify access TTL 60min——sso cookie 几乎总是比 access token 活得久,**不需要**定时刷新 retry 机制;cookie 被用户清理或满 16h 后自然失效,触发 `SSO 登录已过期` 401 |
+
+**D-4 降级 cookie 方案细表**(仅 V0.1.4 实测"query 被剥"时启用):
+
+| 属性 | 值 | 理由 |
+|---|---|---|
+| name | `jd_sso_state` | 前缀 `jd_sso_` 避免与 ssa 自家 cookie 冲突 |
+| value | state json(`{invite_token?, timezone?, language?}`)base64url 编码 | 与 `encode_oauth_state` 同款格式,无新编码逻辑 |
+| Max-Age | 600(10 分钟) | 短过 ssa 登录页人均 2~3min 操作时长;过长反而增加 guess 面 |
+| Path | `/console/api/sso/` | 最小 scope,只 sso 端点能读 |
+| Domain | **不设**(默认 only-current-host) | state 仅当前 agent-forge 主机用,不需要父域 `*.jd.com` 广播——硬编码父域会撞 SSO cookie 设计契约 |
+| HttpOnly | **是** | 内容是公开载体(invite_token 非密),但 HttpOnly 仍优——防前端 JS 误用 |
+| Secure | **是**(prod)/ 否(jdtest 如果走 https 也行) | 跟随请求 scheme,与 `libs/token.py` 同形态 |
+| SameSite | `Lax` | ssa 302 跳转回来是 GET top-level navigation,Lax 允许(与 OAuth state cookie 同) |
 
 ## 配置变更
 
@@ -337,6 +373,8 @@ JD_SSO_APP_URL=
 | ssa.jd.local 在生产不可达 | 登录面挂起 | 生产域用 ssoAppUrl `http://ssa.jd.local`(内网直连);预发/测试用公网域名;健康检查待运维需求另提 |
 | token 只在 callback + refresh 两次验证,sso cookie 被清理后长效 token 仍可用 | 下线延迟 ≤ access TTL 60min | 与官方 SDK cacheTime=1800s 同量级;决策 1 已评审并记录对齐理由 |
 | 大写 ERP username 造成双账号 | 身份分裂 | service 层强制 `.lower()`,签名一致后由 openid 唯一性保证收敛;单测覆盖 |
+| **ERP username 转部门/离职后复用(PR 等级中,原 PRD §10 未覆盖)** | 老用户 ERP 被新公司分给他人 → 新人在本系统继承老账号数据 | **接受风险**:账号与系统数据所有权归 ERP 当下所有人;与京东其他内部应用 policy 一致(ERP 是身份锚);同时保留 email 匹配兜底(用户 ERP 变更但 jd.com email 未变场景) |
+| **email 合并触发的身份冒用(PR 等级中,原 PRD §10 未接)** | 攻击者先以 `victim@jd.com` 注册邮箱账号,再诱导 victim 做 sso 绑定 | **接受风险**:sso 登录本身已证明 ERP 身份,绑定的受害者视角是合法操作;风险源头是"上游邮箱注册流程不验证 `@jd.com` 邮箱所有权"——属上游 login.py 邮箱验证码链路责任,本 PRD 不重复加固(见 PRD §10) |
 
 ## 迁移与回滚
 
