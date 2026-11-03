@@ -1,6 +1,6 @@
 # App 级一键登录态授权 PRD
 
-> 状态: 已完成 | 日期: 2026-11-03(M1-M6 实现并验收,验收清单对照见 08-测试验收/app-bulk-login-binding.md)
+> 状态: 进行中 | 日期: 2026-11-03(修订:v2 工具维度策略 + 选择式弹窗 + enabled_remote 开放,见 §12;M1-M6 已验收记录见 08-测试验收)
 
 ## 关联文档
 
@@ -101,6 +101,7 @@ bulk 调用后 10 行成功 2 行失败:
 ## 4. 功能需求(Function Requirements)
 
 ### FR-1 配置存储(独立表)
+> 2026-11-03 v2 修订:`default_expires_policy/custom_days/enabled` 冻结停用,表缩容,见 §12。
 
 新建 model + migration:
 
@@ -133,6 +134,7 @@ updated_at: DateTime, NOT NULL
 - 该表**不**进 App publish/draft 快照;是运维配置,独立于 App 版本
 
 ### FR-2 配置读写 console API
+> 2026-11-03 v2 修订:端点缩容为 `enabled_remote` 单字段,见 §12。
 
 ```
 GET /console/api/apps/<uuid:app_id>/login-binding-bulk-config
@@ -151,6 +153,7 @@ PUT /console/api/apps/<uuid:app_id>/login-binding-bulk-config
 **读写语义**:PUT 是 upsert(存在更新,不存在创建);GET 未配置返回 404(不隐式默认)。
 
 ### FR-3 一键授权触发 console API
+> 2026-11-03 v2 修订:payload 改为显式 items、不再读 app 级策略,`bulk_config_missing` 下线,见 §12。
 
 ```
 POST /console/api/apps/<uuid:app_id>/offline-login-bindings/bulk-authorize
@@ -453,6 +456,35 @@ i18n:全部文案入 `web/i18n/en-US/agentV2.json`,同步 zh-Hans / zh-Hant / ja
 | M6 | 全部 AC + 现有 trigger / service-api 回归 | §7 全绿 |
 
 里程碑间为依赖链(M1 → M2/M3 并行 → M4 → M5 → M6),不给绝对日期。
+
+## 12. v2 修订(2026-11-03,已过 M6 验收后用户确认)
+
+M1-M6 已验收收口(见 [08-测试验收](../08-测试验收/app-bulk-login-binding.md))。本轮为用户确认的二期修订,方案依据 = [ADR 决策 8/9](../10-决策记录/app-bulk-login-binding-decisions.md)。
+
+### 12.1 收回项
+
+| 原设计 | 收回内容 |
+|---|---|
+| 决策 4 按钮纯触发零弹窗 + ⚙ 独立配置 Modal | 改为「按钮 → 选择式授权弹窗」一步完成选范围/配策略/触发 |
+| 决策 6 app 级 `default_expires_policy/custom_days` 统一下发 | 过期策略回源行级 binding;`default_expires_policy/custom_days/enabled` 三字段冻结停用(DDL 不动,后续清理) |
+| `bulk_config_missing` 404 引导流 | bulk 不再依赖预配置,该错误路径与前端 catch 分支删除 |
+| 决策 7 `enabled_remote` 只读锁死 | 放开为 UI 可编辑开关(只放开开关;远程端点仍后续,§8 边界不变) |
+
+### 12.2 新增行为
+
+1. **选择式授权弹窗(替代 ⚙ 配置 Modal)**:点「一键授权所有登录态」→ 弹窗列出 App 全部 scope × 工具 × 域名行(service_api + 各 trigger 的 eligibility 聚合);默认全选可逐行去勾;每行独立 `(user_expires_policy, custom_days)`,初始值回源行级 binding(无 binding 默认 follow_cookie,不可选时 custom_days 30);弹窗内含「启用远程渠道」开关(GET/PUT 配置端点读写,仅 `enabled_remote` 单字段)。
+2. **每行过期策略随 items 提交**:recapture 后原位持久化在该行 binding 上(与单行授权同语义);service 层对每行 policy 再校验一次。
+3. **置灰规则**:`follow_cookie` 可选 ⇔ `declaration_type='forward' ∧ cookie_natural_ttl_seconds != null`;其余置灰并 auto-reset `custom_days`。批量清单不做逐行 preview。
+4. **payload v2**:`POST bulk-authorize` body = `{items:[{scope_type, scope_id, tool_id, registered_domain, declaration_type, user_expires_policy, custom_days?}]}`;空 items → 200 total=0;`bulk_config_missing` 下线;`bulk_disabled`(`enabled` 冻结后)不再有意义,随 `enabled` 停用一并下线。
+
+### 12.3 v2 验收(追加到 §7)
+
+- [ ] 弹窗行聚合 = service_api + 全部 trigger 的 eligibility;默认全选,去勾行不执行;
+- [ ] 每行策略初始值 = 行级 binding 现有值;编辑后仅影响所选行;recapture 后行 `user_expires_policy/custom_days` 持久化为所选值;
+- [ ] forward 且无自然寿命 / exchange 行:`follow_cookie` 置灰,行配置 auto-reset custom_days;
+- [ ] payload items 逐行独立策略,service 层非法组合(policy/custom_days 不一致)→ 400 invalid_policy;
+- [ ] 空 items → 200 total_rows=0;POST 不再返回 `bulk_config_missing`;
+- [ ] 「启用远程渠道」开关 PUT 持久化,GET 回读一致;console 一键授权不读该闸。
 
 ## 相关决策
 

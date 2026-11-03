@@ -1,6 +1,6 @@
 # App 级一键登录态授权 — 接口与数据契约
 
-> 状态: 已完成 | 日期: 2026-11-03(M1-M6 全部验收,关联文档保持可引用)
+> 状态: 进行中 | 日期: 2026-11-03(v2 修订:payload items 化 + 配置端点缩容,见 §12)
 
 ## 关联文档
 
@@ -269,3 +269,45 @@ Console `ExternalApi` 统一渲染,body 形态:
 - 无 bulk 进度推送 / SSE / 异步任务(本期串行同步,见后端 TRD §5.2/§10);
 - 无远程 Service API 入口(ADR 决策 7 预留,未来另立契约);
 - 无配置历史 / 版本(仅最新一份,`updated_by / updated_at` 审计)。
+
+---
+
+## 12. v2 修订契约(2026-11-03,随 ADR 决策 8/9 生效)
+
+v2 实现落地后本节为权威契约;§4/§5/§6/§7 中与之冲突的旧内容以本节为准。
+
+### 12.1 `PUT /login-binding-bulk-config` 缩容(决策 9)
+
+- payload 仅接受 `{"enabled_remote": boolean}`;Pydantic `extra="forbid"`,传 `default_expires_policy/custom_days/enabled` 等旧字段 → 400 `invalid_param`;
+- `enabled_remote` 非 bool → 400;**允许写 True**(不再拒绝);
+- 响应 200 保持 §5.2 全字段形状(冻结字段返回存量值),向后兼容;
+- GET 契约不变(未配置仍 404 `bulk_config_not_found`)。
+
+### 12.2 `POST /offline-login-bindings/bulk-authorize` payload v2(决策 8)
+
+```json
+{
+  "items": [
+    {
+      "scope_type": "service_api | trigger",
+      "scope_id": "<trigger_id;service_api 恒等于 app_id>",
+      "tool_id": "<string>",
+      "registered_domain": "<string>",
+      "declaration_type": "forward | exchange",
+      "user_expires_policy": "follow_cookie | custom_days",
+      "custom_days": 1-90 // 仅 policy=custom_days 时必传;否则必须省略/null
+    }
+  ]
+}
+```
+
+- `items` 缺失 → 400 `invalid_param`;`items: []` → 200 `total_rows=0`(不执行任何捕获);
+- 每行 policy 联合校验(与单行 confirm 同规则):不一致 → 400 `invalid_policy`;
+- 行去重键 = `(scope_type, scope_id, tool_id, registered_domain)`,重复键 → 400 `invalid_param`;
+- **不再读取 app 级配置;`bulk_config_missing` 与 `bulk_disabled` 错误 code 下线**(403/401/429/500 等沿用 §6);
+- 成功响应契约 §5.3 不变(summary/succeeded/failed 形状不动);
+- 服务层 `bulk_authorize` 签名改为接收 `items` 序列(传输解耦结构保留,决策 7)。
+
+### 12.3 数据契约冻结(决策 8)
+
+`app_login_binding_bulk_config` 表(§7):`default_expires_policy/custom_days/enabled` 冻结停用——代码不再读写,DDL 不动、存量数据保留,后续清理另立任务;唯一活字段 `enabled_remote`。

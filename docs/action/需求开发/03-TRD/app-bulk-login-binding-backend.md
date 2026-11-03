@@ -1,6 +1,6 @@
 # App 级一键登录态授权 — 后端 TRD
 
-> 状态: 已完成 | 日期: 2026-11-03(M1-M4 实现并验收,验收证据见 08-测试验收/app-bulk-login-binding.md)
+> 状态: 进行中 | 日期: 2026-11-03(v2 修订:行级策略 + items payload + 配置端点缩容,见 §9;M1-M6 已验收)
 
 ## 关联文档
 
@@ -770,3 +770,14 @@ dev/reformat && dev/ty-check
 - 独立重试 API(单行重试走既有 preview/confirm)
 - `enabled` / `enabled_remote` 的 UI 编辑(schema 就位,UI 关闭)
 - 异步 bulk(Celery)—— 若本章节的性能预算被突破再单独立需求
+
+---
+
+## 9. v2 修订(2026-11-03,随 ADR 决策 8/9)
+
+M1-M4 已验收。本节覆盖 v2 后端变化,与上文冲突处以本节为准:
+
+1. **`bulk_authorize` 签名改为 items 驱动**:`items: Sequence[BulkAuthorizeItem]`(scope_type/scope_id/tool_id/registered_domain/declaration_type/user_expires_policy/custom_days),不再经 `desired_config_loader` 读 app 级配置;每行 policy 联合校验沿用 `UserExpiresPolicy` 规则,不一致 → `BulkConfigInvalidPolicyError` → controller 翻译 400 `invalid_policy`;行去重键重复 → 400 `invalid_param`;空 items → total=0 直接返回。
+2. **错误下线**:`BulkConfigMissing`(`bulk_config_missing`)/`BulkDisabled`(`bulk_disabled`)路径删除;`bulk_config_service.require/upsert` 缩容为 `enabled_remote` 单字段读写;`app_login_binding_bulk_config` 的 `default_expires_policy/custom_days/enabled` 冻结(不再读写,DDL 不动)。
+3. **配置端点**:PUT payload Pydantic 模型改为 `{enabled_remote: bool}` extra=forbid;GET 响应形状不变(冻结字段回存量值)。
+4. 行分流/失败映射/SAVEPOINT 隔离/审计单行聚合(决策 2/3)不变;recapture 后行级 `user_expires_policy/custom_days` 持久化为 item 传入值(与单行同语义)。

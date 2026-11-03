@@ -1,6 +1,6 @@
 # App 级一键登录态授权 — 任务拆解与排期
 
-> 状态: 已完成 | 日期: 2026-11-03(M1-M6 全部完成并验收,见文末完成记录)
+> 状态: 进行中 | 日期: 2026-11-03(v2 修订追加 M7,见文末;M1-M6 已验收)
 
 ## 关联文档
 
@@ -217,11 +217,32 @@ dev/reformat && dev/ty-check
 
 ## 不做(与 PRD §8 / §11 一致)
 
-- 远程 Service API 入口;`enabled_remote` UI 写入口
+- 远程 Service API 入口(v2 已开放 `enabled_remote` UI 写入口,仅开关)
 - 异步化 bulk(Celery);scan 超预算另立需求
 - `scope='app'`;主动到期提醒;跨 App 一键;配置 versioning
 
-## 完成记录(2026-11-03)
+
+## T7 — M7 v2:行级策略 + 选择式授权弹窗 + enabled_remote 开放(2026-11-03)
+
+**依据**:ADR 决策 8/9;PRD §12;契约 §12;两份 TRD v2 修订节。
+
+**后端**:
+- `bulk_authorize` 改 items 驱动(service.py);`BulkAuthorizeItem` dataclass + 联合校验 + 去重;
+- controller payload v2(`items` Pydantic,extra=forbid);`bulk_config_missing`/`bulk_disabled` 下线;
+- 配置端点缩容 `{enabled_remote}`;bulk_config_service 缩容;
+- 单测:items 校验(联合/去重/空)、行级策略独立持久化、配置端点 v2(400/200/True 持久化)、既有失败映射回归。
+
+**前端**:
+- 删 `BulkConfigModal`,新增 `BulkAuthorizeModal`(eligibility 聚合 + 行 checkbox/策略编辑/置灰/远程开关 + 提交 items);
+- service 层 payload 缩容与 items body;失败列表沿用 M5,重试策略 = 行内所选;
+- i18n ×23 增量 key(弹窗标题/列/远程开关/置灰原因/空态);
+- spec:行聚合与默认值、去勾不提交、置灰 auto-reset、items payload、远程开关 PUT、失败列表沿用。
+
+**验收命令**:后端 scoped pytest 全量 + `pnpm exec vp check <改动路径>` + 前端 access 套件;浏览器烟测(弹窗行数 = 10、置灰行、部分选择、远程开关)。
+
+**Commit**:`feat(app-bulk-login-binding): M7 v2 行级策略 + 选择式授权弹窗`
+
+## 完成记录
 
 | 里程碑 | 提交 | 结果 |
 |---|---|---|
@@ -230,4 +251,5 @@ dev/reformat && dev/ty-check
 | M3 | `8f6cccbf` | bulk_authorize 行分流/失败映射/SAVEPOINT 行隔离,单测通过 |
 | M4 | `6db2d4bc` | 一键授权 console 端点,错误翻译 + controller 测试通过 |
 | M5 | `70225221` | 前端入口 + 配置 Modal + 失败明细重试,i18n ×23,vp check 0 errors |
-| M6 | 本尾部记录随验收提交 | 后端 scoped 回归 148/148;浏览器烟测全链路通过(配置 404→PUT 200→POST 200 10/10→toast);PRD §7 全勾,证据见 [08-测试验收](../08-测试验收/app-bulk-login-binding.md) |
+| M6 | `0c627815` | 回归 148/148 + 浏览器烟测全链路 + PRD §7 全勾 |
+| M7 | (进行中) | v2 行级策略 + 选择式授权弹窗,见 T7 |

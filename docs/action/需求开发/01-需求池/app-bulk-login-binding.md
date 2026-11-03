@@ -1,6 +1,6 @@
 # App 级一键登录态授权(跨 scope 批量捕获协调器 + 持久化配置)
 
-> 状态: 已确认 | 日期: 2026-11-02(修订:2026-11-03 策略枚举对齐代码 — max_cap 已下线)
+> 状态: 进行中 | 日期: 2026-11-03(v2 修订:行级策略回源 + 选择式弹窗 + enabled_remote 开放,决策 8/9)
 
 ## 关联文档
 
@@ -134,3 +134,12 @@
 | `enabled_remote=True` 但远程 credentials 模型未建好 | 低 | 一期禁止远程路径(默认 False);远程 Service API 端点实现时配套 permissions / API key 模型 |
 | 与单行授权并发执行 → 行级竞争 | 低 | `(tenant, scope_type, scope_id, registered_domain)` 唯一约束 + 行锁,场景收敛 |
 | 明文经任何跨进程通道传递 | 禁止 | 明文仅在 API worker 内存;响应不含 cookie 明文 |
+
+---
+
+## v2 追加诉求(2026-11-03,M6 验收后用户确认)
+
+1. **远程渠道直接打开**(只放开开关):`enabled_remote` 从只读锁死放开为 UI 可编辑;远程调用端点仍后续需求。
+2. **授权配置按工具维度**(与 trigger 单行管理一致):收回 app 级单配置统一下发;过期策略回源行级 binding,授权入口改为选择式弹窗——每行(scope × 工具 × 域名)独立编辑过期策略、可勾选范围;无法跟随自然寿命的行置灰(auto-reset custom_days)。
+
+收敛处:[ADR 决策 8/9](../10-决策记录/app-bulk-login-binding-decisions.md);[PRD §12](../02-PRD/app-bulk-login-binding.md);[任务拆解 T7](../07-任务拆解与排期/app-bulk-login-binding.md)。

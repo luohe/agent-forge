@@ -101,7 +101,8 @@
 
 ---
 
-## 决策 4【已修订,2026-11-02】:交互形态 = **配置-动作分离 + 按钮纯触发零弹窗**(反转初版"每次弹 Modal 选过期策略")
+## 决策 4【已收回,2026-11-03】:交互形态 = **配置-动作分离 + 按钮纯触发零弹窗**(反转初版"每次弹 Modal 选过期策略")
+> 2026-11-03 v2:「按钮纯触发零弹窗」收回,改为选择式授权弹窗,见决策 8。本决策仅留档。
 
 **初版决策(已反转,2026-11-02):**「每次点按钮弹 Modal,Modal 内选过期策略再点开始授权」。理由:单行授权的 preview→confirm 两步交互类比。
 
@@ -173,7 +174,8 @@
 
 ---
 
-## 决策 6【已定稿,2026-11-02】:配置持久化 = 独立表 `app_login_binding_bulk_config`
+## 决策 6【已部分收回,2026-11-03】:配置持久化 = 独立表 `app_login_binding_bulk_config`
+> 2026-11-03 v2:`default_expires_policy/custom_days/enabled` 三字段冻结停用(策略回源行级 binding,决策 8);表保留,唯一活字段 `enabled_remote`(决策 9)。
 
 **核心议题:** 「一键授权」的配置(过期策略 / 远程开关 / 未来扩展)存到哪里?
 
@@ -230,7 +232,8 @@ created_at / updated_at: DateTime, NOT NULL
 
 ---
 
-## 决策 7【已定稿,2026-11-02】:预留 `enabled_remote` 开关,一期默认关闭;`bulk_authorize` 服务函数与传输解耦
+## 决策 7【已部分收回,2026-11-03】:预留 `enabled_remote` 开关,一期默认关闭;`bulk_authorize` 服务函数与传输解耦
+> 2026-11-03 v2:`enabled_remote` 放开为 UI 可编辑(决策 9,仍无远程通路);传输解耦结构不变。
 
 **核心议题:** 「为以后实现远程调用默认赋权作为基础」如何体现在当前需求里?
 
@@ -273,9 +276,47 @@ def bulk_authorize(
 
 ---
 
+## 决策 8【已定稿,2026-11-03,v2 修订】:过期策略回源行级 binding;选择式授权弹窗替代「配置-动作分离」
+
+**背景**:M6 验收通过后用户确认二期修订方向——
+
+1. app 级一张配置表(`default_expires_policy/custom_days`)统一下发所有行的过期策略,「配置感觉不准确」;trigger 侧每行 binding 早已持久化自己的 `user_expires_policy/custom_days`,应按工具维度配置;
+2. 「可以有选择的简单点」——授权入口直接弹出工具行列表,每行独立选择过期策略(无法跟随自然寿命的行置灰),而不是先去 ⚙ 配置 Modal 存一份全局策略再触发。
+
+**决策**:
+
+1. **过期策略回源行级 binding**:bulk 重捕获不再读取/下发 app 级 `default_expires_policy/custom_days`;每行的 `(user_expires_policy, custom_days)` 在授权弹窗内逐行编辑,随请求 items 携带,recapture 原位持久化在该行 binding 上(与单行授权完全同语义,决策 2 不变)。从未授权过的新行默认 `follow_cookie`(不可选时 custom_days 30)。
+2. **`app_login_binding_bulk_config` 缩容冻结**:`default_expires_policy/custom_days/enabled` 三个字段停用(不再读写;DDL 不动,存量数据保留,后续清理另立任务),`bulk_config_missing` 404 引导路径随之下线——bulk 不再依赖预配置。
+3. **交互形态**:收回决策 4 的「按钮纯触发零弹窗」,改为「按钮 → 选择式授权弹窗」:弹窗列出 App 全部 scope × 工具 × 域名行(eligibility 聚合),默认全选、可逐行去勾,每行独立 (policy, custom_days);⚙ 独立配置 Modal 删除。决策 5 的入口位置(access 页顶部 App 级总按钮)不变。
+4. **置灰规则(批量清单免 preview 的保守口径)**:`follow_cookie` 可选 ⇔ `declaration_type='forward' ∧ cookie_natural_ttl_seconds != null`;其余情形(exchange 行、forward 但浏览器侧拿不到自然寿命)置灰,行配置 auto-reset 到 `custom_days`。与 capture-dialog 的 preview 判定同语义,批量清单不做逐行 preview 探测。
+5. **payload v2**:`POST .../offline-login-bindings/bulk-authorize` body = `{items:[{scope_type, scope_id, tool_id, registered_domain, declaration_type, user_expires_policy, custom_days?}]}`,空 items → 200 total=0;每行 policy 在 service 层对 binding 行的保存语义上再校验一次(防御 controller 绕过)。
+
+**理由**:行级策略本就持久化在 binding 上(决策 2 原位 UPDATE),app 级统一下发与 trigger 单行管理语义割裂;选择式弹窗一步完成「选范围 + 配策略 + 触发」,比「先配置后触发」链路更短,符合「简单点」。
+
+**后果**:GET/PUT 配置端点缩容为 `enabled_remote` 单字段读写(决策 9);前端删 `BulkConfigModal`,新增 `BulkAuthorizeModal`;契约 §4.1/§4.2、PRD §4 FR-1~FR-3、两份 TRD、任务拆解按 v2 同步修订。
+
+---
+
+## 决策 9【已定稿,2026-11-03,v2 修订】:开放 `enabled_remote` 编辑(只放开开关,无远程通路)
+
+**背景**:用户明确「远程渠道直接打开,只放开开关」——一期把 `enabled_remote` 锁死 False 的保守默认(决策 7)放开为可编辑,但远程调用端点仍不在本需求范围。
+
+**决策**:
+
+1. 配置端点缩容:`PUT /apps/<app_id>/login-binding-bulk-config` payload 仅接受 `{enabled_remote: boolean}`(`extra="forbid"`,传旧字段 → 400 `invalid_param`);GET 响应保留全部字段向后兼容,冻结字段返回存量值。
+2. 授权弹窗内提供「启用远程渠道」开关,默认 False,任意可写 console 用户可直接打开——不再有「联系平台管理员」门槛。
+3. **本期无任何远程 caller 通路**:console 一键授权不读 `enabled_remote`(本地触发不受闸),Service API 远程端点落地时才回读该闸;鉴权/API key/cookies 字段协议届时另立 ADR(决策 7 的解耦结构不变,`bulk_authorize` 仍是唯一 service 入口)。
+
+**理由**:开关纯释放零新通路;占位开关先可写,避免远程端点落地时再补一轮配置面改动。
+
+**后果**:PRD §8 边界同步更新(「开关可编辑,端点仍后续」);前端配置 UI 从只读 note 改为可写开关。
+
+---
+
 ## 与其他 ADR 的关系
 
 - 决策 1 **呼应** [service-api-login-binding-decisions](./service-api-login-binding-decisions.md) 决策 1/决策 9 的边界,不开 `scope='app'`;
 - 决策 1 同时也 **呼应** [trigger-login-binding-decisions](./trigger-login-binding-decisions.md) 的对应条目;
 - 决策 4(修订后)、决策 6、决策 7 是本需求的**增量决策**,不反向修订任何既有 ADR;
+- 决策 8 收回决策 4 的「按钮纯触发零弹窗」与决策 6 的 app 级过期策略字段(policy 回源行级 binding),决策 9 放开决策 7 的 `enabled_remote` 只读限制;两条同属 2026-11-03 v2 用户确认修订;
 - 未来远程赋权 Service API 端点落地时,另立 ADR 协商"远程鉴权 / API key / cookies 字段协议",本 ADR 不展开。

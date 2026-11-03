@@ -1,6 +1,6 @@
 # App 级一键登录态授权 — 前端 TRD
 
-> 状态: 已完成 | 日期: 2026-11-03(M5 实现并验收,验收证据见 08-测试验收/app-bulk-login-binding.md)
+> 状态: 进行中 | 日期: 2026-11-03(v2 修订:选择式授权弹窗替代配置 Modal,见 §8;M1-M6 已验收)
 
 ## 关联文档
 
@@ -322,3 +322,16 @@ agentDetail.access.bulkLoginBinding.failureList.close
 - `trigger-login-binding/*`:不动;
 - 单行重试完全复用 `web/service/offline-login-bindings.ts` 与 `web/service/trigger-login-bindings.ts` 的现成 hooks,不新建重试 API;
 - 失败 reason_code 文案:bulk 专属 key 放 `agentDetail.access.bulkLoginBinding.failureList.*`;单行路径既有 toast 文案不动。
+
+---
+
+## 8. v2 修订(2026-11-03,随 ADR 决策 8/9)
+
+M5 已验收。本节覆盖 v2 前端变化,与上文冲突处以本节为准:
+
+1. **`BulkConfigModal` 删除**,替换为 `BulkAuthorizeModal`:点「一键授权所有登录态」→ 弹窗聚合 service_api + 全部 trigger 的 eligibility(复用既有 eligibility hooks,并行取数);行 = scope × tool × registered_domain。
+2. **每行独立配置**:checkbox(默认全选)+ policy Radio + custom_days NumberField(1..90);初始值回源行 `current_binding.user_expires_policy/custom_days`,无 binding 默认 `follow_cookie`(不可选时 `custom_days` 30)。
+3. **置灰规则**:`follow_cookie` 可选 ⇔ `declaration_type='forward' ∧ cookie_natural_ttl_seconds != null`;否则 radio 置灰 + auto-reset `custom_days`(与 capture-dialog 语义一致,不做逐行 preview)。
+4. **弹窗内置「启用远程渠道」开关**:GET/PUT `login-binding-bulk-config`,payload v2 仅 `{enabled_remote}`;404 `bulk_config_not_found` 视为 False。
+5. **提交**:`POST bulk-authorize {items:[选中行 × 行内策略]}`;`bulk_config_missing` catch 分支删除;成功/部分失败/全败 toast 与失败明细列表(含单行重试)全部保留;重试策略沿用行内所选值。
+6. service 层:`useUpsertBulkLoginBindingConfig` payload 缩容;`useBulkAuthorizeLoginBindings` body 改 items;`useBulkLoginBindingConfig` 仅消费 `enabled_remote`。
