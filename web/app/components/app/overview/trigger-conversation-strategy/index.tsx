@@ -18,9 +18,7 @@
  * "落空路径的窗口";windowExtractTip / fallbackTip 一并声明各自作用域。
  * 所有说明文字统一收敛到标题旁的悬停提示(HintTip),控件下方不渲染内联小字。
  */
-import type {
-  ConversationStrategyPatch,
-} from '@/service/use-tools'
+import type { ConversationStrategyPatch } from '@/service/use-tools'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -61,8 +59,8 @@ export function conversationStrategyFromTrigger(trigger: {
   conversation_key_extractor?: ConversationStrategyPatch['conversation_key_extractor'] | null
   continuity_window_seconds?: number | null
 }): ConversationStrategyValue {
-  const mode: ConversationMode
-    = trigger.conversation_key_mode === 'trigger' || trigger.conversation_key_mode === 'extract'
+  const mode: ConversationMode =
+    trigger.conversation_key_mode === 'trigger' || trigger.conversation_key_mode === 'extract'
       ? trigger.conversation_key_mode
       : 'none'
   return {
@@ -103,7 +101,9 @@ export function conversationStrategyToPatch(
   return patch
 }
 
-type SourceRow = NonNullable<ConversationStrategyPatch['conversation_key_extractor']>['sources'][number]
+type SourceRow = NonNullable<
+  ConversationStrategyPatch['conversation_key_extractor']
+>['sources'][number]
 
 /** python sdk 示例 — 与 api/core/plugin/entities/request.py::TriggerConversation 同步,改动需手工同步俩处。 */
 const PLUGIN_PROTOCOL_CODE = `conversation = TriggerConversation(
@@ -112,18 +112,18 @@ const PLUGIN_PROTOCOL_CODE = `conversation = TriggerConversation(
 )` as const
 
 /** 标题旁的悬停说明:统一承载原本内联在控件下方的小字提示。 */
-function HintTip({ content, ariaLabel }: { content: React.ReactNode, ariaLabel: string }) {
+function HintTip({ content, ariaLabel }: { content: React.ReactNode; ariaLabel: string }) {
   return (
     <Popover>
       <PopoverTrigger
         openOnHover
         aria-label={ariaLabel}
-        render={(
+        render={
           <button
             type="button"
-            className="inline-flex items-center text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:text-text-secondary"
+            className="inline-flex items-center text-text-tertiary transition-colors outline-none hover:text-text-secondary focus-visible:text-text-secondary"
           />
-        )}
+        }
       >
         <span aria-hidden className="i-ri-information-line size-3.5" />
       </PopoverTrigger>
@@ -144,13 +144,15 @@ function PluginProtocolTip() {
     <Popover>
       <PopoverTrigger
         openOnHover
-        aria-label={t(($) => $['overview.triggerInfo.continuity.pluginProtocolAria'], { ns: 'appOverview' })}
-        render={(
+        aria-label={t(($) => $['overview.triggerInfo.continuity.pluginProtocolAria'], {
+          ns: 'appOverview',
+        })}
+        render={
           <button
             type="button"
-            className="inline-flex items-center text-text-tertiary outline-none transition-colors hover:text-text-secondary focus-visible:text-text-secondary"
+            className="inline-flex items-center text-text-tertiary transition-colors outline-none hover:text-text-secondary focus-visible:text-text-secondary"
           />
-        )}
+        }
       >
         <span aria-hidden className="i-ri-information-line size-3.5" />
       </PopoverTrigger>
@@ -160,36 +162,50 @@ function PluginProtocolTip() {
       >
         <div className="flex flex-col gap-2 text-xs text-text-secondary">
           <div className="system-xs-semibold text-text-primary">
-            {t(($) => $['overview.triggerInfo.continuity.pluginProtocolTitle'], { ns: 'appOverview' })}
+            {t(($) => $['overview.triggerInfo.continuity.pluginProtocolTitle'], {
+              ns: 'appOverview',
+            })}
           </div>
           <pre className="overflow-x-auto rounded-md bg-components-input-bg-normal p-2 font-mono text-[11px] leading-snug text-text-secondary">
             {PLUGIN_PROTOCOL_CODE}
           </pre>
           <div>
             <div className="system-xs-semibold text-text-primary">
-              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorHeading'], { ns: 'appOverview' })}
+              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorHeading'], {
+                ns: 'appOverview',
+              })}
             </div>
             <ul className="mt-1 list-disc space-y-0.5 pl-4">
               <li>
-                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorResume'], { ns: 'appOverview' })}
+                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorResume'], {
+                  ns: 'appOverview',
+                })}
               </li>
               <li>
-                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorSkip'], { ns: 'appOverview' })}
+                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorSkip'], {
+                  ns: 'appOverview',
+                })}
               </li>
               <li>
-                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorNone'], { ns: 'appOverview' })}
+                {t(($) => $['overview.triggerInfo.continuity.pluginProtocolBehaviorNone'], {
+                  ns: 'appOverview',
+                })}
               </li>
             </ul>
           </div>
           <div>
             <div className="system-xs-semibold text-text-primary">
-              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolNamespaceHeading'], { ns: 'appOverview' })}
+              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolNamespaceHeading'], {
+                ns: 'appOverview',
+              })}
             </div>
             <div className="mt-1 font-mono text-[11px] text-text-secondary">
               {'{provider}::{trigger_id}::{key}'}
             </div>
             <div className="mt-0.5 text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolNamespaceDesc'], { ns: 'appOverview' })}
+              {t(($) => $['overview.triggerInfo.continuity.pluginProtocolNamespaceDesc'], {
+                ns: 'appOverview',
+              })}
             </div>
           </div>
         </div>
@@ -225,7 +241,10 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
    * - template 是"纯默认形态"(只含 {N}: 分隔符)→ 重写为当前 sources 数量的默认拼接
    * - 其他(用户手动改过)→ 保留
    */
-  const autoExtendTemplate = (sources: SourceRow[], currentTpl: string | undefined): string | undefined => {
+  const autoExtendTemplate = (
+    sources: SourceRow[],
+    currentTpl: string | undefined,
+  ): string | undefined => {
     if (sources.length < 2) return undefined
     const defaultTpl = Array.from({ length: sources.length }, (_, i) => `{${i + 1}}`).join(':')
     if (!currentTpl || currentTpl.trim() === '') return defaultTpl
@@ -292,61 +311,66 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
       return t(($) => $['overview.triggerInfo.continuity.windowPluginTip'], { ns: 'appOverview' })
     if (isExtractMode)
       return (value.extractor.fallback ?? 'new_session') === 'trigger'
-        ? t(($) => $['overview.triggerInfo.continuity.windowExtractTriggerTip'], { ns: 'appOverview' })
+        ? t(($) => $['overview.triggerInfo.continuity.windowExtractTriggerTip'], {
+            ns: 'appOverview',
+          })
         : t(($) => $['overview.triggerInfo.continuity.windowExtractTip'], { ns: 'appOverview' })
     return t(($) => $['overview.triggerInfo.continuity.windowTip'], { ns: 'appOverview' })
   }
 
-  const windowEditor = showWindow
-    ? (
-        <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
-            {t(($) => $['overview.triggerInfo.continuity.windowLabel'], { ns: 'appOverview' })}
-            <HintTip
-              ariaLabel={t(($) => $['overview.triggerInfo.continuity.windowLabel'], { ns: 'appOverview' })}
-              content={windowTipText()}
-            />
-          </label>
-          <Input
-            type="number"
-            min={1}
-            value={String(windowInput)}
-            onChange={(e) => setWindow(e.target.value)}
-            placeholder={t(($) => $['overview.triggerInfo.continuity.windowPlaceholder'], {
-              ns: 'appOverview',
-            })}
-          />
-        </div>
-      )
-    : null
+  const windowEditor = showWindow ? (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
+        {t(($) => $['overview.triggerInfo.continuity.windowLabel'], { ns: 'appOverview' })}
+        <HintTip
+          ariaLabel={t(($) => $['overview.triggerInfo.continuity.windowLabel'], {
+            ns: 'appOverview',
+          })}
+          content={windowTipText()}
+        />
+      </label>
+      <Input
+        type="number"
+        min={1}
+        value={String(windowInput)}
+        onChange={(e) => setWindow(e.target.value)}
+        placeholder={t(($) => $['overview.triggerInfo.continuity.windowPlaceholder'], {
+          ns: 'appOverview',
+        })}
+      />
+    </div>
+  ) : null
 
   return (
     <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
       <label className="flex items-center gap-1 text-xs font-medium text-text-tertiary">
         {t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], { ns: 'appOverview' })}
-        {triggerType === 'trigger-plugin'
-          ? <PluginProtocolTip />
-          : (
-              <HintTip
-                ariaLabel={t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], { ns: 'appOverview' })}
-                content={modeTipText()}
-              />
-            )}
+        {triggerType === 'trigger-plugin' ? (
+          <PluginProtocolTip />
+        ) : (
+          <HintTip
+            ariaLabel={t(($) => $['overview.triggerInfo.continuity.conversationStrategy'], {
+              ns: 'appOverview',
+            })}
+            content={modeTipText()}
+          />
+        )}
       </label>
 
       {/*
         plugin 触发器专属:Select label / tip 都换成"由插件决定 + 兜底"叙事,
         把"插件自治优先"在 label 层直接说出来,避免分开两行产生决策权混淆。
       */}
-      <Select
-        value={value.mode}
-        onValueChange={(v) => setMode((v as ConversationMode) ?? 'none')}
-      >
+      <Select value={value.mode} onValueChange={(v) => setMode((v as ConversationMode) ?? 'none')}>
         <SelectTrigger className="w-full">
           {triggerType === 'trigger-plugin'
             ? value.mode === 'trigger'
-              ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginLabel'], { ns: 'appOverview' })
-              : t(($) => $['overview.triggerInfo.continuity.modeNonePluginLabel'], { ns: 'appOverview' })
+              ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginLabel'], {
+                  ns: 'appOverview',
+                })
+              : t(($) => $['overview.triggerInfo.continuity.modeNonePluginLabel'], {
+                  ns: 'appOverview',
+                })
             : value.mode === 'trigger'
               ? t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })
               : value.mode === 'extract'
@@ -357,14 +381,18 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
           <SelectItem value="none">
             <SelectItemText>
               {triggerType === 'trigger-plugin'
-                ? t(($) => $['overview.triggerInfo.continuity.modeNonePluginLabel'], { ns: 'appOverview' })
+                ? t(($) => $['overview.triggerInfo.continuity.modeNonePluginLabel'], {
+                    ns: 'appOverview',
+                  })
                 : t(($) => $['overview.triggerInfo.continuity.modeNone'], { ns: 'appOverview' })}
             </SelectItemText>
           </SelectItem>
           <SelectItem value="trigger">
             <SelectItemText>
               {triggerType === 'trigger-plugin'
-                ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginLabel'], { ns: 'appOverview' })
+                ? t(($) => $['overview.triggerInfo.continuity.modeTriggerPluginLabel'], {
+                    ns: 'appOverview',
+                  })
                 : t(($) => $['overview.triggerInfo.continuity.modeTrigger'], { ns: 'appOverview' })}
             </SelectItemText>
           </SelectItem>
@@ -385,7 +413,9 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
               {t(($) => $['overview.triggerInfo.continuity.extractSources'], { ns: 'appOverview' })}
             </span>
             <Button variant="ghost" size="small" onClick={addSource}>
-              {t(($) => $['overview.triggerInfo.continuity.extractAddSource'], { ns: 'appOverview' })}
+              {t(($) => $['overview.triggerInfo.continuity.extractAddSource'], {
+                ns: 'appOverview',
+              })}
             </Button>
           </div>
 
@@ -425,29 +455,27 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
                 </SelectContent>
               </Select>
 
-              {source.type === 'body'
-                ? (
-                    <Input
-                      className="flex-1"
-                      value={source.path ?? ''}
-                      onChange={(e) => updateSource(idx, { path: e.target.value })}
-                      placeholder={t(
-                        ($) => $['overview.triggerInfo.continuity.extractPathPlaceholder'],
-                        { ns: 'appOverview' },
-                      )}
-                    />
-                  )
-                : (
-                    <Input
-                      className="flex-1"
-                      value={source.name ?? ''}
-                      onChange={(e) => updateSource(idx, { name: e.target.value })}
-                      placeholder={t(
-                        ($) => $['overview.triggerInfo.continuity.extractNamePlaceholder'],
-                        { ns: 'appOverview' },
-                      )}
-                    />
+              {source.type === 'body' ? (
+                <Input
+                  className="flex-1"
+                  value={source.path ?? ''}
+                  onChange={(e) => updateSource(idx, { path: e.target.value })}
+                  placeholder={t(
+                    ($) => $['overview.triggerInfo.continuity.extractPathPlaceholder'],
+                    { ns: 'appOverview' },
                   )}
+                />
+              ) : (
+                <Input
+                  className="flex-1"
+                  value={source.name ?? ''}
+                  onChange={(e) => updateSource(idx, { name: e.target.value })}
+                  placeholder={t(
+                    ($) => $['overview.triggerInfo.continuity.extractNamePlaceholder'],
+                    { ns: 'appOverview' },
+                  )}
+                />
+              )}
 
               <Button
                 variant="ghost"
@@ -491,27 +519,41 @@ export function ConversationStrategyEditor({ triggerType, value, onChange }: Edi
 
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 text-xs text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.continuity.extractFallback'], { ns: 'appOverview' })}
+              {t(($) => $['overview.triggerInfo.continuity.extractFallback'], {
+                ns: 'appOverview',
+              })}
               <HintTip
-                ariaLabel={t(($) => $['overview.triggerInfo.continuity.extractFallback'], { ns: 'appOverview' })}
-                content={t(($) => $['overview.triggerInfo.continuity.fallbackTip'], { ns: 'appOverview' })}
+                ariaLabel={t(($) => $['overview.triggerInfo.continuity.extractFallback'], {
+                  ns: 'appOverview',
+                })}
+                content={t(($) => $['overview.triggerInfo.continuity.fallbackTip'], {
+                  ns: 'appOverview',
+                })}
               />
             </span>
             <Select value={value.extractor.fallback ?? 'new_session'} onValueChange={setFallback}>
               <SelectTrigger className="w-56">
                 {(value.extractor.fallback ?? 'new_session') === 'trigger'
-                  ? t(($) => $['overview.triggerInfo.continuity.fallbackTrigger'], { ns: 'appOverview' })
-                  : t(($) => $['overview.triggerInfo.continuity.fallbackNewSession'], { ns: 'appOverview' })}
+                  ? t(($) => $['overview.triggerInfo.continuity.fallbackTrigger'], {
+                      ns: 'appOverview',
+                    })
+                  : t(($) => $['overview.triggerInfo.continuity.fallbackNewSession'], {
+                      ns: 'appOverview',
+                    })}
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="trigger">
                   <SelectItemText>
-                    {t(($) => $['overview.triggerInfo.continuity.fallbackTrigger'], { ns: 'appOverview' })}
+                    {t(($) => $['overview.triggerInfo.continuity.fallbackTrigger'], {
+                      ns: 'appOverview',
+                    })}
                   </SelectItemText>
                 </SelectItem>
                 <SelectItem value="new_session">
                   <SelectItemText>
-                    {t(($) => $['overview.triggerInfo.continuity.fallbackNewSession'], { ns: 'appOverview' })}
+                    {t(($) => $['overview.triggerInfo.continuity.fallbackNewSession'], {
+                      ns: 'appOverview',
+                    })}
                   </SelectItemText>
                 </SelectItem>
               </SelectContent>

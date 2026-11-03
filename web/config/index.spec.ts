@@ -86,15 +86,18 @@ describe('resolveLoopbackAwareApiPrefix', () => {
   })
 
   it('mirrors the page hostname when the page is opened via a hosts alias', () => {
-    expect(resolveLoopbackAwareApiPrefix(consoleApi, 'dify.jd.com'))
-      .toBe('http://dify.jd.com:5001/console/api')
-    expect(resolveLoopbackAwareApiPrefix('http://localhost:5001/api', 'dify.jd.com'))
-      .toBe('http://dify.jd.com:5001/api')
+    expect(resolveLoopbackAwareApiPrefix(consoleApi, 'dify.jd.com')).toBe(
+      'http://dify.jd.com:5001/console/api',
+    )
+    expect(resolveLoopbackAwareApiPrefix('http://localhost:5001/api', 'dify.jd.com')).toBe(
+      'http://dify.jd.com:5001/api',
+    )
   })
 
   it('aligns 127.0.0.1 pages with a localhost-configured API to keep cookies same-site', () => {
-    expect(resolveLoopbackAwareApiPrefix(consoleApi, '127.0.0.1'))
-      .toBe('http://127.0.0.1:5001/console/api')
+    expect(resolveLoopbackAwareApiPrefix(consoleApi, '127.0.0.1')).toBe(
+      'http://127.0.0.1:5001/console/api',
+    )
   })
 
   it('never rewrites non-loopback API origins such as production domains', () => {
@@ -108,8 +111,9 @@ describe('resolveLoopbackAwareApiPrefix', () => {
   })
 
   it('preserves scheme and drops the port segment when the API has no explicit port', () => {
-    expect(resolveLoopbackAwareApiPrefix('https://localhost/console/api', 'dify.jd.com'))
-      .toBe('https://dify.jd.com/console/api')
+    expect(resolveLoopbackAwareApiPrefix('https://localhost/console/api', 'dify.jd.com')).toBe(
+      'https://dify.jd.com/console/api',
+    )
   })
 
   it('returns the original value unchanged for malformed prefixes', () => {

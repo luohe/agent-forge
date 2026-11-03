@@ -1,5 +1,6 @@
 'use client'
 
+import type { TriggerLoginBindingEligibilityRow, TriggerLoginBindingEntity } from './types'
 /**
  * Renders one `(tool, registered_domain)` authorization slot inside the trigger's
  * "Login state" panel. Shows the declaration-type chip, the binding status badge
@@ -15,7 +16,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { BADGE_TONE_CLASS, resolveBindingBadge } from './badge'
-import type { TriggerLoginBindingEligibilityRow, TriggerLoginBindingEntity } from './types'
 
 const SECONDS_PER_DAY = 86_400
 const SECONDS_PER_HOUR = 3_600
@@ -73,12 +73,7 @@ type EligibilityRowProps = {
   onRecapture: (row: TriggerLoginBindingEligibilityRow) => void
 }
 
-export function EligibilityRow({
-  row,
-  onAuthorize,
-  onRevoke,
-  onRecapture,
-}: EligibilityRowProps) {
+export function EligibilityRow({ row, onAuthorize, onRevoke, onRecapture }: EligibilityRowProps) {
   const { t, i18n } = useTranslation()
   const binding = row.current_binding
   const badge = binding ? resolveBindingBadge(binding) : null

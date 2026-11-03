@@ -4,6 +4,8 @@ import type {
   ScheduleMode,
   ScheduleTriggerPayload,
 } from './schedule-trigger/types'
+import type { ConversationStrategyValue } from './trigger-conversation-strategy'
+import type { TriggerEditTab } from './trigger-login-binding/trigger-edit-tabs'
 import type { TriggerWithProvider } from '@/app/components/workflow-shared/block-selector/types'
 import type { AppTrigger } from '@/service/use-tools'
 import type { I18nKeysByPrefix } from '@/types/i18n'
@@ -71,10 +73,12 @@ import NextExecutionTimes from './schedule-trigger/components/next-execution-tim
 import OnMinuteSelector from './schedule-trigger/components/on-minute-selector'
 import TimezoneSelector from './schedule-trigger/components/timezone-selector'
 import WeekdaySelector from './schedule-trigger/components/weekday-selector'
+import {
+  ConversationStrategyEditor,
+  conversationStrategyFromTrigger,
+  conversationStrategyToPatch,
+} from './trigger-conversation-strategy'
 import { LoginBindingPanel } from './trigger-login-binding'
-import { ConversationStrategyEditor, conversationStrategyFromTrigger, conversationStrategyToPatch } from './trigger-conversation-strategy'
-import type { ConversationStrategyValue } from './trigger-conversation-strategy'
-import type { TriggerEditTab } from './trigger-login-binding/trigger-edit-tabs'
 import { TriggerEditTabBar } from './trigger-login-binding/trigger-edit-tabs'
 
 type TriggerCardAppInfo = {
@@ -292,136 +296,143 @@ function ScheduleFormDialog({
 
           {activeTab === 'configuration' && (
             <>
-          <div className="flex flex-col gap-2">
-            <label className="mb-2 block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
-            </label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t(($) => $['overview.triggerInfo.scheduleTitlePlaceholder'], {
-                ns: 'appOverview',
-              })}
-            />
-          </div>
-
-          {mode === 'visual' && (
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="mb-2 block text-xs font-medium text-text-tertiary">
-                    {t(($) => $['nodes.triggerSchedule.frequencyLabel'], { ns: 'workflow' })}
-                  </label>
-                  <FrequencySelector frequency={frequency} onChange={handleFrequencyChange} />
-                </div>
-                <div className="col-span-2">
-                  {frequency === 'hourly' ? (
-                    <OnMinuteSelector
-                      value={visualConfig.on_minute}
-                      onChange={(value) =>
-                        setVisualConfig((prev) => ({ ...prev, on_minute: value }))
-                      }
-                    />
-                  ) : (
-                    <>
-                      <label className="mb-2 block text-xs font-medium text-text-tertiary">
-                        {t(($) => $['nodes.triggerSchedule.time'], { ns: 'workflow' })}
-                      </label>
-                      <TimePicker
-                        notClearable
-                        timezone={timezone || 'UTC'}
-                        value={visualConfig.time || '12:00 AM'}
-                        triggerFullWidth
-                        onChange={(time) => {
-                          if (time)
-                            setVisualConfig((prev) => ({ ...prev, time: time.format('h:mm A') }))
-                        }}
-                        onClear={() => setVisualConfig((prev) => ({ ...prev, time: '12:00 AM' }))}
-                        placeholder={t(($) => $['nodes.triggerSchedule.selectTime'], {
-                          ns: 'workflow',
-                        })}
-                        showTimezone
-                      />
-                    </>
-                  )}
-                </div>
+              <div className="flex flex-col gap-2">
+                <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
+                </label>
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t(($) => $['overview.triggerInfo.scheduleTitlePlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                />
               </div>
 
-              {frequency === 'weekly' && (
-                <WeekdaySelector
-                  selectedDays={visualConfig.weekdays ?? []}
-                  onChange={(days) => setVisualConfig((prev) => ({ ...prev, weekdays: days }))}
-                />
+              {mode === 'visual' && (
+                <div className="flex flex-col gap-3">
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                        {t(($) => $['nodes.triggerSchedule.frequencyLabel'], { ns: 'workflow' })}
+                      </label>
+                      <FrequencySelector frequency={frequency} onChange={handleFrequencyChange} />
+                    </div>
+                    <div className="col-span-2">
+                      {frequency === 'hourly' ? (
+                        <OnMinuteSelector
+                          value={visualConfig.on_minute}
+                          onChange={(value) =>
+                            setVisualConfig((prev) => ({ ...prev, on_minute: value }))
+                          }
+                        />
+                      ) : (
+                        <>
+                          <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                            {t(($) => $['nodes.triggerSchedule.time'], { ns: 'workflow' })}
+                          </label>
+                          <TimePicker
+                            notClearable
+                            timezone={timezone || 'UTC'}
+                            value={visualConfig.time || '12:00 AM'}
+                            triggerFullWidth
+                            onChange={(time) => {
+                              if (time)
+                                setVisualConfig((prev) => ({
+                                  ...prev,
+                                  time: time.format('h:mm A'),
+                                }))
+                            }}
+                            onClear={() =>
+                              setVisualConfig((prev) => ({ ...prev, time: '12:00 AM' }))
+                            }
+                            placeholder={t(($) => $['nodes.triggerSchedule.selectTime'], {
+                              ns: 'workflow',
+                            })}
+                            showTimezone
+                          />
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {frequency === 'weekly' && (
+                    <WeekdaySelector
+                      selectedDays={visualConfig.weekdays ?? []}
+                      onChange={(days) => setVisualConfig((prev) => ({ ...prev, weekdays: days }))}
+                    />
+                  )}
+
+                  {frequency === 'monthly' && (
+                    <MonthlyDaysSelector
+                      selectedDays={visualConfig.monthly_days ?? [1]}
+                      onChange={(days) =>
+                        setVisualConfig((prev) => ({ ...prev, monthly_days: days }))
+                      }
+                    />
+                  )}
+                </div>
               )}
 
-              {frequency === 'monthly' && (
-                <MonthlyDaysSelector
-                  selectedDays={visualConfig.monthly_days ?? [1]}
-                  onChange={(days) => setVisualConfig((prev) => ({ ...prev, monthly_days: days }))}
-                />
+              {mode === 'cron' && (
+                <div className="flex flex-col gap-2">
+                  <label className="mb-2 block text-xs font-medium text-text-tertiary">
+                    {t(($) => $['nodes.triggerSchedule.cronExpression'], { ns: 'workflow' })}
+                  </label>
+                  <Input
+                    value={cronExpression}
+                    onChange={(e) => setCronExpression(e.target.value)}
+                    placeholder="0 0 * * *"
+                    className="font-mono"
+                  />
+                </div>
               )}
-            </div>
-          )}
 
-          {mode === 'cron' && (
-            <div className="flex flex-col gap-2">
-              <label className="mb-2 block text-xs font-medium text-text-tertiary">
-                {t(($) => $['nodes.triggerSchedule.cronExpression'], { ns: 'workflow' })}
-              </label>
-              <Input
-                value={cronExpression}
-                onChange={(e) => setCronExpression(e.target.value)}
-                placeholder="0 0 * * *"
-                className="font-mono"
+              <div className="flex flex-col gap-2">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['nodes.triggerSchedule.timezone'], { ns: 'workflow' })}
+                </label>
+                <TimezoneSelector value={timezone} onChange={setTimezone} />
+              </div>
+
+              <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="system-xs-regular text-text-tertiary">
+                    {t(($) => $['overview.triggerInfo.promptTip'], { ns: 'appOverview' })}
+                  </span>
+                </div>
+                <Textarea
+                  value={prompt}
+                  onValueChange={(value) => {
+                    setPrompt(value)
+                    setPromptError(false)
+                  }}
+                  rows={4}
+                  placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                  className={cn(
+                    'data-invalid:border-components-input-border-destructive',
+                    promptError && 'border-components-input-border-destructive',
+                  )}
+                />
+                {promptError && (
+                  <span className="system-xs-regular text-text-destructive">
+                    {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
+                  </span>
+                )}
+              </div>
+
+              <ConversationStrategyEditor
+                triggerType="trigger-schedule"
+                value={strategy}
+                onChange={setStrategy}
               />
-            </div>
-          )}
 
-          <div className="flex flex-col gap-2">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['nodes.triggerSchedule.timezone'], { ns: 'workflow' })}
-            </label>
-            <TimezoneSelector value={timezone} onChange={setTimezone} />
-          </div>
-
-          <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
-            </label>
-            <div className="flex flex-col gap-1">
-              <span className="system-xs-regular text-text-tertiary">
-                {t(($) => $['overview.triggerInfo.promptTip'], { ns: 'appOverview' })}
-              </span>
-            </div>
-            <Textarea
-              value={prompt}
-              onValueChange={(value) => {
-                setPrompt(value)
-                setPromptError(false)
-              }}
-              rows={4}
-              placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
-                ns: 'appOverview',
-              })}
-              className={cn(
-                'data-invalid:border-components-input-border-destructive',
-                promptError && 'border-components-input-border-destructive',
-              )}
-            />
-            {promptError && (
-              <span className="system-xs-regular text-text-destructive">
-                {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
-              </span>
-            )}
-          </div>
-
-          <ConversationStrategyEditor
-            triggerType="trigger-schedule"
-            value={strategy}
-            onChange={setStrategy}
-          />
-
-          <NextExecutionTimes data={previewPayload} />
+              <NextExecutionTimes data={previewPayload} />
             </>
           )}
 
@@ -444,7 +455,11 @@ function ScheduleFormDialog({
 type WebhookFormProps = {
   open: boolean
   onClose: () => void
-  onSubmit: (value: { title: string; prompt: string; conversationStrategy?: ConversationStrategyValue }) => Promise<void>
+  onSubmit: (value: {
+    title: string
+    prompt: string
+    conversationStrategy?: ConversationStrategyValue
+  }) => Promise<void>
   initialTitle?: string
   initialPrompt?: string
   initialStrategy?: ConversationStrategyValue
@@ -509,69 +524,69 @@ function WebhookFormDialog({
 
           {activeTab === 'configuration' && (
             <>
-          <div className="flex flex-col gap-2">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
-            </label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t(($) => $['overview.triggerInfo.webhookTitlePlaceholder'], {
-                ns: 'appOverview',
-              })}
-            />
-          </div>
-
-          {webhookUrl && (
-            <div className="flex flex-col gap-2">
-              <label className="block text-xs font-medium text-text-tertiary">
-                {t(($) => $['overview.triggerInfo.webhookUrlLabel'], { ns: 'appOverview' })}
-              </label>
-              <div
-                className="flex h-8 min-w-0 items-center rounded-lg bg-components-input-bg-normal px-2"
-                translate="no"
-              >
-                <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
-                  {webhookUrl}
-                </span>
-                <SurfaceCopyButton content={webhookUrl} />
+              <div className="flex flex-col gap-2">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.scheduleTitle'], { ns: 'appOverview' })}
+                </label>
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t(($) => $['overview.triggerInfo.webhookTitlePlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                />
               </div>
-            </div>
-          )}
 
-          <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
-            </label>
-            <div className="flex flex-col gap-1">
-              <span className="system-xs-regular text-text-tertiary">
-                {t(($) => $['overview.triggerInfo.webhookPromptTip'], { ns: 'appOverview' })}
-              </span>
-            </div>
-            <Textarea
-              value={prompt}
-              onValueChange={(value) => {
-                setPrompt(value)
-                setPromptError(false)
-              }}
-              rows={4}
-              placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
-                ns: 'appOverview',
-              })}
-              className={cn(promptError && 'border-components-input-border-destructive')}
-            />
-            {promptError && (
-              <span className="system-xs-regular text-text-destructive">
-                {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
-              </span>
-            )}
-          </div>
+              {webhookUrl && (
+                <div className="flex flex-col gap-2">
+                  <label className="block text-xs font-medium text-text-tertiary">
+                    {t(($) => $['overview.triggerInfo.webhookUrlLabel'], { ns: 'appOverview' })}
+                  </label>
+                  <div
+                    className="flex h-8 min-w-0 items-center rounded-lg bg-components-input-bg-normal px-2"
+                    translate="no"
+                  >
+                    <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
+                      {webhookUrl}
+                    </span>
+                    <SurfaceCopyButton content={webhookUrl} />
+                  </div>
+                </div>
+              )}
 
-          <ConversationStrategyEditor
-            triggerType="trigger-webhook"
-            value={strategy}
-            onChange={setStrategy}
-          />
+              <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="system-xs-regular text-text-tertiary">
+                    {t(($) => $['overview.triggerInfo.webhookPromptTip'], { ns: 'appOverview' })}
+                  </span>
+                </div>
+                <Textarea
+                  value={prompt}
+                  onValueChange={(value) => {
+                    setPrompt(value)
+                    setPromptError(false)
+                  }}
+                  rows={4}
+                  placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                  className={cn(promptError && 'border-components-input-border-destructive')}
+                />
+                {promptError && (
+                  <span className="system-xs-regular text-text-destructive">
+                    {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
+                  </span>
+                )}
+              </div>
+
+              <ConversationStrategyEditor
+                triggerType="trigger-webhook"
+                value={strategy}
+                onChange={setStrategy}
+              />
             </>
           )}
 
@@ -793,132 +808,145 @@ function PluginTriggerDialog({
 
           {activeTab === 'configuration' && (
             <>
-          <div className="flex flex-col gap-2">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.pluginProviderLabel'], { ns: 'appOverview' })}
-            </label>
-            <Select value={providerRouteId} onValueChange={(v) => handleProviderChange(v ?? '')}>
-              <SelectTrigger className="w-full">
-                <SelectValue
-                  placeholder={t(($) => $['overview.triggerInfo.pluginProviderPlaceholder'], {
-                    ns: 'appOverview',
-                  })}
+              <div className="flex flex-col gap-2">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.pluginProviderLabel'], { ns: 'appOverview' })}
+                </label>
+                <Select
+                  value={providerRouteId}
+                  onValueChange={(v) => handleProviderChange(v ?? '')}
                 >
-                  {selectedProviderLabel}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent popupClassName="w-[354px]">
-                {providers.map((provider) => (
-                  <SelectItem key={provider.id} value={triggerProviderRouteId(provider)}>
-                    <SelectItemText>{triggerProviderLabel(provider, language)}</SelectItemText>
-                    <SelectItemIndicator />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+                  <SelectTrigger className="w-full">
+                    <SelectValue
+                      placeholder={t(($) => $['overview.triggerInfo.pluginProviderPlaceholder'], {
+                        ns: 'appOverview',
+                      })}
+                    >
+                      {selectedProviderLabel}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent popupClassName="w-[354px]">
+                    {providers.map((provider) => (
+                      <SelectItem key={provider.id} value={triggerProviderRouteId(provider)}>
+                        <SelectItemText>{triggerProviderLabel(provider, language)}</SelectItemText>
+                        <SelectItemIndicator />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <div className="flex flex-col gap-2">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.pluginSubscriptionLabel'], { ns: 'appOverview' })}
-            </label>
-            <Select value={subscriptionId} onValueChange={(v) => handleSubscriptionChange(v ?? '')}>
-              <SelectTrigger className="w-full">
-                <SelectValue
-                  placeholder={t(($) => $['overview.triggerInfo.pluginSubscriptionPlaceholder'], {
+              <div className="flex flex-col gap-2">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.pluginSubscriptionLabel'], {
                     ns: 'appOverview',
                   })}
+                </label>
+                <Select
+                  value={subscriptionId}
+                  onValueChange={(v) => handleSubscriptionChange(v ?? '')}
                 >
-                  {selectedSubscriptionLabel}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent popupClassName="w-[354px]">
-                {(subscriptions ?? []).map((sub) => (
-                  <SelectItem key={sub.id} value={sub.id}>
-                    <SelectItemText>{sub.name}</SelectItemText>
-                    <SelectItemIndicator />
-                  </SelectItem>
-                ))}
-                {!subscriptions?.length && (
-                  <div className="px-3 py-2 system-xs-regular text-text-tertiary">
-                    {t(($) => $['overview.triggerInfo.pluginSubscriptionEmpty'], {
-                      ns: 'appOverview',
-                    })}
-                  </div>
+                  <SelectTrigger className="w-full">
+                    <SelectValue
+                      placeholder={t(
+                        ($) => $['overview.triggerInfo.pluginSubscriptionPlaceholder'],
+                        {
+                          ns: 'appOverview',
+                        },
+                      )}
+                    >
+                      {selectedSubscriptionLabel}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent popupClassName="w-[354px]">
+                    {(subscriptions ?? []).map((sub) => (
+                      <SelectItem key={sub.id} value={sub.id}>
+                        <SelectItemText>{sub.name}</SelectItemText>
+                        <SelectItemIndicator />
+                      </SelectItem>
+                    ))}
+                    {!subscriptions?.length && (
+                      <div className="px-3 py-2 system-xs-regular text-text-tertiary">
+                        {t(($) => $['overview.triggerInfo.pluginSubscriptionEmpty'], {
+                          ns: 'appOverview',
+                        })}
+                      </div>
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {providerEvents.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <label className="block text-xs font-medium text-text-tertiary">
+                    {t(($) => $['overview.triggerInfo.pluginEventLabel'], { ns: 'appOverview' })}
+                  </label>
+                  <Select value={eventName} onValueChange={(v) => setEventName(v ?? '')}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue
+                        placeholder={t(($) => $['overview.triggerInfo.pluginEventAll'], {
+                          ns: 'appOverview',
+                        })}
+                      >
+                        {selectedEventLabel}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent popupClassName="w-[354px]">
+                      {/* Empty value = listen to every event of the subscription. */}
+                      <SelectItem value="">
+                        <SelectItemText>
+                          {t(($) => $['overview.triggerInfo.pluginEventAll'], {
+                            ns: 'appOverview',
+                          })}
+                        </SelectItemText>
+                        <SelectItemIndicator />
+                      </SelectItem>
+                      {providerEvents.map((event) => (
+                        <SelectItem key={event.name} value={triggerEventOptionValue(event.name)}>
+                          <SelectItemText>
+                            {event.label?.[language] || event.label?.en_US || event.name}
+                          </SelectItemText>
+                          <SelectItemIndicator />
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
+                <label className="block text-xs font-medium text-text-tertiary">
+                  {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="system-xs-regular text-text-tertiary">
+                    {t(($) => $['overview.triggerInfo.pluginPromptTip'], { ns: 'appOverview' })}
+                  </span>
+                </div>
+                <Textarea
+                  value={prompt}
+                  onValueChange={(value) => {
+                    setPrompt(value)
+                    setPromptError(false)
+                  }}
+                  rows={4}
+                  placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
+                    ns: 'appOverview',
+                  })}
+                  className={cn(promptError && 'border-components-input-border-destructive')}
+                />
+                {promptError && (
+                  <span className="system-xs-regular text-text-destructive">
+                    {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
+                  </span>
                 )}
-              </SelectContent>
-            </Select>
-          </div>
+              </div>
 
-          {providerEvents.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <label className="block text-xs font-medium text-text-tertiary">
-                {t(($) => $['overview.triggerInfo.pluginEventLabel'], { ns: 'appOverview' })}
-              </label>
-              <Select value={eventName} onValueChange={(v) => setEventName(v ?? '')}>
-                <SelectTrigger className="w-full">
-                  <SelectValue
-                    placeholder={t(($) => $['overview.triggerInfo.pluginEventAll'], {
-                      ns: 'appOverview',
-                    })}
-                  >
-                    {selectedEventLabel}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent popupClassName="w-[354px]">
-                  {/* Empty value = listen to every event of the subscription. */}
-                  <SelectItem value="">
-                    <SelectItemText>
-                      {t(($) => $['overview.triggerInfo.pluginEventAll'], { ns: 'appOverview' })}
-                    </SelectItemText>
-                    <SelectItemIndicator />
-                  </SelectItem>
-                  {providerEvents.map((event) => (
-                    <SelectItem key={event.name} value={triggerEventOptionValue(event.name)}>
-                      <SelectItemText>
-                        {event.label?.[language] || event.label?.en_US || event.name}
-                      </SelectItemText>
-                      <SelectItemIndicator />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-2 border-t border-divider-subtle pt-4">
-            <label className="block text-xs font-medium text-text-tertiary">
-              {t(($) => $['overview.triggerInfo.promptLabel'], { ns: 'appOverview' })}
-            </label>
-            <div className="flex flex-col gap-1">
-              <span className="system-xs-regular text-text-tertiary">
-                {t(($) => $['overview.triggerInfo.pluginPromptTip'], { ns: 'appOverview' })}
-              </span>
-            </div>
-            <Textarea
-              value={prompt}
-              onValueChange={(value) => {
-                setPrompt(value)
-                setPromptError(false)
-              }}
-              rows={4}
-              placeholder={t(($) => $['overview.triggerInfo.promptPlaceholder'], {
-                ns: 'appOverview',
-              })}
-              className={cn(promptError && 'border-components-input-border-destructive')}
-            />
-            {promptError && (
-              <span className="system-xs-regular text-text-destructive">
-                {t(($) => $['overview.triggerInfo.promptRequired'], { ns: 'appOverview' })}
-              </span>
-            )}
-          </div>
-
-          <ConversationStrategyEditor
-            triggerType="trigger-plugin"
-            value={strategy}
-            onChange={setStrategy}
-          />
+              <ConversationStrategyEditor
+                triggerType="trigger-plugin"
+                value={strategy}
+                onChange={setStrategy}
+              />
             </>
           )}
 
@@ -1059,7 +1087,16 @@ function TriggerCard({
 
   const onSubmitSchedule = async (value: ScheduleSubmitValue) => {
     if (!canEditApp) return
-    const { title, mode, cronExpression, timezone, frequency, visualConfig, prompt, conversationStrategy } = value
+    const {
+      title,
+      mode,
+      cronExpression,
+      timezone,
+      frequency,
+      visualConfig,
+      prompt,
+      conversationStrategy,
+    } = value
     const schedulePayload = {
       appId,
       title,
@@ -1075,7 +1112,10 @@ function TriggerCard({
         await updateSchedule({
           ...schedulePayload,
           scheduleId: editingSchedule.source_id ?? editingSchedule.id,
-          conversationStrategy: conversationStrategyToPatch('trigger-schedule', conversationStrategy),
+          conversationStrategy: conversationStrategyToPatch(
+            'trigger-schedule',
+            conversationStrategy,
+          ),
         })
       } else {
         await createSchedule(schedulePayload)
@@ -1098,7 +1138,11 @@ function TriggerCard({
     setWebhookFormOpen(true)
   }
 
-  const onSubmitWebhook = async (value: { title: string; prompt: string; conversationStrategy?: ConversationStrategyValue }) => {
+  const onSubmitWebhook = async (value: {
+    title: string
+    prompt: string
+    conversationStrategy?: ConversationStrategyValue
+  }) => {
     if (!canEditApp) return
     const { title, prompt, conversationStrategy } = value
     try {
@@ -1443,7 +1487,9 @@ function TriggerCard({
           initialCron={editingCron}
           initialTimezone={editingTimezone}
           initialPrompt={editingPrompt}
-          initialStrategy={editingSchedule ? conversationStrategyFromTrigger(editingSchedule) : undefined}
+          initialStrategy={
+            editingSchedule ? conversationStrategyFromTrigger(editingSchedule) : undefined
+          }
           isPending={creatingSchedule}
           appId={appId}
           triggerId={editingSchedule?.id ?? null}
@@ -1456,7 +1502,9 @@ function TriggerCard({
           onSubmit={onSubmitWebhook}
           initialTitle={editingWebhook?.title ?? ''}
           initialPrompt={editingWebhook?.prompt ?? ''}
-          initialStrategy={editingWebhook ? conversationStrategyFromTrigger(editingWebhook) : undefined}
+          initialStrategy={
+            editingWebhook ? conversationStrategyFromTrigger(editingWebhook) : undefined
+          }
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
           appId={appId}
@@ -1473,7 +1521,9 @@ function TriggerCard({
           initialProviderName={editingPlugin?.provider_name ?? ''}
           initialPrompt={editingPlugin?.prompt ?? ''}
           initialEventName={editingPlugin?.event_name ?? ''}
-          initialStrategy={editingPlugin ? conversationStrategyFromTrigger(editingPlugin) : undefined}
+          initialStrategy={
+            editingPlugin ? conversationStrategyFromTrigger(editingPlugin) : undefined
+          }
           isPending={creatingPluginTrigger || updatingPluginTrigger}
           appId={appId}
           triggerId={editingPlugin?.id ?? null}
@@ -1716,7 +1766,9 @@ function TriggerCard({
           initialCron={editingCron}
           initialTimezone={editingTimezone}
           initialPrompt={editingPrompt}
-          initialStrategy={editingSchedule ? conversationStrategyFromTrigger(editingSchedule) : undefined}
+          initialStrategy={
+            editingSchedule ? conversationStrategyFromTrigger(editingSchedule) : undefined
+          }
           isPending={creatingSchedule}
           appId={appId}
           triggerId={editingSchedule?.id ?? null}
@@ -1729,7 +1781,9 @@ function TriggerCard({
           onSubmit={onSubmitWebhook}
           initialTitle={editingWebhook?.title ?? ''}
           initialPrompt={editingWebhook?.prompt ?? ''}
-          initialStrategy={editingWebhook ? conversationStrategyFromTrigger(editingWebhook) : undefined}
+          initialStrategy={
+            editingWebhook ? conversationStrategyFromTrigger(editingWebhook) : undefined
+          }
           webhookUrl={editingWebhook?.webhook_url ?? undefined}
           isPending={creatingWebhook || updatingWebhook}
           appId={appId}
@@ -1746,7 +1800,9 @@ function TriggerCard({
           initialProviderName={editingPlugin?.provider_name ?? ''}
           initialPrompt={editingPlugin?.prompt ?? ''}
           initialEventName={editingPlugin?.event_name ?? ''}
-          initialStrategy={editingPlugin ? conversationStrategyFromTrigger(editingPlugin) : undefined}
+          initialStrategy={
+            editingPlugin ? conversationStrategyFromTrigger(editingPlugin) : undefined
+          }
           isPending={creatingPluginTrigger || updatingPluginTrigger}
           appId={appId}
           triggerId={editingPlugin?.id ?? null}

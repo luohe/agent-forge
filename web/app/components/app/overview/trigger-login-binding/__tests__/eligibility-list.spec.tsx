@@ -1,16 +1,15 @@
+import type { TriggerLoginBindingEligibilityRow, TriggerLoginBindingEntity } from '../types'
 import { render, screen } from '@testing-library/react'
 import * as React from 'react'
 import { resolveBindingBadge } from '../badge'
 import { EligibilityRow } from '../eligibility-row'
-import type {
-  TriggerLoginBindingEligibilityRow,
-  TriggerLoginBindingEntity,
-} from '../types'
 
 const NOW_SECONDS = 1_800_000_000
 const ORIGINAL_DATE_NOW = Date.now
 
-const buildBinding = (overrides: Partial<TriggerLoginBindingEntity>): TriggerLoginBindingEntity => ({
+const buildBinding = (
+  overrides: Partial<TriggerLoginBindingEntity>,
+): TriggerLoginBindingEntity => ({
   id: 'b-1',
   tenant_id: 't-1',
   app_id: 'a-1',
@@ -36,7 +35,9 @@ const buildBinding = (overrides: Partial<TriggerLoginBindingEntity>): TriggerLog
   ...overrides,
 })
 
-const buildRow = (overrides: Partial<TriggerLoginBindingEligibilityRow>): TriggerLoginBindingEligibilityRow => ({
+const buildRow = (
+  overrides: Partial<TriggerLoginBindingEligibilityRow>,
+): TriggerLoginBindingEligibilityRow => ({
   tool_id: 'tool-1',
   tool_title: 'Sample tool',
   tool_index: 0,
@@ -84,17 +85,26 @@ describe('resolveBindingBadge thresholds (TRD §badge)', () => {
   })
 
   it('returns "aboutToExpire" when remaining is between 3 hours and 24 hours', () => {
-    const binding = buildBinding({ status: 'active', effective_expires_at: NOW_SECONDS + 12 * 3600 })
+    const binding = buildBinding({
+      status: 'active',
+      effective_expires_at: NOW_SECONDS + 12 * 3600,
+    })
     expect(resolveBindingBadge(binding)).toEqual({ tone: 'yellow', key: 'aboutToExpire' })
   })
 
   it('returns "aboutToExpire" at the 24-hour boundary (inclusive)', () => {
-    const binding = buildBinding({ status: 'active', effective_expires_at: NOW_SECONDS + 24 * 3600 })
+    const binding = buildBinding({
+      status: 'active',
+      effective_expires_at: NOW_SECONDS + 24 * 3600,
+    })
     expect(resolveBindingBadge(binding)).toEqual({ tone: 'yellow', key: 'aboutToExpire' })
   })
 
   it('returns "normal" when remaining is strictly greater than 24 hours', () => {
-    const binding = buildBinding({ status: 'active', effective_expires_at: NOW_SECONDS + 24 * 3600 + 1 })
+    const binding = buildBinding({
+      status: 'active',
+      effective_expires_at: NOW_SECONDS + 24 * 3600 + 1,
+    })
     expect(resolveBindingBadge(binding)).toEqual({ tone: 'green', key: 'normal' })
   })
 })
@@ -119,7 +129,11 @@ describe('EligibilityRow rendering', () => {
   })
 
   it('omits the authorize CTA when binding is active', () => {
-    renderRow(buildRow({ current_binding: buildBinding({ effective_expires_at: NOW_SECONDS + 50 * 3600 }) }))
+    renderRow(
+      buildRow({
+        current_binding: buildBinding({ effective_expires_at: NOW_SECONDS + 50 * 3600 }),
+      }),
+    )
     expect(screen.queryByTestId('action-authorize')).not.toBeInTheDocument()
   })
 

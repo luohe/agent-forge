@@ -1,5 +1,6 @@
 'use client'
 
+import type { TriggerLoginBindingEligibilityRow } from './types'
 /**
  * Renders the trigger's `(tool, registered_domain)` authorization slots:
  * loading skeleton → retry-on-error → empty state → row list.
@@ -20,18 +21,17 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { toast } from '@langgenius/dify-ui/toast'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { CaptureDialog } from './capture-dialog'
-import { EligibilityRow } from './eligibility-row'
+import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import {
   parseTriggerLoginBindingError,
   useRevokeTriggerLoginBinding,
   useTriggerLoginBindingEligibility,
 } from '@/service/trigger-login-bindings'
-import type { TriggerLoginBindingEligibilityRow } from './types'
-import { toast } from '@langgenius/dify-ui/toast'
+import { CaptureDialog } from './capture-dialog'
+import { EligibilityRow } from './eligibility-row'
 
 export type TriggerLoginBindingPanelProps = {
   appId: string
@@ -150,10 +150,7 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
         onClose={() => setCaptureRow(null)}
       />
 
-      <AlertDialog
-        open={revokeRow !== null}
-        onOpenChange={(open) => !open && setRevokeRow(null)}
-      >
+      <AlertDialog open={revokeRow !== null} onOpenChange={(open) => !open && setRevokeRow(null)}>
         <AlertDialogContent>
           <AlertDialogTitle>
             {t(($) => $['overview.triggerInfo.loginBinding.revoke.confirm.title'], {

@@ -33,7 +33,8 @@ export const resolveBindingBadge = (binding: TriggerLoginBindingEntity): Binding
   const remaining = binding.effective_expires_at - utcNowSeconds()
   if (remaining <= 0) return { tone: 'red', key: 'expired' }
   if (remaining <= URGENT_THRESHOLD_SECONDS) return { tone: 'orange', key: 'urgent' }
-  if (remaining <= ABOUT_TO_EXPIRE_THRESHOLD_SECONDS) return { tone: 'yellow', key: 'aboutToExpire' }
+  if (remaining <= ABOUT_TO_EXPIRE_THRESHOLD_SECONDS)
+    return { tone: 'yellow', key: 'aboutToExpire' }
   return { tone: 'green', key: 'normal' }
 }
 
@@ -43,7 +44,6 @@ export const BADGE_TONE_CLASS: Record<BadgeTone, string> = {
   yellow:
     'border-components-badge-status-light-warning-halo bg-state-warning-hover text-text-warning',
   orange: 'border-text-warning-secondary bg-state-warning-active text-text-warning-secondary',
-  red:
-    'border-components-badge-status-light-error-halo bg-state-destructive-hover text-text-destructive',
+  red: 'border-components-badge-status-light-error-halo bg-state-destructive-hover text-text-destructive',
   gray: 'border-divider-subtle bg-text-quaternary/10 text-text-tertiary',
 }

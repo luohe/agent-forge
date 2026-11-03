@@ -19,7 +19,8 @@ const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]'
 // （页面在 localhost 则 API 走 localhost，页面在 dify.jd.com 则 API 走 dify.jd.com）。
 // SSR/route handler（无 window）与已是正式域名的配置保持原样。
 export const resolveLoopbackAwareApiPrefix = (configured: string, pageHostname?: string) => {
-  const hostname = pageHostname ?? (typeof window !== 'undefined' ? window.location.hostname : undefined)
+  const hostname =
+    pageHostname ?? (typeof window !== 'undefined' ? window.location.hostname : undefined)
   if (!hostname) return configured
 
   try {
@@ -29,8 +30,7 @@ export const resolveLoopbackAwareApiPrefix = (configured: string, pageHostname?:
 
     const port = apiUrl.port ? `:${apiUrl.port}` : ''
     return `${apiUrl.protocol}//${hostname}${port}${apiUrl.pathname.replace(/\/+$/, '')}`
-  }
-  catch {
+  } catch {
     return configured
   }
 }

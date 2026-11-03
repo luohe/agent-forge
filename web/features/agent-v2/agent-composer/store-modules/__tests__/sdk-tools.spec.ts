@@ -1,9 +1,9 @@
 import { createStore } from 'jotai'
 import { describe, expect, it } from 'vitest'
 import {
-  VISIBLE_TOOL_NAMES,
   DEFAULT_NOT_AUTO_APPROVED,
   defaultAutoApprovedVisibleTools,
+  VISIBLE_TOOL_NAMES,
 } from '../../builtin-tools'
 import { defaultAgentSoulConfigFormState } from '../../form-state'
 import { agentComposerDraftAtom } from '../../store'

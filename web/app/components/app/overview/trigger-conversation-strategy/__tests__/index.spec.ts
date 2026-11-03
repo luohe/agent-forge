@@ -4,10 +4,7 @@
  * 不渲染 UI;只验证 conversationStrategyFromTrigger / conversationStrategyToPatch
  * 这两个数据进出函数。template 的"≥2 有效 source 才带"规则是关键不变量。
  */
-import {
-  conversationStrategyFromTrigger,
-  conversationStrategyToPatch,
-} from '../index'
+import { conversationStrategyFromTrigger, conversationStrategyToPatch } from '../index'
 
 const WEBHOOK = 'trigger-webhook' as const
 const SCHEDULE = 'trigger-schedule' as const

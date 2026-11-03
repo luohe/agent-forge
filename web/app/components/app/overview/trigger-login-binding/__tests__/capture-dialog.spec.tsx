@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import * as React from 'react'
-import { CaptureDialog } from '../capture-dialog'
-import { parseTriggerLoginBindingError } from '@/service/trigger-login-bindings'
 import type {
   TriggerLoginBindingEligibilityRow,
   TriggerLoginBindingEntity,
   TriggerLoginBindingPreviewResponse,
 } from '../types'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import * as React from 'react'
+import { parseTriggerLoginBindingError } from '@/service/trigger-login-bindings'
+import { CaptureDialog } from '../capture-dialog'
 
 const createMockResponseError = (body: {
   code: string
@@ -76,7 +76,9 @@ const buildBinding = (
   ...overrides,
 })
 
-const buildRow = (overrides: Partial<TriggerLoginBindingEligibilityRow>): TriggerLoginBindingEligibilityRow => ({
+const buildRow = (
+  overrides: Partial<TriggerLoginBindingEligibilityRow>,
+): TriggerLoginBindingEligibilityRow => ({
   tool_id: 'tool-1',
   tool_title: 'Sample tool',
   tool_index: 0,
@@ -102,7 +104,10 @@ vi.mock('@/service/trigger-login-bindings', async () => {
     ...actual,
     useConfirmTriggerLoginBinding: () => ({ mutateAsync: confirmFn, isPending: false }),
     usePreviewTriggerLoginBinding: () => ({ mutateAsync: previewFn, isPending: false }),
-    usePreviewRecaptureTriggerLoginBinding: () => ({ mutateAsync: recapturePreviewFn, isPending: false }),
+    usePreviewRecaptureTriggerLoginBinding: () => ({
+      mutateAsync: recapturePreviewFn,
+      isPending: false,
+    }),
     useConfirmRecaptureTriggerLoginBinding: () => ({ mutateAsync: recaptureFn, isPending: false }),
   }
 })
@@ -154,7 +159,9 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
     )
     expect(screen.getByTestId('capture-dialog-forward-warning')).toBeInTheDocument()
     // 等 preview 异步结束, 避免污染下一个用例
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
   })
 
   it('hides forward warning when declaration_type is exchange', async () => {
@@ -169,7 +176,9 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       />,
     )
     expect(screen.queryByTestId('capture-dialog-forward-warning')).not.toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
   })
 
   it('disables submit until preview resolves (preview-loading state)', async () => {
@@ -180,13 +189,7 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       }),
     )
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
     expect(screen.getByTestId('capture-dialog-preview-loading')).toBeInTheDocument()
     // dify-ui Button 通过 aria-disabled + data-disabled 表达 disabled,
@@ -259,15 +262,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
   it('disables submit when policy=custom_days and days is empty', async () => {
     resolvePreview()
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     const submit = screen.getByTestId('capture-dialog-submit')
     expect(submit).toBeDisabled()
@@ -276,15 +275,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
   it('enables submit when policy=custom_days and days is a valid integer', async () => {
     resolvePreview()
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '7' } })
     const submit = screen.getByTestId('capture-dialog-submit')
@@ -294,15 +289,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
   it('disables submit when policy=follow_cookie but custom_days is filled', async () => {
     resolvePreview()
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '7' } })
     fireEvent.click(screen.getByTestId('policy-follow-cookie'))
@@ -313,15 +304,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
   it('disables submit when custom_days exceeds 90', async () => {
     resolvePreview()
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '91' } })
     const submit = screen.getByTestId('capture-dialog-submit')
@@ -331,15 +318,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
   it('disables submit when custom_days contains decimals', async () => {
     resolvePreview()
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '1.5' } })
     const submit = screen.getByTestId('capture-dialog-submit')
@@ -354,15 +337,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       cookie_natural_expires_at: Math.floor(Date.now() / 1000) + ttlSec,
     })
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '30' } })
     expect(screen.getByTestId('custom-days-exceeds-natural')).toBeInTheDocument()
@@ -377,15 +356,11 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       }),
     )
     render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={buildRow({})}
-        open
-        onClose={() => {}}
-      />,
+      <CaptureDialog appId="a-1" triggerId="tr-1" row={buildRow({})} open onClose={() => {}} />,
     )
-    await waitFor(() => expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
     // policy=follow_cookie + custom_days empty → submit enabled.
     fireEvent.click(screen.getByTestId('capture-dialog-submit'))
     await waitFor(() => {
@@ -417,15 +392,7 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       },
       'recapture',
     )
-    render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={row}
-        open
-        onClose={() => {}}
-      />,
-    )
+    render(<CaptureDialog appId="a-1" triggerId="tr-1" row={row} open onClose={() => {}} />)
     await waitFor(() => {
       const radio = screen.getByTestId('policy-follow-cookie') as HTMLInputElement
       expect(radio).toBeDisabled()
@@ -450,15 +417,7 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
       },
       'recapture',
     )
-    render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={row}
-        open
-        onClose={() => {}}
-      />,
-    )
+    render(<CaptureDialog appId="a-1" triggerId="tr-1" row={row} open onClose={() => {}} />)
     // 等待 auto-reset effect 触发: follow_cookie 不再是 checked
     await waitFor(() => {
       const followRadio = screen.getByTestId('policy-follow-cookie') as HTMLInputElement
@@ -483,15 +442,7 @@ describe('CaptureDialog recapture branch', () => {
     const binding = buildBinding({})
     const row = buildRow({ current_binding: binding })
     recapturePreviewFn.mockResolvedValue(resolvePreview({ binding_id: binding.id }))
-    render(
-      <CaptureDialog
-        appId="a-1"
-        triggerId="tr-1"
-        row={row}
-        open
-        onClose={() => {}}
-      />,
-    )
+    render(<CaptureDialog appId="a-1" triggerId="tr-1" row={row} open onClose={() => {}} />)
     await waitFor(() => {
       expect(recapturePreviewFn).toHaveBeenCalledWith({
         appId: 'a-1',

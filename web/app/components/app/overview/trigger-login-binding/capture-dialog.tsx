@@ -1,5 +1,11 @@
 'use client'
 
+import type {
+  TriggerLoginBindingEligibilityRow,
+  TriggerLoginBindingEntity,
+  TriggerLoginBindingPreviewResponse,
+  TriggerLoginBindingUserExpiresPolicy,
+} from './types'
 /**
  * First-authorize → preview → confirm binding dialog (two-step authorization).
  *
@@ -43,12 +49,6 @@ import {
   usePreviewRecaptureTriggerLoginBinding,
   usePreviewTriggerLoginBinding,
 } from '@/service/trigger-login-bindings'
-import type {
-  TriggerLoginBindingEligibilityRow,
-  TriggerLoginBindingEntity,
-  TriggerLoginBindingPreviewResponse,
-  TriggerLoginBindingUserExpiresPolicy,
-} from './types'
 
 type CaptureDialogProps = {
   appId: string
@@ -81,9 +81,7 @@ const formatDate = (epochSeconds: number, locale: string) => {
  * - ≥24h → 整天数(向下取整,1 天起)
  * - <24h → 小时数(1 位小数,避免 0.6 天被前端 floor 后伪造成"剩余 1 天")
  */
-type RemainingDuration =
-  | { unit: 'days'; value: number }
-  | { unit: 'hours'; value: number }
+type RemainingDuration = { unit: 'days'; value: number } | { unit: 'hours'; value: number }
 
 const formatRemainingDuration = (ttlSeconds: number): RemainingDuration => {
   if (ttlSeconds >= SECONDS_PER_DAY) {
@@ -113,7 +111,9 @@ type PreviewState =
 function usePreviewKickoffEffect(args: {
   open: boolean
   row: TriggerLoginBindingEligibilityRow | null
-  kickoffPreview: (row: TriggerLoginBindingEligibilityRow) => Promise<TriggerLoginBindingPreviewResponse>
+  kickoffPreview: (
+    row: TriggerLoginBindingEligibilityRow,
+  ) => Promise<TriggerLoginBindingPreviewResponse>
   fallbackErrorCopy: string
   setPreview: React.Dispatch<React.SetStateAction<PreviewState>>
 }) {
@@ -177,8 +177,7 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
   // passes a fresh key per row) means this hook only fires once per (tool_id, domain).
   const [preview, setPreview] = React.useState<PreviewState>({ state: 'loading' })
 
-  const { mutateAsync: confirmBinding, isPending: confirmPending } =
-    useConfirmTriggerLoginBinding()
+  const { mutateAsync: confirmBinding, isPending: confirmPending } = useConfirmTriggerLoginBinding()
   const { mutateAsync: confirmRecaptureBinding, isPending: confirmRecapturePending } =
     useConfirmRecaptureTriggerLoginBinding()
   const { mutateAsync: previewBinding } = usePreviewTriggerLoginBinding()
@@ -317,7 +316,9 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     if (entity && entity.was_capped && entity.actual_cookie_ttl_seconds != null) {
       const actualDays = Math.max(1, Math.floor(entity.actual_cookie_ttl_seconds / SECONDS_PER_DAY))
       const userDays =
-        entity.user_expires_policy === 'custom_days' ? entity.custom_days ?? actualDays : actualDays
+        entity.user_expires_policy === 'custom_days'
+          ? (entity.custom_days ?? actualDays)
+          : actualDays
       toast.success(
         t(($) => $['overview.triggerInfo.loginBinding.capture.wasCappedToast'], {
           ns: 'appOverview',
@@ -401,7 +402,8 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
   const naturalExpiresAt = previewReady?.cookie_natural_expires_at ?? null
   const naturalDays =
     naturalTtlSeconds != null ? Math.max(1, Math.floor(naturalTtlSeconds / SECONDS_PER_DAY)) : null
-  const naturalDuration = naturalTtlSeconds != null ? formatRemainingDuration(naturalTtlSeconds) : null
+  const naturalDuration =
+    naturalTtlSeconds != null ? formatRemainingDuration(naturalTtlSeconds) : null
   const customDaysExceedsNatural =
     naturalTtlSeconds != null &&
     customDaysNumber !== null &&
@@ -591,9 +593,12 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
                     >
                       {' '}
                       (
-                      {t(($) => $['overview.triggerInfo.loginBinding.dialog.followCookieDisabled'], {
-                        ns: 'appOverview',
-                      })}
+                      {t(
+                        ($) => $['overview.triggerInfo.loginBinding.dialog.followCookieDisabled'],
+                        {
+                          ns: 'appOverview',
+                        },
+                      )}
                       )
                     </span>
                   )}
@@ -629,7 +634,10 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
             </div>
 
             {policy === 'custom_days' && !customDaysValid && customDays.trim() !== '' && (
-              <span className="system-2xs-regular text-text-destructive" data-testid="custom-days-error">
+              <span
+                className="system-2xs-regular text-text-destructive"
+                data-testid="custom-days-error"
+              >
                 {t(($) => $['overview.triggerInfo.loginBinding.expiry.customDaysInvalid'], {
                   ns: 'appOverview',
                   max: MAX_CUSTOM_DAYS,
