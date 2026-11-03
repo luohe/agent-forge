@@ -29,15 +29,15 @@ AgentForge 面向京东内部用户。当前 dify 仅提供邮箱密码/验证�
 
 ## 2. 目标
 
-1. 用户在 `https://dify.jd.com/signin` 看到「京东 SSO 登录」按钮,点击后**无需任何输入**,跳转 ssa 完成认证,回跳后直接进入 dify 工作台。
+1. 用户在 `https://agent-forge.jd.com/signin` 看到「京东 SSO 登录」按钮,点击后**无需任何输入**,跳转 ssa 完成认证,回跳后直接进入 dify 工作台。
 2. **身份与账号系统对齐**:sso 登录的用户自动落到 dify 现有 `Account`/`AccountIntegrate` 模型——ERP `username` 作 openid(provider=`jd_sso`),email 作兜底合并,可绑定既有邮箱账号。
 3. **并存不冲突**:sso 开启后,邮箱密码/验证码/GitHub/Google 各登录方式照常可用;sso 未开启时前端不渲染新按钮,后端端点返回 400——**对现有部署行为零改变**。
-4. **部署形态可演进**:当前固定 dify.jd.com 独立域,后续合并到 h2o.jd.com 子路径部署时,登录代码零改动,只需 JoyID 平台加域名 + 部署层 basePath 调整。
+4. **部署形态可演进**:当前固定 agent-forge.jd.com 独立域,后续合并到 h2o.jd.com 子路径部署时,登录代码零改动,只需 JoyID 平台加域名 + 部署层 basePath 调整。
 
 ## 3. 用户故事
 
 **US-1 既有邮箱账号用户首次用 SSO 登录(绑定)**
-张三之前用邮箱 `zhangsan@jd.com` 注册过 dify(密码账号)。今天他进 dify.jd.com/signin 点「京东 SSO 登录」→ 跳 ssa → 他已入 ssa(或输入一次 ERP 密码)→ 回跳 dify callback,后端从 cookie 取 ticket 验票,`_generate_account` 按 email 匹配到他的账号,**自动把 `(provider="jd_sso", open_id="zhangsan")` 写到 AccountIntegrate** → 签 dify token → 302 到工作台。
+张三之前用邮箱 `zhangsan@jd.com` 注册过 dify(密码账号)。今天他进 agent-forge.jd.com/signin 点「京东 SSO 登录」→ 跳 ssa → 他已入 ssa(或输入一次 ERP 密码)→ 回跳 dify callback,后端从 cookie 取 ticket 验票,`_generate_account` 按 email 匹配到他的账号,**自动把 `(provider="jd_sso", open_id="zhangsan")` 写到 AccountIntegrate** → 签 dify token → 302 到工作台。
 **验收**:张三看到工作台;DB `accounts` 不变(同一个),`account_integrates` 新增一行;`password` 字段不清空,下次他仍可用邮箱密码登录。
 
 **US-2 全新用户首次 SSO 登录(自动注册)**
@@ -54,7 +54,7 @@ AgentForge 面向京东内部用户。当前 dify 仅提供邮箱密码/验证�
 
 **US-5 登录失败路径**
 - A. 用户没登录 ssa(回跳带着回跳 URL 走到 callback 但无 `sso.jd.com` cookie):**不会出现**——ssa/login 页面本身就强交互,用户必须登录完成才会被 302;只有 ssa 处理中抛错时才可能,此时按通用 400 处理。
-- B. 用户 cookie 过期后**直接访问** `dify.jd.com/xxx`(token 也失效):前端 ajax 401 → 前端正常跳 `/signin`,用户自己点登录按钮——与现有 GitHub/Google OAuth 行为一致。
+- B. 用户 cookie 过期后**直接访问** `agent-forge.jd.com/xxx`(token 也失效):前端 ajax 401 → 前端正常跳 `/signin`,用户自己点登录按钮——与现有 GitHub/Google OAuth 行为一致。
 - C. callback 验票失败(ticket 伪造/过期):后端 `verify_ticket` 返回 REQ_FLAG=false → 302 到 `/signin?message=SSO 登录失败,请重试`。
 - D. 账号 `status=BANNED`:沿用 oauth.py 既有分支 → `/signin?message=Account is banned.`
 **验收**:四类失败都落到 `/signin?message=...` 统一错误页,不泄漏内部错误细节;验票失败有告警日志(不带明文 cookie)。
@@ -231,7 +231,7 @@ withJdSso: 'Login with JD SSO',  // en-US
 
 为后续「合并到 h2o.jd.com 子路径」留的接口,**本期不写代码、只写约束**:
 
-1. sso.py 中 callback URL 构造必须用 `dify_config.CONSOLE_API_URL + path`,**禁止**在代码里拼 `https://dify.jd.com` 这类硬编码域名
+1. sso.py 中 callback URL 构造必须用 `dify_config.CONSOLE_API_URL + path`,**禁止**在代码里拼 `https://agent-forge.jd.com` 这类硬编码域名
 2. 前端 jd-sso-auth.tsx 用 `API_PREFIX` 拼接,禁止写绝对域名
 3. TRD 评审时把这 2 条列进 checklist
 
@@ -278,7 +278,7 @@ GET /sso/callback → verify_ticket 返回 REQ_FLAG=false
 | **安全** | `verify_ticket` 强制超时(连接 3s / 读 10s),失败按 SsoServiceError 处理,不允许挂起 |
 | **性能** | callback 全链路 ≤ 1s(ssa 内网同机房,P95);超过则告警,不阻塞用户重试 |
 | **多租户** | 沿 RegisterService 语义:新账号自动 create_owner_tenant;toggle `is_allow_register` 时拒绝新注册(返 message) |
-| **部署** | `dify.jd.com` 是生产部署域假设;`JD_SSO_APP_URL` 按环境注入(国内线上 `http://ssa.jd.local`/预发 `https://beta-ssa.jd.com/`/测试 `https://ssa.jdtest.net/`),不写代码常量 |
+| **部署** | `agent-forge.jd.com` 是生产部署域假设;`JD_SSO_APP_URL` 按环境注入(国内线上 `http://ssa.jd.local`/预发 `https://beta-ssa.jd.com/`/测试 `https://ssa.jdtest.net/`),不写代码常量 |
 | **可用性** | `sso.jd.local` 不可达时 callback 明确拒绝(不静默 fallback 到邮箱登录,避免用户以为"系统提示邮箱错误其实是 sso 挂了") |
 | **演进** | 见 FR-9:代码中不硬编码任何域名,为 h2o 合并留口 |
 
@@ -320,15 +320,15 @@ GET /sso/callback → verify_ticket 返回 REQ_FLAG=false
 
 | 依赖 | 状态 | 说明 |
 |---|---|---|
-| **JoyID 开放平台 AppKey/AppToken 申请** | **外部阻塞,PRL 前必须发单** | https://am.jd.com/page/access/staff/sso →「员工账号 SSO 接入」→ 能力类型「ssa 内网统一登录页」→ 域名 dify.jd.com |
-| **域名 dify.jd.com 已注册并可解析到部署机** | 外部依赖 | 不在本 PRD,假设已由部署侧负责 |
+| **JoyID 开放平台 AppKey/AppToken 申请** | **外部阻塞,PRL 前必须发单** | https://am.jd.com/page/access/staff/sso →「员工账号 SSO 接入」→ 能力类型「ssa 内网统一登录页」→ 域名 agent-forge.jd.com |
+| **域名 agent-forge.jd.com / agent-forge.jdtest.net 可注册并解析到部署机** | **外部依赖,需与域名申请流程同步推进** | 原 dify.jd.com / dify.jdtest.net 双域名均已被他团队真实占用,改用 agent-forge(品牌与 AgentForge 目标形态一致);当前状态:jd.com 侧 GSLB 已挂名但无后端(可发起接管申请),jdtest.net 侧完全空待注册——两者均不阻塞 |
 | RegisterService / AccountService / TenantService | 已完成 | 零改动复用 |
 | lib/oauth.py 的 `OAuthUserInfo/encode_oauth_state` 工具 | 已完成 | 复用 |
 | oauth.py 的 `_generate_account/_redirect_with_console_session/...` | 已完成 | **零改动复用**(方案核心) |
 | 前端 SocialAuth 组件样式 | 已完成 | 模式套用 |
 | libs/token.py 三件套 | 已完成 | 复用 |
 | 测试公用凭据 test3/347c... | 已有 | 开发期零申请使用 |
-| 本机/部署的 `*.jd.com` DNS 解析 | 需部署侧准备 | `dify.jd.com`、`dify.jdtest.net` 均需解析 |
+| 本机/部署的 `*.jd.com` DNS 解析 | 需部署侧准备 | `agent-forge.jd.com`、`agent-forge.jdtest.net` 均需解析 |
 
 ## 10. 风险
 

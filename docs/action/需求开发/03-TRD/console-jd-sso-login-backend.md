@@ -281,7 +281,7 @@ Browser                dify Console                  ssa.jd.com
 | **D-2**(refresh 错误形态) | 沿用 `SimpleResultMessageResponse(result="fail", message=...)+ 401`,与 `LoginApi` 现有 Unauthorized 分支同构;`SsoRefreshRejectedError` 只在 service 层,controller 边界转成 message,不引入新异常类型到 HTTP 面 |
 | **D-3**(文案) | 续期失败 message 统一 `SSO 登录已过期,请重新登录`;callback 失败 `SSO 登录失败,请重试` / `SSO 登录服务暂不可用,请稍后重试`——与 `oauth.py` `redirect("/signin?message=...")` 机制 1:1 |
 | **D-4**(state 透传) | 走 ReturnUrl query(`?state=...` base64url),**假设 ssa 回跳原样保留 query**;实现 PR 之前必做实测(见 §5 测试清单),失败则降级为 cookie 方案(`jd_sso_state` 10min 过期 cookie,plain-text,仅作 invite_token 载体非密态) |
-| **D-5**(域名) | 本期只 dify.jd.com(PRD §2 已决);本文档部署章节仅覆盖 dify.jd.com 的 env;合并到 h2o 子路径属部署层独立需求 |
+| **D-5**(域名) | 本期只 agent-forge.jd.com(PRD §2 已决);本文档部署章节仅覆盖 agent-forge.jd.com 的 env;合并到 h2o 子路径属部署层独立需求 |
 | **D-6**(开关扩展字段) | SystemFeature 不加 `sso_login_button_label` 等——i18n 硬编码文案;将来多部署形态多文案时再扩展 |
 
 ## 配置变更

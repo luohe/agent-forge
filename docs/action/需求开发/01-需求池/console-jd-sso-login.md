@@ -15,7 +15,7 @@
 
 ## 一句话
 
-让 dify.jd.com 的 console 登录接京东内网统一认证 `ssa.jd.com`:用户不再维护 dify 独立账号密码,登录页跳 ssa → ssa 登录后回跳 dify → dify 验证 `sso.jd.com` cookie → 自动建/绑账号并签 dify 本地 token,与 GitHub/Google OAuth 走同一套账号生命周期。
+让 agent-forge.jd.com 的 console 登录接京东内网统一认证 `ssa.jd.com`:用户不再维护 dify 独立账号密码,登录页跳 ssa → ssa 登录后回跳 dify → dify 验证 `sso.jd.com` cookie → 自动建/绑账号并签 dify 本地 token,与 GitHub/Google OAuth 走同一套账号生命周期。
 
 ## 优先级
 
@@ -27,7 +27,7 @@
 
 - **ssa 不支持标准 OIDC/OAuth2**(三端点 authorize/token/userinfo);探测 `/.well-known/openid-configuration` 302 回登录页、`/oauth2/authorize` 等全 404。是唯一权威结论的实证基础,放在 [ssa-login-protocols] memory 里。
 - **jd.com 域应用可用"方案一"**:sso 登录页 `https://ssa.jd.com/sso/login?ReturnUrl=X` 登录完成后向 `.jd.com` 域写 cookie `sso.jd.com`(ticket)、并 302 回 X,**回跳 URL 不带 code**。后端每次请求读 cookie 调 `GET {ssoAppUrl}/api/verifyTicket?ticket=&url=&ip=&app=&time=&sign` 验票拿用户,`sign = md5(appToken + time + ticket)` 小写 hex。`ssoAppUrl` 生产为 `http://ssa.jd.local`,预发 `https://beta-ssa.jd.com/`,测试 `https://ssa.jdtest.net/`。
-- **凭证发放**:JoyID 开放平台 `https://am.jd.com/page/access/staff/sso` →「能力接入-员工账号 SSO」→「新增 SSO 接入」(能力类型"ssa 内网统一登录页")→ 域名 dify.jd.com 审批 → 发放 AppKey + AppToken。测试环境公用凭据 `appKey=test3 / appToken=347c6161e79f4b6a8873202dd5fe7e8f`,开发期零申请可跑通。
+- **凭证发放**:JoyID 开放平台 `https://am.jd.com/page/access/staff/sso` →「能力接入-员工账号 SSO」→「新增 SSO 接入」(能力类型"ssa 内网统一登录页")→ 域名 agent-forge.jd.com 审批 → 发放 AppKey + AppToken。测试环境公用凭据 `appKey=test3 / appToken=347c6161e79f4b6a8873202dd5fe7e8f`,开发期零申请可跑通。
 - **方案二(非 jd.com 域)存在但本需求不用**:非 jd.com 域应用回跳时 query 拼一次性票据 `sso_service_ticket=BJ.xxx`,形态类似 OAuth code——保留将来「合并到 h2o 子路径外的其他部署形态」的扩展口。
 
 ### 同源实现参照(o2o/configcenter)
@@ -79,7 +79,7 @@
 
 **边界**:
 
-1. **域假设锁死 jd.com**:第一形态只支持 `dify.jd.com` 及 `*.jd.com` 子域部署,不再支持任意自定义域名部署(那是 dify classic 的 capability,AgentForge 内网场景用不到)。
+1. **域假设锁死 jd.com**:第一形态只支持 `agent-forge.jd.com` 及 `*.jd.com` 子域部署,不再支持任意自定义域名部署(那是 dify classic 的 capability,AgentForge 内网场景用不到)。
 2. **凭证终身不进代码库**:`JD_SSO_KEY/JD_SSO_TOKEN` 走 env,DUCC 或部署平台注入;`.env.example` 只放键名与注释。
 3. **登出行为保持 dify 本地**:dify 登出只清本地 token 不强制跳 ssa logout——sso cookie 是 ERP 一票通的,登出操作跨系统影响,本期不碰。
 4. **账号合并策略保守**:openid(username)优先,email 兜底——不猜测手机号等不稳定字段;同一 ERP 换 email 后走 openid 匹配,同一 email 换 ERP 后走 email 匹配(与 GitHub/Google OAuth 同策略)。
@@ -94,14 +94,14 @@
 | account openid | ERP `username`(即 pin,全小写规范化) | ssa 用户唯一身份最稳定;账号组/HRMD 的 personId 不透到账号系统 |
 | email 兜底 | `RegisterService.get_account_by_email_with_case_fallback` | 用户换 ERP 不换 jd.com email 也能绑定,与 OAuth 一致 |
 | 验票频率 | 仅 callback 一次,之后完全走 dify 本地 token | configcenter 是每次请求在线验票;dify 有自己的 token 体系不需要每请求打 ssa,降低成本 |
-| 部署形态前置 | 阶段一 dify.jd.com 独立域;阶段二保留合并 h2o 子路径的空间(代码零改动,仅 JoyID 加域名 + basePath) | 见对话决策"独立域名先行,后面可合并" |
+| 部署形态前置 | 阶段一 agent-forge.jd.com 独立域;阶段二保留合并 h2o 子路径的空间(代码零改动,仅 JoyID 加域名 + basePath) | 见对话决策"独立域名先行,后面可合并" |
 | 测试环境 | 公用于凭据 `test3/347c...` + ssa.jdtest.net,开发期零申请先打通链路 | 官方语义 |
 
 ## 依赖
 
 | 依赖项 | 状态 | 说明 |
 |---|---|---|
-| JoyID 开放平台申请 + dify.jd.com 域名审批 | **前置外部依赖,必须在做 PRD 前发起** | 时效不可控,发单后阻塞生产验证,开发期用公用凭据绕过 |
+| JoyID 开放平台申请 + agent-forge.jd.com 域名审批 | **前置外部依赖,必须在做 PRD 前发起** | 时效不可控,发单后阻塞生产验证,开发期用公用凭据绕过 |
 | 用户态 OAuth 链路 `_generate_account/_redirect_with_console_session` | 已有 | 零改动复用 |
 | libs/token cookie 三件套 | 已有 | 复用 |
 | SocialAuth 组件前端样式模式 | 已有 | 复用 |
