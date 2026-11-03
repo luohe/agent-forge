@@ -18,6 +18,7 @@ from libs.jd_sso import (
     SsoTicketInvalidError,
     _get_local_ip,
     _sign,
+    exchange_service_ticket,
     verify_ticket,
 )
 
@@ -196,6 +197,75 @@ class TestVerifyTicketServiceError:
                 verify_ticket("BJ.ANY", "https://x/", http_client=client, **params)
 
 
+class TestExchangeServiceTicket:
+    """ssa §5.3 getTicket: one-shot `sso_service_ticket` → formal `sso.jd.com` ticket.
+
+    The cross-domain callback depends on this swap — feeding the raw service
+    ticket to verifyTicket is rejected with REQ_CODE=3 (TICKET_ERROR).
+    """
+
+    def test_returns_formal_ticket(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            assert "/api/getTicket?" in url
+            assert "sso_service_ticket=BJ.ST-ONESHOT" in url
+            assert "app=test3" in url
+            assert "sign=" in url
+            # Formal ticket (REQ_DATA) is a plain string, not an object.
+            return httpx.Response(200, json={"REQ_FLAG": True, "REQ_DATA": "FORMAL-TICKET-VALUE"})
+
+        transport = httpx.MockTransport(handler)
+        with httpx.Client(transport=transport) as client:
+            ticket = exchange_service_ticket(
+                "BJ.ST-ONESHOT",
+                "https://agent-forge.jdtest.net/console/api/sso/callback",
+                http_client=client,
+                **_params(),
+            )
+
+        assert ticket == "FORMAL-TICKET-VALUE"
+
+    def test_req_flag_false_raises_ticket_invalid(self):
+        # Failure body carries REQ_DATA:{} — the model must tolerate the empty
+        # dict so the REQ_FLAG check runs (same trap as verifyTicket's body).
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"REQ_FLAG": False, "REQ_CODE": 4, "REQ_DATA": {}})
+        )
+        with httpx.Client(transport=transport) as client:
+            with pytest.raises(SsoTicketInvalidError):
+                exchange_service_ticket("BJ.ST-EXPIRED", "https://x/", http_client=client, **_params())
+
+    def test_error_must_not_embed_raw_service_ticket(self):
+        """B5.6: exception text must not carry the cleartext service ticket."""
+        st = "BJ.ST-SENSITIVE"
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"REQ_FLAG": False}))
+        with httpx.Client(transport=transport) as client:
+            with pytest.raises(SsoTicketInvalidError) as exc_info:
+                exchange_service_ticket(st, "https://x/", http_client=client, **_params())
+        assert st not in str(exc_info.value)
+
+    def test_flag_true_but_non_string_req_data_raises_service_error(self):
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"REQ_FLAG": True, "REQ_DATA": {}}))
+        with httpx.Client(transport=transport) as client:
+            with pytest.raises(SsoServiceError):
+                exchange_service_ticket("BJ.ST", "https://x/", http_client=client, **_params())
+
+    def test_network_error_raises_service_error(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("unreachable")
+
+        transport = httpx.MockTransport(handler)
+        with httpx.Client(transport=transport) as client:
+            with pytest.raises(SsoServiceError):
+                exchange_service_ticket("BJ.ST", "https://x/", http_client=client, **_params())
+
+    def test_http_5xx_raises_service_error(self):
+        transport = httpx.MockTransport(lambda request: httpx.Response(503, text="Bad Gateway"))
+        with httpx.Client(transport=transport) as client:
+            with pytest.raises(SsoServiceError):
+                exchange_service_ticket("BJ.ST", "https://x/", http_client=client, **_params())
+
+
 class TestSecurityInvariants:
     def test_no_log_records_emitted_anywhere(self, caplog: pytest.LogCaptureFixture):
         """B2.7: gateway must emit zero log records on any code path.
@@ -225,5 +295,14 @@ class TestSecurityInvariants:
             with httpx.Client(transport=fail_transport) as c:
                 with pytest.raises(SsoTicketInvalidError):
                     verify_ticket("BJ.X", "https://x/", http_client=c, **_params())
+            # Exchange path — success and failure
+            st_ok_transport = httpx.MockTransport(
+                lambda request: httpx.Response(200, json={"REQ_FLAG": True, "REQ_DATA": "FORMAL"})
+            )
+            with httpx.Client(transport=st_ok_transport) as c:
+                exchange_service_ticket("BJ.ST", "https://x/", http_client=c, **_params())
+            with httpx.Client(transport=fail_transport) as c:
+                with pytest.raises(SsoTicketInvalidError):
+                    exchange_service_ticket("BJ.ST", "https://x/", http_client=c, **_params())
 
         assert len(caplog.records) == 0

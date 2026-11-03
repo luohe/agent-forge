@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from libs.jd_sso import JdSsoUserInfo, SsoServiceError, SsoTicketInvalidError
 from models.account import Account, AccountIntegrate
 from services.jd_sso_service import (
+    JD_SSO_EXCHANGED_COOKIE_NAME,
     JD_SSO_PROVIDER,
     SsoRefreshRejectedError,
     assert_refresh_ticket_valid,
@@ -117,9 +118,12 @@ class TestAssertRefreshTicketValid:
     """
 
     @staticmethod
-    def _make_request(cookies: dict[str, str] | None = None) -> MagicMock:
+    def _make_request(
+        cookies: dict[str, str] | None = None, args: dict[str, str] | None = None
+    ) -> MagicMock:
         req = MagicMock()
         req.cookies = cookies or {}
+        req.args = args or {}
         req.url = "https://agent-forge.jdtest.net/console/api/refresh-token"
         return req
 
@@ -167,6 +171,30 @@ class TestAssertRefreshTicketValid:
         request = self._make_request(cookies={"sso.jd.com": "BJ.VALID"})
         assert_refresh_ticket_valid("rt", request, session=MagicMock())
         mock_verify.assert_called_once()
+
+    @patch("services.jd_sso_service.dify_config")
+    @patch("services.jd_sso_service.AccountService.get_account_id_by_refresh_token")
+    @patch("services.jd_sso_service.is_jd_sso_bound")
+    @patch("services.jd_sso_service.verify_ticket")
+    def test_exchanged_cookie_wins_over_official_cookie(
+        self, mock_verify: MagicMock, mock_bound: MagicMock, mock_lookup: MagicMock, mock_config: MagicMock
+    ):
+        """Cross-domain precedence: the self-minted `jd_sso_exchanged_ticket`
+        cookie (getTicket swap) outranks the official `sso.jd.com` cookie, which
+        may hold a ticket from a DIFFERENT ssa environment — e.g. a production
+        .jd.com residue in the browser while testing against ssa.jdtest.net.
+        Replaying the residue would spuriously reject (observed 2026-11-04)."""
+        mock_config.JD_SSO_ENABLED = True
+        mock_config.JD_SSO_COOKIE_NAME = "sso.jd.com"
+        mock_lookup.return_value = "acc-1"
+        mock_bound.return_value = True
+        mock_verify.return_value = JdSsoUserInfo(username="zhangsan", email="zhangsan@jd.com", fullname="张三")
+
+        request = self._make_request(
+            cookies={JD_SSO_EXCHANGED_COOKIE_NAME: "BJ.FORMAL-TEST", "sso.jd.com": "BJ.PROD-RESIDUE"}
+        )
+        assert_refresh_ticket_valid("rt", request, session=MagicMock())
+        assert mock_verify.call_args.args[0] == "BJ.FORMAL-TEST"
 
     @patch("services.jd_sso_service.dify_config")
     @patch("services.jd_sso_service.AccountService.get_account_id_by_refresh_token")

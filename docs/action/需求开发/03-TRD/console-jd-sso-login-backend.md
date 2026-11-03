@@ -274,6 +274,17 @@ Browser                dify Console                ssa.jd.com           PG/Redis
   │◀──302 CONSOLE_WEB_URL──│
 ```
 
+**跨域变体(D-8,2026-11-04 E2E 实证修正)**:console 域不在 ssa cookie 作用域时(本地 dify.jd.com 回环 ↔ ssa.jdtest.net,或任何跨 *.jdtest.net / *.jd.com 组合),ssa 无法种 cookie,改为在回跳 ReturnUrl 上追加**一次性 service ticket**(30s TTL,`sso_service_ticket=BJ.xxx`)。它是**不可验**的临时票——直接喂 verifyTicket 一律 `REQ_CODE=3`(ssa 官方码表 TICKET_ERROR)。callback 必须先换后验:
+
+```
+callback?state&sso_service_ticket
+  → GET ssa /api/getTicket(sso_service_ticket)  → 正式 ticket(REQ_DATA=字符串)
+  → GET ssa /api/verifyTicket(正式 ticket)      → REQ_DATA 用户信息
+  → 成功响应上 Set-Cookie: jd_sso_exchanged_ticket=正式 ticket(host-only/HttpOnly/Lax)
+```
+
+`jd_sso_exchanged_ticket` 是我们自写的续期票证 cookie,**故意不复用官方 `sso.jd.com` 名**:跨域浏览器可能同时持有其它域级的同名遗留票(实测:本地测试时浏览器带生产 .jd.com 票,重名 cookie 服务端取值不确定,guard 误取 → 401)。决策-1 guard 读票顺序 = `jd_sso_exchanged_ticket`(自写,环境一定正确) → `sso.jd.com`(ssa 同域原生);refresh 路径不存在 query ST,不读 query。
+
 #### 续期二次验票(US-7)
 
 ```
@@ -301,6 +312,7 @@ Browser                dify Console                  ssa.jd.com
 | **D-5**(域名) | 本期只 agent-forge.jd.com(PRD §2 已决);本文档部署章节仅覆盖 agent-forge.jd.com 的 env;合并到 h2o 子路径属部署层独立需求 |
 | **D-6**(开关扩展字段) | SystemFeature 不加 `sso_login_button_label` 等——i18n 硬编码文案;将来多部署形态多文案时再扩展 |
 | **D-7**(缺配行为,2026-11-03 反转) | `JD_SSO_ENABLED=true + KEY/TOKEN/APP_URL 任一缺` → **优雅降级**:服务启动正常;SystemFeature 四元组返 false;sso.py 端点统一 400;启动 WARN log 一条不带明文凭证;不 raise——避免可选登录方式成为部署瘫痪面 |
+| **D-8**(跨域票证链,2026-11-04 E2E 收敛) | `sso_service_ticket` 是一次性 ST(30s),必须先 `GET /api/getTicket` 换正式票再 verifyTicket——直接验 ST 一律 `REQ_CODE=3`(TICKET_ERROR);换票成功后自写 host-only cookie `jd_sso_exchanged_ticket`(与官方 `sso.jd.com` 异名,防跨域浏览器同名遗留票取值不确定);refresh guard 读票顺序 = exchanged → 官方;实现见 §3.8 跨域变体 |
 
 **延伸记录**(非 D- 决策,但与实现强相关):
 

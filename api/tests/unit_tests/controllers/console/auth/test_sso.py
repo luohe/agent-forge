@@ -71,9 +71,12 @@ def _base64_json(state: str) -> dict:
 
 class TestSsoLogin:
     def test_disabled_returns_400(self, app: Flask):
-        # Use the real dify_config: JD_SSO_ENABLED defaults to False.
-        with app.test_request_context("/sso/login", method="GET"):
-            response = SsoLogin().get()
+        # Explicitly force JD SSO off — do not rely on the ambient dev .env
+        # (which now carries JD_SSO_ENABLED=true / KEY / TOKEN / APP_URL for e2e).
+        with patch("controllers.console.auth.sso.dify_config") as cfg:
+            cfg.JD_SSO_ENABLED = False
+            with app.test_request_context("/sso/login", method="GET"):
+                response = SsoLogin().get()
         body, status = response
         assert status == 400
         assert body == {"error": "SSO login is not enabled"}
@@ -133,8 +136,10 @@ class TestSsoLogin:
 
 class TestSsoCallback:
     def test_disabled_returns_400(self, app: Flask):
-        with app.test_request_context("/sso/callback", method="GET"):
-            response = SsoCallback().get()
+        with patch("controllers.console.auth.sso.dify_config") as cfg:
+            cfg.JD_SSO_ENABLED = False
+            with app.test_request_context("/sso/callback", method="GET"):
+                response = SsoCallback().get()
         body, status = response
         assert status == 400
         assert body == {"error": "SSO login is not enabled"}
@@ -148,6 +153,91 @@ class TestSsoCallback:
         # URL-encoded Chinese message
         msg = urllib.parse.unquote(urllib.parse.urlsplit(location).query.split("=", 1)[1])
         assert msg == "SSO 登录失败,请重试"
+
+    @patch("controllers.console.auth.sso._redirect_with_console_session")
+    @patch("controllers.console.auth.sso._generate_account")
+    @patch("controllers.console.auth.sso.TenantService.create_owner_tenant_if_not_exist")
+    @patch("controllers.console.auth.sso.verify_ticket")
+    @patch("controllers.console.auth.sso.exchange_service_ticket")
+    def test_query_param_service_ticket_exchanged_before_verify(
+        self,
+        mock_exchange: MagicMock,
+        mock_verify: MagicMock,
+        mock_tenant: MagicMock,
+        mock_generate: MagicMock,
+        mock_redirect: MagicMock,
+        app: Flask,
+        sso_config,
+    ):
+        """Cross-domain path: ssa.jdtest.net回跳时浏览器无法带 .jdtest.net cookie,
+        ssa 改把一次性 service ticket 放在 `sso_service_ticket` query param。
+        sso.py 必须先 getTicket 换正式 ticket 再 verifyTicket(直接验 ST 会被 ssa
+        以 REQ_CODE=3 拒),并把换回的正式 ticket 写成 host-only cookie 供 refresh
+        guard 复用。
+        """
+        mock_exchange.return_value = "FORMAL-TICKET"
+        mock_verify.return_value = JdSsoUserInfo(username="zhangsan", email="zhangsan@jd.com", fullname="张三")
+        new_account = MagicMock()
+        new_account.status = "active"
+        mock_generate.return_value = (new_account, True)
+        mock_redirect.return_value = MagicMock(status_code=302)
+
+        # 无 cookie —— 只有 query param
+        with app.test_request_context(
+            "/sso/callback?sso_service_ticket=BJ.QUERY-PATH",
+            method="GET",
+        ):
+            SsoCallback().get()
+
+        # 换票:getTicket 拿到的是 query 里的 service ticket
+        mock_exchange.assert_called_once()
+        assert mock_exchange.call_args.args[0] == "BJ.QUERY-PATH"
+        # 验票:verifyTicket 收到的是换回的正式 ticket,不是 service ticket
+        mock_verify.assert_called_once()
+        assert mock_verify.call_args.args[0] == "FORMAL-TICKET"
+        # _generate_account 也必须被调用 —— 跨域场景下同一条完整登录链路
+        mock_generate.assert_called_once()
+        # 换票成功后写 host-only cookie,供决策-1 refresh guard 复用。
+        # 注意:必须用 jd_sso_exchanged_ticket 而非官方 sso.jd.com 名——
+        # 跨域浏览器可能持有其它域级的同名遗留票,重名会让 guard 取值不确定。
+        set_cookie = mock_redirect.return_value.set_cookie
+        set_cookie.assert_called_once()
+        assert set_cookie.call_args.args[:2] == ("jd_sso_exchanged_ticket", "FORMAL-TICKET")
+
+    @patch("controllers.console.auth.sso._redirect_with_console_session")
+    @patch("controllers.console.auth.sso._generate_account")
+    @patch("controllers.console.auth.sso.TenantService.create_owner_tenant_if_not_exist")
+    @patch("controllers.console.auth.sso.verify_ticket")
+    @patch("controllers.console.auth.sso.exchange_service_ticket")
+    def test_query_param_wins_over_cookie_when_both_present(
+        self,
+        mock_exchange: MagicMock,
+        mock_verify: MagicMock,
+        mock_tenant: MagicMock,
+        mock_generate: MagicMock,
+        mock_redirect: MagicMock,
+        app: Flask,
+        sso_config,
+    ):
+        """Defensive: cookie 可能是过时遗留(.jd.com 长 TTL 域),
+        而 ssa 这次显式放进 query 的 ticket 才是当下官方认可的入场券,
+        必须 query 优先于 cookie。"""
+        mock_exchange.return_value = "FORMAL-WINS"
+        mock_verify.return_value = JdSsoUserInfo(username="zhangsan", email="zhangsan@jd.com", fullname="张三")
+        new_account = MagicMock()
+        new_account.status = "active"
+        mock_generate.return_value = (new_account, True)
+        mock_redirect.return_value = MagicMock(status_code=302)
+
+        with app.test_request_context(
+            "/sso/callback?sso_service_ticket=BJ.QUERY-WINS",
+            method="GET",
+            headers={"Cookie": "sso.jd.com=BJ.COOKIE-SHOULD-BE-IGNORED"},
+        ):
+            SsoCallback().get()
+
+        assert mock_exchange.call_args.args[0] == "BJ.QUERY-WINS"
+        assert mock_verify.call_args.args[0] == "FORMAL-WINS"
 
     @patch("controllers.console.auth.sso.verify_ticket")
     def test_invalid_ticket_redirects_with_failure_message(self, mock_verify: MagicMock, app: Flask, sso_config):

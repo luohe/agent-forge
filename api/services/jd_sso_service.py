@@ -37,6 +37,16 @@ logger = logging.getLogger(__name__)
 # "github"|"google" so the same account can hold multiple provider bindings.
 JD_SSO_PROVIDER = "jd_sso"
 
+# Cookie carrying the FORMAL ticket minted by our own callback after the
+# getTicket swap (cross-domain path). It must NOT reuse the official
+# `sso.jd.com` name: an off-scope browser may already hold a same-named cookie
+# from another domain scope (e.g. a production .jd.com ticket while testing
+# against ssa.jdtest.net), and duplicate cookie names make the inbound value
+# nondeterministic — the refresh guard could replay a ticket for the WRONG ssa
+# environment and spuriously 401. Same-domain path never sets this cookie; the
+# guard falls back to the official `sso.jd.com` cookie planted by ssa itself.
+JD_SSO_EXCHANGED_COOKIE_NAME = "jd_sso_exchanged_ticket"
+
 
 class SsoRefreshRejectedError(Exception):
     """Refresh path: jd_sso bound account whose sso ticket is missing/invalid.
@@ -105,7 +115,19 @@ def assert_refresh_ticket_valid(refresh_token: str, request: Request, *, session
     if not is_jd_sso_bound(account_id, session=session):
         return
 
-    ticket = request.cookies.get(dify_config.JD_SSO_COOKIE_NAME)
+    # The refresh path reads only cookies, in precedence order:
+    # 1. ``jd_sso_exchanged_ticket`` — the formal ticket our own callback minted
+    #    via the getTicket swap (cross-domain path). Most precise: guaranteed to
+    #    belong to the configured JD_SSO_APP_URL environment.
+    # 2. Official ``sso.jd.com`` cookie — planted by ssa itself in same-domain
+    #    deployments; may be absent or belong to a DIFFERENT ssa environment
+    #    when running cross-domain (see the constant's comment).
+    # A `sso_service_ticket` query param never appears here — it's a 30s
+    # one-shot artifact of the login callback and verifyTicket rejects it
+    # as-is (REQ_CODE=3).
+    ticket = request.cookies.get(JD_SSO_EXCHANGED_COOKIE_NAME) or request.cookies.get(
+        dify_config.JD_SSO_COOKIE_NAME
+    )
     if not ticket:
         raise SsoRefreshRejectedError("SSO 登录已过期,请重新登录")
 

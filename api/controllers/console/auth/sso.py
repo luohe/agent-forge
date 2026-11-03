@@ -2,9 +2,12 @@
 
 Two GET endpoints:
 - ``/console/api/sso/login``     → 302 to the ssa login page with ReturnUrl.
-- ``/console/api/sso/callback``  → reads the sso cookie, calls verifyTicket,
-  then hands off to the shared :func:`_generate_account` pipeline (zero
-  behavior change vs GitHub/Google OAuth — same binding/table/token semantics).
+- ``/console/api/sso/callback``  → reads the ticket from the sso cookie or the
+  cross-domain ``sso_service_ticket`` query param (ssa falls back to query
+  pass-through when the console domain is outside the jd.com cookie scope),
+  calls verifyTicket, then hands off to the shared :func:`_generate_account`
+  pipeline (zero behavior change vs GitHub/Google OAuth — same
+  binding/table/token semantics).
 
 All business rules live in :mod:`services.jd_sso_service` and the reused
 :mod:`controllers.console.auth.oauth` helpers. This file is strictly transport
@@ -27,13 +30,13 @@ from controllers.common.fields import RedirectResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_model, register_schema_models
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
-from libs.jd_sso import SsoServiceError, SsoTicketInvalidError, verify_ticket
+from libs.jd_sso import SsoServiceError, SsoTicketInvalidError, exchange_service_ticket, verify_ticket
 from libs.oauth import decode_oauth_state, encode_oauth_state
 from models import AccountStatus
 from services.account_service import AccountService, RegisterService, TenantService
 from services.errors.account import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
 from services.errors.workspace import WorkSpaceNotAllowedCreateError, WorkSpaceNotFoundError
-from services.jd_sso_service import JD_SSO_PROVIDER, to_oauth_user_info
+from services.jd_sso_service import JD_SSO_EXCHANGED_COOKIE_NAME, JD_SSO_PROVIDER, to_oauth_user_info
 
 from .. import console_ns
 from .oauth import (
@@ -60,6 +63,10 @@ class SsoLoginQuery(BaseModel):
 
 class SsoCallbackQuery(BaseModel):
     state: str | None = Field(default=None, description="Echo state carried through the ssa ReturnUrl")
+    sso_service_ticket: str | None = Field(
+        default=None,
+        description="Cross-domain ticket handoff — set by ssa when the console host is outside the cookie scope",
+    )
 
 
 register_schema_models(console_ns, SsoLoginQuery, SsoCallbackQuery)
@@ -87,6 +94,29 @@ def _build_callback_url() -> str:
 
 def _redirect_signin_with_message(message: str) -> Response:
     return redirect(f"{dify_config.CONSOLE_WEB_URL}/signin?message={urllib.parse.quote(message)}")
+
+
+def _attach_exchanged_ticket_cookie(response: Response, ticket: str | None) -> Response:
+    """Persist a freshly-exchanged formal sso ticket as a host-only cookie.
+
+    Only the cross-domain path yields a new ticket (ssa cannot plant the
+    `sso.jd.com` cookie into an off-scope domain, so we mint it after the
+    getTicket swap). The 决策-1 refresh guard later replays this cookie for
+    re-verification. Uses a DISTINCT name from `sso.jd.com` so it never
+    collides with a same-named cookie from another domain scope (see
+    services.jd_sso_service.JD_SSO_EXCHANGED_COOKIE_NAME). Host-only (no
+    Domain attr) so it binds to the console host regardless of port; Secure
+    follows the console web scheme.
+    """
+    if ticket:
+        response.set_cookie(
+            JD_SSO_EXCHANGED_COOKIE_NAME,
+            ticket,
+            httponly=True,
+            secure=dify_config.CONSOLE_WEB_URL.startswith("https://"),
+            samesite="Lax",
+        )
+    return response
 
 
 @console_ns.route("/sso/login")
@@ -142,23 +172,52 @@ class SsoCallback(Resource):
         language = _validated_language(oauth_state.get("language"))
         redirect_url = oauth_state.get("redirect_url")
 
-        ticket = request.cookies.get(dify_config.JD_SSO_COOKIE_NAME)
-        if not ticket:
+        # Cross-domain handoff: ssa appends a one-shot `sso_service_ticket`
+        # (30s TTL) to the ReturnUrl when the console host is outside the ssa
+        # cookie scope. That service ticket is NOT the verifiable `sso.jd.com`
+        # ticket — it must first be swapped via ssa getTicket (§5.3). Same-domain
+        # path: ssa plants the cookie directly and it carries the formal ticket.
+        service_ticket = request.args.get("sso_service_ticket")
+        cookie_ticket = request.cookies.get(dify_config.JD_SSO_COOKIE_NAME)
+        if not service_ticket and not cookie_ticket:
             # User arrived at /callback without ever logging into ssa. Never
             # include any detail that could aid ticket enumeration.
             return _redirect_signin_with_message(_SSO_FAILURE_MESSAGE)
 
+        # The `url` sign-field correlates the call with the user-facing page on
+        # ssa's side. Rebuild the clean ReturnUrl (without the one-shot ticket
+        # query) so it reads as the address the user actually navigated to.
+        callback_url_for_verify = _build_callback_url()
+        if state:
+            callback_url_for_verify = f"{callback_url_for_verify}?state={urllib.parse.quote(state, safe='')}"
+
         try:
+            exchanged_ticket: str | None = None
+            if service_ticket:
+                # Precedence: the query service ticket is what ssa JUST minted
+                # for this callback; a stale long-TTL cookie must not shadow it.
+                exchanged_ticket = exchange_service_ticket(
+                    service_ticket,
+                    callback_url_for_verify,
+                    app_key=dify_config.JD_SSO_KEY,
+                    app_token=dify_config.JD_SSO_TOKEN,
+                    app_url=dify_config.JD_SSO_APP_URL,
+                )
+                ticket = exchanged_ticket
+            else:
+                ticket = cookie_ticket
+            assert ticket is not None
             user_info = verify_ticket(
                 ticket,
-                request.url,
+                callback_url_for_verify,
                 app_key=dify_config.JD_SSO_KEY,
                 app_token=dify_config.JD_SSO_TOKEN,
                 app_url=dify_config.JD_SSO_APP_URL,
             )
-        except SsoTicketInvalidError:
+        except SsoTicketInvalidError as e:
             # Don't echo the ticket or upstream reason — only the safe banner.
-            logger.warning("JD SSO ticket rejected by ssa during callback")
+            # Exception message only carries machine code (B5.6: no ticket / REQ_MSG).
+            logger.warning("JD SSO ticket rejected by ssa during callback: %s", e)
             return _redirect_signin_with_message(_SSO_FAILURE_MESSAGE)
         except SsoServiceError:
             # ssa is unreachable / 5xx / malformed. Distinguish from "ticket
@@ -191,7 +250,7 @@ class SsoCallback(Resource):
 
             AccountService.link_account_integrate(JD_SSO_PROVIDER, oauth_user.id, account, session=db.session())
             target_url = f"{dify_config.CONSOLE_WEB_URL}/signin/invite-settings?invite_token={invite_token}"
-            return _redirect_with_console_session(account, target_url)
+            return _attach_exchanged_ticket_cookie(_redirect_with_console_session(account, target_url), exchanged_ticket)
 
         try:
             account, oauth_new_user = _generate_account(
@@ -233,4 +292,4 @@ class SsoCallback(Resource):
         target_url = _get_redirect_target(redirect_url)
         query_char = "&" if "?" in target_url else "?"
         target_url = f"{target_url}{query_char}oauth_new_user={str(oauth_new_user).lower()}"
-        return _redirect_with_console_session(account, target_url)
+        return _attach_exchanged_ticket_cookie(_redirect_with_console_session(account, target_url), exchanged_ticket)

@@ -27,8 +27,12 @@ export default function JdSsoAuth(props: JdSsoAuthProps) {
   if (timezone) params.set('timezone', timezone)
   params.set('language', locale)
 
+  // 与 SocialAuth.getOAuthLink 保持同一拼装次序:getPurifyHref 只包裹不含 query 的
+  // base URL,query 在 escape 之外拼接 — 否则 lodash escape 会把 `&` 变成字面 `&amp;`,
+  // 后端会把 `amp;language` 当成另一个 key,丢失 language。
+  const url = getPurifyHref(`${API_PREFIX}/sso/login`)
   const query = params.toString()
-  const href = getPurifyHref(`${API_PREFIX}/sso/login${query ? `?${query}` : ''}`)
+  const href = query ? `${url}?${query}` : url
 
   return (
     <div className="w-full">
