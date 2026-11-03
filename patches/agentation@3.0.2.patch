@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 07036659fc11b8a3c9d300536631056ec3f58297..5199bd939f8888e81f96b4f7f814035fff2b106e 100644
+index 07036659fc11b8a3c9d300536631056ec3f58297..4494113457ea38ab3ee497aa20e030f07095d351 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -2856,7 +2856,7 @@ function DesignMode({
@@ -11,7 +11,30 @@ index 07036659fc11b8a3c9d300536631056ec3f58297..5199bd939f8888e81f96b4f7f814035f
        if (isTyping) return;
        if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
          e.preventDefault();
-@@ -10597,7 +10597,7 @@ function PageFeedbackToolbarCSS({
+@@ -10431,7 +10431,21 @@ function PageFeedbackToolbarCSS({
+     }
+     if (copyToClipboard) {
+       try {
+-        await navigator.clipboard.writeText(output);
++        if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
++          await navigator.clipboard.writeText(output);
++        } else {
++          const textarea = document.createElement("textarea");
++          textarea.value = output;
++          textarea.setAttribute("readonly", "");
++          textarea.style.position = "fixed";
++          textarea.style.top = "0";
++          textarea.style.left = "-9999px";
++          textarea.style.opacity = "0";
++          document.body.appendChild(textarea);
++          textarea.select();
++          document.execCommand("copy");
++          textarea.remove();
++        }
+       } catch {
+       }
+     }
+@@ -10597,7 +10611,7 @@ function PageFeedbackToolbarCSS({
    (0, import_react8.useEffect)(() => {
      const handleKeyDown = (e) => {
        const target = e.target;
@@ -21,7 +44,7 @@ index 07036659fc11b8a3c9d300536631056ec3f58297..5199bd939f8888e81f96b4f7f814035f
          if (isDesignMode) {
            if (activeDesignComponent) {
 diff --git a/dist/index.mjs b/dist/index.mjs
-index b6662bd6b8bcc9555e22a4d1a0de99198e0c11b5..bdd8cb356835c09df09a22925f11700dbb92e633 100644
+index b6662bd6b8bcc9555e22a4d1a0de99198e0c11b5..5e804d8d016b47840e9126eba40f1fbb8014372d 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -2772,7 +2772,7 @@ function DesignMode({
@@ -33,7 +56,30 @@ index b6662bd6b8bcc9555e22a4d1a0de99198e0c11b5..bdd8cb356835c09df09a22925f11700d
        if (isTyping) return;
        if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
          e.preventDefault();
-@@ -10513,7 +10513,7 @@ function PageFeedbackToolbarCSS({
+@@ -10347,7 +10347,21 @@ function PageFeedbackToolbarCSS({
+     }
+     if (copyToClipboard) {
+       try {
+-        await navigator.clipboard.writeText(output);
++        if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
++          await navigator.clipboard.writeText(output);
++        } else {
++          const textarea = document.createElement("textarea");
++          textarea.value = output;
++          textarea.setAttribute("readonly", "");
++          textarea.style.position = "fixed";
++          textarea.style.top = "0";
++          textarea.style.left = "-9999px";
++          textarea.style.opacity = "0";
++          document.body.appendChild(textarea);
++          textarea.select();
++          document.execCommand("copy");
++          textarea.remove();
++        }
+       } catch {
+       }
+     }
+@@ -10513,7 +10527,7 @@ function PageFeedbackToolbarCSS({
    useEffect6(() => {
      const handleKeyDown = (e) => {
        const target = e.target;
