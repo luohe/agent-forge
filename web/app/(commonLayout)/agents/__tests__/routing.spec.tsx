@@ -57,7 +57,19 @@ describe('agents app router', () => {
     expect(mocks.notFound).not.toHaveBeenCalled()
   })
 
-  it.each(['access', 'logs', 'monitoring', 'unknown'])(
+  it('forwards the access section to the agent detail page', async () => {
+    const { default: AgentDetailSectionPage } = await import('../[agentId]/[section]/page')
+
+    const element = await AgentDetailSectionPage({
+      params: Promise.resolve({ agentId: 'agent-1', section: 'access' }),
+    })
+    render(element as ReactElement)
+
+    expect(screen.getByText('Agent detail agent-1 access')).toBeInTheDocument()
+    expect(mocks.notFound).not.toHaveBeenCalled()
+  })
+
+  it.each(['logs', 'monitoring', 'unknown'])(
     'calls notFound for the unavailable %s section',
     async (section) => {
       const { default: AgentDetailSectionPage } = await import('../[agentId]/[section]/page')
