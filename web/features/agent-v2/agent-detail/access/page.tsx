@@ -7,6 +7,7 @@ import TriggerCard from '@/app/components/app/overview/trigger-card'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
+import { BulkLoginBindingArea } from './components/bulk-login-binding'
 import { ServiceApiAccessCard } from './components/service-api-access-card'
 import { WebAppAccessCard } from './components/web-app-access-card'
 
@@ -56,6 +57,7 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
         }}
       >
         <div className="w-full min-w-0 space-y-6">
+          {agentQuery.data?.app_id && <BulkLoginBindingArea appId={agentQuery.data.app_id} />}
           <div className="grid w-full grid-cols-1 gap-3">
             <ServiceApiAccessCard
               agent={agentQuery.data}
