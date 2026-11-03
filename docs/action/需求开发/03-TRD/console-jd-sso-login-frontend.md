@@ -7,6 +7,7 @@
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)(基线: 7 US / 10 FR / 14 AC,前端条 FR-5/FR-6/FR-7)
 - 后端 TRD: [console-jd-sso-login-backend](./console-jd-sso-login-backend.md)(SystemFeature 字段、sso 端点契约)
+- 任务拆解: [console-jd-sso-login](../07-任务拆解与排期/console-jd-sso-login.md)
 - 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(D-6: 不加按钮文案配置字段——本文档 i18n 硬编码的依据)
 - 参照: [social-auth.tsx](../../../web/app/signin/components/social-auth.tsx)(组件模式)、[normal-form.tsx](../../../web/app/signin/normal-form.tsx)(组合位)
 

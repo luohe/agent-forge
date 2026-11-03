@@ -7,6 +7,7 @@
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)(基线: 7 US / 10 FR / 14 AC)
 - 前端 TRD: [console-jd-sso-login-frontend](./console-jd-sso-login-frontend.md)
+- 任务拆解: [console-jd-sso-login](../07-任务拆解与排期/console-jd-sso-login.md)
 - 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率;D-2~D-6 本文档 §3.9 收敛)
 - 参照(账号生命周期复用): [oauth.py](../../../api/controllers/console/auth/oauth.py) `_generate_account` / `_redirect_with_console_session`
 - 参照(协议实现): o2o/configcenter `src/modules/auth/auth.service.ts`(verifyTicket 签名协议)
