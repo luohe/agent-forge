@@ -71,6 +71,6 @@ configcenter(我们唯一 o2o 参考实现)之所以真正做到"每请求真打
 |---|---|---|---|
 | D-2 | `RefreshTokenApi` 加 sso 分支时的异常表述形式,如何与水既有 `Unauthorized/AccountNotFoundError` 错误体系对齐 | 沿用 `SimpleResultMessageResponse(result="fail", message=...)+ 401`,controller 边界转 message,不引入包裹异常到 HTTP 面 | **已收敛** → backend TRD §3.9 |
 | D-3 | cookie 拒绝时 message 文案 | 续期 `SSO 登录已过期,请重新登录`;callback `SSO 登录失败,请重试` / `sso 登录服务暂不可用,请稍后重试`,复用既有 `/signin?message=...` banner 机制 | **已收敛** → backend TRD §3.9 |
-| D-4 | callback 里 state(invite_token)透传方式:ssa ReturnUrl 本身带 query 是否会被无剥 query 转发 | 选 ReturnUrl query 透传;实现 PR 之前必做实测(backend TRD §5 清单),实测不通过降级为 10min 过期 cookie `jd_sso_state` | **方案已定,待实测验证** |
+| D-4 | callback 里 state(invite_token)透传方式:ssa ReturnUrl 本身带 query 是否会被无剥 query 转发 | 选 ReturnUrl query 透传;实测中第 3 问(verifyTicket 协议)2026-11-03 实证通过(ticket `BJ.xxx`、三字段完整),第 1 问(ReturnUrl query 保留)无 blocker 但因浏览器实证离主页 1 步之遥,实质由 browser redirect 行为决定,**T0 任务收齐后最终判定**;不通过降级为 10min 过期 cookie `jd_sso_state` | **第 3 问实证通过(2026-11-03),第 1/2 问由 T0 收口** |
 | D-5 | 生产域名选定;第一期只上独立域,后续是否合并 h2o.jd.com 子路径 | 本期仅 `agent-forge.jd.com`(生产)+ `agent-forge.jdtest.net`(测试/联调);原拟 `dify.jd.com` / `dify.jdtest.net` 双域名经 DNS 实证均已被他团队真实占用(2026-11-03 dig + HTTP fingerprint 确认),故改用 agent-forge——品牌与 AgentForge 目标形态完全一致;当前 GSLB 挂名无后端可挑战,jdtest 侧完全空——两者均不阻塞;合并 h2o 属部署层独立需求,本期不做 | **已收敛** → PRD §2/§9 + backend TRD §3.9 |
 | D-6 | SystemFeature JSON 中除了 `enable_jd_sso_login` 是否还需要额外字段(如 `sso_login_button_label`)| 本期不加,i18n 固定文案,避免配置冗余;将来多部署形态多文案时再扩展 | **已收敛** → backend TRD §3.9 / frontend TRD §3.4 |
