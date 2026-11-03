@@ -111,8 +111,8 @@ JDCLOUD_OSS_ACCESS_KEY=<京东云 AccessKey>      # secrets 段已有占位
 JDCLOUD_OSS_SECRET_KEY=<京东云 SecretKey>
 JDCLOUD_OSS_BUCKET_NAME=<bucket>
 JDCLOUD_OSS_REGION=cn-north-1                  # 默认 cn-north-1
-JDCLOUD_OSS_ENDPOINT=                          # 留空自动推导 https://oss.<region>.jcloudcs.com;内网改 *.internal.jcloudcs.com
-JDCLOUD_OSS_ADDRESS_STYLE=path                 # JD Cloud 用 path 最稳
+JDCLOUD_OSS_ENDPOINT=                          # 留空自动推导 https://s3.<region>.jdcloud-oss.com;内网改 s3-internal.<region>.jdcloud-oss.com
+JDCLOUD_OSS_ADDRESS_STYLE=auto                 # 官方推荐 BucketName.Endpoint(virtual)风格,boto3 auto 即按此寻址
 JDCLOUD_OSS_PATH=                              # 可选:桶内统一前缀
 ```
 

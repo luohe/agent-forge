@@ -29,8 +29,8 @@ class JDCloudOSSStorageConfig(BaseSettings):
 
     JDCLOUD_OSS_ENDPOINT: str | None = Field(
         description="URL of the JD Cloud OSS endpoint. "
-        "Leave empty to derive it from JDCLOUD_OSS_REGION as 'https://oss.<region>.jcloudcs.com'. "
-        "Use the '*.internal.jcloudcs.com' variant for in-VPC access.",
+        "Leave empty to derive it from JDCLOUD_OSS_REGION as 'https://s3.<region>.jdcloud-oss.com'. "
+        "Use the 's3-internal.<region>.jdcloud-oss.com' variant for in-VPC access.",
         default=None,
     )
 
@@ -41,8 +41,8 @@ class JDCloudOSSStorageConfig(BaseSettings):
 
     JDCLOUD_OSS_ADDRESS_STYLE: Literal["auto", "virtual", "path"] = Field(
         description="S3 addressing style passed to boto3 ('auto', 'path', or 'virtual'). "
-        "'path' works most reliably with JD Cloud OSS endpoints.",
-        default="path",
+        "The JD Cloud docs recommend BucketName.Endpoint (virtual) style, which boto3's 'auto' default selects.",
+        default="auto",
     )
 
     JDCLOUD_OSS_PATH: str | None = Field(

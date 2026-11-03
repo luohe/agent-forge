@@ -45,7 +45,9 @@ class JDCloudOSSStorage(BaseStorage):
 
     @staticmethod
     def _resolve_endpoint(explicit_endpoint: str | None, region: str) -> str:
-        return explicit_endpoint or f"https://oss.{region}.jcloudcs.com"
+        # Default to the S3-compatible endpoint family documented at
+        # https://docs.jdcloud.com/cn/object-storage-service/oss-endpont-list
+        return explicit_endpoint or f"https://s3.{region}.jdcloud-oss.com"
 
     @override
     def save(self, filename, data):

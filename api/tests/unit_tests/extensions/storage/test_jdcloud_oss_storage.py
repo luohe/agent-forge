@@ -16,13 +16,13 @@ def _build_storage(folder: str | None = None) -> JDCloudOSSStorage:
 
 def test_resolve_endpoint_prefers_explicit_value() -> None:
     assert (
-        JDCloudOSSStorage._resolve_endpoint("https://oss.cn-east-2.internal.jcloudcs.com", "cn-east-2")
-        == "https://oss.cn-east-2.internal.jcloudcs.com"
+        JDCloudOSSStorage._resolve_endpoint("https://s3-internal.cn-east-2.jdcloud-oss.com", "cn-east-2")
+        == "https://s3-internal.cn-east-2.jdcloud-oss.com"
     )
 
 
 def test_resolve_endpoint_derives_from_region() -> None:
-    assert JDCloudOSSStorage._resolve_endpoint(None, "cn-north-1") == "https://oss.cn-north-1.jcloudcs.com"
+    assert JDCloudOSSStorage._resolve_endpoint(None, "cn-north-1") == "https://s3.cn-north-1.jdcloud-oss.com"
 
 
 def test_save_without_folder() -> None:
