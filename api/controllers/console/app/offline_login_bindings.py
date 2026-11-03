@@ -20,6 +20,16 @@
 
 **Payload 边界(决策 5.5)**: 创建/更新模型 ``extra="forbid"``, 绝不允许
 ``user_credentials``; 明文 (cookie / token) 只在请求内存, 不进日志与 PG 明文列。
+
+**App 级一键授权 (app-bulk-login-binding M4, 后端 TRD §7)**:
+
+``POST /apps/<uuid:app_id>/offline-login-bindings/bulk-authorize`` 对 service_api +
+全部 trigger 的每个 (scope, domain) 行按持久化配置重捕获 (决策 2 无短路);
+行级失败聚合 reason_code 返回 200 (决策 3 best-effort), 整体失败仅两种:
+未配置 → 404 ``bulk_config_missing``;``enabled=False`` → 400 ``bulk_disabled``。
+HTTP 异常类从 ``login_binding_bulk_config`` import 单一定义 (修订记录 M10,
+类名 snake_case == wire code); 空 body, cookies 从 ``request.cookies`` 全量
+透传, 仅驻请求栈不进日志。
 """
 
 from __future__ import annotations
@@ -35,6 +45,7 @@ from werkzeug.exceptions import NotFound
 
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
+from controllers.console.app.login_binding_bulk_config import BulkConfigMissing, BulkDisabled
 from controllers.console.app.wraps import get_app_model
 from controllers.console.wraps import (
     RBACPermission,
@@ -54,8 +65,10 @@ from models.offline_login_binding import (
     OfflineLoginBindingScope,
     UserExpiresPolicy,
 )
+from services.offline_login_binding.bulk_config_service import BulkConfigMissingError, BulkDisabledError
 from services.offline_login_binding.service import (
     BindingConflictError,
+    BulkAuthorizeResult,
     DeclarationNotFoundError,
     MissingCookieError,
     OfflineLoginBindingError,
@@ -722,3 +735,85 @@ class OfflineLoginBindingRecaptureConfirmApi(Resource):
         finally:
             session.close()
         return result, 200
+
+
+# ─────── App 级一键授权 (app-bulk-login-binding M4, 后端 TRD §7) ───────
+
+
+def _serialize_bulk_result(result: BulkAuthorizeResult) -> dict[str, Any]:
+    """bulk_authorize 聚合结果 → 契约 §4.2 响应。
+
+    ``scope_type`` 序列化为枚举字面量;``effective_expires_at`` 为 epoch int
+    (与单行 binding 实体一致, 非配置实体的 ISO8601 形态)。
+    """
+    return {
+        "summary": {
+            "total_rows": result.total_rows,
+            "succeeded": len(result.succeeded),
+            "failed": len(result.failed),
+            "duration_ms": result.duration_ms,
+        },
+        "succeeded": [
+            {
+                "scope_type": r.scope_type.value,
+                "scope_id": r.scope_id,
+                "tool_id": r.tool_id,
+                "tool_title": r.tool_title,
+                "registered_domain": r.registered_domain,
+                "binding_id": r.binding_id,
+                "effective_expires_at": r.effective_expires_at,
+            }
+            for r in result.succeeded
+        ],
+        "failed": [
+            {
+                "scope_type": r.scope_type.value,
+                "scope_id": r.scope_id,
+                "tool_id": r.tool_id,
+                "tool_title": r.tool_title,
+                "registered_domain": r.registered_domain,
+                "reason_code": r.reason_code,
+                "message": r.message,
+            }
+            for r in result.failed
+        ],
+    }
+
+
+@console_ns.route("/apps/<uuid:app_id>/offline-login-bindings/bulk-authorize")
+class OfflineLoginBindingBulkAuthorizeApi(Resource):
+    @console_ns.doc("bulk_authorize_offline_login_bindings")
+    @console_ns.doc(
+        description="Re-capture login bindings for ALL scopes of the app (service_api + every trigger) "
+        "with the persisted bulk config; per-row failures are aggregated, "
+        "whole-call failures are 404 bulk_config_missing / 400 bulk_disabled only"
+    )
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App):
+        account, tenant_id = _current_account_and_tenant()
+        cookies = _request_cookies_dict()
+
+        session = Session(db.engine, expire_on_commit=False)
+        try:
+            result = OfflineLoginBindingService.bulk_authorize(
+                app=app_model,
+                tenant_id=tenant_id,
+                account=account,
+                cookies=cookies,
+                session=session,
+            )
+            session.commit()
+        except BulkConfigMissingError:
+            session.rollback()
+            raise BulkConfigMissing()
+        except BulkDisabledError:
+            session.rollback()
+            raise BulkDisabled()
+        finally:
+            session.close()
+
+        return _serialize_bulk_result(result), 200
