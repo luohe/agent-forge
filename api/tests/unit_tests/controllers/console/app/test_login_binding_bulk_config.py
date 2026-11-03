@@ -1,14 +1,16 @@
-"""AppLoginBindingBulkConfigApi 单测 (app-bulk-login-binding 后端 TRD §4 / 契约 §4.1-§4.2)。
+"""AppLoginBindingBulkConfigApi 单测 (v2, TRD §9 / 契约 §12.1)。
 
-分层:
-- ``TestBulkConfigPayload``: Pydantic 边界(policy × custom_days 联合校验、
-  ``extra="forbid"``、1..90 取值域)。冒泡形态为 ``ValueError``,HTTP 层由
-  ``ExternalApi.handle_value_error`` 翻译 400 ``invalid_param``。
-- ``TestBulkConfigHandlers``: ``unwrap``  decorator 链后直接调 handler,真实
-  SQLite 走 service(跨边界契约);service 防御异常 → 对应 HTTP 异常类。
+覆盖:
+- ``TestBulkConfigPayload``: PUT payload v2 边界 — 仅 ``enabled_remote`` 单字段,
+  ``extra="forbid"`` 拒绝旧字段 (``default_expires_policy / custom_days``) 与未知字段;
+  ``StrictBool`` 拒绝字符串/数字 (契约 §12.1: 非 bool → 400)。冒泡形态为
+  ``ValueError``,HTTP 层由 ``handle_value_error`` 翻译 400 ``invalid_param``。
+- ``TestBulkConfigHandlers``: ``unwrap`` decorator 链后直接调 handler,真实
+  SQLite 走 service;PUT 允许写 ``enabled_remote=True`` 并持久化 (决策 9),
+  响应保持旧版全字段形状 (冻结字段返回存量值)。
 - ``TestHttpErrorWireEnvelope``: 真实 ``ExternalApi`` 进程内渲染,锁定
-  **类名 snake_case == wire ``code``** 这一命名约定
-  (``handle_http_exception`` 从类名推导 code,不信 ``e.data``)。
+  **类名 snake_case == wire ``code``** 这一命名约定;v2 下线
+  ``BulkConfigMissing`` / ``BulkDisabled`` 两个类。
 """
 
 from __future__ import annotations
@@ -31,15 +33,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from controllers.console.app import login_binding_bulk_config as bulk_config_controller
 from controllers.console.app.login_binding_bulk_config import (
     AppLoginBindingBulkConfigApi,
-    BulkConfigMissing,
     BulkConfigNotFound,
     BulkConfigPayload,
-    BulkDisabled,
+    InvalidParam,
     InvalidPolicy,
 )
 from libs.external_api import ExternalApi
 from models.app_login_binding_bulk_config import AppLoginBindingBulkConfig
-from services.offline_login_binding.bulk_config_service import BulkConfigInvalidPolicyError
+
+# v2 论证: 下线类不再从 controller 模块导出 — 若被误复活 import 会 NameError,
+# 由 pydantic 边界与 wire envelope 用例间接锁定。
 
 # ─────── 工具 ───────
 
@@ -78,43 +81,41 @@ def _row_count(session: Session, *, tenant_id: str, app_id: str) -> int:
     ).scalar_one()
 
 
-# ─────── Pydantic 边界 ───────
+# ─────── Pydantic 边界 (payload v2: enabled_remote 单字段) ───────
 
 
 class TestBulkConfigPayload:
-    def test_follow_cookie_without_custom_days_accepted(self) -> None:
-        payload = BulkConfigPayload.model_validate({"default_expires_policy": "follow_cookie"})
-        assert payload.custom_days is None
+    @pytest.mark.parametrize("value", [True, False])
+    def test_boolean_enabled_remote_accepted(self, value: bool) -> None:
+        payload = BulkConfigPayload.model_validate({"enabled_remote": value})
+        assert payload.enabled_remote is value
 
-    def test_custom_days_policy_with_days_accepted(self) -> None:
-        payload = BulkConfigPayload.model_validate({"default_expires_policy": "custom_days", "custom_days": 30})
-        assert payload.custom_days == 30
+    def test_missing_enabled_remote_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            BulkConfigPayload.model_validate({})
+
+    @pytest.mark.parametrize("value", ["true", "false", 1, 0, "yes"])
+    def test_non_bool_enabled_remote_rejected(self, value: object) -> None:
+        """StrictBool: 契约 §12.1 要求非 JSON bool 字面量 → 400 ``invalid_param``。"""
+        with pytest.raises(ValidationError):
+            BulkConfigPayload.model_validate({"enabled_remote": value})
 
     @pytest.mark.parametrize(
-        "body",
+        "legacy",
         [
-            {"default_expires_policy": "custom_days"},  # 缺 custom_days
-            {"default_expires_policy": "follow_cookie", "custom_days": 30},  # 多余 custom_days
+            "default_expires_policy",
+            "custom_days",
+            "enabled",
         ],
     )
-    def test_policy_custom_days_mismatch_rejected(self, body: dict) -> None:
+    def test_legacy_fields_forbidden(self, legacy: str) -> None:
+        """v1 字段一律走 ``extra="forbid"`` → ValidationError → 400 ``invalid_param``。"""
         with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate(body)
+            BulkConfigPayload.model_validate({"enabled_remote": False, legacy: None})
 
-    @pytest.mark.parametrize("custom_days", [0, -1, 91])
-    def test_custom_days_out_of_range_rejected(self, custom_days: int) -> None:
+    def test_unknown_field_forbidden(self) -> None:
         with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate({"default_expires_policy": "custom_days", "custom_days": custom_days})
-
-    def test_unknown_policy_value_rejected(self) -> None:
-        with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate({"default_expires_policy": "max_cap"})
-
-    def test_extra_field_forbidden(self) -> None:
-        with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate(
-                {"default_expires_policy": "follow_cookie", "wrapped_capture": "none-your-business"}
-            )
+            BulkConfigPayload.model_validate({"enabled_remote": True, "wrapped_capture": "none-your-business"})
 
 
 # ─────── handler 行为(unwrap decorator 链)───────
@@ -132,23 +133,27 @@ class TestBulkConfigHandlers:
         assert exc_info.value.code == 404
         assert exc_info.value.error_code == "bulk_config_not_found"
 
-    def test_put_creates_then_get_returns_config(
+    def test_put_enabled_remote_true_persists_and_get_returns_full_shape(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
+        """决策 9: 允许写 ``enabled_remote=True``;响应保持旧版全字段形状,
+        冻结字段返回存量值 (首个新行落 ``follow_cookie`` 占位)。"""
         tenant_id = _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
         app_id = str(uuid4())
         api = AppLoginBindingBulkConfigApi()
-        body = {"default_expires_policy": "custom_days", "custom_days": 45}
 
-        with app.test_request_context(f"/apps/{app_id}/login-binding-bulk-config", method="PUT", json=body):
+        with app.test_request_context(
+            f"/apps/{app_id}/login-binding-bulk-config", method="PUT", json={"enabled_remote": True}
+        ):
             result, status = unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
         assert status == 200
         assert result["app_id"] == app_id
         assert result["tenant_id"] == tenant_id
-        assert result["default_expires_policy"] == "custom_days"
-        assert result["custom_days"] == 45
+        assert result["enabled_remote"] is True
+        # 冻结字段: 存量值占位形态, 契约 §12.1 形状向后兼容
+        assert result["default_expires_policy"] == "follow_cookie"
+        assert result["custom_days"] is None
         assert result["enabled"] is True
-        assert result["enabled_remote"] is False
         # 契约 §4.1: 时间字段 ISO8601 字符串(非 epoch int)
         assert isinstance(result["created_at"], str) and "T" in result["created_at"]
         assert isinstance(result["updated_at"], str) and "T" in result["updated_at"]
@@ -157,6 +162,7 @@ class TestBulkConfigHandlers:
             got, status = unwrap(api.get)(api, app_model=SimpleNamespace(id=app_id))
         assert status == 200
         assert got["id"] == result["id"]
+        assert got["enabled_remote"] is True
 
     def test_put_twice_upserts_single_row(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
@@ -168,18 +174,17 @@ class TestBulkConfigHandlers:
         with app.test_request_context(
             f"/apps/{app_id}/login-binding-bulk-config",
             method="PUT",
-            json={"default_expires_policy": "follow_cookie"},
+            json={"enabled_remote": True},
         ):
             unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
         with app.test_request_context(
             f"/apps/{app_id}/login-binding-bulk-config",
             method="PUT",
-            json={"default_expires_policy": "custom_days", "custom_days": 10},
+            json={"enabled_remote": False},
         ):
             result, _ = unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
 
-        assert result["default_expires_policy"] == "custom_days"
-        assert result["custom_days"] == 10
+        assert result["enabled_remote"] is False
         with sqlite_session_factory() as session:
             assert _row_count(session, tenant_id=tenant_id, app_id=app_id) == 1
 
@@ -188,31 +193,13 @@ class TestBulkConfigHandlers:
     ) -> None:
         _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
         api = AppLoginBindingBulkConfigApi()
-        body = {"default_expires_policy": "custom_days"}  # 缺 custom_days
-        with app.test_request_context(f"/apps/{uuid4()}/login-binding-bulk-config", method="PUT", json=body):
+        with app.test_request_context(
+            f"/apps/{uuid4()}/login-binding-bulk-config",
+            method="PUT",
+            json={"enabled_remote": False, "default_expires_policy": "follow_cookie"},  # 旧字段
+        ):
             with pytest.raises(ValueError):  # ValidationError ⊆ ValueError → HTTP 层 400 invalid_param
                 unwrap(api.put)(api, app_model=SimpleNamespace(id=str(uuid4())))
-
-    def test_put_service_policy_guard_translates_to_invalid_policy(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
-    ) -> None:
-        _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
-
-        def _raise_guard(**kwargs):
-            raise BulkConfigInvalidPolicyError("mocked guard")
-
-        monkeypatch.setattr(
-            bulk_config_controller.AppLoginBindingBulkConfigService,
-            "upsert",
-            _raise_guard,
-        )
-        api = AppLoginBindingBulkConfigApi()
-        body = {"default_expires_policy": "custom_days", "custom_days": 30}
-        with app.test_request_context(f"/apps/{uuid4()}/login-binding-bulk-config", method="PUT", json=body):
-            with pytest.raises(InvalidPolicy) as exc_info:
-                unwrap(api.put)(api, app_model=SimpleNamespace(id=str(uuid4())))
-        assert exc_info.value.code == 400
-        assert exc_info.value.error_code == "invalid_policy"
 
 
 # ─────── wire envelope: 类名 snake_case == code 锁定 ───────
@@ -222,9 +209,8 @@ class TestBulkConfigHandlers:
     ("exc_cls", "expected_code", "expected_status"),
     [
         (BulkConfigNotFound, "bulk_config_not_found", 404),
-        (BulkConfigMissing, "bulk_config_missing", 404),
-        (BulkDisabled, "bulk_disabled", 400),
         (InvalidPolicy, "invalid_policy", 400),
+        (InvalidParam, "invalid_param", 400),
     ],
 )
 def test_http_error_classes_render_contract_codes(

@@ -335,3 +335,10 @@ M5 已验收。本节覆盖 v2 前端变化,与上文冲突处以本节为准:
 4. **弹窗内置「启用远程渠道」开关**:GET/PUT `login-binding-bulk-config`,payload v2 仅 `{enabled_remote}`;404 `bulk_config_not_found` 视为 False。
 5. **提交**:`POST bulk-authorize {items:[选中行 × 行内策略]}`;`bulk_config_missing` catch 分支删除;成功/部分失败/全败 toast 与失败明细列表(含单行重试)全部保留;重试策略沿用行内所选值。
 6. service 层:`useUpsertBulkLoginBindingConfig` payload 缩容;`useBulkAuthorizeLoginBindings` body 改 items;`useBulkLoginBindingConfig` 仅消费 `enabled_remote`。
+
+## 9. v2.1 修订(2026-11-03,随 ADR 决策 10;同日追加 §9.4 开关隐藏)
+
+1. **置灰规则收窄**:§8.3 改为 `follow_cookie` 置灰 ⇔ `declaration_type='forward' ∧ cookie_natural_ttl_seconds = null`;exchange 行乐观放开 follow_cookie —— 无 binding 时默认选中(与 forward 行同默认),有 binding 原样回显行策略。
+2. **行内降级提示**:选中 follow_cookie 的 exchange 行下方显示 caption `authorizeModal.followCookieDegradedHint`(选中 custom_days 或 radio 置灰行不显示):「该应用的 Cookie 有效期需在授权时确定;若目标站未提供有效期,将自动按 1 天设置」(兜底天数 2026-11-03 用户确认为 1 天)。
+3. 后端降级接线(捕获层 `default_ttl_seconds`:follow_cookie 1 天兜底 / custom_days 以用户天数兜底)见后端 TRD §5.5 v2.1 补充与 ADR 决策 10。
+4. **「启用远程渠道」开关暂时隐藏(2026-11-03 需求方要求)**:§8.4 的弹窗内置开关从 UI 移除——远程通路尚未落地,占位开关先不暴露;`GET/PUT login-binding-bulk-config` 端点、`useBulkLoginBindingConfig`/`useUpsertBulkLoginBindingConfig` hook 与 i18n key 全部保留,弹窗也不再发 GET。恢复时从 git 历史找回开关块即可,无需新需求。

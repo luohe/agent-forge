@@ -551,6 +551,8 @@ def _capture_row_in_txn(*, row, app, tenant_id, account, cookies, policy, custom
 
 **`retry_after_conflict=True`**(并发安全网专用):`_find_binding_by_domain` 重查该 (scope, domain) 的既有行(可能已被并发单行授权改成 revoked / 新 active),然后走分流 A 的 `recapture()`——recapture 对任意 status 行幂等原位 UPDATE,**不需要**显式先 revoke。**正常 bulk 流程不会进入此路径。**
 
+**v2.1 exchange 未知自然寿命降级(决策 10,2026-11-03;兜底天数同日修订 30 天 → 1 天)**:bulk 不做逐行 preview,捕获前无法预知 exchange 行 Cookie 是否带 Expires;捕获层 `_parse_captures` 对无 Expires/Max-Age 的 session cookie 兜底为 `now + default_ttl_seconds`。实现接线:`_capture_row_in_txn` 对 exchange 行(分流 A/B 同规则)传 `default_ttl_seconds = _bulk_exchange_fallback_ttl(policy, custom_days)`——`follow_cookie` → 1 天(用户确认保守默认);`custom_days=N` → N 天(用户显式天数不被 lifecycle 1h 缺省地板截断)。真实 Expires 仍按捕获层优先级 1 胜出;三层 min 语义不变。单行端点不接该线(存量行为不动)。
+
 ### 5.6 cookies 提取(controller 侧职责,回退到 ADR 钉死的 Mapping)
 
 Controller 从 flask `request.cookies` 提取**全量** cookie dict,直接透传给 service。**不**按 forward 行过滤——`capture_forward` / `capture_exchange` 内部已按声明的 `source_user_token_name` 从 dict 单键取值:

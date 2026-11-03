@@ -6,10 +6,10 @@
  * toast) directly from this feature-scoped service module. UI components consume the hooks
  * through this module and never import `@/service/base` themselves.
  *
- * Config is separated from the action (ADR 决策 4 / 6): the gear icon manages the saved config
- * (`GET/PUT /apps/<app_id>/login-binding-bulk-config`); the main button is a pure trigger
- * (`POST /apps/<app_id>/offline-login-bindings/bulk-authorize`, empty body — the backend
- * applies the saved config).
+ * v2 (ADR 决策 8/9, contract §12): per-row policy is sourced from each binding row
+ * (`BulkAuthorizeItem` — submitted by the authorize modal); the saved config shrinks to the
+ * single live field `enabled_remote` (`GET/PUT /apps/<app_id>/login-binding-bulk-config`),
+ * edited by a switch inside the authorize modal.
  *
  * On bulk success (including partial failure) we invalidate the two eligibility query
  * prefixes (per-scope views owned by `offline-login-bindings.ts` / `trigger-login-bindings.ts`)
@@ -37,23 +37,49 @@ export type BulkLoginBindingConfig = {
   id: string
   tenant_id: string
   app_id: string
+  /** v2 冻结字段:响应保持全字段形状,前端不再消费其下发语义 (contract §12.1 §12.3). */
   default_expires_policy: BulkLoginBindingPolicy
   custom_days: number | null
   enabled: boolean
-  /** 一期只读展示,不开放 remote 渠道配置 (ADR 决策 7). */
+  /** v2 唯一活字段:远程调用入口开关 (ADR 决策 9)。 */
   enabled_remote: boolean
   updated_by: string
   created_at: string | null
   updated_at: string | null
 }
 
+/** v2 payload (contract §12.1): 仅 enabled_remote 单字段, StrictBool 拒绝非 JSON bool。 */
 export type BulkLoginBindingConfigPayload = {
-  default_expires_policy: BulkLoginBindingPolicy
-  /** policy=custom_days 时必填 (1..90),否则必须为 null/省略(与后端 Pydantic 校验同规则). */
-  custom_days?: number | null
+  enabled_remote: boolean
 }
 
 export type BulkAuthorizeScopeType = 'service_api' | 'trigger'
+
+/** POST bulk-authorize 的行项 (contract §12.2): scope × tool × domain × 行内策略。 */
+export type BulkAuthorizeItem = {
+  scope_type: BulkAuthorizeScopeType
+  scope_id: string
+  tool_id: string
+  registered_domain: string
+  declaration_type: 'forward' | 'exchange'
+  user_expires_policy: BulkLoginBindingPolicy
+  /** policy=custom_days 时必填 (1..90),否则必须为 null/省略(与后端联合校验同规则)。 */
+  custom_days?: number | null
+}
+
+/** 行内策略选择 —— bulk 提交行与失败列表重试共用的最小形状。 */
+export type BulkAuthorizePolicyChoice = {
+  user_expires_policy: BulkLoginBindingPolicy
+  custom_days: number | null
+}
+
+/** scope × tool × domain 的行标识:授权弹窗提交项与失败明细行共用同一 key 形状。 */
+export const bulkRowKey = (row: {
+  scope_type: BulkAuthorizeScopeType
+  scope_id: string
+  tool_id: string
+  registered_domain: string
+}) => `${row.scope_type}:${row.scope_id}:${row.tool_id}:${row.registered_domain}`
 
 export type BulkAuthorizeFailureReason =
   | 'missing_cookie'
@@ -127,8 +153,9 @@ type BulkLoginBindingConfigQueryOptions = {
 
 /**
  * Saved bulk config for one app. A 404 `bulk_config_not_found` (never configured) is a
- * legitimate state, not an error — the query resolves to `null` so the config modal renders
- * the blank default form and the button tooltip shows the "unconfigured" hint.
+ * legitimate state, not an error — the query resolves to `null` so the authorize modal
+ * renders its remote-channel switch as off. v2 only consumes `enabled_remote`; the frozen
+ * fields ride along per contract §12.1 response shape but are not read.
  */
 export const useBulkLoginBindingConfig = (
   appId: string | undefined,
@@ -156,8 +183,8 @@ type UpsertConfigArgs = {
 }
 
 /**
- * Upsert the saved config. Only the config key is invalidated on settlement — the button's
- * tooltip reads the same key, so it refreshes automatically after a save.
+ * Upsert the saved config (v2: the `enabled_remote` switch). Only the config key is
+ * invalidated on settlement — the authorize modal's switch reads the same key.
  */
 export const useUpsertBulkLoginBindingConfig = () => {
   const queryClient = useQueryClient()
@@ -175,26 +202,30 @@ export const useUpsertBulkLoginBindingConfig = () => {
 
 type BulkAuthorizeArgs = {
   appId: string
+  /** v2 (ADR 决策 8): 选中行 × 行内策略;空数组合法 → 200 total_rows=0。 */
+  items: BulkAuthorizeItem[]
 }
 
 /**
- * Pure trigger (ADR 决策 4/6): POST with an empty body; the backend applies the saved config.
+ * v2 (ADR 决策 8): POST `{items}` —— 每行策略由调用方(授权弹窗)在行内选定,后端不再
+ * 读取全局配置下发。
  *
  * On success — including a partially failed run — both eligibility prefixes are invalidated
  * (`offline-login-binding-eligibility` + `trigger-login-binding-eligibility`; TRD 前端 §5,
  * 前缀取自真实 query key factory), so every per-scope panel refetches its fresh badges.
  * The config key is deliberately NOT invalidated: the run never changes config.
  *
- * Whole-run failures surface as thrown `Response`s with wire codes `bulk_config_missing`
- * (404) / `bulk_disabled` (400) / `forbidden` (403) — the button maps them to toasts.
+ * Whole-run failures surface as thrown `Response`s with wire codes `invalid_param` /
+ * `invalid_policy` (400) / `forbidden` (403) — the caller maps them to toasts
+ * (`bulk_config_missing` / `bulk_disabled` were retired in v2, contract §12.2).
  */
 export const useBulkAuthorizeLoginBindings = () => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: [NAME_SPACE, 'authorize'],
-    mutationFn: ({ appId }: BulkAuthorizeArgs) =>
+    mutationFn: ({ appId, items }: BulkAuthorizeArgs) =>
       post<BulkAuthorizeResult>(`/apps/${appId}/offline-login-bindings/bulk-authorize`, {
-        body: {},
+        body: { items },
       }),
     onSuccess: (_result, variables) => {
       queryClient.invalidateQueries({

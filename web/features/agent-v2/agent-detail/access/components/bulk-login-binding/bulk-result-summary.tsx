@@ -1,6 +1,10 @@
 'use client'
 
-import type { BulkAuthorizeResult, BulkAuthorizeRowFailure } from '@/service/bulk-login-binding'
+import type {
+  BulkAuthorizePolicyChoice,
+  BulkAuthorizeResult,
+  BulkAuthorizeRowFailure,
+} from '@/service/bulk-login-binding'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -12,7 +16,7 @@ import {
 import { toast } from '@langgenius/dify-ui/toast'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useBulkLoginBindingConfig } from '@/service/bulk-login-binding'
+import { bulkRowKey } from '@/service/bulk-login-binding'
 import {
   parseOfflineLoginBindingError,
   useConfirmOfflineLoginBinding,
@@ -30,21 +34,27 @@ type BulkResultSummaryProps = {
   appId: string
   /** POST bulk-authorize 的聚合结果;null 表示尚未跑过,弹窗不渲染. */
   result: BulkAuthorizeResult | null
+  /** 本次提交的行级策略(key = bulkRowKey);v2 起行重试沿用行内所选值,不回读全局配置。 */
+  policyChoices: ReadonlyMap<string, BulkAuthorizePolicyChoice> | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 /**
- * 一键授权完成后的失败明细列表 (前端 TRD §4)。
+ * 一键授权完成后的失败明细列表 (前端 TRD §4 / v2 §8.5)。
  *
  * 分层:外层负责查询与门控,内层 `FailureListContent` 通过 key remount 保存每次运行的
  * 行快照 (lazy useState 初始化,避免 effect/render 期同步 setState —— lint 双禁)。
  * 调用方应在 result 变化时传递不同的 key。
  */
-export function BulkResultSummary({ appId, result, open, onOpenChange }: BulkResultSummaryProps) {
+export function BulkResultSummary({
+  appId,
+  result,
+  policyChoices,
+  open,
+  onOpenChange,
+}: BulkResultSummaryProps) {
   const triggersQuery = useAppTriggers(appId, { enabled: open })
-  // 重试过期策略沿用已保存配置;bulk 能跑说明配置已存在,缓存通常已热。
-  const configQuery = useBulkLoginBindingConfig(appId, { enabled: open })
 
   if (!result) return null
 
@@ -59,8 +69,7 @@ export function BulkResultSummary({ appId, result, open, onOpenChange }: BulkRes
           triggerTitleById={
             new Map((triggersQuery.data?.data ?? []).map((trigger) => [trigger.id, trigger.title]))
           }
-          retryPolicy={configQuery.data?.default_expires_policy ?? 'follow_cookie'}
-          retryCustomDays={configQuery.data?.custom_days ?? null}
+          policyChoices={policyChoices}
           onOpenChange={onOpenChange}
         />
       </DialogContent>
@@ -92,8 +101,7 @@ type FailureListContentProps = {
   appId: string
   rows: BulkAuthorizeRowFailure[]
   triggerTitleById: Map<string, string>
-  retryPolicy: 'follow_cookie' | 'custom_days'
-  retryCustomDays: number | null
+  policyChoices: ReadonlyMap<string, BulkAuthorizePolicyChoice> | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -103,14 +111,13 @@ type FailureListContentProps = {
  *   移除,清空时自动关闭;
  * - 重试 payload 的 `declaration_type` 不在 bulk 响应里,来自对应 scope 的 eligibility
  *   查询缓存(按 tool_id + registered_domain 匹配);查不到时重试按钮禁用;
- * - 重试的过期策略沿用已保存的 bulk 配置(配置 Modal 管理的同一份)。
+ * - v2 重试的过期策略沿用本次提交时该行所选值 (policyChoices),找不到时退化 follow_cookie。
  */
 function FailureListContent({
   appId,
   rows,
   triggerTitleById,
-  retryPolicy,
-  retryCustomDays,
+  policyChoices,
   onOpenChange,
 }: FailureListContentProps) {
   const { t } = useTranslation('agentV2')
@@ -124,7 +131,7 @@ function FailureListContent({
   }, [rows, remaining, onOpenChange])
 
   function removeRow(target: BulkAuthorizeRowFailure) {
-    setRemaining((prev) => prev.filter((row) => rowKey(row) !== rowKey(target)))
+    setRemaining((prev) => prev.filter((row) => bulkRowKey(row) !== bulkRowKey(target)))
   }
 
   return (
@@ -133,14 +140,18 @@ function FailureListContent({
         <ul className="space-y-2">
           {remaining.map((row) => (
             <FailureRow
-              key={rowKey(row)}
+              key={bulkRowKey(row)}
               appId={appId}
               row={row}
               scopeTitle={
                 row.scope_type === 'trigger' ? triggerTitleById.get(row.scope_id) : undefined
               }
-              retryPolicy={retryPolicy}
-              retryCustomDays={retryCustomDays}
+              policyChoice={
+                policyChoices?.get(bulkRowKey(row)) ?? {
+                  user_expires_policy: 'follow_cookie',
+                  custom_days: null,
+                }
+              }
               onRetried={() => removeRow(row)}
             />
           ))}
@@ -154,10 +165,6 @@ function FailureListContent({
       </div>
     </>
   )
-}
-
-function rowKey(row: BulkAuthorizeRowFailure) {
-  return `${row.scope_type}:${row.scope_id}:${row.tool_id}:${row.registered_domain}`
 }
 
 /** 后端 MissingCookieError 消息形态固定为 `missing cookie: <name>`,取 cookie 名做插值。 */
@@ -179,19 +186,12 @@ type FailureRowProps = {
   row: BulkAuthorizeRowFailure
   /** trigger 行的 scope 标题(取不到时退化为 `trigger`);service_api 行忽略. */
   scopeTitle: string | undefined
-  retryPolicy: 'follow_cookie' | 'custom_days'
-  retryCustomDays: number | null
+  /** 本次提交时该行所选策略 (v2);重试 confirm 原样沿用。 */
+  policyChoice: BulkAuthorizePolicyChoice
   onRetried: () => void
 }
 
-function FailureRow({
-  appId,
-  row,
-  scopeTitle,
-  retryPolicy,
-  retryCustomDays,
-  onRetried,
-}: FailureRowProps) {
+function FailureRow({ appId, row, scopeTitle, policyChoice, onRetried }: FailureRowProps) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
   const isTrigger = row.scope_type === 'trigger'
@@ -237,8 +237,9 @@ function FailureRow({
         registered_domain: row.registered_domain,
       }
       const confirmBase = {
-        user_expires_policy: retryPolicy,
-        custom_days: retryPolicy === 'custom_days' ? retryCustomDays : null,
+        user_expires_policy: policyChoice.user_expires_policy,
+        custom_days:
+          policyChoice.user_expires_policy === 'custom_days' ? policyChoice.custom_days : null,
       }
       if (isTrigger) {
         const preview = await previewTrigger.mutateAsync({

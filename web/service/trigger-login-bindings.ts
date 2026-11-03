@@ -1,3 +1,15 @@
+import type {
+  TriggerLoginBindingConfirmPayload,
+  TriggerLoginBindingCreatePayload,
+  TriggerLoginBindingEligibilityListResponse,
+  TriggerLoginBindingEntity,
+  TriggerLoginBindingErrorCode,
+  TriggerLoginBindingPreviewPayload,
+  TriggerLoginBindingPreviewResponse,
+  TriggerLoginBindingRecaptureConfirmPayload,
+  TriggerLoginBindingRecapturePayload,
+  TriggerLoginBindingRevokeResponse,
+} from '@/app/components/app/overview/trigger-login-binding/types'
 /**
  * Trigger-login-binding data layer (service-side).
  *
@@ -14,21 +26,9 @@
  * headers, tokens, or `user_credentials`. The forward path relies on the browser's ambient
  * `Cookie:` header being attached by `@/service/base` (`credentials: 'include'`).
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 // oxlint-disable-next-line no-restricted-imports -- This adapter is the public boundary for trigger-login-binding REST calls until the generated console client exposes these paths.
 import { del, get, post } from '@/service/base'
-import type {
-  TriggerLoginBindingConfirmPayload,
-  TriggerLoginBindingCreatePayload,
-  TriggerLoginBindingEligibilityListResponse,
-  TriggerLoginBindingEntity,
-  TriggerLoginBindingErrorCode,
-  TriggerLoginBindingPreviewPayload,
-  TriggerLoginBindingPreviewResponse,
-  TriggerLoginBindingRecaptureConfirmPayload,
-  TriggerLoginBindingRecapturePayload,
-  TriggerLoginBindingRevokeResponse,
-} from '@/app/components/app/overview/trigger-login-binding/types'
 
 const NAME_SPACE = 'trigger-login-binding'
 
@@ -52,6 +52,30 @@ export const useTriggerLoginBindingEligibility = (
       ),
     enabled: !!appId && !!triggerId && (options?.enabled ?? true),
     staleTime: 5_000,
+  })
+}
+
+/**
+ * Batch variant for the bulk-authorize modal (app-bulk-login-binding v2): fetches the
+ * eligibility of every trigger in parallel. Reuses the same query keys as
+ * `useTriggerLoginBindingEligibility`, so warm panel caches satisfy this query and bulk
+ * invalidation refetches both.
+ */
+export const useTriggerLoginBindingEligibilityMany = (
+  appId: string | undefined,
+  triggerIds: string[],
+  options?: TriggerLoginBindingEligibilityQueryOptions,
+) => {
+  return useQueries({
+    queries: triggerIds.map((triggerId) => ({
+      queryKey: triggerLoginBindingEligibilityKey(appId ?? '', triggerId),
+      queryFn: () =>
+        get<TriggerLoginBindingEligibilityListResponse>(
+          `/apps/${appId}/triggers/${triggerId}/login-binding-eligibility`,
+        ),
+      enabled: !!appId && (options?.enabled ?? true),
+      staleTime: 5_000,
+    })),
   })
 }
 
@@ -233,9 +257,7 @@ export const useDeleteTriggerLoginBinding = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'delete'],
     mutationFn: ({ appId, bindingId }: RevokeBindingArgs) =>
-      del<TriggerLoginBindingRevokeResponse>(
-        `/apps/${appId}/trigger-login-bindings/${bindingId}`,
-      ),
+      del<TriggerLoginBindingRevokeResponse>(`/apps/${appId}/trigger-login-bindings/${bindingId}`),
     onSettled: (_data, _error, variables) => {
       invalidate(variables.appId, variables.triggerId)
     },

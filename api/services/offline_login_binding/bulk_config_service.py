@@ -1,14 +1,21 @@
-"""App 级一键授权配置服务 (TRD §3.2 / ADR 决策 6)。
+"""App 级一键授权配置服务 (v2 缩容, 契约 §12.1 / TRD §9)。
 
-职责:
-- ``get_by_app`` / ``require``: 按 ``(tenant_id, app_id)`` 读取单一份 bulk 配置;
-  未配置时 ``require`` 抛 ``BulkConfigMissingError``(controller 按端点语义翻
-  404 ``bulk_config_not_found`` / ``bulk_config_missing``)。
-- ``upsert``: 存在 UPDATE、不存在 INSERT;并发首配置由唯一约束
-  ``uq_app_login_binding_bulk_config`` 兜底,catch ``IntegrityError`` 后经
-  SAVEPOINT 回退重读已有行走 UPDATE 路径,两个并发 PUT 都收敛为成功。
-- 服务层防御校验 ``policy × custom_days`` 一致性(防 controller 绕过 Pydantic),
-  不一致抛 ``BulkConfigInvalidPolicyError``(controller 翻 400 ``invalid_policy``)。
+v2 修订 (2026-11-03, ADR 决策 8/9):
+
+- **活字段仅 ``enabled_remote``**:`get_by_app` / ``upsert`` 只读写该列 +
+  ``updated_by`` 审计。``require`` 与 ``BulkConfigMissingError`` /
+  ``BulkDisabledError`` 随 ``bulk_config_missing`` / ``bulk_disabled``
+  wire code 一并下线 —— bulk_authorize 改 items 驱动后不再读 app 级配置。
+- **冻结列** (契约 §12.3):``default_expires_policy / custom_days / enabled``
+  应用层不再读写, DDL 不动、存量保留。仅 INSERT 新行时为 NOT NULL 的
+  ``default_expires_policy`` 填 ``FOLLOW_COOKIE`` 占位值 —— 与 ``custom_days
+  默认 NULL`` 自洽, 仅供 GET 响应形状与存量 reader 向后兼容。
+- **保留** ``validate_policy_consistency`` + ``BulkConfigInvalidPolicyError``
+  公用件:bulk_authorize 的 items 行级联合校验 (TRD §9.1) 复用同一规则与错误。
+
+并发 (不变): ``upsert`` 存在 UPDATE、不存在 INSERT;并发首配置由唯一约束
+``uq_app_login_binding_bulk_config`` 兜底,撞 ``IntegrityError`` 后经 SAVEPOINT
+回退重读已有行走 UPDATE 路径,两个并发 PUT 都收敛为成功。
 
 事务约定(与 ``OfflineLoginBindingService`` 一致):
 - 全部静态方法只 flush,不 commit;Session 由 controller 持有并提交。
@@ -33,7 +40,7 @@ from services.offline_login_binding.service import OfflineLoginBindingError
 
 logger = logging.getLogger(__name__)
 
-# 与契约 §4.2 ``Field(ge=1, le=90)`` 一致的 custom_days 取值域。
+# policy × custom_days 联合校验的取值域 (与单行 confirm 同规则)。
 _MAX_CUSTOM_DAYS = 90
 
 
@@ -41,20 +48,27 @@ class BulkConfigError(OfflineLoginBindingError):
     """bulk 配置错误基类。"""
 
 
-class BulkConfigMissingError(BulkConfigError):
-    """未配置 — controller 翻 404 bulk_config_missing / bulk_config_not_found。"""
-
-
 class BulkConfigInvalidPolicyError(BulkConfigError):
     """策略与 custom_days 不配套 — controller 翻 400 invalid_policy。"""
 
 
-class BulkDisabledError(BulkConfigError):
-    """config.enabled=False — controller 翻 400 bulk_disabled。"""
+def validate_policy_consistency(*, user_expires_policy: UserExpiresPolicy, custom_days: int | None) -> None:
+    """``policy × custom_days`` 联合校验 (与单行 confirm 同规则)。
+
+    被 ``OfflineLoginBindingService.bulk_authorize`` 的 items 前置校验复用;
+    不配套抛 ``BulkConfigInvalidPolicyError`` (controller 翻 400 ``invalid_policy``)。
+    """
+    if user_expires_policy == UserExpiresPolicy.CUSTOM_DAYS:
+        if custom_days is None or not (1 <= custom_days <= _MAX_CUSTOM_DAYS):
+            raise BulkConfigInvalidPolicyError(
+                f"custom_days must be in [1, {_MAX_CUSTOM_DAYS}] when policy=custom_days"
+            )
+    elif custom_days is not None:
+        raise BulkConfigInvalidPolicyError("custom_days must be None unless policy=custom_days")
 
 
 class AppLoginBindingBulkConfigService:
-    """App 级一键授权配置单表单实例的读写服务。"""
+    """App 级一键授权配置单表单实例的读写服务 (v2: 仅 ``enabled_remote``)。"""
 
     @staticmethod
     def get_by_app(*, tenant_id: str, app_id: str, session: Session) -> AppLoginBindingBulkConfig | None:
@@ -66,33 +80,28 @@ class AppLoginBindingBulkConfigService:
         ).scalar_one_or_none()
 
     @staticmethod
-    def require(*, tenant_id: str, app_id: str, session: Session) -> AppLoginBindingBulkConfig:
-        """未配置 → 抛 ``BulkConfigMissingError``。被 bulk_authorize 使用。"""
-        config = AppLoginBindingBulkConfigService.get_by_app(tenant_id=tenant_id, app_id=app_id, session=session)
-        if config is None:
-            raise BulkConfigMissingError(f"bulk config not found for app {app_id}")
-        return config
-
-    @staticmethod
     def upsert(
         *,
         tenant_id: str,
         app_id: str,
-        default_expires_policy: UserExpiresPolicy,
-        custom_days: int | None,
+        enabled_remote: bool,
         updated_by: str,
         session: Session,
     ) -> AppLoginBindingBulkConfig:
-        """存在 UPDATE、不存在 INSERT;并发首配置经唯一约束 + SAVEPOINT 收敛为重读更新。"""
-        _validate_policy_consistency(default_expires_policy=default_expires_policy, custom_days=custom_days)
+        """存在 UPDATE、不存在 INSERT;并发首配置经唯一约束 + SAVEPOINT 收敛为重读更新。
 
+        冻结列 (``default_expires_policy / custom_days / enabled``) 只在新行
+        INSERT 时由占位值/ schema 默认落地, UPDATE 路径不触碰 (契约 §12.3)。
+        """
         config = _select_for_update(tenant_id=tenant_id, app_id=app_id, session=session)
         if config is None:
             config = AppLoginBindingBulkConfig(
                 tenant_id=tenant_id,
                 app_id=app_id,
-                default_expires_policy=default_expires_policy,
-                custom_days=custom_days,
+                # 冻结列占位:NOT NULL 且 schema 无 server_default,必须落值;
+                # FOLLOW_COOKIE × custom_days=NULL 保持冻结初衷的自洽形态。
+                default_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+                enabled_remote=enabled_remote,
                 updated_by=updated_by,
             )
             try:
@@ -105,20 +114,10 @@ class AppLoginBindingBulkConfigService:
                 config = _select_for_update(tenant_id=tenant_id, app_id=app_id, session=session)
                 if config is None:  # 理论不可达;防御对手恰好回滚
                     raise BulkConfigError("concurrent bulk config insert rolled back")
-                _apply_policy(
-                    config,
-                    default_expires_policy=default_expires_policy,
-                    custom_days=custom_days,
-                    updated_by=updated_by,
-                )
+                _apply_switches(config, enabled_remote=enabled_remote, updated_by=updated_by)
                 session.flush()
         else:
-            _apply_policy(
-                config,
-                default_expires_policy=default_expires_policy,
-                custom_days=custom_days,
-                updated_by=updated_by,
-            )
+            _apply_switches(config, enabled_remote=enabled_remote, updated_by=updated_by)
             session.flush()
 
         logger.info("bulk config upserted: tenant_id=%s app_id=%s config_id=%s", tenant_id, app_id, config.id)
@@ -137,23 +136,6 @@ def _select_for_update(*, tenant_id: str, app_id: str, session: Session) -> AppL
     ).scalar_one_or_none()
 
 
-def _apply_policy(
-    config: AppLoginBindingBulkConfig,
-    *,
-    default_expires_policy: UserExpiresPolicy,
-    custom_days: int | None,
-    updated_by: str,
-) -> None:
-    config.default_expires_policy = default_expires_policy
-    config.custom_days = custom_days
+def _apply_switches(config: AppLoginBindingBulkConfig, *, enabled_remote: bool, updated_by: str) -> None:
+    config.enabled_remote = enabled_remote
     config.updated_by = updated_by
-
-
-def _validate_policy_consistency(*, default_expires_policy: UserExpiresPolicy, custom_days: int | None) -> None:
-    if default_expires_policy == UserExpiresPolicy.CUSTOM_DAYS:
-        if custom_days is None or not (1 <= custom_days <= _MAX_CUSTOM_DAYS):
-            raise BulkConfigInvalidPolicyError(
-                f"custom_days must be in [1, {_MAX_CUSTOM_DAYS}] when policy=custom_days"
-            )
-    elif custom_days is not None:
-        raise BulkConfigInvalidPolicyError("custom_days must be None unless policy=custom_days")

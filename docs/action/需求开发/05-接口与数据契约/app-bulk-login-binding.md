@@ -304,6 +304,7 @@ v2 实现落地后本节为权威契约;§4/§5/§6/§7 中与之冲突的旧内
 - `items` 缺失 → 400 `invalid_param`;`items: []` → 200 `total_rows=0`(不执行任何捕获);
 - 每行 policy 联合校验(与单行 confirm 同规则):不一致 → 400 `invalid_policy`;
 - 行去重键 = `(scope_type, scope_id, tool_id, registered_domain)`,重复键 → 400 `invalid_param`;
+- **exchange 行 `follow_cookie` 乐观放开(决策 10,v2.1)**:不再按 declaration_type 校验;捕获时若目标站未提供 Cookie 有效期(session cookie),服务端按 **1 天**兜底(`custom_days` 行则以该行用户天数兜底)——不判行失败,三层 min(`min(item, user, TTL cap)`)语义不变,真实 Expires 胜出;
 - **不再读取 app 级配置;`bulk_config_missing` 与 `bulk_disabled` 错误 code 下线**(403/401/429/500 等沿用 §6);
 - 成功响应契约 §5.3 不变(summary/succeeded/failed 形状不动);
 - 服务层 `bulk_authorize` 签名改为接收 `items` 序列(传输解耦结构保留,决策 7)。

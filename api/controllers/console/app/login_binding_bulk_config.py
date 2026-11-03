@@ -1,31 +1,37 @@
-"""Console endpoints for App 级一键登录态授权配置 (app-bulk-login-binding, M2 配置读写)。
+"""Console endpoints for App 级一键登录态授权配置 (v2 缩容, 契约 §12.1 / TRD §9)。
 
-端点(契约 §4.1 / §4.2, TRD §4):
+端点:
 
 - ``GET  /apps/<app_id>/login-binding-bulk-config``  — 读配置 (CREDENTIAL_USE);
-  未配置 → 404 ``bulk_config_not_found``。
-- ``PUT  /apps/<app_id>/login-binding-bulk-config``  — upsert 写配置 (CREDENTIAL_CREATE);
-  Pydantic 校验失败 → 400 ``invalid_param`` (ExternalApi ValueError 处理器);
-  服务层 ``policy × custom_days`` 防御不通过 → 400 ``invalid_policy``。
+  未配置 → 404 ``bulk_config_not_found``。响应保持旧版全字段形状
+  (``default_expires_policy / custom_days / enabled`` 冻结字段返回存量值,
+  契约 §12.1 / §12.3)。
+- ``PUT  /apps/<app_id>/login-binding-bulk-config``  — 写 ``enabled_remote``
+  单字段 (CREDENTIAL_CREATE);``extra="forbid"`` 拒绝旧字段与未知字段 →
+  400 ``invalid_param`` (ExternalApi ValueError 处理器);``StrictBool`` 拒绝
+  非 JSON bool 字面量 (决策 9: 允许写 True, 远程通路实现另行立项)。
 
 **错误 envelope 约定(与行为锁定在代码级):**
 console ``ExternalApi.handle_http_exception`` 的 wire ``code`` 由**异常类名
 snake_case 推导**而不是 ``e.data``(``UnauthorizedAndForceLogout`` 同约定),
 因此下列 HTTP 异常类命名刻意不带 ``Error`` 后缀——类名 snake_case 即契约 code。
-T4 bulk-authorize 端点从本文件 import ``BulkConfigMissing`` / ``BulkDisabled``,
+bulk-authorize 端点从本文件 import ``InvalidParam`` / ``InvalidPolicy``,
 不要在 sibling 文件重复定义同名 envelope 类。
 
-**Payload 边界**: 配置是运维元数据,不含 cookie / token 明文;
-``extra="forbid"`` 拒绝未知字段,不扩展任何敏感字段。
+**v2 下线**(契约 §12.2, 随 bulk_authorize 改 items 驱动):
+``BulkConfigMissing`` (``bulk_config_missing``) 与 ``BulkDisabled``
+(``bulk_disabled``) 两个 wire code 删除。
+
+**Payload 边界**: 配置是运维元数据,不含 cookie / token 明文。
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import Any
 
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
 
 from controllers.common.schema import register_schema_models
@@ -43,11 +49,7 @@ from libs.exception import BaseHTTPException
 from libs.login import current_account_with_tenant, login_required
 from models.app_login_binding_bulk_config import AppLoginBindingBulkConfig
 from models.model import App
-from models.offline_login_binding import UserExpiresPolicy
-from services.offline_login_binding.bulk_config_service import (
-    AppLoginBindingBulkConfigService,
-    BulkConfigInvalidPolicyError,
-)
+from services.offline_login_binding.bulk_config_service import AppLoginBindingBulkConfigService
 
 logger = logging.getLogger(__name__)
 
@@ -63,52 +65,32 @@ class BulkConfigNotFound(BaseHTTPException):
     description = "bulk config not found for this app"
 
 
-class BulkConfigMissing(BaseHTTPException):
-    """POST bulk-authorize 未配置 — 404 ``bulk_config_missing``(T4 端点消费)。"""
-
-    error_code = "bulk_config_missing"
-    code = 404
-    description = "bulk config missing; configure it before running bulk authorize"
-
-
-class BulkDisabled(BaseHTTPException):
-    """config.enabled=False — 400 ``bulk_disabled``(T4 端点消费)。"""
-
-    error_code = "bulk_disabled"
-    code = 400
-    description = "bulk authorize is disabled for this app"
-
-
 class InvalidPolicy(BaseHTTPException):
-    """策略与 custom_days 不配套 — 400 ``invalid_policy``。"""
+    """策略与 custom_days 不配套 — 400 ``invalid_policy``(bulk-authorize items 校验消费)。"""
 
     error_code = "invalid_policy"
     code = 400
 
 
-# ─────── Pydantic schema(契约 §4.2)───────
+class InvalidParam(BaseHTTPException):
+    """items 校验失败(去重键重复 / 定位字段不命中 eligibility 行)— 400 ``invalid_param``
+
+    (bulk-authorize 端点消费;与 ``handle_value_error`` 同源 wire code)。"""
+
+    error_code = "invalid_param"
+    code = 400
+
+
+# ─────── Pydantic schema(契约 §12.1)───────
 
 
 class BulkConfigPayload(BaseModel):
-    """PUT upsert。``default_expires_policy`` 二值与 ``UserExpiresPolicy`` 对齐。"""
+    """PUT upsert (v2): 仅 ``enabled_remote`` 单字段。``StrictBool`` 拒绝
+    字符串/数字等非 JSON bool 值 (契约 §12.1: 非 bool → 400)。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    default_expires_policy: Literal["follow_cookie", "custom_days"] = Field(
-        ..., description="follow_cookie: 映射 cookie 自然寿命; custom_days: 固定天数"
-    )
-    custom_days: int | None = Field(
-        default=None, ge=1, le=90, description="policy=custom_days 时必填 (1..90),否则必须 None"
-    )
-
-    @model_validator(mode="after")
-    def _check_policy_consistency(self) -> BulkConfigPayload:
-        if self.default_expires_policy == "custom_days":
-            if self.custom_days is None:
-                raise ValueError("custom_days is required when default_expires_policy=custom_days")
-        elif self.custom_days is not None:
-            raise ValueError("custom_days must be null unless default_expires_policy=custom_days")
-        return self
+    enabled_remote: StrictBool = Field(..., description="远程调用入口开关;v2 起允许写 True (决策 9)")
 
 
 register_schema_models(console_ns, BulkConfigPayload)
@@ -119,7 +101,11 @@ register_schema_models(console_ns, BulkConfigPayload)
 
 def _serialize_config(config: AppLoginBindingBulkConfig) -> dict[str, Any]:
     """时间字段按契约: ISO8601 字符串(运维配置实体的 console 惯例;
-    与 ``OfflineLoginBinding`` 实体 epoch int 形态刻意不同,见契约 §4.1 注记)。"""
+    与 ``OfflineLoginBinding`` 实体 epoch int 形态刻意不同,见契约 §4.1 注记)。
+
+    v2 响应形状保持旧版全字段 (契约 §12.1 向后兼容): 冻结字段
+    (``default_expires_policy / custom_days / enabled``) 返回存量值。
+    """
     return {
         "id": config.id,
         "tenant_id": config.tenant_id,
@@ -157,7 +143,7 @@ class AppLoginBindingBulkConfigApi(Resource):
             return _serialize_config(config), 200
 
     @console_ns.doc("upsert_login_binding_bulk_config")
-    @console_ns.doc(description="Upsert the App-level bulk login-binding config (create or full update)")
+    @console_ns.doc(description="Upsert the App-level bulk login-binding config (v2: enabled_remote switch only)")
     @console_ns.expect(console_ns.models[BulkConfigPayload.__name__])
     @login_required
     @account_initialization_required
@@ -173,17 +159,13 @@ class AppLoginBindingBulkConfigApi(Resource):
             config = AppLoginBindingBulkConfigService.upsert(
                 tenant_id=str(tenant_id),
                 app_id=app_model.id,
-                default_expires_policy=UserExpiresPolicy(payload.default_expires_policy),
-                custom_days=payload.custom_days,
+                enabled_remote=payload.enabled_remote,
                 updated_by=str(account.id),
                 session=session,
             )
             session.commit()
             # 序列化必须在 session.close() 之前(schema 默认值经 flush/refresh 可见)
             result = _serialize_config(config)
-        except BulkConfigInvalidPolicyError as exc:
-            session.rollback()
-            raise InvalidPolicy(str(exc)) from exc
         finally:
             session.close()
         return result, 200

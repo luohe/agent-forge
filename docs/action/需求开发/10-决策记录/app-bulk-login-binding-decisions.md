@@ -311,6 +311,30 @@ def bulk_authorize(
 
 **后果**:PRD §8 边界同步更新(「开关可编辑,端点仍后续」);前端配置 UI 从只读 note 改为可写开关。
 
+**同日补充(2026-11-03,需求方要求)**:授权弹窗内的「启用远程渠道」开关 UI 暂时隐藏——远程通路未落地,占位开关先不暴露;`GET/PUT login-binding-bulk-config` 端点与前端 service hook 保留不变,恢复时从 git 历史找回即可。本决策的端点开放语义不受影响。
+
+---
+
+## 决策 10【已定稿,2026-11-03,v2.1 修订;同日 v2.1.1 兜底天数 30 天 → 1 天(用户确认)】:exchange 行 follow_cookie 乐观放开 —— 捕获时无法判定自然寿命则降级天数,不置灰、不判行失败
+
+**背景**:v2 决策 8.4 的置灰规则(`follow_cookie` 可选 ⇔ `declaration_type='forward' ∧ 自然寿命已知`)把 exchange 行一律置灰——批量清单不做逐行 preview,exchange 的 Cookie 自然寿命在授权前无从得知。生产核实发现两条不对称事实:
+
+1. 捕获层 `_parse_captures`(`login_forward_lifecycle.py`)对无 Expires/Max-Age 的 session cookie **本就兜底** `now + default_ttl_seconds`;但单行端点与 bulk 从未接线 `default_ttl_seconds`(恒 0)→ 兜底值恒为 `_EXCHANGE_DEFAULT_TTL_SECONDS`(**1 小时**),`custom_days` 行同样会被这 1h 地板截断;
+2. service 层 preview 的 `cookie_is_session` 判定(trigger-login-binding 决策 4 P5)因此成为 dead code——sink 拿到的 items 已在捕获层被降级,`expires_at ≤ 0` 恒不成立,单行弹窗对 exchange 也从未真正置灰。
+
+用户对 exchange 工具的合理预期:follow_cookie 不应置灰;capture 时拿不到自然寿命就降级到一个合理天数,而不是行失败。**兜底天数用户拍板为 1 天**(「如果获取不到,则默认一天」)——保守短绑定,用户需要更长寿命时显式选 `custom_days`。
+
+**决策**:
+
+1. **exchange 行 follow_cookie 乐观放开**:v2.1 起 bulk 弹窗置灰规则收窄为「仅 forward 且浏览器侧无法解析 Cookie 自然寿命」置灰;exchange 行可选 follow_cookie,无 binding 时默认选中(与 forward 行同默认)。
+2. **降级语义(捕获层,仅 bulk 路径)**:`_capture_row_in_txn` 对 exchange 行接线 `default_ttl_seconds`——`follow_cookie` → **1 天兜底**(用户确认,保守默认);`custom_days=N` → **以用户天数 N 为兜底**(用户显式指定的期望寿命不被 1h 地板截断)。目标站返回真实 Expires 时捕获层优先级 1 不变,真实寿命胜出;分流 A(recapture)/分流 B(首捕获)同语义;三层 min `_compute_effective_expires_at` 不动。
+3. **行内透明化**:选中 follow_cookie 的 exchange 行下方出 caption:「该应用的 Cookie 有效期需在授权时确定;若目标站未提供有效期,将自动按 1 天设置」;选中 custom_days 或置灰行不显示。
+4. **单行路径不动**:单行授权弹窗端点行为保持不变(其 `default_ttl_seconds` 缺省 0 → 1h 兜底、`cookie_is_session` dead code 属单行链路存量缺陷,清理另行评估,不在本需求扩散)。
+
+**理由**:「置灰」把"不知道"转嫁给用户(被迫猜天数),而捕获层的 session cookie 兜底证明系统本可自决;乐观放开 + 文案显式预告降级天数,比置灰更友好;兜底取 1 天是保守默认——降级场景本就少见(目标站不给 Expires),给短绑定让用户尽快显式决策,而不是沉默地给一份长绑定;`custom_days` 行顺带修复被 1h 地板截断的存量缺陷。
+
+**后果**:TRD 前端 §9、后端 TRD §5.5、契约 §12.2 按 v2.1 修订;前端新增 i18n key `authorizeModal.followCookieDegradedHint`;后端 `_capture_row_in_txn` 两个 exchange 调用点接线 `_bulk_exchange_fallback_ttl`(分流 A/B 同规则)。
+
 ---
 
 ## 与其他 ADR 的关系
@@ -319,4 +343,5 @@ def bulk_authorize(
 - 决策 1 同时也 **呼应** [trigger-login-binding-decisions](./trigger-login-binding-decisions.md) 的对应条目;
 - 决策 4(修订后)、决策 6、决策 7 是本需求的**增量决策**,不反向修订任何既有 ADR;
 - 决策 8 收回决策 4 的「按钮纯触发零弹窗」与决策 6 的 app 级过期策略字段(policy 回源行级 binding),决策 9 放开决策 7 的 `enabled_remote` 只读限制;两条同属 2026-11-03 v2 用户确认修订;
+- 决策 10 收窄决策 8.4 的置灰口径(exchange 行乐观放开 follow_cookie),降级语义依赖 trigger-login-binding / service-api-login-binding 共用的捕获层 `_parse_captures` 既有兜底机制,不反向修订两者 ADR;
 - 未来远程赋权 Service API 端点落地时,另立 ADR 协商"远程鉴权 / API key / cookies 字段协议",本 ADR 不展开。

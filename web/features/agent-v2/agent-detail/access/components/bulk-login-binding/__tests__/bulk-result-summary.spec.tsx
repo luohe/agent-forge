@@ -1,7 +1,7 @@
 import type {
+  BulkAuthorizePolicyChoice,
   BulkAuthorizeResult,
   BulkAuthorizeRowFailure,
-  BulkLoginBindingConfig,
 } from '@/service/bulk-login-binding'
 import type { AppTrigger } from '@/service/use-tools'
 import { toast } from '@langgenius/dify-ui/toast'
@@ -14,20 +14,9 @@ const confirmServiceFn = vi.fn()
 const previewTriggerFn = vi.fn()
 const confirmTriggerFn = vi.fn()
 
-let mockConfig: BulkLoginBindingConfig | null = null
 let mockServiceEligibility: object | undefined
 let mockTriggerEligibility: object | undefined
 let mockTriggers: AppTrigger[] = []
-
-vi.mock('@/service/bulk-login-binding', async () => {
-  const actual = await vi.importActual<typeof import('@/service/bulk-login-binding')>(
-    '@/service/bulk-login-binding',
-  )
-  return {
-    ...actual,
-    useBulkLoginBindingConfig: () => ({ data: mockConfig }),
-  }
-})
 
 vi.mock('@/service/offline-login-bindings', async () => {
   const actual = await vi.importActual<typeof import('@/service/offline-login-bindings')>(
@@ -123,20 +112,14 @@ function buildFailure(overrides: Partial<BulkAuthorizeRowFailure>): BulkAuthoriz
   }
 }
 
-describe('BulkResultSummary (失败明细列表 + 单行重试)', () => {
+/** v2:重试策略来自提交快照 policyChoices,按行独立 (不再回读全局配置)。 */
+const policyChoices: ReadonlyMap<string, BulkAuthorizePolicyChoice> = new Map([
+  ['service_api:app-1:tool-1:alpha.io', { user_expires_policy: 'custom_days', custom_days: 30 }],
+  ['trigger:trg-1:tool-2:beta.io', { user_expires_policy: 'follow_cookie', custom_days: null }],
+])
+
+describe('BulkResultSummary (失败明细列表 + 单行重试, v2 行级策略)', () => {
   beforeEach(() => {
-    mockConfig = {
-      id: 'cfg-1',
-      tenant_id: 't-1',
-      app_id: 'app-1',
-      default_expires_policy: 'custom_days',
-      custom_days: 30,
-      enabled: true,
-      enabled_remote: false,
-      updated_by: 'user-1',
-      created_at: '2026-11-01T00:00:00Z',
-      updated_at: '2026-11-01T00:00:00Z',
-    }
     mockServiceEligibility = { data: [eligibilityRow('tool-1', 'alpha.io', 'forward')] }
     mockTriggerEligibility = { data: [eligibilityRow('tool-2', 'beta.io', 'exchange')] }
     mockTriggers = [
@@ -155,6 +138,7 @@ describe('BulkResultSummary (失败明细列表 + 单行重试)', () => {
       <BulkResultSummary
         appId="app-1"
         result={buildResult([serviceApiRow, triggerRow])}
+        policyChoices={policyChoices}
         open
         onOpenChange={onOpenChange}
       />,
@@ -166,13 +150,14 @@ describe('BulkResultSummary (失败明细列表 + 单行重试)', () => {
     expect(screen.getByText(/reasonTargetRejected/)).toBeInTheDocument()
   })
 
-  it('service_api 行重试 :service 版 preview → confirm,成功后行移除,清空则自动关闭', async () => {
+  it('service_api 行重试 :service 版 preview → confirm,策略沿用该行提交值,成功后行移除,清空则自动关闭', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
     render(
       <BulkResultSummary
         appId="app-1"
         result={buildResult([serviceApiRow])}
+        policyChoices={policyChoices}
         open
         onOpenChange={onOpenChange}
       />,
@@ -203,12 +188,13 @@ describe('BulkResultSummary (失败明细列表 + 单行重试)', () => {
     })
   })
 
-  it('trigger 行重试 :trigger 版 hooks,payload 带 scope_id 作为 triggerId', async () => {
+  it('trigger 行重试 :trigger 版 hooks,该行为 follow_cookie → confirm 不带 custom_days', async () => {
     const user = userEvent.setup()
     render(
       <BulkResultSummary
         appId="app-1"
         result={buildResult([triggerRow])}
+        policyChoices={policyChoices}
         open
         onOpenChange={vi.fn()}
       />,
@@ -230,7 +216,37 @@ describe('BulkResultSummary (失败明细列表 + 单行重试)', () => {
     expect(confirmTriggerFn).toHaveBeenCalledWith({
       appId: 'app-1',
       triggerId: 'trg-1',
-      payload: { preview_token: 'tok-trg', user_expires_policy: 'custom_days', custom_days: 30 },
+      payload: {
+        preview_token: 'tok-trg',
+        user_expires_policy: 'follow_cookie',
+        custom_days: null,
+      },
+    })
+  })
+
+  it('policyChoices 缺失行 → 退化 follow_cookie 兜底 (防御性)', async () => {
+    const user = userEvent.setup()
+    render(
+      <BulkResultSummary
+        appId="app-1"
+        result={buildResult([serviceApiRow])}
+        policyChoices={null}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /failureList.retry/ }))
+
+    await waitFor(() => {
+      expect(confirmServiceFn).toHaveBeenCalledWith({
+        appId: 'app-1',
+        payload: {
+          preview_token: 'tok-svc',
+          user_expires_policy: 'follow_cookie',
+          custom_days: null,
+        },
+      })
     })
   })
 
@@ -246,6 +262,7 @@ describe('BulkResultSummary (失败明细列表 + 单行重试)', () => {
       <BulkResultSummary
         appId="app-1"
         result={buildResult([serviceApiRow])}
+        policyChoices={policyChoices}
         open
         onOpenChange={onOpenChange}
       />,

@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -188,6 +188,39 @@ class _BulkRowInput:
     declaration_type: Literal["forward", "exchange"]
     cookie_name: str | None
     current_binding: OfflineLoginBinding | None
+
+
+@dataclass(frozen=True)
+class BulkAuthorizeItem:
+    """controller → service 的行级授权请求项 (契约 §12.2, ADR 决策 8)。
+
+    定位字段 (``scope_type / scope_id / tool_id / registered_domain /
+    declaration_type``) 必须命中当前 eligibility 行 —— scope/tool/域归属不在
+    payload 里二次信任,只与真实展开结果比对;``user_expires_policy /
+    custom_days`` 是行级过期策略的**请求值**,捕获成功后按此持久化到该
+    (scope, domain) 的 binding 行 (行级回源,与单行授权同语义)。
+
+    传输解耦 (决策 7): 纯 dataclass,不引用 flask request;``scope_id`` 对
+    ``service_api`` 恒等于 app_id、对 ``trigger`` 为 trigger_id。
+    """
+
+    scope_type: OfflineLoginBindingScope
+    scope_id: str
+    tool_id: str
+    registered_domain: str
+    declaration_type: Literal["forward", "exchange"]
+    user_expires_policy: UserExpiresPolicy
+    custom_days: int | None = None
+
+
+class BulkItemsDuplicateError(OfflineLoginBindingError):
+    """items 去重键 ``(scope_type, scope_id, tool_id, registered_domain)`` 重复
+    — controller 翻译 400 ``invalid_param`` (契约 §12.2)。"""
+
+
+class BulkItemNotEligibleError(OfflineLoginBindingError):
+    """item 定位字段与当前 eligibility 行不匹配 (scope 非法 / 行缺席 /
+    declaration_type 漂移) — controller 翻译 400 ``invalid_param`` (契约 §12.2)。"""
 
 
 # ─────── 内部工具函数 ───────
@@ -1483,7 +1516,7 @@ class OfflineLoginBindingService:
             return {"ttl_seconds": default_ttl_seconds, "expires_at": now + default_ttl_seconds}
         return None
 
-    # ─────── bulk_authorize (app-bulk-login-binding 后端 TRD §5) ───────
+    # ─────── bulk_authorize (app-bulk-login-binding 后端 TRD §5/§9 v2) ───────
 
     @staticmethod
     def bulk_authorize(
@@ -1492,55 +1525,64 @@ class OfflineLoginBindingService:
         tenant_id: str,
         account: Account,
         cookies: Mapping[str, str],
+        items: Sequence[BulkAuthorizeItem],
         session: Session,
         desired_config_loader: Callable[..., Any] | None = None,
         perform_exchange_fn: Callable[..., bool] | None = None,
     ) -> BulkAuthorizeResult:
-        """App 级一键授权: 对 service_api + 全部 trigger 的每个 (scope, domain) 资格行
-        串行执行行级 SAVEPOINT 捕获 (决策 2: active 行无短路一律 recapture;
-        决策 3: best-effort, 行失败聚合 reason_code, 不中断其他行)。
+        """App 级选择式一键授权 (v2, 契约 §12.2 / ADR 决策 8): 对 ``items``
+        指定的每个 (scope, domain, tool) 行按**行内策略**串行执行 SAVEPOINT
+        捕获 (决策 2: active 行无短路一律 recapture; 决策 3: best-effort,
+        行失败聚合 reason_code, 不中断其他行)。
 
-        仅 flush, 不 commit — Session 由 controller 持有并提交, 与既有写方法同一约定。
-        整体失败 (未配置 / ``enabled=False``) 在行循环**之前**抛出:
-        ``BulkConfigMissingError`` / ``BulkDisabledError``(controller 翻
-        404 ``bulk_config_missing`` / 400 ``bulk_disabled``)。
+        - 全量前置校验 (scope 域 / policy 联合 / 去重) 在任何捕获与扩展之前
+          抛出: ``BulkConfigInvalidPolicyError`` (→ 400 ``invalid_policy``)、
+          ``BulkItemsDuplicateError`` / ``BulkItemNotEligibleError``
+          (→ 400 ``invalid_param``);v1 的 ``bulk_config_missing`` /
+          ``bulk_disabled`` 整体闸已随 items 驱动下线 (契约 §12.2)。
+        - ``items`` 为空 → 直接返回 ``total_rows=0``, 不做 eligibility 展开。
+        - item 定位字段必须命中当前 eligibility 行且 ``declaration_type`` 一致,
+          未命中说明前端快照过期或越权 scope → ``BulkItemNotEligibleError``。
+        - 捕获成功后行级 ``user_expires_policy / custom_days`` 按 item 值持久化
+          (行级回源, 决策 8; 与单行授权同语义)。
 
-        ``cookies`` 从 controller 全量透传, 仅驻当前调用栈, 由 ``capture_*`` 内部
-        按声明单键取值; **禁止**出现在任何 logger 调用 (决策 8 红线)。
-        ``desired_config_loader`` 是远程预置 (``enabled_remote``) 的注入缝 (决策 7),
-        本期 console controller 恒传 ``None``; ``perform_exchange_fn`` 仅测试注入,
-        透传给 ``capture_exchange`` / ``recapture``。
+        仅 flush, 不 commit — Session 由 controller 持有并提交, 与既有写方法
+        同一约定。``cookies`` 从 controller 全量透传, 仅驻当前调用栈, 由
+        ``capture_*`` 内部按声明单键取值; **禁止**出现在任何 logger 调用
+        (红线)。``desired_config_loader`` 是远程预置 (``enabled_remote``) 的
+        注入缝 (决策 7), 本期 console controller 恒传 ``None``;
+        ``perform_exchange_fn`` 仅测试注入, 透传给 ``capture_exchange`` /
+        ``recapture``。
         """
-        # 延迟 import 防循环: bulk_config_service 已 import 本模块的 OfflineLoginBindingError。
-        from services.offline_login_binding.bulk_config_service import (
-            AppLoginBindingBulkConfigService,
-            BulkDisabledError,
-        )
-
         started = time.monotonic()
-        cfg = AppLoginBindingBulkConfigService.require(tenant_id=tenant_id, app_id=app.id, session=session)
-        if not cfg.enabled:
-            raise BulkDisabledError(f"bulk authorize disabled for app {app.id}")
+        _validate_bulk_items(items)
 
-        rows = _list_eligibility_all_scopes(
-            tenant_id=tenant_id,
-            app=app,
-            cookies=cookies,
-            session=session,
-            desired_config_loader=desired_config_loader,
-        )
+        resolved: list[tuple[_BulkRowInput, BulkAuthorizeItem]] = []
+        if items:
+            rows_by_key = {
+                (row.scope_type, row.scope_id, row.tool_id, row.registered_domain): row
+                for row in _list_eligibility_all_scopes(
+                    tenant_id=tenant_id,
+                    app=app,
+                    cookies=cookies,
+                    session=session,
+                    desired_config_loader=desired_config_loader,
+                )
+            }
+            # 解析同样在捕获循环之前完成: 任何一行不匹配 → 整体 400, 不落半子。
+            resolved = _resolve_bulk_items(items=items, rows_by_key=rows_by_key)
 
         succeeded: list[BulkRowSuccess] = []
         failed: list[BulkRowFailure] = []
-        for row in rows:
+        for row, item in resolved:
             outcome = _capture_row_safe(
                 row=row,
                 app=app,
                 tenant_id=tenant_id,
                 account=account,
                 cookies=cookies,
-                policy=cfg.default_expires_policy,
-                custom_days=cfg.custom_days,
+                policy=item.user_expires_policy,
+                custom_days=item.custom_days,
                 session=session,
                 perform_exchange_fn=perform_exchange_fn,
             )
@@ -1550,18 +1592,20 @@ class OfflineLoginBindingService:
                 failed.append(outcome)
 
         duration_ms = int((time.monotonic() - started) * 1000)
-        # 审计单条; 只有结构化 metadata, 绝无 cookies/明文 (决策 8 红线)。
+        # 审计单条; 只有结构化 metadata, 绝无 cookies/明文 (红线)。
         logger.info(
             "offline_login_binding bulk_authorize tenant_id=%s app_id=%s "
             "total_rows=%d succeeded=%d failed=%d duration_ms=%d",
             tenant_id,
             app.id,
-            len(rows),
+            len(resolved),
             len(succeeded),
             len(failed),
             duration_ms,
         )
-        return BulkAuthorizeResult(total_rows=len(rows), succeeded=succeeded, failed=failed, duration_ms=duration_ms)
+        return BulkAuthorizeResult(
+            total_rows=len(resolved), succeeded=succeeded, failed=failed, duration_ms=duration_ms
+        )
 
     @staticmethod
     def load_declaration(
@@ -1743,7 +1787,59 @@ class OfflineLoginBindingService:
         return providers
 
 
-# ─────── bulk_authorize 模块级私有函数 (TRD §5.3-§5.5) ───────
+# ─────── bulk_authorize 模块级私有函数 (TRD §5.3-§5.5 / §9 v2) ───────
+
+
+def _validate_bulk_items(items: Sequence[BulkAuthorizeItem]) -> None:
+    """items 全量防御校验 (契约 §12.2, 在捕获与 eligibility 展开**之前**抛出):
+
+    1. scope ∈ {SERVICE_API, TRIGGER} — 决策 1: ``scope='app'`` 永不接受;
+    2. policy × custom_days 联合校验 (Pydantic 做范围与形状, 联合规则刻意留在
+       service 层 — 契约要求不一致时返回 400 ``invalid_policy`` 而非
+       ``invalid_param``); 校验失败抛 ``BulkConfigInvalidPolicyError``;
+    3. 去重键 ``(scope_type, scope_id, tool_id, registered_domain)`` 唯一;
+       重复抛 ``BulkItemsDuplicateError``。
+    """
+    # 延迟 import 防循环: bulk_config_service 已 import 本模块的 OfflineLoginBindingError。
+    from services.offline_login_binding.bulk_config_service import validate_policy_consistency
+
+    seen: set[tuple[OfflineLoginBindingScope, str, str, str]] = set()
+    for item in items:
+        if item.scope_type not in (OfflineLoginBindingScope.SERVICE_API, OfflineLoginBindingScope.TRIGGER):
+            raise BulkItemNotEligibleError(f"unsupported scope_type: {item.scope_type.value}")
+        validate_policy_consistency(user_expires_policy=item.user_expires_policy, custom_days=item.custom_days)
+        key = (item.scope_type, item.scope_id, item.tool_id, item.registered_domain)
+        if key in seen:
+            raise BulkItemsDuplicateError(
+                f"duplicate bulk item: {item.scope_type.value}/{item.scope_id}/{item.tool_id}/{item.registered_domain}"
+            )
+        seen.add(key)
+
+
+def _resolve_bulk_items(
+    *,
+    items: Sequence[BulkAuthorizeItem],
+    rows_by_key: dict[tuple[OfflineLoginBindingScope, str, str, str], _BulkRowInput],
+) -> list[tuple[_BulkRowInput, BulkAuthorizeItem]]:
+    """items → eligibility 行解析 (契约 §12.2): 定位字段必须命中当前展开的
+    eligibility 行且 ``declaration_type`` 一致 — scope/tool/域归属不在 payload
+    里二次信任,只与真实展开结果比对;未命中 (前端快照过期 / scope 越权 /
+    声明已移除) 抛 ``BulkItemNotEligibleError`` (controller 翻 400 ``invalid_param``)。
+    """
+    resolved: list[tuple[_BulkRowInput, BulkAuthorizeItem]] = []
+    for item in items:
+        row = rows_by_key.get((item.scope_type, item.scope_id, item.tool_id, item.registered_domain))
+        if row is None:
+            raise BulkItemNotEligibleError(
+                f"no eligible row for {item.scope_type.value}/{item.scope_id}/{item.tool_id}/{item.registered_domain}"
+            )
+        if row.declaration_type != item.declaration_type:
+            raise BulkItemNotEligibleError(
+                f"declaration_type drift for {item.tool_id}/{item.registered_domain}: "
+                f"payload={item.declaration_type} eligibility={row.declaration_type}"
+            )
+        resolved.append((row, item))
+    return resolved
 
 
 def _list_eligibility_all_scopes(
@@ -1945,6 +2041,22 @@ def _capture_row_safe(
         return _fail("internal_error", type(exc).__name__)
 
 
+# bulk 捕获前不做逐行 preview (决策 8), exchange 行捕获层 (lifecycle ``_parse_captures``)
+# 会把无 Expires/Max-Age 的 session cookie 兜底为 ``now + default_ttl_seconds``;
+# 单行端点遗留缺省 0 → lifecycle 只兜 1 小时 (``_EXCHANGE_DEFAULT_TTL_SECONDS``)。
+# bulk 按决策 10 (v2.1, 用户确认) 对 follow_cookie 行以 1 天兜底 —— 自然寿命
+# 获取不到时给一个保守的短绑定, 行不因此失败;custom_days 行直接以用户天数为兜底,
+# 用户显式指定的期望寿命不应被 1h 地板截断。三层 min (``_compute_effective_expires_at``)
+# 语义不变, 目标站返回真实 Expires 时优先级 1 胜出。
+_BULK_EXCHANGE_SESSION_FALLBACK_TTL_SECONDS = 1 * 86400
+
+
+def _bulk_exchange_fallback_ttl(policy: UserExpiresPolicy, custom_days: int | None) -> int:
+    if policy == UserExpiresPolicy.CUSTOM_DAYS and custom_days and custom_days > 0:
+        return custom_days * 86400
+    return _BULK_EXCHANGE_SESSION_FALLBACK_TTL_SECONDS
+
+
 def _capture_row_in_txn(
     *,
     row: _BulkRowInput,
@@ -2019,6 +2131,9 @@ def _capture_row_in_txn(
             custom_days=custom_days,
             exchange_url=exchange_url,
             exchange_method="post",
+            default_ttl_seconds=(
+                _bulk_exchange_fallback_ttl(policy, custom_days) if declaration_type == "exchange" else 0
+            ),
             session=session,
             perform_exchange_fn=perform_exchange_fn,
         )
@@ -2068,6 +2183,7 @@ def _capture_row_in_txn(
         scope_id=row.scope_id,
         exchange_url=exchange_url,
         exchange_method="post",
+        default_ttl_seconds=_bulk_exchange_fallback_ttl(policy, custom_days),
         request_cookies=dict(cookies),
         custom_days=custom_days,
         session=session,
@@ -2078,7 +2194,10 @@ def _capture_row_in_txn(
 __all__ = [
     "BindingConflictError",
     "BindingNotFoundError",
+    "BulkAuthorizeItem",
     "BulkAuthorizeResult",
+    "BulkItemNotEligibleError",
+    "BulkItemsDuplicateError",
     "BulkRowFailure",
     "BulkRowSuccess",
     "DeclarationNotFoundError",
