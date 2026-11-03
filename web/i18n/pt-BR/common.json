@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "O upload de {{type}} não pode exceder {{size}}",
   "fileUploader.uploadFromComputerReadError": "Falha na leitura do arquivo, tente novamente.",
   "fileUploader.uploadFromComputerUploadError": "Falha no upload do arquivo, faça o upload novamente.",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "navegar",
   "imageInput.dropImageHere": "Arraste sua imagem aqui, ou",
   "imageInput.supportedFormats": "Suporta PNG, JPG, JPEG, WEBP e GIF",

@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "อัปโหลด {{type}} ต้องไม่เกิน {{size}}",
   "fileUploader.uploadFromComputerReadError": "การอ่านไฟล์ล้มเหลว โปรดลองอีกครั้ง",
   "fileUploader.uploadFromComputerUploadError": "อัปโหลดไฟล์ล้มเหลว โปรดอัปโหลดอีกครั้ง",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "ท่องเว็บ",
   "imageInput.dropImageHere": "วางภาพของคุณที่นี่ หรือ",
   "imageInput.supportedFormats": "รองรับ PNG, JPG, JPEG, WEBP และ GIF",

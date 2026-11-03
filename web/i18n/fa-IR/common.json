@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "آپلود {{type}} نمی تواند از {{size}} تجاوز کند",
   "fileUploader.uploadFromComputerReadError": "خواندن فایل انجام نشد، لطفا دوباره امتحان کنید.",
   "fileUploader.uploadFromComputerUploadError": "آپلود فایل انجام نشد، لطفا دوباره آپلود کنید.",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "مرورگر",
   "imageInput.dropImageHere": "عکس خود را اینجا رها کنید، یا",
   "imageInput.supportedFormats": "از فرمت‌های PNG، JPG، JPEG، WEBP و GIF پشتیبانی می‌کند",

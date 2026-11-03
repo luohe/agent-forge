@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "Unggahan {{type}} tidak boleh melebihi {{size}}",
   "fileUploader.uploadFromComputerReadError": "Pembacaan file gagal, silakan coba lagi.",
   "fileUploader.uploadFromComputerUploadError": "Unggahan file gagal, silakan unggah lagi.",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "Telusuri",
   "imageInput.dropImageHere": "Letakkan gambar Anda di sini, atau",
   "imageInput.supportedFormats": "Mendukung PNG, JPG, JPEG, WEBP dan GIF",

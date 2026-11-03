@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "تحميل {{type}} لا يمكن أن يتجاوز {{size}}",
   "fileUploader.uploadFromComputerReadError": "فشل قراءة الملف، يرجى المحاولة مرة أخرى.",
   "fileUploader.uploadFromComputerUploadError": "فشل تحميل الملف، يرجى التحميل مرة أخرى.",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "تصفح",
   "imageInput.dropImageHere": "أسقط صورتك هنا، أو",
   "imageInput.supportedFormats": "يدعم PNG و JPG و JPEG و WEBP و GIF",

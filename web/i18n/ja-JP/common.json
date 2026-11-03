@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "{{type}}のアップロードは{{size}}を超えてはなりません",
   "fileUploader.uploadFromComputerReadError": "ファイルの読み取りに失敗しました。もう一度やり直してください。",
   "fileUploader.uploadFromComputerUploadError": "ファイルのアップロードに失敗しました。再度アップロードしてください。",
+  "home.welcome.subtitle": "左側の「AGENTS」から Agent を作成・管理できます。",
+  "home.welcome.title": "ようこそ",
   "imageInput.browse": "ブラウズする",
   "imageInput.dropImageHere": "ここに画像をドロップするか、",
   "imageInput.supportedFormats": "PNG、JPG、JPEG、WEBP、および GIF をサポートしています。",

@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "Încărcarea {{type}} nu poate depăși {{size}}",
   "fileUploader.uploadFromComputerReadError": "Citirea fișierului a eșuat, vă rugăm să încercați din nou.",
   "fileUploader.uploadFromComputerUploadError": "Încărcarea fișierului a eșuat, vă rugăm să încărcați din nou.",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "naviga",
   "imageInput.dropImageHere": "Trageți imaginea aici sau",
   "imageInput.supportedFormats": "Suportă PNG, JPG, JPEG, WEBP și GIF",

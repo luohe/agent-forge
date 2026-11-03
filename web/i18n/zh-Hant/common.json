@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "上傳 {{type}} 不能超過 {{size}}",
   "fileUploader.uploadFromComputerReadError": "檔案讀取失敗，請重試。",
   "fileUploader.uploadFromComputerUploadError": "檔案上傳失敗，請重新上傳。",
+  "home.welcome.subtitle": "從左側「AGENTS」建立或管理你的 Agent。",
+  "home.welcome.title": "歡迎回來",
   "imageInput.browse": "瀏覽",
   "imageInput.dropImageHere": "將您的圖片放在這裡，或",
   "imageInput.supportedFormats": "支援 PNG、JPG、JPEG、WEBP 和 GIF",

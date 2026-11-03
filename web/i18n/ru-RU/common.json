@@ -175,6 +175,8 @@
   "fileUploader.uploadFromComputerLimit": "Загрузка {{type}} не может превышать {{size}}",
   "fileUploader.uploadFromComputerReadError": "Чтение файла не удалось, пожалуйста, повторите попытку.",
   "fileUploader.uploadFromComputerUploadError": "Загрузка файла не удалась, пожалуйста, загрузите еще раз.",
+  "home.welcome.subtitle": "Head to \"AGENTS\" on the left to create or manage your agents.",
+  "home.welcome.title": "Welcome back",
   "imageInput.browse": "просмотр",
   "imageInput.dropImageHere": "Перетащите ваше изображение сюда или",
   "imageInput.supportedFormats": "Поддерживает PNG, JPG, JPEG, WEBP и GIF",
