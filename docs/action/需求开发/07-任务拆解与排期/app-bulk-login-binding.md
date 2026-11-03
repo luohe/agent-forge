@@ -1,6 +1,6 @@
 # App 级一键登录态授权 — 任务拆解与排期
 
-> 状态: 已确认 | 日期: 2026-11-03
+> 状态: 已完成 | 日期: 2026-11-03(M1-M6 全部完成并验收,见文末完成记录)
 
 ## 关联文档
 
@@ -220,3 +220,14 @@ dev/reformat && dev/ty-check
 - 远程 Service API 入口;`enabled_remote` UI 写入口
 - 异步化 bulk(Celery);scan 超预算另立需求
 - `scope='app'`;主动到期提醒;跨 App 一键;配置 versioning
+
+## 完成记录(2026-11-03)
+
+| 里程碑 | 提交 | 结果 |
+|---|---|---|
+| M1 | `78b4939f` | 配置表 + model + bulk_config_service,单测通过 |
+| M2 | `35b7ec5a` | 配置 GET/PUT console 端点,controller 测试通过 |
+| M3 | `8f6cccbf` | bulk_authorize 行分流/失败映射/SAVEPOINT 行隔离,单测通过 |
+| M4 | `6db2d4bc` | 一键授权 console 端点,错误翻译 + controller 测试通过 |
+| M5 | `70225221` | 前端入口 + 配置 Modal + 失败明细重试,i18n ×23,vp check 0 errors |
+| M6 | 本尾部记录随验收提交 | 后端 scoped 回归 148/148;浏览器烟测全链路通过(配置 404→PUT 200→POST 200 10/10→toast);PRD §7 全勾,证据见 [08-测试验收](../08-测试验收/app-bulk-login-binding.md) |
