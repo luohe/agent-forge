@@ -5,7 +5,7 @@
 ## 关联文档
 
 - 前置(登录链路): [agent-service-api](./agent-service-api.md)、[service-api-login-binding](./service-api-login-binding.md)(脱机登录态,与本需求用户态登录正交)
-- 决策记录: 未建(TRD 阶段产出)
+- 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率;其余 TRD 阶段产出)
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)
 - TRD: 未建(待 PRD 确认后补)
 - 外部参照: o2o/configcenter(NestJS) SSO 接入实现([auth.service.ts](../../../../o2o/configcenter/src/modules/auth/auth.service.ts) 同款协议)

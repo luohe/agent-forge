@@ -1,0 +1,73 @@
+# Console 京东 SSO 登录决策记录
+
+> 状态: 草稿 | 日期: 2026-10-31
+
+## 关联文档
+
+- 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
+- PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)
+
+---
+
+## 决策 1: ssa 验票频率 — callback 一次 + refresh 续期第二次,不做每请求验票
+
+### 背景与候选方案
+
+sso 接入的验票时机有三个可选位置,对应三类失效窗口:
+
+| 候选 | 做法 | ssa 调用成本 | 下线延迟(用户在 ssa 侧被停用 ERP 后多久失效) |
+|---|---|---|---|
+| A. 仅 callback 验一次 | callback 验票 → 签本地 access(60min)+ refresh(30d),refresh 不验 | 仅登录一次 | 在 refresh 有效内**最长 30 天** |
+| B. 每请求验票(configcenter 实现) | 全局 Guard 每请求 `verifyTicket` | 每 console API 一次调用,高频繁打 ssa | T+0 实时 |
+| C. callback 验一次 + refresh 续期点验第二次(选定) | 策略 A 基础上,`POST /console/api/refresh-token` 对 `provider="jd_sso"` 绑定的账号再验一次 | 每 60min 一次/人(access_token TTL) | **≈ access_token TTL = 60min** |
+
+### 官方 SSO SDK 3.0 的语义(决策的核心依据)
+
+官方 SDK 接入文档(`sso.properties` 配置项,见 PRD §1 背景)明示了官方并非"每请求真打 ssa":
+
+| 配置 | 默认 | 含义 |
+|---|---|---|
+| `sso.enableLocalCache` | true | ticket→用户信息本地缓存(官方不建议改) |
+| `sso.cacheTime` | **1800 秒(30 分钟)** | 本地缓存窗口 |
+| `sso.cacheSize` | 50000 | 缓存条数 |
+| `sso.enableDegrade` | true | ssa 故障时按缓存维持,不拒绝服务 |
+
+即官方选择本身就是"拦截器查缓存 + 30min 缓存 + 故障降级"——官方下线延迟承诺就是**缓存时长量级**而非 T+0;官方也接受 ssa 不可用时按缓存维持服务(fail-open),而非全线踢出用户。
+
+configcenter(我们唯一 o2o 参考实现)之所以真正做到"每请求真打 ssa",是因为它**没有本地 token 体系**,不具有代表性。它所在团队是内部小流量工具用户基数低(~几十人),勉强吃上高频繁调用;AgentForge 预期用户量级是它的 10 倍以上。
+
+### 选择:C 档(callback + refresh 续期点),选取理由
+
+1. **与官方语义等价**:用户下线延迟 = access_token TTL(60min) 在官方 cacheTime(30min) 同一个"分钟级"量级,对外行为差异不可感知。
+2. **做出 T+0 外部承诺的收益不足以让出成本**:多租户场景里"前员工还能用 60min "不是高风险前员工所在 tenant 内一定有租户管理员(w/TenantService)可以快速踢人;技术不应该承担组织管理职能。
+3. **热路径零额外调用**:只在低频续期点验,平均 p ≈ 每用户每小时 1 次,全体折算后对 ssa 服务的压力可以忽略;也不含 ssa 抖动 → 全站挂的强耦合。
+4. **架构后续好演进**:验证层是 `libs/jd_sso.py` 独立 Gateway,将来若安全审计明确要求 T+0 下线,同一 Gateway 可以被注入到 refresh-token 之外的另一个钩子点,不需要重构。
+
+### 具体行为(与 PRD FR-9/US-7 对应)
+
+- **触发**: `JD_SSO_ENABLED=true` AND 请求 account 存在 `provider="jd_sso"` 绑定
+- **ticket 存在且验票成功** → 照常签发新 access_token
+- **无 cookie 或 verify_ticket 返回 REQ_FLAG=false** → 401 + message `SSO 登录已过期,请重新登录`
+- **ssa 网络故障/超时** → **降级放行 + 告警**(fail-open,对齐官方 enableDegrade 语义);ssa 大面积故障期间用户仍可按 access_token TTL 60min 的粒度持续续期,不会被全站踢出
+
+### 非选择(B 档)为什么没选
+
+- 成本: console 前端一次页面加载并发 5+ API 请求,生产每用户每天 500+ 验票调用,用户基数翻倍后 ssa 侧可能触发频控或被官方团队约谈
+- 可用性: ssa 抖动 = dify 全站用户 API 请求全部失败,即使本地 token 依然有效;这与官方"enableDegrade 防抖动"意图背道而驰
+- 工程性: dify 已有 token/OAuth 体系,本 PRD 的一个核心设计约束就是"**零侵入 oauth.py/login.py 主链路**";B 档必须动主链路
+
+### 与触发器/Service API 登录态绑定的边界
+
+本决策解决的是**控制台用户在场登录**(agent 无关);Agent 运行时调第三方工具的登录态是另一条链路,见 [trigger-login-binding-decisions](./trigger-login-binding-decisions.md) 与需求池条目 [service-api-login-binding](../01-需求池/service-api-login-binding.md)。两套机制**弦绑一言不发**——sso 登录的用户 token 从不被 agent 复用。
+
+---
+
+## 遗留决策点(TRD 阶段产出)
+
+| # | 决策题 | 建议方向 | 状态 |
+|---|---|---|---|
+| D-2 | `RefreshTokenApi` 加 sso 分支时的异常表述形式,如何与水既有 `Unauthorized/AccountNotFoundError` 错误体系对齐 | 沿用 `UnauthorizedException` + message 参数 | TRD 阶段 |
+| D-3 | cookie 拒绝时 message 文案:用户是通过 sso 绑定过来的,前端提示应提示"请重新登录"还是"请走 sso" | 通用 message `SSO 登录已过期,请重新登录`,复用既有 message banner | TRD 阶段 |
+| D-4 | callback 里 state(invite_token)透传方式:ssa ReturnUrl 本身带 query 是否会被无剥 query 转发 | TRD 阶段实测测试;实测不通过则状态用 cookie 仅存 | TRD 阶段 |
+| D-5 | 生产域名是否当时同时上 dify.jd.com 和 h2o.jd.com(后续合并时机),还是第一期只 dify.jd.com | 本期仅 dify.jd.com;合并属部署层独立需求 | PRD §2 已决,TRD 读者不会改 |
+| D-6 | SystemFeature JSON 中除了 `enable_jd_sso_login` 是否还需要额外字段(如 `sso_login_button_label`)| 本期不加,i18n 固定文案,避免配置冗余 | TRD 阶段 |

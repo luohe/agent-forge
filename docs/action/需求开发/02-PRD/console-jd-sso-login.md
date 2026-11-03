@@ -5,7 +5,7 @@
 ## 关联文档
 
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
-- 决策记录: 未建(TRD 阶段产出)
+- 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率已定;遗留 D-2~D-6 TRD 阶段收敛)
 - TRD: 未建(待 PRD 确认后补)
 - 前置(账号生命周期): 上游 dify 既有 `api/controllers/console/auth/{login,oauth}.py` 与 `RegisterService/AccountService`,本 PRD 零改动复用
 - 前置(脱机登录态): [trigger-login-binding](./trigger-login-binding.md)、[login-state-forward](./login-state-forward.md)——解决"用户不在场"的运行时登录态,与本 PRD"用户在场"的控制台登录正交
@@ -25,7 +25,7 @@ AgentForge 面向京东内部用户。当前 dify 仅提供邮箱密码/验证�
 1. **dify 已有一套完整的账号/token 生命周期**:`_generate_account`(查/建/绑 Account + invite/banned/register 开关)与 `_redirect_with_console_session`(AccountService.login + 种 token cookie 三件套 + 302),见 [oauth.py:131-142](../../../api/controllers/console/auth/oauth.py) / [oauth.py:282-328](../../../api/controllers/console/auth/oauth.py)。**本需求不重建这套链路**,sso 只负责「把 ERP 身份翻译成 OAuthUserInfo 相同的形状」。
 2. **sso 协议比 OAuth 少一步**(无 authorization code):sso 回跳 dify 时不带 code,直接在 `.jd.com` 父域写好 `sso.jd.com` cookie;dify callback 立即读 cookie 验证。sso 回调 URL 即 dify 自己的 callback,不需要再做 code → token 交换。
 3. **AppKey/AppToken 是 JoyID 平台申请的应用凭证,不进代码库**:走 env(`JD_SSO_KEY/JD_SSO_TOKEN`),测试环境可用公用凭据(`test3/347c...`),与生产隔离。configcenter 同款做法(其凭证存 DUCC)。
-4. **不重复 configcenter 的"每请求在线验票"模式**:configcenter 无本地 token 体系,只好每个 API 请求都打一次 ssa;dify 有自己的 JWT 生命周期,sso 只在 callback 那一次验票,之后完全走本地 token——这是成本低、体验好的关键差异,也是选择"薄控制器复用 oauth 后半段"而非"动词级复刻 configcenter"的理由。
+4. **不照搬 configcenter 的"每请求在线验票"模式,但也不止步于"callback 验一次"**:configcenter 无本地 token 体系,只好每个 API 请求都打一次 ssa;dify 有自己的 JWT 生命周期,sso 在 callback 验票后,**后续续期点(refresh-token)做第二次在线验票**,其余时间走本地 token。官方 SSO SDK 3.0 的默认语义佐证该设计:拦截器每请求拦截但**本地缓存 30 分钟**(`sso.cacheTime=1800`)且**ssa 故障时本地降级**(`sso.enableDegrade=true`)——即官方下线延迟窗口就是"缓存时长量级"而非 T+0。dify 的 access_token TTL 60min 与官方 30min 同量级,等同对齐(见决策记录)。
 
 ## 2. 目标
 
@@ -59,12 +59,23 @@ AgentForge 面向京东内部用户。当前 dify 仅提供邮箱密码/验证�
 - D. 账号 `status=BANNED`:沿用 oauth.py 既有分支 → `/signin?message=Account is banned.`
 **验收**:四类失败都落到 `/signin?message=...` 统一错误页,不泄漏内部错误细节;验票失败有告警日志(不带明文 cookie)。
 
+4. **不照搬 configcenter 的"每请求在线验票"模式,但也不止步于"callback 验一次"**:configcenter 无本地 token 体系,只好每个 API 请求都打一次 ssa;dify 有自己的 JWT 生命周期,sso 在 callback 验票后,**后续续期点(refresh-token)做第二次在线验票**,其余时间走本地 token。官方 SSO SDK 3.0 的默认语义佐证该设计:拦截器每请求拦截但**本地缓存 30 分钟**(`sso.cacheTime=1800`)且**ssa 故障时本地降级**(`sso.enableDegrade=true`)——即官方下线延迟窗口就是"缓存时长量级"而非 T+0。dify 的 access_token TTL 60min 与官方 30min 同量级,等同对齐(见决策记录)。
+
 **US-6 开关关闭的部署行为不变**
+
 `JD_SSO_ENABLED=false`(默认)的部署:
 - 前端 `systemFeatures.enable_jd_sso_login === false` → signin 页面不渲染「京东 SSO 登录」按钮;
 - 后端 `/console/api/sso/login` 和 `/sso/callback` 被直接访问时返回 `400 SSO login is not enabled`;
 - 其他所有登录方式行为与 v1.9.0 上游逐字节一致。
 **验收**:这条是回归测试 case——把上游的邮箱/OAuth E2E 用例在 `JD_SSO_ENABLED=false` 下重跑一遍,零差异。
+
+**US-7 jd_sso 绑定用户的续期二次验票**
+
+李四 US-2 登录成功,access_token(60min)到期 → 前端自动调 `POST /console/api/refresh-token`。后端识别"这个 account 绑定了 `jd_sso`":
+- **sso cookie 仍存在且验票通过** → 照常签发新 access_token;
+- **sso cookie 不在或 verify_ticket 明确返回无效** → 401,前端跳 `/signin?message=SSO 登录已过期,请重新登录`;
+- **ssa 网络故障/超时**(5xx/超时/连接拒绝)→ 降级放行 + 告警日志(fail-open,对齐官方 SDK `enableDegrade=true` 语义)——ssa 大面积故障不应把全站用户踢出去。
+**验收**:邮箱/OAuth 账号(无 `jd_sso` 绑定)的 refresh 行为与上游逐字节一致;jd_sso 账号在上述三场景下表现如上。
 
 ## 4. 功能需求(Function Requirements)
 
@@ -195,7 +206,28 @@ withJdSso: 'Login with JD SSO',  // en-US
 - `open_id = sso.username.lower()`:sso 返回的 ERP pin 可能有大写(经典版文档明确提过"有些用户账号是大写的,如 BJCHYA"),统一小写化做规范化,避免 `ZhangSan`/`zhangsan` 变成两个账号
 - **不做** `LoginContext.getNick()` 的 nickname 绑定(长度/编码不稳定),email 是可信合并字段,openid 是稳定主键
 
-### FR-9 演进预留(成本≈0)
+### FR-9 续期二次验票(对齐官方 30min 缓存窗口)
+
+在 [api/controllers/console/auth/login.py](../../../api/controllers/console/auth/login.py) `RefreshTokenApi.post()` 末尾(签发新 token 之前)加一个可选分支:
+
+```
+触发条件(全部 AND):
+  - dify_config.JD_SSO_ENABLED
+  - 当前 account 存在 provider="jd_sso" 的 AccountIntegrate 绑定
+
+行为:
+  ticket = request.cookies.get(JD_SSO_COOKIE_NAME)
+  if not ticket: raise 401 SSO 登录已过期,请重新登录
+  try: verify_ticket(ticket, request.url)
+  except SsoTicketInvalidError: raise 401 SSO 登录已过期,请重新登录
+  except (SsoServiceError, httpx.Timeout, network errors):
+      log.level("warn")  # 降级放行 + 告警(fail-open,对齐官方 enableDegrade)
+      pass
+```
+
+**不触发本分支的账号**(邮箱密码/验证码/GitHub/Google):refresh 行为与上游逐字节一致。
+
+### FR-10 演进预留(成本≈0)
 
 为后续「合并到 h2o.jd.com 子路径」留的接口,**本期不写代码、只写约束**:
 
@@ -266,6 +298,8 @@ GET /sso/callback → verify_ticket 返回 REQ_FLAG=false
 | AC-10 | verify_ticket 超时(10s) | callback 返 302 message;不长时间挂起;告警触发 |
 | AC-11 | 邮箱密码登录 + sso 登录同一用户交替使用 | 都能正常登录到同一 Account(由 AccountIntegrate 联结) |
 | AC-12 | 单测覆盖 verify_ticket 签名 | 给定 token+ticket+time 与 configcenter 产出 sign 一致(字节相等) |
+| AC-13 | JD_SSO_ENABLED=true + jd_sso 绑定账号的 refresh-token | sso cookie 完好 → 照常签发;cookie 缺失/无效 → 401 `message=SSO 登录已过期,请重新登录`;ssa 网络故障 → 放行 + WARN 告警日志 |
+| AC-14 | JD_SSO_ENABLED=true + 邮箱密码账号(无 jd_sso 绑定)的 refresh-token | 无 sso cookie 也照常续期(不触发 sso 验票分支) |
 
 ## 8. 边界(Out of Scope)
 
@@ -320,7 +354,6 @@ GET /sso/callback → verify_ticket 返回 REQ_FLAG=false
 
 ## 相关决策
 
-本 PRD 仅引用两处上游决策,其余与具体技术选型有关的事项留到 ADR(`10-决策记录/console-jd-sso-login-decisions.md`,TRD 阶段产出):
-
-- **用户在场登录 ≠ 脱机登录态绑定**:本 PRD 只解决"用户在场通过浏览器登录 dify 自己";运行时(agent / tool 调第三方)需要的登录态见 [trigger-login-binding](./trigger-login-binding.md) 与 [service-api-login-binding](../01-需求池/service-api-login-binding.md)——两套机制**不共享凭证、不共享存储**,sso 登录的用户登录 token 本身**不**被 agent 复用。✅ 避免过度设计(用户已知 feedback: [Avoid overengineering security])
+- [决策 1: ssa 验票频率 — callback 一次 + refresh 续期第二次,不做每请求验票](../10-决策记录/console-jd-sso-login-decisions.md#决策-1-ssa-验票频率--callback-一次--refresh-续期第二次不做每请求验票)(对齐官方 SSO SDK 3.0 cacheTime=1800s + enableDegrade 语义)
+- **用户在场登录 ≠ 脱机登录态绑定**:本 PRD 只解决"用户在场通过浏览器登录 dify 自己";运行时(agent / tool 调第三方)需要的登录态见 [trigger-login-binding](./trigger-login-binding.md) 与 [service-api-login-binding](../01-需求池/service-api-login-binding.md)——两套机制**不共享凭证、不共享存储**,sso 登录的用户登录 token 本身**不**被 agent 复用。✅ 避免过度设计
 - **账号合并策略沿用上游 OAuth 语义**:openid-stable, email-fallback(见 [oauth.py:273-279](../../../api/controllers/console/auth/oauth.py) `_get_account_by_openid_or_email`)——不新发明身份方案
