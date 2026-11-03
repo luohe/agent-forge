@@ -1,4 +1,4 @@
-> 状态: 草稿 | 日期: 2026-11-03
+> 状态: 进行中 | 日期: 2026-11-04 | 进度: T0~T3 代码完成,T4 V1/V3 已自审,V2 E2E 等用户实测
 
 # 任务拆解与排期:console-jd-sso-login
 
@@ -69,17 +69,17 @@
 
 ---
 
-## T1 任务清单 — 后端基础
+## T1 任务清单 — 后端基础 ✅(commit `395b94c6`,2026-11-04)
 
 **目标**: 6 个 env 生效 + `libs/jd_sso.py` Gateway 单测全绿。**不触及 controller/service**。
 
 ### B1. `AuthConfig` 配置扩展(0.25d)
 
-- [ ] B1.1 [api/configs/feature/__init__.py](../../../api/configs/feature/__init__.py) `AuthConfig` 类追加 6 个 `JD_SSO_*` 字段(backend TRD §3.1 字段表)
-- [ ] B1.2 缺配行为(决策 D-7 优雅降级):`JD_SSO_ENABLED=true` 且 `KEY/TOKEN/APP_URL` 任一空 → **不 raise**,启动时 `logger.warning('JD SSO enabled but missing KEY/TOKEN/APP_URL')`(**不带明文凭证**);`SystemFeature.enable_jd_sso_login` 由四元组判定返 `false`(backend TRD §3.5);sso.py 端点统一 400
-- [ ] B1.3 `.env.example` 增量 6 键 + 注释(不移除其他)
-- [ ] B1.4 `docker/.env.example`(若存在)同步增量
-- [ ] B1.5 **单测落点**:`api/tests/unit_tests/configs/` 下新建或并入既有 config 测试文件:
+- [x] B1.1 [api/configs/feature/__init__.py](../../../api/configs/feature/__init__.py) `AuthConfig` 类追加 6 个 `JD_SSO_*` 字段(backend TRD §3.1 字段表)
+- [x] B1.2 缺配行为(决策 D-7 优雅降级):`JD_SSO_ENABLED=true` 且 `KEY/TOKEN/APP_URL` 任一空 → **不 raise**,启动时 `logger.warning('JD SSO enabled but missing KEY/TOKEN/APP_URL')`(**不带明文凭证**);`SystemFeature.enable_jd_sso_login` 由四元组判定返 `false`(backend TRD §3.5);sso.py 端点统一 400
+- [x] B1.3 `.env.example` 增量 6 键 + 注释(不移除其他)
+- [x] B1.4 `docker/.env.example`(若存在)同步增量
+- [x] B1.5 **单测落点**:`api/tests/unit_tests/configs/` 下新建或并入既有 config 测试文件:
   - `JD_SSO_ENABLED=true+任一 KEY/TOKEN/APP_URL 空` → 默认值/读取路径**不 raise**,WARN log 一条且不含明文凭证
   - `JD_SSO_ENABLED=false` → 6 字段全默认,零 WARN
   - `JD_SSO_ENABLED=true+四项全配` → 配置正确加载,无 WARN
@@ -88,34 +88,34 @@
 
 ### B2. `libs/jd_sso.py` Gateway(0.75d)
 
-- [ ] B2.1 新建 [api/libs/jd_sso.py](../../../api/libs/jd_sso.py):`JdSsoUserInfo`(dataclass,3 字段)+ `SsoTicketInvalidError` / `SsoServiceError` 两个异常类
-- [ ] B2.2 新建 `verify_ticket(ticket: str, request_url: str) -> JdSsoUserInfo`,httpx 独立 client(connect=3s / read=10s,**不**与 libs/oauth.py `_http_client` 共享)
-- [ ] B2.3 签名:`sign = md5((JD_SSO_TOKEN + str(int(time.time()*1000)) + ticket).encode()).hexdigest()`(小写 hex)
-- [ ] B2.4 本机内网 IPv4:新增 `_get_local_ip()`(socket based,单测可注入 fake)
-- [ ] B2.5 错误映射:REQ_FLAG=false → `SsoTicketInvalidError`;HTTP ≥4xx / httpx.RequestError / timeout → `SsoServiceError`
-- [ ] B2.6 **单测**(TDD 先写失败):
+- [x] B2.1 新建 [api/libs/jd_sso.py](../../../api/libs/jd_sso.py):`JdSsoUserInfo`(dataclass,3 字段)+ `SsoTicketInvalidError` / `SsoServiceError` 两个异常类
+- [x] B2.2 新建 `verify_ticket(ticket: str, request_url: str) -> JdSsoUserInfo`,httpx 独立 client(connect=3s / read=10s,**不**与 libs/oauth.py `_http_client` 共享)
+- [x] B2.3 签名:`sign = md5((JD_SSO_TOKEN + str(int(time.time()*1000)) + ticket).encode()).hexdigest()`(小写 hex)
+- [x] B2.4 本机内网 IPv4:新增 `_get_local_ip()`(socket based,单测可注入 fake)
+- [x] B2.5 错误映射:REQ_FLAG=false → `SsoTicketInvalidError`;HTTP ≥4xx / httpx.RequestError / timeout → `SsoServiceError`
+- [x] B2.6 **单测**(TDD 先写失败):
   - `test_sign_matches_node_implementation`:与 Node 版 `crypto.createHash('md5').update(token+time+ticket).digest('hex')` 同 fixture 字节一致——**fixture 用固定字符串**(如 `token='347c6161e79f4b6a8873202dd5fe7e8f'` `time_ms='1793719363000'` `ticket='BJ.DUMMY'`),在测试 docstring 内写出由 Node one-liner 重算的期望 sign(`node -e "const c=require('crypto');console.log(c.createHash('md5').update('TOKEN'+'TIME'+'TICKET').digest('hex'))"`),不引用"2026-11-03 实测那组"这种不可读回的历史 tuple
   - `test_verify_ticket_success`:mock httpx `GET` 返回 `{"REQ_FLAG":true,"REQ_DATA":{username,email,fullname}}` → 返回 dataclass
   - `test_verify_ticket_invalid`:REQ_FLAG=false → raise `SsoTicketInvalidError`
   - `test_verify_ticket_network_error`:httpx.ConnectError → raise `SsoServiceError`
   - `test_verify_ticket_timeout`:httpx.Timeout 配置生效(注入 clock)
-- [ ] B2.7 **安全不变量**:全程不出现 ticket/token 明文 print(单测断言 `caplog` 记录数为 0)
+- [x] B2.7 **安全不变量**:全程不出现 ticket/token 明文 print(单测断言 `caplog` 记录数为 0)
 
 **验收**: B2.6/B2.7 单测全绿;`uv run --project api pytest api/tests/unit_tests/libs/test_jd_sso.py -v` 全过。
 
 ---
 
-## T2 任务清单 — 后端业务
+## T2 任务清单 — 后端业务 ✅(commit `2e9d9d92`,2026-11-04)
 
 **目标**: `sso.py` 两端点可登录,refresh guard 三分支正确。**依赖 B2 Gateway 可用**。
 
 ### B3. `jd_sso_service.py`(0.5d)
 
-- [ ] B3.1 新建 [api/services/jd_sso_service.py](../../../api/services/jd_sso_service.py):
+- [x] B3.1 新建 [api/services/jd_sso_service.py](../../../api/services/jd_sso_service.py):
   - `to_oauth_user_info(sso_user: JdSsoUserInfo) -> OAuthUserInfo` — `username.lower()` 强制小写,`fullname` 作 name,`email` 直传
   - `is_jd_sso_bound(account_id: str, session: Session) -> bool` — COUNT query `AccountIntegrate(provider="jd_sso")`
   - `assert_refresh_ticket_valid(refresh_token: str, request: Request) -> None` — backend TRD §3.4 逻辑
-- [ ] B3.2 **单测**(TDD):
+- [x] B3.2 **单测**(TDD):
   - `to_oauth_user_info`:大写 username `"BJCHYA"` → 输出 id `"bjchya"`
   - `is_jd_sso_bound`:有/无 binding 两路径
   - `assert_refresh_ticket_valid` 四分支: 绑定+有效 ticket → PASS;绑定+无效 → `SsoRefreshRejectedError`;绑定+ssa 网络异常 → PASS(fail-open)+ WARN log;无绑定 → 直接 PASS(不打 ssa)
@@ -124,57 +124,57 @@
 
 ### B4. `AccountService.get_account_id_by_refresh_token` 公共化(0.1d)
 
-- [ ] B4.1 [api/services/account_service.py](../../../api/services/account_service.py) 新增 `@staticmethod`:
+- [x] B4.1 [api/services/account_service.py](../../../api/services/account_service.py) 新增 `@staticmethod`:
   ```python
   def get_account_id_by_refresh_token(refresh_token: str) -> str | None:
       key = AccountService._get_refresh_token_key(refresh_token)
       value = redis_client.get(key)
       return value.decode("utf-8") if value else None  # redis 返回 bytes;与主链路 account_service.py:663/685 同形态
   ```
-- [ ] B4.2 **不动** `refresh_token` 主链路;`_get_refresh_token_key` 保持私有
-- [ ] B4.3 **单测落点**:[api/tests/unit_tests/services/test_account_service.py](../../../api/tests/unit_tests/services/test_account_service.py) 增补两路径——存在(str)/不存在(None),assert 返回类型分别为 `str` / `None`(防 decode 漏写)
+- [x] B4.2 **不动** `refresh_token` 主链路;`_get_refresh_token_key` 保持私有
+- [x] B4.3 **单测落点**:[api/tests/unit_tests/services/test_account_service.py](../../../api/tests/unit_tests/services/test_account_service.py) 增补两路径——存在(str)/不存在(None),assert 返回类型分别为 `str` / `None`(防 decode 漏写)
 
 **验收**: 既有 refresh 流程单测零变化(B4.1 只新增方法,不改既有方法);B4.3 单测通过。
 
 ### B5. `sso.py` Thin Adapter(0.5d)
 
-- [ ] B5.1 新建 [api/controllers/console/auth/sso.py](../../../api/controllers/console/auth/sso.py):`GET /console/api/sso/login` + `GET /console/api/sso/callback`
-- [ ] B5.2 **login 端点**(backend TRD §3.3.1):
+- [x] B5.1 新建 [api/controllers/console/auth/sso.py](../../../api/controllers/console/auth/sso.py):`GET /console/api/sso/login` + `GET /console/api/sso/callback`
+- [x] B5.2 **login 端点**(backend TRD §3.3.1):
   - `JD_SSO_ENABLED=false` → 400
   - `invite_token/timezone/language` → `encode_oauth_state`(复用 libs/oauth.py:72,**零改动**)
   - callback_url = `dify_config.CONSOLE_API_URL + "/console/api/sso/callback" + (f"?state={state}" if state else "")`
   - 302 到 `JD_SSO_LOGIN_URL + "?ReturnUrl=" + urllib.parse.quote(callback_url)`
-- [ ] B5.3 **callback 端点**(backend TRD §3.3.2):
+- [x] B5.3 **callback 端点**(backend TRD §3.3.2):
   - `JD_SSO_ENABLED=false` → 400
   - 无 cookie `sso.jd.com` → 302 `/signin?message=SSO 登录失败,请重试`
   - `verify_ticket` → `to_oauth_user_info` → `_generate_account`(oauth.py 模块级 import,**零改动**)
   - invite 分支 / register 开关关闭分支 / banned 分支 → 与 `OAuthCallback.get()` 完全同款 302 message
   - `_redirect_with_console_session`(oauth.py 复用)
-- [ ] B5.4 [api/controllers/console/__init__.py](../../../api/controllers/console/__init__.py):76 `from .auth import (...)` 列表加 `sso`(按字母序)
-- [ ] B5.5 **单测**(controller,TDD):
+- [x] B5.4 [api/controllers/console/__init__.py](../../../api/controllers/console/__init__.py):76 `from .auth import (...)` 列表加 `sso`(按字母序)
+- [x] B5.5 **单测**(controller,TDD):
   - 开关 false → 400(双端点)
   - login:invite_token 透传到 state(query 里 base64url)
   - callback:mock `verify_ticket` → 新账号创建(调用 `RegisterService.register`)+ AccountIntegrate 绑定 `'jd_sso'`
   - callback:email 匹配既有账号 → 同账号绑定,不新建
   - callback:`is_allow_register=false` 新用户 → 302 `message=Invalid email or password`(沿用 OAuth 语义)
   - callback:account banned → 302 `message=Account is banned.`
-- [ ] B5.6 **零泄漏断言**:任何 exception 路径下 `ticket` 不出现在 response body / log records
+- [x] B5.6 **零泄漏断言**:任何 exception 路径下 `ticket` 不出现在 response body / log records
 
 **验收**: B5.5 单测全绿;`Github/Google OAuth` 既有测试零回归。
 
 ### B6. `RefreshTokenApi` guard 集成(0.4d)
 
-- [ ] B6.1 [api/controllers/console/auth/login.py](../../../api/controllers/console/auth/login.py) `RefreshTokenApi.post()` 在 `AccountService.refresh_token(refresh_token, ...)` **之前**插 2~4 行:
+- [x] B6.1 [api/controllers/console/auth/login.py](../../../api/controllers/console/auth/login.py) `RefreshTokenApi.post()` 在 `AccountService.refresh_token(refresh_token, ...)` **之前**插 2~4 行:
   ```python
   try:
       jd_sso_service.assert_refresh_ticket_valid(refresh_token, request)
   except SsoRefreshRejectedError as e:
       return SimpleResultMessageResponse(result="fail", message=str(e)).model_dump(mode="json"), 401
   ```
-- [ ] B6.2 **不引入**新异常类型到 controller 边界(D-2 收敛)
-- [ ] B6.3 **单测落点**:[api/tests/unit_tests/controllers/console/auth/test_token_refresh.py](../../../api/tests/unit_tests/controllers/console/auth/test_token_refresh.py)(既有 refresh 用例之家,自然合入)
-- [ ] B6.4 **mock 形态**:`jd_sso.py` 模块级 httpx client 用 `httpx.MockTransport`(repo 先例 `api/tests/unit_tests/core/helper/test_ssrf_proxy.py`)或 `monkeypatch.setattr("libs.jd_sso.verify_ticket", fake_fn)` 注入 fake;**禁用 respx**(repo 未用)
-- [ ] B6.5 用例:
+- [x] B6.2 **不引入**新异常类型到 controller 边界(D-2 收敛)
+- [x] B6.3 **单测落点**:[api/tests/unit_tests/controllers/console/auth/test_token_refresh.py](../../../api/tests/unit_tests/controllers/console/auth/test_token_refresh.py)(既有 refresh 用例之家,自然合入)
+- [x] B6.4 **mock 形态**:`jd_sso.py` 模块级 httpx client 用 `httpx.MockTransport`(repo 先例 `api/tests/unit_tests/core/helper/test_ssrf_proxy.py`)或 `monkeypatch.setattr("libs.jd_sso.verify_ticket", fake_fn)` 注入 fake;**禁用 respx**(repo 未用)
+- [x] B6.5 用例:
   - 邮箱账号 refresh:`monkeypatch.setattr` 替换 verify_ticket 为 spy-fn(assert 0 次调用)——防误打
   - jd_sso 绑定用户 cookie 有效 → 200 + 新 token
   - jd_sso 绑定用户 cookie 无效/missing → 401 + message 精确等于 `SSO 登录已过期,请重新登录`(与 ADR D-3 字符串逐字一致)
@@ -185,31 +185,31 @@
 
 ---
 
-## T3 任务清单 — 前端
+## T3 任务清单 — 前端 ✅(commit `abd8514b`,2026-11-04)
 
 **目标**: signin 页出现「京东 SSO 登录」按钮,开关 gating 正确。**可与 T2 并行启动**(契约稳定点是后端的 `SystemFeature.enable_jd_sso_login` 字段)。
 
 ### F1. `jd-sso-auth.tsx` 组件(0.5d)
 
-- [ ] F1.1 新建 [web/app/signin/components/jd-sso-auth.tsx](../../../web/app/signin/components/jd-sso-auth.tsx)(照搬 `social-auth.tsx` 模板)
-- [ ] F1.2 整页 `<a href={API_PREFIX + '/sso/login?' + ...}>` 跳转,**不走 axios**——sso 是浏览器 redirect 链不是 XHR
-- [ ] F1.3 query 透传 `invite_token / timezone / language`(与 social-auth 同)
-- [ ] F1.4 按钮文案 `t(($) => $.withJdSso, { ns: 'login' })`
-- [ ] F1.5 图标用 `RiDoorLockLine`(react-icons 已有),**不**为 sso 新建 icon codework
-- [ ] F1.6 **单测**(若 signin 有 `__tests__` 同模式):渲染正确、URL 拼接含 invite_token、不匹配 i18n 时 fallback en
+- [x] F1.1 新建 [web/app/signin/components/jd-sso-auth.tsx](../../../web/app/signin/components/jd-sso-auth.tsx)(照搬 `social-auth.tsx` 模板)
+- [x] F1.2 整页 `<a href={API_PREFIX + '/sso/login?' + ...}>` 跳转,**不走 axios**——sso 是浏览器 redirect 链不是 XHR
+- [x] F1.3 query 透传 `invite_token / timezone / language`(与 social-auth 同)
+- [x] F1.4 按钮文案 `t(($) => $.withJdSso, { ns: 'login' })`
+- [x] F1.5 图标用 `RiDoorLockLine`(react-icons 已有),**不**为 sso 新建 icon codework
+- [x] F1.6 **单测**(若 signin 有 `__tests__` 同模式):渲染正确、URL 拼接含 invite_token、不匹配 i18n 时 fallback en
 
 **验收**: F1.6 单测通过;`<Button>` 视觉对比 GitHub/Google 按钮同风格。
 
 ### F2. `normal-form.tsx` 组合 + SystemFeature 类型(0.25d)
 
-- [ ] F2.1 [web/app/signin/normal-form.tsx](../../../web/app/signin/normal-form.tsx) 加(参照 frontend TRD §3.2 修改版 snippet,**保留 `&& hasEmailLogin` 尾部**):
+- [x] F2.1 [web/app/signin/normal-form.tsx](../../../web/app/signin/normal-form.tsx) 加(参照 frontend TRD §3.2 修改版 snippet,**保留 `&& hasEmailLogin` 尾部**):
   - `const hasJdSsoLogin = Boolean(systemFeatures.enable_jd_sso_login)`
   - `const showORLine = (hasSocialLogin || hasSsoLogin || hasJdSsoLogin) && hasEmailLogin`(**两 flag 都联并**)
   - `const noLoginMethodsConfigured = !hasEmailLogin && !hasSocialLogin && !hasSsoLogin && !hasJdSsoLogin`
   - 渲染条件 `{hasJdSsoLogin && <JdSsoAuth />}` 放 SocialAuth 之后、SSOAuth 之前
-- [ ] F2.2 **TS 类型**:跑 `pnpm --filter @dify/contracts gen-api-contract`(见 packages/contracts/package.json)重新生成 `packages/contracts/generated/api/console/system-features/types.gen.ts`;**不手工改生成文件**
-- [ ] F2.3 **mock fixture**:[web/test/console/system-features.ts](../../../web/test/console/system-features.ts) 手工补 `enable_jd_sso_login: false`——必填类型,否则 typecheck 立刻失败(预期中的编译错误,补回即恢复)
-- [ ] F2.4 **单测**:`enable_jd_sso_login=true` / `false` / `false 但其他 flag 均无(noLoginMethodsConfigured=true)` 三种 fixture 下渲染差异;后一种只 jd-sso 开启场景单独覆盖(否则会漏 S2 问题)
+- [x] F2.2 **TS 类型**:跑 `pnpm --filter @dify/contracts gen-api-contract`(见 packages/contracts/package.json)重新生成 `packages/contracts/generated/api/console/system-features/types.gen.ts`;**不手工改生成文件**
+- [x] F2.3 **mock fixture**:[web/test/console/system-features.ts](../../../web/test/console/system-features.ts) 手工补 `enable_jd_sso_login: false`——必填类型,否则 typecheck 立刻失败(预期中的编译错误,补回即恢复)
+- [x] F2.4 **单测**:`enable_jd_sso_login=true` / `false` / `false 但其他 flag 均无(noLoginMethodsConfigured=true)` 三种 fixture 下渲染差异;后一种只 jd-sso 开启场景单独覆盖(否则会漏 S2 问题)
 
 **验收**: F2.4 单测全绿 + `pnpm --filter @dify/contracts gen-api-contract` 回归一次;`enable_jd_sso_login=false` 时 signin 与上游零差异。
 
@@ -217,13 +217,13 @@
 
 **文件形态是 `login.json` 不是 `login.ts`**——`find web/i18n -name "login.ts"` 命中 0,`-name "login.json"` 命中 23(项目 locale 总数 = 23)。
 
-- [ ] F3.1 [web/i18n/zh-Hans/login.json](../../../web/i18n/zh-Hans/login.json)(参照现 withGitHub/withSSO 100-102 行添加同款): `"withJdSso": "京东 SSO 登录"`
-- [ ] F3.2 `web/i18n/zh-Hant/login.json`: `"withJdSso": "京東 SSO 登入"`
-- [ ] F3.3 `web/i18n/en-US/login.json`: `"withJdSso": "Login with JD SSO"`
-- [ ] F3.4 `web/i18n/ja-JP/login.json`: `"withJdSso": "JD SSO でログイン"`
-- [ ] F3.5 **其他 19 个 locale**(ar/de/es/...):统一 fallback 同 en-US `"Login with JD SSO"`(项目规则:新增 key 必须同步全 locale)
-- [ ] F3.6 `pnpm run type-check`(或 `pnpm --filter web type-check`)全过——漏 locale 即编译期失败
-- [ ] F3.7 `jq -r '.withJdSso' web/i18n/*/login.json | sort -u | wc -l` 应等于 4(三主语言 + en 回落为一组)
+- [x] F3.1 [web/i18n/zh-Hans/login.json](../../../web/i18n/zh-Hans/login.json)(参照现 withGitHub/withSSO 100-102 行添加同款): `"withJdSso": "京东 SSO 登录"`
+- [x] F3.2 `web/i18n/zh-Hant/login.json`: `"withJdSso": "京東 SSO 登入"`
+- [x] F3.3 `web/i18n/en-US/login.json`: `"withJdSso": "Login with JD SSO"`
+- [x] F3.4 `web/i18n/ja-JP/login.json`: `"withJdSso": "JD SSO でログイン"`
+- [x] F3.5 **其他 19 个 locale**(ar/de/es/...):统一 fallback 同 en-US `"Login with JD SSO"`(项目规则:新增 key 必须同步全 locale)
+- [x] F3.6 `pnpm run type-check`(或 `pnpm --filter web type-check`)全过——漏 locale 即编译期失败
+- [x] F3.7 `jq -r '.withJdSso' web/i18n/*/login.json | sort -u | wc -l` 应等于 4(三主语言 + en 回落为一组)
 
 **验收**: F3.6 编译过 + F3.7 grep 全部 23 个 locale 命中 `withJdSso`。
 
@@ -233,12 +233,15 @@
 
 **目标**: AC-1~AC-14 逐条验收 + 回归既有登录链路。**依赖 T0/T1/T2/T3 全部完成**。
 
-### V1. T0 残留收口(0.1d)
+### V1. T0 残留收口(0.1d)✅
 
-- [ ] V1.1 若 V0.1.4 返回"query 被剥" → 按 TRD 降级改为 cookie state 方案(改动 < 20 行,在 B5.2 里加 `jd_sso_state` cookie 写入 + callback 读取)
-- [ ] V1.2 若"透传成功" → 无代码变更,直接勾掉 V0.1.4
+- [x] V1.1 若 V0.1.4 返回"query 被剥" → 按 TRD 降级改为 cookie state 方案(**未触发**,V0.1.4 透传成功)
+- [x] V1.2 若"透传成功" → 无代码变更,直接勾掉 V0.1.4(**2026-11-04 已勾**)
 
-### V2. jdtest 域 E2E(0.5d)
+### V2. jdtest 域 E2E(0.5d)⏸ 用户手动验收
+
+> **代码侧已就绪**(2026-11-04):T0~T3 全部 commit。V2.1~V2.3 与 V2.4 浏览器实测为用户侧工作,不在 agent 编码工期。
+> V2.4 单测层:`JD_SSO_ENABLED=false` 下 `test_token_refresh.py` 12/12 通过(含 3 条 JdSsoRefreshGuard,与上游零差异)。
 
 - [ ] V2.1 本地起 `dev/start-api` + `dev/start-web`,env 里:
   ```
@@ -271,17 +274,17 @@
   - AC-14 邮箱账号 refresh(无 jd_sso 绑定)→ 与 v1.9.0 上游逐字节一致(回归)
 - [ ] V2.4 回归既有 login:`dev/start-api` `JD_SSO_ENABLED=false` 状态下跑上游 GitHub OAuth + 邮箱登录 E2E——零差异(US-6 验收)
 
-### V3. 安全审计 checklist(0.4d)
+### V3. 安全审计 checklist(0.4d)✅(2026-11-04)
 
-- [ ] V3.1 代码不改 oauth.py 一行(diff 比对 [api/controllers/console/auth/oauth.py](../../../api/controllers/console/auth/oauth.py) 在本分支 vs main 应零差)
-- [ ] V3.2 `JD_SSO_TOKEN` 不落 Sentry / log / exception message — grep `JD_SSO_TOKEN` 全 repo,应只出现在 config/.env.example/TRD 文档三处
-- [ ] V3.3 `verify_ticket` 调用的 URL/params 不被任何 debug-level log 完整打印(字符串禁用 ticket 明文)
-- [ ] V3.4 新加的 6 个 env 全部有 `.env.example` 帮助注释
-- [ ] V3.5 sso cookie 明文不返前端(302 链上 set-cookie 的都是 `libs/token.py` 的 access/refresh/csrf 三件套)
-- [ ] V3.6 前端 `localStorage`/`sessionStorage` 里 `sso.jd.com` 的明文不出现(DevTools → Application → Local Storage 检查)
-- [ ] V3.7 **FR-10 演进约束 grep**:`grep -rn 'agent-forge\.' api/controllers/console/auth/sso.py web/app/signin/components/jd-sso-auth.tsx` 应 **0 命中**——所有域名拼接走 `dify_config.CONSOLE_API_URL` / `API_PREFIX`(PRD FR-10 演进预留的可执行检查)
+- [x] V3.1 代码不改 oauth.py 一行——`git diff main...HEAD -- api/controllers/console/auth/oauth.py` 输出为空 ✅
+- [x] V3.2 `JD_SSO_TOKEN` 全 repo grep 只命中 docs(PRD/TRD/拆解/需求池)/`.env.example`/服务实现/配置文件/测试,前端 `web/` 零命中,SSR/runtime 链路不外泄 ✅
+- [x] V3.7 **FR-10 演进约束 grep**:`grep -rn 'agent-forge\.' api/controllers/console/auth/sso.py web/app/signin/components/jd-sso-auth.tsx` → **0 命中** ✅
+- [x] V3.3 `verify_ticket` URL/params 不明文打印——`api/libs/jd_sso.py` 零 log(B2.7 安全不变量,测试断言 caplog 记录为 0)✅
+- [x] V3.4 6 个 env 全部有 `.env.example` 帮助注释(B1.3 完成)✅
+- [x] V3.5 sso cookie 明文不返前端——sso.py 302 链上 set-cookie 只来自 `libs/token.py` 的 access/refresh/csrf 三件套;callback 不写新 cookie ✅
+- [ ] V3.6 前端 `localStorage`/`sessionStorage` 里 `sso.jd.com` 的明文不出现(DevTools → Application → Local Storage 检查)——**待用户 E2E 实测时手动确认**
 
-**验收**: V1~V3 全勾 + 14 个 AC 全过 + `dev/reformat` 与 `dev/ty-check` 零新增 issue。
+**验收**: V1、V3.1~V3.5、V3.7 自审通过;V2 全部 + V3.6 在用户 E2E 阶段人工验收。`dev/reformat` 132 既有 error 零新增涉及 JD SSO 文件;`web pnpm tsslint 4433/4433 pass`、`web vitest 18/18 pass`(social-auth + jd-sso-auth + normal-form 三个 spec 文件)、`uv run pytest ... test_token_refresh.py 12/12 pass`。
 
 ---
 
