@@ -337,6 +337,24 @@ def bulk_authorize(
 
 ---
 
+## 决策 11【已定稿,2026-11-03,v2.2 修订】:⚙ 设置入口外置 + 主按钮按已保存行级设置直接执行;行级设置持久化浏览器 localStorage(纯客户端便利态)
+
+**背景**:v2 选择式弹窗(决策 8.3)让每次授权都必须经历「打开弹窗 → 核对/调整 → 提交」三步。用户明确提出:「现在每次都需要打开弹窗,能否在按钮上左边弄一个设置按钮,只有点击设置的时候再弹窗;如果直接点击按钮,就用设置的值直接授权」——高频授权场景要求一步直达,弹窗退化为修改设置时才出现。
+
+**决策**:
+
+1. **入口形态**:access 页入口拆为「⚙ 设置按钮 + 一键授权主按钮」。⚙ 始终打开选择式弹窗(行勾选/行级策略只在弹窗内修改,行为与决策 8.3 一致);主按钮按"上次弹窗提交时保存的行级设置"直接发 POST,不再弹窗。**收回决策 8.3 的「按钮 → 选择式授权弹窗」单一形态**,弹窗语义从「授权动作本体」改为「授权设置的编辑器」。
+2. **行级设置持久化浏览器 localStorage**:`bulk-login-binding:authorize-settings` 单 key、按 App 分层,值 = 全量行草稿(`rowKey → {selected, policy, customDays}`,rowKey = `scope_type:scope_id:tool_id:registered_domain`);foxact `createLocalStorageState` 为唯一读写边界(oxlint 禁裸 `window.localStorage`),读侧条目级形状校验(policy ∈ {follow_cookie, custom_days},customDays 整数 1..90,损坏条目丢弃,全部损坏视同"从未设置")。**这是纯客户端便利态,不是权威配置**——权威行级策略仍在各行 binding 上(决策 8.1 不变);localStorage 丢失/换浏览器/清缓存仅退化为打开设置弹窗重新选择,无正确性风险。`app_login_binding_bulk_config` 表保持决策 8.2 的冻结状态,**不为行级设置回表**。
+3. **写入时机**:弹窗提交成功(含部分失败)后,把全量行草稿(**含去勾项**)一次性覆盖写入该 App 命名空间;整体失败不落盘(失败尝试不污染下次直达行为)。弹窗打开时以已保存设置回灌(勾选与策略以设置为准,无设置行维持 binding 回源默认)。
+4. **直达门禁(全部本地判定,不通过则回退打开设置弹窗)**:无设置、全部去勾、选中行天数非法、eligibility 取数失败。取数在途(进入页面后的首击常撞上 eligibility 查询未完成)**不是失败信号**——挂起本次执行(按钮 loading),查询就绪后自动按设置执行,失败即时回退弹窗,避免首击总被弹窗打断。
+5. **saved 与行当前数据冲突的收敛**:saved `follow_cookie` 在授权时失去可选性(如 forward 行自然寿命变不可得)→ 收敛 `custom_days`;`custom_days` 无可用天数 → 回退默认值 30;弹窗与主按钮共用同一 `resolveRowDraft` 规则(authorizable-rows.ts),保证两处行为一致。
+
+**理由**:行级设置的"权威"与"便利"分离——权威在 binding(决策 8.1),便利在 localStorage;弹窗提交即持久化,Durable storage 上的缺失不构成任何服务面/数据面风险,同时避免了为纯前端便利态扩 app 级配置表(决策 8.2 冻结边界不破)。直达门禁确保任何"用户没确认过的行集合"都不会静默发出 —— 这与决策 8.3 引入弹窗的初衷(让用户看见行、显式选择)不冲突,因为直达时跑的行集合恰是用户上一次在弹窗里显式提交过的。
+
+**后果**:TRD 前端 §10、任务拆解 T8 按 v2.2 修订;契约/后端不变(零 API 变更);i18n ×23 增 `settingsButton.label/tooltip`。localStorage Schema version=1,未来如增字段(如行排序、备注)以新 ADR 演进版本号。
+
+---
+
 ## 与其他 ADR 的关系
 
 - 决策 1 **呼应** [service-api-login-binding-decisions](./service-api-login-binding-decisions.md) 决策 1/决策 9 的边界,不开 `scope='app'`;
@@ -344,4 +362,5 @@ def bulk_authorize(
 - 决策 4(修订后)、决策 6、决策 7 是本需求的**增量决策**,不反向修订任何既有 ADR;
 - 决策 8 收回决策 4 的「按钮纯触发零弹窗」与决策 6 的 app 级过期策略字段(policy 回源行级 binding),决策 9 放开决策 7 的 `enabled_remote` 只读限制;两条同属 2026-11-03 v2 用户确认修订;
 - 决策 10 收窄决策 8.4 的置灰口径(exchange 行乐观放开 follow_cookie),降级语义依赖 trigger-login-binding / service-api-login-binding 共用的捕获层 `_parse_captures` 既有兜底机制,不反向修订两者 ADR;
+- 决策 11 收回决策 8.3 的「按钮 → 选择式授权弹窗」单一形态(弹窗降级为设置编辑器,主按钮按保存设置直达),并引入 localStorage 行级设置这一纯客户端便利态;不影响决策 8.1(策略权威仍在行 binding)与决策 8.2(配置表冻结);
 - 未来远程赋权 Service API 端点落地时,另立 ADR 协商"远程鉴权 / API key / cookies 字段协议",本 ADR 不展开。

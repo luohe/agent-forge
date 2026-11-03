@@ -242,6 +242,22 @@ dev/reformat && dev/ty-check
 
 **Commit**:`feat(app-bulk-login-binding): M7 v2 行级策略 + 选择式授权弹窗`
 
+## T8 — M8 v2.2:⚙ 设置入口外置 + 主按钮按已保存设置直接执行(2026-11-03)
+
+**依据**:ADR 决策 11;PRD §13;TRD frontend §10。
+
+**前端**(纯前端里程碑,零 API 变更):
+- `BulkAuthorizeButton` 重构:⚙ 设置按钮(始终开弹窗)+ 主按钮直达;props 收敛为 `{appId, onOpenSettings, onSubmitted}`;
+- 新增 `settings-store.ts`(foxact localStorage 边界,条目级校验)、`authorizable-rows.ts`(共享取数/draft)、`use-bulk-authorize-runner.ts`(POST+toast 收敛);
+- 弹窗:打开按已保存设置回灌;提交成功全量草稿(含去勾)落盘,整体失败不落盘;
+- 直达门禁 + pendingRun 首击竞态挂起(就绪自动跑/失败回退弹窗);
+- i18n ×23 增量 `settingsButton.label/tooltip`;
+- spec:button 9 例 + settings-store 6 例 + modal +3 例。
+
+**验收命令**:`npx vitest run features/agent-v2/agent-detail/access/components/bulk-login-binding`(31/31)+ `npx vp check <dir>`(0 errors);浏览器烟测:保存设置 → 冷缓存首击主按钮 → 挂起自动 POST 10/10 零弹窗;⚙ → 弹窗按保存值回灌。
+
+**Commit**:`feat(app-bulk-login-binding): M8 v2.2 ⚙ 设置入口外置 + 主按钮按已保存设置直接执行`
+
 ## 完成记录
 
 | 里程碑 | 提交 | 结果 |
@@ -253,3 +269,4 @@ dev/reformat && dev/ty-check
 | M5 | `70225221` | 前端入口 + 配置 Modal + 失败明细重试,i18n ×23,vp check 0 errors |
 | M6 | `0c627815` | 回归 148/148 + 浏览器烟测全链路 + PRD §7 全勾 |
 | M7 | `f48d0668` | v2 行级策略 + 选择式授权弹窗 + 配置端点缩容;v2.1 exchange 乐观放开(1 天兜底);远程开关 UI 隐藏。后端 146 + 前端 71 测试全绿;浏览器烟测 POST 10/10 成功、行级策略独立、APM 行精确 +3d、exchange 行真实寿命胜出 |
+| M8 | `f2771578` | v2.2 ⚙ 设置入口外置 + 主按钮按保存设置直达;localStorage 行级设置(纯客户端便利态,配置表冻结不动);首击竞态挂起自动执行。前端 31 测试全绿,vp check 0 errors;冷缓存烟测主按钮直达 POST 10/10 零弹窗 |

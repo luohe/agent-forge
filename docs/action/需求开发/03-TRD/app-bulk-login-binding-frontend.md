@@ -342,3 +342,14 @@ M5 已验收。本节覆盖 v2 前端变化,与上文冲突处以本节为准:
 2. **行内降级提示**:选中 follow_cookie 的 exchange 行下方显示 caption `authorizeModal.followCookieDegradedHint`(选中 custom_days 或 radio 置灰行不显示):「该应用的 Cookie 有效期需在授权时确定;若目标站未提供有效期,将自动按 1 天设置」(兜底天数 2026-11-03 用户确认为 1 天)。
 3. 后端降级接线(捕获层 `default_ttl_seconds`:follow_cookie 1 天兜底 / custom_days 以用户天数兜底)见后端 TRD §5.5 v2.1 补充与 ADR 决策 10。
 4. **「启用远程渠道」开关暂时隐藏(2026-11-03 需求方要求)**:§8.4 的弹窗内置开关从 UI 移除——远程通路尚未落地,占位开关先不暴露;`GET/PUT login-binding-bulk-config` 端点、`useBulkLoginBindingConfig`/`useUpsertBulkLoginBindingConfig` hook 与 i18n key 全部保留,弹窗也不再发 GET。恢复时从 git 历史找回开关块即可,无需新需求。
+
+## 10. v2.2 修订(2026-11-03,随 ADR 决策 11)
+
+1. **入口拆分为 ⚙ + 主按钮**(`BulkAuthorizeButton` 重构):⚙(secondary,`i-ri-settings-3-line`)始终打开选择式弹窗;主按钮有已保存行级设置即按设置直接 `POST {items}`,不再弹窗。§8.1 的「点主按钮 → 弹窗」改为「⚙ → 弹窗;主按钮 → 直达」。
+2. **行级设置持久化**(`settings-store.ts` 新增):foxact `createLocalStorageState`(oxlint 禁裸 `window.localStorage`),key `bulk-login-binding:authorize-settings`,blob `{version:1, byApp:{appId:{rowKey:{selected,policy,customDays}}}}`;读侧 `parseStoredEntry` 条目级校验(policy 枚举、customDays 整数 1..90),损坏条目丢弃、全部损坏 → `undefined`(按钮据此回退弹窗)。`useBulkAuthorizeSettings(appId)` 返回 `ReadonlyMap` 或 `undefined`;`useSaveBulkAuthorizeSettings()` 整组覆盖写该 App 命名空间,存储异常静默失败。
+3. **共享取数与草稿规则**(`authorizable-rows.ts` 新增):`useAuthorizableRows(appId,{enabled})` 聚合 service_api + trigger eligibility(service_api 行在前,trigger 行按 `useAppTriggers` 顺序),弹窗 `enabled=open` 懒加载、主按钮 `enabled=true` 常驻共用 query 缓存;`ready = 全部查询 data !== undefined`,`loadFailed = 任一 isError`。`initialDraft`(回源 binding)、`resolveRowDraft`(saved 优先;follow_cookie 失去可选性 → custom_days;天数缺失回退 30)、`rowItemsOf`、`draftedRowsFor` 为弹窗与按钮共同的收敛点 —— 两处行为一致性靠单一模块保证。
+4. **执行收敛**(`use-bulk-authorize-runner.ts` 新增):`runner.run(items)` = POST + toast(success/partial/allFailed/forbidden/wire message 透传),返回 `{result, policyChoices}` 或 `null`(整体失败);弹窗提交与按钮直达共用。
+5. **弹窗变化**:表单初始值以对齐规则合并(`resolveRowDraft(row, savedSettings.get(rowKey))`)——已保存设置覆盖 binding 回源;提交成功后全量行草稿(含去勾项)落盘,整体失败不落盘;提交按钮计数与空态/校验行为不变。
+6. **直达门禁与首击竞态**:主按钮点击时 `!settings` → 弹窗;`!ready && !loadFailed` → `pendingRun` 挂起(按钮 loading),`useEffect` 监听查询终局——就绪自动 `runWithSettings()`、失败 `failPendingRun()` 回退弹窗;`ready` 时立即执行。`runWithSettings`/`failPendingRun` 统一以异步回调清算挂起态(setState 不进 effect 同步路径,`eslint-react/set-state-in-effect` 合规;入口清 pending 即重入保护,`rows` 每渲染新 identity 不会引发重复 POST)。⚙ 点击同步清挂起,避免弹窗提交与挂起执行双发。
+7. **i18n ×23 增量**:`agentDetail.access.bulkLoginBinding.settingsButton.label` / `.tooltip`(zh-Hans「一键授权设置」/直达语义说明;zh-Hant/ja-JP 本地化,其余 en-US 打底)。
+8. **测试**:`bulk-authorize-button.spec.tsx`(9 例:⚙ 开弹窗/无设置回退/取数中挂起后自动执行含去勾/取数失败即回退/等待期间失败回退/直达 items 映射/follow→custom 收敛/全去勾回退/runner null 不回传)、`settings-store.spec.ts`(6 例:无存档/合法 Map 化/JSON 损坏/版本不识别/条目清洗/save→读回链路 + App 隔离)、弹窗 spec +3(设置回灌覆盖 binding/提交成功全量落盘/整体失败不落盘)。共 31 例全绿,`vp check` 0 errors。
