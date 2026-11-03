@@ -99,5 +99,6 @@
   "welcome": "👋 مرحبًا! يرجى تسجيل الدخول للبدء.",
   "withGitHub": "المتابعة مع GitHub",
   "withGoogle": "المتابعة مع Google",
+  "withJdSso": "تسجيل الدخول عبر JD SSO",
   "withSSO": "المتابعة مع SSO"
 }

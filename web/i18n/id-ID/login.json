@@ -99,5 +99,6 @@
   "welcome": "👋 Selamat datang di Dify, silakan login untuk melanjutkan.",
   "withGitHub": "Lanjutkan dengan GitHub",
   "withGoogle": "Lanjutkan dengan Google",
+  "withJdSso": "Masuk dengan JD SSO",
   "withSSO": "Lanjutkan dengan SSO"
 }

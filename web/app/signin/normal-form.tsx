@@ -13,6 +13,7 @@ import { invitationCheck } from '@/service/common'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 import Loading from '../components/base/loading'
+import JdSsoAuth from './components/jd-sso-auth'
 import MailAndCodeAuth from './components/mail-and-code-auth'
 import MailAndPasswordAuth from './components/mail-and-password-auth'
 import SocialAuth from './components/social-auth'
@@ -76,6 +77,7 @@ function NormalForm() {
   )
   const hasSocialLogin = systemFeatures.enable_social_oauth_login
   const hasSsoLogin = Boolean(systemFeatures.sso_enforced_for_signin)
+  const hasJdSsoLogin = Boolean(systemFeatures.enable_jd_sso_login)
   const hasEmailCodeLogin = systemFeatures.enable_email_code_login
   const hasEmailPasswordLogin = systemFeatures.enable_email_password_login
   const hasEmailLogin = hasEmailCodeLogin || hasEmailPasswordLogin
@@ -86,9 +88,9 @@ function NormalForm() {
       : selectedAuthType === 'code' && hasEmailCodeLogin
         ? 'code'
         : defaultAuthType
-  const showORLine = (hasSocialLogin || hasSsoLogin) && hasEmailLogin
+  const showORLine = (hasSocialLogin || hasSsoLogin || hasJdSsoLogin) && hasEmailLogin
   const noLoginMethodsConfigured =
-    !hasSocialLogin && !hasEmailCodeLogin && !hasEmailPasswordLogin && !hasSsoLogin
+    !hasSocialLogin && !hasEmailCodeLogin && !hasEmailPasswordLogin && !hasSsoLogin && !hasJdSsoLogin
   const allMethodsAreDisabled = noLoginMethodsConfigured || isInviteCheckError
   const shouldRedirectLoggedInUser = isLoggedIn && (!isInviteLink || isInvitationForCurrentAccount)
   const isLoading =
@@ -216,6 +218,7 @@ function NormalForm() {
         <div className="relative">
           <div className="mt-6 flex flex-col gap-3">
             {hasSocialLogin && <SocialAuth />}
+            {hasJdSsoLogin && <JdSsoAuth />}
             {hasSsoLogin && (
               <div className="w-full">
                 <SSOAuth protocol={systemFeatures.sso_enforced_for_signin_protocol} />

@@ -99,5 +99,6 @@
   "welcome": "Dobrodošli v Dify, prosimo, prijavite se za nadaljevanje.",
   "withGitHub": "Nadaljujte z GitHub",
   "withGoogle": "Nadaljujte z Google",
+  "withJdSso": "Prijava z JD SSO",
   "withSSO": "Nadaljujte z enotno prijavo"
 }

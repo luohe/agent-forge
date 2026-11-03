@@ -99,5 +99,6 @@
   "welcome": "👋 ようこそ！まずはログインしてご利用ください。",
   "withGitHub": "GitHub で続行",
   "withGoogle": "Google で続行",
+  "withJdSso": "JD SSO でログイン",
   "withSSO": "SSO を続行する"
 }

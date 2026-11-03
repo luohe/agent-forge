@@ -205,4 +205,54 @@ describe('NormalForm', () => {
       )
     })
   })
+
+  describe('JdSso Entry Point (F2)', () => {
+    it('should not render JD SSO button when enable_jd_sso_login is off (default)', () => {
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />)
+
+      expect(screen.queryByRole('link', { name: 'login.withJdSso' })).not.toBeInTheDocument()
+    })
+
+    it('should render JD SSO alone without the OR divider when it is the only method', () => {
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />, {
+        systemFeatures: {
+          enable_jd_sso_login: true,
+          enable_email_password_login: false,
+        },
+      })
+
+      expect(screen.getByRole('link', { name: 'login.withJdSso' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'login.signBtn' })).not.toBeInTheDocument()
+      expect(screen.queryByText('login.or')).not.toBeInTheDocument()
+      expect(screen.queryByText('login.noLoginMethod')).not.toBeInTheDocument()
+    })
+
+    it('should show the OR divider and render both when JD SSO coexists with email password', () => {
+      // Base fixture has enable_email_password_login: true.
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />, {
+        systemFeatures: {
+          enable_jd_sso_login: true,
+        },
+      })
+
+      expect(screen.getByRole('link', { name: 'login.withJdSso' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'login.signBtn' })).toBeInTheDocument()
+      expect(screen.getByText('login.or')).toBeInTheDocument()
+    })
+  })
 })
