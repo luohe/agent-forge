@@ -2744,3 +2744,34 @@ class TestIsEmailSendIpLimit:
             patch.object(dify_config, "EMAIL_SEND_IP_LIMIT_PER_MINUTE", 60),
         ):
             assert AccountService.is_email_send_ip_limit("1.2.3.4") is False
+
+
+class TestGetAccountIdByRefreshToken:
+    """B4.3 — ``AccountService.get_account_id_by_refresh_token`` 公共化.
+
+    Read-only sibling of ``refresh_token`` used by outer guards (e.g. JD SSO
+    决策-1). Mirrors the byte-level behavior of ``refresh_token`` (redis
+    returns bytes → decode utf-8), without triggering rotation.
+    """
+
+    def test_returns_str_when_token_present(self):
+        fake_redis = MagicMock()
+        fake_redis.get.return_value = b"acc-123"
+        with patch("services.account_service.redis_client", fake_redis):
+            assert AccountService.get_account_id_by_refresh_token("rt-active") == "acc-123"
+        fake_redis.get.assert_called_once_with("refresh_token:rt-active")
+
+    def test_returns_none_when_token_missing(self):
+        fake_redis = MagicMock()
+        fake_redis.get.return_value = None
+        with patch("services.account_service.redis_client", fake_redis):
+            assert AccountService.get_account_id_by_refresh_token("rt-missing") is None
+
+    def test_returns_str_not_bytes(self):
+        """僵硬断言返回类型 — 防 .decode("utf-8") 漏写"""
+        fake_redis = MagicMock()
+        fake_redis.get.return_value = b"\x00\x01binary-safe"
+        with patch("services.account_service.redis_client", fake_redis):
+            out = AccountService.get_account_id_by_refresh_token("rt")
+        assert isinstance(out, str)
+        assert out == "\x00\x01binary-safe"

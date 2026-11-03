@@ -66,6 +66,8 @@ from services.errors.account import (
 )
 from services.errors.workspace import WorkSpaceNotAllowedCreateError, WorkspacesLimitExceededError
 from services.feature_service import FeatureService
+from services.jd_sso_service import SsoRefreshRejectedError
+from services.jd_sso_service import assert_refresh_ticket_valid as jd_sso_assert_refresh_ticket_valid
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +366,14 @@ class RefreshTokenApi(Resource):
             return SimpleResultMessageResponse(result="fail", message="No refresh token provided").model_dump(
                 mode="json"
             ), 401
+
+        # 决策 1 (callback 验一次 + refresh 二次验票):绑定 jd_sso 的账号在
+        # 续期时重打 ssa。PASS/401/fail-open 由各分支决定;实现于 service
+        # 层保持 controller 边界薄(D-2 收敛,错误形态沿用 SimpleResultMessageResponse)。
+        try:
+            jd_sso_assert_refresh_ticket_valid(refresh_token, request, session=session)
+        except SsoRefreshRejectedError as exc:
+            return SimpleResultMessageResponse(result="fail", message=exc.message).model_dump(mode="json"), 401
 
         try:
             new_token_pair = AccountService.refresh_token(refresh_token, session=session)
