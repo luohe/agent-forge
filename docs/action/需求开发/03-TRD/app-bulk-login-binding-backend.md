@@ -38,6 +38,14 @@
 
 Minor 同步修: 异常命名 `BulkConfigMissingError / BulkDisabledError`、`BulkAuthorizeResult` 与响应 `summary` 增加 `duration_ms`、补审计结构化日志、删除虚构的 180s 超时。
 
+**修订记录(2026-11-03 M2 实现期)**:
+
+| 编号 | 问题 | 修订后 |
+|---|---|---|
+| M9 | 2 处声称错误信封由 `BaseHTTPException.data` 直接渲染 | 实测 `ExternalApi.handle_http_exception`(`api/libs/external_api.py:34`)对 `HTTPException` **忽略 `e.data`**,wire `code` 由**异常类名 snake_case 推导**(`UnauthorizedAndForceLogout` 同约定);因此 HTTP 异常类命名必须使 `snake_case(类名) == 契约 code`:`BulkConfigNotFound`(404)、`BulkConfigMissing`(404)、`BulkDisabled`(400)、`InvalidPolicy`(400),**不带 `HTTPError` 后缀**且**不在类名后加 `Error`**(否则 wire 出现 `..._error` / `..._http_error` 尾巴)。该约定由 wire 渲染测试锁定 |
+| M10 | §7 骨架自创 `BulkConfigMissingHTTPError / BulkDisabledHTTPError` 于 sibling 文件 | T4 端点直接从 `controllers.console.app.login_binding_bulk_config` import 已实现的 `BulkConfigMissing` / `BulkDisabled`,保持单一定义 |
+| M11 | 未提及测试基建的 `import X.Y.Z as w` 陷阱 | `controllers/console/__init__.py` 执行 `from .app import app` 后包属性 `controllers.console.app` 被重绑定为 `app.py` 子模块;测试/代码中必须用 `from controllers.console.app import <module>` 形态(`import a.b.c.d as x` 的 IMPORT_FROM 属性链会拿到 app.py)。controller 测试用 monkeypatch 模块级 `Session` + `db` stub 替换真实引擎 |
+
 ## 1. 范围与里程碑映射
 
 | 里程碑(PRD §11) | 本文档章节 | 说明 |
@@ -176,7 +184,7 @@ class AppLoginBindingBulkConfigService:
     ) -> AppLoginBindingBulkConfig: ...
 ```
 
-`upsert` 实现:**先 `SELECT ... FOR UPDATE` 按 (tenant_id, app_id) 查,有则 UPDATE、无则 INSERT**;并发首配置时由唯一约束兜底,catch `IntegrityError` 后 rollback 重读(等价既有单行授权的冲突处理)。policy × custom_days 一致性在 service 内再校验一次(防御 controller 绕过),不一致抛 `BulkConfigInvalidPolicyError`。
+`upsert` 实现:**先 `SELECT ... FOR UPDATE` 按 (tenant_id, app_id) 查,有则 UPDATE、无则 INSERT**;并发首配置时由唯一约束兜底,INSERT 在 `session.begin_nested()` SAVEPOINT 内 flush,catch `IntegrityError` 后仅回退 SAVEPOINT(不动外层事务,与 §5 行隔离红线同机制)并重读对手行改走 UPDATE——两个并发 PUT 收敛为单行、都成功。policy × custom_days 一致性在 service 内再校验一次(防御 controller 绕过),不一致抛 `BulkConfigInvalidPolicyError`。
 
 RBAC 与 tenant 边界:调用方(controller)已完成 `credential.create` 校验与 tenant 推导,service 只按显式参数执行(与 `OfflineLoginBindingService` 同约定)。
 
@@ -233,7 +241,7 @@ class BulkConfigPayload(BaseModel):
         return self
 ```
 
-Pydantic `ValidationError` 是 `ValueError` 子类,冒泡到 `ExternalApi` 已注册的 `handle_value_error` → **400 `{"code": "invalid_param", "message": str(e), "status": 400}`**(console 统一风格,见 `api/libs/external_api.py`);`BulkConfigInvalidPolicyError` 由 controller 显式翻译为 `BulkConfigInvalidPolicyHTTPError`(400 `invalid_policy`);`BulkConfigMissingError`(GET 时)翻 404 `bulk_config_not_found`。**不注册**任何 per-endpoint `@console_ns.errorhandler`——`BaseHTTPException` 经 api 级 `handle_http_exception` 直接用 `e.data` 渲染。
+Pydantic `ValidationError` 是 `ValueError` 子类,冒泡到 `ExternalApi` 已注册的 `handle_value_error` → **400 `{"code": "invalid_param", "message": str(e), "status": 400}`**(console 统一风格,见 `api/libs/external_api.py`);service 层 `BulkConfigInvalidPolicyError` 由 controller 显式翻译为 `InvalidPolicy`(400,类名 snake_case 即 wire code `invalid_policy`);GET 未配置翻 404 `BulkConfigNotFound`(wire code `bulk_config_not_found`)。**不注册**任何 per-endpoint `@console_ns.errorhandler`——`BaseHTTPException` 子类经 api 级 `handle_http_exception` 渲染为 `{"code","message","status"}`;**关键机制(修订记录 M9)**:`handle_http_exception` 对 `HTTPException` 忽略 `e.data`,wire `code` 由**异常类名 snake_case 推导**,故本需求全部 HTTP 异常类按"类名 == 契约 code"命名(如 `class BulkConfigNotFound(BaseHTTPException)`,不带 `Error` / `HTTPError` 后缀),并用 wire 渲染测试锁定。
 
 **读写语义**:PUT 是 upsert(存在更新、不存在创建),GET 未配置返回 404,不隐式默认。
 
@@ -616,19 +624,12 @@ Body: {}   // 空 body(策略全部从配置读)
 **Controller 骨架**(追加到 `api/controllers/console/app/offline_login_bindings.py`):
 
 ```python
-class BulkConfigMissingHTTPError(BaseHTTPException):   # api/libs/exception.py
-    code = 404
-    error_code = "bulk_config_missing"
-    description = "bulk config not configured for this app"
+# 错误 envelope 类在 M2 的 login_binding_bulk_config.py 中唯一定义并直接 import
+# (命名约定见修订记录 M9:类名 snake_case == wire code,不带 Error/HTTPError 后缀)
+from controllers.console.app.login_binding_bulk_config import BulkConfigMissing, BulkDisabled
 
-class BulkDisabledHTTPError(BaseHTTPException):
-    code = 400
-    error_code = "bulk_disabled"
-    description = "bulk authorize is disabled for this app"
-
-# BaseHTTPException.data = {"code","message","status"};ExternalApi 已注册
-# api.errorhandler(HTTPException)(handle_http_exception) 统一渲染,
-# **不需要**在本模块注册任何 @console_ns.errorhandler。
+# BaseHTTPException 经 api.errorhandler(HTTPException)(handle_http_exception) 统一
+# 渲染为 {"code","message","status"};**不需要**在本模块注册任何 @console_ns.errorhandler。
 
 
 @console_ns.route("/apps/<uuid:app_id>/offline-login-bindings/bulk-authorize")
@@ -652,10 +653,10 @@ class OfflineLoginBindingBulkAuthorizeResource(Resource):
             session.commit()
         except BulkConfigMissingError:
             session.rollback()
-            raise BulkConfigMissingHTTPError()
+            raise BulkConfigMissing()
         except BulkDisabledError:
             session.rollback()
-            raise BulkDisabledHTTPError()
+            raise BulkDisabled()
         finally:
             session.close()
 
