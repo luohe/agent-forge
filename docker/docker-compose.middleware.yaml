@@ -143,6 +143,14 @@ services:
     environment:
       # Use the shared environment variables.
       LOG_OUTPUT_FORMAT: ${LOG_OUTPUT_FORMAT:-text}
+      # daemon 与应用库是两套独立 schema(dify vs dify_plugin)。默认沿用共享
+      # DB_*(PG),要用 MySQL 时在 middleware.env 里把 PLUGIN_DAEMON_DB_* 与
+      # PLUGIN_DAEMON_DB_HOST/PORT/USERNAME/PASSWORD 一起指到 db_mysql。
+      DB_TYPE: ${PLUGIN_DAEMON_DB_TYPE:-${DB_TYPE:-postgresql}}
+      DB_HOST: ${PLUGIN_DAEMON_DB_HOST:-${DB_HOST:-db_postgres}}
+      DB_PORT: ${PLUGIN_DAEMON_DB_PORT:-${DB_PORT:-5432}}
+      DB_USERNAME: ${PLUGIN_DAEMON_DB_USERNAME:-${DB_USERNAME:-postgres}}
+      DB_PASSWORD: ${PLUGIN_DAEMON_DB_PASSWORD:-${DB_PASSWORD:-}}
       DB_DATABASE: ${DB_PLUGIN_DATABASE:-dify_plugin}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
