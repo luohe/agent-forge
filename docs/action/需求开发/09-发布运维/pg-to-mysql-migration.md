@@ -74,6 +74,10 @@ cd api && uv run python ../scripts/pg_to_mysql/copy_pg_to_mysql.py \
   知识库的 `index_struct` 元数据已复制,向量集合无需重建。
 - **触发器/函数**:PG 里的 `uuidv7()` SQL 函数仅迁移内历史使用,运行时不依赖,忽略。
 - **Redis/Celery 不在范围**:队列与缓存是瞬态,reload 即可;`celery_taskmeta` 已复制但可安全跳过。
+- **plugin_daemon 是独立的第二套库**(Go/GORM,`dify_plugin`):应用库迁完后它仍在 PG,
+  单独执行:① MySQL 建 `dify_plugin`(utf8mb4_bin) ② 让 daemon 以
+  `PLUGIN_DAEMON_DB_*`(compose 覆盖项)指向 MySQL 起到自建 schema ③ 用同一复制脚本
+  搬 PG `dify_plugin` 的数据(13 张表,无 bytea/jsonb)④ 重启 daemon。
 - **CI 缺口**:CI 只跑 PG 离线 SQL + MySQL 在线升级;MySQL 离线与 downgrade 无覆盖,
   后续新迁移务必沿用方言分支写法(`_is_pg` / `existing_type` / 数据守卫用
   `isinstance(op.get_bind(), sa.engine.Connection)` 判离线)。
