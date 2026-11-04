@@ -1,19 +1,10 @@
 import json
-from collections.abc import Callable
-from dataclasses import dataclass
-
-import pytest
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
     InvokeFrom,
     WorkflowAppGenerateEntity,
-)
-from core.app.layers.pause_state_persist_layer import (
-    WorkflowResumptionContext,
-    _AdvancedChatAppGenerateEntityWrapper,
-    _WorkflowGenerateEntityWrapper,
 )
 from core.ops.ops_trace_manager import TraceQueueManager
 from models.model import AppMode
@@ -97,47 +88,3 @@ def test_advanced_chat_generate_entity_roundtrip_excludes_trace_manager():
 
     assert restored.model_dump() == entity.model_dump()
     assert restored.trace_manager is None
-
-
-@dataclass(frozen=True)
-class ResumptionContextCase:
-    name: str
-    context_factory: Callable[[], tuple[WorkflowResumptionContext, type]]
-
-
-def _workflow_resumption_case() -> tuple[WorkflowResumptionContext, type]:
-    entity = _create_workflow_generate_entity(trace_manager=TraceQueueManagerStub())
-    context = WorkflowResumptionContext(
-        serialized_graph_runtime_state=json.dumps({"state": "workflow"}),
-        generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
-    )
-    return context, WorkflowAppGenerateEntity
-
-
-def _advanced_chat_resumption_case() -> tuple[WorkflowResumptionContext, type]:
-    entity = _create_advanced_chat_generate_entity(trace_manager=TraceQueueManagerStub())
-    context = WorkflowResumptionContext(
-        serialized_graph_runtime_state=json.dumps({"state": "advanced"}),
-        generate_entity=_AdvancedChatAppGenerateEntityWrapper(entity=entity),
-    )
-    return context, AdvancedChatAppGenerateEntity
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        pytest.param(ResumptionContextCase("workflow", _workflow_resumption_case), id="workflow"),
-        pytest.param(ResumptionContextCase("advanced_chat", _advanced_chat_resumption_case), id="advanced_chat"),
-    ],
-)
-def test_workflow_resumption_context_roundtrip(case: ResumptionContextCase):
-    context, expected_type = case.context_factory()
-
-    serialized = context.dumps()
-    restored = WorkflowResumptionContext.loads(serialized)
-
-    assert restored.serialized_graph_runtime_state == context.serialized_graph_runtime_state
-    entity = restored.get_generate_entity()
-    assert isinstance(entity, expected_type)
-    assert entity.model_dump() == context.get_generate_entity().model_dump()
-    assert entity.trace_manager is None

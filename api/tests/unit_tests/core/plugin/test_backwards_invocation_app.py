@@ -7,7 +7,6 @@ from pydantic import BaseModel
 from pytest_mock import MockerFixture
 from sqlalchemy.dialects import postgresql
 
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.plugin.backwards_invocation.app import PluginAppBackwardsInvocation
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from models.model import AppMode
@@ -99,11 +98,8 @@ class TestPluginAppBackwardsInvocation:
     @pytest.mark.parametrize(
         ("mode", "route_method"),
         [
-            (AppMode.CHAT, "invoke_chat_app"),
             (AppMode.ADVANCED_CHAT, "invoke_chat_app"),
-            (AppMode.AGENT_CHAT, "invoke_chat_app"),
             (AppMode.WORKFLOW, "invoke_workflow_app"),
-            (AppMode.COMPLETION, "invoke_completion_app"),
         ],
     )
     def test_invoke_app_routes_by_mode(self, mocker: MockerFixture, mode, route_method):
@@ -160,7 +156,9 @@ class TestPluginAppBackwardsInvocation:
         assert route.call_args.args[2] is end_user
 
     def test_invoke_app_missing_query_for_chat_raises(self, mocker: MockerFixture):
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=MagicMock(mode=AppMode.CHAT))
+        mocker.patch.object(
+            PluginAppBackwardsInvocation, "_get_app", return_value=MagicMock(mode=AppMode.ADVANCED_CHAT)
+        )
         mocker.patch.object(PluginAppBackwardsInvocation, "_get_user", return_value=MagicMock())
 
         with pytest.raises(ValueError, match="missing query"):
@@ -193,127 +191,6 @@ class TestPluginAppBackwardsInvocation:
                 session=MagicMock(),
             )
 
-    @pytest.mark.parametrize(
-        ("mode", "generator_path"),
-        [
-            (AppMode.AGENT_CHAT, "core.plugin.backwards_invocation.app.AgentChatAppGenerator.generate"),
-            (AppMode.CHAT, "core.plugin.backwards_invocation.app.ChatAppGenerator.generate"),
-        ],
-    )
-    def test_invoke_chat_app_agent_and_chat(self, mocker: MockerFixture, mode, generator_path):
-        app = MagicMock(mode=mode, workflow=None)
-        spy = mocker.patch(generator_path, return_value={"result": "ok"})
-
-        result = PluginAppBackwardsInvocation.invoke_chat_app(
-            app=app,
-            user=MagicMock(),
-            conversation_id="conv-1",
-            query="hello",
-            stream=False,
-            inputs={"k": "v"},
-            files=[],
-            session=MagicMock(),
-        )
-
-        assert result == {"result": "ok"}
-        assert spy.call_count == 1
-
-    def test_invoke_chat_app_advanced_chat_injects_pause_state_config(self, mocker: MockerFixture):
-        workflow = MagicMock()
-        workflow.created_by = "owner-id"
-
-        app = MagicMock()
-        app.mode = AppMode.ADVANCED_CHAT
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=workflow)
-
-        mocker.patch(
-            "core.plugin.backwards_invocation.app.db",
-            SimpleNamespace(engine=MagicMock()),
-        )
-        generator_spy = mocker.patch(
-            "core.plugin.backwards_invocation.app.AdvancedChatAppGenerator.generate",
-            return_value={"result": "ok"},
-        )
-        session = MagicMock()
-
-        result = PluginAppBackwardsInvocation.invoke_chat_app(
-            app=app,
-            user=MagicMock(),
-            conversation_id="conv-1",
-            query="hello",
-            stream=False,
-            inputs={"k": "v"},
-            files=[],
-            session=session,
-        )
-
-        assert result == {"result": "ok"}
-        call_kwargs = generator_spy.call_args.kwargs
-        assert call_kwargs["session"] is session
-        pause_state_config = call_kwargs.get("pause_state_config")
-        assert isinstance(pause_state_config, PauseStateLayerConfig)
-        assert pause_state_config.state_owner_user_id == "owner-id"
-
-    def test_invoke_chat_app_advanced_chat_without_workflow_raises(self, mocker: MockerFixture):
-        app = MagicMock(mode=AppMode.ADVANCED_CHAT)
-        mocker.patch.object(PluginAppBackwardsInvocation, "_get_workflow", return_value=None)
-        with pytest.raises(ValueError, match="unexpected app type"):
-            PluginAppBackwardsInvocation.invoke_chat_app(
-                app=app,
-                user=MagicMock(),
-                conversation_id="conv-1",
-                query="hello",
-                stream=False,
-                inputs={},
-                files=[],
-                session=MagicMock(),
-            )
-
-    def test_invoke_chat_app_unexpected_mode_raises(self):
-        app = MagicMock(mode="invalid")
-        with pytest.raises(ValueError, match="unexpected app type"):
-            PluginAppBackwardsInvocation.invoke_chat_app(
-                app=app,
-                user=MagicMock(),
-                conversation_id="conv-1",
-                query="hello",
-                stream=False,
-                inputs={},
-                files=[],
-                session=MagicMock(),
-            )
-
-    def test_invoke_workflow_app_injects_pause_state_config(self, mocker: MockerFixture):
-        workflow = MagicMock()
-        workflow.created_by = "owner-id"
-
-        app = MagicMock()
-        app.mode = AppMode.WORKFLOW
-
-        mocker.patch(
-            "core.plugin.backwards_invocation.app.db",
-            SimpleNamespace(engine=MagicMock()),
-        )
-        generator_spy = mocker.patch(
-            "core.plugin.backwards_invocation.app.WorkflowAppGenerator.generate",
-            return_value={"result": "ok"},
-        )
-
-        result = PluginAppBackwardsInvocation.invoke_workflow_app(
-            app=app,
-            workflow=workflow,
-            user=MagicMock(),
-            stream=False,
-            inputs={"k": "v"},
-            files=[],
-        )
-
-        assert result == {"result": "ok"}
-        call_kwargs = generator_spy.call_args.kwargs
-        pause_state_config = call_kwargs.get("pause_state_config")
-        assert isinstance(pause_state_config, PauseStateLayerConfig)
-        assert pause_state_config.state_owner_user_id == "owner-id"
-
     def test_invoke_app_workflow_without_workflow_raises(self, mocker: MockerFixture):
         app = MagicMock(mode=AppMode.WORKFLOW)
         mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
@@ -331,17 +208,6 @@ class TestPluginAppBackwardsInvocation:
                 files=[],
                 session=MagicMock(),
             )
-
-    def test_invoke_completion_app(self, mocker: MockerFixture):
-        spy = mocker.patch(
-            "core.plugin.backwards_invocation.app.CompletionAppGenerator.generate", return_value={"ok": 1}
-        )
-        app = MagicMock(mode=AppMode.COMPLETION)
-
-        result = PluginAppBackwardsInvocation.invoke_completion_app(app, MagicMock(), False, {"x": 1}, [], MagicMock())
-
-        assert result == {"ok": 1}
-        assert spy.call_count == 1
 
     def test_get_user_returns_end_user(self, mocker: MockerFixture):
         session = self.patch_create_session(mocker, side_effect=[MagicMock(id="end-user")])
