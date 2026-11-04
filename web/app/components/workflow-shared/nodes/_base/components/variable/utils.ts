@@ -1210,9 +1210,7 @@ const replaceOldVarInText = (text: string, oldVar: ValueSelector, newVar: ValueS
 }
 
 const getPromptItemTexts = (prompt: PromptItem): string[] => {
-  const texts = [prompt.text]
-  if (prompt.jinja2_text) texts.push(prompt.jinja2_text)
-  return texts.filter((text): text is string => !!text)
+  return [prompt.text].filter((text): text is string => !!text)
 }
 
 const replaceOldVarInPromptItem = (
@@ -1222,9 +1220,6 @@ const replaceOldVarInPromptItem = (
 ): PromptItem => ({
   ...prompt,
   text: replaceOldVarInText(prompt.text, oldVar, newVar),
-  ...(prompt.jinja2_text !== undefined
-    ? { jinja2_text: replaceOldVarInText(prompt.jinja2_text, oldVar, newVar) }
-    : {}),
 })
 
 export const getNodeUsedVars = (node: Node): ValueSelector[] => {
