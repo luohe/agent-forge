@@ -87,10 +87,10 @@ cookies 来自运维自己浏览器,跟真实业务来源同
 
 **US-1 首次为 App 颁发远程密钥(Console 管理员)**
 
-我是 App 持有人,在 `agents/<id>/access` 页的「远程通路」段看到我还没有任何 olb- key。我点 `+ 生成密钥`,输入 name(必填) → 后端返回完整 token(一次性显示) → 我复制保存到 secrets manager。
+我是 App 持有人,在 `agents/<id>/access` 页的「远程通路」段看到我还没有任何 olb- key。我点 `+ 生成密钥`(可选输入 name 作人工标识,留空由后端自动命名) → 后端立即返回完整 token(一次性显示) → 我复制保存到 secrets manager。
 
 **验收**:
-- POST `/console/api/apps/<app_id>/api-keys { name, type: 'offline_login_binding' }` → 201,响应含完整 token `olb-<24 random chars>`
+- POST `/console/api/apps/<app_id>/api-keys { type: 'offline_login_binding', name?: string }` → 201,响应含完整 token `olb-<24 random chars>`
 - 同 App 最多发 2 把;超出 400 `max_keys_exceeded`
 - LocalStorage 不参与这里流程(key 的生命周期全在 server)
 - **完美 token 只显示一次**,关闭后不可回读;后续只显示 name + mask + `[删除]`
