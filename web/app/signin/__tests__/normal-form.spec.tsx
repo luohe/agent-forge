@@ -237,8 +237,9 @@ describe('NormalForm', () => {
       expect(screen.queryByText('login.noLoginMethod')).not.toBeInTheDocument()
     })
 
-    it('should show the OR divider and render both when JD SSO coexists with email password', () => {
-      // Base fixture has enable_email_password_login: true.
+    it('should hide self-hosted email login when JD SSO is available', () => {
+      // Base fixture has enable_email_password_login: true — JD SSO wins and
+      // becomes the only login entry (no OR divider, no password form).
       mockQueryResults(
         nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
         nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
@@ -251,8 +252,24 @@ describe('NormalForm', () => {
       })
 
       expect(screen.getByRole('link', { name: 'login.withJdSso' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'login.signBtn' })).toBeInTheDocument()
-      expect(screen.getByText('login.or')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'login.signBtn' })).not.toBeInTheDocument()
+      expect(screen.queryByText('login.or')).not.toBeInTheDocument()
+    })
+
+    it('should hide the sign-up entry when JD SSO is available', () => {
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />, {
+        systemFeatures: {
+          enable_jd_sso_login: true,
+          is_allow_register: true,
+        },
+      })
+
+      expect(screen.queryByRole('link', { name: 'login.signup.signUp' })).not.toBeInTheDocument()
     })
   })
 })

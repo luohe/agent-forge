@@ -75,11 +75,15 @@ function NormalForm() {
     invitationCheckResp?.data?.email,
     userResp?.profile.email,
   )
-  const hasSocialLogin = systemFeatures.enable_social_oauth_login
-  const hasSsoLogin = Boolean(systemFeatures.sso_enforced_for_signin)
   const hasJdSsoLogin = Boolean(systemFeatures.enable_jd_sso_login)
-  const hasEmailCodeLogin = systemFeatures.enable_email_code_login
-  const hasEmailPasswordLogin = systemFeatures.enable_email_password_login
+  // 本部署把京东 SSO 作为唯一登录入口:它可用时隐藏自有登录(邮箱密码/验证码)、
+  // 社交登录、企业 SSO 以及注册/初始化入口,避免绕过 SSO 的旁路登录。
+  // JD SSO 未启用时全部按系统特性原样回退,不影响其它部署形态。
+  const isJdSsoOnly = hasJdSsoLogin
+  const hasSocialLogin = systemFeatures.enable_social_oauth_login && !isJdSsoOnly
+  const hasSsoLogin = Boolean(systemFeatures.sso_enforced_for_signin) && !isJdSsoOnly
+  const hasEmailCodeLogin = systemFeatures.enable_email_code_login && !isJdSsoOnly
+  const hasEmailPasswordLogin = systemFeatures.enable_email_password_login && !isJdSsoOnly
   const hasEmailLogin = hasEmailCodeLogin || hasEmailPasswordLogin
   const defaultAuthType: AuthType = hasEmailPasswordLogin ? 'password' : 'code'
   const authType =
@@ -90,7 +94,11 @@ function NormalForm() {
         : defaultAuthType
   const showORLine = (hasSocialLogin || hasSsoLogin || hasJdSsoLogin) && hasEmailLogin
   const noLoginMethodsConfigured =
-    !hasSocialLogin && !hasEmailCodeLogin && !hasEmailPasswordLogin && !hasSsoLogin && !hasJdSsoLogin
+    !hasSocialLogin &&
+    !hasEmailCodeLogin &&
+    !hasEmailPasswordLogin &&
+    !hasSsoLogin &&
+    !hasJdSsoLogin
   const allMethodsAreDisabled = noLoginMethodsConfigured || isInviteCheckError
   const shouldRedirectLoggedInUser = isLoggedIn && (!isInviteLink || isInvitationForCurrentAccount)
   const isLoading =
@@ -282,7 +290,7 @@ function NormalForm() {
             </>
           )}
 
-          {systemFeatures.is_allow_register && authType === 'password' && (
+          {systemFeatures.is_allow_register && hasEmailLogin && authType === 'password' && (
             <div className="mb-3 text-[13px] leading-4 font-medium text-text-secondary">
               <span>{t(($) => $['signup.noAccount'], { ns: 'login' })}</span>
               <Link className="text-text-accent" href={signupHref}>
@@ -333,7 +341,7 @@ function NormalForm() {
                   {t(($) => $.pp, { ns: 'login' })}
                 </Link>
               </div>
-              {isNonCloudEdition && (
+              {isNonCloudEdition && !isJdSsoOnly && (
                 <div className="w-hull mt-2 block system-xs-regular text-text-tertiary">
                   {t(($) => $.goToInit, { ns: 'login' })}
                   &nbsp;
