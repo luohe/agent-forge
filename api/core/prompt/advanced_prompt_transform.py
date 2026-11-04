@@ -2,9 +2,8 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from core.app.entities.app_invoke_entities import ModelConfigWithCredentialsEntity
-from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
-from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate, MemoryConfig
+from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate
 from core.prompt.prompt_transform import PromptTransform
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from graphon.file import File, file_manager
@@ -41,8 +40,6 @@ class AdvancedPromptTransform(PromptTransform):
         query: str,
         files: Sequence[File],
         context: str | None,
-        memory_config: MemoryConfig | None,
-        memory: TokenBufferMemory | None,
         model_config: ModelConfigWithCredentialsEntity | None = None,
         model_instance: ModelInstance | None = None,
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
@@ -57,8 +54,6 @@ class AdvancedPromptTransform(PromptTransform):
                     query=query,
                     files=files,
                     context=context,
-                    memory_config=memory_config,
-                    memory=memory,
                     model_config=model_config,
                     model_instance=model_instance,
                     image_detail_config=image_detail_config,
@@ -70,8 +65,6 @@ class AdvancedPromptTransform(PromptTransform):
                     query=query,
                     files=files,
                     context=context,
-                    memory_config=memory_config,
-                    memory=memory,
                     model_config=model_config,
                     model_instance=model_instance,
                     image_detail_config=image_detail_config,
@@ -86,8 +79,6 @@ class AdvancedPromptTransform(PromptTransform):
         query: str | None,
         files: Sequence[File],
         context: str | None,
-        memory_config: MemoryConfig | None,
-        memory: TokenBufferMemory | None,
         model_config: ModelConfigWithCredentialsEntity | None = None,
         model_instance: ModelInstance | None = None,
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
@@ -104,19 +95,6 @@ class AdvancedPromptTransform(PromptTransform):
             prompt_inputs: Mapping[str, str] = {k: inputs[k] for k in parser.variable_keys if k in inputs}
 
             prompt_inputs = self._set_context_variable(context, parser, prompt_inputs)
-
-            if memory and memory_config and memory_config.role_prefix:
-                role_prefix = memory_config.role_prefix
-                prompt_inputs = self._set_histories_variable(
-                    memory=memory,
-                    memory_config=memory_config,
-                    raw_prompt=raw_prompt,
-                    role_prefix=role_prefix,
-                    parser=parser,
-                    prompt_inputs=prompt_inputs,
-                    model_config=model_config,
-                    model_instance=model_instance,
-                )
 
             if query:
                 prompt_inputs = self._set_query_variable(query, parser, prompt_inputs)
@@ -146,8 +124,6 @@ class AdvancedPromptTransform(PromptTransform):
         query: str | None,
         files: Sequence[File],
         context: str | None,
-        memory_config: MemoryConfig | None,
-        memory: TokenBufferMemory | None,
         model_config: ModelConfigWithCredentialsEntity | None = None,
         model_instance: ModelInstance | None = None,
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
@@ -188,37 +164,8 @@ class AdvancedPromptTransform(PromptTransform):
                 case PromptMessageRole.TOOL:
                     pass
 
-        if query and memory_config and memory_config.query_prompt_template:
-            parser = PromptTemplateParser(
-                template=memory_config.query_prompt_template, with_variable_tmpl=self.with_variable_tmpl
-            )
-            prompt_inputs = {k: inputs[k] for k in parser.variable_keys if k in inputs}
-            prompt_inputs["#sys.query#"] = query
-
-            prompt_inputs = self._set_context_variable(context, parser, prompt_inputs)
-
-            query = parser.format(prompt_inputs)
-
         prompt_message_contents: list[PromptMessageContentUnionTypes] = []
-        if memory and memory_config:
-            prompt_messages = self._append_chat_histories(
-                memory,
-                memory_config,
-                prompt_messages,
-                model_config=model_config,
-                model_instance=model_instance,
-            )
-            if files and query is not None:
-                for file in files:
-                    prompt_message_contents.append(
-                        file_manager.to_prompt_message_content(file, image_detail_config=image_detail_config)
-                    )
-                prompt_message_contents.append(TextPromptMessageContent(data=query))
-
-                prompt_messages.append(UserPromptMessage(content=prompt_message_contents))
-            else:
-                prompt_messages.append(UserPromptMessage(content=query))
-        elif files:
+        if files:
             if not query:
                 # get last message
                 last_message = prompt_messages[-1] if prompt_messages else None
@@ -273,43 +220,5 @@ class AdvancedPromptTransform(PromptTransform):
                 prompt_inputs["#query#"] = query
             else:
                 prompt_inputs["#query#"] = ""
-
-        return prompt_inputs
-
-    def _set_histories_variable(
-        self,
-        memory: TokenBufferMemory,
-        memory_config: MemoryConfig,
-        raw_prompt: str,
-        role_prefix: MemoryConfig.RolePrefix,
-        parser: PromptTemplateParser,
-        prompt_inputs: Mapping[str, str],
-        model_config: ModelConfigWithCredentialsEntity | None = None,
-        model_instance: ModelInstance | None = None,
-    ) -> Mapping[str, str]:
-        prompt_inputs = dict(prompt_inputs)
-        if "#histories#" in parser.variable_keys:
-            if memory:
-                inputs = {"#histories#": "", **prompt_inputs}
-                parser = PromptTemplateParser(template=raw_prompt, with_variable_tmpl=self.with_variable_tmpl)
-                prompt_inputs = {k: inputs[k] for k in parser.variable_keys if k in inputs}
-                tmp_human_message = UserPromptMessage(content=parser.format(prompt_inputs))
-
-                rest_tokens = self._calculate_rest_token(
-                    [tmp_human_message],
-                    model_config=model_config,
-                    model_instance=model_instance,
-                )
-
-                histories = self._get_history_messages_from_memory(
-                    memory=memory,
-                    memory_config=memory_config,
-                    max_token_limit=rest_tokens,
-                    human_prefix=role_prefix.user,
-                    ai_prefix=role_prefix.assistant,
-                )
-                prompt_inputs["#histories#"] = histories
-            else:
-                prompt_inputs["#histories#"] = ""
 
         return prompt_inputs

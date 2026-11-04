@@ -1783,8 +1783,6 @@ class DatasetRetrieval:
             query=query or "",
             files=[],
             context=None,
-            memory_config=None,
-            memory=None,
             model_config=model_config,
         )
         stop = model_config.stop

@@ -1,7 +1,6 @@
-from graphon.prompt_entities import ChatModelMessage, CompletionModelPromptTemplate, MemoryConfig
+from graphon.prompt_entities import ChatModelMessage, CompletionModelPromptTemplate
 
 __all__ = [
     "ChatModelMessage",
     "CompletionModelPromptTemplate",
-    "MemoryConfig",
 ]

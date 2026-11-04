@@ -117,8 +117,6 @@ class ReactMultiDatasetRouter:
             query="",
             files=[],
             context="",
-            memory_config=None,
-            memory=None,
             model_config=model_config,
             model_instance=model_instance,
         )
