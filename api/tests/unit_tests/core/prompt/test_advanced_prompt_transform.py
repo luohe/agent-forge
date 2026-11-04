@@ -15,7 +15,6 @@ from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
     PromptMessageRole,
     SystemPromptMessage,
-    TextPromptMessageContent,
     UserPromptMessage,
 )
 from models.model import Conversation
@@ -239,45 +238,6 @@ def test_get_prompt_dispatches_completion_and_chat_and_invalid():
     assert invalid_result == []
 
 
-def test_completion_prompt_jinja2_with_files():
-    model_config_mock = MagicMock(spec=ModelConfigEntity)
-    transform = AdvancedPromptTransform()
-    completion_template = CompletionModelPromptTemplate(text="Hi {{name}}", edition_type="jinja2")
-
-    file = File(
-        file_id="file1",
-        tenant_id="tenant1",
-        file_type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.REMOTE_URL,
-        remote_url="https://example.com/image.jpg",
-        storage_key="",
-    )
-
-    with (
-        patch("core.prompt.advanced_prompt_transform.Jinja2Formatter.format", return_value="Hi John"),
-        patch("core.prompt.advanced_prompt_transform.file_manager.to_prompt_message_content") as to_content,
-    ):
-        to_content.return_value = ImagePromptMessageContent(
-            url="https://example.com/image.jpg", format="jpg", mime_type="image/jpg"
-        )
-        messages = transform._get_completion_model_prompt_messages(
-            prompt_template=completion_template,
-            inputs={"name": "John"},
-            query="",
-            files=[file],
-            context=None,
-            memory_config=None,
-            memory=None,
-            model_config=model_config_mock,
-        )
-
-    assert len(messages) == 1
-    assert isinstance(messages[0].content, list)
-    assert messages[0].content[0].data == "https://example.com/image.jpg"
-    assert isinstance(messages[0].content[1], TextPromptMessageContent)
-    assert messages[0].content[1].data == "Hi John"
-
-
 def test_completion_prompt_basic_sets_query_variable():
     model_config_mock = MagicMock(spec=ModelConfigEntity)
     transform = AdvancedPromptTransform()
@@ -318,24 +278,9 @@ def test_chat_prompt_with_variable_template_and_context():
     assert messages[0].content == "sys=john ctx=context-text"
 
 
-def test_chat_prompt_jinja2_branch_and_invalid_edition():
+def test_chat_prompt_invalid_edition():
     transform = AdvancedPromptTransform()
     model_config_mock = MagicMock(spec=ModelConfigEntity)
-    prompt_template = [ChatModelMessage(text="Hello {{name}}", role=PromptMessageRole.USER, edition_type="jinja2")]
-
-    with patch("core.prompt.advanced_prompt_transform.Jinja2Formatter.format", return_value="Hello John"):
-        messages = transform._get_chat_model_prompt_messages(
-            prompt_template=prompt_template,
-            inputs={"name": "John"},
-            query=None,
-            files=[],
-            context=None,
-            memory_config=None,
-            memory=None,
-            model_config=model_config_mock,
-        )
-    assert messages[0].content == "Hello John"
-
     bad_prompt_template = [ChatModelMessage.model_construct(text="bad", role=PromptMessageRole.USER, edition_type="x")]
     with pytest.raises(ValueError, match="Invalid edition type"):
         transform._get_chat_model_prompt_messages(

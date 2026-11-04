@@ -7,7 +7,6 @@ from pydantic import (
     AliasChoices,
     Field,
     HttpUrl,
-    NegativeInt,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -103,97 +102,6 @@ class AppExecutionConfig(BaseSettings):
         description="Maximum seconds a workflow run can stay paused waiting for human input before global timeout.",
         default=int(timedelta(days=7).total_seconds()),
         ge=1,
-    )
-
-
-class CodeExecutionSandboxConfig(BaseSettings):
-    """
-    Configuration for the code execution sandbox environment
-    """
-
-    CODE_EXECUTION_ENDPOINT: HttpUrl = Field(
-        description="URL endpoint for the code execution service",
-        default=HttpUrl("http://sandbox:8194"),
-    )
-
-    CODE_EXECUTION_API_KEY: str = Field(
-        description="API key for accessing the code execution service",
-        default="dify-sandbox",
-    )
-
-    CODE_EXECUTION_CONNECT_TIMEOUT: float | None = Field(
-        description="Connection timeout in seconds for code execution requests",
-        default=10.0,
-    )
-
-    CODE_EXECUTION_READ_TIMEOUT: float | None = Field(
-        description="Read timeout in seconds for code execution requests",
-        default=60.0,
-    )
-
-    CODE_EXECUTION_WRITE_TIMEOUT: float | None = Field(
-        description="Write timeout in seconds for code execution request",
-        default=10.0,
-    )
-
-    CODE_EXECUTION_POOL_MAX_CONNECTIONS: PositiveInt = Field(
-        description="Maximum number of concurrent connections for the code execution HTTP client",
-        default=100,
-    )
-
-    CODE_EXECUTION_POOL_MAX_KEEPALIVE_CONNECTIONS: PositiveInt = Field(
-        description="Maximum number of persistent keep-alive connections for the code execution HTTP client",
-        default=20,
-    )
-
-    CODE_EXECUTION_POOL_KEEPALIVE_EXPIRY: PositiveFloat | None = Field(
-        description="Keep-alive expiry in seconds for idle connections (set to None to disable)",
-        default=5.0,
-    )
-
-    CODE_MAX_NUMBER: PositiveInt = Field(
-        description="Maximum allowed numeric value in code execution",
-        default=9223372036854775807,
-    )
-
-    CODE_MIN_NUMBER: NegativeInt = Field(
-        description="Minimum allowed numeric value in code execution",
-        default=-9223372036854775807,
-    )
-
-    CODE_MAX_DEPTH: PositiveInt = Field(
-        description="Maximum allowed depth for nested structures in code execution",
-        default=5,
-    )
-
-    CODE_MAX_PRECISION: PositiveInt = Field(
-        description="Maximum number of decimal places for floating-point numbers in code execution",
-        default=20,
-    )
-
-    CODE_MAX_STRING_LENGTH: PositiveInt = Field(
-        description="Maximum allowed length for strings in code execution",
-        default=400_000,
-    )
-
-    CODE_MAX_STRING_ARRAY_LENGTH: PositiveInt = Field(
-        description="Maximum allowed length for string arrays in code execution",
-        default=30,
-    )
-
-    CODE_MAX_OBJECT_ARRAY_LENGTH: PositiveInt = Field(
-        description="Maximum allowed length for object arrays in code execution",
-        default=30,
-    )
-
-    CODE_MAX_NUMBER_ARRAY_LENGTH: PositiveInt = Field(
-        description="Maximum allowed length for numeric arrays in code execution",
-        default=1000,
-    )
-
-    CODE_EXECUTION_SSL_VERIFY: bool = Field(
-        description="Enable or disable SSL verification for code execution requests",
-        default=True,
     )
 
 
@@ -1735,7 +1643,6 @@ class FeatureConfig(
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     BillingConfig,
-    CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,
     TriggerConfig,
     AsyncWorkflowConfig,

@@ -3,7 +3,6 @@ import os
 import pytest
 from flask import Flask
 from packaging.version import Version
-from yarl import URL
 
 from configs.app_config import DifyConfig
 
@@ -247,7 +246,6 @@ def test_flask_configs(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DB_PORT", "5432")
     monkeypatch.setenv("DB_DATABASE", "dify")
     monkeypatch.setenv("WEB_API_CORS_ALLOW_ORIGINS", "http://127.0.0.1:3000,*")
-    monkeypatch.setenv("CODE_EXECUTION_ENDPOINT", "http://127.0.0.1:8194/")
 
     # Disable `.env` loading to ensure test stability across environments
     flask_app.config.from_mapping(DifyConfig(_env_file=None).model_dump())
@@ -282,9 +280,6 @@ def test_flask_configs(monkeypatch: pytest.MonkeyPatch):
     assert config["CONSOLE_WEB_URL"] == "https://example.com"
     assert config["CONSOLE_CORS_ALLOW_ORIGINS"] == ["https://example.com"]
     assert config["WEB_API_CORS_ALLOW_ORIGINS"] == ["http://127.0.0.1:3000", "*"]
-
-    assert str(config["CODE_EXECUTION_ENDPOINT"]) == "http://127.0.0.1:8194/"
-    assert str(URL(str(config["CODE_EXECUTION_ENDPOINT"])) / "v1") == "http://127.0.0.1:8194/v1"
 
 
 def test_inner_api_config_exist(monkeypatch: pytest.MonkeyPatch):

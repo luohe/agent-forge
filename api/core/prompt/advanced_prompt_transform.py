@@ -2,7 +2,6 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from core.app.entities.app_invoke_entities import ModelConfigWithCredentialsEntity
-from core.helper.code_executor.jinja2.jinja2_formatter import Jinja2Formatter
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate, MemoryConfig
@@ -124,10 +123,7 @@ class AdvancedPromptTransform(PromptTransform):
 
             prompt = parser.format(prompt_inputs)
         else:
-            prompt = raw_prompt
-            prompt_inputs = inputs
-
-            prompt = Jinja2Formatter.format(prompt, prompt_inputs)
+            raise ValueError(f"Invalid edition type: {prompt_template.edition_type}")
 
         if files:
             prompt_message_contents: list[PromptMessageContentUnionTypes] = []
@@ -179,10 +175,6 @@ class AdvancedPromptTransform(PromptTransform):
                             context=context, parser=parser, prompt_inputs=prompt_inputs
                         )
                         prompt = parser.format(prompt_inputs)
-                case "jinja2":
-                    prompt = raw_prompt
-                    prompt_inputs = inputs
-                    prompt = Jinja2Formatter.format(template=prompt, inputs=prompt_inputs)
                 case _:
                     raise ValueError(f"Invalid edition type: {prompt_item.edition_type}")
             match prompt_item.role:
