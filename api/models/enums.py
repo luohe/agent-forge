@@ -388,6 +388,7 @@ class ApiTokenType(StrEnum):
 
     APP = "app"
     DATASET = "dataset"
+    OFFLINE_LOGIN_BINDING = "offline_login_binding"
 
 
 class PermissionEnum(StrEnum):

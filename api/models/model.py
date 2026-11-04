@@ -2362,8 +2362,13 @@ class ApiToken(Base):  # bug: this uses setattr so idk the field.
     id = mapped_column(StringUUID, default=lambda: str(uuid4()))
     app_id = mapped_column(StringUUID, nullable=True)
     tenant_id = mapped_column(StringUUID, nullable=True)
-    type: Mapped[ApiTokenType] = mapped_column(EnumText(ApiTokenType, length=16), nullable=False)
+    # 列宽 32(v3 决策 1): 'offline_login_binding'(21 字符)超 v2 VARCHAR(16) 上限。
+    type: Mapped[ApiTokenType] = mapped_column(EnumText(ApiTokenType, length=32), nullable=False)
     token: Mapped[str] = mapped_column(String(255), nullable=False)
+    # olb- key 人工标识(决策 10 上限 2 把时区分用途);旧 app-/ds- 行保持 NULL。
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # olb- key 颁发者 Account.id(决策 11),远程端点反查作 bulk_authorize 的授权人。
+    created_by = mapped_column(StringUUID, nullable=True)
     last_used_at = mapped_column(sa.DateTime, nullable=True)
     created_at = mapped_column(sa.DateTime, nullable=False, server_default=func.current_timestamp())
 

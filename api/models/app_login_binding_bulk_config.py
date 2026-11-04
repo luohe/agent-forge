@@ -56,8 +56,17 @@ class AppLoginBindingBulkConfig(TypeBase):
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=sa.true(), comment="console 一键触发总闸"
     )
+    # v3 起字段冻结(v3 决策 5):密钥的存在=开通,删完所有 olb- key=关闭;代码不再读/写此列。
     enabled_remote: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa.false(), comment="远程调用预留(ADR 决策 7)"
+    )
+
+    # ─────── v3 行级选择 blob(决策 7)───────
+    # 形状:{"version": 1, "items": [{scope_type, scope_id, tool_id, registered_domain,
+    #        declaration_type, selected, user_expires_policy|None, custom_days|None}, ...]}
+    # NULL 表示「从未保存过」 — Service API 远程端点对此返回 404 bulk_selection_not_found(决策 9)。
+    selections: Mapped[dict | None] = mapped_column(
+        sa.JSON, nullable=True, default=None, comment="⚙ 设置弹窗持久化的行级选择 blob"
     )
 
     # ─────── 审计 ───────
