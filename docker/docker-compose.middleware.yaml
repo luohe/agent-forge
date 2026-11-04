@@ -243,7 +243,7 @@ services:
       - "${EXPOSE_WEAVIATE_GRPC_PORT:-50051}:50051"
 
 networks:
-  # create a network between sandbox, api and ssrf_proxy, and can not access outside.
+  # create a network between api and ssrf_proxy, and can not access outside.
   ssrf_proxy_network:
     driver: bridge
     internal: true

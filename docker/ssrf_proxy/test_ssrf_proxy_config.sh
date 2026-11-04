@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IMAGE="${SSRF_PROXY_TEST_IMAGE:-ubuntu/squid:latest}"
 CLIENT_IMAGE="${SSRF_PROXY_TEST_CLIENT_IMAGE:-busybox:latest}"
 CONTAINER_NAME="${SSRF_PROXY_TEST_CONTAINER:-dify-ssrf-proxy-test-$$}"
-SANDBOX_CONTAINER_NAME="${CONTAINER_NAME}-sandbox"
 AGENT_PROXY_CONTAINER_NAME="${CONTAINER_NAME}-agent-proxy"
 API_CONTAINER_NAME="${CONTAINER_NAME}-api"
 AGENT_BACKEND_CONTAINER_NAME="${CONTAINER_NAME}-agent-backend"
@@ -14,7 +13,6 @@ RUN_PUBLIC_CHECK="${SSRF_PROXY_TEST_PUBLIC_CHECK:-true}"
 
 cleanup() {
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-  docker rm -f "$SANDBOX_CONTAINER_NAME" >/dev/null 2>&1 || true
   docker rm -f "$AGENT_PROXY_CONTAINER_NAME" >/dev/null 2>&1 || true
   docker rm -f "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
   docker rm -f "$AGENT_BACKEND_CONTAINER_NAME" >/dev/null 2>&1 || true
@@ -80,31 +78,9 @@ assert_public_target_allowed() {
   fi
 }
 
-assert_sandbox_bridge_allowed() {
-  local target_url="$1"
-  local status_code
-
-  status_code="$(direct_http_code_for "$target_url")"
-  if [[ ! "$status_code" =~ ^2[0-9][0-9]$ ]]; then
-    echo "Expected sandbox host bridge $target_url to remain reachable, got ${status_code:-no response}."
-    docker logs "$CONTAINER_NAME" >&2 || true
-    docker logs "$SANDBOX_CONTAINER_NAME" >&2 || true
-    exit 1
-  fi
-}
-
 trap cleanup EXIT
 cleanup
 docker network create "$NETWORK_NAME" >/dev/null
-
-docker run \
-  --detach \
-  --name "$SANDBOX_CONTAINER_NAME" \
-  --network "$NETWORK_NAME" \
-  --network-alias sandbox \
-  "$CLIENT_IMAGE" \
-  sh -c "mkdir -p /www && echo ok > /www/health && httpd -f -p 8194 -h /www" \
-  >/dev/null
 
 docker run \
   --detach \
@@ -116,8 +92,6 @@ docker run \
   --volume "$ROOT_DIR/docker/ssrf_proxy/docker-entrypoint.sh:/docker-entrypoint-mount.sh:ro" \
   --env HTTP_PORT=3128 \
   --env COREDUMP_DIR=/var/spool/squid \
-  --env SSRF_SANDBOX_PROXY_PORT=8194 \
-  --env SSRF_SANDBOX_PROXY_HOST=sandbox \
   --env "SSRF_PROXY_ALLOW_PRIVATE_IPS=${SSRF_PROXY_ALLOW_PRIVATE_IPS:-}" \
   --env "SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=${SSRF_PROXY_ALLOW_PRIVATE_DOMAINS:-}" \
   "$IMAGE" \
@@ -147,7 +121,6 @@ if [[ "$RUN_PUBLIC_CHECK" == "true" ]]; then
   assert_public_target_allowed "$proxy_url" "http://example.com/"
 fi
 
-assert_sandbox_bridge_allowed "http://$CONTAINER_NAME:8194/health"
 
 # ---------------------------------------------------------------------------
 # agent_ssrf_proxy tests
