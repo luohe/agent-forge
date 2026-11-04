@@ -17,6 +17,7 @@ from werkzeug.exceptions import Unauthorized
 
 from controllers.console.auth.login import RefreshTokenApi
 from services.errors.account import RefreshTokenAccountNotFoundError, RefreshTokenNotFoundError
+from services.jd_sso_service import SsoRefreshRejectedError
 
 
 class TestRefreshTokenApi:
@@ -262,3 +263,89 @@ class TestRefreshTokenApi:
         assert mock_token_pair.access_token == "new_access_token"
         assert mock_token_pair.refresh_token == "new_refresh_token"
         assert mock_token_pair.csrf_token == "new_csrf_token"
+
+
+class TestJdSsoRefreshGuard:
+    """B6.3-B6.5 — 决策-1 续期 guard 在 RefreshTokenApi 边界的形态.
+
+    The guard is a 2-4 line try/except above ``AccountService.refresh_token`` —
+    controller surface stays byte-compatible with the upstream refresh path:
+    - SsoRefreshRejectedError → 401 + SimpleResultMessageResponse(result="fail", message=...)
+    - Pass-through (no exception) → regular refresh flow
+    - Existing refresh behaviors (disabled JD SSO, OAuth users, ...)
+      unchanged — proven by the 11 upstream cases in ``TestRefreshTokenApi``
+      continuing to pass with the guard wired in.
+    """
+
+    @pytest.fixture
+    def app(self):
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        return app
+
+    @patch("controllers.console.auth.login.extract_refresh_token", autospec=True)
+    @patch("controllers.console.auth.login.jd_sso_assert_refresh_ticket_valid")
+    @patch("controllers.console.auth.login.AccountService.refresh_token", autospec=True)
+    def test_sso_rejected_maps_to_401_with_d3_message(self, mock_refresh, mock_guard, mock_extract, app: Flask):
+        """Guard rejects → don't touch AccountService.refresh_token, return D-3 message."""
+        mock_extract.return_value = "rt-bound"
+        mock_guard.side_effect = SsoRefreshRejectedError("SSO 登录已过期,请重新登录")
+
+        with app.test_request_context("/refresh-token", method="POST"):
+            body, status = RefreshTokenApi().post()
+
+        assert status == 401
+        assert body["result"] == "fail"
+        assert body["message"] == "SSO 登录已过期,请重新登录"
+        mock_refresh.assert_not_called()
+
+    @patch("controllers.console.auth.login.extract_refresh_token", autospec=True)
+    @patch("controllers.console.auth.login.jd_sso_assert_refresh_ticket_valid")
+    @patch("controllers.console.auth.login.AccountService.refresh_token", autospec=True)
+    def test_guard_passes_through_to_mainline(self, mock_refresh, mock_guard, mock_extract, app: Flask):
+        """Guard returns normally → fall through to main refresh flow.
+
+        Covers both:
+        - JD_SSO_ENABLED=false (guard short-circuits internally, no-op)
+        - jd_sso binding missing (email/OAuth users — see
+          ``services/jd_sso_service.assert_refresh_ticket_valid`` branch 3).
+        """
+        mock_extract.return_value = "rt-valid"
+        mock_guard.return_value = None  # PASS
+        token_pair = MagicMock()
+        token_pair.access_token = "at"
+        token_pair.refresh_token = "rt2"
+        token_pair.csrf_token = "csrf"
+        mock_refresh.return_value = token_pair
+
+        with app.test_request_context("/refresh-token", method="POST"):
+            response = RefreshTokenApi().post()
+
+        mock_guard.assert_called_once()
+        mock_refresh.assert_called_once_with("rt-valid", session=ANY)
+        assert response.json["result"] == "success"
+
+    @patch("controllers.console.auth.login.extract_refresh_token", autospec=True)
+    @patch("controllers.console.auth.login.jd_sso_assert_refresh_ticket_valid")
+    def test_guard_invocation_signature(self, mock_guard, mock_extract, app: Flask):
+        """B6.1 wiring check: guard receives (refresh_token, request, session=...)."""
+        mock_extract.return_value = "rt-shape"
+        mock_guard.return_value = None
+
+        with app.test_request_context("/refresh-token", method="POST"):
+            # We expect AccountService.refresh_token to be patched in the
+            # upstream test; here we let it ripple (and grab the side effect
+            # via the guard call which runs first).
+            try:
+                RefreshTokenApi().post()
+            except Exception:
+                # The rest of the flow doesn't matter for this wiring assertion
+                pass
+
+        mock_guard.assert_called_once()
+        args, kwargs = mock_guard.call_args
+        assert args[0] == "rt-shape"
+        # request proxy imported from flask — assert only that 2 positional
+        # args and the session kwarg are present.
+        assert len(args) == 2
+        assert "session" in kwargs

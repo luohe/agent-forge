@@ -232,6 +232,19 @@ class AccountService:
         return f"{REFRESH_TOKEN_PREFIX}{refresh_token}"
 
     @staticmethod
+    def get_account_id_by_refresh_token(refresh_token: str) -> str | None:
+        """Return the account_id mapped from a refresh token, or None if unknown.
+
+        Read-only sibling of :meth:`refresh_token` — used by outer guards
+        (e.g. JD SSO re-verification) that need to inspect the caller's
+        identity before the rotation runs. ``redis_client.get`` returns
+        bytes; decode mirrors the precedent at ``refresh_token`` /
+        ``logout``.
+        """
+        value = redis_client.get(AccountService._get_refresh_token_key(refresh_token))
+        return value.decode("utf-8") if value else None
+
+    @staticmethod
     def _get_account_refresh_token_key(account_id: str) -> str:
         return f"{ACCOUNT_REFRESH_TOKEN_PREFIX}{account_id}"
 

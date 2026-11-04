@@ -53,6 +53,12 @@ def init_app(app: DifyApp):
     # Disable propagation for noisy loggers to avoid duplicate logs
     logging.getLogger("sqlalchemy.engine").propagate = False
 
+    # httpx logs every request URL at INFO (`_client.py` "HTTP Request: GET ...").
+    # ssa verifyTicket/getTicket URLs carry the raw ticket in the query string —
+    # B5.6 forbids credentials in logs, so raise the floor to WARNING. Callers'
+    # own error handling still surfaces failures via exceptions/WARN upstream.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     # Apply timezone if specified (only for text format)
     if dify_config.LOG_OUTPUT_FORMAT == "text":
         _apply_timezone(log_handlers)

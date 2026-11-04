@@ -172,6 +172,7 @@ class SystemFeatureModel(FeatureResponseModel):
     enable_email_code_login: bool = False
     enable_email_password_login: bool = True
     enable_social_oauth_login: bool = False
+    enable_jd_sso_login: bool = False
     enable_collaboration_mode: bool = True
     is_allow_register: bool = False
     is_email_setup: bool = False
@@ -305,6 +306,14 @@ class FeatureService:
         system_features.enable_email_code_login = dify_config.ENABLE_EMAIL_CODE_LOGIN
         system_features.enable_email_password_login = dify_config.ENABLE_EMAIL_PASSWORD_LOGIN
         system_features.enable_social_oauth_login = dify_config.ENABLE_SOCIAL_OAUTH_LOGIN
+        # 四元组判定(TRD §3.5 / 决策 D-7):只判 ENABLED 会把半配置部署的
+        # 按钮暴露给用户;KEY/TOKEN/APP_URL 任一缺即视同未开启。
+        system_features.enable_jd_sso_login = bool(
+            dify_config.JD_SSO_ENABLED
+            and dify_config.JD_SSO_KEY
+            and dify_config.JD_SSO_TOKEN
+            and dify_config.JD_SSO_APP_URL
+        )
         system_features.enable_collaboration_mode = dify_config.ENABLE_COLLABORATION_MODE
         system_features.is_allow_register = dify_config.ALLOW_REGISTER
         system_features.is_email_setup = dify_config.MAIL_TYPE is not None and dify_config.MAIL_TYPE != ""

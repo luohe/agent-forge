@@ -8,6 +8,7 @@
 - 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率;其余 TRD 阶段产出)
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)
 - TRD: [console-jd-sso-login-backend](../03-TRD/console-jd-sso-login-backend.md) / [console-jd-sso-login-frontend](../03-TRD/console-jd-sso-login-frontend.md)
+- 任务拆解: [console-jd-sso-login](../07-任务拆解与排期/console-jd-sso-login.md)
 - 外部参照: o2o/configcenter(NestJS) SSO 接入实现([auth.service.ts](../../../../o2o/configcenter/src/modules/auth/auth.service.ts) 同款协议)
 - 官方协议文档: [SSO SDK 3.0版接入文档](https://joyspace.jd.com/pages/zSovxYW4CUVXpZh3q8dE)、[经典版接入文档](https://joyspace.jd.com/pages/K1kzMQvXhTVM0PSqoRrI)、[JoyID 开放平台接入指南](https://joyspace.jd.com/pages/mg3qbq38BnNkKgPgPxtX)
 

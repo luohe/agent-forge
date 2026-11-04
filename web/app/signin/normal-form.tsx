@@ -13,6 +13,7 @@ import { invitationCheck } from '@/service/common'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 import Loading from '../components/base/loading'
+import JdSsoAuth from './components/jd-sso-auth'
 import MailAndCodeAuth from './components/mail-and-code-auth'
 import MailAndPasswordAuth from './components/mail-and-password-auth'
 import SocialAuth from './components/social-auth'
@@ -74,10 +75,15 @@ function NormalForm() {
     invitationCheckResp?.data?.email,
     userResp?.profile.email,
   )
-  const hasSocialLogin = systemFeatures.enable_social_oauth_login
-  const hasSsoLogin = Boolean(systemFeatures.sso_enforced_for_signin)
-  const hasEmailCodeLogin = systemFeatures.enable_email_code_login
-  const hasEmailPasswordLogin = systemFeatures.enable_email_password_login
+  const hasJdSsoLogin = Boolean(systemFeatures.enable_jd_sso_login)
+  // 本部署把京东 SSO 作为唯一登录入口:它可用时隐藏自有登录(邮箱密码/验证码)、
+  // 社交登录、企业 SSO 以及注册/初始化入口,避免绕过 SSO 的旁路登录。
+  // JD SSO 未启用时全部按系统特性原样回退,不影响其它部署形态。
+  const isJdSsoOnly = hasJdSsoLogin
+  const hasSocialLogin = systemFeatures.enable_social_oauth_login && !isJdSsoOnly
+  const hasSsoLogin = Boolean(systemFeatures.sso_enforced_for_signin) && !isJdSsoOnly
+  const hasEmailCodeLogin = systemFeatures.enable_email_code_login && !isJdSsoOnly
+  const hasEmailPasswordLogin = systemFeatures.enable_email_password_login && !isJdSsoOnly
   const hasEmailLogin = hasEmailCodeLogin || hasEmailPasswordLogin
   const defaultAuthType: AuthType = hasEmailPasswordLogin ? 'password' : 'code'
   const authType =
@@ -86,9 +92,13 @@ function NormalForm() {
       : selectedAuthType === 'code' && hasEmailCodeLogin
         ? 'code'
         : defaultAuthType
-  const showORLine = (hasSocialLogin || hasSsoLogin) && hasEmailLogin
+  const showORLine = (hasSocialLogin || hasSsoLogin || hasJdSsoLogin) && hasEmailLogin
   const noLoginMethodsConfigured =
-    !hasSocialLogin && !hasEmailCodeLogin && !hasEmailPasswordLogin && !hasSsoLogin
+    !hasSocialLogin &&
+    !hasEmailCodeLogin &&
+    !hasEmailPasswordLogin &&
+    !hasSsoLogin &&
+    !hasJdSsoLogin
   const allMethodsAreDisabled = noLoginMethodsConfigured || isInviteCheckError
   const shouldRedirectLoggedInUser = isLoggedIn && (!isInviteLink || isInvitationForCurrentAccount)
   const isLoading =
@@ -216,6 +226,7 @@ function NormalForm() {
         <div className="relative">
           <div className="mt-6 flex flex-col gap-3">
             {hasSocialLogin && <SocialAuth />}
+            {hasJdSsoLogin && <JdSsoAuth />}
             {hasSsoLogin && (
               <div className="w-full">
                 <SSOAuth protocol={systemFeatures.sso_enforced_for_signin_protocol} />
@@ -279,7 +290,7 @@ function NormalForm() {
             </>
           )}
 
-          {systemFeatures.is_allow_register && authType === 'password' && (
+          {systemFeatures.is_allow_register && hasEmailLogin && authType === 'password' && (
             <div className="mb-3 text-[13px] leading-4 font-medium text-text-secondary">
               <span>{t(($) => $['signup.noAccount'], { ns: 'login' })}</span>
               <Link className="text-text-accent" href={signupHref}>
@@ -330,7 +341,7 @@ function NormalForm() {
                   {t(($) => $.pp, { ns: 'login' })}
                 </Link>
               </div>
-              {isNonCloudEdition && (
+              {isNonCloudEdition && !isJdSsoOnly && (
                 <div className="w-hull mt-2 block system-xs-regular text-text-tertiary">
                   {t(($) => $.goToInit, { ns: 'login' })}
                   &nbsp;

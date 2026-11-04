@@ -495,3 +495,90 @@ def test_celery_broker_url_with_special_chars_password(
     assert redis_config["userid"] == expected_username  # kombu uses 'userid' not 'username'
     assert redis_config["password"] == expected_password
     assert redis_config["virtual_host"] == expected_db  # kombu uses 'virtual_host' not 'db'
+
+
+class TestJdSsoConfig:
+    """B1.5 — Graceful degradation (D-7) for JD SSO config.
+
+    The 6 ``JD_SSO_*`` keys live in :class:`AuthConfig` and are strictly optional:
+    - ``JD_SSO_ENABLED=true`` requires KEY/TOKEN/APP_URL to be non-empty.
+    - Partial configuration does NOT raise; instead a single WARNING is logged
+      at ``configs.feature`` (never carrying plaintext credentials), and the
+      sso endpoints + signin button are gated off downstream.
+    """
+
+    def test_jd_sso_disabled_by_default_emits_no_warning(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _set_basic_config_env(monkeypatch)
+        with caplog.at_level("WARNING", logger="configs.feature"):
+            config = DifyConfig(_env_file=None)
+
+        assert config.JD_SSO_ENABLED is False
+        assert config.JD_SSO_KEY == ""
+        assert config.JD_SSO_TOKEN == ""
+        assert config.JD_SSO_APP_URL == ""
+        assert config.JD_SSO_COOKIE_NAME == "sso.jd.com"
+        assert config.JD_SSO_LOGIN_URL == "https://ssa.jd.com/sso/login"
+        assert not caplog.records
+
+    def test_jd_sso_partially_configured_warns_but_does_not_raise(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _set_basic_config_env(monkeypatch)
+        monkeypatch.setenv("JD_SSO_ENABLED", "true")
+        monkeypatch.setenv("JD_SSO_KEY", "test3")  # KEY set, TOKEN and APP_URL missing
+        with caplog.at_level("WARNING", logger="configs.feature"):
+            config = DifyConfig(_env_file=None)
+
+        assert config.JD_SSO_ENABLED is True
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        msg = warnings[0].getMessage()
+        assert "JD_SSO" in msg
+        # The log line must not leak the configured credential value
+        assert "test3" not in msg
+
+    @pytest.mark.parametrize(
+        "missing_field",
+        ["JD_SSO_KEY", "JD_SSO_TOKEN", "JD_SSO_APP_URL"],
+    )
+    def test_jd_sso_every_missing_piece_warns_independently(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, missing_field: str
+    ) -> None:
+        _set_basic_config_env(monkeypatch)
+        monkeypatch.setenv("JD_SSO_ENABLED", "true")
+        present = {
+            # Distinctive sentinel values that should never appear as substrings of any warning text.
+            "JD_SSO_KEY": "sentinel-key-9228310122",
+            "JD_SSO_TOKEN": "sentinel-token-655019abb2",
+            "JD_SSO_APP_URL": "https://ssa-SENTINEL-99x.example.invalid/",
+        }
+        present.pop(missing_field)
+        for k, v in present.items():
+            monkeypatch.setenv(k, v)
+        with caplog.at_level("WARNING", logger="configs.feature"):
+            DifyConfig(_env_file=None)
+
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        # No credential value leaks into the log
+        for v in present.values():
+            assert v not in warnings[0].getMessage()
+
+    def test_jd_sso_fully_configured_emits_no_warning(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _set_basic_config_env(monkeypatch)
+        monkeypatch.setenv("JD_SSO_ENABLED", "true")
+        monkeypatch.setenv("JD_SSO_KEY", "test3")
+        monkeypatch.setenv("JD_SSO_TOKEN", "347c6161e79f4b6a8873202dd5fe7e8f")
+        monkeypatch.setenv("JD_SSO_APP_URL", "https://ssa.jdtest.net/")
+        with caplog.at_level("WARNING", logger="configs.feature"):
+            config = DifyConfig(_env_file=None)
+
+        assert config.JD_SSO_ENABLED is True
+        assert config.JD_SSO_KEY == "test3"
+        assert config.JD_SSO_TOKEN == "347c6161e79f4b6a8873202dd5fe7e8f"
+        assert config.JD_SSO_APP_URL == "https://ssa.jdtest.net/"
+        assert not caplog.records

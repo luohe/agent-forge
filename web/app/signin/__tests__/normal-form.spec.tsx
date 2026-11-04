@@ -205,4 +205,71 @@ describe('NormalForm', () => {
       )
     })
   })
+
+  describe('JdSso Entry Point (F2)', () => {
+    it('should not render JD SSO button when enable_jd_sso_login is off (default)', () => {
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />)
+
+      expect(screen.queryByRole('link', { name: 'login.withJdSso' })).not.toBeInTheDocument()
+    })
+
+    it('should render JD SSO alone without the OR divider when it is the only method', () => {
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />, {
+        systemFeatures: {
+          enable_jd_sso_login: true,
+          enable_email_password_login: false,
+        },
+      })
+
+      expect(screen.getByRole('link', { name: 'login.withJdSso' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'login.signBtn' })).not.toBeInTheDocument()
+      expect(screen.queryByText('login.or')).not.toBeInTheDocument()
+      expect(screen.queryByText('login.noLoginMethod')).not.toBeInTheDocument()
+    })
+
+    it('should hide self-hosted email login when JD SSO is available', () => {
+      // Base fixture has enable_email_password_login: true — JD SSO wins and
+      // becomes the only login entry (no OR divider, no password form).
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />, {
+        systemFeatures: {
+          enable_jd_sso_login: true,
+        },
+      })
+
+      expect(screen.getByRole('link', { name: 'login.withJdSso' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'login.signBtn' })).not.toBeInTheDocument()
+      expect(screen.queryByText('login.or')).not.toBeInTheDocument()
+    })
+
+    it('should hide the sign-up entry when JD SSO is available', () => {
+      mockQueryResults(
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+        nonInviteQueryResult as unknown as ReturnType<typeof useQuery>,
+      )
+
+      render(<NormalForm />, {
+        systemFeatures: {
+          enable_jd_sso_login: true,
+          is_allow_register: true,
+        },
+      })
+
+      expect(screen.queryByRole('link', { name: 'login.signup.signUp' })).not.toBeInTheDocument()
+    })
+  })
 })

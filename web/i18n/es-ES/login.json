@@ -99,5 +99,6 @@
   "welcome": "Bienvenido a Dify, por favor inicia sesión para continuar.",
   "withGitHub": "Continuar con GitHub",
   "withGoogle": "Continuar con Google",
+  "withJdSso": "Iniciar sesión con JD SSO",
   "withSSO": "Continuar con SSO"
 }

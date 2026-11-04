@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
@@ -12,11 +13,14 @@ from pydantic import (
     PositiveInt,
     computed_field,
     field_validator,
+    model_validator,
 )
 from pydantic_settings import BaseSettings
 
 from .agent_model_proxy import AgentModelProxyConfig
 from .hosted_service import HostedServiceConfig
+
+module_logger = logging.getLogger(__name__)
 
 
 class SecurityConfig(BaseSettings):
@@ -1056,6 +1060,49 @@ class AuthConfig(BaseSettings):
         description="Max device-flow approve requests per session per hour on /openapi/oauth/device/approve.",
         default=10,
     )
+
+    JD_SSO_ENABLED: bool = Field(
+        description="Enable JD SSO (ssa.jd.com) console login. Optional login method; misconfiguration does not "
+        "prevent the service from starting — the sso endpoints will return 400 and the signin page will hide "
+        "the JD SSO button when the credentials are incomplete.",
+        default=False,
+    )
+
+    JD_SSO_KEY: str = Field(
+        description="AppKey issued by the JoyID platform for JD SSO integration.",
+        default="",
+    )
+
+    JD_SSO_TOKEN: str = Field(
+        description="AppToken used as the MD5 sign secret for JD SSO verifyTicket calls. Never log or expose.",
+        default="",
+    )
+
+    JD_SSO_APP_URL: str = Field(
+        description="Base URL of the ssa service used for verifyTicket. "
+        "Production: http://ssa.jd.local; Pre-release: https://beta-ssa.jd.com/; Test: https://ssa.jdtest.net/",
+        default="",
+    )
+
+    JD_SSO_COOKIE_NAME: str = Field(
+        description="SSO ticket cookie name planted on the .jd.com parent domain by ssa after login.",
+        default="sso.jd.com",
+    )
+
+    JD_SSO_LOGIN_URL: str = Field(
+        description="Full URL of the ssa login page that the console redirects users to.",
+        default="https://ssa.jd.com/sso/login",
+    )
+
+    @model_validator(mode="after")
+    def _warn_if_jd_sso_partially_configured(self) -> "AuthConfig":
+        if self.JD_SSO_ENABLED and not (self.JD_SSO_KEY and self.JD_SSO_TOKEN and self.JD_SSO_APP_URL):
+            # Never include configured values in the log line — only key names.
+            module_logger.warning(
+                "JD SSO enabled but missing JD_SSO_KEY/JD_SSO_TOKEN/JD_SSO_APP_URL; "
+                "sso endpoints will return 400 and the signin page will hide the JD SSO button."
+            )
+        return self
 
 
 class ModerationConfig(BaseSettings):

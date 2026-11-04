@@ -1,10 +1,12 @@
 # Agent Workspace 灾难备份(冷快照至对象存储)
 
-> 状态: 评审中 | 日期: 2026-11-03 | 优先级: 待定(建议 P1,依赖 jdcloud-oss 已落地)
+> 状态: 已确认 | 日期: 2026-11-03 | 优先级: P1(建议,已随 ADR 确认)
 
 ## 关联文档
 
 - 选型决策 [ADR: Workspace 持久化方向选型](../10-决策记录/agent-workspace-backup-decisions.md)
+- PRD: [agent-workspace-backup](../02-PRD/agent-workspace-backup.md)
+- TRD: [后端](../03-TRD/agent-workspace-backup-backend.md) / [前端](../03-TRD/agent-workspace-backup-frontend.md)
 - 上游约束 ADR: [App 运行时架构决策](../10-决策记录/claude-agent-sdk-client-migration-app-runtime-decisions.md)(ADR-1 会话本地文件化、ADR-2 节点绑定)
 - 邻近能力 [agent-workspace-files](./agent-workspace-files.md)(文件管理,无快照语义)
 - 对象存储后端 [jdcloud-oss](../../../api/extensions/storage/jdcloud_oss_storage.py)

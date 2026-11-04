@@ -7,6 +7,7 @@
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
 - PRD: [console-jd-sso-login](../02-PRD/console-jd-sso-login.md)(基线: 7 US / 10 FR / 14 AC,前端条 FR-5/FR-6/FR-7)
 - 后端 TRD: [console-jd-sso-login-backend](./console-jd-sso-login-backend.md)(SystemFeature 字段、sso 端点契约)
+- 任务拆解: [console-jd-sso-login](../07-任务拆解与排期/console-jd-sso-login.md)
 - 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(D-6: 不加按钮文案配置字段——本文档 i18n 硬编码的依据)
 - 参照: [social-auth.tsx](../../../web/app/signin/components/social-auth.tsx)(组件模式)、[normal-form.tsx](../../../web/app/signin/normal-form.tsx)(组合位)
 
@@ -31,13 +32,15 @@
 
 | 文件 | 变更 | 原因 |
 |---|---|---|
-| [web/app/signin/normal-form.tsx](../../../web/app/signin/normal-form.tsx):77-92 | 加 `hasJdSsoLogin` 开关 + 渲染 `{hasJdSsoLogin && <JdSsoAuth />}` + `showORLine` 联并 | PRD FR-6 |
-| `web/features/system-features/` 下类型定义(`types.ts` 或同等位置) | `SystemFeature` 类型加 `enable_jd_sso_login: boolean` 必填字段 | 后端契约消费 |
-| `web/i18n/en-US/login.ts`、`web/i18n/zh-Hans/login.ts`、`web/i18n/ja-JP/login.ts` 及**全部**支持 locale | 加 `withJdSso` 键 | PRD FR-7 / 项目 i18n 规则(新增 key 必须同步全 locale) |
+| [web/app/signin/normal-form.tsx](../../../web/app/signin/normal-form.tsx):77-92 | 加 `hasJdSsoLogin` 开关 + 渲染 `{hasJdSsoLogin && <JdSsoAuth />}` + `showORLine` 联并(保留 `&& hasEmailLogin` 语义)+ `noLoginMethodsConfigured` 联并 | PRD FR-6 |
+| **`packages/contracts/generated/api/console/system-features/types.gen.ts`** 自动生成,**不手工改** | 重跑 `gen-api-contract`(见 §3.3)后自动多字段 | 后端 SystemFeatureModel 是 source of truth |
+| [web/test/console/system-features.ts](../../../web/test/console/system-features.ts) | 手工补 `enable_jd_sso_login: false`——必填类型,漏改 typecheck 失败 | mock fixture 唯一手改点 |
+| `web/i18n/*/login.json` 全部 23 个 locale(不是 `.ts`) | 各加 `withJdSso` 键;`find web/i18n -name "login.ts"` 返回 0 实证 | PRD FR-7 / 项目 i18n 规则(新增 key 必须同步全 locale,漏 typecheck 失败) |
 
 **零改动:**
 
 - [social-auth.tsx](../../../web/app/signin/components/social-auth.tsx)(GitHub/Google)、`sso-auth.tsx`(企业版死路,勿动)——JdSsoAuth 是并列新组件,不对它们做任何参数化改造
+- **`web/app/(shareLayout)/webapp-signin/normalForm.tsx`(独立入口)**——本期**明确不改**,与 PRD 范围仅 console signin 一致;该文件与 console signin 有同款 `sso_enforced_for_signin` 分支但服务面完全不同(share 页),若未来要支持 sso 登录 webapp(移动 embed)单独开需求
 - axios/service 层——sso 登录是整页跳转,无 API 调用面
 - 全局 auth context / hooks——sso 登录完成后由后端种 cookie,前端按现有机制消费,无需新 hook
 
@@ -53,14 +56,17 @@
 - **图标**:无 GitHub/Google 那种品牌 SVG 资产,用 `RiDoorLockLine`(react-icons,项目内已有依赖)或纯文案;避免为 sso 新建 icon 资产
 - **跳转方式**:整页 `<a href>`,**不走 axios/fetch**——sso 登录是浏览器级跳转流(302 链),不是 XHR API 调用,这是有意为之而非偷懒
 
-示意(对齐 social-auth 风格,实现时直接对照):
+示意(照抄 `social-auth.tsx:20-31` 的 `getOAuthLink` 形态——**searchParams 全量透传**,invite_token 自动携带,**不需要**单独从 store 取):
 
 ```tsx
 const JdSsoAuth = () => {
   const { t } = useTranslation()
-  const invite_token = useGlobalPublicStore(s => s.inviteToken)
-  // timezone/language 与 social-auth 同,从 props/store 取
-  const link = `${API_PREFIX}/sso/login?${buildQuery({ invite_token, timezone, language })}`
+  const searchParams = useSearchParams()
+  // 与 social-auth 一致:全量透传 searchParams(invite_token 顺路),再 set timezone/language
+  const params = new URLSearchParams(searchParams.toString())
+  params.set('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone)
+  params.set('language', getCurrentLanguage())
+  const link = `${API_PREFIX}/sso/login?${params.toString()}`
   return (
     <a href={link}>
       <Button className="w-full">
@@ -78,33 +84,41 @@ const JdSsoAuth = () => {
 
 ```ts
 const hasJdSsoLogin = Boolean(systemFeatures.enable_jd_sso_login)
-const showORLine = hasSocialLogin || hasSsoLogin || hasJdSsoLogin
+// 现实版式(源码确认):showORLine 需保留 `&& hasEmailLogin` 尾部语义;同时 jd-sso
+// 必须联并进 noLoginMethodsConfigured,否则"仅 jd-sso 单一登录方式"的部署会被
+// allMethodsAreDisabled 误判为"无任何登录方式"而整页不渲染
+const showORLine = (hasSocialLogin || hasSsoLogin || hasJdSsoLogin) && hasEmailLogin
+const noLoginMethodsConfigured = !hasEmailLogin && !hasSocialLogin && !hasSsoLogin && !hasJdSsoLogin
 ```
 
 - **渲染位置**:放 `SocialAuth` 之后、`SSOAuth`(企业版)之前——优先级秩序是「邮箱 > 社交 > 京东内部 SSO > 企业 SSO」。京东内网部署上实际只有 jd-sso 这一项会显(social/企业 SSO 未配),视觉顺序不影响功能但需要可预期
 - **不引入条件渲染外的状态**:按钮无 loading/disabled 态——整页跳转本身就是 loading
+- **联并点参照**:[normal-form.tsx:89-91](../../../web/app/signin/normal-form.tsx) `showORLine / noLoginMethodsConfigured` 是两条独立派生 flag,**两处都要把 `hasJdSsoLogin` 加进去**——只改一处会造成行为回归
 
 ### 3.3 SystemFeature 类型同步
 
-后端(backend TRD §3.5)在 `SystemFeatureModel` 加了 `enable_jd_sso_login`,前端类型同步:
+后端(backend TRD §3.5)在 `SystemFeatureModel` 加 `enable_jd_sso_login`,前端类型不是手写——是**自动生成物**:
 
-- `web/features/system-features/` 下 TS 类型(具体文件名以现状为准)加 `enable_jd_sso_login: boolean`(必填,与 `sso_enforced_for_signin` 同形态)
-- 若该模块使用 zod schema,同处补字段
-- 公共 useSystemFeatures / useGlobalPublicStore 选择器无需改(透传对象)
+1. **TS 类型落点**:`packages/contracts/generated/api/console/system-features/types.gen.ts`(由 `gen-api-contract` 脚本从后端 schema 生成)
+2. **流程**:backend `SystemFeatureModel` 加字段 → 跑一次 `packages/contracts` 下的 `gen-api-contract`(见 `packages/contracts/package.json`)→ TS 类型自动重生成
+3. **mock fixture**:[web/test/console/system-features.ts](../../../web/test/console/system-features.ts) 手工补 `enable_jd_sso_login: false`——frontend TRD 类型是必填,漏改会 typecheck 失败(这是好事;在任务里点名)
+4. **消费侧**(`web/features/system-features/client.ts` 等)**不改**——透传对象已自动扩充
+
+**零手工改动 TS 生成文件**(下一跑 gen-api-contract 会覆盖);**唯一手改点是 mock fixture**。
 
 ### 3.4 i18n(PRD FR-7 / 项目 i18n 规则)
 
-`web/i18n/*/login.ts` **全部 locale** 加键,主三语言手动翻译,其余回落 en:
+i18n 文件形态是 **`login.json` 而非 `login.ts`**(仓库 23 个 locale 全部如此,`find web/i18n -name "login.ts"` 命中 0)。23 个 locale 的 `web/i18n/*/login.json` 都加 `withJdSso` 键,主三语言手动翻译,其余回落 en:
 
 | locale | 值 |
 |---|---|
-| zh-Hans | `京东 SSO 登录` |
-| zh-Hant | `京東 SSO 登入` |
-| en-US | `Login with JD SSO` |
-| ja-JP | `JD SSO でログイン` |
-| 其他 locale | 同 en-US |
+| zh-Hans | `"withJdSso": "京东 SSO 登录"` |
+| zh-Hant | `"withJdSso": "京東 SSO 登入"` |
+| en-US | `"withJdSso": "Login with JD SSO"` |
+| ja-JP | `"withJdSso": "JD SSO でログイン"` |
+| 其他 19 个 locale | 同 en-US 回落 |
 
-(键名 `withJdSso` 遵循 `withGitHub`/`withGoogle`/`withSSO` 同款命名。)
+(键名 `withJdSso` 遵循 `withGitHub`/`withGoogle`/`withSSO` 同款命名,见 [web/i18n/zh-Hans/login.json](../../../web/i18n/zh-Hans/login.json) 现有 100-102 行;漏 locale typecheck 即失败。)
 
 ### 3.5 状态流转(前端视角)
 

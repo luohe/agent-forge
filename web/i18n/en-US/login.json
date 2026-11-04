@@ -99,5 +99,6 @@
   "welcome": "👋 Welcome! Please log in to get started.",
   "withGitHub": "Continue with GitHub",
   "withGoogle": "Continue with Google",
+  "withJdSso": "Login with JD SSO",
   "withSSO": "Continue with SSO"
 }

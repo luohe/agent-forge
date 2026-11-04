@@ -7,6 +7,7 @@
 - 需求来源: [console-jd-sso-login](../01-需求池/console-jd-sso-login.md)
 - 决策记录: [console-jd-sso-login-decisions](../10-决策记录/console-jd-sso-login-decisions.md)(决策 1: 验票频率已定;遗留 D-2~D-6 TRD 阶段收敛)
 - TRD: [console-jd-sso-login-backend](../03-TRD/console-jd-sso-login-backend.md) / [console-jd-sso-login-frontend](../03-TRD/console-jd-sso-login-frontend.md)
+- 任务拆解: [console-jd-sso-login](../07-任务拆解与排期/console-jd-sso-login.md)
 - 前置(账号生命周期): 上游 dify 既有 `api/controllers/console/auth/{login,oauth}.py` 与 `RegisterService/AccountService`,本 PRD 零改动复用
 - 前置(脱机登录态): [trigger-login-binding](./trigger-login-binding.md)、[login-state-forward](./login-state-forward.md)——解决"用户不在场"的运行时登录态,与本 PRD"用户在场"的控制台登录正交
 - 外部参照(同协议实现): o2o/configcenter(NestJS) `src/modules/auth/auth.{guard,service}.ts`
@@ -93,7 +94,7 @@ class JdSsoConfig(BaseSettings):
     JD_SSO_LOGIN_URL: str = Field(default="https://ssa.jd.com/sso/login", description="SSO login page URL")
 ```
 
-`JD_SSO_ENABLED=true` 且 `JD_SSO_KEY/JD_SSO_TOKEN/JD_SSO_APP_URL` 任一为空 → 启动时报配置错(沿用 dify 既有 config validation 模式)。
+`JD_SSO_ENABLED=true` 但 `KEY/TOKEN/APP_URL` 任一为空 → **优雅降级**(决策 D-7):服务正常启动;`SystemFeature.enable_jd_sso_login === false`(由后端 `JD_SSO_ENABLED and KEY and TOKEN and APP_URL` 四元组判定,见 backend TRD §3.5);sso.py 端点调用返回 400;前端按钮不出现——JD SSO 是可选登录方式而非平台运行依赖,配置错误不砸整站。启动 `WARNING` 日志一行(不带明文凭证)提示管理员"JD SSO enabled but missing credentials"。
 
 ### FR-2 验票 Gateway(单一职责)
 
@@ -289,7 +290,7 @@ GET /sso/callback → verify_ticket 返回 REQ_FLAG=false
 | AC-1 | JD_SSO_ENABLED=true + 已登录 ssa 的测试域用户点登录按钮 | 302 → ssa → 回 callback → 302 工作台,DB 有 `(jd_sso, username)` 绑定 |
 | AC-2 | 新用户 SSO 首次登录 | 自动注册 + 自动建 owner tenant + 302 到 /apps;`is_allow_register=false` 时 302 到 `/signin?message=Invalid email or password` |
 | AC-3 | 既有邮箱账号 + email 相同 | 同账号绑定 openid,`password` 字段清空与否保持原值(不清空) |
-| AC-4 | JD_SSO_ENABLED=true 但缺 KEY/TOKEN | 后端 POST 到 sso.py 返回 400 `/sso/login` 400;`systemFeatures.enable_jd_sso_login === false`;前端按钮不出现 |
+| AC-4 | JD_SSO_ENABLED=true 但缺 KEY/TOKEN | 后端 GET `sso.py` 端点返回 400(`/sso/login` / `/sso/callback` 双 GET);`systemFeatures.enable_jd_sso_login === false`;前端按钮不出现 |
 | AC-5 | JD_SSO_ENABLED=false | 所有 sso 端点 400;前端 0 渲染差异;邮箱/OAuth 行为与上游逐字节一致(回归用例) |
 | AC-6 | invite_token=XXX + sso 登录 | invite_token 透传到 callback;email 匹配时走 invite 分支到 invite-settings;email 不匹配时 `/signin?message=This invitation was sent to another account.` |
 | AC-7 | 伪造 cookie(不合法 ticket) | callback 302 到 `/signin?message=SSO 登录失败,请重试`;后端 WARN 日志一行,无明文 ticket 落 log |
