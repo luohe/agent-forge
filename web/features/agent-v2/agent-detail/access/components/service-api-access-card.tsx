@@ -11,6 +11,8 @@ import { consoleQuery } from '@/service/client'
 import { accessSurfaceActionClassName, AccessSurfaceCard } from './access-surface-card'
 import { AgentApiKeyModal } from './agent-api-key-modal'
 import { OfflineLoginBindingModal } from './offline-login-binding-modal'
+import { RemoteApiKeysSection } from './remote-api-keys-section'
+import { ScopeBulkAuthorizeButton } from './scope-bulk-authorize-button'
 
 type ServiceApiAccessCardProps = {
   agent: AgentAppDetailResponse | undefined
@@ -124,6 +126,7 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
           <span aria-hidden className="i-ri-book-open-line size-4" />
           {t(($) => $['agentDetail.access.serviceApi.actions.apiReference'])}
         </a>
+        {appId && <ScopeBulkAuthorizeButton appId={appId} kind="service_api" />}
         {apiKeysQuery.isError && (
           <Button
             variant="secondary"
@@ -138,6 +141,14 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
           </Button>
         )}
       </AccessSurfaceCard>
+
+      {appId && (
+        <RemoteApiKeysSection
+          appId={appId}
+          kind="service_api"
+          apiBaseUrl={agent?.api_base_url ?? undefined}
+        />
+      )}
 
       {appId && (
         <AgentApiKeyModal appId={appId} open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen} />

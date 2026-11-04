@@ -6,7 +6,8 @@ import { useTranslation } from 'react-i18next'
 import TriggerCard from '@/app/components/app/overview/trigger-card'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
-import { BulkLoginBindingArea } from './components/bulk-login-binding'
+import { RemoteApiKeysSection } from './components/remote-api-keys-section'
+import { ScopeBulkAuthorizeButton } from './components/scope-bulk-authorize-button'
 import { ServiceApiAccessCard } from './components/service-api-access-card'
 import { WebAppAccessCard } from './components/web-app-access-card'
 
@@ -46,7 +47,6 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
         }}
       >
         <div className="w-full min-w-0 space-y-6">
-          {agentQuery.data?.app_id && <BulkLoginBindingArea appId={agentQuery.data.app_id} />}
           <div className="grid w-full grid-cols-1 gap-3">
             <ServiceApiAccessCard
               agent={agentQuery.data}
@@ -59,11 +59,23 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
               isLoading={agentQuery.isPending}
             />
             {agentQuery.data?.app_id && (
-              <TriggerCard
-                appInfo={agentQuery.data}
-                appId={agentQuery.data.app_id}
-                variant="surface"
-              />
+              <>
+                <TriggerCard
+                  appInfo={agentQuery.data}
+                  appId={agentQuery.data.app_id}
+                  variant="surface"
+                />
+                {/* v3.5 (决策 12): TriggerCard 是被 overview 共用的组件,不在其内部改动;
+                    trigger scope 的一键授权按钮与远程通路段由本页在卡片下方追加。 */}
+                <div className="flex flex-wrap items-center gap-2 px-1">
+                  <ScopeBulkAuthorizeButton appId={agentQuery.data.app_id} kind="trigger" />
+                </div>
+                <RemoteApiKeysSection
+                  appId={agentQuery.data.app_id}
+                  kind="trigger"
+                  apiBaseUrl={agentQuery.data.api_base_url ?? undefined}
+                />
+              </>
             )}
           </div>
         </div>

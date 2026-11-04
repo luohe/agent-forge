@@ -26,12 +26,12 @@ web/service/
 ├── bulk-login-binding.ts                  [改] +useScopeBulkAuthorize;config 类型/hooks 标 @deprecated(C3 全删)
 ├── olb-api-keys.ts                        [新] olb- type key 的 list/create/delete 查询封装
 web/features/agent-v2/agent-detail/access/
-├── page.tsx                               [改] 移除 <BulkLoginBindingArea/>;两卡片接 appId
+├── page.tsx                               [改] 移除 <BulkLoginBindingArea/>;TriggerCard 下方追加 trigger scope 区块(不改共享 TriggerCard)
 ├── components/
 │   ├── service-api-access-card.tsx        [改] + ScopeBulkAuthorizeButton(kind=service_api) + <RemoteApiKeysSection kind="service_api"/>
 │   ├── remote-api-keys-section.tsx        [新] 共享远程通路段(kind: 'service_api' | 'trigger')
 │   ├── generate-olb-key-modal.tsx         [新] 生成 olb- key 弹窗(一次性 token + curl 样例)
-│   ├── scope-bulk-authorize-button.tsx    [新] scope 级一键授权按钮(两卡片共用)
+│   ├── scope-bulk-authorize-button.tsx    [新] scope 级一键授权按钮(两卡片共用,内联失败行列表)
 │   └── bulk-login-binding/                [删] 聚合卡 + modal + settings-store 整个目录
 │       ├── index.tsx                      [删] BulkLoginBindingArea
 │       ├── bulk-authorize-modal.tsx       [删] ⚙ 设置弹窗主体
@@ -39,10 +39,10 @@ web/features/agent-v2/agent-detail/access/
 │       ├── authorizable-rows.ts           [删] modal 专用行选择映射
 │       ├── bulk-authorize-button.tsx      [删] 被 scope-bulk-authorize-button 替代
 │       ├── use-bulk-authorize-runner.ts   [删] modal 驱动 runner(新按钮内联管理状态)
-│       ├── bulk-result-summary.tsx        [改→挪] 保留逻辑,挪出 bulk-login-binding/ 目录复用
+│       ├── bulk-result-summary.tsx        [删] 失败行展示改由按钮内联轻量列表承担
 │       └── __tests__/                     [删] 该目录全部 spec
 web/app/components/app/overview/trigger-card.tsx
-                                             [改] + ScopeBulkAuthorizeButton(kind=trigger) + <RemoteApiKeysSection kind="trigger"/>
+                                             [不动] overview 侧共享组件,access 页在其下方追加 trigger scope 区块
 ```
 
 **不动**:`offline-login-binding-modal/`(v2 单行授权 / 撤销弹窗)、eligibility 查询 hooks(`offline-login-bindings.ts` / `trigger-login-bindings.ts`)。
@@ -60,21 +60,24 @@ web/app/components/app/overview/trigger-card.tsx
 </AgentDetailSectionSurface>
 ```
 
-两张卡片顶部操作区(与既有「管理服务 API / 管理 trigger」按钮同级)各加一个
-`<ScopeBulkAuthorizeButton appId kind />`;「远程通路」段固定在卡片底部:
+Service API 卡片顶部操作区(与既有「API Key / API Reference」按钮同级)加一个
+`<ScopeBulkAuthorizeButton appId kind="service_api" />`;「远程通路」段作为独立卡片渲染
+在 AccessSurfaceCard 之后:
 
 ```
 ┌─ Service API ────────────────────────────────┐
-│ [管理服务 API] [一键授权登录态]                │
+│ [API Key] [API Reference] [一键授权登录态]    │
 │  API Keys ···                                 │
-├─ 远程通路 ────────────────────────────────────┤
+└───────────────────────────────────────────────┘
+┌─ 远程通路 1/2 ────────────────────────────────┐
 │ 管理用密钥: olb-Ab3d… ****  [复制] [删除]     │
-│             [+ 生成管理用密钥]                │
-│  curl -X POST .../service-api/bulk-authorize │
+│                             [+ 生成管理用密钥]│
 └───────────────────────────────────────────────┘
 ```
 
-(Trigger 卡片同构,`kind="trigger"`,curl 样例指向 `.../triggers/bulk-authorize`。)
+Trigger 侧不修改共享 `TriggerCard`(它是 overview 多页共用组件):access 页在其下方
+追加 trigger scope 区块 —— `ScopeBulkAuthorizeButton(kind="trigger")` +
+`RemoteApiKeysSection kind="trigger"`(curl 样例指向 `.../triggers/bulk-authorize`)。
 
 ### 3.2 数据层 — `web/service/bulk-login-binding.ts`
 
@@ -128,14 +131,14 @@ export const useScopeBulkAuthorize = () => {
 - **调用**:点击 → `useScopeBulkAuthorize().mutate({ appId, kind })`,无二次确认(操作语义 = 重捕获,已 binding 策略沿用 / 新行 follow_cookie,后端决策 12)。
 - **状态机**:`idle → running → (success | partial | error)`。
   - `success`(failed=0):toast `已授权 N 行`。
-  - `partial`(200 且 failed>0):按钮区下方展开 `<BulkResultSummary>`(复用 v2 组件,挪到 access/components/ 根部)列出失败行 `tool / domain / reason_code / message`。
+  - `partial`(200 且 failed>0):按钮区下方展开**按钮自带的内联轻量失败行列表**(不复用 v2 重型 `BulkResultSummary`,C3 一并删除)列出失败行 `tool_title / registered_domain / reason_code / message`,并附「重试」按钮重发同 scope 请求。
   - `error`(400 `invalid_param`,空 scope):toast 服务端 message(如"scope 下无可授权行");不进 partial 态。
-- **按钮文案 / 状态**:idle=「一键授权登录态」,running=spinner 禁点,success 短暂 ✓ 后回 idle。RBAC 沿用 `Credential.CREATE`(v2 已定,disable+tooltip 同 aggregate 卡旧行为)。
+- **按钮文案 / 状态**:idle=「一键授权登录态」,running=spinner 禁点;全成功由 toast 承担反馈(不落常驻 ✓)。RBAC 不做前端门控(v2 聚合卡同样未门控,后端 403 兜底走 error toast)。
 - **无 body**:不再组装 items,前端不需要 `user_expires_policy`/`custom_days` 表单与 schema 校验逻辑(决策 12 把策略交给行内 binding 状态)。
 
 ### 3.5 `<RemoteApiKeysSection kind appId />`(新,共享)
 
- Props 只有 `kind: 'service_api' | 'trigger'` 与 `appId: string`(决策 12 强调"远端在各自操作入口上")。
+ Props:`kind: 'service_api' | 'trigger'` + `appId: string` + 可选 `apiBaseUrl`(仅用于拼装 modal 内 curl 样例,缺省渲染占位符;决策 12 强调"远端在各自操作入口上")。
 
 - **列表**:`olb-` type key 行:`name / mask(olb-Ab3d…****)/ last_used_at(后端 created_by 不展示)/ [删除]`。删除走 AlertDialog 确认(**提示文案警示**:删除后立即 401,远程通路停止)。
 - **上限**:列表 ≥2 时 `[+ 生成管理用密钥]` disabled + tooltip「最多 2 把,支持轮换」(决策 10)。
@@ -153,31 +156,27 @@ export const useScopeBulkAuthorize = () => {
 | `bulk-authorize-button.tsx` + spec | 旧按钮固化了 modal 打开逻辑 |
 | `use-bulk-authorize-runner.ts` | 新按钮不需要"跨弹窗 runner" |
 
-`bulk-result-summary.tsx` survives 并挪到同级(v3.5 仍消费失败行汇总);其内部如有 settings 注入需精简为纯展示组件。
+`bulk-result-summary.tsx` 一并删除:v3.5 的失败行展示足够轻量(单列 `tool/domain/reason/message`),由 `ScopeBulkAuthorizeButton` 内联列表直接承担,无需保留独立汇总组件。
 
 ### 3.7 i18n(决策:C4 收敛到必要 key)
 
 `web/i18n/en-US/` 新增 namespace 块(示例):
 
 ```json5
-access: {
-  scopeBulkAuthorize: {
-    trigger: { button: 'Authorize all triggers', summary: 'Authorized {ok}/{total} trigger rows' },
-    serviceApi: { button: 'Authorize Service API logins', summary: 'Authorized {ok}/{total} service rows' },
-    partialFailed: '{n} rows failed — see details below',
-    emptyScopeToast: '{scope}',
-    needCredential: 'Requires credential-management permission',
-  },
-  remoteApiKeys: {
-    title: 'Remote channel keys',
-    create: 'Generate management key',
-    createDisabledTip: 'Max 2 keys (rotation model)',
-    namePlaceholder: 'Name (optional, e.g. "ci-refresh")',
-    deleteConfirm: 'Removing this key immediately disables the remote channel. Continue?',
-    onceOnlyTip: 'This token will be shown only once. Store it securely.',
-    curlHint: 'Call example (your cookies required)',
-  },
-}
+// 实际实现(en-US agent-v-2.json 平铺 key):
+'agentDetail.access.scopeBulkAuthorize.label'          // 一键授权登录态 (授权按钮)
+'agentDetail.access.scopeBulkAuthorize.success'        // 已授权 {{count}} 条登录态
+'agentDetail.access.scopeBulkAuthorize.partial'        // 成功 {{success}} 条,失败 {{fail}} 条
+'agentDetail.access.scopeBulkAuthorize.error'          // 一键授权失败(服务端无 message 时兜底)
+'agentDetail.access.scopeBulkAuthorize.failureList.title' // 失败行({{count}})
+'agentDetail.access.remoteApiKeys.title'               // 远程通路
+'agentDetail.access.remoteApiKeys.description'
+'agentDetail.access.remoteApiKeys.create'              // 生成管理用密钥
+'agentDetail.access.remoteApiKeys.createLimitTip'      // 最多 {{count}} 把,支持轮换
+'agentDetail.access.remoteApiKeys.empty' / '.unnamed' / '.lastUsed' / '.neverUsed'
+'agentDetail.access.remoteApiKeys.deleteConfirmTitle' / '.deleteConfirmTips'
+'agentDetail.access.remoteApiKeys.generateTitle' / '.generateDescription' / '.generatedSuccess'
+'agentDetail.access.remoteApiKeys.namePlaceholder' / '.onceOnlyTip' / '.curlHint'
 ```
 
 - 全部 user-facing 文案走 `tCommon`-style hooks;新增 key 必须同步所有 24 个 locale(项目行规,禁止默认 en 回填)。
@@ -189,13 +188,12 @@ access: {
 |---|---|---|
 | `web/service/bulk-login-binding.ts` | `useScopeBulkAuthorize`;config/items 类型与 hooks 标 `@deprecated`(Stage C3 随旧目录删除) | 决策 12 |
 | `web/service/olb-api-keys.ts` | 新:olb- key CRUD 查询层(沿用 `@/service/base` adapter 先例,见 §3.3) | 决策 1/10 |
-| `access/page.tsx` | 移除 `<BulkLoginBindingArea/>` | 决策 12 |
+| `access/page.tsx` | 移除 `<BulkLoginBindingArea/>`;TriggerCard 下方追加 trigger scope 区块(按钮 + 远程通路段,不改共享 TriggerCard) | 决策 12 |
 | `access/components/service-api-access-card.tsx` | +ScopeBulkAuthorizeButton +RemoteApiKeysSection(kind=service_api) | 决策 12 |
-| `app/components/app/overview/trigger-card.tsx` | +ScopeBulkAuthorizeButton +RemoteApiKeysSection(kind=trigger) | 决策 12 |
 | `access/components/scope-bulk-authorize-button.tsx` | 新 | 决策 12 |
 | `access/components/remote-api-keys-section.tsx` | 新 | 决策 12 |
 | `access/components/generate-olb-key-modal.tsx` | 新 | 决策 1/10 |
-| `access/components/bulk-login-binding/`(除 bulk-result-summary.tsx) | 删 | 决策 8/12 |
+| `access/components/bulk-login-binding/`(整目录,含 bulk-result-summary.tsx) | 删 | 决策 8/12;失败行展示由新按钮内联列表承担 |
 | `web/i18n/*/agentV2.(json|ts)` | +~15 新 key,删旧 modal 相关 key | C4 |
 
 ## 配置变更
@@ -220,7 +218,7 @@ access: {
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | `packages/contracts` 本地再生成连带丢失其它域导出(`DeclaredOutputConfig` 等),说明本地 spec 生成不完整 | 无法在本需求内升级 contract | v3.5 前端全程走 `@/service/base` adapter(已验证);contracts 重生成排查 + 迁移到 generated consoleQuery 作为**独立后续任务**立项 |
-| TriggerCard 在 overview 侧被多页消费 | 视觉/行为拖累别的入口 | ScopeBulkAuthorizeButton 渲染条件收敛为 access 页(透传 `surface="access"` 或抽独立 wrapper),不污染 overview 卡片的使用现场 |
+| TriggerCard 在 overview 侧被多页消费 | 视觉/行为拖累别的入口 | 不修改共享 TriggerCard;trigger scope 按钮与远程通路段由 access/page.tsx 在卡片下方追加,overview 现场零改动 |
 | 两张卡片各自区域显示 Fail row 摘要 | 空间拥挤 | `BulkResultSummary` 折叠卡片默认收起,标 failed 计数 |
 | 删除聚合卡后老用户找不到入口 | 指引断层 | i18n 文案中"一键授权登录态"preserve 老词,页面 release note 说明位置迁移 |
 | v2 旧 `POST items` 调用路径残留 | 旧路径 404 | 后端端点已整组替换;发布前 `grep -rn "offline-login-bindings/bulk-authorize" web/` 验证前端只剩两个 scope slug 调用点 |
