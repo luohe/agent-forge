@@ -258,7 +258,6 @@ const ModelProviderPage = ({
       enableMarketplace={enableMarketplace}
       searchText={searchText}
       pluginDetailMap={pluginDetailMap}
-      onOpenMarketplace={onOpenMarketplace}
     />
   )
 

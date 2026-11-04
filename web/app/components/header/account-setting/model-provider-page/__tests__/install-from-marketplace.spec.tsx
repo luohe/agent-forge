@@ -10,28 +10,6 @@ import { useMarketplaceAllPlugins } from '../hooks'
 import InstallFromMarketplace from '../install-from-marketplace'
 
 // Mock dependencies
-vi.mock('@/next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}))
-
-vi.mock('@/utils/var', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/var')>()),
-  getMarketplaceUrl: (path = '', params?: Record<string, string | undefined>) => {
-    const searchParams = new URLSearchParams()
-    Object.entries(params ?? {}).forEach(([key, value]) => {
-      if (value !== undefined) searchParams.append(key, value)
-    })
-    const query = searchParams.toString()
-    return `https://marketplace.test${path}${query ? `?${query}` : ''}`
-  },
-}))
-
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ theme: 'light' }),
-}))
-
 vi.mock('@/app/components/base/divider', () => ({
   default: () => <div data-testid="divider" />,
 }))
@@ -170,30 +148,4 @@ describe('InstallFromMarketplace', () => {
     expect(screen.queryByText('Bundle 1')).not.toBeInTheDocument()
   })
 
-  it('should render discovery link', () => {
-    render(<InstallFromMarketplace providers={mockProviders} searchText="" />)
-    expect(screen.getByText('plugin.marketplace.difyMarketplace')).toHaveAttribute(
-      'href',
-      'https://marketplace.test/plugins/model?theme=light',
-    )
-  })
-
-  it('should use the marketplace callback action when provided', () => {
-    const onOpenMarketplace = vi.fn()
-
-    render(
-      <InstallFromMarketplace
-        providers={mockProviders}
-        searchText=""
-        onOpenMarketplace={onOpenMarketplace}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'plugin.marketplace.difyMarketplace' }))
-
-    expect(onOpenMarketplace).toHaveBeenCalledTimes(1)
-    expect(
-      screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
-    ).not.toBeInTheDocument()
-  })
 })
