@@ -50,7 +50,12 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-difyai123456}
       MYSQL_DATABASE: ${DB_DATABASE:-dify}
+    # utf8mb4_bin: 与 PostgreSQL 保持一致的大小写敏感等值/排序语义。
+    # MySQL 8 默认 collation 是 utf8mb4_0900_ai_ci(大小写不敏感),会让
+    # api_tokens.token 之类的唯一标识比较变成的大小写无关,属于认证级缺陷。
     command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_bin
       --max_connections=${MYSQL_MAX_CONNECTIONS:-1000}
       --innodb_buffer_pool_size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-512M}
       --innodb_log_file_size=${MYSQL_INNODB_LOG_FILE_SIZE:-128M}

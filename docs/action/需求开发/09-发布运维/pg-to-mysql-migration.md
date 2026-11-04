@@ -17,7 +17,9 @@ PG 存全量数据可无损搬到 MySQL。唯一"按设计丢弃"的精度是 `s
 1. **同一套加密密钥**:`SECRET_KEY` 等所有加密配置保持原值。`wrapped_capture`、
    provider 凭据等密文列以原字节复制,密钥不动 => 解密自然透明。
 2. **MySQL 库用 `utf8mb4_bin` 创建**:保持 PG 的大小写敏感等值/排序语义
-   (`api_tokens.token` 若用 `utf8mb4_xxx_ci` 会变成大小写不敏感比较,属于认证级缺陷):
+   (`api_tokens.token` 若用 `utf8mb4_xxx_ci` 会变成大小写不敏感比较,属于认证级缺陷)。
+   项目内 `docker/docker-compose.middleware.yaml` 的 `db_mysql` 服务已固定
+   `--collation-server=utf8mb4_bin`(容器初始化建库自动继承);使用外部 MySQL 时须手工:
    ```sql
    CREATE DATABASE dify CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
    ```
