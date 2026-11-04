@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "Sklica ni bilo mogoče kopirati.",
   "agentDetail.access.copyServiceEndpoint": "Kopiraj končno točko storitvenega API",
   "agentDetail.access.description": "Vse površine, prek katerih je ta agent dosegljiv.",
-  "agentDetail.access.learnMore": "Več informacij",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

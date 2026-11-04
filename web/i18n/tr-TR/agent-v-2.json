@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "Referans kopyalanamadı.",
   "agentDetail.access.copyServiceEndpoint": "Servis API uç noktasını kopyala",
   "agentDetail.access.description": "Bu ajanın erişilebildiği her yüzey.",
-  "agentDetail.access.learnMore": "Daha fazla bilgi",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

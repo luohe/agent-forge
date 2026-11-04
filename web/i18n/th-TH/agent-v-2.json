@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "คัดลอกการอ้างอิงไม่สำเร็จ",
   "agentDetail.access.copyServiceEndpoint": "คัดลอกปลายทาง API ของบริการ",
   "agentDetail.access.description": "ทุกช่องทางที่สามารถเข้าถึงตัวแทนนี้ได้",
-  "agentDetail.access.learnMore": "เรียนรู้เพิ่มเติม",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "Kopiëren van referentie mislukt.",
   "agentDetail.access.copyServiceEndpoint": "Service-API-endpoint kopiëren",
   "agentDetail.access.description": "Elk oppervlak waarop deze agent bereikbaar is.",
-  "agentDetail.access.learnMore": "Meer informatie",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

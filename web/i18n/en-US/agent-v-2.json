@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "Failed to copy reference.",
   "agentDetail.access.copyServiceEndpoint": "Copy service API endpoint",
   "agentDetail.access.description": "Every surface this agent is reachable from.",
-  "agentDetail.access.learnMore": "Learn more",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

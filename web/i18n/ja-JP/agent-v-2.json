@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "参照のコピーに失敗しました。",
   "agentDetail.access.copyServiceEndpoint": "サービス API エンドポイントをコピー",
   "agentDetail.access.description": "このエージェントに到達可能なすべての入口。",
-  "agentDetail.access.learnMore": "詳細を見る",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "ログイン状態管理",

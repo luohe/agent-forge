@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "Не вдалося скопіювати посилання.",
   "agentDetail.access.copyServiceEndpoint": "Скопіювати кінцеву точку API сервісу",
   "agentDetail.access.description": "Усі поверхні, з яких можна звернутися до цього агента.",
-  "agentDetail.access.learnMore": "Дізнатися більше",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

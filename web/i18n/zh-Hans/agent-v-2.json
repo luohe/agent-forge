@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "引用复制失败。",
   "agentDetail.access.copyServiceEndpoint": "复制服务 API 端点",
   "agentDetail.access.description": "此 Agent 可被触达的所有入口。",
-  "agentDetail.access.learnMore": "了解更多",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "登录态管理",

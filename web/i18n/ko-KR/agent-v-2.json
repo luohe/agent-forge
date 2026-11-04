@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "참조 복사에 실패했습니다.",
   "agentDetail.access.copyServiceEndpoint": "서비스 API 엔드포인트 복사",
   "agentDetail.access.description": "이 에이전트에 도달할 수 있는 모든 진입점입니다.",
-  "agentDetail.access.learnMore": "자세히 알아보기",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "로그인 상태 관리",

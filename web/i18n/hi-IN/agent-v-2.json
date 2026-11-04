@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "संदर्भ कॉपी करने में विफल।",
   "agentDetail.access.copyServiceEndpoint": "सेवा API एंडपॉइंट कॉपी करें",
   "agentDetail.access.description": "हर सतह जहाँ से यह एजेंट पहुँचा जा सकता है।",
-  "agentDetail.access.learnMore": "और अधिक जानें",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",

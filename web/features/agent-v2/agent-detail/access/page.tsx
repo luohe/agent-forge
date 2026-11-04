@@ -4,7 +4,6 @@ import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import TriggerCard from '@/app/components/app/overview/trigger-card'
-import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { BulkLoginBindingArea } from './components/bulk-login-binding'
@@ -17,7 +16,6 @@ type AgentAccessPageProps = {
 
 export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
   const { t } = useTranslation('agentV2')
-  const docLink = useDocLink()
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: {
@@ -35,17 +33,8 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
           <h2 className="system-xl-semibold text-text-primary">
             {t(($) => $['agentDetail.access.title'])}
           </h2>
-          <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-0.5 system-xs-regular text-text-tertiary">
-            <span>{t(($) => $['agentDetail.access.description'])}</span>
-            <a
-              href={docLink('/use-dify/publish/webapp/web-app-settings')}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-            >
-              {t(($) => $['agentDetail.access.learnMore'])}
-              <span aria-hidden className="i-ri-external-link-line size-3" />
-            </a>
+          <p className="mt-1 system-xs-regular text-text-tertiary">
+            {t(($) => $['agentDetail.access.description'])}
           </p>
         </div>
       </header>

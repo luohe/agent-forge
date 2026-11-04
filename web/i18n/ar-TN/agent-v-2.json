@@ -32,7 +32,6 @@
   "agentDetail.access.copyFailed": "فشل نسخ المرجع.",
   "agentDetail.access.copyServiceEndpoint": "نسخ نقطة نهاية API الخدمة",
   "agentDetail.access.description": "كل سطح يمكن الوصول إلى هذا الوكيل منه.",
-  "agentDetail.access.learnMore": "اعرف المزيد",
   "agentDetail.access.serviceApi.actions.apiKey": "API Key",
   "agentDetail.access.serviceApi.actions.apiReference": "API Reference",
   "agentDetail.access.serviceApi.actions.loginBinding": "Login bindings",
