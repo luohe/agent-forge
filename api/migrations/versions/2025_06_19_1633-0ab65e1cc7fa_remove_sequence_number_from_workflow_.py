@@ -45,22 +45,37 @@ def downgrade():
     # NOTE: This recreates sequence numbering logic but values will be different
     # from the original sequence numbers that were removed in the upgrade
     connection = op.get_bind()
-    connection.execute(sa.text("""
-        UPDATE workflow_runs
-        SET sequence_number = subquery.row_num
-        FROM (
-            SELECT id, ROW_NUMBER() OVER (
-                PARTITION BY tenant_id, app_id
-                ORDER BY created_at, id
-            ) as row_num
-            FROM workflow_runs
-        ) subquery
-        WHERE workflow_runs.id = subquery.id
-    """))
+    if connection.dialect.name == "postgresql":
+        connection.execute(sa.text("""
+            UPDATE workflow_runs
+            SET sequence_number = subquery.row_num
+            FROM (
+                SELECT id, ROW_NUMBER() OVER (
+                    PARTITION BY tenant_id, app_id
+                    ORDER BY created_at, id
+                ) as row_num
+                FROM workflow_runs
+            ) subquery
+            WHERE workflow_runs.id = subquery.id
+        """))
+    else:
+        # MySQL 没有 UPDATE ... FROM，用 UPDATE ... JOIN 表达同一语义
+        connection.execute(sa.text("""
+            UPDATE workflow_runs
+            JOIN (
+                SELECT id, ROW_NUMBER() OVER (
+                    PARTITION BY tenant_id, app_id
+                    ORDER BY created_at, id
+                ) as row_num
+                FROM workflow_runs
+            ) subquery ON workflow_runs.id = subquery.id
+            SET workflow_runs.sequence_number = subquery.row_num
+        """))
 
     # Step 3: Make the column NOT NULL and add the index
+    # existing_type 是 MySQL MODIFY COLUMN 的硬性要求（离线模式 batch 无法反射查出）
     with op.batch_alter_table('workflow_runs', schema=None) as batch_op:
-        batch_op.alter_column('sequence_number', nullable=False)
+        batch_op.alter_column('sequence_number', existing_type=sa.INTEGER(), nullable=False)
         batch_op.create_index(batch_op.f('workflow_run_tenant_app_sequence_idx'), ['tenant_id', 'app_id', 'sequence_number'], unique=False)
 
     # ### end Alembic commands ###

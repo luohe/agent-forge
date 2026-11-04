@@ -51,17 +51,20 @@ def upgrade():
 
 def downgrade():
     connection = op.get_bind()
-    duplicate_app_id = connection.execute(
-        sa.text(
-            "SELECT app_id FROM agent_app_instances "
-            "GROUP BY app_id HAVING COUNT(*) > 1 LIMIT 1"
-        )
-    ).scalar_one_or_none()
-    if duplicate_app_id is not None:
-        raise RuntimeError(
-            "cannot downgrade role-scoped agent app instances while an app has multiple runtime roles; "
-            f"remove the extra instances for app_id={duplicate_app_id} first"
-        )
+    # 离线 SQL 生成(--sql)模式下 get_bind() 返回 Engine/None 而非 Connection,无真实行可读;
+    # 只在线迁移(以及直接构造 Connection 的单测)才跑数据守卫。
+    if isinstance(connection, sa.engine.Connection):
+        duplicate_app_id = connection.execute(
+            sa.text(
+                "SELECT app_id FROM agent_app_instances "
+                "GROUP BY app_id HAVING COUNT(*) > 1 LIMIT 1"
+            )
+        ).scalar_one_or_none()
+        if duplicate_app_id is not None:
+            raise RuntimeError(
+                "cannot downgrade role-scoped agent app instances while an app has multiple runtime roles; "
+                f"remove the extra instances for app_id={duplicate_app_id} first"
+            )
 
     with op.batch_alter_table("agent_app_instances", schema=None) as batch_op:
         batch_op.drop_index("agent_app_instance_tenant_app_role_status_idx")

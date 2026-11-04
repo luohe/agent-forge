@@ -31,9 +31,13 @@ depends_on = None
 
 
 def upgrade() -> None:
+    conn = op.get_bind()
+    # PostgreSQL 的 uuidv7() SQL 函数由 2025_07_02 迁移创建；MySQL 无等价内置函数，
+    # 用 UUID() 保证唯一性即可（新数据仍由应用层生成 uuidv7，时序语义不受影响）。
+    id_generator = "uuidv7()" if conn.dialect.name == "postgresql" else "UUID()"
     op.execute(
         sa.text(
-            """
+            f"""
             INSERT INTO agent_config_drafts (
                 id,
                 tenant_id,
@@ -49,7 +53,7 @@ def upgrade() -> None:
                 updated_at
             )
             SELECT
-                uuidv7(),
+                {id_generator},
                 a.tenant_id,
                 a.id,
                 'draft',
