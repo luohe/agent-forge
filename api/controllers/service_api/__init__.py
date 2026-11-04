@@ -24,6 +24,7 @@ from .app import (
     file,
     file_preview,
     message,
+    offline_login_bindings,
     site,
 )
 from .dataset import (
@@ -52,6 +53,7 @@ __all__ = [
     "message",
     "metadata",
     "models",
+    "offline_login_bindings",
     "segment",
     "site",
 ]
