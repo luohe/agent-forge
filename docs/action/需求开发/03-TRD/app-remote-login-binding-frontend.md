@@ -23,7 +23,7 @@ Trigger 卡片各带一个「一键授权登录态」按钮;v3 的「⚙ 设置�
 
 ```
 web/service/
-├── bulk-login-binding.ts                  [改] useScopeBulkAuthorize;config/selections 类型与 hooks 全删
+├── bulk-login-binding.ts                  [改] +useScopeBulkAuthorize;config 类型/hooks 标 @deprecated(C3 全删)
 ├── olb-api-keys.ts                        [新] olb- type key 的 list/create/delete 查询封装
 web/features/agent-v2/agent-detail/access/
 ├── page.tsx                               [改] 移除 <BulkLoginBindingArea/>;两卡片接 appId
@@ -115,11 +115,11 @@ export const useScopeBulkAuthorize = () => {
 
 ### 3.3 `web/service/olb-api-keys.ts`(新)
 
-按 web/CLAUDE.md,新后端调用优先走 `@/service/client` 中 generated `consoleQuery`。console 的 `GET/POST /apps/<id>/api-keys` 已有 generated surface(`ServiceApiAccessCard` 已消费 `consoleQuery.apps.byResourceId.apiKeys.get`):
+按 web/CLAUDE.md 的精神应优先 generated `consoleQuery`,但当前 contract **滞落后于本需求后端**(缺 scope bulk-authorize 路径与 `type/name` create payload);`packages/contracts` 重新生成在本地验证时会连带丢失其它域导出(`DeclaredOutputConfig`/`EnvironmentVariableItemResponse` 等,说明本地 spec 生成不完整),不能在本需求内顺手升级。因此本模块**沿用本族模块的 `@/service/base` adapter 先例**(同 `offline-login-bindings.ts`,带 oxlint-disable 声明),contracts 全量再生成作为独立后续任务。
 
-- **list**:复用 generated apiKeys get;客户端按 `type === 'offline_login_binding'` 过滤(risk:响应 DTO 是否含 `type` 字段 — 后端 v3 已在 mask 响应中带 type,Phase 实现时先验证 generated contract,缺列则走 contracts 层生成流程补,**禁止手写 REST 绕行**)。
-- **create**:generated POST `apiKeys` — 需支持 `{ type: 'offline_login_binding', name?: string }` body(后端 v3 Stage A 已扩展 controller 收 payload;若 generated contract 未同步,先在 contracts 层打通,不新增手写 helper)。
-- **delete**:复用既有 `DELETE /apps/<id>/api-keys/<key_id>` surface。
+- **list**:GET `/apps/<id>/api-keys`,客户端按 `type === 'offline_login_binding'` 过滤(后端响应含 `type`)。
+- **create**:POST body `{ type: 'offline_login_binding', name?: string }`,完整 token 仅此一次返回。
+- **delete**:DELETE `/apps/<id>/api-keys/<key_id>`。
 - Query key 自命名空间 `olb-api-keys`;create/delete settle 时使对应 `apiKeys` query 失效。
 - 响应`olb-<完整 token>`只在 create 返回体出现一次:页面**只渲染**一次,不写 localStorage / query cache 长期态(展示态放在 modal 的局部 state)。
 
@@ -187,8 +187,8 @@ access: {
 
 | 文件 | 变更 | 决策依据 |
 |---|---|---|
-| `web/service/bulk-login-binding.ts` | `useScopeBulkAuthorize`;删 config/items 类型与 hooks | 决策 12 |
-| `web/service/olb-api-keys.ts` | 新:olb- key CRUD 查询层(走 generated consoleQuery) | 决策 1/10 |
+| `web/service/bulk-login-binding.ts` | `useScopeBulkAuthorize`;config/items 类型与 hooks 标 `@deprecated`(Stage C3 随旧目录删除) | 决策 12 |
+| `web/service/olb-api-keys.ts` | 新:olb- key CRUD 查询层(沿用 `@/service/base` adapter 先例,见 §3.3) | 决策 1/10 |
 | `access/page.tsx` | 移除 `<BulkLoginBindingArea/>` | 决策 12 |
 | `access/components/service-api-access-card.tsx` | +ScopeBulkAuthorizeButton +RemoteApiKeysSection(kind=service_api) | 决策 12 |
 | `app/components/app/overview/trigger-card.tsx` | +ScopeBulkAuthorizeButton +RemoteApiKeysSection(kind=trigger) | 决策 12 |
@@ -219,7 +219,7 @@ access: {
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| generated contract 中 `apiKeys` 端点不含 `type/name` payload | olb-create 走不通 | 先严肃验证 consoleQuery surface;缺列时在 `packages/contracts`(或对应生成源)补 schema 再生成,不额外写 REST helper |
+| `packages/contracts` 本地再生成连带丢失其它域导出(`DeclaredOutputConfig` 等),说明本地 spec 生成不完整 | 无法在本需求内升级 contract | v3.5 前端全程走 `@/service/base` adapter(已验证);contracts 重生成排查 + 迁移到 generated consoleQuery 作为**独立后续任务**立项 |
 | TriggerCard 在 overview 侧被多页消费 | 视觉/行为拖累别的入口 | ScopeBulkAuthorizeButton 渲染条件收敛为 access 页(透传 `surface="access"` 或抽独立 wrapper),不污染 overview 卡片的使用现场 |
 | 两张卡片各自区域显示 Fail row 摘要 | 空间拥挤 | `BulkResultSummary` 折叠卡片默认收起,标 failed 计数 |
 | 删除聚合卡后老用户找不到入口 | 指引断层 | i18n 文案中"一键授权登录态"preserve 老词,页面 release note 说明位置迁移 |

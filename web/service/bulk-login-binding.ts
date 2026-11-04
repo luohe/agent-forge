@@ -1,26 +1,20 @@
 /**
- * Bulk-login-binding data layer (app-bulk-login-binding, M5 service-side).
+ * Bulk-login-binding data layer — v3.5 (app-remote-login-binding, 决策 12).
  *
- * The console surface is REST-shaped but the generated `@/service/client` contract does not yet
- * carry these paths, so we drive `@/service/base` (ky + token refresh + CSRF + structured error
- * toast) directly from this feature-scoped service module. UI components consume the hooks
- * through this module and never import `@/service/base` themselves.
+ * v3.5 形态:一键授权按 scope 粒度无 body 调用(`POST .../bulk-authorize/{service-api|triggers}`),
+ * `useScopeBulkAuthorize` 是唯一新增入口。generated `@/service/client` 契约尚未覆盖该路径,
+ * 沿用本族模块的 `@/service/base` adapter 先例(与 `offline-login-bindings.ts` 相同),
+ * 待 contracts 重新生成后迁移。
  *
- * v2 (ADR 决策 8/9, contract §12): per-row policy is sourced from each binding row
- * (`BulkAuthorizeItem` — submitted by the authorize modal); the saved config shrinks to the
- * single live field `enabled_remote` (`GET/PUT /apps/<app_id>/login-binding-bulk-config`),
- * edited by a switch inside the authorize modal.
- *
- * On bulk success (including partial failure) we invalidate the two eligibility query
- * prefixes (per-scope views owned by `offline-login-bindings.ts` / `trigger-login-bindings.ts`)
- * but NEVER the config key — bulk authorize does not change the config.
+ * 以下 v2 导出(items body 形态 / config GET-PUT hooks)仅服务旧的
+ * `components/bulk-login-binding/` 聚合卡,随目录删除(Stage C3)一并移除 ——
+ * 这些符号均已标 `@deprecated`,新代码禁止消费。
  *
  * Security invariant: payloads never carry plaintext cookies, headers, tokens, or
- * `user_credentials`. The forward path relies on the browser's ambient `Cookie:` header being
- * attached by `@/service/base` (`credentials: 'include'`).
+ * `user_credentials`. The forward path relies on the browser's ambient `Cookie:` header.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-// oxlint-disable-next-line no-restricted-imports -- This adapter is the public boundary for bulk-login-binding REST calls until the generated console client exposes these paths.
+// oxlint-disable-next-line no-restricted-imports -- Feature-scoped adapter until the generated console client carries these paths.
 import { get, post, put } from '@/service/base'
 import { offlineLoginBindingEligibilityKey } from '@/service/offline-login-bindings'
 import { triggerLoginBindingEligibilityKey } from '@/service/trigger-login-bindings'
@@ -31,8 +25,10 @@ const NAME_SPACE = 'bulk-login-binding'
 // encoders (`_serialize_config` / `_serialize_bulk_result`). Additive changes to the backend
 // wire shape must land in the contract doc first.
 
+/** @deprecated v3.5 删除 — 仅服务旧聚合卡(Stage C3 移除) */
 export type BulkLoginBindingPolicy = 'follow_cookie' | 'custom_days'
 
+/** @deprecated v3.5 删除 — console config GET/PUT 已随决策 12 下线 */
 export type BulkLoginBindingConfig = {
   id: string
   tenant_id: string
@@ -48,14 +44,14 @@ export type BulkLoginBindingConfig = {
   updated_at: string | null
 }
 
-/** v2 payload (contract §12.1): 仅 enabled_remote 单字段, StrictBool 拒绝非 JSON bool。 */
+/** @deprecated v3.5 删除 — console config GET/PUT 已随决策 12 下线 */
 export type BulkLoginBindingConfigPayload = {
   enabled_remote: boolean
 }
 
 export type BulkAuthorizeScopeType = 'service_api' | 'trigger'
 
-/** POST bulk-authorize 的行项 (contract §12.2): scope × tool × domain × 行内策略。 */
+/** @deprecated v3.5 删除 — items body 形态下线,行由后端按 scope 展开 */
 export type BulkAuthorizeItem = {
   scope_type: BulkAuthorizeScopeType
   scope_id: string
@@ -67,7 +63,7 @@ export type BulkAuthorizeItem = {
   custom_days?: number | null
 }
 
-/** 行内策略选择 —— bulk 提交行与失败列表重试共用的最小形状。 */
+/** @deprecated v3.5 删除 — 行内策略交由行内 binding 状态决策 */
 export type BulkAuthorizePolicyChoice = {
   user_expires_policy: BulkLoginBindingPolicy
   custom_days: number | null
@@ -119,6 +115,45 @@ export type BulkAuthorizeResult = {
   failed: BulkAuthorizeRowFailure[]
 }
 
+// ── v3.5 (决策 12): scope 级一键授权 ─────────────────────────────────────
+
+/** 前端按钮语义的 scope;URL 段与响应行里的 `scope_type` 按此映射。 */
+export type BulkAuthorizeScopeKind = 'service_api' | 'trigger'
+
+const SCOPE_SLUG: Record<BulkAuthorizeScopeKind, string> = {
+  service_api: 'service-api',
+  trigger: 'triggers',
+}
+
+export type ScopeBulkAuthorizeArgs = { appId: string; kind: BulkAuthorizeScopeKind }
+
+/**
+ * Scope 一键授权(决策 12):无 body,后端按 scope 当前 eligibility 全量展开;
+ * 行策略 = 有 binding 沿用、新行 follow_cookie。
+ *
+ * 成功(含部分失败 200)只失效本 scope 的 eligibility 前缀。
+ * 空 scope → 400 `invalid_param`(不走平均失败的 `failed[]` 路径),由调用方 toast。
+ */
+export const useScopeBulkAuthorize = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'scope-authorize'],
+    mutationFn: ({ appId, kind }: ScopeBulkAuthorizeArgs) =>
+      post<BulkAuthorizeResult>(
+        `/apps/${appId}/offline-login-bindings/bulk-authorize/${SCOPE_SLUG[kind]}`,
+      ),
+    onSuccess: (_result, { appId, kind }) => {
+      queryClient.invalidateQueries({
+        queryKey:
+          kind === 'service_api'
+            ? [offlineLoginBindingEligibilityKey(appId)[0]]
+            : [triggerLoginBindingEligibilityKey(appId, '')[0]],
+      })
+    },
+  })
+}
+
+/** @deprecated v3.5 删除 — console config GET/PUT 已随决策 12 下线 */
 export const bulkLoginBindingConfigKey = (appId: string) => [`${NAME_SPACE}-config`, appId] as const
 
 export type ParsedBulkLoginBindingError = {
@@ -157,6 +192,7 @@ type BulkLoginBindingConfigQueryOptions = {
  * renders its remote-channel switch as off. v2 only consumes `enabled_remote`; the frozen
  * fields ride along per contract §12.1 response shape but are not read.
  */
+/** @deprecated v3.5 删除 — console config GET 已随决策 12 下线 */
 export const useBulkLoginBindingConfig = (
   appId: string | undefined,
   options?: BulkLoginBindingConfigQueryOptions,
@@ -186,6 +222,7 @@ type UpsertConfigArgs = {
  * Upsert the saved config (v2: the `enabled_remote` switch). Only the config key is
  * invalidated on settlement — the authorize modal's switch reads the same key.
  */
+/** @deprecated v3.5 删除 — console config PUT 已随决策 12 下线 */
 export const useUpsertBulkLoginBindingConfig = () => {
   const queryClient = useQueryClient()
   return useMutation({
@@ -219,6 +256,7 @@ type BulkAuthorizeArgs = {
  * `invalid_policy` (400) / `forbidden` (403) — the caller maps them to toasts
  * (`bulk_config_missing` / `bulk_disabled` were retired in v2, contract §12.2).
  */
+/** @deprecated v3.5 删除 — items body 形态下线,改用 {@link useScopeBulkAuthorize} */
 export const useBulkAuthorizeLoginBindings = () => {
   const queryClient = useQueryClient()
   return useMutation({
