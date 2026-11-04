@@ -10,7 +10,7 @@ app-remote-login-binding ADR 决策 1 + 决策 11:
   旧 ``app-`` / ``ds-`` key 行保持 NULL。
 
 Revision ID: 20261105olbkey
-Revises: 20261103appbulk
+Revises: 20261031offlb
 Create Date: 2026-11-04 15:00:00.000000
 
 """
@@ -22,7 +22,7 @@ from models.types import StringUUID
 
 # revision identifiers, used by Alembic.
 revision = "20261105olbkey"
-down_revision = "20261103appbulk"
+down_revision = "20261031offlb"
 branch_labels = None
 depends_on = None
 

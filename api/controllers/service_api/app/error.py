@@ -187,12 +187,15 @@ class FileAccessDeniedError(BaseHTTPException):
     code = 403
 
 
-# ─────── offline login binding remote endpoints (app-remote-login-binding v3) ───────
+# ─────── offline login binding remote endpoints (app-remote-login-binding v3.5) ───────
 #
 # 类命名约定: ``ExternalApi.handle_http_exception`` 的 wire ``code`` 由**类名
 # snake_case 推导**(不读 ``error_code`` 字段)。下列类刻意不带 ``Error`` 后缀,
 # 类名 snake_case 即契约 code (TRD §3.7 的 ``*Error`` 名字只作描述)。
 # 重命名类即破坏前端/调用方按字面量判别的契约。
+#
+# v3.5: selections 链路下线,``BulkSelectionNotFound`` (``bulk_selection_not_found``)
+# 随之删除,不入契约。
 
 
 class ForbiddenTokenType(BaseHTTPException):
@@ -203,16 +206,8 @@ class ForbiddenTokenType(BaseHTTPException):
     code = 401
 
 
-class BulkSelectionNotFound(BaseHTTPException):
-    """selections 未被 console 配置过(null) — 404 ``bulk_selection_not_found``。"""
-
-    error_code = "bulk_selection_not_found"
-    description = "Bulk selection not configured for this app. Please ask an admin to configure via console."
-    code = 404
-
-
 class InvalidParam(BaseHTTPException):
-    """请求参数不合法(Cookie 头缺失 / selections 展开失败)— 400 ``invalid_param``。"""
+    """请求参数不合法(Cookie 头缺失 / scope 下无可授权行)— 400 ``invalid_param``。"""
 
     error_code = "invalid_param"
     description = "Cookie header must be provided"

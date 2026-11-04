@@ -56,9 +56,9 @@ from models.offline_login_binding import (
     UserExpiresPolicy,
 )
 from models.trigger import AppTrigger
-from services.offline_login_binding.bulk_config_service import BulkConfigInvalidPolicyError
 from services.offline_login_binding.service import (
     BulkAuthorizeItem,
+    BulkConfigInvalidPolicyError,
     BulkItemNotEligibleError,
     BulkItemsDuplicateError,
     OfflineLoginBindingService,

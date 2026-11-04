@@ -1,4 +1,4 @@
-"""service_api/app/offline_login_bindings 单测 (v3, TRD §3.5 / 决策 1/2/4/7/9/10/11)。
+"""service_api/app/offline_login_bindings 单测 (v3.5, 按 scope 拆端点)。
 
 覆盖:
 - ``_validate_olb_token``:Bearer 形态/缺失/token 不存在;type != olb →
@@ -10,8 +10,11 @@
 - ``_check_rate_limit``: 60 次/分/App 滑窗 (决策 10);触顶 → 429 + Retry-After: 60。
 - ``_serialize_remote_bulk_result``: 形状与契约 §4.2 一致 (scope/tool/domain
   四元组 + binding_id / reason_code 分行)。
-- ``TestHttpErrorWireEnvelope``: 真实 ExternalApi 进程内渲染,锁定
-  **类名 snake_case == wire code** 约定;5 类错误类不带 Error 后缀。
+- ``TestEndpointScopeDispatch``: v3.5 拆出 ``service-api`` / ``triggers`` 两个
+  端点,各自以正确的 ``scope_type`` 调共享 handler(锁定 URL 段与 scope 的映射)。
+- ``test_http_error_classes_render_contract_codes``: 真实 ExternalApi 进程内渲染,
+  锁定**类名 snake_case == wire code** 约定;v3 的 ``bulk_selection_not_found``
+  已随 selections 链路下线,不得复活。
 
 POST 主流程编排被 console 端 ``test_bulk_authorize.py`` 已覆盖
 (``OfflineLoginBindingService.bulk_authorize`` 的 HappyPath),这里只对
@@ -32,7 +35,6 @@ from werkzeug.exceptions import Unauthorized
 
 from controllers.service_api.app import offline_login_bindings as olb_module
 from controllers.service_api.app.error import (
-    BulkSelectionNotFound,
     ForbiddenOperator,
     ForbiddenTokenType,
     InvalidParam,
@@ -50,8 +52,8 @@ from libs.external_api import ExternalApi
 from models.account import Account, AccountStatus
 from models.enums import ApiTokenType
 from models.model import ApiToken, App
+from models.offline_login_binding import OfflineLoginBindingScope
 from services.offline_login_binding.service import BulkAuthorizeResult, BulkRowFailure, BulkRowSuccess
-
 
 # ─────── 工具 ───────
 
@@ -117,7 +119,9 @@ def _bearer_request_context(app: Flask, token: str | None) -> Any:
     headers = {}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
-    return app.test_request_context("/v1/login-bindings/manage/bulk-authorize", method="POST", headers=headers)
+    return app.test_request_context(
+        "/v1/login-bindings/manage/service-api/bulk-authorize", method="POST", headers=headers
+    )
 
 
 # ─────── _validate_olb_token ───────
@@ -257,19 +261,19 @@ class _FakePipeline:
         self._count = count
         self.calls: list[tuple] = []
 
-    def zremrangebyscore(self, *args: Any) -> "_FakePipeline":
+    def zremrangebyscore(self, *args: Any) -> _FakePipeline:
         self.calls.append(("zremrangebyscore", args))
         return self
 
-    def zcard(self, *args: Any) -> "_FakePipeline":
+    def zcard(self, *args: Any) -> _FakePipeline:
         self.calls.append(("zcard", args))
         return self
 
-    def zadd(self, *args: Any) -> "_FakePipeline":
+    def zadd(self, *args: Any) -> _FakePipeline:
         self.calls.append(("zadd", args))
         return self
 
-    def expire(self, *args: Any) -> "_FakePipeline":
+    def expire(self, *args: Any) -> _FakePipeline:
         self.calls.append(("expire", args))
         return self
 
@@ -326,8 +330,6 @@ class TestCookieAndSerialization:
         assert cookies == {}
 
     def test_serialize_succeeded_and_failed(self) -> None:
-        from models.offline_login_binding import OfflineLoginBindingScope
-
         result = BulkAuthorizeResult(
             total_rows=2,
             succeeded=[
@@ -367,11 +369,29 @@ class TestCookieAndSerialization:
 # ─────── wire envelope: 类名 snake_case == code 锁定 ───────
 
 
+class TestEndpointScopeDispatch:
+    """v3.5: 两个远程端点分别以正确 scope_type 调共享 handler。"""
+
+    @pytest.mark.parametrize(
+        ("cls", "expected_scope"),
+        [
+            (olb_module.OfflineLoginBindingServiceApiBulkAuthorizeApi, OfflineLoginBindingScope.SERVICE_API),
+            (olb_module.OfflineLoginBindingTriggerBulkAuthorizeApi, OfflineLoginBindingScope.TRIGGER),
+        ],
+    )
+    def test_endpoint_dispatches_scope(self, monkeypatch: pytest.MonkeyPatch, cls, expected_scope) -> None:
+        captured: dict = {}
+        monkeypatch.setattr(
+            olb_module, "_run_remote_bulk_authorize", lambda *, scope_type: captured.setdefault("s", scope_type)
+        )
+        cls().post()
+        assert captured["s"] is expected_scope
+
+
 @pytest.mark.parametrize(
     ("exc_cls", "expected_code", "expected_status"),
     [
         (ForbiddenTokenType, "forbidden_token_type", 401),
-        (BulkSelectionNotFound, "bulk_selection_not_found", 404),
         (InvalidParam, "invalid_param", 400),
         (ForbiddenOperator, "forbidden_operator", 403),
         (RateLimitExceeded, "rate_limit_exceeded", 429),

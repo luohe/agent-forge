@@ -223,6 +223,33 @@ class BulkItemNotEligibleError(OfflineLoginBindingError):
     declaration_type 漂移) — controller 翻译 400 ``invalid_param`` (契约 §12.2)。"""
 
 
+class BulkConfigError(OfflineLoginBindingError):
+    """bulk 授权错误基类。"""
+
+
+class BulkConfigInvalidPolicyError(BulkConfigError):
+    """策略与 custom_days 不配套 — controller 翻 400 invalid_policy。"""
+
+
+# policy × custom_days 联合校验的取值域 (与单行 confirm 同规则)。
+_MAX_CUSTOM_DAYS = 90
+
+
+def validate_policy_consistency(*, user_expires_policy: UserExpiresPolicy, custom_days: int | None) -> None:
+    """``policy × custom_days`` 联合校验 (与单行 confirm 同规则)。
+
+    被 ``OfflineLoginBindingService.bulk_authorize`` 的 items 前置校验复用;
+    不配套抛 ``BulkConfigInvalidPolicyError`` (controller 翻 400 ``invalid_policy``)。
+    """
+    if user_expires_policy == UserExpiresPolicy.CUSTOM_DAYS:
+        if custom_days is None or not (1 <= custom_days <= _MAX_CUSTOM_DAYS):
+            raise BulkConfigInvalidPolicyError(
+                f"custom_days must be in [1, {_MAX_CUSTOM_DAYS}] when policy=custom_days"
+            )
+    elif custom_days is not None:
+        raise BulkConfigInvalidPolicyError("custom_days must be None unless policy=custom_days")
+
+
 # ─────── 内部工具函数 ───────
 
 
@@ -1800,9 +1827,6 @@ def _validate_bulk_items(items: Sequence[BulkAuthorizeItem]) -> None:
     3. 去重键 ``(scope_type, scope_id, tool_id, registered_domain)`` 唯一;
        重复抛 ``BulkItemsDuplicateError``。
     """
-    # 延迟 import 防循环: bulk_config_service 已 import 本模块的 OfflineLoginBindingError。
-    from services.offline_login_binding.bulk_config_service import validate_policy_consistency
-
     seen: set[tuple[OfflineLoginBindingScope, str, str, str]] = set()
     for item in items:
         if item.scope_type not in (OfflineLoginBindingScope.SERVICE_API, OfflineLoginBindingScope.TRIGGER):
@@ -1849,6 +1873,7 @@ def _list_eligibility_all_scopes(
     cookies: Mapping[str, str],
     session: Session,
     desired_config_loader: Callable[..., Any] | None = None,
+    scope_filter: OfflineLoginBindingScope | None = None,
 ) -> list[_BulkRowInput]:
     """展开该 App 全部应重捕获的 (scope, domain) 行 (TRD §5.3):
 
@@ -1856,7 +1881,8 @@ def _list_eligibility_all_scopes(
     - 每个 ``AppTrigger`` 一份 (``runtime_role`` 缺省 PREVIEW, 与 trigger 面板一致)。
 
     ``scope_type='app'`` 显式不计 (ADR 决策 1)。行序 = service_api 先行, 后按
-    trigger PG 查询序 — 纯展示序, 无业务语义。
+    trigger PG 查询序 — 纯展示序, 无业务语义。``scope_filter`` 非 None 时只
+    展开该 scope 段 (v3.5 按 scope 一键授权, 避免无关段的 schema 解析开销)。
     """
     rows: list[_BulkRowInput] = []
 
@@ -1885,43 +1911,45 @@ def _list_eligibility_all_scopes(
             )
 
     service_api_scope_id = str(app.id)
-    _collect(
-        OfflineLoginBindingService.list_eligibility(
-            tenant_id=tenant_id,
-            app=app,
-            scope_type=OfflineLoginBindingScope.SERVICE_API,
-            scope_id=service_api_scope_id,
-            runtime_role=RuntimeRole.PUBLISHED,
-            session=session,
-            desired_config_loader=desired_config_loader,
-            request_cookies=dict(cookies),
-        ),
-        scope_type=OfflineLoginBindingScope.SERVICE_API,
-        scope_id=service_api_scope_id,
-        trigger=None,
-        runtime_role=RuntimeRole.PUBLISHED,
-    )
-
-    triggers = (
-        session.execute(select(AppTrigger).where(AppTrigger.tenant_id == tenant_id, AppTrigger.app_id == app.id))
-        .scalars()
-        .all()
-    )
-    for trigger in triggers:
+    if scope_filter in (None, OfflineLoginBindingScope.SERVICE_API):
         _collect(
             OfflineLoginBindingService.list_eligibility(
                 tenant_id=tenant_id,
                 app=app,
-                trigger=trigger,
+                scope_type=OfflineLoginBindingScope.SERVICE_API,
+                scope_id=service_api_scope_id,
+                runtime_role=RuntimeRole.PUBLISHED,
                 session=session,
                 desired_config_loader=desired_config_loader,
                 request_cookies=dict(cookies),
             ),
-            scope_type=OfflineLoginBindingScope.TRIGGER,
-            scope_id=trigger.id,
-            trigger=trigger,
-            runtime_role=None,
+            scope_type=OfflineLoginBindingScope.SERVICE_API,
+            scope_id=service_api_scope_id,
+            trigger=None,
+            runtime_role=RuntimeRole.PUBLISHED,
         )
+
+    if scope_filter in (None, OfflineLoginBindingScope.TRIGGER):
+        triggers = (
+            session.execute(select(AppTrigger).where(AppTrigger.tenant_id == tenant_id, AppTrigger.app_id == app.id))
+            .scalars()
+            .all()
+        )
+        for trigger in triggers:
+            _collect(
+                OfflineLoginBindingService.list_eligibility(
+                    tenant_id=tenant_id,
+                    app=app,
+                    trigger=trigger,
+                    session=session,
+                    desired_config_loader=desired_config_loader,
+                    request_cookies=dict(cookies),
+                ),
+                scope_type=OfflineLoginBindingScope.TRIGGER,
+                scope_id=trigger.id,
+                trigger=trigger,
+                runtime_role=None,
+            )
     return rows
 
 

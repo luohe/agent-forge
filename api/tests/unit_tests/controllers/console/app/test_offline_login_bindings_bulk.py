@@ -1,27 +1,28 @@
-"""OfflineLoginBindingBulkAuthorizeApi 单测 (v2, TRD §9 / 契约 §12.2)。
+"""按 scope 一键授权 console 端点单测 (v3.5)。
 
-覆盖:
-- POST 200: payload v2 ``items`` (每行 scope_type / scope_id / tool_id /
-  registered_domain / declaration_type / user_expires_policy / custom_days),
-  Pydantic → ``BulkAuthorizeItem`` 类型转换 (枚举化) 原样进入
-  ``OfflineLoginBindingService.bulk_authorize``;聚合结果原样序列化
-  (summary + succeeded[] + failed[], scope_type 枚举字面量, epoch int),
-  ``session.commit`` 恰好一次且无 rollback。
-- 空 items: ``items: []`` 合法 → 200 ``total_rows=0`` (不视为缺省);
-  缺 ``items`` 键 / 未知字段 / custom_days 越界 → ValidationError →
-  HTTP 层 400 ``invalid_param`` (handler 直测下表现为 ValueError 冒泡)。
-- 服务层错误翻译: ``BulkConfigInvalidPolicyError`` → 400 ``invalid_policy``
-  且 rollback 一次、commit 零次;``BulkItemsDuplicateError`` /
-  ``BulkItemNotEligibleError`` → 400 ``invalid_param`` 同理。
-- v1 的 ``BulkConfigMissingError``/``BulkDisabledError`` 翻译路径已下线
-  (成对 wire code ``bulk_config_missing``/``bulk_disabled`` 删除)。
+覆盖两个无 body 端点:
 
-形态与 ``test_login_binding_bulk_config.py`` 一致: ``unwrap`` decorator 链后直接调
-handler;service 面由类级 monkeypatch 替身 (行级行为已由
-``test_bulk_authorize.py`` 锁定, 此处只测 controller 传输+翻译);``Session`` 用
-提交计数哨兵, 便于断言 commit/rollback/close 次数。
+- ``POST /apps/<id>/offline-login-bindings/bulk-authorize/service-api``
+- ``POST /apps/<id>/offline-login-bindings/bulk-authorize/triggers``
 
-注意 import 形态 (修订记录 M11): 必须 ``from controllers.console.app import <module>``
+断言面:
+
+- ``build_scope_bulk_items`` 收到正确的 ``scope_type`` / tenant / cookies,
+  展开出的 items 原样透传给 ``OfflineLoginBindingService.bulk_authorize``;
+- 聚合结果原样序列化 (summary + succeeded[] + failed[], epoch int),
+  ``session.commit`` 恰好一次;
+- 错误翻译: ``ScopeBulkItemsError`` → 400 ``invalid_param``;
+  ``BulkConfigInvalidPolicyError`` → 400 ``invalid_policy``;
+  ``BulkItemsDuplicateError`` / ``BulkItemNotEligibleError`` → 400 ``invalid_param``;
+  三类均 rollback 一次、commit 零次;
+- ``TestHttpErrorWireEnvelope``: ``InvalidParam`` / ``InvalidPolicy`` 从被删的
+  ``login_binding_bulk_config`` 迁入本模块,锁定**类名 snake_case == wire code**。
+
+形态: ``unwrap`` decorator 链后直接调 handler;service 面由 monkeypatch 替身
+(行级行为已由 ``test_bulk_authorize.py`` / ``test_scope_bulk_items.py`` 锁定,
+此处只测 controller 传输+翻译);``Session`` 用提交计数哨兵。
+
+注意 import 形态: 必须 ``from controllers.console.app import <module>``
 —— ``import a.b.c.d as x`` 的 IMPORT_FROM 属性链会被 ``console/__init__`` 里
 ``from .app import app`` 的包属性重绑定绊倒。
 """
@@ -33,21 +34,25 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from flask import Flask
-from pydantic import ValidationError
+from flask import Blueprint, Flask
+from flask_restx import Resource
 
 from controllers.console.app import offline_login_bindings as bulk_module
-from controllers.console.app.login_binding_bulk_config import InvalidParam, InvalidPolicy
-from models.offline_login_binding import OfflineLoginBindingScope, UserExpiresPolicy
-from services.offline_login_binding.bulk_config_service import BulkConfigInvalidPolicyError
+from libs.external_api import ExternalApi
+from models.offline_login_binding import OfflineLoginBindingScope
+from services.offline_login_binding.scope_bulk_items import ScopeBulkItemsError
 from services.offline_login_binding.service import (
     BulkAuthorizeResult,
+    BulkConfigInvalidPolicyError,
     BulkItemNotEligibleError,
     BulkItemsDuplicateError,
     BulkRowFailure,
     BulkRowSuccess,
     OfflineLoginBindingService,
 )
+
+_SCOPE_API = OfflineLoginBindingScope.SERVICE_API
+_TRIGGER = OfflineLoginBindingScope.TRIGGER
 
 # ─────── 哨兵 session(替代 SQLite: 只断言事务边界, 不涉及 ORM) ───────
 
@@ -78,11 +83,19 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> tuple[_SpySession, str, SimpleName
     return spy, tenant_id, account
 
 
-def _stub_bulk_authorize(
-    monkeypatch: pytest.MonkeyPatch, captured: dict, *, result=None, raises: Exception | None = None
-):
+def _stub_build_items(monkeypatch: pytest.MonkeyPatch, captured: dict, *, items=None, raises=None):
     def _fake(**kwargs):
-        captured.update(kwargs)
+        captured["build"] = kwargs
+        if raises is not None:
+            raise raises
+        return items if items is not None else [SimpleNamespace(tag="item")]
+
+    monkeypatch.setattr(bulk_module, "build_scope_bulk_items", _fake)
+
+
+def _stub_bulk_authorize(monkeypatch: pytest.MonkeyPatch, captured: dict, *, result=None, raises=None):
+    def _fake(**kwargs):
+        captured["authorize"] = kwargs
         if raises is not None:
             raise raises
         return result
@@ -90,66 +103,32 @@ def _stub_bulk_authorize(
     monkeypatch.setattr(OfflineLoginBindingService, "bulk_authorize", staticmethod(_fake))
 
 
-def _two_items_body(app_id: str) -> dict:
-    return {
-        "items": [
-            {
-                "scope_type": "service_api",
-                "scope_id": app_id,
-                "tool_id": "tool-1",
-                "registered_domain": "alpha.io",
-                "declaration_type": "forward",
-                "user_expires_policy": "follow_cookie",
-            },
-            {
-                "scope_type": "trigger",
-                "scope_id": "trg-1",
-                "tool_id": "tool-2",
-                "registered_domain": "beta.io",
-                "declaration_type": "exchange",
-                "user_expires_policy": "custom_days",
-                "custom_days": 45,
-            },
-        ]
-    }
-
-
-def _all_success_result(app_id: str) -> BulkAuthorizeResult:
+def _success_result(app_id: str) -> BulkAuthorizeResult:
     return BulkAuthorizeResult(
-        total_rows=2,
+        total_rows=1,
         succeeded=[
             BulkRowSuccess(
-                scope_type=OfflineLoginBindingScope.SERVICE_API,
+                scope_type=_SCOPE_API,
                 scope_id=app_id,
                 tool_id="tool-1",
                 tool_title="Tool One",
                 registered_domain="alpha.io",
                 binding_id="bind-1",
                 effective_expires_at=1_800_000_000,
-            ),
-            BulkRowSuccess(
-                scope_type=OfflineLoginBindingScope.TRIGGER,
-                scope_id="trg-1",
-                tool_id="tool-2",
-                tool_title="Tool Two",
-                registered_domain="beta.io",
-                binding_id="bind-2",
-                effective_expires_at=1_800_003_600,
-            ),
+            )
         ],
         failed=[],
         duration_ms=12,
     )
 
 
-def _partial_failure_result(app_id: str) -> BulkAuthorizeResult:
-    base = _all_success_result(app_id)
+def _partial_failure_result() -> BulkAuthorizeResult:
     return BulkAuthorizeResult(
-        total_rows=3,
-        succeeded=base.succeeded,
+        total_rows=1,
+        succeeded=[],
         failed=[
             BulkRowFailure(
-                scope_type=OfflineLoginBindingScope.TRIGGER,
+                scope_type=_TRIGGER,
                 scope_id="trg-2",
                 tool_id="tool-3",
                 tool_title="Tool Three",
@@ -162,29 +141,49 @@ def _partial_failure_result(app_id: str) -> BulkAuthorizeResult:
     )
 
 
+_ENDPOINT_CLASSES = [
+    (bulk_module.OfflineLoginBindingServiceApiBulkAuthorizeApi, "service-api", _SCOPE_API),
+    (bulk_module.OfflineLoginBindingTriggerBulkAuthorizeApi, "triggers", _TRIGGER),
+]
+
 # ─────── 200 路径 ───────
 
 
-class TestBulkAuthorizeSuccess:
-    def test_items_payload_mapped_and_result_serialized(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+class TestScopeBulkAuthorizeSuccess:
+    @pytest.mark.parametrize(("cls", "slug", "expected_scope"), _ENDPOINT_CLASSES)
+    def test_scope_expansion_items_flow_and_serialization(
+        self, app: Flask, monkeypatch: pytest.MonkeyPatch, cls, slug: str, expected_scope
+    ) -> None:
         spy, tenant_id, account = _wire(monkeypatch)
         app_id = str(uuid4())
+        sentinel_items = [SimpleNamespace(tag=f"{slug}-item")]
         captured: dict = {}
-        _stub_bulk_authorize(monkeypatch, captured, result=_all_success_result(app_id))
+        _stub_build_items(monkeypatch, captured, items=sentinel_items)
+        _stub_bulk_authorize(monkeypatch, captured, result=_success_result(app_id))
 
-        api = bulk_module.OfflineLoginBindingBulkAuthorizeApi()
+        api = cls()
         with app.test_request_context(
-            f"/apps/{app_id}/offline-login-bindings/bulk-authorize",
+            f"/apps/{app_id}/offline-login-bindings/bulk-authorize/{slug}",
             method="POST",
-            json=_two_items_body(app_id),
             headers={"Cookie": "thor=s3cr3t"},
         ):
             body, status = unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
 
         assert status == 200
-        assert body["summary"] == {"total_rows": 2, "succeeded": 2, "failed": 0, "duration_ms": 12}
-        row = body["succeeded"][0]
-        assert row == {
+        # build 侧传输: scope 由 URL 段决定, cookies 全量透传
+        build_kwargs = captured["build"]
+        assert build_kwargs["scope_type"] is expected_scope
+        assert build_kwargs["tenant_id"] == tenant_id
+        assert build_kwargs["cookies"] == {"thor": "s3cr3t"}
+        assert build_kwargs["session"] is spy
+        # authorize 侧: items 原样透传,不重新组装
+        authorize_kwargs = captured["authorize"]
+        assert authorize_kwargs["items"] is sentinel_items
+        assert authorize_kwargs["account"] is account
+        assert authorize_kwargs["cookies"] == {"thor": "s3cr3t"}
+        # 响应: 与契约 §4.2 同形
+        assert body["summary"] == {"total_rows": 1, "succeeded": 1, "failed": 0, "duration_ms": 12}
+        assert body["succeeded"][0] == {
             "scope_type": "service_api",
             "scope_id": app_id,
             "tool_id": "tool-1",
@@ -193,67 +192,25 @@ class TestBulkAuthorizeSuccess:
             "binding_id": "bind-1",
             "effective_expires_at": 1_800_000_000,
         }
-        # 透传: app/tenant/account/cookies(全量 dict 原样)/session
-        assert captured["tenant_id"] == tenant_id
-        assert captured["account"] is account
-        assert captured["cookies"] == {"thor": "s3cr3t"}
-        assert captured["session"] is spy
-        # items 转换: Pydantic 字面量 → BulkAuthorizeItem (枚举化 + custom_days 缺省 None)
-        items = captured["items"]
-        assert len(items) == 2
-        first, second = items
-        assert first.scope_type is OfflineLoginBindingScope.SERVICE_API
-        assert first.scope_id == app_id
-        assert first.declaration_type == "forward"
-        assert first.user_expires_policy is UserExpiresPolicy.FOLLOW_COOKIE
-        assert first.custom_days is None  # JSON 省略 → default None
-        assert second.scope_type is OfflineLoginBindingScope.TRIGGER
-        assert second.scope_id == "trg-1"
-        assert second.declaration_type == "exchange"
-        assert second.user_expires_policy is UserExpiresPolicy.CUSTOM_DAYS
-        assert second.custom_days == 45
         assert spy.commits == 1
         assert spy.rollbacks == 0
         assert spy.closes == 1
 
-    def test_empty_items_passes_through(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        spy, _, _ = _wire(monkeypatch)
-        app_id = str(uuid4())
-        captured: dict = {}
-        _stub_bulk_authorize(
-            monkeypatch,
-            captured,
-            result=BulkAuthorizeResult(total_rows=0, succeeded=[], failed=[], duration_ms=0),
-        )
-
-        api = bulk_module.OfflineLoginBindingBulkAuthorizeApi()
-        with app.test_request_context(
-            f"/apps/{app_id}/offline-login-bindings/bulk-authorize", method="POST", json={"items": []}
-        ):
-            body, status = unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
-
-        assert status == 200
-        assert body["summary"] == {"total_rows": 0, "succeeded": 0, "failed": 0, "duration_ms": 0}
-        assert captured["items"] == []
-        assert spy.commits == 1
-
     def test_partial_failure_aggregated_in_200(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         spy, _, _ = _wire(monkeypatch)
         app_id = str(uuid4())
-        _stub_bulk_authorize(monkeypatch, {}, result=_partial_failure_result(app_id))
+        _stub_build_items(monkeypatch, {})
+        _stub_bulk_authorize(monkeypatch, {}, result=_partial_failure_result())
 
-        api = bulk_module.OfflineLoginBindingBulkAuthorizeApi()
-        body_json = {"items": []}  # 行失败与 items 内容正交, 本用例只看 200 聚合形状
+        api = bulk_module.OfflineLoginBindingTriggerBulkAuthorizeApi()
         with app.test_request_context(
-            f"/apps/{app_id}/offline-login-bindings/bulk-authorize", method="POST", json=body_json
+            f"/apps/{app_id}/offline-login-bindings/bulk-authorize/triggers", method="POST"
         ):
             body, status = unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
 
         assert status == 200
-        assert body["summary"]["succeeded"] == 2
         assert body["summary"]["failed"] == 1
-        failed = body["failed"][0]
-        assert failed == {
+        assert body["failed"][0] == {
             "scope_type": "trigger",
             "scope_id": "trg-2",
             "tool_id": "tool-3",
@@ -262,95 +219,71 @@ class TestBulkAuthorizeSuccess:
             "reason_code": "missing_cookie",
             "message": "cookie ghost not in request",
         }
-        assert "binding_id" not in failed  # 失败行无 binding 字段
+        assert "binding_id" not in body["failed"][0]
         assert spy.commits == 1  # 部分失败仍整体提交成功行
 
-
-# ─────── payload 边界 (Pydantic → ValueError → 400 invalid_param) ───────
-
-
-class TestBulkAuthorizePayload:
-    @pytest.mark.parametrize(
-        "json_body",
-        [
-            {},  # 缺 items (v1 空 body 形态不再接受)
-            {"items": "not-a-list"},
-            {
-                "items": [
-                    {
-                        "scope_type": "app",
-                        "scope_id": "x",
-                        "tool_id": "t",
-                        "registered_domain": "a.io",
-                        "declaration_type": "forward",
-                        "user_expires_policy": "follow_cookie",
-                    }
-                ]
-            },  # scope 'app' 字面量拒绝
-            {
-                "items": [
-                    {
-                        "scope_type": "service_api",
-                        "scope_id": "x",
-                        "tool_id": "t",
-                        "registered_domain": "a.io",
-                        "declaration_type": "forward",
-                        "user_expires_policy": "custom_days",
-                        "custom_days": 0,
-                    }
-                ]
-            },  # 越界
-            {
-                "items": [
-                    {
-                        "scope_type": "service_api",
-                        "scope_id": "x",
-                        "tool_id": "t",
-                        "registered_domain": "a.io",
-                        "declaration_type": "forward",
-                        "user_expires_policy": "follow_cookie",
-                        "wrapped_capture": "nope",
-                    }
-                ]
-            },  # 未知字段 extra=forbid
-            {"items": [], "default_expires_policy": "follow_cookie"},  # 顶层旧字段 extra=forbid
-        ],
-    )
-    def test_invalid_payload_raises_validation_error(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, json_body: dict
-    ) -> None:
+    def test_no_body_needed(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+        """v3.5 端点无 request body — 带 body 也不影响 (不像 v2 走 Pydantic)。"""
         _wire(monkeypatch)
-        api = bulk_module.OfflineLoginBindingBulkAuthorizeApi()
-        with app.test_request_context("/apps/x/offline-login-bindings/bulk-authorize", method="POST", json=json_body):
-            with pytest.raises(ValidationError):  # ValidationError ⊆ ValueError → HTTP 层 400 invalid_param
-                unwrap(api.post)(api, app_model=SimpleNamespace(id=str(uuid4())))
+        app_id = str(uuid4())
+        captured: dict = {}
+        _stub_build_items(monkeypatch, captured)
+        _stub_bulk_authorize(monkeypatch, captured, result=_success_result(app_id))
+
+        api = bulk_module.OfflineLoginBindingServiceApiBulkAuthorizeApi()
+        with app.test_request_context(
+            f"/apps/{app_id}/offline-login-bindings/bulk-authorize/service-api", method="POST"
+        ):
+            _, status = unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
+        assert status == 200
 
 
-# ─────── service 错误翻译 (rollback + 专属 HTTP code) ───────
+# ─────── 错误翻译 (rollback + 专属 HTTP code) ───────
 
 
-class TestBulkAuthorizeErrors:
+class TestScopeBulkAuthorizeErrors:
+    def test_empty_scope_raises_invalid_param_and_rolls_back(
+        self, app: Flask, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spy, _, _ = _wire(monkeypatch)
+        app_id = str(uuid4())
+        authorize_called: dict = {}
+        _stub_build_items(monkeypatch, {}, raises=ScopeBulkItemsError("no eligible rows for scope=service_api"))
+        _stub_bulk_authorize(monkeypatch, authorize_called)
+
+        api = bulk_module.OfflineLoginBindingServiceApiBulkAuthorizeApi()
+        with pytest.raises(bulk_module.InvalidParam) as exc_info:
+            with app.test_request_context(
+                f"/apps/{app_id}/offline-login-bindings/bulk-authorize/service-api", method="POST"
+            ):
+                unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
+
+        assert exc_info.value.code == 400
+        assert exc_info.value.error_code == "invalid_param"
+        assert "authorize" not in authorize_called  # 展开失败,捕获不应触达
+        assert spy.rollbacks == 1
+        assert spy.commits == 0
+        assert spy.closes == 1
+
     def test_invalid_policy_error_translates_400_and_rolls_back(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         spy, _, _ = _wire(monkeypatch)
         app_id = str(uuid4())
+        _stub_build_items(monkeypatch, {})
         _stub_bulk_authorize(monkeypatch, {}, raises=BulkConfigInvalidPolicyError("policy mismatch"))
 
-        api = bulk_module.OfflineLoginBindingBulkAuthorizeApi()
-        with pytest.raises(InvalidPolicy) as exc_info:
+        api = bulk_module.OfflineLoginBindingTriggerBulkAuthorizeApi()
+        with pytest.raises(bulk_module.InvalidPolicy) as exc_info:
             with app.test_request_context(
-                f"/apps/{app_id}/offline-login-bindings/bulk-authorize",
-                method="POST",
-                json=_two_items_body(app_id),
+                f"/apps/{app_id}/offline-login-bindings/bulk-authorize/triggers", method="POST"
             ):
                 unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
+
         assert exc_info.value.code == 400
         assert exc_info.value.error_code == "invalid_policy"
-        assert exc_info.value.data and exc_info.value.data["message"] == "policy mismatch"
         assert spy.rollbacks == 1
         assert spy.commits == 0
-        assert spy.closes == 1
 
     @pytest.mark.parametrize(
         "error",
@@ -364,18 +297,52 @@ class TestBulkAuthorizeErrors:
     ) -> None:
         spy, _, _ = _wire(monkeypatch)
         app_id = str(uuid4())
+        _stub_build_items(monkeypatch, {})
         _stub_bulk_authorize(monkeypatch, {}, raises=error)
 
-        api = bulk_module.OfflineLoginBindingBulkAuthorizeApi()
-        with pytest.raises(InvalidParam) as exc_info:
+        api = bulk_module.OfflineLoginBindingServiceApiBulkAuthorizeApi()
+        with pytest.raises(bulk_module.InvalidParam) as exc_info:
             with app.test_request_context(
-                f"/apps/{app_id}/offline-login-bindings/bulk-authorize",
-                method="POST",
-                json=_two_items_body(app_id),
+                f"/apps/{app_id}/offline-login-bindings/bulk-authorize/service-api", method="POST"
             ):
                 unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
+
         assert exc_info.value.code == 400
         assert exc_info.value.error_code == "invalid_param"
         assert spy.rollbacks == 1
         assert spy.commits == 0
-        assert spy.closes == 1
+
+
+# ─────── wire envelope: 类名 snake_case == code 锁定 ───────
+
+
+@pytest.mark.parametrize(
+    ("exc_cls", "expected_code", "expected_status"),
+    [
+        (bulk_module.InvalidParam, "invalid_param", 400),
+        (bulk_module.InvalidPolicy, "invalid_policy", 400),
+    ],
+)
+def test_http_error_classes_render_contract_codes(
+    exc_cls: type[Exception], expected_code: str, expected_status: int
+) -> None:
+    """真实 ExternalApi 进程内渲染:wire ``code`` 来自类名 snake_case。
+
+    这两个类从已删的 ``login_binding_bulk_config`` 迁入本模块,重命名即破坏契约。
+    """
+    app = Flask(__name__)
+    bp = Blueprint("test", __name__)
+    api = ExternalApi(bp)
+
+    @api.route("/boom")
+    class Boom(Resource):  # type: ignore
+        def get(self):  # type: ignore
+            raise exc_cls()
+
+    app.register_blueprint(bp, url_prefix="/api")
+    res = app.test_client().get("/api/boom")
+
+    assert res.status_code == expected_status
+    body = res.get_json()
+    assert body["code"] == expected_code
+    assert body["status"] == expected_status

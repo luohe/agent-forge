@@ -21,20 +21,19 @@
 **Payload 边界(决策 5.5)**: 创建/更新模型 ``extra="forbid"``, 绝不允许
 ``user_credentials``; 明文 (cookie / token) 只在请求内存, 不进日志与 PG 明文列。
 
-**App 级选择式一键授权 (app-bulk-login-binding v2, 后端 TRD §9 / 契约 §12.2)**:
+**按 scope 一键授权 (app-remote-login-binding v3.5)**:
 
-``POST /apps/<uuid:app_id>/offline-login-bindings/bulk-authorize`` 按 payload
-``items`` 指定的每个 (scope, domain, tool) 行以**行内策略**重捕获 (决策 2
-无短路, 决策 8 行级策略回源);行级失败聚合 reason_code 返回 200 (决策 3
-best-effort)。整体失败为 400:policy 联合校验不一致 → ``invalid_policy``
-(``BulkConfigInvalidPolicyError``);items 去重键重复 / 定位字段不命中当前
-eligibility 行 → ``invalid_param`` (``BulkItemsDuplicateError`` /
-``BulkItemNotEligibleError``)。v1 的 404 ``bulk_config_missing`` / 400
-``bulk_disabled`` 已随 items 驱动下线, 不再读 app 级配置。HTTP 异常类从
-``login_binding_bulk_config`` import 单一定义 (类名 snake_case == wire code);
-Pydantic ``extra="forbid"`` + 形状/范围错误走 ``handle_value_error`` →
-400 ``invalid_param``;cookies 从 ``request.cookies`` 全量透传, 仅驻请求栈
-不进日志。
+- ``POST /apps/<uuid:app_id>/offline-login-bindings/bulk-authorize/service-api``
+- ``POST /apps/<uuid:app_id>/offline-login-bindings/bulk-authorize/triggers``
+
+无 request body:items 由 server 按 scope 从当前 eligibility 实时展开
+(``scope_bulk_items.build_scope_bulk_items``),行策略 = binding 现存策略,
+binding 缺失走 ``follow_cookie``;行级失败聚合 reason_code 返回 200
+(best-effort)。整体失败为 400:policy 联合校验不一致 → ``invalid_policy``
+(``BulkConfigInvalidPolicyError``);scope 下无可授权行 → ``invalid_param``
+(``ScopeBulkItemsError``)。HTTP 异常类命名刻意不带 ``Error`` 后缀 —
+``handle_http_exception`` 的 wire ``code`` 由**类名 snake_case 推导**;
+cookies 从 ``request.cookies`` 全量透传, 仅驻请求栈不进日志。
 """
 
 from __future__ import annotations
@@ -50,7 +49,6 @@ from werkzeug.exceptions import NotFound
 
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.login_binding_bulk_config import InvalidParam, InvalidPolicy
 from controllers.console.app.wraps import get_app_model
 from controllers.console.wraps import (
     RBACPermission,
@@ -61,6 +59,7 @@ from controllers.console.wraps import (
 )
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from extensions.ext_database import db
+from libs.exception import BaseHTTPException
 from libs.login import current_account_with_tenant, login_required
 from models.account import Account
 from models.model import App
@@ -70,11 +69,14 @@ from models.offline_login_binding import (
     OfflineLoginBindingScope,
     UserExpiresPolicy,
 )
-from services.offline_login_binding.bulk_config_service import BulkConfigInvalidPolicyError
+from services.offline_login_binding.scope_bulk_items import (
+    ScopeBulkItemsError,
+    build_scope_bulk_items,
+)
 from services.offline_login_binding.service import (
     BindingConflictError,
-    BulkAuthorizeItem,
     BulkAuthorizeResult,
+    BulkConfigInvalidPolicyError,
     BulkItemNotEligibleError,
     BulkItemsDuplicateError,
     DeclarationNotFoundError,
@@ -87,6 +89,25 @@ from services.offline_login_binding.service import (
 logger = logging.getLogger(__name__)
 
 _SCOPE = OfflineLoginBindingScope.SERVICE_API
+
+
+# ─────── HTTP 异常(类名 snake_case = wire code, 见模块 docstring)───────
+
+
+class InvalidPolicy(BaseHTTPException):
+    """策略与 custom_days 不配套 — 400 ``invalid_policy``。"""
+
+    error_code = "invalid_policy"
+    code = 400
+
+
+class InvalidParam(BaseHTTPException):
+    """scope 展开失败(无可授权行 / 定位字段不命中 eligibility 行)— 400 ``invalid_param``。
+
+    (与 ``handle_value_error`` 同源 wire code)。"""
+
+    error_code = "invalid_param"
+    code = 400
 
 
 # ─────── Pydantic schema(契约 §4.2,命名与 trigger 面板平行)───────
@@ -745,55 +766,7 @@ class OfflineLoginBindingRecaptureConfirmApi(Resource):
         return result, 200
 
 
-# ─────── App 级选择式一键授权 (app-bulk-login-binding v2, TRD §9 / 契约 §12.2) ───────
-
-
-class OfflineLoginBindingBulkAuthorizeItemPayload(BaseModel):
-    """bulk-authorize 单行请求项 (契约 §12.2)。
-
-    形状/范围由 Pydantic 负责 (→ 400 ``invalid_param``);``policy × custom_days``
-    联合校验刻意**不**下沉到 Pydantic — 契约要求不一致时返回 400
-    ``invalid_policy`` (service 层 ``BulkConfigInvalidPolicyError``),
-    而非 ``handle_value_error`` 默认的 ``invalid_param``。
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    scope_type: Literal["service_api", "trigger"] = Field(..., description="行 scope (无 'app'; 决策 1)")
-    scope_id: str = Field(..., min_length=1, description="service_api 恒等于 app_id; trigger 为 trigger_id")
-    tool_id: str = Field(..., min_length=1, description="目标 API 工具 (ApiToolProvider) id")
-    registered_domain: str = Field(..., min_length=1, description="工具 servers[0].url 的注册域")
-    declaration_type: Literal["forward", "exchange"] = Field(...)
-    user_expires_policy: Literal["follow_cookie", "custom_days"] = Field(
-        ..., description="行级过期策略 (行级回源, 决策 8)"
-    )
-    custom_days: int | None = Field(default=None, ge=1, le=90)
-
-
-class OfflineLoginBindingBulkAuthorizePayload(BaseModel):
-    """``items`` 必填, 可为空列表 (→ 200 ``total_rows=0``, 不执行任何捕获)。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[OfflineLoginBindingBulkAuthorizeItemPayload] = Field(..., description="行级授权项")
-
-
-register_schema_models(console_ns, OfflineLoginBindingBulkAuthorizePayload, OfflineLoginBindingBulkAuthorizeItemPayload)
-
-
-def _to_bulk_items(payload: OfflineLoginBindingBulkAuthorizePayload) -> list[BulkAuthorizeItem]:
-    return [
-        BulkAuthorizeItem(
-            scope_type=OfflineLoginBindingScope(item.scope_type),
-            scope_id=item.scope_id,
-            tool_id=item.tool_id,
-            registered_domain=item.registered_domain,
-            declaration_type=item.declaration_type,
-            user_expires_policy=UserExpiresPolicy(item.user_expires_policy),
-            custom_days=item.custom_days,
-        )
-        for item in payload.items
-    ]
+# ─────── 按 scope 一键授权 (v3.5, 见模块 docstring) ───────
 
 
 def _serialize_bulk_result(result: BulkAuthorizeResult) -> dict[str, Any]:
@@ -836,43 +809,71 @@ def _serialize_bulk_result(result: BulkAuthorizeResult) -> dict[str, Any]:
     }
 
 
-@console_ns.route("/apps/<uuid:app_id>/offline-login-bindings/bulk-authorize")
-class OfflineLoginBindingBulkAuthorizeApi(Resource):
-    @console_ns.doc("bulk_authorize_offline_login_bindings")
+def _run_scope_bulk_authorize(*, app_model: App, scope_type: OfflineLoginBindingScope):
+    """两个 scope 端点共享的 thin handler:展开 → bulk_authorize → 聚合返回。"""
+    account, tenant_id = _current_account_and_tenant()
+    cookies = _request_cookies_dict()
+
+    session = Session(db.engine, expire_on_commit=False)
+    try:
+        items = build_scope_bulk_items(
+            app=app_model,
+            tenant_id=tenant_id,
+            cookies=cookies,
+            scope_type=scope_type,
+            session=session,
+        )
+        result = OfflineLoginBindingService.bulk_authorize(
+            app=app_model,
+            tenant_id=tenant_id,
+            account=account,
+            cookies=cookies,
+            items=items,
+            session=session,
+        )
+        session.commit()
+    except ScopeBulkItemsError as exc:
+        session.rollback()
+        raise InvalidParam(str(exc)) from exc
+    except BulkConfigInvalidPolicyError as exc:
+        session.rollback()
+        raise InvalidPolicy(str(exc)) from exc
+    except (BulkItemsDuplicateError, BulkItemNotEligibleError) as exc:
+        session.rollback()
+        raise InvalidParam(str(exc)) from exc
+    finally:
+        session.close()
+
+    return _serialize_bulk_result(result), 200
+
+
+@console_ns.route("/apps/<uuid:app_id>/offline-login-bindings/bulk-authorize/service-api")
+class OfflineLoginBindingServiceApiBulkAuthorizeApi(Resource):
+    @console_ns.doc("bulk_authorize_service_api_login_bindings")
     @console_ns.doc(
-        description="Re-capture login bindings for the SELECTED (scope, domain, tool) rows "
-        "with each item's own expiry policy; per-row failures are aggregated, "
-        "whole-call failures are 400 invalid_policy / invalid_param only"
+        description="One-click re-capture of ALL Service API scope login bindings "
+        "(policy follows existing binding, else follow_cookie)"
     )
-    @console_ns.expect(console_ns.models[OfflineLoginBindingBulkAuthorizePayload.__name__])
     @login_required
     @account_initialization_required
     @setup_required
     @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
     @get_app_model
     def post(self, app_model: App):
-        payload = OfflineLoginBindingBulkAuthorizePayload.model_validate(console_ns.payload or {})
-        account, tenant_id = _current_account_and_tenant()
-        cookies = _request_cookies_dict()
+        return _run_scope_bulk_authorize(app_model=app_model, scope_type=OfflineLoginBindingScope.SERVICE_API)
 
-        session = Session(db.engine, expire_on_commit=False)
-        try:
-            result = OfflineLoginBindingService.bulk_authorize(
-                app=app_model,
-                tenant_id=tenant_id,
-                account=account,
-                cookies=cookies,
-                items=_to_bulk_items(payload),
-                session=session,
-            )
-            session.commit()
-        except BulkConfigInvalidPolicyError as exc:
-            session.rollback()
-            raise InvalidPolicy(str(exc)) from exc
-        except (BulkItemsDuplicateError, BulkItemNotEligibleError) as exc:
-            session.rollback()
-            raise InvalidParam(str(exc)) from exc
-        finally:
-            session.close()
 
-        return _serialize_bulk_result(result), 200
+@console_ns.route("/apps/<uuid:app_id>/offline-login-bindings/bulk-authorize/triggers")
+class OfflineLoginBindingTriggerBulkAuthorizeApi(Resource):
+    @console_ns.doc("bulk_authorize_trigger_login_bindings")
+    @console_ns.doc(
+        description="One-click re-capture of ALL trigger scope login bindings "
+        "(policy follows existing binding, else follow_cookie)"
+    )
+    @login_required
+    @account_initialization_required
+    @setup_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.CREDENTIAL_CREATE)
+    @get_app_model
+    def post(self, app_model: App):
+        return _run_scope_bulk_authorize(app_model=app_model, scope_type=OfflineLoginBindingScope.TRIGGER)
