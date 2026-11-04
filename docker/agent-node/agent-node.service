@@ -62,7 +62,13 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e REDIS_PORT \
   -e REDIS_PASSWORD \
   -e REDIS_DB \
-  -e SQLALCHEMY_DATABASE_URI \
+  -e DB_TYPE \
+  -e DB_HOST \
+  -e DB_PORT \
+  -e DB_USERNAME \
+  -e DB_PASSWORD \
+  -e DB_DATABASE \
+  -e DB_EXTRAS \
   -e STORAGE_TYPE \
   -e STORAGE_LOCAL_PATH \
   -e S3_ENDPOINT \
