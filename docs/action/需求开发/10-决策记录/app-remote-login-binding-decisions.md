@@ -367,11 +367,43 @@
 
 ---
 
+## 决策 12【定稿,2026-11-05,方案调整】:一键授权改为**按 scope 粒度**,⚙ 设置弹窗与 `selections` 持久化链路整体下线
+
+**核心议题:** v3 把一键授权设计成"全部 eligibility 行一键授权 + ⚙ 设置弹窗选行 + selections 存进新表"。实现后发现用户在操作现场无法判断"这次点按钮授了哪些",且需要在 console 与远程两条入口各维护一套配置语义。
+
+**用户回答原文(2026-11-05):** 「现在授权是一键授权全部的,我希望改为 后端服务 API 一个一键授权、触发器一个独立的一键授权,不用单独搞设置,按钮在各自操作入口上,语义更明确」/「新的一键授权,也要有远程授权的端点」/「因为改变了方案,把冗余的代码都删了」
+
+**最终形态:**
+
+| 维度 | v3 | v3.5 |
+|---|---|---|
+| 按钮粒度 | 1 个全局按钮 | Service API 卡片 1 个 + Trigger 卡片 1 个 |
+| 配置载体 | `app_login_binding_bulk_config.selections` JSONB | 无(scope 即选择) |
+| console 端点 | `POST .../bulk-authorize`(items body)+ `GET/PUT .../login-binding-bulk-config` | `POST .../bulk-authorize/service-api` + `POST .../bulk-authorize/triggers`(均无 body) |
+| 远程端点 | `POST /v1/login-bindings/manage/bulk-authorize` | `POST /v1/login-bindings/manage/service-api/bulk-authorize` + `.../triggers/bulk-authorize` |
+| 行的 user_expires_policy | 来自 selections | 有 binding 沿用原策略;无 binding → `follow_cookie` |
+
+**理由:**
+
+1. **入口即语义**:按钮挂在操作对象(卡片)上,不需要用户理解"设置"和"执行"是两件事。
+2. **去掉一个聚合根**:`selections` 表只为一个按钮服务,却带来跨设备同步、并发首配置、空选择等一整套边界;把选择收敛成 scope 后整表消失。
+3. **两条入口天然一致**:console 与远程都走 `scope_bulk_items.build_scope_bulk_items` 同一条展开路径,不存在"console 按 selections 展开、远程按另一些规则展开"的漂移。
+
+**后果:**
+
+- 删除:`app_login_binding_bulk_config` model + 两条未推送 migration + `bulk_config_service.py` + `remote_bulk_service.py` + `login_binding_bulk_config.py` 端点 + 全部专属测试(净约 −1700 行)。
+- `validate_policy_consistency` / `BulkConfigInvalidPolicyError` 迁入 `services/offline_login_binding/service.py`。
+- 新增 `services/offline_login_binding/scope_bulk_items.py`。
+- **空展开两端点一致返回 400 `invalid_param`**(v2/v3 远程端点的空 400 语义扩展到 console)。
+- `bulk_authorize` 服务签名零变化,仅调用方组装 items 的方式改变。
+
+---
+
 ## Sticky 红线(B5.6 / v2 决策 7/8 红线 referred)
 
 这些记录从 v2 / 前置需求继承不变重述:
 
 - **cookies 只在本请求调用栈生存**,绝不进 log / body / PG / Redis
-- **items 空数组 → 400**(远程端点,与 console v2 保持空 200 不一致)
+- **空展开 → 400**(v3.5 决策 12:console 与远程两端点一致,不再保留 console 空 200)
 - **`bulk_authorize` 服务函数签名零变化**(决策关 7 v2 的透统设计兑现)
 - **未来 caller 主动感知 401 后自动回调** = 独立需求,不在本通路 (v4)
