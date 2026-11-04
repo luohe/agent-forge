@@ -1,15 +1,16 @@
-"""Console endpoints for App 级一键登录态授权配置 (v2 缩容, 契约 §12.1 / TRD §9)。
+"""Console endpoints for App 级一键登录态授权配置 (v3, TRD §3.6 / ADR 决策 5/6/7)。
 
 端点:
 
 - ``GET  /apps/<app_id>/login-binding-bulk-config``  — 读配置 (CREDENTIAL_USE);
-  未配置 → 404 ``bulk_config_not_found``。响应保持旧版全字段形状
-  (``default_expires_policy / custom_days / enabled`` 冻结字段返回存量值,
-  契约 §12.1 / §12.3)。
-- ``PUT  /apps/<app_id>/login-binding-bulk-config``  — 写 ``enabled_remote``
-  单字段 (CREDENTIAL_CREATE);``extra="forbid"`` 拒绝旧字段与未知字段 →
-  400 ``invalid_param`` (ExternalApi ValueError 处理器);``StrictBool`` 拒绝
-  非 JSON bool 字面量 (决策 9: 允许写 True, 远程通路实现另行立项)。
+  未配置 → 404 ``bulk_config_not_found``。响应保持冻结字段(``default_expires_policy /
+  custom_days / enabled / enabled_remote``)存量值向后兼容,并新增 ``selections``
+  blob (``None`` 表示"从未保存过",前端解释为决策-7 初始态)。
+- ``PUT  /apps/<app_id>/login-binding-bulk-config``  — 写 ``{selections}``
+  SelectionSettings blob (CREDENTIAL_CREATE)。``extra="forbid"`` 拒绝旧
+  ``enabled_remote`` 字段与未知字段 (向后不兼容,但 v2 UI 已隐藏开关无生产
+  caller);行级策略校验复用 ``validate_row_selections`` (决策 7),不配套翻
+  400 ``invalid_policy``;policy=NULL 接受 (决策 6 运行时 fallback)。
 
 **错误 envelope 约定(与行为锁定在代码级):**
 console ``ExternalApi.handle_http_exception`` 的 wire ``code`` 由**异常类名
@@ -28,10 +29,10 @@ bulk-authorize 端点从本文件 import ``InvalidParam`` / ``InvalidPolicy``,
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from controllers.common.schema import register_schema_models
@@ -49,7 +50,11 @@ from libs.exception import BaseHTTPException
 from libs.login import current_account_with_tenant, login_required
 from models.app_login_binding_bulk_config import AppLoginBindingBulkConfig
 from models.model import App
-from services.offline_login_binding.bulk_config_service import AppLoginBindingBulkConfigService
+from services.offline_login_binding.bulk_config_service import (
+    AppLoginBindingBulkConfigService,
+    BulkConfigInvalidPolicyError,
+    validate_row_selections,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,16 +86,39 @@ class InvalidParam(BaseHTTPException):
     code = 400
 
 
-# ─────── Pydantic schema(契约 §12.1)───────
+# ─────── Pydantic schema(契约 §12.1 / TRD §3.6.1)───────
 
 
-class BulkConfigPayload(BaseModel):
-    """PUT upsert (v2): 仅 ``enabled_remote`` 单字段。``StrictBool`` 拒绝
-    字符串/数字等非 JSON bool 值 (契约 §12.1: 非 bool → 400)。"""
+class SelectionRow(BaseModel):
+    """selection 单行 (决策 7 blob 内嵌)。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    enabled_remote: StrictBool = Field(..., description="远程调用入口开关;v2 起允许写 True (决策 9)")
+    scope_type: Literal["service_api", "trigger"]
+    scope_id: str = Field(min_length=1)
+    tool_id: str = Field(min_length=1)
+    registered_domain: str = Field(min_length=1)
+    declaration_type: Literal["forward", "exchange"]
+    selected: bool
+    user_expires_policy: Literal["follow_cookie", "custom_days"] | None = None
+    custom_days: int | None = Field(default=None, ge=1, le=90)
+
+
+class SelectionSettingsPayload(BaseModel):
+    """⚙ 弹窗持久化的行级选择 blob (决策 7)。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1] = 1
+    items: list[SelectionRow] = Field(..., min_length=1)
+
+
+class BulkConfigPayload(BaseModel):
+    """PUT upsert (v3, 决策 7): ``{selections: SelectionSettingsPayload}``。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    selections: SelectionSettingsPayload
 
 
 register_schema_models(console_ns, BulkConfigPayload)
@@ -100,11 +128,11 @@ register_schema_models(console_ns, BulkConfigPayload)
 
 
 def _serialize_config(config: AppLoginBindingBulkConfig) -> dict[str, Any]:
-    """时间字段按契约: ISO8601 字符串(运维配置实体的 console 惯例;
-    与 ``OfflineLoginBinding`` 实体 epoch int 形态刻意不同,见契约 §4.1 注记)。
+    """时间字段按契约: ISO8601 字符串(运维配置实体的 console 惯例)。
 
-    v2 响应形状保持旧版全字段 (契约 §12.1 向后兼容): 冻结字段
-    (``default_expires_policy / custom_days / enabled``) 返回存量值。
+    v3 响应形状:冻结字段(``default_expires_policy / custom_days / enabled /
+    enabled_remote``)保持存量值返回 (决策 5 / 契约 §12.3);新增 ``selections``
+    blob,``None`` 表示从未保存过 (决策 7,前端解释为初始态)。
     """
     return {
         "id": config.id,
@@ -114,6 +142,7 @@ def _serialize_config(config: AppLoginBindingBulkConfig) -> dict[str, Any]:
         "custom_days": config.custom_days,
         "enabled": config.enabled,
         "enabled_remote": config.enabled_remote,
+        "selections": config.selections,
         "updated_by": config.updated_by,
         "created_at": config.created_at.isoformat() if config.created_at else None,
         "updated_at": config.updated_at.isoformat() if config.updated_at else None,
@@ -143,7 +172,7 @@ class AppLoginBindingBulkConfigApi(Resource):
             return _serialize_config(config), 200
 
     @console_ns.doc("upsert_login_binding_bulk_config")
-    @console_ns.doc(description="Upsert the App-level bulk login-binding config (v2: enabled_remote switch only)")
+    @console_ns.doc(description="Upsert the App-level bulk login-binding config (v3: selections blob)")
     @console_ns.expect(console_ns.models[BulkConfigPayload.__name__])
     @login_required
     @account_initialization_required
@@ -152,6 +181,11 @@ class AppLoginBindingBulkConfigApi(Resource):
     @get_app_model
     def put(self, app_model: App):
         payload = BulkConfigPayload.model_validate(console_ns.payload)
+        try:
+            validate_row_selections([row.model_dump() for row in payload.selections.items])
+        except BulkConfigInvalidPolicyError as e:
+            raise InvalidPolicy(str(e)) from e
+
         account, tenant_id = current_account_with_tenant()
 
         session = Session(db.engine, expire_on_commit=False)
@@ -159,7 +193,7 @@ class AppLoginBindingBulkConfigApi(Resource):
             config = AppLoginBindingBulkConfigService.upsert(
                 tenant_id=str(tenant_id),
                 app_id=app_model.id,
-                enabled_remote=payload.enabled_remote,
+                selections=payload.selections.model_dump(),
                 updated_by=str(account.id),
                 session=session,
             )

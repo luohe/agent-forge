@@ -1,16 +1,22 @@
-"""AppLoginBindingBulkConfigApi 单测 (v2, TRD §9 / 契约 §12.1)。
+"""AppLoginBindingBulkConfigApi 单测 (v3, TRD §3.6 / 决策 5/6/7)。
 
 覆盖:
-- ``TestBulkConfigPayload``: PUT payload v2 边界 — 仅 ``enabled_remote`` 单字段,
-  ``extra="forbid"`` 拒绝旧字段 (``default_expires_policy / custom_days``) 与未知字段;
-  ``StrictBool`` 拒绝字符串/数字 (契约 §12.1: 非 bool → 400)。冒泡形态为
-  ``ValueError``,HTTP 层由 ``handle_value_error`` 翻译 400 ``invalid_param``。
+- ``TestBulkConfigPayload``: PUT payload v3 边界 — ``{selections: {version, items}}``
+  形状;``extra="forbid"`` 拒绝顶层旧字段 (``enabled_remote``) 与未知字段;
+  ``items min_length=1``;行形状 ``extra="forbid"`` 拒绝冗余字段;
+  ``custom_days`` 区间 [1, 90] 由 Pydantic 拦截。冒泡形态为 ``ValueError``,
+  HTTP 层由 ``handle_value_error`` 翻译 400 ``invalid_param``。
 - ``TestBulkConfigHandlers``: ``unwrap`` decorator 链后直接调 handler,真实
-  SQLite 走 service;PUT 允许写 ``enabled_remote=True`` 并持久化 (决策 9),
-  响应保持旧版全字段形状 (冻结字段返回存量值)。
+  SQLite 走 service;PUT 持久化 ``selections`` blob 并落冻结列占位
+  (契约 §12.3);GET 返回 ``selections`` 全字段 (决策 7);二次 PUT 单行
+  replacements,``enabled_remote`` 不被代码路径触碰 (决策 5)。
+- ``TestRowPolicyValidation``: 行级策略校验联调 ``validate_row_selections``
+  (service 层) — selected 行 policy × custom_days 不配套 → 400
+  ``invalid_policy``;policy=NULL 接受 (决策 6 fallback);selected=false
+  行不做策略校验。
 - ``TestHttpErrorWireEnvelope``: 真实 ``ExternalApi`` 进程内渲染,锁定
   **类名 snake_case == wire ``code``** 这一命名约定;v2 下线
-  ``BulkConfigMissing`` / ``BulkDisabled`` 两个类。
+  ``BulkConfigMissing`` / ``BulkDisabled`` 两个类不再复活。
 """
 
 from __future__ import annotations
@@ -81,41 +87,84 @@ def _row_count(session: Session, *, tenant_id: str, app_id: str) -> int:
     ).scalar_one()
 
 
-# ─────── Pydantic 边界 (payload v2: enabled_remote 单字段) ───────
+def _selection_item(
+    *,
+    selected: bool = True,
+    user_expires_policy: str | None = "follow_cookie",
+    custom_days: int | None = None,
+    tool_id: str | None = None,
+) -> dict[str, object]:
+    return {
+        "scope_type": "service_api",
+        "scope_id": str(uuid4()),
+        "tool_id": tool_id or str(uuid4()),
+        "registered_domain": "example.com",
+        "declaration_type": "forward",
+        "selected": selected,
+        "user_expires_policy": user_expires_policy,
+        "custom_days": custom_days,
+    }
+
+
+def _valid_payload(*, items: list[dict[str, object]] | None = None) -> dict[str, object]:
+    return {
+        "selections": {
+            "version": 1,
+            "items": items if items is not None else [_selection_item()],
+        }
+    }
+
+
+# ─────── Pydantic 边界 (payload v3: {selections} blob) ───────
 
 
 class TestBulkConfigPayload:
-    @pytest.mark.parametrize("value", [True, False])
-    def test_boolean_enabled_remote_accepted(self, value: bool) -> None:
-        payload = BulkConfigPayload.model_validate({"enabled_remote": value})
-        assert payload.enabled_remote is value
+    def test_valid_selections_accepted(self) -> None:
+        payload = BulkConfigPayload.model_validate(_valid_payload())
+        assert payload.selections.version == 1
+        assert len(payload.selections.items) == 1
 
-    def test_missing_enabled_remote_rejected(self) -> None:
+    def test_missing_selections_rejected(self) -> None:
         with pytest.raises(ValidationError):
             BulkConfigPayload.model_validate({})
 
-    @pytest.mark.parametrize("value", ["true", "false", 1, 0, "yes"])
-    def test_non_bool_enabled_remote_rejected(self, value: object) -> None:
-        """StrictBool: 契约 §12.1 要求非 JSON bool 字面量 → 400 ``invalid_param``。"""
+    def test_empty_items_rejected(self) -> None:
+        """TRD §3.6.1: ``items`` 至少 1 行 (Pydantic ``min_length=1``)。"""
         with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate({"enabled_remote": value})
+            BulkConfigPayload.model_validate({"selections": {"version": 1, "items": []}})
 
-    @pytest.mark.parametrize(
-        "legacy",
-        [
-            "default_expires_policy",
-            "custom_days",
-            "enabled",
-        ],
-    )
-    def test_legacy_fields_forbidden(self, legacy: str) -> None:
-        """v1 字段一律走 ``extra="forbid"`` → ValidationError → 400 ``invalid_param``。"""
-        with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate({"enabled_remote": False, legacy: None})
+    def test_legacy_enabled_remote_forbidden(self) -> None:
+        """v3 决策 5: ``enabled_remote`` 是 DDL 冻结字段,PUT 拒绝再写。
 
-    def test_unknown_field_forbidden(self) -> None:
+        v2 UI 已隐藏 remote 开关,无生产 caller,向后不兼容可接受。
+        """
         with pytest.raises(ValidationError):
-            BulkConfigPayload.model_validate({"enabled_remote": True, "wrapped_capture": "none-your-business"})
+            BulkConfigPayload.model_validate({"selections": {"version": 1, "items": [_selection_item()]}, "enabled_remote": True})
+
+    def test_row_legacy_fields_forbidden(self) -> None:
+        for legacy in ("default_expires_policy", "enabled"):
+            row = {**_selection_item(), legacy: "x"}
+            with pytest.raises(ValidationError):
+                BulkConfigPayload.model_validate({"selections": {"version": 1, "items": [row]}})
+
+    def test_unknown_top_level_field_forbidden(self) -> None:
+        with pytest.raises(ValidationError):
+            BulkConfigPayload.model_validate(
+                {"selections": {"version": 1, "items": [_selection_item()]}, "wrapped_capture": "none-your-business"}
+            )
+
+    @pytest.mark.parametrize("custom_days", [0, -1, 91, 1000])
+    def test_custom_days_out_of_range_rejected(self, custom_days: int) -> None:
+        row = _selection_item(user_expires_policy="custom_days", custom_days=custom_days)
+        with pytest.raises(ValidationError):
+            BulkConfigPayload.model_validate({"selections": {"version": 1, "items": [row]}})
+
+    def test_policy_null_row_accepted(self) -> None:
+        """决策 6: ``user_expires_policy=None`` 是合法形态 (运行时 fallback 到 binding)。"""
+        payload = BulkConfigPayload.model_validate(
+            {"selections": {"version": 1, "items": [_selection_item(user_expires_policy=None, custom_days=None)]}}
+        )
+        assert payload.selections.items[0].user_expires_policy is None
 
 
 # ─────── handler 行为(unwrap decorator 链)───────
@@ -133,27 +182,37 @@ class TestBulkConfigHandlers:
         assert exc_info.value.code == 404
         assert exc_info.value.error_code == "bulk_config_not_found"
 
-    def test_put_enabled_remote_true_persists_and_get_returns_full_shape(
+    def test_put_persists_selections_and_get_returns_full_shape(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
-        """决策 9: 允许写 ``enabled_remote=True``;响应保持旧版全字段形状,
-        冻结字段返回存量值 (首个新行落 ``follow_cookie`` 占位)。"""
+        """决策 7: PUT 持久化 ``selections`` blob;GET 响应带回 ``selections`` 字段。
+
+        冻结仍字段返回存量值 (首个新行落 ``follow_cookie`` 占位,``enabled_remote``
+        走 schema default False 不被代码路径触碰,决策 5)。
+        """
         tenant_id = _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
         app_id = str(uuid4())
         api = AppLoginBindingBulkConfigApi()
+        item = _selection_item(
+            selected=True, user_expires_policy="custom_days", custom_days=30, tool_id="tool-a"
+        )
 
         with app.test_request_context(
-            f"/apps/{app_id}/login-binding-bulk-config", method="PUT", json={"enabled_remote": True}
+            f"/apps/{app_id}/login-binding-bulk-config", method="PUT", json=_valid_payload(items=[item])
         ):
             result, status = unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
         assert status == 200
         assert result["app_id"] == app_id
         assert result["tenant_id"] == tenant_id
-        assert result["enabled_remote"] is True
-        # 冻结字段: 存量值占位形态, 契约 §12.1 形状向后兼容
+        assert result["selections"] is not None
+        assert result["selections"]["version"] == 1
+        assert result["selections"]["items"][0]["tool_id"] == "tool-a"
+        assert result["selections"]["items"][0]["custom_days"] == 30
+        # 冻结列: 存量值占位形态, 契约 §12.1 形状向后兼容
         assert result["default_expires_policy"] == "follow_cookie"
         assert result["custom_days"] is None
         assert result["enabled"] is True
+        assert result["enabled_remote"] is False  # 决策 5: schema default,代码不写
         # 契约 §4.1: 时间字段 ISO8601 字符串(非 epoch int)
         assert isinstance(result["created_at"], str) and "T" in result["created_at"]
         assert isinstance(result["updated_at"], str) and "T" in result["updated_at"]
@@ -162,11 +221,12 @@ class TestBulkConfigHandlers:
             got, status = unwrap(api.get)(api, app_model=SimpleNamespace(id=app_id))
         assert status == 200
         assert got["id"] == result["id"]
-        assert got["enabled_remote"] is True
+        assert got["selections"] == result["selections"]
 
-    def test_put_twice_upserts_single_row(
+    def test_put_twice_upserts_single_row_and_selections_replaced(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
+        """决策 7: 二次 PUT 单行 upsert,``selections`` blob 整体替换,``enabled_remote`` 不触碰。"""
         tenant_id = _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
         app_id = str(uuid4())
         api = AppLoginBindingBulkConfigApi()
@@ -174,16 +234,25 @@ class TestBulkConfigHandlers:
         with app.test_request_context(
             f"/apps/{app_id}/login-binding-bulk-config",
             method="PUT",
-            json={"enabled_remote": True},
+            json=_valid_payload(items=[_selection_item(tool_id="tool-a")]),
         ):
             unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
         with app.test_request_context(
             f"/apps/{app_id}/login-binding-bulk-config",
             method="PUT",
-            json={"enabled_remote": False},
+            json=_valid_payload(
+                items=[
+                    _selection_item(
+                        tool_id="tool-b", user_expires_policy="custom_days", custom_days=45
+                    )
+                ]
+            ),
         ):
             result, _ = unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
 
+        assert result["selections"]["items"][0]["tool_id"] == "tool-b"
+        assert result["selections"]["items"][0]["custom_days"] == 45
+        # enabled_remote 更新路径不触碰 (决策 5),首轮 INSERT 走 schema default False
         assert result["enabled_remote"] is False
         with sqlite_session_factory() as session:
             assert _row_count(session, tenant_id=tenant_id, app_id=app_id) == 1
@@ -196,10 +265,69 @@ class TestBulkConfigHandlers:
         with app.test_request_context(
             f"/apps/{uuid4()}/login-binding-bulk-config",
             method="PUT",
-            json={"enabled_remote": False, "default_expires_policy": "follow_cookie"},  # 旧字段
+            json={"enabled_remote": True},  # v2 旧字段,顶层 extra="forbid" 拒
         ):
             with pytest.raises(ValueError):  # ValidationError ⊆ ValueError → HTTP 层 400 invalid_param
                 unwrap(api.put)(api, app_model=SimpleNamespace(id=str(uuid4())))
+
+
+# ─────── 行级策略校验(决策 7 → 400 invalid_policy)───────
+
+
+class TestRowPolicyValidation:
+    def test_selected_row_policy_mismatch_raises_invalid_policy(
+        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
+        api = AppLoginBindingBulkConfigApi()
+        bad_row = _selection_item(
+            selected=True, user_expires_policy="follow_cookie", custom_days=30  # 不配套
+        )
+        with app.test_request_context(
+            f"/apps/{uuid4()}/login-binding-bulk-config",
+            method="PUT",
+            json=_valid_payload(items=[bad_row]),
+        ):
+            with pytest.raises(InvalidPolicy):
+                unwrap(api.put)(api, app_model=SimpleNamespace(id=str(uuid4())))
+
+    def test_unselected_row_not_validated(
+        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """决策 7: ``selected=false`` 的行不做策略校验(留作未来重启用)。"""
+        tenant_id = _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
+        app_id = str(uuid4())
+        api = AppLoginBindingBulkConfigApi()
+        # 这一行 policy 与 custom_days 不配套,但 selected=false,放通
+        dormant_row = _selection_item(
+            selected=False, user_expires_policy="follow_cookie", custom_days=30
+        )
+        live_row = _selection_item(selected=True, user_expires_policy="follow_cookie")
+        with app.test_request_context(
+            f"/apps/{app_id}/login-binding-bulk-config",
+            method="PUT",
+            json=_valid_payload(items=[dormant_row, live_row]),
+        ):
+            result, status = unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
+        assert status == 200
+        assert len(result["selections"]["items"]) == 2
+
+    def test_policy_null_row_accepted_at_handler_level(
+        self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """决策 6: policy=NULL 是合法形态 (运行时 fallback 到 binding),PUT 放通。"""
+        tenant_id = _wire_endpoint_sessions(monkeypatch, sqlite_session_factory)
+        app_id = str(uuid4())
+        api = AppLoginBindingBulkConfigApi()
+        row = _selection_item(selected=True, user_expires_policy=None, custom_days=None)
+        with app.test_request_context(
+            f"/apps/{app_id}/login-binding-bulk-config",
+            method="PUT",
+            json=_valid_payload(items=[row]),
+        ):
+            result, status = unwrap(api.put)(api, app_model=SimpleNamespace(id=app_id))
+        assert status == 200
+        assert result["selections"]["items"][0]["user_expires_policy"] is None
 
 
 # ─────── wire envelope: 类名 snake_case == code 锁定 ───────
