@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from enum import StrEnum
+from enum import StrEnum, auto
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationInfo, field_validator
@@ -37,6 +37,11 @@ class InvokeFrom(StrEnum):
     @classmethod
     def value_of(cls, value: str) -> "InvokeFrom":
         return cls(value)
+
+
+class ModelMode(StrEnum):
+    COMPLETION = auto()
+    CHAT = auto()
 
     def to_source(self) -> str:
         source_mapping = {

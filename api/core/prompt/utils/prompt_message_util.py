@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import NotRequired, TypedDict, cast
 
-from core.prompt.simple_prompt_transform import ModelMode
+from core.app.entities.app_invoke_entities import ModelMode
 from graphon.model_runtime.entities import (
     AssistantPromptMessage,
     AudioPromptMessageContent,

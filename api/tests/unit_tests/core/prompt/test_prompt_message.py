@@ -1,4 +1,4 @@
-from core.prompt.simple_prompt_transform import ModelMode
+from core.app.entities.app_invoke_entities import ModelMode
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
