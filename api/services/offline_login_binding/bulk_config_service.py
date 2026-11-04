@@ -1,17 +1,17 @@
-"""App 级一键授权配置服务 (v2 缩容, 契约 §12.1 / TRD §9)。
+"""App 级一键授权配置读写服务 (v3, app-remote-login-binding ADR 决策 5/6/7)。
 
-v2 修订 (2026-11-03, ADR 决策 8/9):
+v3 修订 (2026-11-04):
 
-- **活字段仅 ``enabled_remote``**:`get_by_app` / ``upsert`` 只读写该列 +
-  ``updated_by`` 审计。``require`` 与 ``BulkConfigMissingError`` /
-  ``BulkDisabledError`` 随 ``bulk_config_missing`` / ``bulk_disabled``
-  wire code 一并下线 —— bulk_authorize 改 items 驱动后不再读 app 级配置。
-- **冻结列** (契约 §12.3):``default_expires_policy / custom_days / enabled``
-  应用层不再读写, DDL 不动、存量保留。仅 INSERT 新行时为 NOT NULL 的
-  ``default_expires_policy`` 填 ``FOLLOW_COOKIE`` 占位值 —— 与 ``custom_days
-  默认 NULL`` 自洽, 仅供 GET 响应形状与存量 reader 向后兼容。
-- **保留** ``validate_policy_consistency`` + ``BulkConfigInvalidPolicyError``
-  公用件:bulk_authorize 的 items 行级联合校验 (TRD §9.1) 复用同一规则与错误。
+- **活字段切换** ``enabled_remote`` → ``selections`` : ``upsert`` 不再接 ``enabled_remote``,
+  改接 ``selections``(决策 7);``enabled_remote`` 字段保留 DDL 但任何代码路径不再
+  读/写(决策 5:密钥的存在=开通, 删完所有 olb- key=关闭)。
+- **行级校验** ``validate_row_selections`` 新函数:对 ``selected=true`` 且
+  ``user_expires_policy`` 非 NULL 的行执行 policy × custom_days 联合校验 (沿用
+  v2 ``validate_policy_consistency``;``policy=NULL`` 接受,决策 6 运行时 fallback
+  到 binding);``selected=false`` 行不校验。
+- **冻结列**(契约 §12.3 不变): ``default_expires_policy / custom_days / enabled``
+  应用层不再读写,DDL 不动、存量保留;仅 INSERT 新行时如果 schema 要求 NOT NULL 落
+  ``FOLLOW_COOKIE`` 占位。
 
 并发 (不变): ``upsert`` 存在 UPDATE、不存在 INSERT;并发首配置由唯一约束
 ``uq_app_login_binding_bulk_config`` 兜底,撞 ``IntegrityError`` 后经 SAVEPOINT
@@ -29,6 +29,7 @@ metadata。
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -67,8 +68,32 @@ def validate_policy_consistency(*, user_expires_policy: UserExpiresPolicy, custo
         raise BulkConfigInvalidPolicyError("custom_days must be None unless policy=custom_days")
 
 
+def validate_row_selections(items: list[dict[str, Any]]) -> None:
+    """对 selections blob 中的每行做策略一致性校验 (v3 决策 7)。
+
+    规则:
+
+    - ``selected=false`` 的行不校验(留作未来重启用);
+    - ``selected=true`` 且 ``user_expires_policy`` 非 NULL → 沿用 v2 联合校验;
+    - ``selected=true`` 且 ``user_expires_policy=NULL`` → 接受 (决策 6 运行时 fallback
+      到 binding, ⚙ 弹窗显式表达"沿用现存策略");
+
+    不配套抛 ``BulkConfigInvalidPolicyError`` (controller 翻 400 ``invalid_policy``)。
+    """
+    for row in items:
+        if not row.get("selected", False):
+            continue
+        policy = row.get("user_expires_policy")
+        if policy is None:
+            continue
+        validate_policy_consistency(
+            user_expires_policy=UserExpiresPolicy(policy),
+            custom_days=row.get("custom_days"),
+        )
+
+
 class AppLoginBindingBulkConfigService:
-    """App 级一键授权配置单表单实例的读写服务 (v2: 仅 ``enabled_remote``)。"""
+    """App 级一键授权配置单表单实例的读写服务 (v3: 仅 ``selections``)。"""
 
     @staticmethod
     def get_by_app(*, tenant_id: str, app_id: str, session: Session) -> AppLoginBindingBulkConfig | None:
@@ -84,14 +109,18 @@ class AppLoginBindingBulkConfigService:
         *,
         tenant_id: str,
         app_id: str,
-        enabled_remote: bool,
+        selections: dict[str, Any],
         updated_by: str,
         session: Session,
     ) -> AppLoginBindingBulkConfig:
         """存在 UPDATE、不存在 INSERT;并发首配置经唯一约束 + SAVEPOINT 收敛为重读更新。
 
-        冻结列 (``default_expires_policy / custom_days / enabled``) 只在新行
-        INSERT 时由占位值/ schema 默认落地, UPDATE 路径不触碰 (契约 §12.3)。
+        ``selections`` 是已经 Pydantic + service 校验过的 SelectionSettings 形状 blob
+        (``{"version": 1, "items": [...]}``),service 直接落 JSONB。
+
+        冻结列 (``default_expires_policy / custom_days / enabled``) 与 ``enabled_remote``
+        不在 UPDATE 路径触碰 (契约 §12.3 + v3 决策 5);``enabled_remote`` 在 INSERT 时
+        走 schema default False。
         """
         config = _select_for_update(tenant_id=tenant_id, app_id=app_id, session=session)
         if config is None:
@@ -101,7 +130,7 @@ class AppLoginBindingBulkConfigService:
                 # 冻结列占位:NOT NULL 且 schema 无 server_default,必须落值;
                 # FOLLOW_COOKIE × custom_days=NULL 保持冻结初衷的自洽形态。
                 default_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
-                enabled_remote=enabled_remote,
+                selections=selections,
                 updated_by=updated_by,
             )
             try:
@@ -114,10 +143,10 @@ class AppLoginBindingBulkConfigService:
                 config = _select_for_update(tenant_id=tenant_id, app_id=app_id, session=session)
                 if config is None:  # 理论不可达;防御对手恰好回滚
                     raise BulkConfigError("concurrent bulk config insert rolled back")
-                _apply_switches(config, enabled_remote=enabled_remote, updated_by=updated_by)
+                _apply_selections(config, selections=selections, updated_by=updated_by)
                 session.flush()
         else:
-            _apply_switches(config, enabled_remote=enabled_remote, updated_by=updated_by)
+            _apply_selections(config, selections=selections, updated_by=updated_by)
             session.flush()
 
         logger.info("bulk config upserted: tenant_id=%s app_id=%s config_id=%s", tenant_id, app_id, config.id)
@@ -136,6 +165,6 @@ def _select_for_update(*, tenant_id: str, app_id: str, session: Session) -> AppL
     ).scalar_one_or_none()
 
 
-def _apply_switches(config: AppLoginBindingBulkConfig, *, enabled_remote: bool, updated_by: str) -> None:
-    config.enabled_remote = enabled_remote
+def _apply_selections(config: AppLoginBindingBulkConfig, *, selections: dict[str, Any], updated_by: str) -> None:
+    config.selections = selections
     config.updated_by = updated_by

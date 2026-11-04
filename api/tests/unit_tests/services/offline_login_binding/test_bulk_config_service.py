@@ -1,14 +1,19 @@
-"""AppLoginBindingBulkConfigService 单测 (v2, TRD §9 / 契约 §12.1-§12.3)。
+"""AppLoginBindingBulkConfigService 单测 (v3, TRD §9 / 契约 §12.1-§12.3 / v3 决策 5/6/7)。
+
+v3 修订 (2026-11-04): ``upsert`` 活字段由 ``enabled_remote`` 切换为 ``selections``
+(决策 7);``enabled_remote`` 字段保留 DDL 但代码不再读写(决策 5)。
 
 覆盖:
-- ``get_by_app``: 存在返回、缺失返回 None、跨 tenant 不可见 (v1 的 ``require`` /
-  ``BulkConfigMissingError`` 已随 ``bulk_config_missing`` wire code 下线)。
-- ``upsert`` 缩容为 ``enabled_remote`` 单字段 (决策 9): 首次 INSERT (冻结列
-  ``default_expires_policy`` 落 FOLLOW_COOKIE 占位, ``enabled_remote`` 按入参,
-  允许写 True 并持久化)、二次 UPDATE 行 id 不变 + ``updated_by`` 刷新,
-  冻结列不被 UPDATE 路径触碰 (契约 §12.3)。
-- ``validate_policy_consistency`` 公用助手:bulk_authorize items 校验消费的
-  联合规则 (policy=custom_days 时 custom_days ∈ [1, 90]; 否则必须为 None)。
+- ``get_by_app``: 存在返回、缺失返回 None、跨 tenant 不可见。
+- ``upsert``: 首次 INSERT 冻结列 ``default_expires_policy`` 落 FOLLOW_COOKIE 占位
+  (契约 §12.3), ``selections`` blob 按入参持久化, ``enabled_remote`` 走 schema
+  default False 不被代码路径触碰;二次 UPDATE 行 id 不变 + ``selections`` 整体
+  替换 + ``updated_by`` 刷新, 冻结列(``default_expires_policy / enabled /
+  enabled_remote``)不被 UPDATE 路径触碰。
+- ``validate_row_selections`` (v3 决策 7):selected=true 行做 policy × custom_days
+  联合校验;policy=NULL 接受(决策 6 fallback);selected=false 行不校验。
+- ``validate_policy_consistency`` (v2 保留):被 bulk-authorize items 校验 +
+  validate_row_selections 复用。
 - 并发首配置: 预检未命中 → INSERT 撞唯一约束 → SAVEPOINT 回退 → 重读改 UPDATE,
   最终收敛为单行 (唯一约束兜底验证)。
 
@@ -18,6 +23,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -31,6 +37,7 @@ from services.offline_login_binding.bulk_config_service import (
     AppLoginBindingBulkConfigService,
     BulkConfigInvalidPolicyError,
     validate_policy_consistency,
+    validate_row_selections,
 )
 
 # ─────── 工具函数 ───────
@@ -55,6 +62,31 @@ def _row_count(session: Session, *, tenant_id: str, app_id: str) -> int:
     ).scalar_one()
 
 
+def _selections(*, items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """测试用合法 SelectionSettings blob。"""
+    return {"version": 1, "items": items if items is not None else [_selection_item()]}
+
+
+def _selection_item(
+    *,
+    selected: bool = True,
+    user_expires_policy: str | None = "follow_cookie",
+    custom_days: int | None = None,
+    tool_id: str | None = None,
+) -> dict[str, Any]:
+    """构造单行 selection;tool_id 缺省时自动生成。"""
+    return {
+        "scope_type": "service_api",
+        "scope_id": str(uuid4()),
+        "tool_id": tool_id or str(uuid4()),
+        "registered_domain": "example.com",
+        "declaration_type": "forward",
+        "selected": selected,
+        "user_expires_policy": user_expires_policy,
+        "custom_days": custom_days,
+    }
+
+
 # ─────── get_by_app ───────
 
 
@@ -70,7 +102,7 @@ class TestGetByApp:
         AppLoginBindingBulkConfigService.upsert(
             tenant_id=tenant_id,
             app_id=app_id,
-            enabled_remote=False,
+            selections=_selections(),
             updated_by=str(uuid4()),
             session=sqlite_session,
         )
@@ -82,18 +114,20 @@ class TestGetByApp:
         )
 
 
-# ─────── upsert 基本语义 (v2: enabled_remote 单字段) ───────
+# ─────── upsert 基本语义 (v3: selections 单字段) ───────
 
 
 class TestUpsert:
     def test_first_upsert_inserts_with_frozen_placeholder(self, sqlite_session: Session) -> None:
         """新行: 冻结列 ``default_expires_policy`` 落 FOLLOW_COOKIE 占位 (NOT NULL 且无
-        server_default, 契约 §12.3), ``custom_days`` 为 NULL, schema 开关默认生效。"""
+        server_default, 契约 §12.3), ``custom_days`` 为 NULL;``selections`` 按入参持久化;
+        ``enabled_remote`` 走 schema default False,不被代码路径触碰 (决策 5)。"""
         tenant_id, app_id, actor = _tenant(), _app(), str(uuid4())
+        expected_selections = _selections()
         config = AppLoginBindingBulkConfigService.upsert(
             tenant_id=tenant_id,
             app_id=app_id,
-            enabled_remote=True,  # 决策 9: 允许写 True
+            selections=expected_selections,
             updated_by=actor,
             session=sqlite_session,
         )
@@ -106,28 +140,41 @@ class TestUpsert:
         assert config.default_expires_policy == UserExpiresPolicy.FOLLOW_COOKIE  # 冻结列占位值
         assert config.custom_days is None
         assert config.enabled is True  # schema server_default=true
-        assert config.enabled_remote is True  # 活字段按入参持久化
+        assert config.enabled_remote is False  # schema server_default=false;v3 决策 5 代码不写
+        assert config.selections == expected_selections  # 活字段按入参持久化
         assert config.updated_by == actor
         assert config.created_at is not None
         assert config.updated_at is not None
         assert _row_count(sqlite_session, tenant_id=tenant_id, app_id=app_id) == 1
 
-    def test_second_upsert_updates_switch_only_in_place(self, sqlite_session: Session) -> None:
+    def test_second_upsert_replaces_selections_atomically(self, sqlite_session: Session) -> None:
+        """二次 UPDATE: selections blob 整体替换;行 id 不变;冻结列 + enabled_remote 不动。"""
         tenant_id, app_id = _tenant(), _app()
         first = AppLoginBindingBulkConfigService.upsert(
             tenant_id=tenant_id,
             app_id=app_id,
-            enabled_remote=True,
+            selections=_selections(items=[_selection_item(tool_id="tool-a")]),
             updated_by=str(uuid4()),
             session=sqlite_session,
         )
         sqlite_session.commit()
 
         second_actor = str(uuid4())
+        # 第二次保存时用户改 choices 并改 policy
+        new_items = [_selection_item(
+            tool_id="tool-b",
+            selected=True,
+            user_expires_policy="custom_days",
+            custom_days=30,
+        ), _selection_item(
+            tool_id="tool-c",
+            selected=False,
+        )]
+        new_selections = _selections(items=new_items)
         second = AppLoginBindingBulkConfigService.upsert(
             tenant_id=tenant_id,
             app_id=app_id,
-            enabled_remote=False,
+            selections=new_selections,
             updated_by=second_actor,
             session=sqlite_session,
         )
@@ -135,16 +182,18 @@ class TestUpsert:
         sqlite_session.refresh(second)
 
         assert second.id == first.id  # id 不变(单行 upsert,不产生第二条)
-        assert second.enabled_remote is False
+        assert second.selections == new_selections  # blob 整体替换
+        assert second.selections["items"][0]["tool_id"] == "tool-b"
         assert second.updated_by == second_actor
-        # 冻结列保持首行存量值, UPDATE 路径不触碰 (契约 §12.3)
+        # 冻结列 + enabled_remote 保持首行存量值, UPDATE 路径不触碰 (契约 §12.3 / 决策 5)
         assert second.default_expires_policy == UserExpiresPolicy.FOLLOW_COOKIE
         assert second.custom_days is None
         assert second.enabled is True
+        assert second.enabled_remote is False
         assert _row_count(sqlite_session, tenant_id=tenant_id, app_id=app_id) == 1
 
 
-# ─────── validate_policy_consistency 公用助手 (bulk_authorize items 校验复用) ───────
+# ─────── validate_policy_consistency 公用助手 ───────
 
 
 class TestValidatePolicyConsistency:
@@ -177,6 +226,52 @@ class TestValidatePolicyConsistency:
         )  # 不抛即通过
 
 
+# ─────── validate_row_selections (v3 决策 7) ───────
+
+
+class TestValidateRowSelections:
+    def test_empty_items_is_no_op(self) -> None:
+        validate_row_selections([])  # 不抛即通过
+
+    def test_selected_with_valid_policy_passes(self) -> None:
+        validate_row_selections([_selection_item(
+            selected=True, user_expires_policy="follow_cookie", custom_days=None,
+        )])
+        validate_row_selections([_selection_item(
+            selected=True, user_expires_policy="custom_days", custom_days=30,
+        )])
+
+    def test_selected_with_null_policy_passes(self) -> None:
+        """决策 6: policy=NULL 表「运行时 fallback 到 binding」,合法。"""
+        validate_row_selections([_selection_item(
+            selected=True, user_expires_policy=None, custom_days=None,
+        )])
+
+    def test_selected_with_invalid_custom_days_rejects(self) -> None:
+        with pytest.raises(BulkConfigInvalidPolicyError):
+            validate_row_selections([_selection_item(
+                selected=True, user_expires_policy="custom_days", custom_days=0,
+            )])
+
+    def test_selected_with_policy_and_days_mismatch_rejects(self) -> None:
+        with pytest.raises(BulkConfigInvalidPolicyError):
+            validate_row_selections([_selection_item(
+                selected=True, user_expires_policy="follow_cookie", custom_days=30,
+            )])
+
+    def test_unselected_rows_are_not_validated(self) -> None:
+        """selected=false 的行允许 policy × custom_days 不一致(决策 7)。"""
+        validate_row_selections([_selection_item(
+            selected=False, user_expires_policy="follow_cookie", custom_days=30,
+        )])
+
+    def test_mixed_rows_only_validates_selected(self) -> None:
+        validate_row_selections([
+            _selection_item(selected=True, user_expires_policy="custom_days", custom_days=7),
+            _selection_item(selected=False, user_expires_policy="follow_cookie", custom_days=99),  # 不校验
+        ])
+
+
 # ─────── 并发首配置:唯一约束 + SAVEPOINT 收敛 ───────
 
 
@@ -188,10 +283,11 @@ class TestConcurrentFirstUpsert:
 
         # 赢家:先提交一行(模拟对手事务已落库)
         winner_session = sqlite_session_factory()
+        winner_selections = _selections(items=[_selection_item(tool_id="tool-w")])
         winner = AppLoginBindingBulkConfigService.upsert(
             tenant_id=tenant_id,
             app_id=app_id,
-            enabled_remote=False,
+            selections=winner_selections,
             updated_by="winner",
             session=winner_session,
         )
@@ -213,18 +309,19 @@ class TestConcurrentFirstUpsert:
 
         loser_session = sqlite_session_factory()
         loser_actor = str(uuid4())
+        loser_selections = _selections(items=[_selection_item(tool_id="tool-l")])
         result = AppLoginBindingBulkConfigService.upsert(
             tenant_id=tenant_id,
             app_id=app_id,
-            enabled_remote=True,
+            selections=loser_selections,
             updated_by=loser_actor,
             session=loser_session,
         )
         loser_session.commit()
 
-        # 两个并发 PUT 收敛为同一行:不改建、返回赢家行的 id,开关按输家最新值更新
+        # 两个并发 PUT 收敛为同一行:不改建、返回赢家行的 id,selections 按输家最新值替换
         assert result.id == winner_id
-        assert result.enabled_remote is True
+        assert result.selections == loser_selections
         assert result.updated_by == loser_actor
         assert _row_count(loser_session, tenant_id=tenant_id, app_id=app_id) == 1
         loser_session.close()
