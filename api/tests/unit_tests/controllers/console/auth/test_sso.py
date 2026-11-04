@@ -312,6 +312,45 @@ class TestSsoCallback:
         assert user_info.name == "张三"
 
     @patch("controllers.console.auth.sso._redirect_with_console_session")
+    @patch("controllers.console.auth.sso._generate_account")
+    @patch("controllers.console.auth.sso.TenantService.create_owner_tenant_if_not_exist")
+    @patch("controllers.console.auth.sso.verify_ticket")
+    def test_relative_redirect_url_anchored_on_web_origin(
+        self,
+        mock_verify: MagicMock,
+        mock_tenant: MagicMock,
+        mock_generate: MagicMock,
+        mock_redirect: MagicMock,
+        app: Flask,
+        sso_config,
+    ):
+        """A relative ``redirect_url`` must resume on the console web app, not the API.
+
+        The callback handler runs on CONSOLE_API_URL; a bare relative Location
+        (e.g. ``/agents/<id>/access`` carried over from /signin) would be
+        resolved by the browser against the API origin (local :5001).
+        """
+        sso_config.CONSOLE_API_URL = "https://api.example.com:5001"
+        sso_config.CONSOLE_WEB_URL = "https://console.example.com:3000"
+        mock_verify.return_value = JdSsoUserInfo(username="zhangsan", email="zhangsan@jd.com", fullname="张三")
+        account = MagicMock()
+        account.status = "active"
+        mock_generate.return_value = (account, False)
+        mock_redirect.return_value = MagicMock(status_code=302)
+
+        state = _encode_state(redirect_url="/agents/app-1/access")
+        qs = urllib.parse.urlencode({"state": state})
+        with app.test_request_context(
+            f"/sso/callback?{qs}",
+            method="GET",
+            headers={"Cookie": "sso.jd.com=BJ.VALID"},
+        ):
+            SsoCallback().get()
+
+        target_url = mock_redirect.call_args.args[1]
+        assert target_url == "https://console.example.com:3000/agents/app-1/access?oauth_new_user=false"
+
+    @patch("controllers.console.auth.sso._redirect_with_console_session")
     @patch("controllers.console.auth.sso.AccountService.link_account_integrate")
     @patch("controllers.console.auth.sso.RegisterService.is_valid_invite_token")
     @patch("controllers.console.auth.sso.RegisterService.get_invitation_if_token_valid")

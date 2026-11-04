@@ -250,7 +250,8 @@ class SsoCallback(Resource):
 
             AccountService.link_account_integrate(JD_SSO_PROVIDER, oauth_user.id, account, session=db.session())
             target_url = f"{dify_config.CONSOLE_WEB_URL}/signin/invite-settings?invite_token={invite_token}"
-            return _attach_exchanged_ticket_cookie(_redirect_with_console_session(account, target_url), exchanged_ticket)
+            response = _redirect_with_console_session(account, target_url)
+            return _attach_exchanged_ticket_cookie(response, exchanged_ticket)
 
         try:
             account, oauth_new_user = _generate_account(
@@ -290,6 +291,13 @@ class SsoCallback(Resource):
             )
 
         target_url = _get_redirect_target(redirect_url)
+        # `redirect_url` is usually a same-origin relative path (e.g.
+        # /agents/<id>/access carried over from the /signin query). This handler
+        # runs on CONSOLE_API_URL, so a bare relative Location would be resolved
+        # by the browser against the API origin (locally :5001) instead of the
+        # web app (:3000). Anchor relative targets on CONSOLE_WEB_URL.
+        if target_url.startswith("/") and not target_url.startswith("//"):
+            target_url = f"{dify_config.CONSOLE_WEB_URL.rstrip('/')}{target_url}"
         query_char = "&" if "?" in target_url else "?"
         target_url = f"{target_url}{query_char}oauth_new_user={str(oauth_new_user).lower()}"
         return _attach_exchanged_ticket_cookie(_redirect_with_console_session(account, target_url), exchanged_ticket)
