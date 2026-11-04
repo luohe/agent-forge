@@ -43,6 +43,22 @@ vi.mock('@/hooks/use-timestamp', () => ({
   }),
 }))
 
+vi.mock('@/service/olb-api-keys', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/olb-api-keys')>()
+  return {
+    ...actual,
+    useOlbApiKeys: () => ({
+      data: [],
+      isPending: false,
+      isError: false,
+      isSuccess: true,
+      refetch: vi.fn(),
+    }),
+    useCreateOlbApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useDeleteOlbApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  }
+})
+
 vi.mock('@/app/components/base/chat/embedded-chatbot/theme/theme-context', () => ({
   useThemeContext: () => ({
     buildTheme: vi.fn(),
