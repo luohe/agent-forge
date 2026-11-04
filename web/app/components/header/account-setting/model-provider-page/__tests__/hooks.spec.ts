@@ -812,15 +812,16 @@ describe('hooks', () => {
       },
     ]
 
-    const createMockPlugins = () => [
-      { plugin_id: 'plugin1', type: 'plugin' },
-      { plugin_id: 'plugin2', type: 'plugin' },
-    ]
-
-    it('should combine collection and regular plugins', () => {
+    it('should show only the whitelisted Aihubmix plugin', () => {
       const providers = createMockProviders()
-      const collectionPlugins = [{ plugin_id: 'collection1', type: 'plugin' }]
-      const regularPlugins = createMockPlugins()
+      const collectionPlugins = [
+        { plugin_id: 'langgenius/aihubmix', type: 'plugin' },
+        { plugin_id: 'langgenius/openai', type: 'plugin' },
+      ]
+      const regularPlugins = [
+        { plugin_id: 'langgenius/anthropic', type: 'plugin' },
+        { plugin_id: 'langgenius/deepseek', type: 'plugin' },
+      ]
       ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
         plugins: collectionPlugins,
         isLoading: false,
@@ -834,14 +835,15 @@ describe('hooks', () => {
 
       const { result } = renderHook(() => useMarketplaceAllPlugins(providers, ''))
 
-      expect(result.current.plugins).toHaveLength(3)
+      expect(result.current.plugins).toHaveLength(1)
+      expect(result.current.plugins![0]!.plugin_id).toBe('langgenius/aihubmix')
       expect(result.current.isLoading).toBe(false)
     })
 
     it('should exclude installed providers', () => {
-      const providers = createMockProviders()
+      const providers = [{ ...createMockProviders()[0]!, provider: 'langgenius/aihubmix/aihubmix' }]
       const collectionPlugins = [
-        { plugin_id: 'openai', type: 'plugin' },
+        { plugin_id: 'langgenius/aihubmix', type: 'plugin' },
         { plugin_id: 'other', type: 'plugin' },
       ]
       ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
@@ -857,8 +859,7 @@ describe('hooks', () => {
 
       const { result } = renderHook(() => useMarketplaceAllPlugins(providers, ''))
 
-      expect(result.current.plugins!).toHaveLength(1)
-      expect(result.current.plugins![0]!.plugin_id).toBe('other')
+      expect(result.current.plugins!).toHaveLength(0)
     })
 
     it('should use search when searchText is provided', () => {
@@ -881,7 +882,7 @@ describe('hooks', () => {
 
     it('should filter out bundle types', () => {
       const plugins = [
-        { plugin_id: 'plugin1', type: 'plugin' },
+        { plugin_id: 'langgenius/aihubmix', type: 'plugin' },
         { plugin_id: 'bundle1', type: 'bundle' },
       ]
       ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
@@ -898,17 +899,17 @@ describe('hooks', () => {
       const { result } = renderHook(() => useMarketplaceAllPlugins([], ''))
 
       expect(result.current.plugins!).toHaveLength(1)
-      expect(result.current.plugins![0]!.plugin_id).toBe('plugin1')
+      expect(result.current.plugins![0]!.plugin_id).toBe('langgenius/aihubmix')
     })
 
     it('should deduplicate plugins that exist in both collections and regular plugins', () => {
-      const duplicatePlugin = { plugin_id: 'shared-plugin', type: 'plugin' }
+      const duplicatePlugin = { plugin_id: 'langgenius/aihubmix', type: 'plugin' }
       ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
         plugins: [duplicatePlugin],
         isLoading: false,
       })
       ;(useMarketplacePlugins as Mock).mockReturnValue({
-        plugins: [{ ...duplicatePlugin }, { plugin_id: 'unique-plugin', type: 'plugin' }],
+        plugins: [{ ...duplicatePlugin }, { plugin_id: 'langgenius/openai', type: 'plugin' }],
         queryPlugins: vi.fn(),
         queryPluginsWithDebounced: vi.fn(),
         isLoading: false,
@@ -916,8 +917,8 @@ describe('hooks', () => {
 
       const { result } = renderHook(() => useMarketplaceAllPlugins([], ''))
 
-      expect(result.current.plugins).toHaveLength(2)
-      expect(result.current.plugins!.filter((p) => p.plugin_id === 'shared-plugin')).toHaveLength(1)
+      expect(result.current.plugins).toHaveLength(1)
+      expect(result.current.plugins![0]!.plugin_id).toBe('langgenius/aihubmix')
     })
 
     it('should handle loading states', () => {
@@ -956,8 +957,8 @@ describe('hooks', () => {
     })
 
     it('should return search plugins (not allPlugins) when searchText is truthy', () => {
-      const searchPlugins = [{ plugin_id: 'search-result', type: 'plugin' }]
-      const collectionPlugins = [{ plugin_id: 'collection-only', type: 'plugin' }]
+      const searchPlugins = [{ plugin_id: 'langgenius/aihubmix', type: 'plugin' }]
+      const collectionPlugins = [{ plugin_id: 'langgenius/openai', type: 'plugin' }]
       ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
         plugins: collectionPlugins,
         isLoading: false,
@@ -969,10 +970,32 @@ describe('hooks', () => {
         isLoading: false,
       })
 
-      const { result } = renderHook(() => useMarketplaceAllPlugins([], 'openai'))
+      const { result } = renderHook(() => useMarketplaceAllPlugins([], 'aihubmix'))
 
       expect(result.current.plugins).toEqual(searchPlugins)
-      expect(result.current.plugins?.some((p) => p.plugin_id === 'collection-only')).toBe(false)
+      expect(result.current.plugins?.some((p) => p.plugin_id === 'langgenius/openai')).toBe(false)
+    })
+
+    it('should hide non-whitelisted plugins in search results', () => {
+      const searchPlugins = [
+        { plugin_id: 'langgenius/openai', type: 'plugin' },
+        { plugin_id: 'langgenius/aihubmix', type: 'plugin' },
+      ]
+      ;(useMarketplacePluginsByCollectionId as Mock).mockReturnValue({
+        plugins: [],
+        isLoading: false,
+      })
+      ;(useMarketplacePlugins as Mock).mockReturnValue({
+        plugins: searchPlugins,
+        queryPlugins: vi.fn(),
+        queryPluginsWithDebounced: vi.fn(),
+        isLoading: false,
+      })
+
+      const { result } = renderHook(() => useMarketplaceAllPlugins([], 'openai'))
+
+      expect(result.current.plugins).toHaveLength(1)
+      expect(result.current.plugins![0]!.plugin_id).toBe('langgenius/aihubmix')
     })
 
     it('should skip marketplace queries when disabled', () => {

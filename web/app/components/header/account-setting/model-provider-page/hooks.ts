@@ -188,6 +188,11 @@ export const useUpdateModelProviders = () => {
   return updateModelProviders
 }
 
+// Agent 运行时的模型代理（LiteLLM 通道）只支持 Aihubmix，安装其他模型供应商插件后也无法运行，
+// 市场安装列表因此只展示 aihubmix 这一个插件。后续专门的模型配置界面上线后，整个市场安装块将被替换，
+// 届时本过滤逻辑一并移除。
+const ALLOWED_MARKETPLACE_MODEL_PLUGIN_IDS: ReadonlySet<string> = new Set(['langgenius/aihubmix'])
+
 export const useMarketplaceAllPlugins = (
   providers: ModelProvider[],
   searchText: string,
@@ -261,8 +266,13 @@ export const useMarketplaceAllPlugins = (
     return allPlugins
   }, [enabled, plugins, collectionPlugins, exclude])
 
+  const visiblePlugins = useMemo(() => {
+    const source = enabled && searchText ? (plugins ?? []) : allPlugins
+    return source.filter(plugin => plugin && ALLOWED_MARKETPLACE_MODEL_PLUGIN_IDS.has(plugin.plugin_id))
+  }, [enabled, searchText, plugins, allPlugins])
+
   return {
-    plugins: enabled && searchText ? plugins : allPlugins,
+    plugins: visiblePlugins,
     isLoading: enabled && (isCollectionLoading || isPluginsLoading),
   }
 }
