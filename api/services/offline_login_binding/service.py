@@ -611,6 +611,10 @@ class OfflineLoginBindingService:
         ``perform_exchange_fn`` 仅测试注入用; 生产缺省 ``perform_login_exchange``。
         ``user_token`` 由 controller 从平台层机制注入 (决策 2 信任链复用)。
         """
+        # 单行链路缺省 0 → 按选定 policy 接线兜底 (缺陷修复, 对齐 bulk
+        # ``_exchange_session_fallback_ttl``); 调用方显式传正值则短路 (bulk 语义不变)。
+        if default_ttl_seconds <= 0:
+            default_ttl_seconds = _exchange_session_fallback_ttl(user_expires_policy, custom_days)
         resolved_scope_type, resolved_scope_id = _resolve_scope(
             trigger=trigger, scope_type=scope_type, scope_id=scope_id
         )
@@ -792,7 +796,9 @@ class OfflineLoginBindingService:
                 tool_key=f"{resolved_scope_type.value}:{resolved_scope_id}",
                 exchange_url=exchange_url,
                 exchange_method="post",
-                default_ttl_seconds=default_ttl_seconds,
+                # 缺陷修复: preview 时刻用户尚未选定 policy, 不兜底 —— 无 Expires 的
+                # session cookie 保留 expires_at=0 原始事实, confirm 按 policy 兜底。
+                default_ttl_seconds=None,
             )
             fn = perform_exchange_fn or perform_login_exchange
             fn(ctx, sink=_sink_collector)
@@ -838,8 +844,14 @@ class OfflineLoginBindingService:
                 cookie_natural_ttl_seconds = natural["ttl_seconds"]
                 cookie_natural_expires_at = natural["expires_at"]
         else:
-            cookie_natural_ttl_seconds = max(0, item_expires_at - now)
-            cookie_natural_expires_at = item_expires_at
+            if item_expires_at > 0:
+                cookie_natural_ttl_seconds = max(0, item_expires_at - now)
+                cookie_natural_expires_at = item_expires_at
+            else:
+                # 缺陷修复: 全部捕获项均无自然寿命(session cookie 未兜底定格) →
+                # 对前端暴露 None, 走"无法预知"分支并禁用 follow_cookie。
+                cookie_natural_ttl_seconds = None
+                cookie_natural_expires_at = None
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
             "offline_login_binding preview issued tenant_id=%s scope_type=%s scope_id=%s "
@@ -918,10 +930,22 @@ class OfflineLoginBindingService:
                 # 跨 tenant / 跨 app 隐藏存在 (与 controller _load_trigger_or_404 一致的资源隐藏)
                 raise PreviewNotFoundError("preview_token trigger not in app scope")
 
-        if not registered_domain_value or not items or item_expires_at <= 0:
+        if not registered_domain_value or not items:
             raise PreviewNotFoundError("preview_token malformed payload")
         if capture_source_value not in (CaptureSource.FORWARD.value, CaptureSource.EXCHANGE.value):
             raise PreviewNotFoundError("preview_token malformed capture_source")
+        if capture_source_value == CaptureSource.EXCHANGE.value:
+            # 缺陷修复: exchange preview 不兜底暂存 expires_at=0 原始项,
+            # confirm 按选定 policy 兜底 (follow_cookie → 1 天; custom_days=N → N 天)。
+            item_expires_at = _apply_exchange_session_fallback(
+                items,
+                item_expires_at,
+                policy=user_expires_policy,
+                custom_days=custom_days,
+                now=int(time.time()),
+            )
+        if item_expires_at <= 0:
+            raise PreviewNotFoundError("preview_token malformed payload")
 
         binding = OfflineLoginBindingService._persist_binding(
             tenant_id=tenant_id,
@@ -1189,6 +1213,10 @@ class OfflineLoginBindingService:
                     }
                 ]
             else:
+                # 单行链路缺省 0 → 按解析后的 policy(缺省沿用行内值)接线兜底
+                # (缺陷修复, 对齐 bulk); 调用方显式传正值则短路。
+                if default_ttl_seconds <= 0:
+                    default_ttl_seconds = _exchange_session_fallback_ttl(policy, days)
                 holder: dict[str, tuple[list[dict[str, Any]], int]] = {}
 
                 def _sink(ctx: LoginForwardContext, captured: list[dict[str, Any]]) -> None:
@@ -1366,7 +1394,9 @@ class OfflineLoginBindingService:
                 tool_key=f"{binding.scope_type.value}:{binding.scope_id}",
                 exchange_url=exchange_url,
                 exchange_method=exchange_method,
-                default_ttl_seconds=default_ttl_seconds,
+                # 缺陷修复: preview 时刻用户尚未选定 policy, 不兜底 —— 与
+                # preview_capture 同一语义, confirm_recapture 按 policy 兜底。
+                default_ttl_seconds=None,
             )
             fn = perform_exchange_fn or perform_login_exchange
             fn(ctx, sink=_sink)
@@ -1407,8 +1437,13 @@ class OfflineLoginBindingService:
                 cookie_natural_ttl_seconds = natural["ttl_seconds"]
                 cookie_natural_expires_at = natural["expires_at"]
         else:
-            cookie_natural_ttl_seconds = max(0, item_expires_at - now)
-            cookie_natural_expires_at = item_expires_at
+            if item_expires_at > 0:
+                cookie_natural_ttl_seconds = max(0, item_expires_at - now)
+                cookie_natural_expires_at = item_expires_at
+            else:
+                # 缺陷修复: 全部捕获项均无自然寿命 → None (与 preview_capture 同)。
+                cookie_natural_ttl_seconds = None
+                cookie_natural_expires_at = None
 
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
@@ -1464,7 +1499,19 @@ class OfflineLoginBindingService:
             raise PreviewNotFoundError("preview_token scope mismatch")
         items = preview.get("items") or []
         item_expires_at = int(preview.get("item_expires_at") or 0)
-        if not items or item_expires_at <= 0:
+        if not items:
+            raise PreviewNotFoundError("preview_token malformed payload")
+        if str(preview.get("capture_source") or "") == CaptureSource.EXCHANGE.value:
+            # 缺陷修复: 与 confirm_capture 同 —— preview 不兜底暂存的 expires_at=0
+            # 项按选定 policy 兜底重写。
+            item_expires_at = _apply_exchange_session_fallback(
+                items,
+                item_expires_at,
+                policy=user_expires_policy,
+                custom_days=custom_days,
+                now=int(time.time()),
+            )
+        if item_expires_at <= 0:
             raise PreviewNotFoundError("preview_token malformed payload")
 
         now = int(time.time())
@@ -2055,20 +2102,42 @@ def _capture_row_safe(
         return _fail("internal_error", type(exc).__name__)
 
 
-# bulk 捕获前不做逐行 preview (决策 8), exchange 行捕获层 (lifecycle ``_parse_captures``)
-# 会把无 Expires/Max-Age 的 session cookie 兜底为 ``now + default_ttl_seconds``;
-# 单行端点遗留缺省 0 → lifecycle 只兜 1 小时 (``_EXCHANGE_DEFAULT_TTL_SECONDS``)。
-# bulk 按决策 10 (v2.1, 用户确认) 对 follow_cookie 行以 1 天兜底 —— 自然寿命
-# 获取不到时给一个保守的短绑定, 行不因此失败;custom_days 行直接以用户天数为兜底,
-# 用户显式指定的期望寿命不应被 1h 地板截断。三层 min (``_compute_effective_expires_at``)
-# 语义不变, 目标站返回真实 Expires 时优先级 1 胜出。
-_BULK_EXCHANGE_SESSION_FALLBACK_TTL_SECONDS = 1 * 86400
+# exchange 行捕获层 (lifecycle ``_parse_captures``) 对无 Expires/Max-Age 的 session
+# cookie 按 ``default_ttl_seconds`` 兜底。bulk (决策 10 v2.1, 用户确认) 与单行链路
+# (缺陷修复 2026-11-06, login-binding-single-path-exchange-ttl-floor) 统一按用户
+# policy 接线: follow_cookie 行以 1 天兜底 —— 自然寿命获取不到时给一个保守的短绑定,
+# 行不因此失败;custom_days 行直接以用户天数为兜底, 用户显式指定的期望寿命不应被
+# 1h 地板截断。三层 min (``_compute_effective_expires_at``) 语义不变, 目标站返回
+# 真实 Expires 时优先级 1 胜出。
+_EXCHANGE_SESSION_FALLBACK_TTL_SECONDS = 1 * 86400
 
 
-def _bulk_exchange_fallback_ttl(policy: UserExpiresPolicy, custom_days: int | None) -> int:
+def _exchange_session_fallback_ttl(policy: UserExpiresPolicy, custom_days: int | None) -> int:
     if policy == UserExpiresPolicy.CUSTOM_DAYS and custom_days and custom_days > 0:
         return custom_days * 86400
-    return _BULK_EXCHANGE_SESSION_FALLBACK_TTL_SECONDS
+    return _EXCHANGE_SESSION_FALLBACK_TTL_SECONDS
+
+
+def _apply_exchange_session_fallback(
+    items: list[dict[str, Any]],
+    item_expires_at: int,
+    *,
+    policy: UserExpiresPolicy,
+    custom_days: int | None,
+    now: int,
+) -> int:
+    """两步 confirm 的 session-cookie 兜底 (缺陷修复):
+
+    exchange preview 不兜底暂存的 ``expires_at=0`` 原始项, 在 confirm 按选定 policy
+    重写落库, 返回重算后的行级 ``item_expires_at`` (max)。无 0 项时原样返回。
+    """
+    if not any(int(c.get("expires_at") or 0) <= 0 for c in items):
+        return item_expires_at
+    fallback_ttl = _exchange_session_fallback_ttl(policy, custom_days)
+    for c in items:
+        if int(c.get("expires_at") or 0) <= 0:
+            c["expires_at"] = now + fallback_ttl
+    return max(int(c.get("expires_at") or 0) for c in items)
 
 
 def _capture_row_in_txn(
@@ -2146,7 +2215,7 @@ def _capture_row_in_txn(
             exchange_url=exchange_url,
             exchange_method="post",
             default_ttl_seconds=(
-                _bulk_exchange_fallback_ttl(policy, custom_days) if declaration_type == "exchange" else 0
+                _exchange_session_fallback_ttl(policy, custom_days) if declaration_type == "exchange" else 0
             ),
             session=session,
             perform_exchange_fn=perform_exchange_fn,
@@ -2197,7 +2266,7 @@ def _capture_row_in_txn(
         scope_id=row.scope_id,
         exchange_url=exchange_url,
         exchange_method="post",
-        default_ttl_seconds=_bulk_exchange_fallback_ttl(policy, custom_days),
+        default_ttl_seconds=_exchange_session_fallback_ttl(policy, custom_days),
         request_cookies=dict(cookies),
         custom_days=custom_days,
         session=session,

@@ -120,8 +120,10 @@ class LoginForwardContext:
     # 交换操作地址（仅存在 exchange_declaration 时非空；独立 SSRF 检查，不进业务名单）
     exchange_url: str = ""
     exchange_method: str = "post"
-    # 工具配置默认有效期（秒），PRD §6 第 4 顺位；未配置时用模块常量兜底
-    default_ttl_seconds: int = 0
+    # 工具配置默认有效期（秒），PRD §6 第 4 顺位；未配置时用模块常量兜底。
+    # None = 不兜底（单行两步 preview 专用：保留"无自然寿命"原始事实，
+    # 由授权确认阶段按用户 policy 兜底）；0 维持历史 1h 兜底（运行时 replay 既有行为）。
+    default_ttl_seconds: int | None = 0
     # B2 run 归属（instance/generation）：回调时为本次 tool call 绑定的 runtime instance，
     # 由 `_authenticate_runner_outbound` 在 middleware 阶段完成归属核对，此处仅留审计痕迹。
     runner_instance_id: str = ""

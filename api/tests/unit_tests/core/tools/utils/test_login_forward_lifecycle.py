@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 
 import httpx
@@ -215,3 +216,71 @@ class TestComputeCapturesPureFunction:
         result = lifecycle.compute_captures(_ctx(), items)
         assert result.buckets == {}
         assert "example.com" in result.deleted
+
+
+class TestParseCapturesSessionCookieTtlSemantics:
+    """``_parse_captures`` 对无 Max-Age/Expires 的 session cookie 的三态 TTL 语义:
+
+    - ``default_ttl_seconds=None``(单行两步 preview 专用): **不兜底**, 保留
+      ``expires_at=0`` 原始事实, 由 service confirm 按用户 policy 兜底;
+    - ``default_ttl_seconds=0``(历史缺省, 运行时 replay 链路): 兜 ``_EXCHANGE_DEFAULT_TTL_SECONDS``(1h);
+    - ``default_ttl_seconds=N>0``: 兜 ``now + N``;
+    - 任何模式下真实 Max-Age/Expires 恒优先(优先级 1 不变)。
+    """
+
+    @staticmethod
+    def _response_with_session_cookie() -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers=[("set-cookie", "dauth=abc; Path=/")],
+            request=httpx.Request("POST", "https://portal.example.com/account/sso"),
+        )
+
+    def test_none_ttl_keeps_session_cookie_unbacked(self):
+        items = lifecycle._parse_captures(
+            self._response_with_session_cookie(),
+            source_host="portal.example.com",
+            captures=None,
+            default_ttl_seconds=None,
+        )
+        assert len(items) == 1
+        assert items[0]["name"] == "dauth"
+        assert items[0]["expires_at"] == 0
+
+    def test_zero_ttl_falls_back_to_exchange_default(self):
+        now_before = int(time.time())
+        items = lifecycle._parse_captures(
+            self._response_with_session_cookie(),
+            source_host="portal.example.com",
+            captures=None,
+            default_ttl_seconds=0,
+        )
+        assert len(items) == 1
+        assert abs(items[0]["expires_at"] - (now_before + lifecycle._EXCHANGE_DEFAULT_TTL_SECONDS)) <= 2
+
+    def test_positive_ttl_falls_back_to_given_value(self):
+        now_before = int(time.time())
+        items = lifecycle._parse_captures(
+            self._response_with_session_cookie(),
+            source_host="portal.example.com",
+            captures=None,
+            default_ttl_seconds=86400,
+        )
+        assert len(items) == 1
+        assert abs(items[0]["expires_at"] - (now_before + 86400)) <= 2
+
+    def test_real_max_age_wins_in_none_mode(self):
+        response = httpx.Response(
+            200,
+            headers=[("set-cookie", "dauth=abc; Path=/; Max-Age=600")],
+            request=httpx.Request("POST", "https://portal.example.com/account/sso"),
+        )
+        now_before = int(time.time())
+        items = lifecycle._parse_captures(
+            response,
+            source_host="portal.example.com",
+            captures=None,
+            default_ttl_seconds=None,
+        )
+        assert len(items) == 1
+        assert abs(items[0]["expires_at"] - (now_before + 600)) <= 2

@@ -1060,3 +1060,131 @@ class TestDelete:
         OfflineLoginBindingService.delete_binding(tenant_id=seeded.tenant_id, binding=binding, session=seeded.session)
         assert binding.status == OfflineLoginBindingStatus.REVOKED
         assert binding.revoked_reason == RevokedReason.MANUAL
+
+
+class TestExchangeSessionFallbackTtl:
+    """缺陷修复(login-binding-single-path-exchange-ttl-floor): 单行 exchange **单步**
+    链路 (``capture_exchange`` / ``recapture``) 按用户 policy 接线 ``default_ttl_seconds``:
+
+    - follow_cookie → 1 天兜底 (对齐 bulk ``_exchange_session_fallback_ttl``);
+    - custom_days=N → N*86400 (用户显式期望不再被 1h 地板截断);
+    - 调用方显式传正值 → 短路保留 (bulk 已接线路径零变化);
+    - ``recapture`` policy 缺省时沿用 binding 行内 policy/custom_days。
+    """
+
+    @staticmethod
+    def _capture_with_seen(seeded, *, policy, custom_days=None, default_ttl_seconds=0):
+        decl = _new_exchange_declaration()
+        seen: dict[str, Any] = {}
+
+        def fake_perform(ctx, *, sink):
+            seen["default_ttl_seconds"] = ctx.default_ttl_seconds
+            sink(
+                ctx,
+                [
+                    {
+                        "kind": "cookie",
+                        "name": "dauth",
+                        "value": "v",
+                        "domain": "example.com",
+                        "path": "/",
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                ],
+            )
+            return True
+
+        binding = OfflineLoginBindingService.capture_exchange(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            user_expires_policy=policy,
+            custom_days=custom_days,
+            exchange_url="https://example.com/login",
+            user_token="t",
+            default_ttl_seconds=default_ttl_seconds,
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+        return binding, decl, seen
+
+    def test_capture_follow_cookie_wires_one_day_fallback(self, seeded):
+        _, _, seen = self._capture_with_seen(seeded, policy=UserExpiresPolicy.FOLLOW_COOKIE)
+        assert seen["default_ttl_seconds"] == 86400
+
+    def test_capture_custom_days_wires_user_days(self, seeded):
+        _, _, seen = self._capture_with_seen(seeded, policy=UserExpiresPolicy.CUSTOM_DAYS, custom_days=30)
+        assert seen["default_ttl_seconds"] == 30 * 86400
+
+    def test_capture_explicit_positive_ttl_short_circuits(self, seeded):
+        # bulk 路径已显式接线, 必须原样透传不被覆盖
+        _, _, seen = self._capture_with_seen(seeded, policy=UserExpiresPolicy.FOLLOW_COOKIE, default_ttl_seconds=5000)
+        assert seen["default_ttl_seconds"] == 5000
+
+    def test_recapture_falls_back_to_row_policy_when_omitted(self, seeded):
+        binding, decl, _ = self._capture_with_seen(seeded, policy=UserExpiresPolicy.CUSTOM_DAYS, custom_days=7)
+        seen: dict[str, Any] = {}
+
+        def fake_perform(ctx, *, sink):
+            seen["default_ttl_seconds"] = ctx.default_ttl_seconds
+            sink(
+                ctx,
+                [
+                    {
+                        "kind": "cookie",
+                        "name": "dauth",
+                        "value": "v2",
+                        "domain": "example.com",
+                        "path": "/",
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                ],
+            )
+            return True
+
+        OfflineLoginBindingService.recapture(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            declaration=decl,
+            user_token="t",
+            exchange_url="https://example.com/login",
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+        assert seen["default_ttl_seconds"] == 7 * 86400
+
+    def test_recapture_explicit_follow_cookie_wires_one_day(self, seeded):
+        binding, decl, _ = self._capture_with_seen(seeded, policy=UserExpiresPolicy.CUSTOM_DAYS, custom_days=7)
+        seen: dict[str, Any] = {}
+
+        def fake_perform(ctx, *, sink):
+            seen["default_ttl_seconds"] = ctx.default_ttl_seconds
+            sink(
+                ctx,
+                [
+                    {
+                        "kind": "cookie",
+                        "name": "dauth",
+                        "value": "v2",
+                        "domain": "example.com",
+                        "path": "/",
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                ],
+            )
+            return True
+
+        OfflineLoginBindingService.recapture(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            declaration=decl,
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            user_token="t",
+            exchange_url="https://example.com/login",
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+        assert seen["default_ttl_seconds"] == 86400

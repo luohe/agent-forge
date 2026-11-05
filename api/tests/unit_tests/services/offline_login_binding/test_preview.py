@@ -63,16 +63,18 @@ class _InMemoryPreviewStore:
         self,
         *,
         tenant_id: str,
-        trigger_id: str,
         registered_domain: str,
         declaration: dict,
         items: list[dict],
         item_expires_at: int,
         capture_source: str,
+        trigger_id: str | None = None,
+        scope_type: str | None = None,
+        scope_id: str | None = None,
+        binding_id: str | None = None,
     ) -> str:
         token = f"tok-{uuid4().hex[:12]}"
-        self.store[(tenant_id, token)] = {
-            "trigger_id": trigger_id,
+        payload: dict = {
             "registered_domain": registered_domain,
             "declaration": declaration,
             "items": items,
@@ -80,6 +82,16 @@ class _InMemoryPreviewStore:
             "capture_source": capture_source,
             "issued_at": int(time.time()),
         }
+        # 键位与真实 store 对齐: 有值才放(trigger 路径逐字节保持泛化前形态)
+        if trigger_id is not None:
+            payload["trigger_id"] = trigger_id
+        if scope_type is not None:
+            payload["scope_type"] = scope_type
+        if scope_id is not None:
+            payload["scope_id"] = scope_id
+        if binding_id is not None:
+            payload["binding_id"] = binding_id
+        self.store[(tenant_id, token)] = payload
         return token
 
     def read(self, *, tenant_id: str, preview_token: str) -> dict | None:
@@ -382,6 +394,223 @@ class TestPreviewCaptureExchange:
         assert result["cookie_natural_expires_at"] == int(captured_items[0]["expires_at"])
         # PG 还没写 binding — 决策 5.5 preview 不落库
         assert seeded.session.query(OfflineLoginBinding).count() == 0
+
+
+class TestPreviewExchangeSessionCookieFallback:
+    """缺陷修复(login-binding-single-path-exchange-ttl-floor): 单行 exchange 两步链路
+    对无 Expires/Max-Age 的 session cookie 不再以 1h 定格 ——
+
+    - preview **不兜底**: ctx 收 ``default_ttl_seconds=None``, Redis 暂存保留
+      ``expires_at=0`` 原始事实, 响应 natural=None (前端据此禁用 follow_cookie);
+    - confirm **按选定 policy 兜底**: follow_cookie → 1 天; custom_days=N → N 天
+      (不再被 1h 截断), 对齐 bulk ``_exchange_session_fallback_ttl`` 语义。
+    """
+
+    def _preview_exchange(
+        self,
+        seeded,
+        in_memory_preview,
+        patch_loader,
+        *,
+        captured_items: list[dict],
+        seen: dict,
+    ) -> dict:
+        provider_id = _seed_provider_and_agent(seeded, host="api.example.com", kind="exchange")
+        patch_loader([{"provider_type": "api", "provider_id": provider_id}])
+
+        def fake_perform(ctx, *, sink):
+            seen["default_ttl_seconds"] = ctx.default_ttl_seconds
+            sink(ctx, captured_items)
+            return True
+
+        return OfflineLoginBindingService.preview_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            tool_id=provider_id,
+            declaration_type="exchange",
+            registered_domain_value="example.com",
+            request_cookies={},
+            request_headers={"Authorization": "test-sso-ticket"},
+            session=seeded.session,
+            perform_exchange_fn=fake_perform,
+        )
+
+    @staticmethod
+    def _session_cookie_item() -> dict:
+        # 模拟 lifecycle None 语义下的原始捕获项: session cookie 无 Expires/Max-Age
+        return {
+            "kind": "cookie",
+            "name": "dauth",
+            "value": "exchange-captured",
+            "domain": "example.com",
+            "path": "/",
+            "expires_at": 0,
+        }
+
+    def test_preview_session_cookie_unbacked_and_natural_none(self, seeded, in_memory_preview, patch_loader):
+        seen: dict = {}
+        result = self._preview_exchange(
+            seeded,
+            in_memory_preview,
+            patch_loader,
+            captured_items=[self._session_cookie_item()],
+            seen=seen,
+        )
+        assert seen["default_ttl_seconds"] is None
+        assert result["cookie_natural_ttl_seconds"] is None
+        assert result["cookie_natural_expires_at"] is None
+        stored = in_memory_preview.store[(seeded.tenant_id, result["preview_token"])]
+        assert stored["item_expires_at"] == 0
+        assert stored["items"][0]["expires_at"] == 0
+
+    def test_preview_mixed_items_natural_from_real_expiry(self, seeded, in_memory_preview, patch_loader):
+        real_expiry = int(time.time()) + 7200
+        seen: dict = {}
+        result = self._preview_exchange(
+            seeded,
+            in_memory_preview,
+            patch_loader,
+            captured_items=[
+                self._session_cookie_item(),
+                {
+                    "kind": "cookie",
+                    "name": "refresh",
+                    "value": "r",
+                    "domain": "example.com",
+                    "path": "/",
+                    "expires_at": real_expiry,
+                },
+            ],
+            seen=seen,
+        )
+        assert result["cookie_natural_expires_at"] == real_expiry
+        assert abs(result["cookie_natural_ttl_seconds"] - (real_expiry - int(time.time()))) <= 5
+
+    def test_confirm_follow_cookie_falls_back_one_day(self, seeded, in_memory_preview, patch_loader):
+        result = self._preview_exchange(
+            seeded,
+            in_memory_preview,
+            patch_loader,
+            captured_items=[self._session_cookie_item()],
+            seen={},
+        )
+        binding = OfflineLoginBindingService.confirm_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            account=seeded.account,
+            preview_token=result["preview_token"],
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            custom_days=None,
+            session=seeded.session,
+        )
+        now = int(time.time())
+        assert abs(binding.item_expires_at - (now + 86400)) <= 5
+        assert abs(binding.effective_expires_at - (now + 86400)) <= 5
+        from core.tools.utils.offline_login_crypto import build_aad, derive_kek, open_capture
+
+        kek = derive_kek(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        aad = build_aad(seeded.tenant_id, seeded.trigger.id, "example.com", version=1)
+        items = open_capture(kek, binding.wrapped_capture, aad=aad)
+        assert all(int(c["expires_at"]) > 0 for c in items)
+
+    def test_confirm_custom_days_not_truncated(self, seeded, in_memory_preview, patch_loader):
+        """核心缺陷回归: custom_days=30 不再被 1h 地板静默截断。"""
+        result = self._preview_exchange(
+            seeded,
+            in_memory_preview,
+            patch_loader,
+            captured_items=[self._session_cookie_item()],
+            seen={},
+        )
+        binding = OfflineLoginBindingService.confirm_capture(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            account=seeded.account,
+            preview_token=result["preview_token"],
+            user_expires_policy=UserExpiresPolicy.CUSTOM_DAYS,
+            custom_days=30,
+            session=seeded.session,
+        )
+        now = int(time.time())
+        assert abs(binding.item_expires_at - (now + 30 * 86400)) <= 5
+        assert abs(binding.effective_expires_at - (now + 30 * 86400)) <= 5
+
+    def test_confirm_recapture_follow_cookie_falls_back_one_day(self, seeded, in_memory_preview, patch_loader):
+        """两步重捕获同路径兜底(该链路此前无单测, 本用例顺带补上); binding_id 不变。"""
+        decl = LoginForwardDeclaration(
+            source="x-login-exchange",
+            user_token_in="header",
+            user_token_name="Authorization",
+            forward="all",
+        )
+
+        def fake_perform_real(ctx, *, sink):
+            sink(
+                ctx,
+                [
+                    {
+                        "kind": "cookie",
+                        "name": "dauth",
+                        "value": "v0",
+                        "domain": "example.com",
+                        "path": "/",
+                        "expires_at": int(time.time()) + 3600,
+                    }
+                ],
+            )
+            return True
+
+        binding = OfflineLoginBindingService.capture_exchange(
+            tenant_id=seeded.tenant_id,
+            app=seeded.app,
+            trigger=seeded.trigger,
+            account=seeded.account,
+            declaration=decl,
+            registered_domain_value="example.com",
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            exchange_url="https://example.com/login",
+            user_token="t",
+            session=seeded.session,
+            perform_exchange_fn=fake_perform_real,
+        )
+        seeded.session.flush()
+        original_id = binding.id
+
+        seen: dict = {}
+
+        def fake_perform_session(ctx, *, sink):
+            seen["default_ttl_seconds"] = ctx.default_ttl_seconds
+            sink(ctx, [self._session_cookie_item()])
+            return True
+
+        result = OfflineLoginBindingService.preview_recapture(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            declaration=decl,
+            request_cookies={},
+            request_headers={"Authorization": "test-sso-ticket"},
+            exchange_url="https://example.com/login",
+            session=seeded.session,
+            perform_exchange_fn=fake_perform_session,
+        )
+        assert seen["default_ttl_seconds"] is None
+        assert result["cookie_natural_ttl_seconds"] is None
+        assert result["binding_id"] == original_id
+
+        updated = OfflineLoginBindingService.confirm_recapture(
+            tenant_id=seeded.tenant_id,
+            binding=binding,
+            preview_token=result["preview_token"],
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            custom_days=None,
+            session=seeded.session,
+        )
+        now = int(time.time())
+        assert updated.id == original_id
+        assert abs(updated.item_expires_at - (now + 86400)) <= 5
+        assert abs(updated.effective_expires_at - (now + 86400)) <= 5
 
 
 class TestConfirmCapture:

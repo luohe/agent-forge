@@ -102,10 +102,18 @@ def _resolve_item_expires_at(
     set_cookie_expires: int | None = None,
     expires_path_seconds: int | None = None,
     jwt_exp: int | None = None,
-    default_ttl_seconds: int = 0,
+    default_ttl_seconds: int | None = 0,
     now: int | None = None,
 ) -> int:
-    """按 PRD §6 优先级计算单项 expires_at（epoch 秒）。取到即停。"""
+    """按 PRD §6 优先级计算单项 expires_at（epoch 秒）。取到即停。
+
+    ``default_ttl_seconds`` 三态：
+    - ``None``：**不兜底**，保留 ``0``（"无自然寿命"原始事实）。单行两步 preview
+      专用 —— preview 时刻用户尚未选定 policy，由 service confirm 按 policy 兜底；
+    - ``0``（历史缺省）：兜 ``_EXCHANGE_DEFAULT_TTL_SECONDS``（运行时 replay 与
+      未接线路径的既有行为）；
+    - ``>0``：兜 ``now + default_ttl_seconds``（调用方已按 policy 接线）。
+    """
     now = now if now is not None else int(time.time())
     if set_cookie_expires:
         return set_cookie_expires
@@ -115,6 +123,8 @@ def _resolve_item_expires_at(
         return now + expires_path_seconds
     if jwt_exp and jwt_exp > 0:
         return jwt_exp
+    if default_ttl_seconds is None:
+        return 0
     ttl = default_ttl_seconds or _EXCHANGE_DEFAULT_TTL_SECONDS
     return now + ttl
 
@@ -143,7 +153,7 @@ def _parse_captures(
     response: httpx.Response,
     source_host: str,
     captures: list[Any],
-    default_ttl_seconds: int = 0,
+    default_ttl_seconds: int | None = 0,
 ) -> list[dict[str, Any]]:
     """从交换响应解析捕获项，每项带 expires_at 与归属信息。
 
