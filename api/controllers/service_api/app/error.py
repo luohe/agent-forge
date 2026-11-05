@@ -195,15 +195,8 @@ class FileAccessDeniedError(BaseHTTPException):
 # 重命名类即破坏前端/调用方按字面量判别的契约。
 #
 # v3.5: selections 链路下线,``BulkSelectionNotFound`` (``bulk_selection_not_found``)
-# 随之删除,不入契约。
-
-
-class ForbiddenTokenType(BaseHTTPException):
-    """``olb-`` 端点收到非 ``offline_login_binding`` 类型的 token — 401 ``forbidden_token_type``。"""
-
-    error_code = "forbidden_token_type"
-    description = "This token type is not allowed for this endpoint"
-    code = 401
+# 随之删除,不入契约;凭证改为 path 内 ``api_token.id`` 直查后,``ForbiddenTokenType``
+# (``forbidden_token_type``) 亦不区分 — id 不存在或类型不符统一 ``Unauthorized`` (401)。
 
 
 class InvalidParam(BaseHTTPException):

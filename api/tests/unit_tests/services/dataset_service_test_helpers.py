@@ -11,19 +11,6 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    IconInfo as PipelineIconInfo,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    KnowledgeConfiguration,
-    RagPipelineDatasetCreateEntity,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    RerankingModelConfig as RagPipelineRerankingModelConfig,
-)
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    RetrievalSetting as RagPipelineRetrievalSetting,
-)
 from werkzeug.exceptions import Forbidden, NotFound
 
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
@@ -98,7 +85,6 @@ __all__ = [
     "IndexStructureType",
     "InfoList",
     "KnowledgeConfig",
-    "KnowledgeConfiguration",
     "LLMBadRequestError",
     "MagicMock",
     "Mock",
@@ -109,13 +95,9 @@ __all__ = [
     "NotionIcon",
     "NotionInfo",
     "NotionPage",
-    "PipelineIconInfo",
     "PreProcessingRule",
     "ProcessRule",
     "ProviderTokenNotInitError",
-    "RagPipelineDatasetCreateEntity",
-    "RagPipelineRerankingModelConfig",
-    "RagPipelineRetrievalSetting",
     "RerankingModel",
     "RetrievalMethod",
     "RetrievalModel",
@@ -130,7 +112,6 @@ __all__ = [
     "_make_dataset",
     "_make_document",
     "_make_features",
-    "_make_knowledge_configuration",
     "_make_lock_context",
     "_make_retrieval_model",
     "_make_segment",
@@ -419,37 +400,3 @@ def _make_retrieval_model(
         score_threshold_enabled=False,
     )
 
-
-def _make_rag_pipeline_retrieval_setting() -> RagPipelineRetrievalSetting:
-    return RagPipelineRetrievalSetting(
-        search_method=RetrievalMethod.SEMANTIC_SEARCH,
-        top_k=4,
-        score_threshold=0.5,
-        score_threshold_enabled=True,
-        reranking_mode="reranking_model",
-        reranking_enable=True,
-        reranking_model=RagPipelineRerankingModelConfig(
-            reranking_provider_name="rerank-provider",
-            reranking_model_name="rerank-model",
-        ),
-    )
-
-
-def _make_knowledge_configuration(
-    *,
-    chunk_structure: str = "paragraph",
-    indexing_technique: str = "high_quality",
-    embedding_model_provider: str = "provider",
-    embedding_model: str = "embedding-model",
-    keyword_number: int = 8,
-    summary_index_setting: dict | None = None,
-) -> KnowledgeConfiguration:
-    return KnowledgeConfiguration(
-        chunk_structure=chunk_structure,
-        indexing_technique=indexing_technique,
-        embedding_model_provider=embedding_model_provider,
-        embedding_model=embedding_model,
-        keyword_number=keyword_number,
-        retrieval_model=_make_rag_pipeline_retrieval_setting(),
-        summary_index_setting=summary_index_setting,
-    )

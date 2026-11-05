@@ -1,20 +1,20 @@
-"""service_api/app/offline_login_bindings 单测 (v3.5, 按 scope 拆端点)。
+"""service_api/app/offline_login_bindings 单测 (path 凭证 + scope slug 单端点)。
 
 覆盖:
-- ``_validate_olb_token``:Bearer 形态/缺失/token 不存在;type != olb →
-  ``ForbiddenTokenType`` (401 ``forbidden_token_type``, 决策 1);olb- token 直通
-  并 ``record_token_usage``。
+- ``_validate_olb_key_by_id``: id 不存在或类型非 olb → ``Unauthorized``;
+  命中则直通并 ``record_token_usage``。
 - ``_load_app``: ``api_token.app_id`` 反查 App;不存在 → Unauthorized。
 - ``_load_key_owner``: ``created_by IS NULL`` / Account 被删 → ``ForbiddenOperator``
   (403, 决策 11);正常路径返回 Account。
 - ``_check_rate_limit``: 60 次/分/App 滑窗 (决策 10);触顶 → 429 + Retry-After: 60。
 - ``_serialize_remote_bulk_result``: 形状与契约 §4.2 一致 (scope/tool/domain
   四元组 + binding_id / reason_code 分行)。
-- ``TestEndpointScopeDispatch``: v3.5 拆出 ``service-api`` / ``triggers`` 两个
-  端点,各自以正确的 ``scope_type`` 调共享 handler(锁定 URL 段与 scope 的映射)。
+- ``TestEndpointScopeDispatch``: 单端点 ``/<uuid:api_token_id>/<scope_slug>``,
+  ``service-api`` / ``triggers`` slug 各自映射到正确的 ``scope_type`` 调共享
+  handler;未知 slug → 400 invalid_param。
 - ``test_http_error_classes_render_contract_codes``: 真实 ExternalApi 进程内渲染,
   锁定**类名 snake_case == wire code** 约定;v3 的 ``bulk_selection_not_found``
-  已随 selections 链路下线,不得复活。
+  与 ``forbidden_token_type`` 已随 selections / Bearer 链路下线,不得复活。
 
 POST 主流程编排被 console 端 ``test_bulk_authorize.py`` 已覆盖
 (``OfflineLoginBindingService.bulk_authorize`` 的 HappyPath),这里只对
@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from flask import Blueprint, Flask
@@ -36,7 +36,6 @@ from werkzeug.exceptions import Unauthorized
 from controllers.service_api.app import offline_login_bindings as olb_module
 from controllers.service_api.app.error import (
     ForbiddenOperator,
-    ForbiddenTokenType,
     InvalidParam,
     RateLimitExceeded,
 )
@@ -46,7 +45,7 @@ from controllers.service_api.app.offline_login_bindings import (
     _load_key_owner,
     _request_cookies_dict,
     _serialize_remote_bulk_result,
-    _validate_olb_token,
+    _validate_olb_key_by_id,
 )
 from libs.external_api import ExternalApi
 from models.account import Account, AccountStatus
@@ -112,56 +111,32 @@ def _insert_account(sqlite_session: Session) -> Account:
     return account
 
 
-def _bearer_request_context(app: Flask, token: str | None) -> Any:
-    """POST 请求 context,cookie 默认空;``token=None`` 模拟无 Authorization header。"""
-    headers = {}
-    if token is not None:
-        headers["Authorization"] = f"Bearer {token}"
-    return app.test_request_context(
-        "/v1/login-bindings/manage/service-api/bulk-authorize", method="POST", headers=headers
-    )
+# ─────── _validate_olb_key_by_id ───────
 
 
-# ─────── _validate_olb_token ───────
+class TestValidateOlbKeyById:
+    def test_unknown_id_raises_unauthorized(self, sqlite_session: Session) -> None:
+        with pytest.raises(Unauthorized):
+            _validate_olb_key_by_id(api_token_id=uuid4(), session=sqlite_session)
 
-
-class TestValidateOlbToken:
-    def test_missing_authorization_header(self, app: Flask, sqlite_session: Session) -> None:
-        with _bearer_request_context(app, None):
-            with pytest.raises(Unauthorized):
-                _validate_olb_token(session=sqlite_session)
-
-    def test_non_bearer_scheme(self, app: Flask, sqlite_session: Session) -> None:
-        with app.test_request_context("/v1/x", method="POST", headers={"Authorization": "Basic dXNlcjpwYXNz"}):
-            with pytest.raises(Unauthorized):
-                _validate_olb_token(session=sqlite_session)
-
-    def test_unknown_token(self, app: Flask, sqlite_session: Session) -> None:
-        with _bearer_request_context(app, "olb-does-not-exist"):
-            with pytest.raises(Unauthorized):
-                _validate_olb_token(session=sqlite_session)
-
-    def test_app_type_token_rejected(
-        self, app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    def test_non_olb_type_id_rejected(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
         api_token = _insert_app_token(sqlite_session, tenant_id=tenant_id, app_id=app_model.id)
         sqlite_session.commit()
 
-        # record_token_usage 不应被触达 — token 类型错就早退
+        # record_token_usage 不应被触达 — 类型错就直接 401
         recorded: list[tuple[str, str]] = []
         monkeypatch.setattr(olb_module, "record_token_usage", lambda t, s: recorded.append((t, s)))
 
-        with _bearer_request_context(app, api_token.token):
-            with pytest.raises(ForbiddenTokenType) as exc_info:
-                _validate_olb_token(session=sqlite_session)
-        assert exc_info.value.code == 401
-        assert exc_info.value.error_code == "forbidden_token_type"
+        with pytest.raises(Unauthorized):
+            _validate_olb_key_by_id(api_token_id=UUID(api_token.id), session=sqlite_session)
         assert recorded == []
 
-    def test_olb_type_token_passes_and_records_usage(
-        self, app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    def test_olb_id_passes_and_records_usage(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
@@ -172,8 +147,7 @@ class TestValidateOlbToken:
         recorded: list[tuple[str, str]] = []
         monkeypatch.setattr(olb_module, "record_token_usage", lambda t, s: recorded.append((t, s)))
 
-        with _bearer_request_context(app, api_token.token):
-            result = _validate_olb_token(session=sqlite_session)
+        result = _validate_olb_key_by_id(api_token_id=UUID(api_token.id), session=sqlite_session)
 
         assert result.id == api_token.id
         assert recorded == [(api_token.token, "offline_login_binding")]
@@ -350,28 +324,43 @@ class TestCookieAndSerialization:
 
 
 class TestEndpointScopeDispatch:
-    """v3.5: 两个远程端点分别以正确 scope_type 调共享 handler。"""
+    """当前形态: 单端点 ``/<uuid:api_token_id>/<scope_slug>``,slug 段→ scope 映射锁定。"""
 
     @pytest.mark.parametrize(
-        ("cls", "expected_scope"),
+        ("slug", "expected_scope"),
         [
-            (olb_module.OfflineLoginBindingServiceApiBulkAuthorizeApi, OfflineLoginBindingScope.SERVICE_API),
-            (olb_module.OfflineLoginBindingTriggerBulkAuthorizeApi, OfflineLoginBindingScope.TRIGGER),
+            ("service-api", OfflineLoginBindingScope.SERVICE_API),
+            ("triggers", OfflineLoginBindingScope.TRIGGER),
         ],
     )
-    def test_endpoint_dispatches_scope(self, monkeypatch: pytest.MonkeyPatch, cls, expected_scope) -> None:
+    def test_slug_dispatches_scope(
+        self, monkeypatch: pytest.MonkeyPatch, slug: str, expected_scope: OfflineLoginBindingScope
+    ) -> None:
         captured: dict = {}
         monkeypatch.setattr(
-            olb_module, "_run_remote_bulk_authorize", lambda *, scope_type: captured.setdefault("s", scope_type)
+            olb_module,
+            "_run_remote_bulk_authorize",
+            lambda *, api_token_id, scope_type: captured.update(
+                api_token_id=api_token_id, scope_type=scope_type
+            ),
         )
-        cls().post()
-        assert captured["s"] is expected_scope
+        token_id = uuid4()
+        olb_module.OfflineLoginBindingKeyBulkAuthorizeApi().post(api_token_id=token_id, scope_slug=slug)
+        assert captured["scope_type"] is expected_scope
+        assert captured["api_token_id"] == token_id
+
+    def test_unknown_slug_raises_invalid_param(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _boom(*, api_token_id, scope_type):  # 不应被触达
+            raise AssertionError("handler must not run for unknown slug")
+
+        monkeypatch.setattr(olb_module, "_run_remote_bulk_authorize", _boom)
+        with pytest.raises(InvalidParam):
+            olb_module.OfflineLoginBindingKeyBulkAuthorizeApi().post(api_token_id=uuid4(), scope_slug="bogus")
 
 
 @pytest.mark.parametrize(
     ("exc_cls", "expected_code", "expected_status"),
     [
-        (ForbiddenTokenType, "forbidden_token_type", 401),
         (InvalidParam, "invalid_param", 400),
         (ForbiddenOperator, "forbidden_operator", 403),
         (RateLimitExceeded, "rate_limit_exceeded", 429),
