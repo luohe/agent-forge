@@ -20,6 +20,8 @@
   "agentDetail.access.remoteApiKeys.onceOnlyTip": "This URL embeds a credential. Treat it like a secret.",
   "agentDetail.access.remoteApiKeys.title": "Remote login authorization",
   "agentDetail.access.remoteApiKeys.unnamed": "Unnamed key",
+  "agentDetail.access.remoteApiKeys.usageTipAria": "Usage tips",
+  "agentDetail.access.remoteApiKeys.usageTipBody": "The UUID in the URL is the credential. POST this URL with your jd.com 'Cookie' header to remotely trigger bulk authorization for this entry — existing bindings are kept, new rows adopt the current cookies. Keep the URL secret. Up to 2 keys per entry; rotate by deleting and recreating.",
   "agentDetail.access.scopeBulkAuthorize.error": "Authorization failed.",
   "agentDetail.access.scopeBulkAuthorize.failureList.title": "Failed rows ({{count}})",
   "agentDetail.access.scopeBulkAuthorize.label": "Authorize login state",

@@ -20,6 +20,8 @@
   "agentDetail.access.remoteApiKeys.onceOnlyTip": "上方 URL 内嵌凭证,请妥善保存,避免外泄。",
   "agentDetail.access.remoteApiKeys.title": "远程授权登录态",
   "agentDetail.access.remoteApiKeys.unnamed": "未命名密钥",
+  "agentDetail.access.remoteApiKeys.usageTipAria": "使用说明",
+  "agentDetail.access.remoteApiKeys.usageTipBody": "URL 中的 UUID 即凭证。以 POST 方法调用此 URL,并携带你在 jd.com 域的「Cookie」请求头,即可远程触发本入口的一键授权(已有绑定沿用,新行按当前 Cookie 抓取)。请妥善保管 URL —— 泄露即视为凭证泄露。每个入口上限 2 把,支持先删后建的轮换。",
   "agentDetail.access.scopeBulkAuthorize.error": "一键授权失败。",
   "agentDetail.access.scopeBulkAuthorize.failureList.title": "失败行({{count}})",
   "agentDetail.access.scopeBulkAuthorize.label": "一键授权登录态",

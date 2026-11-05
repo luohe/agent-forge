@@ -118,6 +118,25 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
           <DialogCloseButton />
           <DialogTitle className="flex items-center gap-2 title-2xl-semi-bold text-text-primary">
             {t(($) => $['agentDetail.access.remoteApiKeys.title'])}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    role="img"
+                    aria-label={t(($) => $['agentDetail.access.remoteApiKeys.usageTipAria'])}
+                    className="inline-flex size-4 cursor-help items-center justify-center"
+                  >
+                    <span
+                      aria-hidden
+                      className="i-ri-question-line size-3.5 text-text-tertiary hover:text-text-secondary"
+                    />
+                  </span>
+                }
+              />
+              <TooltipContent className="max-w-96 whitespace-pre-wrap">
+                {t(($) => $['agentDetail.access.remoteApiKeys.usageTipBody'])}
+              </TooltipContent>
+            </Tooltip>
             <span className="rounded-md bg-components-badge-bg-gray-soft px-1.5 code-xs-regular text-text-tertiary">
               {`${olbKeys.length}/${OLB_API_KEY_LIMIT}`}
             </span>
@@ -179,7 +198,19 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
                         </span>
                         {requestUrl}
                       </div>
-                      <div className="w-[180px] shrink-0 truncate px-1 system-xs-regular text-text-tertiary">
+                      <div
+                        className="w-[140px] shrink-0 truncate px-1 system-xs-regular text-text-tertiary"
+                        title={
+                          key.last_used_at
+                            ? t(($) => $['agentDetail.access.remoteApiKeys.lastUsed'], {
+                                time: formatTime(
+                                  key.last_used_at,
+                                  t(($) => $.dateTimeFormat, { ns: 'appLog' }),
+                                ),
+                              })
+                            : undefined
+                        }
+                      >
                         {key.last_used_at
                           ? t(($) => $['agentDetail.access.remoteApiKeys.lastUsed'], {
                               time: formatTime(
