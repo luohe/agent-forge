@@ -153,17 +153,19 @@ export function EligibilityList({ appId, enabled }: OfflineLoginBindingEligibili
 
       <AlertDialog open={revokeRow !== null} onOpenChange={(open) => !open && setRevokeRow(null)}>
         <AlertDialogContent>
-          <AlertDialogTitle>
-            {t(($) => $['agentDetail.access.serviceApi.loginBinding.revokeConfirmTitle'], {
-              ns: 'agentV2',
-            })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t(($) => $['agentDetail.access.serviceApi.loginBinding.revokeConfirmDesc'], {
-              ns: 'agentV2',
-              domain: revokeRow?.registered_domain ?? '',
-            })}
-          </AlertDialogDescription>
+          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
+            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+              {t(($) => $['agentDetail.access.serviceApi.loginBinding.revokeConfirmTitle'], {
+                ns: 'agentV2',
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+              {t(($) => $['agentDetail.access.serviceApi.loginBinding.revokeConfirmDesc'], {
+                ns: 'agentV2',
+                domain: revokeRow?.registered_domain ?? '',
+              })}
+            </AlertDialogDescription>
+          </div>
           <AlertDialogActions>
             <AlertDialogCancelButton disabled={revokePending}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
