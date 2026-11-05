@@ -77,11 +77,6 @@ type RawResources = {
 
 // This type-only bridge exposes runtime plural base keys; selector types cannot require callers to pass count.
 type PluralBaseResources = {
-  agentV2: {
-    'agentDetail.access.workflow.nodeCount': string
-    'agentDetail.configure.buildDraft.changesToApply': string
-    'agentDetail.configure.publishImpact.workflowCount': string
-  }
   app: {
     'accessControlDialog.groups': string
     'accessControlDialog.members': string
