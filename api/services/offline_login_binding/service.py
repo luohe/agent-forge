@@ -723,7 +723,6 @@ class OfflineLoginBindingService:
 
         now = int(time.time())
         items: list[dict[str, Any]]
-        cookie_is_session = False  # 决策 4 P5 修订: 仅 exchange 分支可能置 True
 
         if declaration_type == "forward":
             if declaration.source_user_token_in != "cookie":
@@ -799,11 +798,6 @@ class OfflineLoginBindingService:
             fn(ctx, sink=_sink_collector)
             items, item_expires_at = collector["data"]
             capture_source_value = CaptureSource.EXCHANGE.value
-            # 决策 4 P5 修订 (cookie_is_session): 若 Set-Cookie 全是 session cookie
-            # (服务端拿不到 expires_at) → 落库的 max(expires_at) 会退化成 0,
-            # 不能表达"未知自然寿命"。通知前端走 forwardLifetimeUnknown 分支,
-            # 禁用 follow_cookie 选项。
-            cookie_is_session = all(int(c.get("expires_at") or 0) <= 0 for c in items)
 
         # 决策 5.5 + 5.6 + 7 : preview 只见 (tool_id, declaration_type) → domain;
         # schema 顺序第一个 domain 已确定, 此处把 schema 内 dump 出来 declaration
@@ -825,12 +819,9 @@ class OfflineLoginBindingService:
             capture_source=capture_source_value,
         )
 
-        if cookie_is_session:
-            # 决策 4 P5 修订: session cookie 没有 expires_at, 不要把 0/now 伪造成
-            # 自然寿命, 让前端走 forwardLifetimeUnknown 分支 (禁用 follow_cookie)。
-            cookie_natural_ttl_seconds: int | None = None
-            cookie_natural_expires_at: int | None = None
-        elif declaration_type == "forward":
+        cookie_natural_ttl_seconds: int | None
+        cookie_natural_expires_at: int | None
+        if declaration_type == "forward":
             # 决策 4 P5 修订: item_expires_at 是写库兜底值(now+TTL_CAP), 不能直接
             # 当作"自然寿命"暴露给前端。自然寿命应以用户实际持有的 cookie 为准 —
             # 走 preview_cookie_natural_lifetime 严格的 JWT-only 路径, 拿不到就 None,
@@ -852,14 +843,13 @@ class OfflineLoginBindingService:
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
             "offline_login_binding preview issued tenant_id=%s scope_type=%s scope_id=%s "
-            "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
+            "capture_source=%s items_count=%s item_expires_at=%s",
             tenant_id,
             resolved_scope_type.value,
             resolved_scope_id,
             capture_source_value,
             len(items),
             item_expires_at,
-            cookie_is_session,
         )
         return {
             "preview_token": preview_token,
@@ -867,7 +857,6 @@ class OfflineLoginBindingService:
             "registered_domain": registered_domain_value,
             "cookie_natural_ttl_seconds": cookie_natural_ttl_seconds,
             "cookie_natural_expires_at": cookie_natural_expires_at,
-            "cookie_is_session": cookie_is_session,
             "items_summary": items_summary,
         }
 
@@ -1314,7 +1303,6 @@ class OfflineLoginBindingService:
         """
         now = int(time.time())
         items: list[dict[str, Any]]
-        cookie_is_session = False
 
         if binding.capture_source == CaptureSource.FORWARD:
             if declaration.source_user_token_in != "cookie":
@@ -1383,7 +1371,6 @@ class OfflineLoginBindingService:
             fn = perform_exchange_fn or perform_login_exchange
             fn(ctx, sink=_sink)
             items, item_expires_at = holder["data"]
-            cookie_is_session = all(int(c.get("expires_at") or 0) <= 0 for c in items)
 
         declaration_dump = _dump_declaration(declaration)
         preview_token = trigger_login_capture_preview.write_capture_preview(
@@ -1403,11 +1390,11 @@ class OfflineLoginBindingService:
             binding_id=binding.id,
         )
 
-        # 决策 4 P5: 自然寿命展示与 preview_capture 对齐
-        if cookie_is_session:
-            cookie_natural_ttl_seconds: int | None = None
-            cookie_natural_expires_at: int | None = None
-        elif binding.capture_source == CaptureSource.FORWARD:
+        # 自然寿命展示与 preview_capture 对齐: forward 走严格 JWT-only 路径,
+        # exchange 取捕获项 max(expires_at)。
+        cookie_natural_ttl_seconds: int | None
+        cookie_natural_expires_at: int | None
+        if binding.capture_source == CaptureSource.FORWARD:
             natural = OfflineLoginBindingService.preview_cookie_natural_lifetime(
                 cookies=request_cookies or {},
                 cookie_name=declaration.source_user_token_name,
@@ -1426,13 +1413,12 @@ class OfflineLoginBindingService:
         items_summary = [{"kind": str(c.get("kind") or ""), "name": str(c.get("name") or "")} for c in items]
         logger.info(
             "offline_login_binding preview_recapture issued tenant_id=%s binding_id=%s "
-            "capture_source=%s items_count=%s item_expires_at=%s cookie_is_session=%s",
+            "capture_source=%s items_count=%s item_expires_at=%s",
             tenant_id,
             binding.id,
             binding.capture_source.value,
             len(items),
             item_expires_at,
-            cookie_is_session,
         )
         return {
             "preview_token": preview_token,
@@ -1441,7 +1427,6 @@ class OfflineLoginBindingService:
             "binding_id": binding.id,
             "cookie_natural_ttl_seconds": cookie_natural_ttl_seconds,
             "cookie_natural_expires_at": cookie_natural_expires_at,
-            "cookie_is_session": cookie_is_session,
             "items_summary": items_summary,
         }
 
@@ -1576,8 +1561,9 @@ class OfflineLoginBindingService:
         仅 flush, 不 commit — Session 由 controller 持有并提交, 与既有写方法
         同一约定。``cookies`` 从 controller 全量透传, 仅驻当前调用栈, 由
         ``capture_*`` 内部按声明单键取值; **禁止**出现在任何 logger 调用
-        (红线)。``desired_config_loader`` 是远程预置 (``enabled_remote``) 的
-        注入缝 (决策 7), 本期 console controller 恒传 ``None``;
+        (红线)。``desired_config_loader`` 是远程调用链路的配置注入缝
+        (决策 7; ``enabled_remote`` 开关已随 v3.5 删除 — 密钥颁发即开启),
+        本期 console / service-api controller 均恒传 ``None``;
         ``perform_exchange_fn`` 仅测试注入, 透传给 ``capture_exchange`` /
         ``recapture``。
         """

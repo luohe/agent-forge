@@ -413,15 +413,12 @@ class TriggerLoginBindingPreviewApi(Resource):
             return body, code
         finally:
             session.close()
-        # 决策 4 P5 修订: exchange 全 session cookie 时显式带 cookie_is_session=True,
-        # 前端据此禁用 follow_cookie 选项。缺省 False 兼容旧逻辑。
         return {
             "preview_token": result["preview_token"],
             "capture_source": result["capture_source"],
             "registered_domain": result["registered_domain"],
             "cookie_natural_ttl_seconds": result.get("cookie_natural_ttl_seconds"),
             "cookie_natural_expires_at": result.get("cookie_natural_expires_at"),
-            "cookie_is_session": result.get("cookie_is_session", False),
             "items_summary": result.get("items_summary") or [],
         }, 200
 
@@ -692,7 +689,6 @@ class TriggerLoginBindingRecapturePreviewApi(Resource):
             "binding_id": result["binding_id"],
             "cookie_natural_ttl_seconds": result.get("cookie_natural_ttl_seconds"),
             "cookie_natural_expires_at": result.get("cookie_natural_expires_at"),
-            "cookie_is_session": result.get("cookie_is_session", False),
             "items_summary": result.get("items_summary") or [],
         }, 200
 
