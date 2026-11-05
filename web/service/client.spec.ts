@@ -1,3 +1,4 @@
+import type { ComposerResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
 import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.gen'
 import type { DocumentProcessingTaskEvent } from '@dify/contracts/knowledge-fs/types.gen'
@@ -79,21 +80,9 @@ const createApiBasedExtension = (
 type AgentMutationResponse = Parameters<
   NonNullable<ReturnType<typeof ConsoleQuery.agent.post.mutationOptions>['onSuccess']>
 >[0]
-type AgentComposerMutationResponse = Parameters<
-  NonNullable<
-    ReturnType<typeof ConsoleQuery.agent.byAgentId.composer.put.mutationOptions>['onSuccess']
-  >
->[0]
 type AgentPublishMutationResponse = Parameters<
   NonNullable<
     ReturnType<typeof ConsoleQuery.agent.byAgentId.publish.post.mutationOptions>['onSuccess']
-  >
->[0]
-type WorkflowAgentComposerMutationResponse = Parameters<
-  NonNullable<
-    ReturnType<
-      typeof ConsoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.saveToRoster.post.mutationOptions
-    >['onSuccess']
   >
 >[0]
 type RetryFn = (failureCount: number, error: unknown) => boolean
@@ -108,8 +97,11 @@ const getRetryFn = (queryOptions: object): RetryFn => {
 
 const createAgent = (overrides: Partial<AgentMutationResponse> = {}): AgentMutationResponse => ({
   ...overrides,
+  active_config_has_model: overrides.active_config_has_model ?? true,
+  active_config_is_published: overrides.active_config_is_published ?? false,
   debug_conversation_has_messages: overrides.debug_conversation_has_messages ?? false,
   debug_conversation_message_count: overrides.debug_conversation_message_count ?? 0,
+  created_at: overrides.created_at ?? 1710000000,
   enable_api: overrides.enable_api ?? true,
   enable_site: overrides.enable_site ?? true,
   description: overrides.description ?? 'Agent description',
@@ -119,97 +111,36 @@ const createAgent = (overrides: Partial<AgentMutationResponse> = {}): AgentMutat
   mode: overrides.mode ?? 'agent',
   name: overrides.name ?? 'Agent',
   role: overrides.role ?? 'Assistant',
+  scope: overrides.scope ?? 'roster',
+  source: overrides.source ?? 'roster',
+  status: overrides.status ?? 'active',
+  updated_at: overrides.updated_at ?? 1710000000,
 })
 
-const createComposerState = (
-  overrides: Partial<AgentComposerMutationResponse> = {},
-): AgentComposerMutationResponse => ({
+const createComposerState = (overrides: Partial<ComposerResponse> = {}): ComposerResponse => ({
   active_config_is_published: false,
   active_config_snapshot: {
     id: 'snapshot-1',
     version: 1,
   },
   draft: {
-    agent_id: 'agent-1',
-    draft_type: 'draft',
     id: 'draft-1',
     updated_at: 1710000100,
-  },
-  agent: {
-    active_config_snapshot_id: 'snapshot-1',
-    description: 'Agent description',
-    hidden_app_backed: false,
-    id: 'agent-1',
-    name: 'Agent',
-    scope: 'roster',
-    status: 'active',
   },
   agent_soul: {
     config_note: '',
     schema_version: 1,
   },
-  hidden_app_backed: false,
-  save_options: ['save_to_current_version', 'save_as_new_version'],
-  variant: 'agent_app',
+  runtime_ready: true,
   ...overrides,
 })
 
 const createAgentPublishResponse = (
   overrides: Partial<AgentPublishMutationResponse> = {},
 ): AgentPublishMutationResponse => ({
-  active_config_snapshot: {
-    id: 'snapshot-1',
-    version: 1,
-  },
-  active_config_snapshot_id: 'snapshot-1',
-  draft: {
-    agent_id: 'agent-1',
-    draft_type: 'draft',
-    id: 'draft-1',
-    updated_at: 1710000200,
-  },
-  result: 'success',
-  ...overrides,
-})
-
-const createWorkflowComposerState = (
-  overrides: Partial<WorkflowAgentComposerMutationResponse> = {},
-): WorkflowAgentComposerMutationResponse => ({
-  agent: {
-    active_config_snapshot_id: 'snapshot-1',
-    description: 'Agent description',
-    hidden_app_backed: false,
-    id: 'agent-1',
-    name: 'Agent',
-    scope: 'roster',
-    status: 'active',
-  },
-  agent_soul: {
-    config_note: '',
-    schema_version: 1,
-  },
-  debug_conversation_has_messages: overrides.debug_conversation_has_messages ?? false,
-  debug_conversation_message_count: overrides.debug_conversation_message_count ?? 0,
-  hidden_app_backed: false,
-  binding: {
-    agent_id: 'agent-1',
-    binding_type: 'roster_agent',
-    current_snapshot_id: 'snapshot-1',
-    id: 'binding-1',
-    node_id: 'node-1',
-    workflow_id: 'workflow-1',
-  },
-  node_job: {
-    mode: 'tell_agent_what_to_do',
-    schema_version: 1,
-    workflow_prompt: '',
-  },
-  save_options: ['node_job_only', 'save_as_new_agent'],
-  soul_lock: {
-    can_unlock: false,
-    locked: true,
-  },
-  variant: 'workflow',
+  published: true,
+  snapshot_id: 'snapshot-2',
+  version: 2,
   ...overrides,
 })
 
@@ -315,7 +246,7 @@ describe('consoleQuery transport context', () => {
       }),
     )
     const consoleQuery = await loadConsoleQueryWithRequest(request)
-    const queryOptions = consoleQuery.agent.byAgentId.buildDraft.get.queryOptions({
+    const queryOptions = consoleQuery.agent.byAgentId.composer.get.queryOptions({
       input: {
         params: {
           agent_id: 'agent-1',
@@ -331,7 +262,7 @@ describe('consoleQuery transport context', () => {
     ).catch(() => undefined)
 
     expect(request).toHaveBeenCalledWith(
-      expect.stringContaining('/agent/agent-1/build-draft'),
+      expect.stringContaining('/agent/agent-1/composer'),
       expect.any(Object),
       expect.objectContaining({
         fetchCompat: true,
@@ -350,7 +281,7 @@ describe('consoleQuery transport context', () => {
       }),
     )
     const consoleQuery = await loadConsoleQueryWithRequest(request)
-    const queryOptions = consoleQuery.agent.byAgentId.buildDraft.get.queryOptions({
+    const queryOptions = consoleQuery.agent.byAgentId.composer.get.queryOptions({
       input: {
         params: {
           agent_id: 'agent-1',
@@ -366,7 +297,7 @@ describe('consoleQuery transport context', () => {
     ).catch(() => undefined)
 
     expect(request).toHaveBeenCalledWith(
-      expect.stringContaining('/agent/agent-1/build-draft'),
+      expect.stringContaining('/agent/agent-1/composer'),
       expect.objectContaining({
         keepalive: true,
       }),
@@ -571,7 +502,7 @@ describe('consoleQuery agent mutation defaults', () => {
     vi.restoreAllMocks()
   })
 
-  it('should invalidate roster and invite option lists after creating an agent', async () => {
+  it('should invalidate roster lists after creating an agent', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = new QueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -594,390 +525,12 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
     })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
   })
 
-  it('should cache copied agent detail and invalidate roster lists after copying an agent', async () => {
+  it('should cache the published snapshot and invalidate roster lists after publishing an agent config', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = new QueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const copiedAgent = createAgent({ id: 'copied-agent', name: 'Agent copy' })
-
-    const mutationOptions = consoleQuery.agent.byAgentId.copy.post.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      copiedAgent,
-      {
-        params: {
-          agent_id: 'source-agent',
-        },
-        body: {},
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.agent.byAgentId.get.queryKey({
-          input: {
-            params: {
-              agent_id: copiedAgent.id,
-            },
-          },
-        }),
-      ),
-    ).toEqual(copiedAgent)
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-  })
-
-  it('should cache workflow composer state after copying a roster agent into an inline agent', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const composerState = createWorkflowComposerState({
-      binding: {
-        agent_id: 'inline-agent-1',
-        binding_type: 'inline_agent',
-        current_snapshot_id: 'inline-snapshot-1',
-        id: 'binding-1',
-        node_id: 'node-1',
-        workflow_id: 'workflow-1',
-      },
-    })
-
-    const mutationOptions =
-      consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.copyFromRoster.post.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      composerState,
-      {
-        params: {
-          app_id: 'app-1',
-          node_id: 'node-1',
-        },
-        body: {
-          source_agent_id: 'roster-agent-1',
-        },
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey({
-          input: {
-            params: {
-              app_id: 'app-1',
-              node_id: 'node-1',
-            },
-          },
-        }),
-      ),
-    ).toEqual(composerState)
-    expect(invalidateQueries).not.toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.get.key(),
-    })
-    expect(invalidateQueries).not.toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-  })
-
-  it('should cache workflow composer state after saving workflow node composer', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const composerState = createWorkflowComposerState({
-      binding: {
-        agent_id: 'inline-agent-1',
-        binding_type: 'inline_agent',
-        current_snapshot_id: 'inline-snapshot-1',
-        id: 'binding-1',
-        node_id: 'node-1',
-        workflow_id: 'workflow-1',
-      },
-    })
-
-    const mutationOptions =
-      consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      composerState,
-      {
-        params: {
-          app_id: 'app-1',
-          node_id: 'node-1',
-        },
-        body: {
-          variant: 'workflow',
-          save_strategy: 'node_job_only',
-        },
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey({
-          input: {
-            params: {
-              app_id: 'app-1',
-              node_id: 'node-1',
-            },
-          },
-        }),
-      ),
-    ).toEqual(composerState)
-  })
-
-  it('should cache snippet composer state after saving the inline agent', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const composerState = createWorkflowComposerState({
-      binding: {
-        agent_id: 'snippet-inline-agent-1',
-        binding_type: 'inline_agent',
-        current_snapshot_id: 'snippet-inline-snapshot-1',
-        id: 'binding-1',
-        node_id: 'node-1',
-        workflow_id: 'workflow-1',
-      },
-    })
-
-    const mutationOptions =
-      consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.put.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      composerState,
-      {
-        params: {
-          snippet_id: 'snippet-1',
-          node_id: 'node-1',
-        },
-        body: {
-          variant: 'workflow',
-          save_strategy: 'node_job_only',
-        },
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-          {
-            input: {
-              params: {
-                snippet_id: 'snippet-1',
-                node_id: 'node-1',
-              },
-            },
-          },
-        ),
-      ),
-    ).toEqual(composerState)
-  })
-
-  it('should cache workflow composer state and invalidate roster lists after saving inline agent to roster', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const composerState = createWorkflowComposerState()
-
-    const mutationOptions =
-      consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.saveToRoster.post.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      composerState,
-      {
-        params: {
-          app_id: 'app-1',
-          node_id: 'node-1',
-        },
-        body: {
-          variant: 'workflow',
-          save_strategy: 'save_to_roster',
-          new_agent_name: 'Saved Agent',
-          description: 'Agent description',
-          role: 'Assistant',
-        },
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey({
-          input: {
-            params: {
-              app_id: 'app-1',
-              node_id: 'node-1',
-            },
-          },
-        }),
-      ),
-    ).toEqual(composerState)
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-        input: {
-          params: {
-            agent_id: 'agent-1',
-          },
-        },
-      }),
-    })
-  })
-
-  it('should cache snippet composer state and invalidate roster lists after saving inline agent to roster', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const composerState = createWorkflowComposerState()
-
-    const mutationOptions =
-      consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.saveToRoster.post.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      composerState,
-      {
-        params: {
-          snippet_id: 'snippet-1',
-          node_id: 'node-1',
-        },
-        body: {
-          variant: 'workflow',
-          save_strategy: 'save_to_roster',
-          new_agent_name: 'Saved Agent',
-          description: 'Agent description',
-          role: 'Assistant',
-        },
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-          {
-            input: {
-              params: {
-                snippet_id: 'snippet-1',
-                node_id: 'node-1',
-              },
-            },
-          },
-        ),
-      ),
-    ).toEqual(composerState)
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-        input: {
-          params: {
-            agent_id: 'agent-1',
-          },
-        },
-      }),
-    })
-  })
-
-  it('should invalidate invite option lists after updating an agent', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const updatedAgent = createAgent({ name: 'Updated Agent' })
-
-    const mutationOptions = consoleQuery.agent.byAgentId.put.mutationOptions()
-    await mutationOptions.onSuccess?.(
-      updatedAgent,
-      {
-        params: {
-          agent_id: updatedAgent.id,
-        },
-        body: {
-          name: updatedAgent.name,
-          role: updatedAgent.role ?? 'Assistant',
-        },
-      },
-      undefined,
-      createMutationContext(queryClient),
-    )
-
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-  })
-
-  it('should invalidate roster and invite option lists after publishing an agent config', async () => {
-    const consoleQuery = await loadConsoleQuery()
-    const queryClient = new QueryClient()
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const removeQueries = vi.spyOn(queryClient, 'removeQueries')
-    const inviteOptionsQueryKey = consoleQuery.agent.inviteOptions.get.queryKey({
-      input: {
-        query: {
-          app_id: 'app-1',
-          limit: 8,
-          page: 1,
-        },
-      },
-    })
-    queryClient.setQueryData(inviteOptionsQueryKey, {
-      data: [
-        {
-          active_config_is_published: true,
-          active_config_snapshot: null,
-          active_config_snapshot_id: 'snapshot-1',
-          agent_kind: 'dify_agent',
-          app_id: null,
-          archived_at: null,
-          archived_by: null,
-          created_at: 1,
-          created_by: null,
-          description: 'Agent description',
-          existing_node_ids: [],
-          hidden_app_backed: false,
-          icon: null,
-          icon_background: null,
-          icon_type: null,
-          id: 'agent-1',
-          in_current_workflow_count: 0,
-          is_in_current_workflow: false,
-          name: 'Agent',
-          published_node_reference_count: 0,
-          published_reference_count: 0,
-          published_references: [],
-          role: '',
-          scope: 'roster',
-          source: 'workflow',
-          status: 'active',
-          updated_at: 1,
-          updated_by: null,
-          workflow_id: null,
-          workflow_node_id: null,
-        },
-      ],
-      has_more: false,
-      limit: 8,
-      page: 1,
-      total: 1,
-    })
     const composerQueryKey = consoleQuery.agent.byAgentId.composer.get.queryKey({
       input: {
         params: {
@@ -985,7 +538,7 @@ describe('consoleQuery agent mutation defaults', () => {
         },
       },
     })
-    queryClient.setQueryData(
+    queryClient.setQueryData<ComposerResponse>(
       composerQueryKey,
       createComposerState({
         active_config_snapshot: {
@@ -998,19 +551,7 @@ describe('consoleQuery agent mutation defaults', () => {
         },
       }),
     )
-    const publishResponse = createAgentPublishResponse({
-      active_config_snapshot: {
-        id: 'snapshot-2',
-        version: 2,
-      },
-      active_config_snapshot_id: 'snapshot-2',
-      draft: {
-        agent_id: 'agent-1',
-        draft_type: 'draft',
-        id: 'draft-1',
-        updated_at: 1710000300,
-      },
-    })
+    const publishResponse = createAgentPublishResponse()
 
     const mutationOptions = consoleQuery.agent.byAgentId.publish.post.mutationOptions()
     await mutationOptions.onSuccess?.(
@@ -1019,7 +560,6 @@ describe('consoleQuery agent mutation defaults', () => {
         params: {
           agent_id: 'agent-1',
         },
-        body: {},
       },
       undefined,
       createMutationContext(queryClient),
@@ -1028,22 +568,17 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
     })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-    expect(removeQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
-    })
-    expect(queryClient.getQueryData(inviteOptionsQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(
       expect.objectContaining({
         active_config_is_published: true,
-        active_config_snapshot: publishResponse.active_config_snapshot,
+        active_config_snapshot: {
+          id: publishResponse.snapshot_id,
+          version: publishResponse.version,
+        },
         agent_soul: {
           config_note: 'Keep the cached composer state',
           schema_version: 1,
         },
-        draft: publishResponse.draft,
       }),
     )
   })
@@ -1070,7 +605,7 @@ describe('consoleQuery agent mutation defaults', () => {
       },
       runtime_ready: false,
     })
-    queryClient.setQueryData(composerQueryKey, cachedComposer)
+    queryClient.setQueryData<ComposerResponse>(composerQueryKey, cachedComposer)
 
     const mutationOptions = consoleQuery.agent.byAgentId.composer.put.mutationOptions()
     await mutationOptions.onSuccess?.(
@@ -1085,7 +620,6 @@ describe('consoleQuery agent mutation defaults', () => {
         },
         body: {
           variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: {
             config_note: 'Saved composer state',
             schema_version: 1,
@@ -1098,9 +632,6 @@ describe('consoleQuery agent mutation defaults', () => {
 
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.get.key(),
-    })
-    expect(invalidateQueries).not.toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: composerQueryKey,
@@ -1130,11 +661,9 @@ describe('consoleQuery agent mutation defaults', () => {
         },
       },
     })
-    queryClient.setQueryData(composerQueryKey, {
+    queryClient.setQueryData<ComposerResponse>(composerQueryKey, {
       runtime_ready: true,
-      snapshot_id: 'snapshot-1',
-      version: 1,
-    })
+    } as ComposerResponse)
 
     const mutationOptions = consoleQuery.agent.byAgentId.composer.put.mutationOptions()
     await mutationOptions.onSuccess?.(
@@ -1148,8 +677,6 @@ describe('consoleQuery agent mutation defaults', () => {
           agent_id: 'agent-1',
         },
         body: {
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: {
             schema_version: 1,
           },
@@ -1164,7 +691,7 @@ describe('consoleQuery agent mutation defaults', () => {
     })
   })
 
-  it('should invalidate invite option lists after deleting an agent', async () => {
+  it('should invalidate roster lists after deleting an agent', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = new QueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1183,7 +710,7 @@ describe('consoleQuery agent mutation defaults', () => {
     )
 
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.agent.inviteOptions.get.key(),
+      queryKey: consoleQuery.agent.get.key(),
     })
   })
 })

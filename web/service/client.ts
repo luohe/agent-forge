@@ -1,7 +1,6 @@
 import type {
-  AgentAppComposerResponse,
-  AgentAppPagination,
   ComposerResponse,
+  RosterAgentListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
@@ -412,191 +411,12 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
   {
     path: ['console'],
     experimental_defaults: {
-      apps: {
-        byAppId: {
-          workflows: {
-            draft: {
-              nodes: {
-                byNodeId: {
-                  agentComposer: {
-                    put: {
-                      mutationOptions: {
-                        onSuccess: (composerState, variables, _onMutateResult, context) => {
-                          context.client.setQueryData(
-                            consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-                              {
-                                input: {
-                                  params: variables.params,
-                                },
-                              },
-                            ),
-                            composerState,
-                          )
-                        },
-                      },
-                    },
-                    copyFromRoster: {
-                      post: {
-                        mutationOptions: {
-                          onSuccess: (composerState, variables, _onMutateResult, context) => {
-                            context.client.setQueryData(
-                              consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-                                {
-                                  input: {
-                                    params: variables.params,
-                                  },
-                                },
-                              ),
-                              composerState,
-                            )
-                          },
-                        },
-                      },
-                    },
-                    saveToRoster: {
-                      post: {
-                        mutationOptions: {
-                          onSuccess: (composerState, variables, _onMutateResult, context) => {
-                            context.client.setQueryData(
-                              consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-                                {
-                                  input: {
-                                    params: variables.params,
-                                  },
-                                },
-                              ),
-                              composerState,
-                            )
-                            context.client.invalidateQueries({
-                              queryKey: consoleQuery.agent.get.key(),
-                            })
-                            context.client.invalidateQueries({
-                              queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                            })
-
-                            const agentId =
-                              composerState.binding?.binding_type === 'roster_agent'
-                                ? composerState.binding.agent_id
-                                : undefined
-                            if (agentId) {
-                              context.client.invalidateQueries({
-                                queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-                                  input: {
-                                    params: {
-                                      agent_id: agentId,
-                                    },
-                                  },
-                                }),
-                              })
-                            }
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      snippets: {
-        bySnippetId: {
-          workflows: {
-            draft: {
-              nodes: {
-                byNodeId: {
-                  agentComposer: {
-                    put: {
-                      mutationOptions: {
-                        onSuccess: (composerState, variables, _onMutateResult, context) => {
-                          context.client.setQueryData(
-                            consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-                              {
-                                input: {
-                                  params: variables.params,
-                                },
-                              },
-                            ),
-                            composerState,
-                          )
-                        },
-                      },
-                    },
-                    copyFromRoster: {
-                      post: {
-                        mutationOptions: {
-                          onSuccess: (composerState, variables, _onMutateResult, context) => {
-                            context.client.setQueryData(
-                              consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-                                {
-                                  input: {
-                                    params: variables.params,
-                                  },
-                                },
-                              ),
-                              composerState,
-                            )
-                          },
-                        },
-                      },
-                    },
-                    saveToRoster: {
-                      post: {
-                        mutationOptions: {
-                          onSuccess: (composerState, variables, _onMutateResult, context) => {
-                            context.client.setQueryData(
-                              consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
-                                {
-                                  input: {
-                                    params: variables.params,
-                                  },
-                                },
-                              ),
-                              composerState,
-                            )
-                            context.client.invalidateQueries({
-                              queryKey: consoleQuery.agent.get.key(),
-                            })
-                            context.client.invalidateQueries({
-                              queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                            })
-
-                            const agentId =
-                              composerState.binding?.binding_type === 'roster_agent'
-                                ? composerState.binding.agent_id
-                                : undefined
-                            if (agentId) {
-                              context.client.invalidateQueries({
-                                queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-                                  input: {
-                                    params: {
-                                      agent_id: agentId,
-                                    },
-                                  },
-                                }),
-                              })
-                            }
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
       agent: {
         post: {
           mutationOptions: {
             onSuccess: (_createdAgent, _variables, _onMutateResult, context) => {
               context.client.invalidateQueries({
                 queryKey: consoleQuery.agent.get.key(),
-              })
-              context.client.invalidateQueries({
-                queryKey: consoleQuery.agent.inviteOptions.get.key(),
               })
             },
           },
@@ -608,87 +428,6 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
                 if (error instanceof Response && error.status === 404) return false
 
                 return failureCount < 3
-              },
-            },
-          },
-          copy: {
-            post: {
-              mutationOptions: {
-                onSuccess: (copiedAgent, _variables, _onMutateResult, context) => {
-                  context.client.setQueryData(
-                    consoleQuery.agent.byAgentId.get.queryKey({
-                      input: {
-                        params: {
-                          agent_id: copiedAgent.id,
-                        },
-                      },
-                    }),
-                    copiedAgent,
-                  )
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.agent.get.key(),
-                  })
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                  })
-                },
-              },
-            },
-          },
-          put: {
-            mutationOptions: {
-              onSuccess: (updatedAgent, variables, _onMutateResult, context) => {
-                context.client.setQueriesData(
-                  {
-                    queryKey: consoleQuery.agent.get.key({ type: 'query' }),
-                  },
-                  (oldList: AgentAppPagination | undefined) => {
-                    if (!oldList?.data.some((item) => item.id === updatedAgent.id)) return oldList
-
-                    return {
-                      ...oldList,
-                      data: oldList.data.map((item) =>
-                        item.id === updatedAgent.id ? updatedAgent : item,
-                      ),
-                    }
-                  },
-                )
-                context.client.setQueriesData(
-                  {
-                    queryKey: consoleQuery.agent.get.key({ type: 'infinite' }),
-                  },
-                  (oldList: InfiniteData<AgentAppPagination, unknown> | undefined) => {
-                    if (
-                      !oldList?.pages.some((page) =>
-                        page.data.some((item) => item.id === updatedAgent.id),
-                      )
-                    )
-                      return oldList
-
-                    return {
-                      ...oldList,
-                      pages: oldList.pages.map((page) => ({
-                        ...page,
-                        data: page.data.map((item) =>
-                          item.id === updatedAgent.id ? updatedAgent : item,
-                        ),
-                      })),
-                    }
-                  },
-                )
-                context.client.setQueryData(
-                  consoleQuery.agent.byAgentId.get.queryKey({
-                    input: {
-                      params: {
-                        agent_id: variables.params.agent_id,
-                      },
-                    },
-                  }),
-                  updatedAgent,
-                )
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                })
               },
             },
           },
@@ -729,14 +468,6 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
                   context.client.invalidateQueries({
                     queryKey: consoleQuery.agent.get.key(),
                   })
-                  if (variables.body.save_strategy !== 'save_as_new_version') return
-
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                  })
-                  context.client.removeQueries({
-                    queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                  })
                 },
               },
             },
@@ -745,7 +476,9 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
             post: {
               mutationOptions: {
                 onSuccess: (publishResult, variables, _onMutateResult, context) => {
-                  context.client.setQueryData<AgentAppComposerResponse>(
+                  // The publish response is snapshot metadata, not the composer
+                  // document, so we merge it into the cached composer state.
+                  context.client.setQueryData<ComposerResponse>(
                     consoleQuery.agent.byAgentId.composer.get.queryKey({
                       input: {
                         params: {
@@ -758,27 +491,17 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
 
                       return {
                         ...composerState,
-                        active_config_is_published: true,
-                        active_config_snapshot: publishResult.active_config_snapshot,
-                        agent: {
-                          ...composerState.agent,
-                          active_config_snapshot_id: publishResult.active_config_snapshot_id,
+                        active_config_is_published: publishResult.published,
+                        active_config_snapshot: {
+                          ...(composerState.active_config_snapshot ?? {}),
+                          id: publishResult.snapshot_id,
+                          version: publishResult.version,
                         },
-                        draft:
-                          publishResult.draft === undefined
-                            ? composerState.draft
-                            : publishResult.draft,
                       }
                     },
                   )
                   context.client.invalidateQueries({
                     queryKey: consoleQuery.agent.get.key(),
-                  })
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.agent.inviteOptions.get.key(),
-                  })
-                  context.client.removeQueries({
-                    queryKey: consoleQuery.agent.inviteOptions.get.key(),
                   })
                 },
               },
@@ -791,14 +514,13 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
                   {
                     queryKey: consoleQuery.agent.get.key({ type: 'query' }),
                   },
-                  (oldList: AgentAppPagination | undefined) => {
+                  (oldList: RosterAgentListResponse | undefined) => {
                     if (!oldList?.data.some((item) => item.id === variables.params.agent_id))
                       return oldList
 
                     return {
                       ...oldList,
                       data: oldList.data.filter((item) => item.id !== variables.params.agent_id),
-                      total: Math.max(0, oldList.total - 1),
                     }
                   },
                 )
@@ -806,7 +528,7 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
                   {
                     queryKey: consoleQuery.agent.get.key({ type: 'infinite' }),
                   },
-                  (oldList: InfiniteData<AgentAppPagination, unknown> | undefined) => {
+                  (oldList: InfiniteData<RosterAgentListResponse, unknown> | undefined) => {
                     if (
                       !oldList?.pages.some((page) =>
                         page.data.some((item) => item.id === variables.params.agent_id),
@@ -816,24 +538,15 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
 
                     return {
                       ...oldList,
-                      pages: oldList.pages.map((page) => {
-                        const total = Math.max(0, page.total - 1)
-
-                        return {
-                          ...page,
-                          data: page.data.filter((item) => item.id !== variables.params.agent_id),
-                          has_more: page.page * page.limit < total,
-                          total,
-                        }
-                      }),
+                      pages: oldList.pages.map((page) => ({
+                        ...page,
+                        data: page.data.filter((item) => item.id !== variables.params.agent_id),
+                      })),
                     }
                   },
                 )
                 context.client.invalidateQueries({
                   queryKey: consoleQuery.agent.get.key(),
-                })
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.agent.inviteOptions.get.key(),
                 })
               },
             },
