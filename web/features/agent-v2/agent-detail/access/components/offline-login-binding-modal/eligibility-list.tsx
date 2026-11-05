@@ -122,7 +122,7 @@ export function EligibilityList({ appId, enabled }: OfflineLoginBindingEligibili
 
   return (
     <div className="flex flex-col gap-3" data-testid="eligibility-list">
-      <div className="system-sm-semibold text-text-primary">
+      <div className="text-xs font-semibold text-text-tertiary">
         {t(($) => $['overview.triggerInfo.loginBinding.eligibility.title'], {
           ns: 'appOverview',
         })}{' '}
@@ -154,12 +154,12 @@ export function EligibilityList({ appId, enabled }: OfflineLoginBindingEligibili
       <AlertDialog open={revokeRow !== null} onOpenChange={(open) => !open && setRevokeRow(null)}>
         <AlertDialogContent>
           <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+            <AlertDialogTitle className="w-full truncate system-md-semibold text-text-primary">
               {t(($) => $['agentDetail.access.serviceApi.loginBinding.revokeConfirmTitle'], {
                 ns: 'agentV2',
               })}
             </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+            <AlertDialogDescription className="w-full system-sm-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
               {t(($) => $['agentDetail.access.serviceApi.loginBinding.revokeConfirmDesc'], {
                 ns: 'agentV2',
                 domain: revokeRow?.registered_domain ?? '',

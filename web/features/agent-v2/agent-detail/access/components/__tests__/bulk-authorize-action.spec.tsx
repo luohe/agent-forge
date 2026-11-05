@@ -2,7 +2,7 @@ import type { BulkAuthorizeResult } from '@/service/bulk-login-binding'
 import { toast } from '@langgenius/dify-ui/toast'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ScopeBulkAuthorizeButton } from '../scope-bulk-authorize-button'
+import { BulkAuthorizeAction } from '../openapi-authorization-modal/bulk-authorize-action'
 
 const mockMutateAsync = vi.fn()
 
@@ -35,14 +35,14 @@ const resultOf = (overrides: Partial<BulkAuthorizeResult> = {}): BulkAuthorizeRe
   ...overrides,
 })
 
-const renderButton = () => render(<ScopeBulkAuthorizeButton appId="app-1" kind="service_api" />)
+const renderAction = () => render(<BulkAuthorizeAction appId="app-1" kind="service_api" />)
 
-describe('ScopeBulkAuthorizeButton', () => {
+describe('BulkAuthorizeAction', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('全成功 → 成功 toast,不展开失败行列表', async () => {
     mockMutateAsync.mockResolvedValue(resultOf())
-    renderButton()
+    renderAction()
 
     await userEvent.click(screen.getByRole('button', { name: BUTTON_LABEL }))
 
@@ -72,7 +72,7 @@ describe('ScopeBulkAuthorizeButton', () => {
         ],
       }),
     )
-    renderButton()
+    renderAction()
 
     await userEvent.click(screen.getByRole('button', { name: BUTTON_LABEL }))
 
@@ -93,7 +93,7 @@ describe('ScopeBulkAuthorizeButton', () => {
         status: 400,
       }),
     )
-    renderButton()
+    renderAction()
 
     await userEvent.click(screen.getByRole('button', { name: BUTTON_LABEL }))
 
@@ -105,7 +105,7 @@ describe('ScopeBulkAuthorizeButton', () => {
 
   it('非 Response 错误 → error toast 兜底文案', async () => {
     mockMutateAsync.mockRejectedValue(new Error('boom'))
-    renderButton()
+    renderAction()
 
     await userEvent.click(screen.getByRole('button', { name: BUTTON_LABEL }))
 

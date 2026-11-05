@@ -10,9 +10,7 @@ import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/client'
 import { accessSurfaceActionClassName, AccessSurfaceCard } from './access-surface-card'
 import { AgentApiKeyModal } from './agent-api-key-modal'
-import { OfflineLoginBindingModal } from './offline-login-binding-modal'
-import { RemoteApiKeysButton } from './remote-api-keys-modal'
-import { ScopeBulkAuthorizeButton } from './scope-bulk-authorize-button'
+import { OpenApiAuthorizationButton } from './openapi-authorization-modal'
 
 type ServiceApiAccessCardProps = {
   agent: AgentAppDetailResponse | undefined
@@ -26,7 +24,6 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
   const docLink = useDocLink()
   const queryClient = useQueryClient()
   const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
-  const [loginBindingModalOpen, setLoginBindingModalOpen] = useState(false)
   const appId = agent?.app_id ?? null
   const apiKeysQueryOptions = consoleQuery.apps.byResourceId.apiKeys.get.queryOptions({
     input: {
@@ -90,18 +87,6 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
         copyLabel={t(($) => $['agentDetail.access.copyServiceEndpoint'])}
         disabled={isLoading || !appId}
         busy={toggleServiceApiMutation.isPending}
-        endpointActions={
-          <Button
-            variant="ghost"
-            size="small"
-            className="size-6 shrink-0 px-0 text-text-tertiary hover:text-text-secondary"
-            aria-label={t(($) => $['agentDetail.access.serviceApi.actions.loginBinding'])}
-            disabled={!appId}
-            onClick={() => setLoginBindingModalOpen(true)}
-          >
-            <span aria-hidden className="i-ri-edit-line size-4" />
-          </Button>
-        }
       >
         <Button
           variant="secondary"
@@ -126,9 +111,8 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
           <span aria-hidden className="i-ri-book-open-line size-4" />
           {t(($) => $['agentDetail.access.serviceApi.actions.apiReference'])}
         </a>
-        {appId && <ScopeBulkAuthorizeButton appId={appId} kind="service_api" />}
         {appId && (
-          <RemoteApiKeysButton
+          <OpenApiAuthorizationButton
             appId={appId}
             kind="service_api"
             apiBaseUrl={agent?.api_base_url ?? undefined}
@@ -138,14 +122,6 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
 
       {appId && (
         <AgentApiKeyModal appId={appId} open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen} />
-      )}
-
-      {appId && (
-        <OfflineLoginBindingModal
-          appId={appId}
-          open={loginBindingModalOpen}
-          onOpenChange={setLoginBindingModalOpen}
-        />
       )}
     </>
   )

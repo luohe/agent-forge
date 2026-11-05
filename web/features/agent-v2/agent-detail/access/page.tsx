@@ -6,8 +6,7 @@ import { useTranslation } from 'react-i18next'
 import TriggerCard from '@/app/components/app/overview/trigger-card'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
-import { RemoteApiKeysButton } from './components/remote-api-keys-modal'
-import { ScopeBulkAuthorizeButton } from './components/scope-bulk-authorize-button'
+import { OpenApiAuthorizationButton } from './components/openapi-authorization-modal'
 import { ServiceApiAccessCard } from './components/service-api-access-card'
 import { WebAppAccessCard } from './components/web-app-access-card'
 
@@ -59,7 +58,7 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
               isLoading={agentQuery.isPending}
             />
             {agentQuery.data?.app_id && (
-              // v3.5 (决策 12 / C5): trigger scope 的一键授权与远程通路入口经
+              // v3.5 (决策 12 / C5) + 授权中心收敛: trigger scope 的授权入口经
               // TriggerCard 的可选 footerActions 插槽进卡内操作区;TriggerCard 是
               // overview 共享组件,插槽不传时行为不变。
               <TriggerCard
@@ -67,14 +66,11 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
                 appId={agentQuery.data.app_id}
                 variant="surface"
                 footerActions={
-                  <>
-                    <ScopeBulkAuthorizeButton appId={agentQuery.data.app_id} kind="trigger" />
-                    <RemoteApiKeysButton
-                      appId={agentQuery.data.app_id}
-                      kind="trigger"
-                      apiBaseUrl={agentQuery.data.api_base_url ?? undefined}
-                    />
-                  </>
+                  <OpenApiAuthorizationButton
+                    appId={agentQuery.data.app_id}
+                    kind="trigger"
+                    apiBaseUrl={agentQuery.data.api_base_url ?? undefined}
+                  />
                 }
               />
             )}

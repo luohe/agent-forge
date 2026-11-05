@@ -26,6 +26,16 @@ const ABOUT_TO_EXPIRE_THRESHOLD_SECONDS = 24 * SECONDS_PER_HOUR
 
 const utcNowSeconds = () => Math.floor(Date.now() / 1000)
 
+/**
+ * 「仍有效」的授权 = 未撤销、未过期、且剩余时间 > 0。
+ * 计数类 UI (如按入口管理的 N/N 已授权) 必须用它,与徽标分类同一语义,避免
+ * revoked/expired binding 仍被 current_binding 非空判定计入「已授权」。
+ */
+export const isLoginBindingUsable = (binding: TriggerLoginBindingEntity): boolean => {
+  if (binding.status === 'revoked' || binding.status === 'expired') return false
+  return binding.effective_expires_at > utcNowSeconds()
+}
+
 export const resolveBindingBadge = (binding: TriggerLoginBindingEntity): BindingBadgeState => {
   if (binding.status === 'revoked') return { tone: 'gray', key: 'revoked' }
   if (binding.status === 'expired') return { tone: 'red', key: 'expired' }
