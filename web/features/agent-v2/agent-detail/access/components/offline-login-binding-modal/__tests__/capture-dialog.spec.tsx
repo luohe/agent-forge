@@ -410,6 +410,23 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
     // 同时 follow_cookie input 是 disabled 状态
     expect(screen.getByTestId('policy-follow-cookie')).toBeDisabled()
   })
+
+  // 缺陷修复(ttl-floor): exchange + 全 session cookie (preview natural_ttl=null) →
+  // 与 forward 统一语义, follow_cookie 禁用并显示"无法预知"文案
+  it('exchange + natural_ttl=null → follow_cookie radio is disabled with unknown-lifetime hint', async () => {
+    const row = buildRow({ declaration_type: 'exchange' })
+    resolvePreview({
+      capture_source: 'exchange',
+      cookie_natural_ttl_seconds: null,
+      cookie_natural_expires_at: null,
+    })
+    render(<CaptureDialog appId="a-1" row={row} open onClose={() => {}} />)
+    await waitFor(() => {
+      expect(screen.getByTestId('policy-follow-cookie')).toBeDisabled()
+    })
+    expect(screen.getByTestId('follow-cookie-disabled-hint')).toBeInTheDocument()
+    expect(screen.getByTestId('capture-dialog-forward-lifetime-unknown')).toBeInTheDocument()
+  })
 })
 
 describe('CaptureDialog recapture branch', () => {

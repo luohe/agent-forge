@@ -244,17 +244,16 @@ export function CaptureDialog({ appId, row, open, onClose }: CaptureDialogProps)
     customDaysNumber >= 1 &&
     customDaysNumber <= MAX_CUSTOM_DAYS
 
-  // follow_cookie 禁用条件(决策 B):仅 forward 声明 + natural_ttl=null
-  // (cookie 自然寿命不可知,follow_cookie 等价于"跟随一个未知量")时禁用。
-  // exchange 行不禁用 — 服务端捕获层对 session cookie 恒有 fallback 寿命。
+  // follow_cookie 禁用条件(决策 B + 缺陷修复 ttl-floor):natural_ttl=null
+  // (cookie 自然寿命不可知,follow_cookie 等价于"跟随一个未知量")时禁用,
+  // forward 与 exchange 统一 — exchange 无 Expires 的 session cookie 现在同样
+  // 以 natural=null 上报(服务端不再以 1h 兜底值定格)。
   // create 和 recapture 都依赖 preview,只有 preview.state === 'ready' 才能判定;
   // 还没拿到数据时 natural_ttl=null 是"未知"而不是"确知没有",不能据此禁用
   // (否则 dialog 一打开就先触发 auto-reset,preview ready 后状态错乱)。
-  const isForwardDeclaration = row?.declaration_type === 'forward'
   const previewValueForDisable = preview.state === 'ready' ? preview.value : null
   const naturalTtlForDisable = previewValueForDisable?.cookie_natural_ttl_seconds ?? null
-  const followCookieDisabled =
-    previewValueForDisable !== null && isForwardDeclaration && naturalTtlForDisable === null
+  const followCookieDisabled = previewValueForDisable !== null && naturalTtlForDisable === null
 
   // 防御性 auto-reset:如果用户已选 follow_cookie 而条件变成 disabled(例如 dialog
   // 初次打开时 current_binding.user_expires_policy === 'follow_cookie' 且 forward
@@ -503,8 +502,9 @@ export function CaptureDialog({ appId, row, open, onClose }: CaptureDialogProps)
             </div>
           )}
 
-          {/* forward 但拿不到自然寿命 (no JWT exp, no default) → 决策 B 退化分支 */}
-          {previewReady !== null && isForward && naturalExpiresAt == null && (
+          {/* 拿不到自然寿命 (forward 无 JWT exp / exchange 全 session cookie) →
+              决策 B 退化分支(缺陷修复 ttl-floor 后与 forward 统一), follow_cookie 禁用 */}
+          {previewReady !== null && naturalExpiresAt == null && (
             <div
               className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
               data-testid="capture-dialog-forward-lifetime-unknown"
