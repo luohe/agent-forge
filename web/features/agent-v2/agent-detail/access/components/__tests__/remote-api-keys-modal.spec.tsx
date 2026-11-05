@@ -79,11 +79,10 @@ describe('RemoteApiKeysButton + 管理弹窗', () => {
 
     const dialog = await openModal()
     expect(within(dialog).getByText('ci-refresh')).toBeInTheDocument()
-    expect(within(dialog).getByText('olb-Ab3d…****')).toBeInTheDocument()
-    // mask 后的 key 不再是可复制的“唯一”内容:行内直接给出 scope 请求链接。
+    // URL 里已内嵌 api_token.id 作为凭证,行内不再展示 mask 后的 token。
     expect(
       within(dialog).getByText(
-        /https:\/\/api\.dify\.example\.com\/v1\/login-bindings\/manage\/service-api\/bulk-authorize/,
+        /https:\/\/api\.dify\.example\.com\/v1\/login-bindings\/key-1\/service-api/,
       ),
     ).toBeInTheDocument()
     expect(
@@ -115,8 +114,8 @@ describe('RemoteApiKeysButton + 管理弹窗', () => {
     expect(mockDeleteAsync).toHaveBeenCalledWith({ appId: 'app-1', apiKeyId: 'key-1' })
   })
 
-  it('生成:输入 name → create → 一次性 token + 按 kind 定制 curl 样例', async () => {
-    mockCreateAsync.mockResolvedValue(olbKey({ token: 'olb-secret-full-token' }))
+  it('生成:输入 name → create → 内嵌凭证的 URL + 按 kind 定制 curl 样例', async () => {
+    mockCreateAsync.mockResolvedValue(olbKey({ id: 'created-1', token: 'olb-secret-full-token' }))
     renderButton('trigger')
 
     await openModal()
@@ -136,12 +135,12 @@ describe('RemoteApiKeysButton + 管理弹窗', () => {
     await userEvent.click(within(generateDialog!).getByRole('button', { name: CREATE_LABEL }))
 
     expect(mockCreateAsync).toHaveBeenCalledWith({ appId: 'app-1', name: 'ci-refresh' })
-    expect((await screen.findAllByText(/olb-secret-full-token/)).length).toBeGreaterThan(0)
+    // webhook 式 URL 凭证:创建响应的 id 成为 URL 上的凭证,原始 token 不再展示;
+    // URL 同时出现在主显示区与 curl 样例中。
+    expect(screen.queryByText(/olb-secret-full-token/)).not.toBeInTheDocument()
     expect(
-      screen.getByText(
-        /https:\/\/api\.dify\.example\.com\/v1\/login-bindings\/manage\/triggers\/bulk-authorize/,
-      ),
-    ).toBeInTheDocument()
+      (await screen.findAllByText(/\/v1\/login-bindings\/created-1\/triggers/)).length,
+    ).toBeGreaterThanOrEqual(2)
     expect(
       screen.getByText('agentV2.agentDetail.access.remoteApiKeys.onceOnlyTip'),
     ).toBeInTheDocument()

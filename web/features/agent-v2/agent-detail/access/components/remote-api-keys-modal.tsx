@@ -57,7 +57,12 @@ export function RemoteApiKeysButton({ appId, kind, apiBaseUrl }: RemoteApiKeysBu
         {t(($) => $['agentDetail.access.remoteApiKeys.title'])}
       </Button>
       {open && (
-        <RemoteApiKeysModal appId={appId} kind={kind} apiBaseUrl={apiBaseUrl} onOpenChange={setOpen} />
+        <RemoteApiKeysModal
+          appId={appId}
+          kind={kind}
+          apiBaseUrl={apiBaseUrl}
+          onOpenChange={setOpen}
+        />
       )}
     </>
   )
@@ -85,9 +90,6 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
   const olbKeys = olbKeysQuery.data ?? []
   const isBusy = deleteOlbKey.isPending
   const atLimit = olbKeys.length >= OLB_API_KEY_LIMIT
-  // scope 级端点对每把 key 相同:行内直接给“可复用的请求链接”(mask 后的 key
-  // 本身不可再被调用,只留作辨识)。
-  const requestUrl = scopeBulkAuthorizeUrl(apiBaseUrl, kind)
 
   async function handleDelete() {
     if (!keyToDelete) return
@@ -114,7 +116,7 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
       <Dialog open onOpenChange={handleOpenChange}>
         <DialogContent className="flex w-full max-w-[720px]! flex-col overflow-hidden px-8">
           <DialogCloseButton />
-          <DialogTitle className="title-2xl-semi-bold flex items-center gap-2 text-text-primary">
+          <DialogTitle className="flex items-center gap-2 title-2xl-semi-bold text-text-primary">
             {t(($) => $['agentDetail.access.remoteApiKeys.title'])}
             <span className="rounded-md bg-components-badge-bg-gray-soft px-1.5 code-xs-regular text-text-tertiary">
               {`${olbKeys.length}/${OLB_API_KEY_LIMIT}`}
@@ -154,55 +156,55 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
             )}
             {olbKeysQuery.isSuccess && olbKeys.length > 0 && (
               <div className="max-h-[280px] overflow-auto">
-                {olbKeys.map((key) => (
-                  <div
-                    key={key.id}
-                    className="flex min-h-9 items-center gap-3 border-b border-divider-regular py-1.5 text-sm font-normal text-text-secondary last:border-b-0"
-                  >
-                    <div className="w-40 shrink-0 px-1">
-                      <div className="truncate">
-                        {key.name || t(($) => $['agentDetail.access.remoteApiKeys.unnamed'])}
+                {olbKeys.map((key) => {
+                  // webhook 式 path 凭证:api_token.id 内嵌于 URL 即凭证本身。
+                  const requestUrl = scopeBulkAuthorizeUrl(apiBaseUrl, kind, key.id)
+                  return (
+                    <div
+                      key={key.id}
+                      className="flex min-h-9 items-center gap-3 border-b border-divider-regular py-1.5 text-sm font-normal text-text-secondary last:border-b-0"
+                    >
+                      <div className="w-40 shrink-0 px-1">
+                        <div className="truncate">
+                          {key.name || t(($) => $['agentDetail.access.remoteApiKeys.unnamed'])}
+                        </div>
                       </div>
                       <div
-                        className="truncate font-mono system-xs-regular text-text-tertiary"
+                        className="min-w-0 flex-1 truncate px-1 font-mono system-xs-regular text-text-secondary"
+                        title={`POST ${requestUrl}`}
                         translate="no"
                       >
-                        {key.token}
+                        <span className="mr-1.5 font-sans font-medium text-text-tertiary">
+                          POST
+                        </span>
+                        {requestUrl}
+                      </div>
+                      <div className="w-[180px] shrink-0 truncate px-1 system-xs-regular text-text-tertiary">
+                        {key.last_used_at
+                          ? t(($) => $['agentDetail.access.remoteApiKeys.lastUsed'], {
+                              time: formatTime(
+                                key.last_used_at,
+                                t(($) => $.dateTimeFormat, { ns: 'appLog' }),
+                              ),
+                            })
+                          : t(($) => $['agentDetail.access.remoteApiKeys.neverUsed'])}
+                      </div>
+                      <div className="flex shrink-0 gap-2 px-1">
+                        <CopyFeedback content={requestUrl} />
+                        <Button
+                          variant="ghost"
+                          size="small"
+                          className="size-6 px-0 text-text-tertiary hover:text-text-secondary"
+                          aria-label={tCommon(($) => $['operation.delete'])}
+                          disabled={isBusy}
+                          onClick={() => setKeyToDelete(key)}
+                        >
+                          <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                        </Button>
                       </div>
                     </div>
-                    <div
-                      className="min-w-0 flex-1 truncate px-1 font-mono system-xs-regular text-text-secondary"
-                      title={`POST ${requestUrl}`}
-                      translate="no"
-                    >
-                      <span className="mr-1.5 font-sans font-medium text-text-tertiary">POST</span>
-                      {requestUrl}
-                    </div>
-                    <div className="w-[180px] shrink-0 truncate px-1 system-xs-regular text-text-tertiary">
-                      {key.last_used_at
-                        ? t(($) => $['agentDetail.access.remoteApiKeys.lastUsed'], {
-                            time: formatTime(
-                              key.last_used_at,
-                              t(($) => $.dateTimeFormat, { ns: 'appLog' }),
-                            ),
-                          })
-                        : t(($) => $['agentDetail.access.remoteApiKeys.neverUsed'])}
-                    </div>
-                    <div className="flex shrink-0 gap-2 px-1">
-                      <CopyFeedback content={requestUrl} />
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        className="size-6 px-0 text-text-tertiary hover:text-text-secondary"
-                        aria-label={tCommon(($) => $['operation.delete'])}
-                        disabled={isBusy}
-                        onClick={() => setKeyToDelete(key)}
-                      >
-                        <span aria-hidden className="i-ri-delete-bin-line size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>

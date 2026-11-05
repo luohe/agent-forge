@@ -28,9 +28,10 @@ type GenerateOlbKeyModalProps = {
 }
 
 /**
- * 生成 olb- 管理用密钥 (决策 1/10):可选 name → create → 切到"一次性 token 展示视图"。
+ * 生成 olb- 管理用密钥 (决策 1/10):可选 name → create → 切到"调用 URL 展示视图"。
  *
- * 完整 token 只在 create 响应里出现一次:视图只渲染局部 state,不落 localStorage /
+ * v3.5 起凭证是 path 内嵌的 ``api_token.id`` (UUID):创建成功后直接展示完整调用 URL
+ * (webhook 式),token 本体不再出现在任何视图。视图只渲染局部 state,不落 localStorage /
  * query cache;关闭视图不删除已创建的 key(与 v2 AgentApiKeyGenerateModal 同语义)。
  */
 export function GenerateOlbKeyModal({
@@ -47,11 +48,10 @@ export function GenerateOlbKeyModal({
   const createOlbKey = useCreateOlbApiKey()
   const isCreating = createOlbKey.isPending
 
-  const curlSample = [
-    `curl -X POST '${scopeBulkAuthorizeUrl(apiBaseUrl, kind)}'`,
-    `  -H 'Authorization: Bearer ${createdKey?.token ?? '<olb-key>'}'`,
-    `  -H 'Cookie: <your-cookies>'`,
-  ].join(' \\\n')
+  const requestUrl = createdKey ? scopeBulkAuthorizeUrl(apiBaseUrl, kind, createdKey.id) : null
+  const curlSample = requestUrl
+    ? [`curl -X POST '${requestUrl}'`, `  -H 'Cookie: <your-cookies>'`].join(' \\\n')
+    : ''
 
   async function handleCreate() {
     try {
@@ -83,7 +83,7 @@ export function GenerateOlbKeyModal({
           {t(($) => $['agentDetail.access.remoteApiKeys.generateDescription'])}
         </DialogDescription>
 
-        {createdKey ? (
+        {createdKey && requestUrl ? (
           <>
             <div className="bg-components-badge-bg-warning-soft mt-4 rounded-lg px-3 py-2 system-xs-regular text-text-warning-secondary">
               {t(($) => $['agentDetail.access.remoteApiKeys.onceOnlyTip'])}
@@ -93,9 +93,9 @@ export function GenerateOlbKeyModal({
                 className="min-w-0 flex-1 truncate font-mono system-sm-medium text-text-secondary"
                 translate="no"
               >
-                {createdKey.token}
+                {requestUrl}
               </span>
-              <CopyFeedback content={createdKey.token} />
+              <CopyFeedback content={requestUrl} />
             </div>
             <div className="mt-4">
               <div className="system-xs-medium text-text-tertiary">

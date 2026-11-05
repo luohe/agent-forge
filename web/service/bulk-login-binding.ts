@@ -83,21 +83,19 @@ const SCOPE_SLUG: Record<BulkAuthorizeScopeKind, string> = {
 }
 
 /**
- * `olb-` key 远程一键授权的 service-api 端点路由段 (v3.5 决策 1/10)。
+ * `olb-` key 远程一键授权的调用 URL (v3.5,webhook 式 path 凭证)。
  *
- * 与 console 侧批量授权是同一 scope 的两个 surface:这里的版本前缀 `/v1` 由
- * `app.api_base_url` 提供,故路径只拼路由段 — 别再叠加 `/v1`。
+ * `keyId` 是 `api_token.id` (UUIDv4),path 内嵌即凭证 — 与 `triggers/webhook/<id>`
+ * 属于同一种"URL 即凭证"模式,token 本体不再出现在 URL 上。service-api 侧
+ * `login-bindings` 域只有这一种 UUID 形态,`<scope>` 段已完成场景区分,无需中间资源段。
+ * 版本前缀 `/v1` 由 `app.api_base_url` 提供,故这里只拼路由段。
  */
-export const SCOPE_BULK_AUTHORIZE_PATH: Record<BulkAuthorizeScopeKind, string> = {
-  service_api: `/login-bindings/manage/${SCOPE_SLUG.service_api}/bulk-authorize`,
-  trigger: `/login-bindings/manage/${SCOPE_SLUG.trigger}/bulk-authorize`,
-}
-
-/** 拼远程一键授权完整 URL;`apiBaseUrl` 缺省时留占位符,供样例展示。 */
 export const scopeBulkAuthorizeUrl = (
   apiBaseUrl: string | undefined,
   kind: BulkAuthorizeScopeKind,
-) => `${(apiBaseUrl || '<api-base-url>').replace(/\/$/, '')}${SCOPE_BULK_AUTHORIZE_PATH[kind]}`
+  keyId: string,
+) =>
+  `${(apiBaseUrl || '<api-base-url>').replace(/\/$/, '')}/login-bindings/${keyId}/${SCOPE_SLUG[kind]}`
 
 export type ScopeBulkAuthorizeArgs = { appId: string; kind: BulkAuthorizeScopeKind }
 

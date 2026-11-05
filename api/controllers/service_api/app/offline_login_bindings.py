@@ -1,25 +1,29 @@
-"""POST /v1/login-bindings/manage/{service-api,triggers}/bulk-authorize — 远程按 scope 一键授权 (v3.5)。
+"""POST /v1/login-bindings/<api_token_id>/<scope> — 远程按 scope 一键授权 (v3.5)。
 
-凭证: ``olb-{24}`` (决策 1),``Authorization: Bearer`` header 携带,**不走
-``ApiTokenCache``** — 60 次/分/App 调用频率下 DB 压力可接受,删除 key 立即生效。
+凭证: ``api_token.id`` (UUIDv4) — path 内嵌,与 webhook URL 模式一致 (``/triggers/webhook/<webhook_id>``);
+token 本体不再出现在 URL 上,``Authorization: Bearer`` header 链路下线 (决策 1 调整)。
+service-api 域下 ``login-bindings`` 仅此一种 UUID 形态(绑定 CRUD 均在 console 侧),
+故 UUID 无歧义,不再额外加资源段。
+**不走 ``ApiTokenCache``** — 60 次/分/App 调用频率下 DB 压力可接受,删除 key 立即生效。
 
 v3.5 方向调整:``app_login_binding_bulk_config.selections`` 设置链路整体下线,
 items 由 server 按 scope 从当前 eligibility 实时展开 (``scope_bulk_items``),
 与 console 按钮端点共享同一展开模块。
+
+URL 例: ``POST …/v1/login-bindings/<uuid>/service-api``;scope 仅取 ``service-api`` / ``triggers``。
 
 输入:
 - ``Cookie:`` header (决策 2) — cookies 仅本调用栈存活,不落 log / PG / Redis (B5.6 红线);
 - **无 request body**。
 
 错误契约(决策 1/3/9/10/11,wire code 由类名 snake_case 推导,不复用 ``*Error`` 后缀):
-- ``401 forbidden_token_type`` — token 存在但 type != offline_login_binding
-- ``400 invalid_param`` — Cookie 头空 / scope 下无可授权行
+- ``400 invalid_param`` — Cookie 头空 / scope 下无可授权行 / 未知 scope slug
 - ``403 forbidden_operator`` — token 无 ``created_by`` 或 owner Account 不存在 (决策 11)
 - ``429 rate_limit_exceeded`` — 60 次/分/App 超顶,带 ``Retry-After: 60``
-- ``401 unauthorized`` — Bearer 缺失 / 非法 / token 不存在(werkzeug 默认形态)
+- ``401 unauthorized`` — ``api_token_id`` 不存在或非 olb 类型(werkzeug 默认形态)
 
 审计日志: 一行 ``event=remote_bulk_authorize`` + 结构化 metadata (tenant_id /
-app_id / api_token_id_prefix = token[:12] / operator_account_id / counts /
+app_id / api_token_id_prefix = id[:12] / operator_account_id / counts /
 duration_ms / result),不落完整 token / cookies / items (PRD US-8 / B5.6)。
 """
 
@@ -28,7 +32,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from flask import request
 from flask_restx import Resource
@@ -39,7 +43,6 @@ from werkzeug.exceptions import Unauthorized
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     ForbiddenOperator,
-    ForbiddenTokenType,
     InvalidParam,
     RateLimitExceeded,
 )
@@ -66,25 +69,20 @@ _RATE_LIMIT_WINDOW_SECONDS = 60
 _RATE_LIMIT_KEY_TTL_SECONDS = 120
 
 
-def _validate_olb_token(*, session: Session) -> ApiToken:
-    """直查 DB (不走 ApiTokenCache) — 低频路径下 DB 压力可接受,删除立即可见。
+def _validate_olb_key_by_id(*, api_token_id: UUID, session: Session) -> ApiToken:
+    """按 path 内 ``api_token.id`` 直查 DB (不走 ApiTokenCache) — 删除立即可见。
 
-    Bearer 形态缺失/非法 → ``Unauthorized`` (werkzeug 默认 401);token 不存在 →
-    ``Unauthorized``;token 类型非 olb → ``ForbiddenTokenType`` (401
-    ``forbidden_token_type``,决策 1)。
+    id 不存在或类型不是 ``offline_login_binding`` → ``Unauthorized`` (werkzeug
+    默认 401);外部不再区分 ``forbidden_token_type``,统一 401 语义。
     """
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or " " not in auth_header:
-        raise Unauthorized("Authorization header must be provided and start with 'Bearer'")
-    scheme, token = auth_header.split(None, 1)
-    if scheme.lower() != "bearer":
-        raise Unauthorized("Authorization scheme must be 'Bearer'")
-    api_token = session.scalar(select(ApiToken).where(ApiToken.token == token).limit(1))
+    api_token = session.scalar(
+        select(ApiToken)
+        .where(ApiToken.id == str(api_token_id), ApiToken.type == ApiTokenType.OFFLINE_LOGIN_BINDING)
+        .limit(1)
+    )
     if api_token is None:
-        raise Unauthorized("Invalid API token")
-    if api_token.type != ApiTokenType.OFFLINE_LOGIN_BINDING:
-        raise ForbiddenTokenType()
-    record_token_usage(token, "offline_login_binding")
+        raise Unauthorized("Invalid management key id")
+    record_token_usage(api_token.token, "offline_login_binding")
     return api_token
 
 
@@ -169,11 +167,13 @@ def _serialize_remote_bulk_result(result: BulkAuthorizeResult) -> dict[str, Any]
     }
 
 
-def _run_remote_bulk_authorize(*, scope_type: OfflineLoginBindingScope) -> tuple[dict[str, Any], int]:
+def _run_remote_bulk_authorize(
+    *, api_token_id: UUID, scope_type: OfflineLoginBindingScope
+) -> tuple[dict[str, Any], int]:
     """两个 scope 远程端点共享的 thin handler。"""
     started = time.monotonic()
     with session_factory.create_session() as session:
-        api_token = _validate_olb_token(session=session)  # 401 forbidden_token_type
+        api_token = _validate_olb_key_by_id(api_token_id=api_token_id, session=session)
         app_model = _load_app(api_token=api_token, session=session)
         _check_rate_limit(app_id=app_model.id)  # 429 + Retry-After
 
@@ -212,7 +212,7 @@ def _run_remote_bulk_authorize(*, scope_type: OfflineLoginBindingScope) -> tuple
         "duration_ms=%d result=%s",
         tenant_id,
         app_model.id,
-        api_token.token[:12],
+        str(api_token.id)[:12],
         account.id,
         scope_type.value,
         result.total_rows,
@@ -224,19 +224,22 @@ def _run_remote_bulk_authorize(*, scope_type: OfflineLoginBindingScope) -> tuple
     return _serialize_remote_bulk_result(result), 200
 
 
-@service_api_ns.route("/login-bindings/manage/service-api/bulk-authorize")
-class OfflineLoginBindingServiceApiBulkAuthorizeApi(Resource):
-    """远程一键授权 Service API 段 (v3.5) — 展开 eligibility → bulk_authorize。"""
-
-    @service_api_ns.doc("remote_bulk_authorize_service_api_login_bindings")
-    def post(self):
-        return _run_remote_bulk_authorize(scope_type=OfflineLoginBindingScope.SERVICE_API)
+_SCOPE_BY_SLUG: dict[str, OfflineLoginBindingScope] = {
+    "service-api": OfflineLoginBindingScope.SERVICE_API,
+    "triggers": OfflineLoginBindingScope.TRIGGER,
+}
 
 
-@service_api_ns.route("/login-bindings/manage/triggers/bulk-authorize")
-class OfflineLoginBindingTriggerBulkAuthorizeApi(Resource):
-    """远程一键授权全部 Trigger (v3.5) — 展开 eligibility → bulk_authorize。"""
+@service_api_ns.route("/login-bindings/<uuid:api_token_id>/<string:scope_slug>")
+class OfflineLoginBindingKeyBulkAuthorizeApi(Resource):
+    """远程一键授权 (v3.5) — ``api_token.id`` 作为 path 凭证 (webhook 模式)。
 
-    @service_api_ns.doc("remote_bulk_authorize_trigger_login_bindings")
-    def post(self):
-        return _run_remote_bulk_authorize(scope_type=OfflineLoginBindingScope.TRIGGER)
+    scope 段仅取 ``service-api`` / ``triggers``,其余 → ``400 invalid_param``。
+    """
+
+    @service_api_ns.doc("remote_bulk_authorize_login_bindings")
+    def post(self, api_token_id: UUID, scope_slug: str) -> tuple[dict[str, Any], int]:
+        scope_type = _SCOPE_BY_SLUG.get(scope_slug)
+        if scope_type is None:
+            raise InvalidParam(f"Unknown bulk-authorize scope: {scope_slug}")
+        return _run_remote_bulk_authorize(api_token_id=api_token_id, scope_type=scope_type)
