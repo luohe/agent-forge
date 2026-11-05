@@ -150,7 +150,7 @@
   "overview.triggerInfo.loginBinding.dialog.authorizeTitle": "Authorize login state → {{domain}}",
   "overview.triggerInfo.loginBinding.dialog.commonInfo": "Captures are encrypted with the trigger-scoped key and stored separately from this login session. They do not depend on the current cookie lifetime.",
   "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "Cookie obtained via exchange, natural lifetime: {{duration}} (until {{date}})",
-  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeHint": "Exchange runs server-side after authorization. The effective cookie lifetime is shown when the binding is created.",
+
   "overview.triggerInfo.loginBinding.dialog.expiryLabel": "Expiry",
   "overview.triggerInfo.loginBinding.dialog.followCookieDisabled": "Cookie natural lifetime unknown; please use custom days",
   "overview.triggerInfo.loginBinding.dialog.forwardLifetimeUnknown": "The natural cookie lifetime could not be determined until the capture completes.",

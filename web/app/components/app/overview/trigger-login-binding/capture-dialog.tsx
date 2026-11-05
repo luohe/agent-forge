@@ -247,9 +247,9 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
     customDaysNumber >= 1 &&
     customDaysNumber <= MAX_CUSTOM_DAYS
 
-  // follow_cookie 禁用条件收敛(决策 B + 决策 C):
-  // - forward + 无 JWT(natural_ttl=null)→ cookie 自然寿命不可知,follow_cookie 等价于"跟随一个未知量"
-  // - exchange + preview cookie_is_session=true → session cookie 无 Expires,自然寿命也不可知
+  // follow_cookie 禁用条件(决策 B):仅 forward 声明 + natural_ttl=null
+  // (cookie 自然寿命不可知,follow_cookie 等价于"跟随一个未知量")时禁用。
+  // exchange 行不禁用 — 服务端捕获层对 session cookie 恒有 fallback 寿命。
   // create 和 recapture 都依赖 preview,只有 preview.state === 'ready' 才能判定;
   // 还没拿到数据时 natural_ttl=null 是"未知"而不是"确知没有",不能据此禁用
   // (否则 dialog 一打开就先触发 auto-reset,preview ready 后状态错乱)。
@@ -257,14 +257,12 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
   const previewValueForDisable = preview.state === 'ready' ? preview.value : null
   const naturalTtlForDisable = previewValueForDisable?.cookie_natural_ttl_seconds ?? null
   const followCookieDisabled =
-    previewValueForDisable !== null &&
-    ((isForwardDeclaration && naturalTtlForDisable === null) ||
-      (!isForwardDeclaration && previewValueForDisable.cookie_is_session === true))
+    previewValueForDisable !== null && isForwardDeclaration && naturalTtlForDisable === null
 
   // 防御性 auto-reset:如果用户已选 follow_cookie 而条件变成 disabled(例如 dialog
-  // 初次打开时 current_binding.user_expires_policy === 'follow_cookie' 但后端返回
-  // cookie_is_session=true,或 forward 时浏览器 cookie 没有 JWT exp),把表单拉回
-  // custom_days 保持数据一致。UI 已 disabled,此 effect 仅同步两份状态。
+  // 初次打开时 current_binding.user_expires_policy === 'follow_cookie' 且 forward
+  // 浏览器 cookie 没有 JWT exp),把表单拉回 custom_days 保持数据一致。
+  // UI 已 disabled,此 effect 仅同步两份状态。
   React.useEffect(() => {
     if (followCookieDisabled && policy === 'follow_cookie') {
       // eslint-disable-next-line eslint-react/set-state-in-effect
@@ -522,17 +520,6 @@ export function CaptureDialog({ appId, triggerId, row, open, onClose }: CaptureD
             </div>
           )}
 
-          {/* exchange 全是 session cookie → 决策 C 退化分支 */}
-          {previewReady !== null && !isForward && previewReady.cookie_is_session === true && (
-            <div
-              className="rounded-md border border-divider-subtle bg-components-panel-bg p-3 system-xs-regular text-text-secondary"
-              data-testid="capture-dialog-exchange-hint"
-            >
-              {t(($) => $['overview.triggerInfo.loginBinding.dialog.exchangeLifetimeHint'], {
-                ns: 'appOverview',
-              })}
-            </div>
-          )}
 
           {isForward && (
             <div

@@ -97,12 +97,6 @@ export type OfflineLoginBindingPreviewResponse = {
   binding_id?: string
   cookie_natural_ttl_seconds: number | null
   cookie_natural_expires_at: number | null
-  /**
-   * 后端在 exchange 时探测到 session cookie(无 Expires / Max-Age)时置 true;
-   * 此时 `cookie_natural_ttl_seconds` 不可信,前端禁用 follow_cookie(决策 C)。
-   * forward / not-applicable 时为 null 或 false。
-   */
-  cookie_is_session?: boolean | null
   items_summary: { kind: string; name: string }[]
 }
 

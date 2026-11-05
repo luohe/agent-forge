@@ -150,7 +150,7 @@
   "overview.triggerInfo.loginBinding.dialog.authorizeTitle": "授权登录态 → {{domain}}",
   "overview.triggerInfo.loginBinding.dialog.commonInfo": "凭证使用触发器专用密钥加密保存,与本次浏览器登录解耦,不依赖当前 cookie 的自然寿命。",
   "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeGot": "已通过 exchange 获取 cookie,自然寿命 {{duration}}(至 {{date}})",
-  "overview.triggerInfo.loginBinding.dialog.exchangeLifetimeHint": "授权后服务端会执行 exchange,实际 cookie 寿命以创建时返回结果为准。",
+
   "overview.triggerInfo.loginBinding.dialog.expiryLabel": "过期时间",
   "overview.triggerInfo.loginBinding.dialog.followCookieDisabled": "Cookie 自然寿命无法预知,请改用自定义天数",
   "overview.triggerInfo.loginBinding.dialog.forwardLifetimeUnknown": "无法预知 cookie 自然寿命,以授权后服务端返回结果为准。",
