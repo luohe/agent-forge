@@ -3,13 +3,13 @@ from typing import Annotated
 
 import orjson
 import pytest
-from core.workflow.variable_pool_initializer import add_variables_to_pool
 from pydantic import BaseModel, Discriminator, Tag
 
 from core.helper import encrypter
-from core.workflow.system_variables import build_bootstrap_variables, build_system_variables
+from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID, SYSTEM_VARIABLE_NODE_ID
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import VariablePool
+from graphon.variables import build_segment, segment_to_variable
 from graphon.variables.segment_group import SegmentGroup
 from graphon.variables.segments import (
     ArrayAnySegment,
@@ -71,25 +71,32 @@ type SegmentUnion = Annotated[
 ]
 
 
+def _build_system_variables(**kwargs: object) -> list[Variable]:
+    values = {key: value for key, value in kwargs.items() if value is not None}
+    values.setdefault("files", [])
+    return [
+        segment_to_variable(segment=build_segment(value), selector=(SYSTEM_VARIABLE_NODE_ID, key), name=key)
+        for key, value in values.items()
+    ]
+
+
 def _build_variable_pool(
     *,
     system_variables: list[Variable] | None = None,
     environment_variables: list[Variable] | None = None,
 ) -> VariablePool:
     variable_pool = VariablePool()
-    add_variables_to_pool(
-        variable_pool,
-        build_bootstrap_variables(
-            system_variables=system_variables or [],
-            environment_variables=environment_variables or [],
-        ),
-    )
+    for variable in system_variables or []:
+        variable_pool.add(variable.selector, variable)
+    for variable in environment_variables or []:
+        variable = variable.model_copy(update={"selector": [ENVIRONMENT_VARIABLE_NODE_ID, variable.name]})
+        variable_pool.add(variable.selector, variable)
     return variable_pool
 
 
 def test_segment_group_to_text():
     variable_pool = _build_variable_pool(
-        system_variables=build_system_variables(user_id="fake-user-id"),
+        system_variables=_build_system_variables(user_id="fake-user-id"),
         environment_variables=[
             SecretVariable(name="secret_key", value="fake-secret-key"),
         ],
@@ -109,7 +116,7 @@ def test_segment_group_to_text():
 
 def test_convert_constant_to_segment_group():
     variable_pool = _build_variable_pool(
-        system_variables=build_system_variables(user_id="1", app_id="1", workflow_id="1"),
+        system_variables=_build_system_variables(user_id="1", app_id="1", workflow_id="1"),
     )
     template = "Hello, world!"
     segments_group = variable_pool.convert_template(template)
@@ -118,7 +125,7 @@ def test_convert_constant_to_segment_group():
 
 
 def test_convert_variable_to_segment_group():
-    variable_pool = _build_variable_pool(system_variables=build_system_variables(user_id="fake-user-id"))
+    variable_pool = _build_variable_pool(system_variables=_build_system_variables(user_id="fake-user-id"))
     template = "{{#sys.user_id#}}"
     segments_group = variable_pool.convert_template(template)
     assert segments_group.text == "fake-user-id"
