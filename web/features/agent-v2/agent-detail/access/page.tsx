@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import TriggerCard from '@/app/components/app/overview/trigger-card'
 import { consoleQuery } from '@/service/client'
 import { AgentDetailSectionSurface } from '../section-surface'
-import { RemoteApiKeysSection } from './components/remote-api-keys-section'
+import { RemoteApiKeysButton } from './components/remote-api-keys-modal'
 import { ScopeBulkAuthorizeButton } from './components/scope-bulk-authorize-button'
 import { ServiceApiAccessCard } from './components/service-api-access-card'
 import { WebAppAccessCard } from './components/web-app-access-card'
@@ -59,23 +59,24 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
               isLoading={agentQuery.isPending}
             />
             {agentQuery.data?.app_id && (
-              <>
-                <TriggerCard
-                  appInfo={agentQuery.data}
-                  appId={agentQuery.data.app_id}
-                  variant="surface"
-                />
-                {/* v3.5 (决策 12): TriggerCard 是被 overview 共用的组件,不在其内部改动;
-                    trigger scope 的一键授权按钮与远程通路段由本页在卡片下方追加。 */}
-                <div className="flex flex-wrap items-center gap-2 px-1">
-                  <ScopeBulkAuthorizeButton appId={agentQuery.data.app_id} kind="trigger" />
-                </div>
-                <RemoteApiKeysSection
-                  appId={agentQuery.data.app_id}
-                  kind="trigger"
-                  apiBaseUrl={agentQuery.data.api_base_url ?? undefined}
-                />
-              </>
+              // v3.5 (决策 12 / C5): trigger scope 的一键授权与远程通路入口经
+              // TriggerCard 的可选 footerActions 插槽进卡内操作区;TriggerCard 是
+              // overview 共享组件,插槽不传时行为不变。
+              <TriggerCard
+                appInfo={agentQuery.data}
+                appId={agentQuery.data.app_id}
+                variant="surface"
+                footerActions={
+                  <>
+                    <ScopeBulkAuthorizeButton appId={agentQuery.data.app_id} kind="trigger" />
+                    <RemoteApiKeysButton
+                      appId={agentQuery.data.app_id}
+                      kind="trigger"
+                      apiBaseUrl={agentQuery.data.api_base_url ?? undefined}
+                    />
+                  </>
+                }
+              />
             )}
           </div>
         </div>

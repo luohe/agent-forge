@@ -92,6 +92,9 @@ type ITriggerCardProps = {
   appInfo: TriggerCardAppInfo
   appId?: string
   variant?: 'surface'
+  /** 仅 surface variant 生效:追加到底部操作区(create 按钮之后),供 agent-v2
+      access 页注入 scope 一键授权等入口。overview 调用方不传,行为不变。 */
+  footerActions?: React.ReactNode
   onToggleResult?: (err: Error | null, message?: I18nKeysByPrefix<'common', 'actionMsg.'>) => void
 }
 
@@ -970,6 +973,7 @@ function TriggerCard({
   appInfo,
   appId: injectedAppId,
   variant,
+  footerActions,
   onToggleResult,
 }: ITriggerCardProps) {
   const { t } = useTranslation()
@@ -1441,37 +1445,42 @@ function TriggerCard({
           )}
         </div>
 
-        {canEditApp && (
+        {(canEditApp || footerActions) && (
           <div className="flex min-h-16 flex-wrap items-center gap-2 border-t border-divider-subtle px-4 py-4">
-            <Button
-              variant="secondary"
-              size="medium"
-              className="gap-1.5 px-3"
-              onClick={onOpenCreateSchedule}
-            >
-              <span aria-hidden className="i-ri-time-line size-4" />
-              {t(($) => $['overview.triggerInfo.createSchedule'], { ns: 'appOverview' })}
-            </Button>
-            <Button
-              variant="secondary"
-              size="medium"
-              className="gap-1.5 px-3"
-              onClick={onOpenCreateWebhook}
-              disabled={creatingWebhook}
-            >
-              <span aria-hidden className="i-ri-webhook-line size-4" />
-              {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
-            </Button>
-            <Button
-              variant="secondary"
-              size="medium"
-              className="gap-1.5 px-3"
-              onClick={onOpenCreatePluginTrigger}
-              disabled={creatingPluginTrigger}
-            >
-              <span aria-hidden className="i-ri-plug-2-line size-4" />
-              {t(($) => $['overview.triggerInfo.createPluginTrigger'], { ns: 'appOverview' })}
-            </Button>
+            {canEditApp && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  className="gap-1.5 px-3"
+                  onClick={onOpenCreateSchedule}
+                >
+                  <span aria-hidden className="i-ri-time-line size-4" />
+                  {t(($) => $['overview.triggerInfo.createSchedule'], { ns: 'appOverview' })}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  className="gap-1.5 px-3"
+                  onClick={onOpenCreateWebhook}
+                  disabled={creatingWebhook}
+                >
+                  <span aria-hidden className="i-ri-webhook-line size-4" />
+                  {t(($) => $['overview.triggerInfo.generateWebhook'], { ns: 'appOverview' })}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="medium"
+                  className="gap-1.5 px-3"
+                  onClick={onOpenCreatePluginTrigger}
+                  disabled={creatingPluginTrigger}
+                >
+                  <span aria-hidden className="i-ri-plug-2-line size-4" />
+                  {t(($) => $['overview.triggerInfo.createPluginTrigger'], { ns: 'appOverview' })}
+                </Button>
+              </>
+            )}
+            {footerActions}
           </div>
         )}
 

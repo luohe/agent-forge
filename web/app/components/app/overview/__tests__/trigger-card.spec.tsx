@@ -7,6 +7,7 @@ import TriggerCard from '../trigger-card'
 
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.com${path}`,
+  useGetLanguage: () => 'en_US',
 }))
 
 const mockSetTriggerStatus = vi.fn()
@@ -66,11 +67,30 @@ vi.mock('@/service/use-tools', () => ({
     mutateAsync: mockDeleteWebhook,
     isPending: false,
   }),
+  useUpdateWebhook: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useCreatePluginTrigger: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useUpdatePluginTrigger: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+  useDeletePluginTrigger: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
 }))
 
 vi.mock('@/service/use-triggers', () => ({
   useAllTriggerPlugins: () => ({
     data: [{ id: 'plugin-1', name: 'Test Plugin', icon: 'test-icon' }],
+  }),
+  useTriggerSubscriptions: () => ({
+    data: [],
   }),
 }))
 

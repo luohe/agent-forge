@@ -11,7 +11,7 @@ import { consoleQuery } from '@/service/client'
 import { accessSurfaceActionClassName, AccessSurfaceCard } from './access-surface-card'
 import { AgentApiKeyModal } from './agent-api-key-modal'
 import { OfflineLoginBindingModal } from './offline-login-binding-modal'
-import { RemoteApiKeysSection } from './remote-api-keys-section'
+import { RemoteApiKeysButton } from './remote-api-keys-modal'
 import { ScopeBulkAuthorizeButton } from './scope-bulk-authorize-button'
 
 type ServiceApiAccessCardProps = {
@@ -107,7 +107,7 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
           variant="secondary"
           size="medium"
           className="gap-1.5 px-3"
-          disabled={isBusy || !appId || apiKeysQuery.isError}
+          disabled={isBusy || !appId}
           onClick={() => setApiKeyModalOpen(true)}
         >
           <span aria-hidden className="i-ri-key-2-line size-4" />
@@ -127,28 +127,14 @@ export function ServiceApiAccessCard({ agent, agentId, isLoading }: ServiceApiAc
           {t(($) => $['agentDetail.access.serviceApi.actions.apiReference'])}
         </a>
         {appId && <ScopeBulkAuthorizeButton appId={appId} kind="service_api" />}
-        {apiKeysQuery.isError && (
-          <Button
-            variant="secondary"
-            size="medium"
-            className="gap-1.5 px-3"
-            onClick={() => {
-              void apiKeysQuery.refetch()
-            }}
-          >
-            <span aria-hidden className="i-ri-refresh-line size-4" />
-            {tCommon(($) => $['operation.retry'])}
-          </Button>
+        {appId && (
+          <RemoteApiKeysButton
+            appId={appId}
+            kind="service_api"
+            apiBaseUrl={agent?.api_base_url ?? undefined}
+          />
         )}
       </AccessSurfaceCard>
-
-      {appId && (
-        <RemoteApiKeysSection
-          appId={appId}
-          kind="service_api"
-          apiBaseUrl={agent?.api_base_url ?? undefined}
-        />
-      )}
 
       {appId && (
         <AgentApiKeyModal appId={appId} open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen} />
