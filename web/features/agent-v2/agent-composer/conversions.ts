@@ -26,9 +26,9 @@ import type {
 import type { ModelConfig } from '@/app/components/workflow-shared/types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import { DATASET_DEFAULT } from '@/config'
-import { getFileIconType } from '@/features/agent-v2/agent-detail/configure/components/orchestrate/files/file-icon'
 import { RETRIEVE_TYPE } from '@/types/app'
 import { checkKey } from '@/utils/var'
+import { getFileIconType } from './file-icon'
 import { defaultAgentSoulConfigFormState } from './form-state'
 import { getKnowledgeRetrievalSetName } from './knowledge-validation'
 

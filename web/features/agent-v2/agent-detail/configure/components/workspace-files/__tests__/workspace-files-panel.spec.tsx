@@ -278,42 +278,50 @@ describe('WorkspaceFilesPanel', () => {
     expect(mocks.editorDisposeSubscription).toHaveBeenCalledOnce()
   })
 
-  it('creates files inline and automatically saves edited content', async () => {
-    const user = userEvent.setup()
-    renderPanel()
-    fireEvent.click(
-      screen.getByRole('tree', { name: 'agentV2.agentDetail.configure.workspaceFiles.treeLabel' }),
-    )
+  it(
+    'creates files inline and automatically saves edited content',
+    async () => {
+      const user = userEvent.setup()
+      renderPanel()
+      fireEvent.click(
+        screen.getByRole('tree', {
+          name: 'agentV2.agentDetail.configure.workspaceFiles.treeLabel',
+        }),
+      )
 
-    await user.click(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.workspaceFiles.newFile' }),
-    )
-    const nameInput = screen.getByRole('textbox', {
-      name: 'agentV2.agentDetail.configure.workspaceFiles.newFile',
-    })
-    await user.type(nameInput, 'draft.md{Enter}')
+      await user.click(
+        screen.getByRole('button', {
+          name: 'agentV2.agentDetail.configure.workspaceFiles.newFile',
+        }),
+      )
+      const nameInput = screen.getByRole('textbox', {
+        name: 'agentV2.agentDetail.configure.workspaceFiles.newFile',
+      })
+      await user.type(nameInput, 'draft.md{Enter}')
 
-    await waitFor(() =>
-      expect(mocks.writeFile).toHaveBeenCalledWith({
-        path: 'draft.md',
-        content: '',
-        create_only: true,
-      }),
-    )
+      await waitFor(() =>
+        expect(mocks.writeFile).toHaveBeenCalledWith({
+          path: 'draft.md',
+          content: '',
+          create_only: true,
+        }),
+      )
 
-    await selectEntry(user, 'report.md')
-    await user.clear(await screen.findByRole('textbox', { name: 'workspace editor' }))
-    await user.type(screen.getByRole('textbox', { name: 'workspace editor' }), 'updated')
-    await new Promise((resolve) => setTimeout(resolve, WORKSPACE_AUTOSAVE_WAIT + 100))
+      await selectEntry(user, 'report.md')
+      await user.clear(await screen.findByRole('textbox', { name: 'workspace editor' }))
+      await user.type(screen.getByRole('textbox', { name: 'workspace editor' }), 'updated')
+      await new Promise((resolve) => setTimeout(resolve, WORKSPACE_AUTOSAVE_WAIT + 100))
 
-    await waitFor(() =>
-      expect(mocks.writeFile).toHaveBeenLastCalledWith({
-        path: 'report.md',
-        content: 'updated',
-        expected_revision: 'report-revision',
-      }),
-    )
-  })
+      await waitFor(() =>
+        expect(mocks.writeFile).toHaveBeenLastCalledWith({
+          path: 'report.md',
+          content: 'updated',
+          expected_revision: 'report-revision',
+        }),
+      )
+    },
+    WORKSPACE_AUTOSAVE_WAIT * 2 + 2000,
+  )
 
   it('keeps the open file in the editor when a directory is selected', async () => {
     const user = userEvent.setup()

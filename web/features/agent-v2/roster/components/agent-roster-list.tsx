@@ -1,6 +1,7 @@
 'use client'
 
-import type { AgentAppPartial, AgentIconType } from '@dify/contracts/api/console/agent/types.gen'
+import type { RosterAgentResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type { AppIconType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DropdownMenu,
@@ -17,13 +18,10 @@ import AppIcon from '@/app/components/base/app-icon'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
-import { AgentWorkflowReferencesDropdown } from './agent-workflow-references-dropdown'
 import { DeleteAgentDialog } from './delete-agent-dialog'
-import { DuplicateAgentDialog } from './duplicate-agent-dialog'
-import { EditAgentDialog } from './edit-agent-dialog'
 
 type AgentRosterListProps = {
-  agents: AgentAppPartial[]
+  agents: RosterAgentResponse[]
   hasMore: boolean
   isEmptySearch: boolean
   isError: boolean
@@ -102,17 +100,13 @@ function AgentRosterPlaceholderState({ title }: { title: string }) {
   )
 }
 
-function AgentRosterItem({ agent }: { agent: AgentAppPartial }) {
+function AgentRosterItem({ agent }: { agent: RosterAgentResponse }) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
   const { t: tApp } = useTranslation('app')
   const { formatTime } = useTimestamp()
   const nameId = useId()
   const descriptionId = useId()
-  const [isEditOpen, setIsEditOpen] = useState(false)
-  const [editSessionKey, setEditSessionKey] = useState(0)
-  const [isDuplicateOpen, setIsDuplicateOpen] = useState(false)
-  const [duplicateSessionKey, setDuplicateSessionKey] = useState(0)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const updatedAt =
@@ -122,23 +116,10 @@ function AgentRosterItem({ agent }: { agent: AgentAppPartial }) {
           t(($) => $['roster.dateTimeFormat']),
         )
       : null
-  const referenceCount = agent.published_reference_count ?? 0
-  const publishedReferences = agent.published_references ?? []
-  const hasPublishedReferences = publishedReferences.length > 0
   const isDraft = agent.active_config_is_published !== true
   const imageUrl =
     agent.icon_type === 'image' || agent.icon_type === 'link' ? agent.icon : undefined
-  const iconType = (imageUrl ? 'image' : agent.icon_type) as AgentIconType | null | undefined
-
-  const handleEditOpen = () => {
-    setEditSessionKey((key) => key + 1)
-    setIsEditOpen(true)
-  }
-
-  const handleDuplicateOpen = () => {
-    setDuplicateSessionKey((key) => key + 1)
-    setIsDuplicateOpen(true)
-  }
+  const iconType = (imageUrl ? 'image' : agent.icon_type) as AppIconType | null | undefined
 
   const handleExport = () => {
     if (!agent.app_id) {
@@ -198,29 +179,7 @@ function AgentRosterItem({ agent }: { agent: AgentAppPartial }) {
         </Link>
         <div className="flex min-w-0 shrink-0 items-center pt-2 pr-3 pb-3 pl-4 system-xs-regular text-text-tertiary">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {hasPublishedReferences ? (
-              <AgentWorkflowReferencesDropdown
-                agentName={agent.name}
-                publishedReferences={publishedReferences}
-                referenceCount={referenceCount}
-              />
-            ) : (
-              <div className="flex h-4 shrink-0 items-center gap-1">
-                <span
-                  aria-hidden
-                  className="i-custom-vender-agent-v2-plan size-3 shrink-0 text-text-tertiary"
-                />
-                <span className="system-xs-regular text-text-tertiary">{referenceCount}</span>
-              </div>
-            )}
-            {updatedAt && (
-              <>
-                <span aria-hidden className="shrink-0 text-text-quaternary">
-                  ·
-                </span>
-                <span className="min-w-0 truncate">{updatedAt}</span>
-              </>
-            )}
+            {updatedAt && <span className="min-w-0 truncate">{updatedAt}</span>}
           </div>
         </div>
       </div>
@@ -236,17 +195,6 @@ function AgentRosterItem({ agent }: { agent: AgentAppPartial }) {
             <span aria-hidden className="i-ri-more-fill size-4.5 text-text-tertiary" />
           </DropdownMenuTrigger>
           <DropdownMenuContent placement="bottom-end" sideOffset={4} popupClassName="w-40">
-            <DropdownMenuItem className="gap-2" onClick={handleEditOpen}>
-              <span aria-hidden className="i-ri-edit-line size-4 shrink-0 text-text-tertiary" />
-              <span>{t(($) => $['roster.editInfo'])}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2" onClick={handleDuplicateOpen}>
-              <span
-                aria-hidden
-                className="i-ri-file-copy-line size-4 shrink-0 text-text-tertiary"
-              />
-              <span>{tCommon(($) => $['operation.duplicate'])}</span>
-            </DropdownMenuItem>
             <DropdownMenuItem className="gap-2" disabled={isExporting} onClick={handleExport}>
               <span aria-hidden className="i-ri-download-line size-4 shrink-0 text-text-tertiary" />
               <span>{tApp(($) => $.export)}</span>
@@ -263,18 +211,6 @@ function AgentRosterItem({ agent }: { agent: AgentAppPartial }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <EditAgentDialog
-        agent={agent}
-        formKey={editSessionKey}
-        open={isEditOpen}
-        onOpenChange={setIsEditOpen}
-      />
-      <DuplicateAgentDialog
-        agent={agent}
-        formKey={duplicateSessionKey}
-        open={isDuplicateOpen}
-        onOpenChange={setIsDuplicateOpen}
-      />
       <DeleteAgentDialog
         agentId={agent.id}
         agentName={agent.name}

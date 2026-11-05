@@ -1,45 +1,19 @@
 'use client'
 
-import type {
-  AgentAppDetailWithSite,
-  AgentIconType,
-  AgentSoulConfig,
-} from '@dify/contracts/api/console/agent/types.gen'
 import type { useAgentConfigureData } from '../hooks'
-import type { AgentConfigureRightPanelMode } from '../state'
-import type { AgentPreviewChatController } from './preview/chat-conversation'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { AgentPreviewChatController } from './preview/session-chat-controller'
+import type { AppIconType } from '@/types/app'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { ScopeProvider } from 'jotai-scope'
-import { useCallback, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
-import Loading from '@/app/components/base/loading'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
-import { rebaseAgentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
-import { consoleQuery } from '@/service/client'
 import { isComposerSaveResponse, useAgentConfigureModelOptions } from '../hooks'
-import {
-  agentConfigureConversationIdsAtom,
-  agentConfigureShowChatFeaturesAtom,
-  agentConfigureSoulSourceOverrideAtom,
-  resetAgentConfigureConversationAtom,
-  setAgentConfigureConversationIdAtom,
-} from '../state'
-import {
-  useAgentConfigureBuildDraftActions,
-  useAgentConfigureBuildDraftData,
-} from '../use-agent-configure-build-draft'
-import { useAgentConfigureSessionController } from '../use-agent-configure-session-controller'
+import { agentConfigureRightPanelSessionIdAtom, agentConfigureShowChatFeaturesAtom } from '../state'
 import { useAgentConfigureSync } from '../use-agent-configure-sync'
 import { buildComposerSessionKey } from './composer-session-key'
-import { AgentConfigureClearSessionConfirmDialog } from './confirm-clear-session-dialog'
 import { AgentOrchestratePanel } from './orchestrate'
-import { AgentBuildDraftBar } from './orchestrate/build-draft-bar'
 import { AgentConfigurePageLoading } from './page-loading'
-import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
 import { AgentPreviewHeader } from './preview/header'
 import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
@@ -48,53 +22,13 @@ import { AgentConfigurePreviewSurface, AgentConfigureWorkspace } from './workspa
 
 export function AgentConfigureComposerScope({
   agentId,
-  composerRebaseRevision,
   configureData,
-  previewEnabled,
-  buildEnabled = true,
-  rightPanelMode,
-  onComposerRebase,
-  onRightPanelModeChange,
-  onSelectVersion,
 }: {
   agentId: string
-  composerRebaseRevision: number
   configureData: ReturnType<typeof useAgentConfigureData>
-  previewEnabled: boolean
-  buildEnabled?: boolean
-  rightPanelMode: AgentConfigureRightPanelMode
-  onComposerRebase: () => void
-  onRightPanelModeChange: (mode: AgentConfigureRightPanelMode) => void | Promise<unknown>
-  onSelectVersion: (versionId: string | null) => void
 }) {
   const { t } = useTranslation('agentV2')
-  const { composerQuery, selectedVersionId, activeVersionId, agentSoulConfig } = configureData
-  const soulSourceOverride = useAtomValue(agentConfigureSoulSourceOverrideAtom)
-  const setSoulSourceOverride = useSetAtom(agentConfigureSoulSourceOverrideAtom)
-  const initializedComposerAgentIdRef = useRef<string | null>(null)
-  const isViewingVersion = !!selectedVersionId
-  const buildDraft = useAgentConfigureBuildDraftData({
-    agentId,
-    activeVersionId,
-    composerAgentSoulConfig: composerQuery.data?.agent_soul,
-    isBuildMode: rightPanelMode === 'build',
-    isViewingVersion,
-    normalAgentSoulConfig: agentSoulConfig,
-    setSoulSourceOverride,
-    soulSourceOverride,
-  })
-  const sessionController = useAgentConfigureSessionController({
-    buildDraftAgentSoulConfig: buildDraft.buildDraftAgentSoulConfig,
-    hasActiveBuildDraft: buildDraft.hasActiveBuildDraft,
-    isBuildDraftActive: buildDraft.isActive,
-    mode: rightPanelMode,
-    normalAgentSoulConfig: agentSoulConfig,
-    onModeChange: onRightPanelModeChange,
-  })
-
-  if (buildDraft.isPending && initializedComposerAgentIdRef.current !== agentId) {
-    return <AgentConfigurePageLoading label={t(($) => $['agentDetail.sections.configure'])} />
-  }
+  const { composerQuery, agentSoulConfig } = configureData
 
   // `data` can be the save response (`snapshot_id` / `version` / `runtime_ready`)
   // with no `agent_soul`. Mounting the composer from that payload would show an
@@ -103,213 +37,37 @@ export function AgentConfigureComposerScope({
     return <AgentConfigurePageLoading label={t(($) => $['agentDetail.sections.configure'])} />
   }
 
-  initializedComposerAgentIdRef.current = agentId
   const composerHydrationState = agentSoulConfig === undefined ? 'unavailable' : 'loaded'
-  const composerSessionKey = buildComposerSessionKey({
-    agentId,
-    composerHydrationState,
-    composerRebaseRevision,
-  })
+  const composerSessionKey = buildComposerSessionKey({ agentId, composerHydrationState })
 
   return (
-    <AgentConfigurePageComposerSession
-      agentId={agentId}
-      buildDraft={buildDraft}
-      composerSessionKey={composerSessionKey}
-      configureData={configureData}
-      isViewingVersion={isViewingVersion}
-      previewEnabled={previewEnabled}
-      buildEnabled={buildEnabled}
-      rightPanelMode={rightPanelMode}
-      sessionController={sessionController}
-      onComposerRebase={onComposerRebase}
-      onSelectVersion={onSelectVersion}
-    />
-  )
-}
-
-function AgentConfigurePageComposerSession({
-  agentId,
-  buildDraft,
-  composerSessionKey,
-  configureData,
-  isViewingVersion,
-  previewEnabled,
-  buildEnabled,
-  rightPanelMode,
-  sessionController,
-  onComposerRebase,
-  onSelectVersion,
-}: {
-  agentId: string
-  buildDraft: ReturnType<typeof useAgentConfigureBuildDraftData>
-  composerSessionKey: string
-  configureData: ReturnType<typeof useAgentConfigureData>
-  isViewingVersion: boolean
-  previewEnabled: boolean
-  buildEnabled: boolean
-  rightPanelMode: AgentConfigureRightPanelMode
-  sessionController: ReturnType<typeof useAgentConfigureSessionController>
-  onComposerRebase: () => void
-  onSelectVersion: (versionId: string | null) => void
-}) {
-  const { agentQuery } = configureData
-  const queryClient = useQueryClient()
-  const agentIconType = agentQuery.data?.icon_type as AgentIconType | null | undefined
-  const refreshDebugConversationMutation = useMutation(
-    consoleQuery.agent.byAgentId.debugConversation.refresh.post.mutationOptions({
-      onSuccess: ({
-        debug_conversation_id,
-        debug_conversation_has_messages,
-        debug_conversation_message_count,
-      }) => {
-        queryClient.setQueryData<AgentAppDetailWithSite | undefined>(
-          consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: agentId } } }),
-          (agentDetail) => {
-            if (!agentDetail) return agentDetail
-
-            return {
-              ...agentDetail,
-              debug_conversation_id,
-              debug_conversation_has_messages: debug_conversation_has_messages ?? false,
-              debug_conversation_message_count: debug_conversation_message_count ?? 0,
-            }
-          },
-        )
-      },
-    }),
-  )
-  const {
-    mutate: refreshDebugConversationRequest,
-    mutateAsync: refreshDebugConversationRequestAsync,
-    isPending: isRefreshingBuildConversation,
-  } = refreshDebugConversationMutation
-  // Preview restart is now client-side (App runtime session); the mutation is
-  // kept only for its pending flag, which still gates the restart button.
-  const { isPending: isRefreshingPreviewConversation } = useMutation(
-    consoleQuery.agent.byAgentId.debugConversation.refresh.post.mutationOptions(),
-  )
-  const refreshDebugConversationInput = useCallback(
-    () => ({
-      params: {
-        agent_id: agentId,
-      },
-    }),
-    [agentId],
-  )
-  const refreshDebugConversation = useCallback(() => {
-    refreshDebugConversationRequest(refreshDebugConversationInput())
-  }, [refreshDebugConversationInput, refreshDebugConversationRequest])
-  const refreshDebugConversationAsync = useCallback(() => {
-    return refreshDebugConversationRequestAsync(refreshDebugConversationInput())
-  }, [refreshDebugConversationInput, refreshDebugConversationRequestAsync])
-
-  return (
-    <ScopeProvider
-      atoms={[
-        [
-          agentConfigureConversationIdsAtom,
-          {
-            build: agentQuery.data?.debug_conversation_id ?? null,
-            preview: null,
-          },
-        ],
-      ]}
-      name="AgentConfigureConversation"
-    >
-      <AgentComposerProvider
+    <AgentComposerProvider initialDraft={agentSoulConfigToFormState(agentSoulConfig)}>
+      <AgentConfigurePageComposerContent
         key={composerSessionKey}
-        initialDraft={agentSoulConfigToFormState(buildDraft.agentSoulConfig)}
-      >
-        <AgentConfigurePageComposerContent
-          agentId={agentId}
-          agentIconType={agentIconType}
-          buildDraft={buildDraft}
-          configureData={configureData}
-          isRefreshingDebugConversation={
-            isRefreshingBuildConversation || isRefreshingPreviewConversation
-          }
-          isViewingVersion={isViewingVersion}
-          previewEnabled={previewEnabled}
-          buildEnabled={buildEnabled}
-          rightPanelMode={rightPanelMode}
-          sessionController={sessionController}
-          onComposerRebase={onComposerRebase}
-          onRefreshDebugConversation={refreshDebugConversation}
-          onRefreshDebugConversationAsync={refreshDebugConversationAsync}
-          onSelectVersion={onSelectVersion}
-        />
-      </AgentComposerProvider>
-    </ScopeProvider>
+        agentId={agentId}
+        configureData={configureData}
+      />
+    </AgentComposerProvider>
   )
 }
 
 function AgentConfigurePageComposerContent({
   agentId,
-  agentIconType,
-  buildDraft,
   configureData,
-  isRefreshingDebugConversation,
-  isViewingVersion,
-  previewEnabled,
-  buildEnabled,
-  rightPanelMode,
-  sessionController,
-  onComposerRebase,
-  onRefreshDebugConversation,
-  onRefreshDebugConversationAsync,
-  onSelectVersion,
 }: {
   agentId: string
-  agentIconType: AgentIconType | null | undefined
-  buildDraft: ReturnType<typeof useAgentConfigureBuildDraftData>
   configureData: ReturnType<typeof useAgentConfigureData>
-  isRefreshingDebugConversation: boolean
-  isViewingVersion: boolean
-  previewEnabled: boolean
-  buildEnabled: boolean
-  rightPanelMode: AgentConfigureRightPanelMode
-  sessionController: ReturnType<typeof useAgentConfigureSessionController>
-  onComposerRebase: () => void
-  onRefreshDebugConversation: () => void
-  onRefreshDebugConversationAsync: () => Promise<unknown>
-  onSelectVersion: (versionId: string | null) => void
 }) {
-  const { agentQuery, composerQuery, selectedVersionId, activeConfigSnapshot, agentSoulConfig } =
-    configureData
-  const { t } = useTranslation('agentV2')
-  const { t: tCommon } = useTranslation('common')
-  const [clearChatByMode, setClearChatByMode] = useState<
-    Record<AgentConfigureRightPanelMode, boolean>
-  >({
-    build: false,
-    preview: false,
-  })
+  const { agentQuery, composerQuery, agentSoulConfig } = configureData
+  const agentIconType = agentQuery.data?.icon_type as AppIconType | null | undefined
   const rightPanelChatControllerRef = useRef<AgentPreviewChatController>(null)
-  const conversationIds = useAtomValue(agentConfigureConversationIdsAtom)
-  const rightPanelChatMode = rightPanelMode
+  const rightPanelSessionId = useAtomValue(agentConfigureRightPanelSessionIdAtom)
+  const setRightPanelSessionId = useSetAtom(agentConfigureRightPanelSessionIdAtom)
   const showChatFeatures = useAtomValue(agentConfigureShowChatFeaturesAtom)
-  const resetConversation = useSetAtom(resetAgentConfigureConversationAtom)
-  const setConversationId = useSetAtom(setAgentConfigureConversationIdAtom)
   const setShowChatFeatures = useSetAtom(agentConfigureShowChatFeaturesAtom)
-  const rebaseComposerDraft = useSetAtom(rebaseAgentComposerDraftAtom)
-  const showBuildDraftBar = buildDraft.isActive
-  const resetBuildChatState = useCallback(async () => {
-    setConversationId({ mode: 'build', conversationId: null })
-    setClearChatByMode((current) => ({ ...current, build: true }))
-    await onRefreshDebugConversationAsync()
-  }, [onRefreshDebugConversationAsync, setClearChatByMode, setConversationId])
-  const rebaseComposerDraftFromSoulConfig = useCallback(
-    (agentSoulConfig?: AgentSoulConfig) => {
-      rebaseComposerDraft({
-        draft: agentSoulConfigToFormState(agentSoulConfig),
-      })
-    },
-    [rebaseComposerDraft],
-  )
   const { currentModel, setConfigureModel, textGenerationModelList } =
     useAgentConfigureModelOptions()
-  const isComposerEditable = composerQuery.isSuccess && !selectedVersionId && !buildDraft.isActive
+  const isComposerEditable = composerQuery.isSuccess
   const { isPublishing, publishDraft, saveDraft, saveState } = useAgentConfigureSync({
     agentId,
     agentName: agentQuery.data?.name,
@@ -317,125 +75,22 @@ function AgentConfigurePageComposerContent({
     currentModel,
     enabled: isComposerEditable,
   })
-  const {
-    buildCallbackGeneration,
-    buildDraftActionsDisabled,
-    changeMode,
-    confirmSwitchToPreview: confirmSessionSwitchToPreview,
-    finishBuildAction,
-    isEnteringBuildMode,
-    isBuildCallbackCurrent,
-    resetBuildSession: resetSessionController,
-    resetBuildSessionState,
-    runBuildPreparation,
-    setShowSwitchToPreviewConfirm,
-    showSwitchToPreviewConfirm,
-    waitForPendingPreviewDraftSave,
-  } = sessionController
-  const resetBuildSession = useCallback(
-    () => resetSessionController(resetBuildChatState),
-    [resetBuildChatState, resetSessionController],
-  )
-  const saveDraftBeforeBuildRun = useCallback(async () => {
-    await waitForPendingPreviewDraftSave()
-    await saveDraft()
-  }, [saveDraft, waitForPendingPreviewDraftSave])
-  const buildDraftActions = useAgentConfigureBuildDraftActions({
-    agentId,
-    buildDraftAgentSoulConfig: buildDraft.agentSoulConfig,
-    isActive: buildDraft.isActive,
-    normalAgentSoulConfig: agentSoulConfig,
-    rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
-    refetchBuildDraft: buildDraft.refetch,
-    refetchComposer: composerQuery.refetch,
-    resetBuildChatSession: resetBuildSession,
-    saveDraft: saveDraftBeforeBuildRun,
-    onComposerRebased: onComposerRebase,
-    setSoulSourceOverride: buildDraft.setSoulSourceOverride,
-  })
-  const stopBuildChat = useCallback(() => {
-    rightPanelChatControllerRef.current?.stop()
-  }, [])
-  const changeRightPanelMode = useCallback(
-    (nextMode: AgentConfigureRightPanelMode) =>
-      changeMode(nextMode, {
-        discardBuildDraft: buildDraftActions.discardBuildDraft,
-        rebaseComposerDraft: rebaseComposerDraftFromSoulConfig,
-        savePreviewDraft: saveDraft,
-        startFreshBuildSession: buildDraftActions.startFreshBuildSession,
-        stopBuildChat,
-      }),
-    [
-      buildDraftActions.discardBuildDraft,
-      buildDraftActions.startFreshBuildSession,
-      changeMode,
-      rebaseComposerDraftFromSoulConfig,
-      saveDraft,
-      stopBuildChat,
-    ],
-  )
-  const confirmSwitchToPreview = useCallback(
-    () => confirmSessionSwitchToPreview(buildDraftActions.discardBuildDraft, stopBuildChat),
-    [buildDraftActions.discardBuildDraft, confirmSessionSwitchToPreview, stopBuildChat],
-  )
-  const selectVersion = useCallback(
-    (versionId: string | null) => {
-      onSelectVersion(versionId)
-    },
-    [onSelectVersion],
-  )
-  const hasRestartCurrentChatTarget =
-    rightPanelChatMode === 'build'
-      ? (agentQuery.data?.debug_conversation_has_messages ?? false) || buildDraft.isActive
-      : !!conversationIds[rightPanelChatMode]
-  const isRestartCurrentChatDisabled =
-    !hasRestartCurrentChatTarget ||
-    buildDraftActionsDisabled ||
-    isEnteringBuildMode ||
-    isRefreshingDebugConversation ||
-    buildDraftActions.isApplyingBuildDraft ||
-    buildDraftActions.isDiscardingBuildDraft
-  const isChatFeaturesReadOnly =
-    isEnteringBuildMode || buildDraftActionsDisabled || isViewingVersion || buildDraft.isActive
+
   const restartCurrentChat = () => {
-    if (isRestartCurrentChatDisabled) return
-
-    if (rightPanelChatMode === 'build' && buildDraft.isActive) {
-      void buildDraftActions.discardBuildDraft()
-      return
-    }
-
-    if (rightPanelChatMode === 'build') {
-      resetBuildSessionState()
-      onRefreshDebugConversation()
-    } else {
-      rightPanelChatControllerRef.current?.restart?.()
-    }
-
-    resetConversation(rightPanelChatMode)
-    setClearChatByMode((current) => ({ ...current, [rightPanelChatMode]: true }))
+    rightPanelChatControllerRef.current?.restart?.()
+    setRightPanelSessionId(null)
   }
 
   return (
     <AgentConfigureWorkspace
-      aria-busy={agentQuery.isFetching || isEnteringBuildMode}
+      aria-busy={agentQuery.isFetching}
       leftPanel={
         <AgentOrchestratePanel
           agentId={agentId}
-          agentSoulConfig={buildDraft.agentSoulConfig}
           currentModel={currentModel}
           textGenerationModelList={textGenerationModelList}
           isPublishing={isPublishing}
-          readOnly={
-            !composerQuery.isSuccess ||
-            isViewingVersion ||
-            buildDraft.isActive ||
-            buildDraftActionsDisabled
-          }
-          selectedVersionSnapshot={isViewingVersion ? activeConfigSnapshot : undefined}
-          isBuildDraftActive={buildDraft.isActive}
-          buildDraftChangedKeys={buildDraft.changedKeys}
-          showPublishBar={!buildDraft.isActive}
+          readOnly={!composerQuery.isSuccess}
           headerAction={
             isComposerEditable ? (
               <AgentConfigureSaveStatus
@@ -446,129 +101,41 @@ function AgentConfigurePageComposerContent({
               />
             ) : undefined
           }
-          bottomAction={
-            showBuildDraftBar ? (
-              <AgentBuildDraftBar
-                changeSummary={buildDraft.changeSummary}
-                changesCount={buildDraft.changesCount}
-                disabled={buildDraftActionsDisabled}
-                isApplying={buildDraftActions.isApplyingBuildDraft}
-                isDiscarding={buildDraftActions.isDiscardingBuildDraft}
-                onApply={() => {
-                  void buildDraftActions.applyBuildDraft()
-                }}
-                onDiscard={() => {
-                  void buildDraftActions.discardBuildDraft()
-                }}
-              />
-            ) : undefined
-          }
           onSelectModel={setConfigureModel}
           onPublish={publishDraft}
-          onOpenVersions={undefined}
-          onExitVersions={() => selectVersion(null)}
-          onVersionRestored={async () => {
-            await composerQuery.refetch()
-            onComposerRebase()
-          }}
         />
       }
       rightPanel={
         <AgentConfigurePreviewSurface
-          background={<AgentBuildPanelBackground visible={rightPanelChatMode === 'build'} />}
           header={
             <AgentPreviewHeader
-              mode={rightPanelChatMode}
-              previewEnabled={previewEnabled}
-              buildEnabled={buildEnabled}
               isChatFeaturesOpen={showChatFeatures}
-              onModeChange={changeRightPanelMode}
               onToggleChatFeatures={() => setShowChatFeatures((open) => !open)}
               onRefresh={restartCurrentChat}
-              refreshDisabled={isRestartCurrentChatDisabled}
+              refreshDisabled={!rightPanelSessionId}
             />
           }
           chat={
-            buildDraft.isPending ? (
-              <Loading type="app" />
-            ) : (
-              <AgentConfigureRightPanelChat
-                agentId={agentId}
-                answerActionPosition="below"
-                agentIcon={agentQuery.data?.icon}
-                agentIconBackground={agentQuery.data?.icon_background}
-                agentIconType={agentIconType}
-                agentName={agentQuery.data?.name}
-                agentSoulConfig={buildDraft.agentSoulConfig}
-                clearChatList={clearChatByMode[rightPanelChatMode]}
-                controllerRef={rightPanelChatControllerRef}
-                conversationIds={conversationIds}
-                disabled={isEnteringBuildMode}
-                mode={rightPanelChatMode}
-                speechToTextDraftType={
-                  rightPanelChatMode === 'build' && buildDraft.isActive ? 'debug_build' : 'draft'
-                }
-                onClearChatListChange={(clearChatList) => {
-                  setClearChatByMode((current) => ({
-                    ...current,
-                    [rightPanelChatMode]: clearChatList,
-                  }))
-                }}
-                onConversationComplete={(mode) => {
-                  if (mode !== 'build' || !isBuildCallbackCurrent(buildCallbackGeneration)) return
-
-                  buildDraftActions.refreshBuildDraftAfterBuildChat(() =>
-                    finishBuildAction(buildCallbackGeneration),
-                  )
-                }}
-                onConversationIdChange={(mode, conversationId) => {
-                  if (mode === 'build' && !isBuildCallbackCurrent(buildCallbackGeneration)) return
-                  setConversationId({ mode, conversationId })
-                }}
-                onBeforeSpeechToText={
-                  rightPanelChatMode === 'build' ? saveDraftBeforeBuildRun : saveDraft
-                }
-                onSaveDraftBeforeRun={
-                  rightPanelChatMode === 'build'
-                    ? async () => {
-                        if (!currentModel?.provider || !currentModel.model) {
-                          toast.error(tCommon(($) => $['modelProvider.selectModel']))
-                          throw new Error('Agent model is required.')
-                        }
-
-                        const preparedBuildDraft = await runBuildPreparation({
-                          generation: buildCallbackGeneration,
-                          markBuildChatStarted: true,
-                          prepare: buildDraftActions.prepareBuildDraftBeforeRun,
-                        })
-                        trackEvent('agent_build_mode_run')
-                        return preparedBuildDraft
-                      }
-                    : saveDraft
-                }
-                onSendInterrupted={() => {
-                  if (rightPanelChatMode === 'build') finishBuildAction(buildCallbackGeneration)
-                }}
-              />
-            )
+            <AgentConfigureRightPanelChat
+              agentId={agentId}
+              agentIcon={agentQuery.data?.icon}
+              agentIconBackground={agentQuery.data?.icon_background}
+              agentIconType={agentIconType}
+              agentName={agentQuery.data?.name}
+              agentSoulConfig={agentSoulConfig}
+              controllerRef={rightPanelChatControllerRef}
+              sessionId={rightPanelSessionId}
+              onSessionIdChange={setRightPanelSessionId}
+            />
           }
         />
       }
       sidePanels={
-        <>
-          <AgentChatFeaturesPanel
-            show={showChatFeatures}
-            appFeatures={buildDraft.agentSoulConfig?.app_features}
-            disabled={isChatFeaturesReadOnly}
-            onClose={() => setShowChatFeatures(false)}
-          />
-          <AgentConfigureClearSessionConfirmDialog
-            open={showSwitchToPreviewConfirm}
-            title={t(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
-            onOpenChange={setShowSwitchToPreviewConfirm}
-            onConfirm={confirmSwitchToPreview}
-          />
-        </>
+        <AgentChatFeaturesPanel
+          show={showChatFeatures}
+          appFeatures={agentSoulConfig?.app_features}
+          onClose={() => setShowChatFeatures(false)}
+        />
       }
     />
   )

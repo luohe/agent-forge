@@ -1,6 +1,6 @@
 'use client'
 
-import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
+import type { RosterAgentResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { RosterFilterValue } from './components/roster-filter'
 import {
   ScrollAreaContent,
@@ -27,9 +27,9 @@ import {
 } from './query-params'
 
 const ROSTER_PAGE_SIZE = 30
-const isAgentPublished = (agent: AgentAppPartial) => agent.active_config_is_published === true
+const isAgentPublished = (agent: RosterAgentResponse) => agent.active_config_is_published === true
 
-const getFilteredRosterItems = (agents: AgentAppPartial[], filter: RosterFilterValue) => {
+const getFilteredRosterItems = (agents: RosterAgentResponse[], filter: RosterFilterValue) => {
   if (filter === 'published') return agents.filter(isAgentPublished)
 
   if (filter === 'drafts') return agents.filter((agent) => !isAgentPublished(agent))
@@ -78,7 +78,7 @@ export default function RosterPage() {
     }),
   })
 
-  const rosterItems: AgentAppPartial[] = rosterPages?.pages.flatMap((page) => page.data) ?? []
+  const rosterItems: RosterAgentResponse[] = rosterPages?.pages.flatMap((page) => page.data) ?? []
   const publishedAgents = rosterItems.filter(isAgentPublished).length
   const draftAgents = Math.max(rosterItems.length - publishedAgents, 0)
   const filteredRosterItems = getFilteredRosterItems(rosterItems, rosterFilter)

@@ -22,7 +22,7 @@ import {
 import { FileTreeIcon, FileTreeLabel } from '@langgenius/dify-ui/file-tree'
 import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getFileIconType } from '../orchestrate/files/file-icon'
+import { getFileIconType } from '@/features/agent-v2/agent-composer/file-icon'
 import {
   getWorkspaceParentPath,
   isPathInSubtree,

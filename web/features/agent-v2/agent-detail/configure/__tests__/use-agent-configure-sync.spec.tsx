@@ -155,6 +155,7 @@ vi.mock('@/service/client', () => ({
         },
         composer: {
           get: {
+            key: () => ['agent-composer'],
             queryKey: ({ input }: { input: { params: { agent_id: string } } }) => [
               'agent-composer',
               input.params.agent_id,
@@ -167,11 +168,6 @@ vi.mock('@/service/client', () => ({
         publish: {
           post: {
             mutationOptions: publishAgentMutationOptions,
-          },
-        },
-        versions: {
-          get: {
-            key: () => ['agent-versions'],
           },
         },
       },
@@ -263,7 +259,6 @@ describe('useAgentConfigureSync', () => {
         },
         body: expect.objectContaining({
           variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: expect.objectContaining({
             prompt: expect.objectContaining({
               system_prompt: 'Draft only prompt',
@@ -450,7 +445,6 @@ describe('useAgentConfigureSync', () => {
         },
         body: expect.objectContaining({
           variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: expect.objectContaining({
             prompt: expect.objectContaining({
               system_prompt: 'Closing prompt',
@@ -586,7 +580,6 @@ describe('useAgentConfigureSync', () => {
         },
         body: expect.objectContaining({
           variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: expect.objectContaining({
             prompt: expect.objectContaining({
               system_prompt: 'Route leave prompt',
@@ -873,7 +866,6 @@ describe('useAgentConfigureSync', () => {
         },
         body: expect.objectContaining({
           variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: expect.objectContaining({
             prompt: expect.objectContaining({
               system_prompt: 'Run prompt',
@@ -996,7 +988,6 @@ describe('useAgentConfigureSync', () => {
         },
         body: expect.objectContaining({
           variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
           agent_soul: expect.objectContaining({
             prompt: expect.objectContaining({
               system_prompt: 'Published prompt',
@@ -1009,7 +1000,6 @@ describe('useAgentConfigureSync', () => {
       params: {
         agent_id: 'agent-1',
       },
-      body: {},
     })
     expect(trackEventMock).toHaveBeenCalledWith('app_published_time', {
       action_mode: 'app',
@@ -1110,7 +1100,6 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutMutationFn).toHaveBeenCalledWith(
       expect.objectContaining({
         body: expect.objectContaining({
-          save_strategy: 'save_to_current_version',
           agent_soul: expect.objectContaining({
             prompt: expect.objectContaining({
               system_prompt: 'Current draft prompt',

@@ -7,14 +7,9 @@ import { CommunityEditionTip } from '../community-edition-tip'
 type AgentOrchestrateHeaderProps = {
   headingId: string
   trailingAction?: ReactNode
-  isBuildDraftActive?: boolean
 }
 
-export function AgentOrchestrateHeader({
-  headingId,
-  trailingAction,
-  isBuildDraftActive = false,
-}: AgentOrchestrateHeaderProps) {
+export function AgentOrchestrateHeader({ headingId, trailingAction }: AgentOrchestrateHeaderProps) {
   const { t } = useTranslation('agentV2')
   const communityEditionIsolationTip = t(
     ($) => $['agentDetail.configure.communityEditionIsolationTip'],
@@ -28,19 +23,9 @@ export function AgentOrchestrateHeader({
             {t(($) => $['agentDetail.configure.title'])}
           </h2>
           <CommunityEditionTip tip={communityEditionIsolationTip} popupClassName="max-w-[320px]" />
-          {isBuildDraftActive && (
-            <span className="flex min-w-[18px] shrink-0 items-center justify-center rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-accent-secondary">
-              {t(($) => $['agentDetail.configure.buildDraft.modeBadge'])}
-            </span>
-          )}
         </div>
         {trailingAction != null && <div className="shrink-0">{trailingAction}</div>}
       </div>
-      {isBuildDraftActive && (
-        <p className="mt-1 w-full system-xs-regular text-text-tertiary">
-          {t(($) => $['agentDetail.configure.buildDraft.modeDescription'])}
-        </p>
-      )}
     </div>
   )
 }

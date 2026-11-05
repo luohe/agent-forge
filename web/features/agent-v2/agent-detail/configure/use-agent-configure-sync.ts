@@ -137,7 +137,6 @@ export function useAgentConfigureSync({
           },
           body: {
             variant: 'agent_app',
-            save_strategy: 'save_to_current_version',
             agent_soul: configSnapshot,
           },
         })
@@ -165,10 +164,9 @@ export function useAgentConfigureSync({
           params: {
             agent_id: agentId,
           },
-          body: {},
         })
         await queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.versions.get.key(),
+          queryKey: consoleQuery.agent.byAgentId.composer.get.key(),
         })
       }
 
@@ -194,7 +192,6 @@ export function useAgentConfigureSync({
           },
           body: {
             variant: 'agent_app',
-            save_strategy: 'save_to_current_version',
             agent_soul: configSnapshot,
           },
         })

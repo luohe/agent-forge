@@ -2,8 +2,9 @@ import type { AgentDetailSectionKey } from '@/features/agent-v2/agent-detail/sec
 import { AgentDetailPage } from '@/features/agent-v2/agent-detail/page'
 import { notFound } from '@/next/navigation'
 
-// Sections wired to the Claude Agent runtime. logs/monitoring stay gated until
-// agent-detail-observability rebuilds their runtime-native data source.
+// Sections wired to the Claude Agent runtime. logs/monitoring were removed
+// during the post-refactor cleanup; they return when agent-detail-observability
+// rebuilds their runtime-native data source.
 const ENABLED_SECTIONS = new Set<AgentDetailSectionKey>(['configure', 'access'])
 
 function isEnabledSection(section: string): section is AgentDetailSectionKey {

@@ -1,4 +1,4 @@
-import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,7 +7,7 @@ import { AgentDetailSection, AgentDetailTop } from '../navigation'
 const mocks = vi.hoisted(() => ({
   exportAppDsl: vi.fn(),
   pathname: '/agents/agent-1/configure',
-  queryData: undefined as AgentAppDetailWithSite | undefined,
+  queryData: undefined as AgentAppDetailResponse | undefined,
 }))
 
 vi.mock('@/app/components/app/use-export-app-dsl', () => ({
@@ -77,8 +77,11 @@ vi.mock('@/service/client', () => ({
   },
 }))
 
-const createAgent = (overrides: Partial<AgentAppDetailWithSite> = {}): AgentAppDetailWithSite => ({
+const createAgent = (overrides: Partial<AgentAppDetailResponse> = {}): AgentAppDetailResponse => ({
+  active_config_has_model: true,
+  active_config_is_published: true,
   app_id: 'app-1',
+  created_at: 1_700_000_000,
   description: 'Find and summarize market materials.',
   enable_api: true,
   enable_site: true,
@@ -90,6 +93,10 @@ const createAgent = (overrides: Partial<AgentAppDetailWithSite> = {}): AgentAppD
   mode: 'agent',
   name: 'Research Agent',
   role: 'Research Assistant',
+  scope: 'team',
+  source: 'studio',
+  status: 'normal',
+  updated_at: 1_700_000_000,
   ...overrides,
 })
 
@@ -143,8 +150,6 @@ describe('AgentDetailSection', () => {
     await user.click(trigger)
 
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'agentV2.roster.editInfo',
-      'common.operation.duplicate',
       'app.export',
       'common.operation.delete',
     ])

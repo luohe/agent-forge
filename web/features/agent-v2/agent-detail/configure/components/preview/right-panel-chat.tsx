@@ -1,95 +1,61 @@
 'use client'
 
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
-import type { AgentConfigureConversationIds, AgentConfigureRightPanelMode } from '../../state'
-import type { AgentChatRuntimeProps } from './chat-runtime'
+import type { Ref } from 'react'
+import type { AgentPreviewChatController } from './session-chat-controller'
+import type { AppIconType } from '@/types/app'
 import { useMemo } from 'react'
 import { useAgentPreviewSoulConfig } from '../../hooks'
 import { WorkspaceFilesPanel } from '../workspace-files/panel'
 import { createPreviewWorkspaceTransport } from '../workspace-files/transport'
 import { AgentWorkspaceShell } from '../workspace-files/workspace-shell'
 import { AgentPreviewSessionChat } from './agent-preview-session-chat'
-import { AgentBuildChat } from './build-chat'
 
-// The shared right-panel props: everything the Build runtime accepts except the
-// mode-specific wiring the panel derives itself. Build forwards these verbatim;
-// Preview reads the subset the App runtime session chat needs.
-type RightPanelForwardedProps = Omit<
-  AgentChatRuntimeProps,
-  | 'draftType'
-  | 'inputPlaceholder'
-  | 'renderEmptyState'
-  | 'sendButtonLabel'
-  | 'sendMessage'
-  | 'agentSoulConfig'
-  | 'conversationId'
-  | 'onConversationComplete'
-  | 'onConversationIdChange'
->
+type AgentConfigureRightPanelChatProps = {
+  agentId: string
+  agentName?: string
+  agentIcon?: string | null
+  agentIconBackground?: string | null
+  agentIconType?: AppIconType | null
+  agentSoulConfig?: AgentSoulConfig
+  sessionId: string | null
+  controllerRef?: Ref<AgentPreviewChatController>
+  onSessionIdChange: (sessionId: string) => void
+}
 
 export function AgentConfigureRightPanelChat({
+  agentId,
+  agentName,
+  agentIcon,
+  agentIconBackground,
+  agentIconType,
   agentSoulConfig,
-  conversationIds,
-  mode,
-  onConversationComplete,
-  onConversationIdChange,
-  ...props
-}: RightPanelForwardedProps & {
-  agentSoulConfig?: AgentSoulConfig
-  conversationIds: AgentConfigureConversationIds
-  mode: AgentConfigureRightPanelMode
-  onConversationComplete?: (
-    mode: AgentConfigureRightPanelMode,
-    conversationId: string,
-    workflowRunId?: string,
-  ) => void
-  onConversationIdChange: (mode: AgentConfigureRightPanelMode, conversationId: string) => void
-}) {
+  sessionId,
+  controllerRef,
+  onSessionIdChange,
+}: AgentConfigureRightPanelChatProps) {
   const previewAgentSoulConfig = useAgentPreviewSoulConfig(agentSoulConfig)
-  const workspaceTransport = useMemo(
-    () => createPreviewWorkspaceTransport(props.agentId),
-    [props.agentId],
-  )
-  const conversationId = conversationIds[mode]
-  const handleConversationIdChange = (newConversationId: string) => {
-    onConversationIdChange(mode, newConversationId)
-  }
-  const handleConversationComplete = (completedConversationId: string, workflowRunId?: string) => {
-    onConversationComplete?.(mode, completedConversationId, workflowRunId)
-  }
+  const workspaceTransport = useMemo(() => createPreviewWorkspaceTransport(agentId), [agentId])
 
-  return mode === 'build' ? (
-    <AgentBuildChat
-      {...props}
-      conversationId={conversationId}
-      agentSoulConfig={previewAgentSoulConfig}
-      onConversationComplete={handleConversationComplete}
-      onConversationIdChange={handleConversationIdChange}
-    />
-  ) : (
+  return (
     <AgentWorkspaceShell
       conversation={(sidebarCollapsed, active) => (
         <AgentPreviewSessionChat
-          agentId={props.agentId}
-          agentName={props.agentName}
-          agentIcon={props.agentIcon}
-          agentIconBackground={props.agentIconBackground}
-          agentIconType={props.agentIconType}
+          agentId={agentId}
+          agentName={agentName}
+          agentIcon={agentIcon}
+          agentIconBackground={agentIconBackground}
+          agentIconType={agentIconType}
           agentSoulConfig={previewAgentSoulConfig}
-          sessionId={conversationId}
-          disabled={props.disabled}
+          sessionId={sessionId}
           active={active}
           sidebarCollapsed={sidebarCollapsed}
-          controllerRef={props.controllerRef}
-          onSessionIdChange={handleConversationIdChange}
+          controllerRef={controllerRef}
+          onSessionIdChange={onSessionIdChange}
         />
       )}
       files={(sidebarCollapsed) => (
-        <WorkspaceFilesPanel
-          transport={workspaceTransport}
-          readOnly={props.disabled}
-          sidebarCollapsed={sidebarCollapsed}
-        />
+        <WorkspaceFilesPanel transport={workspaceTransport} sidebarCollapsed={sidebarCollapsed} />
       )}
     />
   )

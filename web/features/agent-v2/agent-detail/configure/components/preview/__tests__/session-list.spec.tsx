@@ -18,6 +18,9 @@ function createFakeTransport(overrides: Partial<SessionTransport> = {}): Session
     listSessions: vi.fn(async () => [] as SessionSummary[]),
     getSession: vi.fn(async () => ({ instanceStatus: 'ready', messages: [] })),
     stop: vi.fn(async () => {}),
+    respondInteraction: vi.fn(async () => {}),
+    setPermissionMode: vi.fn(async () => {}),
+    setModel: vi.fn(async () => {}),
     uploadFile: vi.fn(async () => ({ path: 'workspace/uploads/f', name: 'f' })),
     ...overrides,
   }

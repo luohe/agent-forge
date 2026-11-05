@@ -5,7 +5,6 @@ describe('buildComposerSessionKey', () => {
   const base = {
     agentId: 'agent-1',
     composerHydrationState: 'loaded' as const,
-    composerRebaseRevision: 0,
   }
 
   it('is stable across autosaves (snapshot id is intentionally not part of the key)', () => {
@@ -14,7 +13,7 @@ describe('buildComposerSessionKey', () => {
     // The function has no snapshot-id input at all, so two calls with identical
     // remount signals must produce the same key regardless of how many saves ran.
     expect(buildComposerSessionKey(base)).toBe(buildComposerSessionKey(base))
-    expect(buildComposerSessionKey(base)).toBe('agent-1:loaded:0')
+    expect(buildComposerSessionKey(base)).toBe('agent-1:loaded')
   })
 
   it('changes when switching agents', () => {
@@ -26,12 +25,6 @@ describe('buildComposerSessionKey', () => {
   it('changes when composer data first hydrates (unavailable -> loaded)', () => {
     expect(buildComposerSessionKey({ ...base, composerHydrationState: 'unavailable' })).not.toBe(
       buildComposerSessionKey({ ...base, composerHydrationState: 'loaded' }),
-    )
-  })
-
-  it('changes when an explicit rebase bumps the revision', () => {
-    expect(buildComposerSessionKey({ ...base, composerRebaseRevision: 1 })).not.toBe(
-      buildComposerSessionKey({ ...base, composerRebaseRevision: 0 }),
     )
   })
 })

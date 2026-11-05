@@ -1,18 +1,15 @@
 'use client'
 
-import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { Hotkey } from '@tanstack/react-hotkeys'
 import { Button } from '@langgenius/dify-ui/button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { toast } from '@langgenius/dify-ui/toast'
 import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { isAgentComposerDirtyAtom } from '@/features/agent-v2/agent-composer/store'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/client'
 
 const PUBLISH_AGENT_HOTKEY = 'Mod+Shift+P' satisfies Hotkey
@@ -22,21 +19,22 @@ type AgentConfigurePublishState = 'draft' | 'publishing' | 'published' | 'unpubl
 type AgentConfigurePublishBarProps = {
   agentId: string
   isPublishing?: boolean
-  selectedVersionSnapshot?: AgentConfigSnapshotSummaryResponse | null
   onPublish?: () => void | Promise<void>
-  onExitVersions?: () => void
-  onOpenVersions?: () => void
-  onVersionRestored?: () => void | Promise<void>
+}
+
+const getActiveSnapshotCreatedAt = (snapshot: { [key: string]: unknown } | null | undefined) => {
+  const createdAt = snapshot?.created_at
+  return typeof createdAt === 'number' ? createdAt : null
 }
 
 function getPublishState({
   activeConfigIsPublished,
-  activeConfigSnapshot,
+  activeSnapshotCreatedAt,
   hasLocalChanges,
   isPublishing,
 }: {
   activeConfigIsPublished?: boolean
-  activeConfigSnapshot?: AgentConfigSnapshotSummaryResponse | null
+  activeSnapshotCreatedAt: number | null
   hasLocalChanges: boolean
   isPublishing: boolean
 }): AgentConfigurePublishState {
@@ -46,7 +44,7 @@ function getPublishState({
 
   if (activeConfigIsPublished) return 'published'
 
-  if (!activeConfigSnapshot) return 'draft'
+  if (activeSnapshotCreatedAt === null) return 'draft'
 
   return 'unpublished'
 }
@@ -66,16 +64,10 @@ function PublishShortcut() {
 export function AgentConfigurePublishBar({
   agentId,
   isPublishing = false,
-  selectedVersionSnapshot,
   onPublish,
-  onExitVersions,
-  onOpenVersions,
-  onVersionRestored,
 }: AgentConfigurePublishBarProps) {
   const { t } = useTranslation('agentV2')
-  const { t: tCommon } = useTranslation('common')
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const queryClient = useQueryClient()
   const composerQuery = useQuery(
     consoleQuery.agent.byAgentId.composer.get.queryOptions({
       input: {
@@ -86,88 +78,34 @@ export function AgentConfigurePublishBar({
     }),
   )
   const activeConfigIsPublished = composerQuery.data?.active_config_is_published
-  const activeConfigSnapshot = composerQuery.data?.active_config_snapshot
+  const activeSnapshotCreatedAt = getActiveSnapshotCreatedAt(
+    composerQuery.data?.active_config_snapshot,
+  )
   const draftSavedAt = composerQuery.data?.draft?.updated_at
     ? composerQuery.data.draft.updated_at * 1000
     : undefined
   const hasLocalChanges = useAtomValue(isAgentComposerDirtyAtom)
   const publishableState = getPublishState({
     activeConfigIsPublished,
-    activeConfigSnapshot,
+    activeSnapshotCreatedAt,
     hasLocalChanges,
     isPublishing: false,
   })
   const publishState = getPublishState({
     activeConfigIsPublished,
-    activeConfigSnapshot,
+    activeSnapshotCreatedAt,
     hasLocalChanges,
     isPublishing,
   })
-  const publishIsAvailable =
+  const canPublish =
     composerQuery.isSuccess &&
     !isPublishing &&
     (publishableState === 'draft' || publishableState === 'unpublished')
-  const restoreVersionMutation = useMutation(
-    consoleQuery.agent.byAgentId.versions.byVersionId.restore.post.mutationOptions(),
-  )
-  const canPublish = publishIsAvailable
-
-  const handleRestoreVersion = (versionId: string) => {
-    if (restoreVersionMutation.isPending) return
-
-    restoreVersionMutation.mutate(
-      {
-        params: {
-          agent_id: agentId,
-          version_id: versionId,
-        },
-      },
-      {
-        onSuccess: async () => {
-          await Promise.all([
-            queryClient.invalidateQueries({
-              queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-                input: {
-                  params: {
-                    agent_id: agentId,
-                  },
-                },
-              }),
-            }),
-            queryClient.invalidateQueries({
-              queryKey: consoleQuery.agent.byAgentId.composer.get.queryKey({
-                input: {
-                  params: {
-                    agent_id: agentId,
-                  },
-                },
-              }),
-            }),
-            queryClient.invalidateQueries({
-              queryKey: consoleQuery.agent.byAgentId.versions.get.key(),
-            }),
-          ])
-          await onVersionRestored?.()
-          onExitVersions?.()
-          toast.success(tCommon(($) => $['api.actionSuccess']))
-        },
-        onError: () => {
-          toast.error(tCommon(($) => $['api.actionFailed']))
-        },
-      },
-    )
-  }
-
-  const handlePublish = async () => {
-    if (!canPublish) return
-
-    await onPublish?.()
-  }
 
   const handlePublishRequest = async () => {
     if (!canPublish) return
 
-    await handlePublish()
+    await onPublish?.()
   }
 
   const requestPublish = () => {
@@ -181,27 +119,17 @@ export function AgentConfigurePublishBar({
       requestPublish()
     },
     {
-      enabled: canPublish && !selectedVersionSnapshot,
+      enabled: canPublish,
       ignoreInputs: false,
     },
   )
 
-  if (selectedVersionSnapshot) {
-    return (
-      <AgentVersionRestoreBar
-        version={selectedVersionSnapshot}
-        isRestoring={restoreVersionMutation.isPending}
-        onExitVersions={onExitVersions}
-        onRestoreVersion={handleRestoreVersion}
-      />
-    )
-  }
-
-  const publishedMeta = activeConfigSnapshot?.created_at
-    ? t(($) => $['agentDetail.configure.publishBar.publishedAt'], {
-        time: formatTimeFromNow(activeConfigSnapshot.created_at * 1000),
-      })
-    : t(($) => $['agentDetail.configure.publishBar.published'])
+  const publishedMeta =
+    activeSnapshotCreatedAt !== null
+      ? t(($) => $['agentDetail.configure.publishBar.publishedAt'], {
+          time: formatTimeFromNow(activeSnapshotCreatedAt * 1000),
+        })
+      : t(($) => $['agentDetail.configure.publishBar.published'])
   const savedMeta = draftSavedAt
     ? t(($) => $['agentDetail.configure.publishBar.savedAt'], {
         time: formatTimeFromNow(draftSavedAt),
@@ -255,149 +183,36 @@ export function AgentConfigurePublishBar({
 
   return (
     <div className="pointer-events-auto w-full overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
-      <PublishBarActions
-        actionIcon={currentStateMeta.actionIcon}
-        actionLabel={currentStateMeta.actionLabel}
-        dotStatus={currentStateMeta.dotStatus}
-        isPublishing={isPublishing}
-        metaLabel={currentStateMeta.metaLabel}
-        showShortcut={currentStateMeta.showShortcut}
-        statusLabel={currentStateMeta.statusLabel}
-        canPublish={canPublish}
-        onOpenVersions={onOpenVersions ? () => onOpenVersions() : undefined}
-        onPublishRequest={requestPublish}
-      />
-    </div>
-  )
-}
-
-function PublishBarActions({
-  actionIcon,
-  actionLabel,
-  dotStatus,
-  isPublishing,
-  metaLabel,
-  showShortcut,
-  statusLabel,
-  canPublish,
-  onOpenVersions,
-  onPublishRequest,
-}: {
-  actionIcon: string | null
-  actionLabel: string
-  dotStatus: 'disabled' | 'success' | 'warning'
-  isPublishing: boolean
-  metaLabel: string
-  showShortcut: boolean
-  statusLabel: string
-  canPublish: boolean
-  onOpenVersions?: () => void
-  onPublishRequest: () => void
-}) {
-  const { t } = useTranslation('agentV2')
-
-  return (
-    <div className="flex w-full min-w-0 items-center justify-between gap-2 p-2">
-      <div
-        role="status"
-        aria-label={`${statusLabel}. ${metaLabel}`}
-        className="flex min-w-0 flex-1 items-center gap-1 px-2 system-xs-regular text-text-tertiary"
-      >
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          <StatusDot size="small" status={dotStatus} />
-        </span>
-        <span className="shrink-0">{statusLabel}</span>
-        <span aria-hidden className="shrink-0">
-          ·
-        </span>
-        <span className="min-w-0 truncate">{metaLabel}</span>
-      </div>
-      {onOpenVersions && (
-        <button
-          type="button"
-          aria-label={t(($) => $['agentDetail.configure.publishBar.versionHistory'])}
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          onClick={onOpenVersions}
+      <div className="flex w-full min-w-0 items-center justify-between gap-2 p-2">
+        <div
+          role="status"
+          aria-label={`${currentStateMeta.statusLabel}. ${currentStateMeta.metaLabel}`}
+          className="flex min-w-0 flex-1 items-center gap-1 px-2 system-xs-regular text-text-tertiary"
         >
-          <span aria-hidden className="i-ri-history-line size-4" />
-        </button>
-      )}
-      <Button
-        type="button"
-        variant="primary"
-        disabled={!canPublish}
-        loading={isPublishing}
-        className="h-8 gap-1 rounded-lg px-3"
-        onClick={onPublishRequest}
-      >
-        {actionIcon && <span aria-hidden className={`${actionIcon} size-4 shrink-0`} />}
-        <span className="shrink-0">{actionLabel}</span>
-        {showShortcut && <PublishShortcut />}
-      </Button>
-    </div>
-  )
-}
-
-function AgentVersionRestoreBar({
-  version,
-  isRestoring = false,
-  onExitVersions,
-  onRestoreVersion,
-}: {
-  version: AgentConfigSnapshotSummaryResponse
-  isRestoring?: boolean
-  onExitVersions?: () => void
-  onRestoreVersion?: (versionId: string) => void
-}) {
-  const { t } = useTranslation('agentV2')
-  const { formatTime } = useTimestamp()
-  const versionLabel =
-    version.version_note ||
-    t(($) => $['agentDetail.versionHistory.versionName'], { version: version.version })
-  const createdAt =
-    version.created_at == null
-      ? null
-      : formatTime(
-          version.created_at,
-          t(($) => $['roster.dateTimeFormat']),
-        )
-
-  return (
-    <div className="pointer-events-auto flex max-w-full min-w-0 items-center gap-2 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur py-2 pr-2.5 pl-2 shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
-      <div className="flex min-w-0 flex-col justify-center gap-0.5 pr-4 pl-2">
-        <div className="flex min-w-0 items-center gap-1">
-          <p className="min-w-0 truncate system-sm-semibold text-text-primary">{versionLabel}</p>
-          <span className="shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
-            {t(($) => $['agentDetail.versionHistory.viewOnly'])}
+          <span className="flex size-4 shrink-0 items-center justify-center">
+            <StatusDot size="small" status={currentStateMeta.dotStatus} />
           </span>
+          <span className="shrink-0">{currentStateMeta.statusLabel}</span>
+          <span aria-hidden className="shrink-0">
+            ·
+          </span>
+          <span className="min-w-0 truncate">{currentStateMeta.metaLabel}</span>
         </div>
-        {(createdAt || version.created_by) && (
-          <p className="min-w-0 truncate system-xs-regular text-text-tertiary">
-            {createdAt}
-            {createdAt && version.created_by && ' · '}
-            {version.created_by}
-          </p>
-        )}
+        <Button
+          type="button"
+          variant="primary"
+          disabled={!canPublish}
+          loading={isPublishing}
+          className="h-8 gap-1 rounded-lg px-3"
+          onClick={requestPublish}
+        >
+          {currentStateMeta.actionIcon && (
+            <span aria-hidden className={`${currentStateMeta.actionIcon} size-4 shrink-0`} />
+          )}
+          <span className="shrink-0">{currentStateMeta.actionLabel}</span>
+          {currentStateMeta.showShortcut && <PublishShortcut />}
+        </Button>
       </div>
-      <Button
-        type="button"
-        variant="primary"
-        disabled={!onRestoreVersion}
-        loading={isRestoring}
-        className="h-8 rounded-lg px-3"
-        onClick={() => onRestoreVersion?.(version.id)}
-      >
-        {t(($) => $['agentDetail.versionHistory.restore'])}
-      </Button>
-      <Button
-        type="button"
-        variant="secondary"
-        className="h-8 gap-1 rounded-lg px-3 text-text-accent"
-        onClick={onExitVersions}
-      >
-        <span aria-hidden className="i-ri-arrow-go-back-line size-4 shrink-0" />
-        <span className="shrink-0">{t(($) => $['agentDetail.versionHistory.exitVersions'])}</span>
-      </Button>
     </div>
   )
 }

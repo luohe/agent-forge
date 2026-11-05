@@ -3,8 +3,6 @@
 import type { AgentDetailSectionKey } from './section'
 import { AgentAccessPage } from './access/page'
 import { AgentConfigurePage } from './configure/page'
-import { AgentLogsPage } from './logs/page'
-import { AgentMonitoringPage } from './monitoring/page'
 
 type AgentDetailPageProps = {
   agentId: string
@@ -12,10 +10,6 @@ type AgentDetailPageProps = {
 }
 
 export function AgentDetailPage({ agentId, section }: AgentDetailPageProps) {
-  if (section === 'monitoring') return <AgentMonitoringPage agentId={agentId} />
-
-  if (section === 'logs') return <AgentLogsPage agentId={agentId} />
-
   if (section === 'access') return <AgentAccessPage agentId={agentId} />
 
   if (section === 'configure') return <AgentConfigurePage agentId={agentId} />

@@ -17,7 +17,7 @@ export function isComposerSaveResponse(data: unknown): boolean {
   return !!data && typeof data === 'object' && !('agent_soul' in data) && 'snapshot_id' in data
 }
 
-export function useAgentConfigureData(agentId: string, _selectedVersionId: string | null = null) {
+export function useAgentConfigureData(agentId: string) {
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: {
@@ -36,8 +36,6 @@ export function useAgentConfigureData(agentId: string, _selectedVersionId: strin
       },
     }),
   )
-  const activeConfigSnapshot = composerQuery.data?.active_config_snapshot
-  const activeVersionId = activeConfigSnapshot?.id ?? null
   const agentSoulConfig = composerQuery.data?.agent_soul
   // A composer save used to replace this cache with `{snapshot_id, version,
   // runtime_ready}`, which has no soul. Keep the page on the loading state and
@@ -53,9 +51,6 @@ export function useAgentConfigureData(agentId: string, _selectedVersionId: strin
   return {
     agentQuery,
     composerQuery,
-    selectedVersionId: null,
-    activeVersionId,
-    activeConfigSnapshot,
     agentSoulConfig,
     isPending,
   }

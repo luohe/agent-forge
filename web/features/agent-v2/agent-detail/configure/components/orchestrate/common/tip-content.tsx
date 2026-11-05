@@ -5,7 +5,7 @@ import { useDocLink } from '@/context/i18n'
 import { DocsLink } from './docs-link'
 
 type AgentConfigureTipContentProps = {
-  type: 'prompt' | 'skills' | 'files' | 'tools' | 'knowledge' | 'env'
+  type: 'prompt' | 'tools' | 'knowledge' | 'env'
 }
 
 export function AgentConfigureTipContent({ type }: AgentConfigureTipContentProps) {
@@ -20,20 +20,6 @@ export function AgentConfigureTipContent({ type }: AgentConfigureTipContentProps
           ns="agentV2"
           components={{
             docLink: <DocsLink href={docLink('/use-dify/build/agent')} />,
-          }}
-        />
-      </span>
-    )
-  }
-
-  if (type === 'skills') {
-    return (
-      <span className="whitespace-pre-line">
-        <Trans
-          i18nKey={($) => $['agentDetail.configure.skills.richTip']}
-          ns="agentV2"
-          components={{
-            docLink: <DocsLink href={docLink('/use-dify/build/new-agent/build#skills')} />,
           }}
         />
       </span>
@@ -67,11 +53,6 @@ export function AgentConfigureTipContent({ type }: AgentConfigureTipContentProps
       />
     )
   }
-
-  if (type === 'files')
-    return (
-      <span className="whitespace-pre-line">{t(($) => $['agentDetail.configure.files.tip'])}</span>
-    )
 
   return <>{t(($) => $[`agentDetail.configure.${type}.tip`])}</>
 }

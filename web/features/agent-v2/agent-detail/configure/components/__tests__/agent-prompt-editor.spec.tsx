@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { PromptEditorProps } from '@/app/components/base/prompt-editor'
-import type { AgentTool } from '@/features/agent-v2/agent-composer/form-state'
+import type { AgentFileNode, AgentTool } from '@/features/agent-v2/agent-composer/form-state'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
@@ -173,19 +173,6 @@ vi.mock('@/hooks/use-theme', () => ({
   default: () => ({ theme: 'light' }),
 }))
 
-vi.mock('../orchestrate/config-context', () => ({
-  useAgentConfigSkills: () => ({
-    skills: [
-      {
-        id: 'playwright',
-        name: 'Playwright',
-        skillMdKey: 'skills/playwright/SKILL.md',
-      },
-    ],
-  }),
-  useAgentConfigFiles: () => ({ files: mockConfigFiles.current }),
-}))
-
 const duckDuckGoSearchAction = {
   id: 'duckduckgo-search',
   name: 'DuckDuckGo Search',
@@ -217,6 +204,14 @@ const renderAgentPromptEditor = (
   seedRegisteredConsoleStateFixture(store)
   store.set(agentComposerDraftAtom, {
     ...promptEditorDraft,
+    skills: [
+      {
+        id: 'playwright',
+        name: 'Playwright',
+        skillMdKey: 'skills/playwright/SKILL.md',
+      },
+    ],
+    files: mockConfigFiles.current as AgentFileNode[],
     ...draftOverrides,
     prompt: value,
   })
