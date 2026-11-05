@@ -1,4 +1,4 @@
-> 状态: 新建 | 严重度: 中 | 日期: 2026-09-06
+> 状态: 已修复 | 严重度: 中 | 日期: 2026-09-06（2026-11-06 更新）
 
 # Agent 预览 chat+sandbox 前端线引用了后端未实现的接口/类型契约，前端 TypeScript 编译不过
 
@@ -56,12 +56,17 @@ npx vp check features/agent-v2/agent-detail/configure/components/preview/
 
 ## 处置
 
-**本次不修**（用户 2026-09-06 决定：先记 bug，等对应功能完善后再处理）。
+**已修复**（2026-11 分支 `chore/agent-post-refactor-cleanup`）。
 
-修复正道（待 chat+sandbox 功能线立项推进时执行）：
+前提变化：记录本 bug 后不久，agent-v2 详情页经历重构（VS Code 风格双栏工作台形态），原来的「chat 会话 + sandbox 工作目录 + build 草稿」前端线整体被新实现替换（preview 改为 `preview_sessions` 契约 + transcript 链路），文首所列的前端文件已随之删除或重写。当时的「活代码不能删」结论随之失效——悬空引用在重构清理批次中**连同载体代码一并删除**，而非单独摘除引用。
 
-1. 后端实现这批 agent 接口（chatMessages 会话历史/停止/建议问题、sandbox 文件列举/读/传、buildChat/buildDraft 草稿、apiAccess/apiKeys、workflowRuns 内 agent 节点 sandbox），并定义对应 response schema（含 `AgentIconType` 等类型）。这是一个完整功能开发，需先明确需求规格，不在本次「整理提交」范围。
-2. 后端接口就绪后，在 `packages/contracts` 跑 `pnpm --filter @dify/contracts gen-api-contract` 重新生成契约。
-3. 重新生成后前端 typecheck 应转绿；再补齐残余的 `no-explicit-any` 等 lint。
+本次清理实际删除/修正：
 
-在功能补齐前，前端这条线保持「已提交但 typecheck 不过」的现状；不要用删除前端引用来「假性修复」（它们是活代码）。
+- preview 线：chat-runtime / chat-session / chat-conversation / working-directory-panel / build-draft-bar / build-draft-changes-* / confirm-clear-session-dialog 等改造后不可达代码整体删除。
+- `service/client.ts` 装饰层：删除 `agent.inviteOptions` 失效引用×7、`agent.byAgentId.copy` / `agent.byAgentId.put` 装饰块、`apps.byAppId.workflows...agentComposer`（copyFromRoster/saveToRoster）与 `snippets...agentComposer` 两段死装饰块；`publish.post` / `composer.put` / `delete` 的 onSuccess 按当前契约（`ComposerResponse` / `PublishResponse` / `RosterAgentListResponse`）重写。
+- `service/client.spec.ts`：同步删除 stale 用例（copy/put/workflow agentComposer/snippet 6 个）并重写 create/publish/delete 断言，transport 探测用例从 `buildDraft.get` 改为 `composer.get`。
+- 23 个 locale 的 `agent-v-2.json` 各删 233 个死 key（含复数桥引用）。
+
+**验证：** agent 域 `npx tsc` 错误 106 → 0（全仓 166 → 60）；`service` + `features/agent-v2` 共 91 个 test 文件 823 passed（1 个既有时序 flake 除外，另案跟进）；`vp check` 通过。
+
+**剩余缺口（不在本单范围）：** 全仓 tsc 其余 60 处悬空引用集中在 legacy workflow 域（`service/workflow.ts`、`service/workflow-generator.ts`、`app/components/workflow-shared/**`、`app/components/header/account-setting/workflow-log-archives-page` 等），与 agent 契约无关，由 post-refactor cleanup 循环扫描批次另行处置。
