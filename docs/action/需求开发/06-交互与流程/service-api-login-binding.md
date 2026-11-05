@@ -36,7 +36,7 @@ Agent 详情 → Access 页 → 「Service API」卡片
      后端:按 PUBLISHED 声明立即捕获(forward 用浏览器随身 Cookie;exchange 换票)
            明文入 Redis(5min,一次性),返回 preview_token + cookie 自然寿命 + items_summary
   → Dialog 展示:捕获项摘要、cookie 自然寿命、过期策略选项
-     - cookie_is_session=true → 「跟随 cookie」选项禁用(decision C)
+     - forward 且自然寿命未知(natural=null) → 「跟随 cookie」选项禁用
   → 用户确认「确认授权」
   → POST /confirm {preview_token, user_expires_policy, custom_days?}
      后端:一次性消费 token → KEK 加密 wrapped_capture 落 offline_login_bindings

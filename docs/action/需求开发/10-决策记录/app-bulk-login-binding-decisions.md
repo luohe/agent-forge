@@ -287,6 +287,8 @@ def bulk_authorize(
 
 1. **过期策略回源行级 binding**:bulk 重捕获不再读取/下发 app 级 `default_expires_policy/custom_days`;每行的 `(user_expires_policy, custom_days)` 在授权弹窗内逐行编辑,随请求 items 携带,recapture 原位持久化在该行 binding 上(与单行授权完全同语义,决策 2 不变)。从未授权过的新行默认 `follow_cookie`(不可选时 custom_days 30)。
 2. **`app_login_binding_bulk_config` 缩容冻结**:`default_expires_policy/custom_days/enabled` 三个字段停用(不再读写;DDL 不动,存量数据保留,后续清理另立任务),`bulk_config_missing` 404 引导路径随之下线——bulk 不再依赖预配置。
+
+> **销账(2026-11-06)**:三个字段随 `AppLoginBindingBulkConfig` model / 两个 bulk_config migration(v3.5 时从未推送,生产从未建表)/ controller / `bulk_config_service` 一并由 commit `3604d938` 全量删除,**无 DDL 或存量数据需要清理**。详见 [login-binding-cookie-is-session-removal](../01-需求池/login-binding-cookie-is-session-removal.md)。
 3. **交互形态**:收回决策 4 的「按钮纯触发零弹窗」,改为「按钮 → 选择式授权弹窗」:弹窗列出 App 全部 scope × 工具 × 域名行(eligibility 聚合),默认全选、可逐行去勾,每行独立 (policy, custom_days);⚙ 独立配置 Modal 删除。决策 5 的入口位置(access 页顶部 App 级总按钮)不变。
 4. **置灰规则(批量清单免 preview 的保守口径)**:`follow_cookie` 可选 ⇔ `declaration_type='forward' ∧ cookie_natural_ttl_seconds != null`;其余情形(exchange 行、forward 但浏览器侧拿不到自然寿命)置灰,行配置 auto-reset 到 `custom_days`。与 capture-dialog 的 preview 判定同语义,批量清单不做逐行 preview 探测。
 5. **payload v2**:`POST .../offline-login-bindings/bulk-authorize` body = `{items:[{scope_type, scope_id, tool_id, registered_domain, declaration_type, user_expires_policy, custom_days?}]}`,空 items → 200 total=0;每行 policy 在 service 层对 binding 行的保存语义上再校验一次(防御 controller 绕过)。
@@ -330,6 +332,8 @@ def bulk_authorize(
 2. **降级语义(捕获层,仅 bulk 路径)**:`_capture_row_in_txn` 对 exchange 行接线 `default_ttl_seconds`——`follow_cookie` → **1 天兜底**(用户确认,保守默认);`custom_days=N` → **以用户天数 N 为兜底**(用户显式指定的期望寿命不被 1h 地板截断)。目标站返回真实 Expires 时捕获层优先级 1 不变,真实寿命胜出;分流 A(recapture)/分流 B(首捕获)同语义;三层 min `_compute_effective_expires_at` 不动。
 3. **行内透明化**:选中 follow_cookie 的 exchange 行下方出 caption:「该应用的 Cookie 有效期需在授权时确定;若目标站未提供有效期,将自动按 1 天设置」;选中 custom_days 或置灰行不显示。
 4. **单行路径不动**:单行授权弹窗端点行为保持不变(其 `default_ttl_seconds` 缺省 0 → 1h 兜底、`cookie_is_session` dead code 属单行链路存量缺陷,清理另行评估,不在本需求扩散)。
+
+> **销账(2026-11-06,范围 C)**:`cookie_is_session` 已确认恒 `False`(捕获层 session cookie 兜底 `now+3600` + 单行恒不传 `default_ttl_seconds`)并完成删除(后端计算/透传、前端死分支、契约),删除零行为变化;`default_ttl_seconds` 1h 地板截断缺陷保留,已立档 [login-binding-single-path-exchange-ttl-floor](../11-系统缺陷/login-binding-single-path-exchange-ttl-floor.md) 待单独评审修复(用户拍板"先 C 后 A")。
 
 **理由**:「置灰」把"不知道"转嫁给用户(被迫猜天数),而捕获层的 session cookie 兜底证明系统本可自决;乐观放开 + 文案显式预告降级天数,比置灰更友好;兜底取 1 天是保守默认——降级场景本就少见(目标站不给 Expires),给短绑定让用户尽快显式决策,而不是沉默地给一份长绑定;`custom_days` 行顺带修复被 1h 地板截断的存量缺陷。
 

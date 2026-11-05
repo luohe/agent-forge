@@ -120,13 +120,12 @@ body `{tool_id, declaration_type, registered_domain}`。立即执行捕获,明�
   "binding_id": null,
   "cookie_natural_ttl_seconds": 2592000,
   "cookie_natural_expires_at": 1798765432,
-  "cookie_is_session": false,
   "items_summary": [{"kind": "cookie", "name": "thor"}]
 }
 ```
 
 - `binding_id` 仅 recapture-preview 返回;创建路径为 null/缺省。
-- `cookie_is_session: true` 表示捕获到会话期(无 Expires)cookie,此时前端必须禁用 `follow_cookie`(decision C)。
+- preview 响应**不含** `cookie_is_session`:该字段恒 `false`(捕获层 session cookie 恒有 1h 兜底),已于 2026-11-06 连同前端死分支一并删除(breaking-but-scoped,消费者仅此面板弹窗)。exchange 行 follow_cookie 恒可选。
 
 #### 4.3.2 `POST /apps/{app_id}/offline-login-bindings/confirm`
 

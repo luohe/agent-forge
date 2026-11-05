@@ -170,6 +170,8 @@
 3. **UI 走位简化**:BulkLoginBinding 卡片的「远程通路」段 = **密钥列表**(没有 toggle),发 key = 启用,删除所有 key = 关闭。行为买与运维直觉一致。
 4. **上下层联动**:v2 `enabled_remote` 字段**不删**(后续清理),代码层不再读。
 
+> **销账(2026-11-06)**:该字段已随 `AppLoginBindingBulkConfig` model 由 commit `3604d938`(v3.5 selections 链路下线)一并删除;两个 bulk_config migration 从未推送,生产从未建表。代码层亦无任何读取残留(仅 `service.py` docstring 一处措辞,已一并修正)。详见 [login-binding-cookie-is-session-removal](../01-需求池/login-binding-cookie-is-session-removal.md)。
+
 **后果:**
 
 - v2 `app_login_binding_bulk_config.enabled_remote` 字段**不再被任何代码路径读取**;原字段保留为 DDL 占位,二期清理。
