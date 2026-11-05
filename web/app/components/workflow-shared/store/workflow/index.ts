@@ -1,7 +1,6 @@
 import type { TemporalState } from 'zundo'
 import type { StateCreator, StoreApi } from 'zustand'
 import type { ChatVariableSliceShape } from './chat-variable-slice'
-import type { CommentSliceShape } from './comment-slice'
 import type { InspectVarsSliceShape } from './debug/inspect-vars-slice'
 import type { EnvVariableSliceShape } from './env-variable-slice'
 import type { FormSliceShape } from './form-slice'
@@ -23,7 +22,6 @@ import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { WorkflowContext } from '@/app/components/workflow-shared/context'
 import { createChatVariableSlice } from './chat-variable-slice'
-import { createCommentSlice } from './comment-slice'
 import { createInspectVarsSlice } from './debug/inspect-vars-slice'
 import { createEnvVariableSlice } from './env-variable-slice'
 import { createFormSlice } from './form-slice'
@@ -62,7 +60,6 @@ export type Shape = ChatVariableSliceShape &
   VersionSliceShape &
   WorkflowDraftSliceShape &
   WorkflowSliceShape &
-  CommentSliceShape &
   InspectVarsSliceShape &
   LayoutSliceShape &
   SliceFromInjection
@@ -90,7 +87,6 @@ export const createWorkflowStore = (params: CreateWorkflowStoreParams) => {
         ...createHistorySlice(...args),
         ...createNodeSlice(...args),
         ...createPanelSlice(...args),
-        ...createCommentSlice(...args),
         ...createToolSlice(...args),
         ...createVersionSlice(...args),
         ...createWorkflowDraftSlice(...args),

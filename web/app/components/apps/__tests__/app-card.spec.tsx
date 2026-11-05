@@ -301,35 +301,6 @@ vi.mock('@/next/dynamic', () => ({
         )
       }
     }
-    if (fnString.includes('dsl-export-confirm-modal')) {
-      return function MockDSLExportModal({
-        onClose,
-        onConfirm,
-      }: {
-        onClose?: () => void
-        onConfirm?: (withSecrets: boolean) => void
-      }) {
-        return React.createElement(
-          'div',
-          { 'data-testid': 'dsl-export-modal' },
-          React.createElement(
-            'button',
-            { onClick: () => onClose?.(), 'data-testid': 'close-dsl-export' },
-            'Close',
-          ),
-          React.createElement(
-            'button',
-            { onClick: () => onConfirm?.(true), 'data-testid': 'confirm-dsl-export' },
-            'Export with secrets',
-          ),
-          React.createElement(
-            'button',
-            { onClick: () => onConfirm?.(false), 'data-testid': 'confirm-dsl-export-no-secrets' },
-            'Export without secrets',
-          ),
-        )
-      }
-    }
     if (fnString.includes('app-access-control')) {
       return function MockAccessControl({
         onClose,
@@ -1449,7 +1420,7 @@ describe('AppCard', () => {
     })
   })
 
-  describe('Workflow Export with Environment Variables', () => {
+  describe('Workflow Export', () => {
     it('should use the workflow export command for workflow apps', async () => {
       const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
       render(<AppCard app={workflowApp} />)
@@ -1468,44 +1439,6 @@ describe('AppCard', () => {
       expect(mockAppDslExport.exportAppDsl).not.toHaveBeenCalled()
     })
 
-    it('should show DSL export modal when workflow has secret variables', async () => {
-      mockWorkflowAppDslExport.exportWorkflowAppDsl.mockResolvedValueOnce({
-        status: 'confirmation-required',
-        secretEnvList: [{ value_type: 'secret', name: 'API_KEY', value: 'secret' }],
-      })
-
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('dsl-export-modal')).toBeInTheDocument()
-      })
-    })
-
-    it('should not open a modal when the workflow command downloads directly', async () => {
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(mockWorkflowAppDslExport.exportWorkflowAppDsl).toHaveBeenCalledWith({
-          appId: workflowApp.id,
-          appName: workflowApp.name,
-        })
-      })
-
-      expect(screen.queryByTestId('dsl-export-modal')).not.toBeInTheDocument()
-    })
-
     it('should use the workflow export command for advanced chat apps', async () => {
       const advancedChatApp = { ...mockApp, mode: AppModeEnum.ADVANCED_CHAT }
       render(<AppCard app={advancedChatApp} />)
@@ -1520,32 +1453,6 @@ describe('AppCard', () => {
           appId: advancedChatApp.id,
           appName: advancedChatApp.name,
         })
-      })
-    })
-
-    it('should close DSL export modal when onClose is called', async () => {
-      mockWorkflowAppDslExport.exportWorkflowAppDsl.mockResolvedValueOnce({
-        status: 'confirmation-required',
-        secretEnvList: [{ value_type: 'secret', name: 'API_KEY', value: 'secret' }],
-      })
-
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('dsl-export-modal')).toBeInTheDocument()
-      })
-
-      // Click close button to trigger onClose
-      fireEvent.click(screen.getByTestId('close-dsl-export'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('dsl-export-modal')).not.toBeInTheDocument()
       })
     })
   })

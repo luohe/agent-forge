@@ -53,7 +53,6 @@ import {
   TEMPLATE_TRANSFORM_OUTPUT_STRUCT,
   TOOL_OUTPUT_STRUCT,
 } from '@/app/components/workflow-shared/constants'
-import { getAgentV2OutputVars } from '@/app/components/workflow-shared/nodes/agent-v2/output-variables'
 import { isAgentV2NodeData } from '@/app/components/workflow-shared/nodes/agent-v2/types'
 import DataSourceNodeDefault from '@/app/components/workflow-shared/nodes/data-source/default'
 import HumanInputNodeDefault from '@/app/components/workflow-shared/nodes/human-input/default'
@@ -565,7 +564,7 @@ const formatItem = (
 
     case BlockEnum.Agent: {
       if (isAgentV2NodeData(data)) {
-        res.vars = getAgentV2OutputVars(data)
+        res.vars = []
         break
       }
 
@@ -586,7 +585,7 @@ const formatItem = (
     }
 
     case BlockEnum.AgentV2: {
-      res.vars = getAgentV2OutputVars(data as AgentV2NodeType)
+      res.vars = []
       break
     }
 

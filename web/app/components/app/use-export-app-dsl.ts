@@ -1,6 +1,5 @@
 'use client'
 
-import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
 import { toast } from '@langgenius/dify-ui/toast'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
@@ -14,29 +13,12 @@ type ExportAppDslInput = {
   includeSecret?: boolean
 }
 
-type ExportWorkflowAppDslInput = Pick<ExportAppDslInput, 'appId' | 'appName'>
-
-type ExportAppDslResult = { status: 'downloaded' } | { status: 'failed' }
+export type ExportAppDslResult = { status: 'downloaded' } | { status: 'failed' }
 
 type ExportAppDslMessages = {
   loading: string
   success: string
   error: string
-}
-
-export type ExportWorkflowAppDslResult =
-  | ExportAppDslResult
-  | {
-      status: 'confirmation-required'
-      secretEnvList: EnvironmentVariableItemResponse[]
-    }
-
-async function getSecretEnvironmentVariables(appId: string) {
-  const { items } = await consoleClient.apps.byAppId.workflows.draft.environmentVariables.get(
-    { params: { app_id: appId } },
-    { context: { silent: true } },
-  )
-  return items.filter((environmentVariable) => environmentVariable.value_type === 'secret')
 }
 
 async function exportAppDslFile({ appId, appName, includeSecret = false }: ExportAppDslInput) {
@@ -107,31 +89,16 @@ export function useExportAppDsl() {
   }
 }
 
-/** Checks Workflow and Advanced Chat secrets before exporting their DSL. */
+/** Exports Workflow and Advanced Chat apps (the secret-env pre-check was removed with the backend route). */
 export function useExportWorkflowAppDsl() {
   const messages = useExportAppDslMessages()
   const { mutateAsync, isPending } = useMutation({
-    mutationFn: async (input: ExportWorkflowAppDslInput): Promise<ExportWorkflowAppDslResult> => {
-      let secretEnvList: EnvironmentVariableItemResponse[]
-      try {
-        secretEnvList = await getSecretEnvironmentVariables(input.appId)
-      } catch (error) {
-        toast.error(messages.error)
-        throw error
-      }
-
-      if (secretEnvList.length > 0)
-        return {
-          status: 'confirmation-required',
-          secretEnvList,
-        }
-
-      return downloadAppDsl(input, messages)
-    },
+    mutationFn: (input: ExportAppDslInput): Promise<ExportAppDslResult> =>
+      downloadAppDsl(input, messages),
   })
 
   const exportWorkflowAppDsl = useCallback(
-    async (input: ExportWorkflowAppDslInput): Promise<ExportWorkflowAppDslResult> => {
+    async (input: ExportAppDslInput): Promise<ExportAppDslResult> => {
       try {
         return await mutateAsync(input)
       } catch {

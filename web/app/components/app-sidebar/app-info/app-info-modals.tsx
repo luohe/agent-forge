@@ -1,4 +1,3 @@
-import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppInfoModalType } from './use-app-info-actions'
 import type { DuplicateAppModalProps } from '@/app/components/app/duplicate-modal'
 import type { CreateAppModalProps } from '@/app/components/explore/create-app-modal'
@@ -16,7 +15,6 @@ import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import Input from '@/app/components/base/input'
-import { DSLExportConfirmContent } from '@/app/components/workflow-shared/dsl-export-confirm-modal'
 import dynamic from '@/next/dynamic'
 
 const SwitchAppModal = dynamic(() => import('@/app/components/app/switch-app-modal'), {
@@ -36,11 +34,8 @@ type AppInfoModalsProps = {
   appDetail: App & Partial<AppSSO>
   activeModal: AppInfoModalType
   closeModal: () => void
-  secretEnvList: EnvironmentVariableItemResponse[]
-  setSecretEnvList: (list: EnvironmentVariableItemResponse[]) => void
   onEdit: CreateAppModalProps['onConfirm']
   onCopy: DuplicateAppModalProps['onConfirm']
-  onExport: (include?: boolean) => Promise<void>
   isExporting: boolean
   exportCheck: () => void
   handleConfirmExport: () => Promise<void>
@@ -51,11 +46,8 @@ const AppInfoModals = ({
   appDetail,
   activeModal,
   closeModal,
-  secretEnvList,
-  setSecretEnvList,
   onEdit,
   onCopy,
-  onExport,
   isExporting,
   exportCheck,
   handleConfirmExport,
@@ -63,33 +55,21 @@ const AppInfoModals = ({
 }: AppInfoModalsProps) => {
   const { t } = useTranslation()
   const [confirmDeleteInput, setConfirmDeleteInput] = useState('')
-  const [isSecretExporting, setIsSecretExporting] = useState(false)
   const isDeleteConfirmDisabled = confirmDeleteInput !== appDetail.name
-  const exportDialogMode =
-    secretEnvList.length > 0 ? 'secret' : activeModal === 'exportWarning' ? 'warning' : null
-  const isExportDialogOpen = exportDialogMode !== null
+  const isExportDialogOpen = activeModal === 'exportWarning'
 
   const handleDeleteDialogClose = () => {
     setConfirmDeleteInput('')
     closeModal()
   }
 
-  const handleExportDialogClose = useCallback(() => {
-    if (exportDialogMode === 'secret') {
-      setSecretEnvList([])
-      return
-    }
-
-    closeModal()
-  }, [closeModal, exportDialogMode, setSecretEnvList])
-
   const handleExportDialogOpenChange = useCallback(
     (open: boolean) => {
-      if (open || isExporting || isSecretExporting) return
+      if (open || isExporting) return
 
-      handleExportDialogClose()
+      closeModal()
     },
-    [handleExportDialogClose, isExporting, isSecretExporting],
+    [closeModal, isExporting],
   )
 
   return (
@@ -200,40 +180,31 @@ const AppInfoModals = ({
         <UpdateDSLModal onCancel={closeModal} onBackup={exportCheck} />
       )}
       <AlertDialog open={isExportDialogOpen} onOpenChange={handleExportDialogOpenChange}>
-        {exportDialogMode === 'secret' ? (
-          <DSLExportConfirmContent
-            envList={secretEnvList}
-            onConfirm={onExport}
-            onClose={() => setSecretEnvList([])}
-            onExportingChange={setIsSecretExporting}
-          />
-        ) : (
-          exportDialogMode === 'warning' && (
-            <AlertDialogContent>
-              <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-                <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
-                  {t(($) => $['sidebar.exportWarning'], { ns: 'workflow' })}
-                </AlertDialogTitle>
-                <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-                  {t(($) => $['sidebar.exportWarningDesc'], { ns: 'workflow' })}
-                </AlertDialogDescription>
-              </div>
-              <AlertDialogActions>
-                <AlertDialogCancelButton>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton
-                  tone="default"
-                  loading={isExporting}
-                  onClick={handleConfirmExport}
-                >
-                  {isExporting
-                    ? t(($) => $['operation.exporting'], { ns: 'common' })
-                    : t(($) => $['operation.confirm'], { ns: 'common' })}
-                </AlertDialogConfirmButton>
-              </AlertDialogActions>
-            </AlertDialogContent>
-          )
+        {isExportDialogOpen && (
+          <AlertDialogContent>
+            <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
+              <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+                {t(($) => $['sidebar.exportWarning'], { ns: 'workflow' })}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+                {t(($) => $['sidebar.exportWarningDesc'], { ns: 'workflow' })}
+              </AlertDialogDescription>
+            </div>
+            <AlertDialogActions>
+              <AlertDialogCancelButton>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                tone="default"
+                loading={isExporting}
+                onClick={handleConfirmExport}
+              >
+                {isExporting
+                  ? t(($) => $['operation.exporting'], { ns: 'common' })
+                  : t(($) => $['operation.confirm'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogActions>
+          </AlertDialogContent>
         )}
       </AlertDialog>
     </>

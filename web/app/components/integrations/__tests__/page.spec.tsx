@@ -666,7 +666,7 @@ describe("IntegrationsPage", () => {
     expect(screen.getByTestId("tool-provider-list")).toHaveTextContent("mcp");
   });
 
-  it.each(["custom-tool", "workflow-tool"] as const)(
+  it.each(["custom-tool"] as const)(
     "renders the %s route as read-only without tool.manage",
     (section) => {
       mockConsoleState.workspacePermissionKeys = ["mcp.manage"];
@@ -725,28 +725,6 @@ describe("IntegrationsPage", () => {
     expect(
       screen.getByRole("link", { name: "common.settings.swaggerAPIAsTool" }),
     ).toHaveAttribute("href", "/integrations/tools/api");
-    expect(
-      screen.getByRole("link", { name: "workflow.common.workflowAsTool" }),
-    ).toHaveAttribute("href", "/integrations/tools/workflow");
-    const workflowToolIcon = screen
-      .getByRole("link", { name: "workflow.common.workflowAsTool" })
-      .querySelector(".i-custom-vender-integrations-workflow-as-tool");
-    expect(workflowToolIcon).toBeInTheDocument();
-    expect(workflowToolIcon).toHaveClass("size-4");
-    expect(
-      screen
-        .getByRole("link", { name: "workflow.common.workflowAsTool" })
-        .querySelector(".i-ri-node-tree"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen
-        .getByRole("link", { name: "workflow.common.workflowAsTool" })
-        .compareDocumentPosition(
-          screen.getByRole("link", {
-            name: "common.settings.swaggerAPIAsTool",
-          }),
-        ),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("toggles the tools submenu from the keyboard without other nav items closing it", async () => {
@@ -797,7 +775,7 @@ describe("IntegrationsPage", () => {
     expect(onSectionChange).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps custom, workflow, and MCP tool entries visible without manage permissions", async () => {
+  it("keeps custom and MCP tool entries visible without manage permissions", async () => {
     const user = userEvent.setup();
     mockConsoleState.workspacePermissionKeys = ["mcp.manage"];
     renderIntegrationsPage(undefined, {
@@ -813,9 +791,6 @@ describe("IntegrationsPage", () => {
       screen.getByRole("button", { name: "common.toolsPage.toolPlugin" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "MCP" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "workflow.common.workflowAsTool" }),
-    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "common.settings.swaggerAPIAsTool" }),
     ).toBeInTheDocument();
@@ -1049,31 +1024,10 @@ describe("IntegrationsPage", () => {
     );
   });
 
-  it("renders the workflow as tool header with a docs link", () => {
-    renderIntegrationsPage({ section: "workflow-tool" });
-
-    expect(screen.getAllByText("workflow.common.workflowAsTool")).toHaveLength(
-      2,
-    );
-    expect(
-      screen.getByText("common.workflowAsToolPage.description"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /common\.modelProvider\.learnMore/i }),
-    ).toHaveAttribute(
-      "href",
-      "https://docs.dify.ai/en/self-host/use-dify/workspace/tools#workflow",
-    );
-    expect(
-      screen.queryByText("common.toolsPage.description"),
-    ).not.toBeInTheDocument();
-  });
-
   it.each([
     ["builtin", "common.toolsPage.description"],
     ["mcp", "common.mcpPage.description"],
     ["custom-tool", "common.swaggerAPIAsToolPage.description"],
-    ["workflow-tool", "common.workflowAsToolPage.description"],
     ["custom-endpoint", "common.apiBasedExtensionPage.description"],
     ["data-source", "common.dataSourcePage.description"],
     ["trigger", "common.triggerPage.description"],

@@ -1,16 +1,13 @@
 'use client'
 import { useTheme } from 'next-themes'
 import { useEffect } from 'react'
-import { ENABLE_FEATURE_PREVIEW } from '@/config'
 import { setLocaleOnClient } from '@/i18n-config'
 import { accountCommand } from './account'
 import { communityCommand } from './community'
-import { createCommand } from './create'
 import { docsCommand } from './docs'
 import { forumCommand } from './forum'
 import { goCommand } from './go'
 import { languageCommand } from './language'
-import { refineCommand } from './refine'
 import { slashCommandRegistry } from './registry'
 import { themeCommand } from './theme'
 
@@ -29,10 +26,6 @@ const registerSlashCommands = (deps: SlashCommandDeps) => {
   slashCommandRegistry.register(communityCommand, {})
   slashCommandRegistry.register(accountCommand, {})
   slashCommandRegistry.register(goCommand, {})
-  if (ENABLE_FEATURE_PREVIEW) {
-    slashCommandRegistry.register(createCommand, {})
-    slashCommandRegistry.register(refineCommand, {})
-  }
 }
 
 const unregisterSlashCommands = () => {
@@ -43,8 +36,6 @@ const unregisterSlashCommands = () => {
   slashCommandRegistry.unregister('community')
   slashCommandRegistry.unregister('account')
   slashCommandRegistry.unregister('go')
-  slashCommandRegistry.unregister('create')
-  slashCommandRegistry.unregister('refine')
 }
 
 export const SlashCommandProvider = () => {

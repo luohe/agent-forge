@@ -62,9 +62,7 @@ vi.mock('../chat-input-area', () => ({
       data-disabled={String(!!disabled)}
       data-readonly={String(!!readonly)}
       data-has-before-speech={String(!!onBeforeSpeechToText)}
-      data-speech-app-id={
-        speechToTextTarget?.type !== 'agent' ? speechToTextTarget?.appId : undefined
-      }
+      data-speech-app-id={speechToTextTarget?.appId}
       data-speech-source={
         speechToTextTarget?.type === 'app'
           ? speechToTextTarget.appSourceType

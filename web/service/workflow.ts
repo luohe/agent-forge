@@ -1,9 +1,4 @@
-import type { WorkflowFeaturesConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type {
-  BlockEnum,
-  ConversationVariable,
-  EnvironmentVariable,
-} from '@/app/components/workflow-shared/types'
+import type { BlockEnum } from '@/app/components/workflow-shared/types'
 import type { CommonResponse } from '@/models/common'
 import type { FlowType } from '@/types/common'
 import type {
@@ -14,10 +9,7 @@ import type {
   VarInInspect,
 } from '@/types/workflow'
 import { get, post } from './base'
-import { consoleClient } from './client'
 import { getFlowPrefix } from './utils'
-
-export type WorkflowDraftFeaturesPayload = WorkflowFeaturesConfigPayload
 
 export const fetchWorkflowDraft = (url: string) => {
   return get(url, {}, { silent: true }) as Promise<FetchWorkflowDraftResponse>
@@ -141,45 +133,6 @@ export const fetchNodeInspectVars = async (
     `${getFlowPrefix(flowType)}/${flowId}/workflows/draft/nodes/${nodeId}/variables`,
   )) as { items: VarInInspect[] }
   return items
-}
-
-export const updateEnvironmentVariables = ({
-  appId,
-  environmentVariables,
-}: {
-  appId: string
-  environmentVariables: EnvironmentVariable[]
-}) => {
-  return consoleClient.apps.byAppId.workflows.draft.environmentVariables.post({
-    params: { app_id: appId },
-    body: { environment_variables: environmentVariables },
-  })
-}
-
-export const updateConversationVariables = ({
-  appId,
-  conversationVariables,
-}: {
-  appId: string
-  conversationVariables: ConversationVariable[]
-}) => {
-  return consoleClient.apps.byAppId.workflows.draft.conversationVariables.post({
-    params: { app_id: appId },
-    body: { conversation_variables: conversationVariables },
-  })
-}
-
-export const updateFeatures = ({
-  appId,
-  features,
-}: {
-  appId: string
-  features: WorkflowDraftFeaturesPayload
-}) => {
-  return consoleClient.apps.byAppId.workflows.draft.features.post({
-    params: { app_id: appId },
-    body: { features },
-  })
 }
 
 export const submitHumanInputForm = (

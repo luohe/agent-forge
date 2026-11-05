@@ -1,4 +1,3 @@
-import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { Dispatch, SetStateAction } from 'react'
 import type { DuplicateAppModalProps } from '@/app/components/app/duplicate-modal'
 import type { CreateAppModalProps } from '@/app/components/explore/create-app-modal'
@@ -35,16 +34,12 @@ type AppInfoUiState = {
   resetKey?: string
   panelOpen: boolean
   activeModal: AppInfoModalType
-  secretEnvList: EnvironmentVariableItemResponse[]
 }
-
-const emptySecretEnvList: EnvironmentVariableItemResponse[] = []
 
 const createInitialUiState = (resetKey?: string): AppInfoUiState => ({
   resetKey,
   panelOpen: false,
   activeModal: null,
-  secretEnvList: [],
 })
 
 const resolveStateAction = <T>(value: SetStateAction<T>, previous: T) => {
@@ -73,7 +68,6 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
   const uiStateMatchesResetKey = uiState.resetKey === resetKey
   const panelOpen = uiStateMatchesResetKey ? uiState.panelOpen : false
   const activeModal = uiStateMatchesResetKey ? uiState.activeModal : null
-  const secretEnvList = uiStateMatchesResetKey ? uiState.secretEnvList : emptySecretEnvList
 
   const setPanelOpen = useCallback<Dispatch<SetStateAction<boolean>>>(
     (value) => {
@@ -95,19 +89,6 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
         return {
           ...current,
           activeModal: resolveStateAction(value, current.activeModal),
-        }
-      })
-    },
-    [resetKey],
-  )
-
-  const setSecretEnvList = useCallback<Dispatch<SetStateAction<EnvironmentVariableItemResponse[]>>>(
-    (value) => {
-      setUiState((state) => {
-        const current = getCurrentUiState(state, resetKey)
-        return {
-          ...current,
-          secretEnvList: resolveStateAction(value, current.secretEnvList),
         }
       })
     },
@@ -271,13 +252,12 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
 
   const handleConfirmExport = useCallback(async () => {
     if (!appDetail) return
-    const result = await exportWorkflowAppDsl({
+    await exportWorkflowAppDsl({
       appId: appDetail.id,
       appName: appDetail.name,
     })
-    if (result.status === 'confirmation-required') setSecretEnvList(result.secretEnvList)
     closeModal()
-  }, [appDetail, closeModal, exportWorkflowAppDsl, setSecretEnvList])
+  }, [appDetail, closeModal, exportWorkflowAppDsl])
 
   const onConfirmDelete = useCallback(async () => {
     if (!appDetail) return
@@ -308,8 +288,6 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
     activeModal,
     openModal,
     closeModal,
-    secretEnvList,
-    setSecretEnvList,
     onEdit,
     onCopy,
     onExport,

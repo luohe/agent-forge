@@ -1,8 +1,6 @@
-import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { GeneratorType } from '../../app/configuration/config/automatic/types'
 import type { FormInputItem } from '../../workflow-shared/nodes/human-input/types'
 import type { Type } from '../../workflow-shared/nodes/llm/types'
-import type { AgentOutputTypeOptionValue } from './plugins/agent-output-block/utils'
 import type { Dataset } from './plugins/context-block'
 import type { RoleName } from './plugins/history-block'
 import type { RosterReferenceToken } from './plugins/roster-reference-block/utils'
@@ -81,13 +79,6 @@ export type WorkflowVariableBlockType = {
   getVarType?: GetVarType
   showManageInputField?: boolean
   onManageInputField?: () => void
-}
-
-export type AgentOutputBlockType = {
-  show?: boolean
-  outputs?: DeclaredOutputConfig[]
-  onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
 }
 
 export type WorkflowNodesMap = Record<

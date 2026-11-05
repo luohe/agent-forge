@@ -3,13 +3,7 @@ import type { ReactNode } from 'react'
 import { fireEvent, screen } from '@testing-library/react'
 import { AccessMode } from '@/models/access-control'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { AppModeEnum } from '@/types/app'
-import {
-  AccessModeDisplay,
-  PublisherAccessSection,
-  PublisherActionsSection,
-  PublisherSummarySection,
-} from '../sections'
+import { AccessModeDisplay, PublisherAccessSection, PublisherSummarySection } from '../sections'
 
 vi.mock('../publish-with-multiple-model', () => ({
   default: ({ onSelect }: { onSelect: (item: Record<string, unknown>) => void }) => (
@@ -47,15 +41,6 @@ vi.mock('../suggested-action', () => ({
           {actionButton.ariaLabel}
         </button>
       )}
-    </div>
-  ),
-}))
-
-vi.mock('@/app/components/tools/workflow-tool/configure-button', () => ({
-  default: (props: Record<string, unknown>) => (
-    <div>
-      workflow-tool-configure
-      <span>{String(props.disabledReason || '')}</span>
     </div>
   ),
 }))
@@ -211,113 +196,5 @@ describe('app-publisher sections', () => {
     expect(
       screen.queryByText(/(?:^|\.)accessControlDialog\.accessItems\.anyone(?=$|:)/),
     ).not.toBeInTheDocument()
-  })
-
-  it('should render workflow actions, batch run links, and workflow tool configuration', () => {
-    const handleOpenInExplore = vi.fn()
-    const handleEmbed = vi.fn()
-    const handleOpenRunConfig = vi.fn()
-
-    const { rerender } = render(
-      <PublisherActionsSection
-        appDetail={{
-          id: 'workflow-app',
-          mode: AppModeEnum.WORKFLOW,
-          icon: '⚙️',
-          icon_type: 'emoji',
-          icon_background: '#fff',
-          name: 'Workflow App',
-          description: 'Workflow description',
-        }}
-        appURL="https://example.com/app"
-        disabledFunctionButton={false}
-        disabledFunctionTooltip="disabled"
-        handleEmbed={handleEmbed}
-        handleOpenInExplore={handleOpenInExplore}
-        handleOpenRunConfig={handleOpenRunConfig}
-        handlePublish={vi.fn()}
-        hasHumanInputNode={false}
-        hasTriggerNode={false}
-        missingStartNode={false}
-        published={false}
-        publishedAt={Date.now()}
-        showBatchRunConfig
-        showRunConfig
-        toolPublished
-        workflowToolAvailable={false}
-        workflowToolIsLoading={false}
-        workflowToolOutdated={false}
-        workflowToolMessage="workflow-disabled"
-        onConfigureWorkflowTool={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByText(/(?:^|\.)common\.batchRunApp(?=$|:)/)).toHaveAttribute(
-      'data-link',
-      'https://example.com/app?mode=batch',
-    )
-    fireEvent.click(screen.getAllByRole('button', { name: /(?:^|\.)operation\.config(?=$|:)/ })[0]!)
-    expect(handleOpenRunConfig).toHaveBeenCalledWith('https://example.com/app')
-    fireEvent.click(screen.getAllByRole('button', { name: /(?:^|\.)operation\.config(?=$|:)/ })[1]!)
-    expect(handleOpenRunConfig).toHaveBeenCalledWith('https://example.com/app?mode=batch')
-    fireEvent.click(screen.getByText(/(?:^|\.)common\.openInExplore(?=$|:)/))
-    expect(handleOpenInExplore).toHaveBeenCalled()
-    expect(screen.getByText('workflow-tool-configure')).toBeInTheDocument()
-    expect(screen.getByText('workflow-disabled')).toBeInTheDocument()
-
-    rerender(
-      <PublisherActionsSection
-        appDetail={{
-          id: 'chat-app',
-          mode: AppModeEnum.CHAT,
-          name: 'Chat App',
-        }}
-        appURL="https://example.com/app?foo=bar"
-        disabledFunctionButton
-        disabledFunctionTooltip="disabled"
-        handleEmbed={handleEmbed}
-        handleOpenInExplore={handleOpenInExplore}
-        handleOpenRunConfig={handleOpenRunConfig}
-        handlePublish={vi.fn()}
-        hasHumanInputNode={false}
-        hasTriggerNode={false}
-        missingStartNode
-        published={false}
-        publishedAt={Date.now()}
-        toolPublished={false}
-        workflowToolAvailable
-        workflowToolIsLoading={false}
-        workflowToolOutdated={false}
-        onConfigureWorkflowTool={vi.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByText(/(?:^|\.)common\.embedIntoSite(?=$|:)/))
-    expect(handleEmbed).toHaveBeenCalled()
-    expect(screen.getByText(/(?:^|\.)common\.accessAPIReference(?=$|:)/)).toBeDisabled()
-
-    rerender(
-      <PublisherActionsSection
-        appDetail={{ id: 'trigger-app', mode: AppModeEnum.WORKFLOW }}
-        appURL="https://example.com/app"
-        disabledFunctionButton={false}
-        handleEmbed={handleEmbed}
-        handleOpenInExplore={handleOpenInExplore}
-        handleOpenRunConfig={handleOpenRunConfig}
-        handlePublish={vi.fn()}
-        hasHumanInputNode={false}
-        hasTriggerNode
-        missingStartNode={false}
-        published={false}
-        publishedAt={undefined}
-        toolPublished={false}
-        workflowToolAvailable
-        workflowToolIsLoading={false}
-        workflowToolOutdated={false}
-        onConfigureWorkflowTool={vi.fn()}
-      />,
-    )
-
-    expect(screen.queryByText(/(?:^|\.)common\.runApp(?=$|:)/)).not.toBeInTheDocument()
   })
 })

@@ -1,11 +1,9 @@
-import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { AgentBinding } from '@/app/components/workflow-shared/block-selector/types'
 import type { CommonNodeType } from '@/app/components/workflow-shared/types'
 import { BlockEnum } from '@/app/components/workflow-shared/types'
 
 export type AgentV2NodeType = CommonNodeType & {
   agent_binding?: AgentBinding
-  agent_declared_outputs?: DeclaredOutputConfig[]
   agent_node_kind: 'dify_agent'
   agent_task?: string
   version: '2'

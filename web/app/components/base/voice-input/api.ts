@@ -6,22 +6,8 @@ export async function transcribeAudio(
   file: File,
   signal?: AbortSignal,
 ): Promise<{ text: string }> {
-  if (target.type === 'agent' || target.type === 'consoleApp') {
+  if (target.type === 'consoleApp') {
     const { consoleClient } = await import('@/service/client')
-    if (target.type === 'agent') {
-      return consoleClient.agent.byAgentId.audioToText.post(
-        {
-          body: {
-            draft_type: target.draftType,
-            file,
-          },
-          params: {
-            agent_id: target.agentId,
-          },
-        },
-        { signal },
-      )
-    }
     return consoleClient.apps.byAppId.audioToText.post(
       {
         body: { file },

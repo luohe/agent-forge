@@ -32,11 +32,8 @@ const AppInfoDetailLayer = ({ actions, open = actions.panelOpen }: AppInfoDetail
     activeModal,
     openModal,
     closeModal,
-    secretEnvList,
-    setSecretEnvList,
     onEdit,
     onCopy,
-    onExport,
     isExporting,
     exportCheck,
     handleConfirmExport,
@@ -59,11 +56,8 @@ const AppInfoDetailLayer = ({ actions, open = actions.panelOpen }: AppInfoDetail
         appDetail={appDetail}
         activeModal={activeModal}
         closeModal={closeModal}
-        secretEnvList={secretEnvList}
-        setSecretEnvList={setSecretEnvList}
         onEdit={onEdit}
         onCopy={onCopy}
-        onExport={onExport}
         isExporting={isExporting}
         exportCheck={exportCheck}
         handleConfirmExport={handleConfirmExport}
@@ -80,7 +74,7 @@ export const AppInfoView = ({
   actions,
   renderDetail = true,
 }: AppInfoViewProps) => {
-  const { appDetail, panelOpen, setPanelOpen, activeModal, secretEnvList } = actions
+  const { appDetail, panelOpen, setPanelOpen, activeModal } = actions
   const currentUserId = useAtomValue(userProfileIdAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const appACLCapabilities = getAppACLCapabilities(appDetail?.permission_keys, {
@@ -92,8 +86,7 @@ export const AppInfoView = ({
   if (!appDetail) return null
 
   const detailLayerOpen = onlyShowDetail ? openState : panelOpen
-  const shouldRenderDetailLayer =
-    renderDetail && (detailLayerOpen || activeModal || secretEnvList.length > 0)
+  const shouldRenderDetailLayer = renderDetail && (detailLayerOpen || activeModal)
 
   return (
     <div>

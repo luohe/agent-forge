@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand'
-import type { WorkflowHistoryEventT } from '../../hooks/use-workflow-history'
 import type { Edge, Node } from '../../types'
+import type { WorkflowHistoryEventT } from '../../workflow-history-event'
 import type { HistoryWorkflowData } from '@/app/components/workflow-shared/types'
 import type { VersionHistory } from '@/types/workflow'
 import isDeepEqual from 'fast-deep-equal'

@@ -72,41 +72,6 @@ vi.mock('@/app/components/workflow-shared/update-dsl-modal', () => ({
   ),
 }))
 
-vi.mock('@/app/components/workflow-shared/dsl-export-confirm-modal', () => ({
-  DSLExportConfirmContent: ({
-    onConfirm,
-    onClose,
-  }: {
-    onConfirm: (include?: boolean) => void
-    onClose: () => void
-  }) => (
-    <div data-testid="dsl-export-confirm-modal">
-      <button type="button" onClick={() => onConfirm(true)}>
-        Export Include
-      </button>
-      <button type="button" onClick={onClose}>
-        Close Export
-      </button>
-    </div>
-  ),
-  default: ({
-    onConfirm,
-    onClose,
-  }: {
-    onConfirm: (include?: boolean) => void
-    onClose: () => void
-  }) => (
-    <div data-testid="dsl-export-confirm-modal">
-      <button type="button" onClick={() => onConfirm(true)}>
-        Export Include
-      </button>
-      <button type="button" onClick={onClose}>
-        Close Export
-      </button>
-    </div>
-  ),
-}))
-
 const createAppDetail = (overrides: Partial<App> = {}): App & Partial<AppSSO> =>
   ({
     id: 'app-1',
@@ -125,11 +90,8 @@ const createAppDetail = (overrides: Partial<App> = {}): App & Partial<AppSSO> =>
 const defaultProps = {
   appDetail: createAppDetail(),
   closeModal: vi.fn(),
-  secretEnvList: [] as never[],
-  setSecretEnvList: vi.fn(),
   onEdit: vi.fn(),
   onCopy: vi.fn(),
-  onExport: vi.fn(async () => {}),
   isExporting: false,
   exportCheck: vi.fn(),
   handleConfirmExport: vi.fn(async () => {}),
@@ -206,36 +168,6 @@ describe('AppInfoModals', () => {
     await waitFor(() => {
       expect(screen.getByText('workflow.sidebar.exportWarning')).toBeInTheDocument()
     })
-  })
-
-  it('should render DSLExportConfirmModal when secretEnvList is not empty', async () => {
-    await act(async () => {
-      render(
-        <AppInfoModals
-          {...defaultProps}
-          activeModal={null}
-          secretEnvList={[
-            {
-              id: 'env-1',
-              key: 'SECRET',
-              value: '',
-              value_type: 'secret',
-              name: 'Secret',
-            } as never,
-          ]}
-        />,
-      )
-    })
-    await waitFor(() => {
-      expect(screen.getByTestId('dsl-export-confirm-modal')).toBeInTheDocument()
-    })
-  })
-
-  it('should not render DSLExportConfirmModal when secretEnvList is empty', async () => {
-    await act(async () => {
-      render(<AppInfoModals {...defaultProps} activeModal={null} />)
-    })
-    expect(screen.queryByTestId('dsl-export-confirm-modal')).not.toBeInTheDocument()
   })
 
   it('should call closeModal when cancel on delete modal', async () => {
@@ -325,31 +257,5 @@ describe('AppInfoModals', () => {
     await user.click(screen.getByText('Backup'))
 
     expect(defaultProps.exportCheck).toHaveBeenCalledTimes(1)
-  })
-
-  it('should call setSecretEnvList with empty array when closing DSLExportConfirmModal', async () => {
-    const user = userEvent.setup()
-    await act(async () => {
-      render(
-        <AppInfoModals
-          {...defaultProps}
-          activeModal={null}
-          secretEnvList={[
-            {
-              id: 'env-1',
-              key: 'SECRET',
-              value: '',
-              value_type: 'secret',
-              name: 'Secret',
-            } as never,
-          ]}
-        />,
-      )
-    })
-
-    await waitFor(() => expect(screen.getByText('Close Export')).toBeInTheDocument())
-    await user.click(screen.getByText('Close Export'))
-
-    expect(defaultProps.setSecretEnvList).toHaveBeenCalledWith([])
   })
 })

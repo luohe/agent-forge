@@ -1,6 +1,5 @@
 'use client'
 
-import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { FormEvent, FormEventHandler, KeyboardEvent, MouseEvent } from 'react'
 import type { DuplicateAppModalProps } from '@/app/components/app/duplicate-modal'
 import type { CreateAppModalProps } from '@/app/components/explore/create-app-modal'
@@ -72,12 +71,6 @@ const DuplicateAppModal = dynamic(() => import('@/app/components/app/duplicate-m
 const SwitchAppModal = dynamic(() => import('@/app/components/app/switch-app-modal'), {
   ssr: false,
 })
-const DSLExportConfirmModal = dynamic(
-  () => import('@/app/components/workflow-shared/dsl-export-confirm-modal'),
-  {
-    ssr: false,
-  },
-)
 const AccessControl = dynamic(() => import('@/app/components/app/app-access-control'), {
   ssr: false,
 })
@@ -366,7 +359,7 @@ export function AppCardActionBar({ app, onRefresh }: AppCardActionBarProps) {
   const [confirmDeleteInput, setConfirmDeleteInput] = useState('')
   const [showAccessControl, setShowAccessControl] = useState(false)
   const [isOperationsMenuOpen, setIsOperationsMenuOpen] = useState(false)
-  const [secretEnvList, setSecretEnvList] = useState<EnvironmentVariableItemResponse[]>([])
+
   const { mutateAsync: mutateDeleteApp, isPending: isDeleting } = useDeleteAppMutation()
   const { mutateAsync: mutateToggleAppStar, isPending: isTogglingStar } = useToggleAppStarMutation()
   const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
@@ -527,20 +520,17 @@ export function AppCardActionBar({ app, onRefresh }: AppCardActionBarProps) {
     }
   }
 
-  const onExport = async (include = false) => {
-    await exportAppDsl({ appId: app.id, appName: app.name, includeSecret: include })
-  }
-
   const exportCheck = async () => {
     if (isExporting) return
 
     setIsOperationsMenuOpen(false)
     const isWorkflowApp =
       app.mode === AppModeEnum.WORKFLOW || app.mode === AppModeEnum.ADVANCED_CHAT
-    const result = isWorkflowApp
-      ? await exportWorkflowAppDsl({ appId: app.id, appName: app.name })
-      : await exportAppDsl({ appId: app.id, appName: app.name })
-    if (result?.status === 'confirmation-required') setSecretEnvList(result.secretEnvList)
+    if (isWorkflowApp) {
+      await exportWorkflowAppDsl({ appId: app.id, appName: app.name })
+    } else {
+      await exportAppDsl({ appId: app.id, appName: app.name })
+    }
   }
 
   const onSwitch = () => {
@@ -802,13 +792,6 @@ export function AppCardActionBar({ app, onRefresh }: AppCardActionBarProps) {
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {secretEnvList.length > 0 && (
-        <DSLExportConfirmModal
-          envList={secretEnvList}
-          onConfirm={onExport}
-          onClose={() => setSecretEnvList([])}
-        />
-      )}
       {showAccessControl && (
         <AccessControl
           app={app}
@@ -849,7 +832,7 @@ export function AppCard({
   })
   const isOperationsMenuOpen = operationsMenu.open
   const setIsOperationsMenuOpen = operationsMenu.onOpenChange
-  const [secretEnvList, setSecretEnvList] = useState<EnvironmentVariableItemResponse[]>([])
+
   const { mutateAsync: mutateDeleteApp, isPending: isDeleting } = useDeleteAppMutation()
   const { mutateAsync: mutateToggleAppStar, isPending: isTogglingStar } = useToggleAppStarMutation()
   const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
@@ -1002,20 +985,17 @@ export function AppCard({
     }
   }
 
-  const onExport = async (include = false) => {
-    await exportAppDsl({ appId: app.id, appName: app.name, includeSecret: include })
-  }
-
   const exportCheck = async () => {
     if (isExporting) return
 
     setIsOperationsMenuOpen(false)
     const isWorkflowApp =
       app.mode === AppModeEnum.WORKFLOW || app.mode === AppModeEnum.ADVANCED_CHAT
-    const result = isWorkflowApp
-      ? await exportWorkflowAppDsl({ appId: app.id, appName: app.name })
-      : await exportAppDsl({ appId: app.id, appName: app.name })
-    if (result?.status === 'confirmation-required') setSecretEnvList(result.secretEnvList)
+    if (isWorkflowApp) {
+      await exportWorkflowAppDsl({ appId: app.id, appName: app.name })
+    } else {
+      await exportAppDsl({ appId: app.id, appName: app.name })
+    }
   }
 
   const onSwitch = () => {
@@ -1433,13 +1413,6 @@ export function AppCard({
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {secretEnvList.length > 0 && (
-        <DSLExportConfirmModal
-          envList={secretEnvList}
-          onConfirm={onExport}
-          onClose={() => setSecretEnvList([])}
-        />
-      )}
       {showAccessControl && (
         <AccessControl
           app={app}

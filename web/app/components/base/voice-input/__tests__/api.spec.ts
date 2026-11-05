@@ -19,13 +19,6 @@ vi.mock('@/service/client', () => ({
         },
       },
     },
-    agent: {
-      byAgentId: {
-        audioToText: {
-          post: vi.fn(),
-        },
-      },
-    },
   },
 }))
 
@@ -69,39 +62,6 @@ describe('transcribeAudio', () => {
       {
         body: { file },
         params: { app_id: 'app-1' },
-      },
-      { signal },
-    )
-    expect(audioToText).not.toHaveBeenCalled()
-  })
-
-  // Agent debug audio uses its generated ID-first multipart contract.
-  it('should send Agent audio with the requested draft type', async () => {
-    const file = new File(['mp3'], 'temp.mp3', { type: 'audio/mp3' })
-    const signal = new AbortController().signal
-    const post = consoleClient.agent.byAgentId.audioToText.post
-    vi.mocked(post).mockResolvedValue({ text: 'agent transcript' })
-
-    const result = await transcribeAudio(
-      {
-        type: 'agent',
-        agentId: 'agent-1',
-        draftType: 'debug_build',
-      },
-      file,
-      signal,
-    )
-
-    expect(result).toEqual({ text: 'agent transcript' })
-    expect(post).toHaveBeenCalledWith(
-      {
-        body: {
-          draft_type: 'debug_build',
-          file,
-        },
-        params: {
-          agent_id: 'agent-1',
-        },
       },
       { signal },
     )

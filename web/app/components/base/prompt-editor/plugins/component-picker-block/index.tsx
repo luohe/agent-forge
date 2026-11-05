@@ -1,7 +1,6 @@
 import type { MenuRenderFn } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import type { LexicalEditor, TextNode } from 'lexical'
 import type {
-  AgentOutputBlockType,
   ContextBlockType,
   CurrentBlockType,
   ErrorMessageBlockType,
@@ -23,7 +22,6 @@ import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import ReactDOM from 'react-dom'
-import { useTranslation } from 'react-i18next'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import VarReferenceVars, {
   VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
@@ -31,7 +29,6 @@ import VarReferenceVars, {
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useBasicTypeaheadTriggerMatch } from '../../hooks'
 import { $splitNodeContainingQuery } from '../../utils'
-import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../agent-output-block/commands'
 import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block'
 import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block'
 import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block'
@@ -48,7 +45,6 @@ type ComponentPickerProps = {
   variableBlock?: VariableBlockType
   externalToolBlock?: ExternalToolBlockType
   workflowVariableBlock?: WorkflowVariableBlockType
-  agentOutputBlock?: AgentOutputBlockType
   currentBlock?: CurrentBlockType
   errorMessageBlock?: ErrorMessageBlockType
   lastRunBlock?: LastRunBlockType
@@ -63,13 +59,11 @@ const ComponentPicker = ({
   variableBlock,
   externalToolBlock,
   workflowVariableBlock,
-  agentOutputBlock,
   currentBlock,
   errorMessageBlock,
   lastRunBlock,
   isSupportFileVar,
 }: ComponentPickerProps) => {
-  const { t } = useTranslation()
   const { eventEmitter } = useEventEmitterContextContext()
   const { refs, floatingStyles, isPositioned } = useFloating({
     placement: 'bottom-start',
@@ -99,7 +93,6 @@ const ComponentPicker = ({
   const [queryString, setQueryString] = useState<string | null>(null)
   const [blurHidden, setBlurHidden] = useState(false)
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const showAgentOutputAction = triggerString === '/' && agentOutputBlock?.show
 
   const clearBlurTimer = useCallback(() => {
     if (blurTimerRef.current) {
@@ -207,12 +200,6 @@ const ComponentPicker = ({
     [editor, currentBlock?.generatorType, checkForTriggerMatch, triggerString],
   )
 
-  const resetTypeaheadState = useCallback(() => {
-    triggerMatchRef.current = null
-    setQueryString(null)
-    setBlurHidden(true)
-  }, [])
-
   const handleClose = useCallback(() => {
     const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape' })
     editor.dispatchCommand(KEY_ESCAPE_COMMAND, escapeEvent)
@@ -223,12 +210,7 @@ const ComponentPicker = ({
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
 
       if (blurHidden) return null
-      if (
-        !(
-          anchorElementRef.current &&
-          (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
-        )
-      )
+      if (!(anchorElementRef.current && (allFlattenOptions.length || workflowVariableBlock?.show)))
         return null
 
       setTimeout(() => {
@@ -298,36 +280,6 @@ const ComponentPicker = ({
                     </Fragment>
                   ))}
                 </div>
-                {showAgentOutputAction && (
-                  <div className="mt-1 border-t border-divider-subtle p-1">
-                    <button
-                      type="button"
-                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 pr-1 pl-3 text-left system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        editor.update(() => {
-                          const currentTriggerMatch =
-                            triggerMatchRef.current ?? checkForTriggerMatch(triggerString, editor)
-                          const needRemove = currentTriggerMatch
-                            ? $splitNodeContainingQuery(currentTriggerMatch)
-                            : null
-                          if (needRemove) needRemove.remove()
-                        })
-                        editor.dispatchCommand(INSERT_AGENT_OUTPUT_BLOCK_COMMAND, undefined)
-                        resetTypeaheadState()
-                      }}
-                    >
-                      <span aria-hidden="true" className="i-ri-add-line size-4 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">
-                        {t(($) => $['nodes.agent.outputVars.newOutput'], { ns: 'workflow' })}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="i-ri-question-line size-3.5 shrink-0 text-text-quaternary"
-                      />
-                    </button>
-                  </div>
-                )}
               </div>
             </div>,
             anchorElementRef.current,
@@ -339,7 +291,6 @@ const ComponentPicker = ({
       blurHidden,
       allFlattenOptions.length,
       workflowVariableBlock?.show,
-      showAgentOutputAction,
       floatingStyles,
       isPositioned,
       refs,
@@ -354,8 +305,6 @@ const ComponentPicker = ({
       workflowVariableBlock?.onManageInputField,
       editor,
       checkForTriggerMatch,
-      t,
-      resetTypeaheadState,
     ],
   )
 

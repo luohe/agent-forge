@@ -142,7 +142,6 @@ describe('useAppInfoActions', () => {
       expect(result.current.appDetail).toEqual(mockAppDetail)
       expect(result.current.panelOpen).toBe(false)
       expect(result.current.activeModal).toBeNull()
-      expect(result.current.secretEnvList).toEqual([])
     })
   })
 
@@ -190,7 +189,6 @@ describe('useAppInfoActions', () => {
 
       expect(result.current.panelOpen).toBe(false)
       expect(result.current.activeModal).toBeNull()
-      expect(result.current.secretEnvList).toEqual([])
     })
   })
 
@@ -473,23 +471,6 @@ describe('useAppInfoActions', () => {
         appId: 'app-1',
         appName: 'Test App',
       })
-    })
-
-    it('should set secret env list when secret variables exist', async () => {
-      mockAppDetail = { ...mockAppDetail, mode: AppModeEnum.WORKFLOW }
-      const secretVars = [{ value_type: 'secret', name: 'API_KEY', value: 'secret' }]
-      mockExportWorkflowAppDsl.mockResolvedValue({
-        status: 'confirmation-required',
-        secretEnvList: secretVars,
-      })
-
-      const { result } = renderHook(() => useAppInfoActions({}))
-
-      await act(async () => {
-        await result.current.handleConfirmExport()
-      })
-
-      expect(result.current.secretEnvList).toEqual(secretVars)
     })
   })
 

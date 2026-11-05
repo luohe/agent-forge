@@ -9,7 +9,6 @@ import type {
   ShortcutPopupInsertHandler,
 } from './plugins/shortcuts-popup-plugin'
 import type {
-  AgentOutputBlockType,
   ContextBlockType,
   CurrentBlockType,
   ErrorMessageBlockType,
@@ -32,7 +31,6 @@ import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
-import { AgentOutputBlockNode } from './plugins/agent-output-block/node'
 import { ContextBlockNode } from './plugins/context-block'
 import { CurrentBlockNode } from './plugins/current-block'
 import { CustomTextNode } from './plugins/custom-text/node'
@@ -116,7 +114,6 @@ export type PromptEditorProps = PromptEditorAriaProps & {
   rosterReferenceBlock?: RosterReferenceBlockType
   externalToolBlock?: ExternalToolBlockType
   workflowVariableBlock?: WorkflowVariableBlockType
-  agentOutputBlock?: AgentOutputBlockType
   hitlInputBlock?: HITLInputBlockType
   currentBlock?: CurrentBlockType
   errorMessageBlock?: ErrorMessageBlockType
@@ -157,7 +154,6 @@ const PromptEditor: FC<PromptEditorProps> = ({
   rosterReferenceBlock,
   externalToolBlock,
   workflowVariableBlock,
-  agentOutputBlock,
   hitlInputBlock,
   currentBlock,
   errorMessageBlock,
@@ -192,7 +188,6 @@ const PromptEditor: FC<PromptEditorProps> = ({
       CurrentBlockNode,
       ErrorMessageBlockNode,
       LastRunBlockNode, // LastRunBlockNode is used for error message block replacement
-      AgentOutputBlockNode,
     ],
     editorState: textToEditorState(value || ''),
     onError: (error: Error) => {
@@ -255,7 +250,6 @@ const PromptEditor: FC<PromptEditorProps> = ({
           rosterReferenceBlock={rosterReferenceBlock}
           externalToolBlock={externalToolBlock}
           workflowVariableBlock={workflowVariableBlock}
-          agentOutputBlock={agentOutputBlock}
           hitlInputBlock={hitlInputBlock}
           currentBlock={currentBlock}
           errorMessageBlock={errorMessageBlock}
