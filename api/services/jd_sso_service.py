@@ -125,9 +125,7 @@ def assert_refresh_ticket_valid(refresh_token: str, request: Request, *, session
     # A `sso_service_ticket` query param never appears here — it's a 30s
     # one-shot artifact of the login callback and verifyTicket rejects it
     # as-is (REQ_CODE=3).
-    ticket = request.cookies.get(JD_SSO_EXCHANGED_COOKIE_NAME) or request.cookies.get(
-        dify_config.JD_SSO_COOKIE_NAME
-    )
+    ticket = request.cookies.get(JD_SSO_EXCHANGED_COOKIE_NAME) or request.cookies.get(dify_config.JD_SSO_COOKIE_NAME)
     if not ticket:
         raise SsoRefreshRejectedError("SSO 登录已过期,请重新登录")
 

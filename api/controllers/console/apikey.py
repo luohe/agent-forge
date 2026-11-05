@@ -325,9 +325,7 @@ class AppApiKeyListResource(BaseApiKeyListResource):
         list_type: ApiTokenType | None = None,
     ) -> ApiKeyList:
         """GET 面默认只 app-,?type=offline_login_binding 只 olb-;olb- token mask 后 4 位 (决策 1)。"""
-        result = super()._get_api_key_list(
-            resource_id, current_tenant_id, session=session, list_type=list_type
-        )
+        result = super()._get_api_key_list(resource_id, current_tenant_id, session=session, list_type=list_type)
         for item in result.data:
             item.token = _mask_olb_token(item.token, item.type)
         return result

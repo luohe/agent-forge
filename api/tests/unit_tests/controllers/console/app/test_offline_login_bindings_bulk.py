@@ -203,9 +203,7 @@ class TestScopeBulkAuthorizeSuccess:
         _stub_bulk_authorize(monkeypatch, {}, result=_partial_failure_result())
 
         api = bulk_module.OfflineLoginBindingTriggerBulkAuthorizeApi()
-        with app.test_request_context(
-            f"/apps/{app_id}/offline-login-bindings/bulk-authorize/triggers", method="POST"
-        ):
+        with app.test_request_context(f"/apps/{app_id}/offline-login-bindings/bulk-authorize/triggers", method="POST"):
             body, status = unwrap(api.post)(api, app_model=SimpleNamespace(id=app_id))
 
         assert status == 200
@@ -242,9 +240,7 @@ class TestScopeBulkAuthorizeSuccess:
 
 
 class TestScopeBulkAuthorizeErrors:
-    def test_empty_scope_raises_invalid_param_and_rolls_back(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_empty_scope_raises_invalid_param_and_rolls_back(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         spy, _, _ = _wire(monkeypatch)
         app_id = str(uuid4())
         authorize_called: dict = {}

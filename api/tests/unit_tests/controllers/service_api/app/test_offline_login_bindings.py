@@ -77,9 +77,7 @@ def _insert_app(sqlite_session: Session, *, tenant_id: str) -> App:
     return app_model
 
 
-def _insert_olb_token(
-    sqlite_session: Session, *, tenant_id: str, app_id: str, created_by: str | None
-) -> ApiToken:
+def _insert_olb_token(sqlite_session: Session, *, tenant_id: str, app_id: str, created_by: str | None) -> ApiToken:
     token = ApiToken()
     token.app_id = app_id
     token.tenant_id = tenant_id
@@ -134,9 +132,7 @@ class TestValidateOlbToken:
                 _validate_olb_token(session=sqlite_session)
 
     def test_non_bearer_scheme(self, app: Flask, sqlite_session: Session) -> None:
-        with app.test_request_context(
-            "/v1/x", method="POST", headers={"Authorization": "Basic dXNlcjpwYXNz"}
-        ):
+        with app.test_request_context("/v1/x", method="POST", headers={"Authorization": "Basic dXNlcjpwYXNz"}):
             with pytest.raises(Unauthorized):
                 _validate_olb_token(session=sqlite_session)
 
@@ -155,9 +151,7 @@ class TestValidateOlbToken:
 
         # record_token_usage 不应被触达 — token 类型错就早退
         recorded: list[tuple[str, str]] = []
-        monkeypatch.setattr(
-            olb_module, "record_token_usage", lambda t, s: recorded.append((t, s))
-        )
+        monkeypatch.setattr(olb_module, "record_token_usage", lambda t, s: recorded.append((t, s)))
 
         with _bearer_request_context(app, api_token.token):
             with pytest.raises(ForbiddenTokenType) as exc_info:
@@ -172,15 +166,11 @@ class TestValidateOlbToken:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
         owner = _insert_account(sqlite_session)
-        api_token = _insert_olb_token(
-            sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=owner.id
-        )
+        api_token = _insert_olb_token(sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=owner.id)
         sqlite_session.commit()
 
         recorded: list[tuple[str, str]] = []
-        monkeypatch.setattr(
-            olb_module, "record_token_usage", lambda t, s: recorded.append((t, s))
-        )
+        monkeypatch.setattr(olb_module, "record_token_usage", lambda t, s: recorded.append((t, s)))
 
         with _bearer_request_context(app, api_token.token):
             result = _validate_olb_token(session=sqlite_session)
@@ -197,9 +187,7 @@ class TestLoadAppAndOwner:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
         owner = _insert_account(sqlite_session)
-        api_token = _insert_olb_token(
-            sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=owner.id
-        )
+        api_token = _insert_olb_token(sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=owner.id)
         sqlite_session.commit()
         assert _load_app(api_token=api_token, session=sqlite_session).id == app_model.id
 
@@ -208,9 +196,7 @@ class TestLoadAppAndOwner:
         tenant_id = _tenant_id()
         owner = _insert_account(sqlite_session)
         phantom_app_id = str(uuid4())
-        api_token = _insert_olb_token(
-            sqlite_session, tenant_id=tenant_id, app_id=phantom_app_id, created_by=owner.id
-        )
+        api_token = _insert_olb_token(sqlite_session, tenant_id=tenant_id, app_id=phantom_app_id, created_by=owner.id)
         sqlite_session.commit()
         with pytest.raises(Unauthorized):
             _load_app(api_token=api_token, session=sqlite_session)
@@ -219,9 +205,7 @@ class TestLoadAppAndOwner:
         """决策 11: ``created_by IS NULL`` → 403 forbidden_operator。"""
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
-        api_token = _insert_olb_token(
-            sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=None
-        )
+        api_token = _insert_olb_token(sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=None)
         sqlite_session.commit()
         with pytest.raises(ForbiddenOperator) as exc_info:
             _load_key_owner(api_token=api_token, session=sqlite_session)
@@ -244,9 +228,7 @@ class TestLoadAppAndOwner:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
         owner = _insert_account(sqlite_session)
-        api_token = _insert_olb_token(
-            sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=owner.id
-        )
+        api_token = _insert_olb_token(sqlite_session, tenant_id=tenant_id, app_id=app_model.id, created_by=owner.id)
         sqlite_session.commit()
         assert _load_key_owner(api_token=api_token, session=sqlite_session).id == owner.id
 
@@ -318,9 +300,7 @@ class TestCheckRateLimit:
 
 class TestCookieAndSerialization:
     def test_cookies_dict_from_request(self, app: Flask) -> None:
-        with app.test_request_context(
-            "/v1/x", method="POST", headers={"Cookie": "session=abc; user_token=xyz"}
-        ):
+        with app.test_request_context("/v1/x", method="POST", headers={"Cookie": "session=abc; user_token=xyz"}):
             cookies = _request_cookies_dict()
         assert cookies == {"session": "abc", "user_token": "xyz"}
 

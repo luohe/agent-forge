@@ -228,4 +228,3 @@ class RateLimitExceeded(BaseHTTPException):
     error_code = "rate_limit_exceeded"
     description = "Too many requests for this app. Try again later."
     code = 429
-

@@ -118,9 +118,7 @@ class TestAssertRefreshTicketValid:
     """
 
     @staticmethod
-    def _make_request(
-        cookies: dict[str, str] | None = None, args: dict[str, str] | None = None
-    ) -> MagicMock:
+    def _make_request(cookies: dict[str, str] | None = None, args: dict[str, str] | None = None) -> MagicMock:
         req = MagicMock()
         req.cookies = cookies or {}
         req.args = args or {}

@@ -56,9 +56,9 @@ class JDCloudOSSStorage(BaseStorage):
     @override
     def load_once(self, filename: str) -> bytes:
         try:
-            data: bytes = self.client.get_object(
-                Bucket=self.bucket_name, Key=self.__wrapper_folder_filename(filename)
-            )["Body"].read()
+            data: bytes = self.client.get_object(Bucket=self.bucket_name, Key=self.__wrapper_folder_filename(filename))[
+                "Body"
+            ].read()
         except ClientError as ex:
             if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
                 raise FileNotFoundError("File not found")

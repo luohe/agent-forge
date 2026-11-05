@@ -217,12 +217,20 @@ class TestAppApiKeyListOlbBehavior:
     def test_get_masks_only_olb_keys(self) -> None:
         resource = AppApiKeyListResource()
         app_key = SimpleNamespace(
-            id="k1", type=ApiTokenType.APP, token="app-PlainToken99",
-            name=None, last_used_at=None, created_at=None,
+            id="k1",
+            type=ApiTokenType.APP,
+            token="app-PlainToken99",
+            name=None,
+            last_used_at=None,
+            created_at=None,
         )
         olb_key = SimpleNamespace(
-            id="k2", type=ApiTokenType.OFFLINE_LOGIN_BINDING, token="olb-AbCdEfGh1234",
-            name="key-1", last_used_at=None, created_at=None,
+            id="k2",
+            type=ApiTokenType.OFFLINE_LOGIN_BINDING,
+            token="olb-AbCdEfGh1234",
+            name="key-1",
+            last_used_at=None,
+            created_at=None,
         )
         session = MagicMock()
         session.execute.return_value.scalar_one_or_none.return_value = SimpleNamespace()
