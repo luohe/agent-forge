@@ -334,6 +334,8 @@ def bulk_authorize(
 4. **单行路径不动**:单行授权弹窗端点行为保持不变(其 `default_ttl_seconds` 缺省 0 → 1h 兜底、`cookie_is_session` dead code 属单行链路存量缺陷,清理另行评估,不在本需求扩散)。
 
 > **销账(2026-11-06,范围 C)**:`cookie_is_session` 已确认恒 `False`(捕获层 session cookie 兜底 `now+3600` + 单行恒不传 `default_ttl_seconds`)并完成删除(后端计算/透传、前端死分支、契约),删除零行为变化;`default_ttl_seconds` 1h 地板截断缺陷保留,已立档 [login-binding-single-path-exchange-ttl-floor](../11-系统缺陷/login-binding-single-path-exchange-ttl-floor.md) 待单独评审修复(用户拍板"先 C 后 A")。
+>
+> **二次销账(2026-11-06,范围 A,已修复)**:单行链路 1h 地板截断已对本条 v2.1 兜底语义完成对齐——单步 `capture_exchange`/`recapture` exchange 分支按 policy 接线 `_exchange_session_fallback_ttl`(原 `_bulk_exchange_fallback_ttl` 改名共用);两步 preview 不兜底暂存原始项(`expires_at=0`,`natural=null`),confirm 按选定 policy 兜底重写;单行弹窗 `natural=null` 统一禁用 follow_cookie(forward/exchange 同信号,用户拍板"界面上拿不到自然寿命则只允许自定义天数"),API 层直发 follow_cookie 宽松兜底 1 天。缺陷文档已结单。
 
 **理由**:「置灰」把"不知道"转嫁给用户(被迫猜天数),而捕获层的 session cookie 兜底证明系统本可自决;乐观放开 + 文案显式预告降级天数,比置灰更友好;兜底取 1 天是保守默认——降级场景本就少见(目标站不给 Expires),给短绑定让用户尽快显式决策,而不是沉默地给一份长绑定;`custom_days` 行顺带修复被 1h 地板截断的存量缺陷。
 

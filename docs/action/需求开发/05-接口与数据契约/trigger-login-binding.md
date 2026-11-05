@@ -19,7 +19,14 @@
 > **2026-11-06 修订(breaking-but-scoped)**:上表第 4 条的 `cookie_is_session` 字段**已删除**。
 > 捕获层对无 Expires 的 session cookie 恒兜底 `now+3600`(单行链路 `default_ttl_seconds` 恒 0),
 > 该判定在 service 层恒为 `False`,前端禁用分支从不触发——死字段。响应示例/字段表已同步删。
-> 消费者范围已收敛(新旧两套授权弹窗 + 单测同步删除)。exchange 行 follow_cookie 恒可选。
+> 消费者范围已收敛(新旧两套授权弹窗 + 单测同步删除)。
+>
+> **2026-11-06 二次修订(缺陷修复 [login-binding-single-path-exchange-ttl-floor](../11-系统缺陷/login-binding-single-path-exchange-ttl-floor.md))**:
+> 单行链路 1h 兜底定格已消除——exchange preview **不再兜底**,session cookie 以原始项
+> (`expires_at=0`)暂存,`cookie_natural_*` 全 session 时返回 `null`;confirm 按选定
+> `user_expires_policy` 兜底写库(`follow_cookie` → 1 天;`custom_days=N` → N 天,对齐 bulk
+> `_exchange_session_fallback_ttl`,真实 Expires 仍优先)。`natural=null` 统一禁用
+> follow_cookie(forward/exchange 同信号);API 层绕过 UI 直发 follow_cookie 时宽松兜底 1 天。
 
 ## 关联文档
 
@@ -263,8 +270,8 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 | `preview_token` | string | 一次性 32 字节 urlsafe token；5 min 后过期；confirm 一次性消费 |
 | `capture_source` | enum | `forward` / `exchange`（与请求 `declaration_type` 一致） |
 | `registered_domain` | string | 回显 |
-| `cookie_natural_ttl_seconds` | int \| null | exchange: `item_expires_at - now`；forward: 浏览器 cookie 为合法 JWT 时取 `exp - now`，否则为 `null`（走 forwardLifetimeUnknown 分支） |
-| `cookie_natural_expires_at` | int \| null | exchange: `max(items[*].expires_at)` epoch 秒；forward: 可解析 JWT exp 时为 `exp`，否则为 `null` |
+| `cookie_natural_ttl_seconds` | int \| null | exchange: 捕获项含真实 Expires 时取 `max(items[*].expires_at) - now`,全为 session cookie(无 Expires)时为 `null`(2026-11-06 缺陷修复起,不再以 1h 兜底值定格)；forward: 浏览器 cookie 为合法 JWT 时取 `exp - now`，否则为 `null`（均走 forwardLifetimeUnknown 分支） |
+| `cookie_natural_expires_at` | int \| null | exchange: 含真实 Expires 时取 `max(items[*].expires_at)` epoch 秒,全 session 时为 `null`；forward: 可解析 JWT exp 时为 `exp`，否则为 `null` |
 | `items_summary` | list | 脱敏后的捕获摘要 `[{"kind", "name"}]`；**绝不**携带 value |
 
 **错误**: 同 §4.3 错误表（400 missing_cookie / 400 invalid_input / 401 unauthorized / 403 forbidden / 404 not_found / 409 already_exists / 500 provider_invoke_error)。
@@ -272,6 +279,8 @@ TriggerLoginBindingUpdatePayload     — PATCH body
 #### 4.3.0.2 `POST /apps/{app_id}/triggers/{trigger_id}/login-bindings/confirm`
 
 第二步授权 — 一次性消费 `preview_token`,落 PG。三层 min 算 `effective_expires_at`（决策 4 三层 min 不动：capture 落 PG 时仍 `min(item, user, TTL_CAP)`)。
+
+**exchange session cookie 兜底(2026-11-06 缺陷修复)**:preview 暂存的捕获项若含 `expires_at=0`(目标站未返回 Expires/Max-Age 的 session cookie),confirm 先按选定 `user_expires_policy` 兜底重写再落库——`follow_cookie` → 1 天,`custom_days=N` → N 天(与 bulk `_exchange_session_fallback_ttl` 同一函数);含真实 Expires 的项不受影响,优先级 1 不变。UI 上 `natural=null` 时 follow_cookie 已禁用,此兜底是 API 层的宽松兼容(不新增错误码)。
 
 **Request body** (`TriggerLoginBindingConfirmPayload`):
 

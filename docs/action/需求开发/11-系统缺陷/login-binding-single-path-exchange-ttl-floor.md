@@ -1,4 +1,4 @@
-> 状态: 新建 | 严重度: 中 | 日期: 2026-11-06
+> 状态: 已修复 | 严重度: 中 | 日期: 2026-11-06
 
 # 单行 exchange 授权链路 session cookie 被 1h 地板截断（兜底 TTL 未按用户策略接线）
 
@@ -36,11 +36,17 @@ bulk 一键授权路径已由决策 10（v2.1）修复（follow_cookie → 1 天
 
 ## 处置
 
-**待修复，行为变化需评审后单独实施（本次清理任务明确不做，范围 C）。** 候选终态（对齐 bulk 语义，待评审）：
+**已修复（2026-11-06，同日"先 C 后 A"拍板后的范围 A）**。行为变化经用户评审两项拍板：① 兜底口径对齐 bulk（follow_cookie → 1 天，custom_days=N → N 天，真实 Expires 优先）；② 界面上拿不到自然寿命时禁用「跟随 cookie」只允许自定义天数（复用 forwardLifetimeUnknown 文案），API 层绕过 UI 直发 follow_cookie 仍宽松兜底 1 天（与 forward 的 TTL_CAP 宽松兜底同风格，不新增错误码）。
 
-- 单行 exchange 按用户 policy 接线兜底：follow_cookie → 1 天；custom_days=N → N 天；目标站真实 Expires 优先（捕获层优先级 1 不变）。参考 bulk `_bulk_exchange_fallback_ttl`。
-- 两步流程时序：preview 阶段不兜底存原始项（session cookie `expires_at=0`），confirm 按选定 policy 兜底写库；preview 的自然寿命展示对无 Expires 情形显示"授权时确定"+ caption 提示（可复用 bulk `followCookieDegradedHint` 语义）。
-- 单步 create / recapture 与 bulk 同样直接按 policy 接线。
-- 修复后单行与 bulk 行为完全对齐，`cookie_is_session` 无需复活（preview 用 `cookie_natural_* = null` 表达未知）。
+实际方案（在候选终态基础上落地）：
 
-**备注**：用户的既有拍板"如果获取不到,则默认一天"（决策 10.4）可作为本缺陷修复的默认口径起点，但单行 preview 展示语义与两步时序改动需重新确认。
+- **lifecycle**(`api/core/tools/utils/login_forward_lifecycle.py`):`_resolve_item_expires_at`/`_parse_captures` 的 `default_ttl_seconds` 支持 `None`——不兜底，保留 `expires_at=0` 原始事实；`0` 的历史 1h 兜底保留给运行时 replay 链路（`http_surface.py` 构造点不接线，行为不变）。
+- **service**(`api/services/offline_login_binding/service.py`):
+  - `_bulk_exchange_fallback_ttl` 改名 `_exchange_session_fallback_ttl`（单行/bulk 共用同一函数）；
+  - 单步 `capture_exchange`/`recapture` exchange 分支在 `default_ttl_seconds<=0` 时按 policy 接线（follow→1 天，custom→N 天）；console controller 零改动；
+  - 两步 `preview_capture`/`preview_recapture` exchange 分支恒传 `None` 不兜底，`cookie_natural_*` 按有真实 Expires 项算 max，全 session → `null`；
+  - 两步 `confirm_capture`/`confirm_recapture` 对 `expires_at<=0` 项按选定 policy 兜底重写后落库（共用 `_apply_exchange_session_fallback`），三层 min 与真实 Expires 优先级 1 不变。
+- **前端**（新旧两套 capture-dialog):follow_cookie 禁用信号从"仅 forward + natural=null"统一为"natural=null"（forward/exchange 同信号），"无法预知"展示分支与 auto-reset 同口径。
+- **测试**:新增后端 14 用例（lifecycle 三态 4、单步接线 5、两步链路 5——含此前零覆盖的 `preview_recapture`/`confirm_recapture`）；前端两套 spec 各 +1。回归：后端 OLB+utils 全套 379 passed，前端两套 spec 42 passed，type-check 365 预存基线零新增。
+- 修复 commit：本分支（`feat/login-binding-cookie-is-session-cleanup`）范围 C 之后的 `fix(api)` / `fix(web)` / `docs` 三个提交。
+- 同步修订：trigger/service-api 契约 preview 字段语义与 confirm 兜底说明、service-api 交互禁用条件、app-bulk ADR 决策 10.4 二次销账。

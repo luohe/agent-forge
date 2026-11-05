@@ -125,11 +125,13 @@ body `{tool_id, declaration_type, registered_domain}`。立即执行捕获,明�
 ```
 
 - `binding_id` 仅 recapture-preview 返回;创建路径为 null/缺省。
-- preview 响应**不含** `cookie_is_session`:该字段恒 `false`(捕获层 session cookie 恒有 1h 兜底),已于 2026-11-06 连同前端死分支一并删除(breaking-but-scoped,消费者仅此面板弹窗)。exchange 行 follow_cookie 恒可选。
+- preview 响应**不含** `cookie_is_session`:该字段恒 `false`(捕获层 session cookie 恒有兜底),已于 2026-11-06 连同前端死分支一并删除(breaking-but-scoped,消费者仅此面板弹窗)。同日缺陷修复(ttl-floor)后 exchange 行 `cookie_natural_*` 也可能为 `null`(全为无 Expires 的 session cookie 时),`natural=null` 统一禁用 follow_cookie——forward/exchange 同一信号,API 层直发 follow_cookie 仍宽松兜底 1 天。
 
 #### 4.3.2 `POST /apps/{app_id}/offline-login-bindings/confirm`
 
 body `{preview_token, user_expires_policy, custom_days?}`。一次性消费 token → KEK 加密 `wrapped_capture` 落表。响应 `200`: OfflineLoginBinding 实体。
+
+- exchange 捕获项含 `expires_at=0`(session cookie,preview 不兜底暂存)时,confirm 按选定 policy 兜底重写(`follow_cookie` → 1 天;`custom_days=N` → N 天),与 bulk 同一函数;真实 Expires 项优先不变。
 
 - preview 归属校验:scope 路径要求 `scope_type='service_api'` 且 `scope_id == path.app_id`,任一不符 → `400 invalid_input + code=preview_expired`(fail closed;旧 trigger_id 形态 token 在本面不可用于确权到本 scope,trigger 面板路径不受影响)。
 
