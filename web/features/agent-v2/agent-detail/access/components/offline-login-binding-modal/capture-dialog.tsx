@@ -156,8 +156,12 @@ export function CaptureDialog({ appId, row, open, onClose }: CaptureDialogProps)
   const { t, i18n } = useTranslation()
   const initialPolicy: OfflineLoginBindingUserExpiresPolicy =
     row?.current_binding?.user_expires_policy ?? 'follow_cookie'
+  // 只在生效策略是 custom_days 时回填天数 — 存量脏数据 (follow_cookie + custom_days 非空)
+  // 不允许在打开弹窗时就把「跟随自然寿命」的保存按钮锁死 (输入框 disabled 时无处清空)。
   const initialCustomDays =
-    row?.current_binding?.custom_days != null ? String(row.current_binding.custom_days) : ''
+    initialPolicy === 'custom_days' && row?.current_binding?.custom_days != null
+      ? String(row.current_binding.custom_days)
+      : ''
   const [policy, setPolicy] = React.useState<OfflineLoginBindingUserExpiresPolicy>(initialPolicy)
   const [customDays, setCustomDays] = React.useState<string>(initialCustomDays)
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
@@ -557,7 +561,12 @@ export function CaptureDialog({ appId, row, open, onClose }: CaptureDialogProps)
                   name="expires-policy"
                   value="follow_cookie"
                   checked={policy === 'follow_cookie'}
-                  onChange={() => setPolicy('follow_cookie')}
+                  onChange={() => {
+                    setPolicy('follow_cookie')
+                    // follow_cookie 提交时 custom_days 恒为 null; 切单选即清空,
+                    // 否则残留值会让 canSubmit 锁死保存按钮 (输入框 disabled 无处清空)。
+                    setCustomDays('')
+                  }}
                   disabled={followCookieDisabled}
                   data-testid="policy-follow-cookie"
                 />

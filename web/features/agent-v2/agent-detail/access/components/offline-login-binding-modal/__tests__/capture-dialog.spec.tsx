@@ -276,7 +276,9 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
     expect(submit).not.toBeDisabled()
   })
 
-  it('disables submit when policy=follow_cookie but custom_days is filled', async () => {
+  // 回归: 切到 follow_cookie 时清空天数输入 — 残留值此前会把保存按钮锁死
+  // (payload 本就按 policy 强制发 custom_days=null, 输入内容与提交值不再脱节)。
+  it('clears days input and keeps submit enabled when switching to follow_cookie', async () => {
     resolvePreview()
     render(<CaptureDialog appId="a-1" row={buildRow({})} open onClose={() => {}} />)
     await waitFor(() =>
@@ -285,8 +287,8 @@ describe('CaptureDialog form semantics (TRD §capture-dialog, two-step preview �
     fireEvent.click(screen.getByTestId('policy-custom-days'))
     fireEvent.change(screen.getByTestId('custom-days-input'), { target: { value: '7' } })
     fireEvent.click(screen.getByTestId('policy-follow-cookie'))
-    const submit = screen.getByTestId('capture-dialog-submit')
-    expect(submit).toBeDisabled()
+    expect((screen.getByTestId('custom-days-input') as HTMLInputElement).value).toBe('')
+    expect(screen.getByTestId('capture-dialog-submit')).not.toBeDisabled()
   })
 
   it('disables submit when custom_days exceeds 90', async () => {
@@ -431,5 +433,38 @@ describe('CaptureDialog recapture branch', () => {
     })
     // create preview 不应被调
     expect(previewFn).not.toHaveBeenCalled()
+  })
+
+  // 回归: 重授权原策略是自定义天数, 切到 follow_cookie 后保存按钮必须可点
+  // (此前残留的天数值把保存按钮锁死, 且输入框 disabled 无法手动清空)。
+  it('switching to follow_cookie clears the days carried over from a custom_days binding', async () => {
+    const binding = buildBinding({ user_expires_policy: 'custom_days', custom_days: 30 })
+    const row = buildRow({ current_binding: binding })
+    resolvePreview({ binding_id: binding.id }, 'recapture')
+    render(<CaptureDialog appId="a-1" row={row} open onClose={() => {}} />)
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
+    // 初始: custom_days 策略 + 30 天, 保存可用
+    expect((screen.getByTestId('custom-days-input') as HTMLInputElement).value).toBe('30')
+    expect(screen.getByTestId('capture-dialog-submit')).not.toBeDisabled()
+
+    fireEvent.click(screen.getByTestId('policy-follow-cookie'))
+    expect((screen.getByTestId('custom-days-input') as HTMLInputElement).value).toBe('')
+    expect(screen.getByTestId('capture-dialog-submit')).not.toBeDisabled()
+  })
+
+  // 防御: 存量脏数据 (policy=follow_cookie 但 custom_days 非空) 打开弹窗时即归一化,
+  // 不允许初始态就锁死保存按钮。
+  it('normalizes days input to empty on open when binding policy is follow_cookie with stale days', async () => {
+    const binding = buildBinding({ user_expires_policy: 'follow_cookie', custom_days: 30 })
+    const row = buildRow({ current_binding: binding })
+    resolvePreview({ binding_id: binding.id }, 'recapture')
+    render(<CaptureDialog appId="a-1" row={row} open onClose={() => {}} />)
+    await waitFor(() =>
+      expect(screen.queryByTestId('capture-dialog-preview-loading')).not.toBeInTheDocument(),
+    )
+    expect((screen.getByTestId('custom-days-input') as HTMLInputElement).value).toBe('')
+    expect(screen.getByTestId('capture-dialog-submit')).not.toBeDisabled()
   })
 })
