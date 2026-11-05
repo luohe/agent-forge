@@ -25,6 +25,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CopyFeedback from '@/app/components/base/copy-feedback'
 import useTimestamp from '@/hooks/use-timestamp'
+import { scopeBulkAuthorizeUrl } from '@/service/bulk-login-binding'
 import { OLB_API_KEY_LIMIT, useDeleteOlbApiKey, useOlbApiKeys } from '@/service/olb-api-keys'
 import { GenerateOlbKeyModal } from './generate-olb-key-modal'
 
@@ -84,6 +85,9 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
   const olbKeys = olbKeysQuery.data ?? []
   const isBusy = deleteOlbKey.isPending
   const atLimit = olbKeys.length >= OLB_API_KEY_LIMIT
+  // scope 级端点对每把 key 相同:行内直接给“可复用的请求链接”(mask 后的 key
+  // 本身不可再被调用,只留作辨识)。
+  const requestUrl = scopeBulkAuthorizeUrl(apiBaseUrl, kind)
 
   async function handleDelete() {
     if (!keyToDelete) return
@@ -153,13 +157,26 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
                 {olbKeys.map((key) => (
                   <div
                     key={key.id}
-                    className="flex h-9 items-center gap-3 border-b border-divider-regular text-sm font-normal text-text-secondary last:border-b-0"
+                    className="flex min-h-9 items-center gap-3 border-b border-divider-regular py-1.5 text-sm font-normal text-text-secondary last:border-b-0"
                   >
-                    <div className="w-40 shrink-0 truncate px-1">
-                      {key.name || t(($) => $['agentDetail.access.remoteApiKeys.unnamed'])}
+                    <div className="w-40 shrink-0 px-1">
+                      <div className="truncate">
+                        {key.name || t(($) => $['agentDetail.access.remoteApiKeys.unnamed'])}
+                      </div>
+                      <div
+                        className="truncate font-mono system-xs-regular text-text-tertiary"
+                        translate="no"
+                      >
+                        {key.token}
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1 truncate px-1 font-mono" translate="no">
-                      {key.token}
+                    <div
+                      className="min-w-0 flex-1 truncate px-1 font-mono system-xs-regular text-text-secondary"
+                      title={`POST ${requestUrl}`}
+                      translate="no"
+                    >
+                      <span className="mr-1.5 font-sans font-medium text-text-tertiary">POST</span>
+                      {requestUrl}
                     </div>
                     <div className="w-[180px] shrink-0 truncate px-1 system-xs-regular text-text-tertiary">
                       {key.last_used_at
@@ -172,7 +189,7 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
                         : t(($) => $['agentDetail.access.remoteApiKeys.neverUsed'])}
                     </div>
                     <div className="flex shrink-0 gap-2 px-1">
-                      <CopyFeedback content={key.token} />
+                      <CopyFeedback content={requestUrl} />
                       <Button
                         variant="ghost"
                         size="small"
@@ -196,12 +213,10 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
                 render={
                   <span className="inline-flex">
                     <Button
-                      variant="primary"
-                      className="gap-1.5"
                       disabled={atLimit || olbKeysQuery.isPending}
                       onClick={() => setCreateModalOpen(true)}
                     >
-                      <span aria-hidden className="i-heroicons-plus-20-solid size-4" />
+                      <span aria-hidden className="mr-1 i-heroicons-plus-20-solid size-4" />
                       {t(($) => $['agentDetail.access.remoteApiKeys.create'])}
                     </Button>
                   </span>

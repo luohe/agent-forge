@@ -15,13 +15,8 @@ import { toast } from '@langgenius/dify-ui/toast'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CopyFeedback from '@/app/components/base/copy-feedback'
+import { scopeBulkAuthorizeUrl } from '@/service/bulk-login-binding'
 import { parseOlbApiKeyError, useCreateOlbApiKey } from '@/service/olb-api-keys'
-
-/** service-api surface 路由段;版本前缀由 apiBaseUrl(app.api_base_url,含 /v1)提供。 */
-const REMOTE_BULK_AUTHORIZE_PATH: Record<BulkAuthorizeScopeKind, string> = {
-  service_api: '/login-bindings/manage/service-api/bulk-authorize',
-  trigger: '/login-bindings/manage/triggers/bulk-authorize',
-}
 
 type GenerateOlbKeyModalProps = {
   appId: string
@@ -53,7 +48,7 @@ export function GenerateOlbKeyModal({
   const isCreating = createOlbKey.isPending
 
   const curlSample = [
-    `curl -X POST '${(apiBaseUrl || '<api-base-url>').replace(/\/$/, '')}${REMOTE_BULK_AUTHORIZE_PATH[kind]}'`,
+    `curl -X POST '${scopeBulkAuthorizeUrl(apiBaseUrl, kind)}'`,
     `  -H 'Authorization: Bearer ${createdKey?.token ?? '<olb-key>'}'`,
     `  -H 'Cookie: <your-cookies>'`,
   ].join(' \\\n')

@@ -82,6 +82,23 @@ const SCOPE_SLUG: Record<BulkAuthorizeScopeKind, string> = {
   trigger: 'triggers',
 }
 
+/**
+ * `olb-` key 远程一键授权的 service-api 端点路由段 (v3.5 决策 1/10)。
+ *
+ * 与 console 侧批量授权是同一 scope 的两个 surface:这里的版本前缀 `/v1` 由
+ * `app.api_base_url` 提供,故路径只拼路由段 — 别再叠加 `/v1`。
+ */
+export const SCOPE_BULK_AUTHORIZE_PATH: Record<BulkAuthorizeScopeKind, string> = {
+  service_api: `/login-bindings/manage/${SCOPE_SLUG.service_api}/bulk-authorize`,
+  trigger: `/login-bindings/manage/${SCOPE_SLUG.trigger}/bulk-authorize`,
+}
+
+/** 拼远程一键授权完整 URL;`apiBaseUrl` 缺省时留占位符,供样例展示。 */
+export const scopeBulkAuthorizeUrl = (
+  apiBaseUrl: string | undefined,
+  kind: BulkAuthorizeScopeKind,
+) => `${(apiBaseUrl || '<api-base-url>').replace(/\/$/, '')}${SCOPE_BULK_AUTHORIZE_PATH[kind]}`
+
 export type ScopeBulkAuthorizeArgs = { appId: string; kind: BulkAuthorizeScopeKind }
 
 /**

@@ -80,6 +80,12 @@ describe('RemoteApiKeysButton + 管理弹窗', () => {
     const dialog = await openModal()
     expect(within(dialog).getByText('ci-refresh')).toBeInTheDocument()
     expect(within(dialog).getByText('olb-Ab3d…****')).toBeInTheDocument()
+    // mask 后的 key 不再是可复制的“唯一”内容:行内直接给出 scope 请求链接。
+    expect(
+      within(dialog).getByText(
+        /https:\/\/api\.dify\.example\.com\/v1\/login-bindings\/manage\/service-api\/bulk-authorize/,
+      ),
+    ).toBeInTheDocument()
     expect(
       within(dialog).getByText('agentV2.agentDetail.access.remoteApiKeys.neverUsed'),
     ).toBeInTheDocument()
