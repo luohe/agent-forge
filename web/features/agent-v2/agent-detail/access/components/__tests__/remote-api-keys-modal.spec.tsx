@@ -99,6 +99,31 @@ describe('RemoteApiKeysButton + 管理弹窗', () => {
     expect(screen.getByRole('button', { name: CREATE_LABEL })).toBeDisabled()
   })
 
+  it('点击「使用说明」打开用法 Popover:说明 + 可复制 curl 示例 + 注意事项', async () => {
+    mockData = [olbKey({ name: 'ci-refresh' })]
+    renderButton()
+
+    await openModal()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'agentV2.agentDetail.access.remoteApiKeys.usageTipAria' }),
+    )
+
+    expect(
+      await screen.findByText('agentV2.agentDetail.access.remoteApiKeys.usageTipIntro'),
+    ).toBeInTheDocument()
+    // 示例 curl 直接内嵌列表中第一把 key 的真实 URL,而不只是占位符。
+    const curlBlock = screen.getByText(
+      /curl -X POST 'https:\/\/api\.dify\.example\.com\/v1\/login-bindings\/key-1\/service-api'/,
+    )
+    expect(curlBlock).toBeInTheDocument()
+    expect(
+      curlBlock.textContent,
+    ).toContain('agentV2.agentDetail.access.remoteApiKeys.usageTipCookiePlaceholder')
+    expect(
+      screen.getByText('agentV2.agentDetail.access.remoteApiKeys.usageTipNotes'),
+    ).toBeInTheDocument()
+  })
+
   it('删除走确认弹窗,确认后调用 delete mutation', async () => {
     mockData = [olbKey()]
     mockDeleteAsync.mockResolvedValue(undefined)

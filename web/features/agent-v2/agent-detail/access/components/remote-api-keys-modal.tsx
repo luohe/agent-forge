@@ -19,6 +19,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { toast } from '@langgenius/dify-ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
@@ -118,25 +119,7 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
           <DialogCloseButton />
           <DialogTitle className="flex items-center gap-2 title-2xl-semi-bold text-text-primary">
             {t(($) => $['agentDetail.access.remoteApiKeys.title'])}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <span
-                    role="img"
-                    aria-label={t(($) => $['agentDetail.access.remoteApiKeys.usageTipAria'])}
-                    className="inline-flex size-4 cursor-help items-center justify-center"
-                  >
-                    <span
-                      aria-hidden
-                      className="i-ri-question-line size-3.5 text-text-tertiary hover:text-text-secondary"
-                    />
-                  </span>
-                }
-              />
-              <TooltipContent className="max-w-96 whitespace-pre-wrap">
-                {t(($) => $['agentDetail.access.remoteApiKeys.usageTipBody'])}
-              </TooltipContent>
-            </Tooltip>
+            <RemoteApiKeysUsageTip apiBaseUrl={apiBaseUrl} kind={kind} sampleKey={olbKeys[0]} />
             <span className="rounded-md bg-components-badge-bg-gray-soft px-1.5 code-xs-regular text-text-tertiary">
               {`${olbKeys.length}/${OLB_API_KEY_LIMIT}`}
             </span>
@@ -306,5 +289,67 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
         </AlertDialogContent>
       </AlertDialog>
     </>
+  )
+}
+
+type UsageTipProps = {
+  kind: BulkAuthorizeScopeKind
+  apiBaseUrl?: string
+  /** 优先用真实 key id 拼 curl 示例,无 key 时退化为占位符。 */
+  sampleKey?: OlbApiKeyItem
+}
+
+/**
+ * 「远程授权登录态」用法说明 Popover:说明一段 + 整段可复制的 curl 示例 + 注意事项。
+ * 用 Popover 而非 Tooltip,因为示例代码需要可点击复制、可读可选。
+ */
+function RemoteApiKeysUsageTip({ kind, apiBaseUrl, sampleKey }: UsageTipProps) {
+  const { t } = useTranslation('agentV2')
+
+  const sampleKeyId = sampleKey?.id ?? '<key-id>'
+  const sampleUrl = scopeBulkAuthorizeUrl(apiBaseUrl, kind, sampleKeyId)
+  const cookiePlaceholder = t(
+    ($) => $['agentDetail.access.remoteApiKeys.usageTipCookiePlaceholder'],
+  )
+  const curlCommand = [`curl -X POST '${sampleUrl}'`, `  -H 'Cookie: ${cookiePlaceholder}'`].join(
+    ' \\\n',
+  )
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={t(($) => $['agentDetail.access.remoteApiKeys.usageTipAria'])}
+        render={
+          <button
+            type="button"
+            className="inline-flex size-4 items-center justify-center rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          >
+            <span
+              aria-hidden
+              className="i-ri-question-line size-3.5 text-text-tertiary hover:text-text-secondary"
+            />
+          </button>
+        }
+      />
+      <PopoverContent placement="bottom-start" popupClassName="w-[420px] max-w-[90vw] px-4 py-3">
+        <div className="space-y-3">
+          <p className="system-xs-regular text-text-secondary">
+            {t(($) => $['agentDetail.access.remoteApiKeys.usageTipIntro'])}
+          </p>
+          <div>
+            <div className="flex items-center justify-between system-xs-medium text-text-tertiary">
+              <span>{t(($) => $['agentDetail.access.remoteApiKeys.usageTipExampleLabel'])}</span>
+              <CopyFeedback content={curlCommand} />
+            </div>
+            <pre className="mt-1 overflow-x-auto rounded-lg bg-components-input-bg-normal p-3 font-mono system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
+              {curlCommand}
+            </pre>
+          </div>
+          <p className="system-xs-regular whitespace-pre-wrap text-text-tertiary">
+            {t(($) => $['agentDetail.access.remoteApiKeys.usageTipNotes'])}
+          </p>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
