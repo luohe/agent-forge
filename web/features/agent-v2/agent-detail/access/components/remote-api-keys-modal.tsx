@@ -164,7 +164,7 @@ function RemoteApiKeysModal({ appId, kind, apiBaseUrl, onOpenChange }: RemoteApi
                       key={key.id}
                       className="flex min-h-9 items-center gap-3 border-b border-divider-regular py-1.5 text-sm font-normal text-text-secondary last:border-b-0"
                     >
-                      <div className="w-40 shrink-0 px-1">
+                      <div className="w-28 shrink-0 px-1">
                         <div className="truncate">
                           {key.name || t(($) => $['agentDetail.access.remoteApiKeys.unnamed'])}
                         </div>
