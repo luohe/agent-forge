@@ -47,7 +47,6 @@ export function matchDataSource(
 type PluginInstallCheckContext = {
   builtInTools?: ToolWithProvider[]
   customTools?: ToolWithProvider[]
-  workflowTools?: ToolWithProvider[]
   mcpTools?: ToolWithProvider[]
   triggerPlugins?: TriggerWithProvider[]
   dataSourceList?: ToolWithProvider[]
@@ -63,7 +62,6 @@ export function isNodePluginMissing(
       const collectionMap: Partial<Record<CollectionType, ToolWithProvider[] | undefined>> = {
         [CollectionType.builtIn]: context.builtInTools,
         [CollectionType.custom]: context.customTools,
-        [CollectionType.workflow]: context.workflowTools,
         [CollectionType.mcp]: context.mcpTools,
       }
       const collection = collectionMap[toolData.provider_type]

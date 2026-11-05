@@ -45,34 +45,20 @@ const mockFetchModelToolList = vi.fn().mockResolvedValue([])
 const mockFetchCustomCollection = vi.fn().mockResolvedValue({
   credentials: { auth_type: 'none' },
 })
-const mockFetchWorkflowToolDetail = vi.fn().mockResolvedValue({
-  workflow_app_id: 'wf-123',
-  workflow_tool_id: 'wt-456',
-  tool: { parameters: [], labels: [] },
-})
 const mockUpdateBuiltInToolCredential = vi.fn().mockResolvedValue({})
 const mockRemoveBuiltInToolCredential = vi.fn().mockResolvedValue({})
 const mockUpdateCustomCollection = vi.fn().mockResolvedValue({})
 const mockRemoveCustomCollection = vi.fn().mockResolvedValue({})
-const mockDeleteWorkflowTool = vi.fn().mockResolvedValue({})
-const mockSaveWorkflowToolProvider = vi.fn().mockResolvedValue({})
 
 vi.mock('@/service/tools', () => ({
   fetchBuiltInToolList: (...args: unknown[]) => mockFetchBuiltInToolList(...args),
   fetchCustomToolList: (...args: unknown[]) => mockFetchCustomToolList(...args),
   fetchModelToolList: (...args: unknown[]) => mockFetchModelToolList(...args),
   fetchCustomCollection: (...args: unknown[]) => mockFetchCustomCollection(...args),
-  fetchWorkflowToolDetail: (...args: unknown[]) => mockFetchWorkflowToolDetail(...args),
   updateBuiltInToolCredential: (...args: unknown[]) => mockUpdateBuiltInToolCredential(...args),
   removeBuiltInToolCredential: (...args: unknown[]) => mockRemoveBuiltInToolCredential(...args),
   updateCustomCollection: (...args: unknown[]) => mockUpdateCustomCollection(...args),
   removeCustomCollection: (...args: unknown[]) => mockRemoveCustomCollection(...args),
-  deleteWorkflowTool: (...args: unknown[]) => mockDeleteWorkflowTool(...args),
-  saveWorkflowToolProvider: (...args: unknown[]) => mockSaveWorkflowToolProvider(...args),
-}))
-
-vi.mock('@/service/use-tools', () => ({
-  useInvalidateAllWorkflowTools: () => vi.fn(),
 }))
 
 vi.mock('@/utils/var', () => ({
@@ -163,30 +149,6 @@ vi.mock('@/app/components/tools/setting/build-in/config-credentials', () => ({
       </button>
       <button data-testid="credential-cancel" onClick={onCancel}>
         Cancel
-      </button>
-    </div>
-  ),
-}))
-
-vi.mock('@/app/components/tools/workflow-tool', () => ({
-  WorkflowToolDrawer: ({
-    onHide,
-    onSave,
-    onRemove,
-  }: {
-    onHide: () => void
-    onSave: (data: unknown) => void
-    onRemove: () => void
-  }) => (
-    <div data-testid="workflow-tool-drawer">
-      <button data-testid="wf-save" onClick={() => onSave({ name: 'test' })}>
-        Save
-      </button>
-      <button data-testid="wf-remove" onClick={onRemove}>
-        Remove
-      </button>
-      <button data-testid="wf-close" onClick={onHide}>
-        Close
       </button>
     </div>
   ),
@@ -447,98 +409,6 @@ describe('ProviderDetail', () => {
       expect(mockFetchCustomToolList).toHaveBeenCalledWith('test-collection')
       expect(screen.getByTestId('tool-custom-tool')).toBeInTheDocument()
       expect(configureButton).toBeDisabled()
-    })
-  })
-
-  describe('Workflow Collection', () => {
-    it('fetches workflow tool detail and shows workflow buttons', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-      await waitFor(() => {
-        expect(mockFetchWorkflowToolDetail).toHaveBeenCalledWith('test-id')
-      })
-      await waitFor(() => {
-        expect(screen.getByText('tools.openInStudio'))!.toBeInTheDocument()
-        expect(screen.getByText('tools.createTool.editAction'))!.toBeInTheDocument()
-      })
-    })
-
-    it('shows workflow author copy below the title', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-
-      expect(await screen.findByText('tools.author Test Author')).toBeInTheDocument()
-      expect(screen.queryByTestId('org-info')).not.toBeInTheDocument()
-    })
-
-    it('uses the designed workflow action button styles', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-
-      const openInStudio = (await screen.findByText('tools.openInStudio')).closest('a')!
-      const configureButton = (await screen.findByText('tools.createTool.editAction')).closest(
-        'button',
-      )!
-
-      expect(openInStudio).toHaveAttribute('href', '/app/wf-123/workflow')
-      expect(openInStudio.querySelector('.i-ri-arrow-right-up-line')).toBeInTheDocument()
-      expect(configureButton.querySelector('.i-ri-equalizer-2-line')).toBeInTheDocument()
-    })
-
-    it('uses a full-width divider below workflow actions', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-
-      const actions = (await screen.findByText('tools.openInStudio')).closest(
-        '.border-b-\\[0\\.5px\\]',
-      )!
-
-      expect(actions).toHaveClass('-mx-4', 'px-4', 'border-b-[0.5px]', 'border-divider-subtle')
-    })
-
-    it('renders workflow tool details read-only without tool.manage', async () => {
-      mockConsoleState.workspacePermissionKeys = []
-
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-
-      await waitFor(() => {
-        expect(mockFetchWorkflowToolDetail).toHaveBeenCalledWith('test-id')
-      })
-
-      const configureButton = (await screen.findByText('tools.createTool.editAction')).closest(
-        'button',
-      )!
-      expect(screen.getByText('tools.openInStudio')).toBeInTheDocument()
-      expect(configureButton).toBeDisabled()
-
-      fireEvent.click(configureButton)
-      expect(screen.queryByTestId('workflow-tool-drawer')).not.toBeInTheDocument()
     })
   })
 
@@ -852,92 +722,6 @@ describe('ProviderDetail', () => {
     })
   })
 
-  describe('Workflow Collection Operations', () => {
-    it('displays workflow tool parameters', async () => {
-      mockFetchWorkflowToolDetail.mockResolvedValue({
-        workflow_app_id: 'wf-123',
-        workflow_tool_id: 'wt-456',
-        tool: {
-          parameters: [
-            {
-              name: 'query',
-              type: 'string',
-              llm_description: 'Search query',
-              form: 'llm',
-              required: true,
-            },
-            {
-              name: 'limit',
-              type: 'number',
-              llm_description: 'Max results',
-              form: 'form',
-              required: false,
-            },
-          ],
-          labels: ['search'],
-        },
-      })
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-      await waitFor(() => {
-        expect(screen.getByText('query'))!.toBeInTheDocument()
-        expect(screen.getByText('string'))!.toBeInTheDocument()
-        expect(screen.getByText('Search query'))!.toBeInTheDocument()
-        expect(screen.getByText('limit'))!.toBeInTheDocument()
-      })
-    })
-
-    it('saves workflow tool via workflow drawer', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-      await waitFor(() => {
-        expect(screen.getByText('tools.createTool.editAction'))!.toBeInTheDocument()
-      })
-      fireEvent.click(screen.getByText('tools.createTool.editAction'))
-      expect(screen.getByTestId('workflow-tool-drawer'))!.toBeInTheDocument()
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('wf-save'))
-      })
-      await waitFor(() => {
-        expect(mockSaveWorkflowToolProvider).toHaveBeenCalledWith({ name: 'test' })
-        expect(mockOnRefreshData).toHaveBeenCalled()
-      })
-    })
-
-    it('removes workflow tool via delete confirmation', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-      await waitFor(() => {
-        expect(screen.getByText('tools.createTool.editAction'))!.toBeInTheDocument()
-      })
-      fireEvent.click(screen.getByText('tools.createTool.editAction'))
-      fireEvent.click(screen.getByTestId('wf-remove'))
-      expect(screen.getByText('tools.createTool.deleteToolConfirmTitle'))!.toBeInTheDocument()
-      await act(async () => {
-        fireEvent.click(getDeleteConfirmButton())
-      })
-      await waitFor(() => {
-        expect(mockDeleteWorkflowTool).toHaveBeenCalledWith('test-id')
-        expect(mockOnRefreshData).toHaveBeenCalled()
-      })
-    })
-  })
-
   describe('Overlay Close Actions', () => {
     it('closes ConfigCredential when cancel is clicked', async () => {
       render(
@@ -974,23 +758,6 @@ describe('ProviderDetail', () => {
       expect(screen.getByTestId('edit-custom-modal'))!.toBeInTheDocument()
       fireEvent.click(screen.getByTestId('edit-close'))
       expect(screen.queryByTestId('edit-custom-modal')).not.toBeInTheDocument()
-    })
-
-    it('closes WorkflowToolDrawer via onHide', async () => {
-      render(
-        <ProviderDetail
-          collection={createMockCollection({ type: CollectionType.workflow })}
-          onHide={mockOnHide}
-          onRefreshData={mockOnRefreshData}
-        />,
-      )
-      await waitFor(() => {
-        expect(screen.getByText('tools.createTool.editAction'))!.toBeInTheDocument()
-      })
-      fireEvent.click(screen.getByText('tools.createTool.editAction'))
-      expect(screen.getByTestId('workflow-tool-drawer'))!.toBeInTheDocument()
-      fireEvent.click(screen.getByTestId('wf-close'))
-      expect(screen.queryByTestId('workflow-tool-drawer')).not.toBeInTheDocument()
     })
   })
 

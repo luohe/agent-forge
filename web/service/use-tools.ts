@@ -56,19 +56,6 @@ export const useInvalidateAllCustomTools = () => {
   return useInvalid(useAllCustomToolsKey)
 }
 
-const useAllWorkflowToolsKey = [NAME_SPACE, 'workflowTools']
-export const useAllWorkflowTools = (enabled = true) => {
-  return useQuery<ToolWithProvider[]>({
-    queryKey: useAllWorkflowToolsKey,
-    queryFn: () => get<ToolWithProvider[]>('/workspaces/current/tools/workflow'),
-    enabled,
-  })
-}
-
-export const useInvalidateAllWorkflowTools = () => {
-  return useInvalid(useAllWorkflowToolsKey)
-}
-
 const useAllMCPToolsKey = [NAME_SPACE, 'MCPTools']
 export const useAllMCPTools = (enabled = true) => {
   return useQuery<ToolWithProvider[]>({
@@ -85,7 +72,6 @@ export const useInvalidateAllMCPTools = () => {
 const useInvalidToolsKeyMap: Partial<Record<CollectionProviderType, QueryKey>> = {
   [CollectionType.builtIn]: useAllBuiltInToolsKey,
   [CollectionType.custom]: useAllCustomToolsKey,
-  [CollectionType.workflow]: useAllWorkflowToolsKey,
   [CollectionType.mcp]: useAllMCPToolsKey,
 }
 export const useInvalidToolsByType = (type?: CollectionProviderType) => {

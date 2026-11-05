@@ -36,7 +36,6 @@ import {
   useAllBuiltInTools,
   useAllCustomTools,
   useAllMCPTools,
-  useAllWorkflowTools,
 } from '@/service/use-tools'
 import { useAllTriggerPlugins } from '@/service/use-triggers'
 import { AppModeEnum } from '@/types/app'
@@ -139,7 +138,6 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
   const { nodesMap: nodesExtraData } = useNodesMetaData()
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
   const dataSourceList = useStore((s) => s.dataSourceList)
   const { data: triggerPlugins } = useAllTriggerPlugins()
@@ -236,7 +234,6 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
           node!.data as ToolNodeType,
           buildInTools || [],
           customTools || [],
-          workflowTools || [],
           language,
         )
 
@@ -274,7 +271,6 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
         const isPluginMissing = isNodePluginMissing(node!.data, {
           builtInTools: buildInTools,
           customTools,
-          workflowTools,
           mcpTools,
           triggerPlugins,
           dataSourceList,
@@ -405,7 +401,6 @@ export const useChecklist = (nodes: Node[], edges: Edge[], options?: { flowType?
     nodesExtraData,
     buildInTools,
     customTools,
-    workflowTools,
     mcpTools,
     language,
     dataSourceList,
@@ -443,7 +438,6 @@ export const useChecklistBeforePublish = () => {
   const { data: rerankModelList } = useModelList(ModelTypeEnum.rerank)
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const flowType = useHooksStore((s) => s.configsMap?.flowType)
   const appMode = useAppStore.getState().appDetail?.mode
   const shouldCheckStartNode =
@@ -569,7 +563,6 @@ export const useChecklistBeforePublish = () => {
           node!.data as ToolNodeType,
           buildInTools || [],
           customTools || [],
-          workflowTools || [],
           language,
         )
 
@@ -703,7 +696,6 @@ export const useChecklistBeforePublish = () => {
     updateDatasetsDetail,
     buildInTools,
     customTools,
-    workflowTools,
     language,
     getCheckData,
     queryClient,

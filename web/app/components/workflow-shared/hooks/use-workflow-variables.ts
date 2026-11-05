@@ -16,7 +16,6 @@ import {
   useAllBuiltInTools,
   useAllCustomTools,
   useAllMCPTools,
-  useAllWorkflowTools,
 } from '@/service/use-tools'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
 import { useWorkflowStore } from '../store'
@@ -29,7 +28,6 @@ export const useWorkflowVariables = () => {
 
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
 
   const getNodeAvailableVars = useCallback(
@@ -62,14 +60,13 @@ export const useWorkflowVariables = () => {
         allPluginInfoList: {
           buildInTools: buildInTools || [],
           customTools: customTools || [],
-          workflowTools: workflowTools || [],
           mcpTools: mcpTools || [],
           dataSourceList: dataSourceList || [],
         },
         schemaTypeDefinitions,
       })
     },
-    [t, workflowStore, schemaTypeDefinitions, buildInTools, customTools, workflowTools, mcpTools],
+    [t, workflowStore, schemaTypeDefinitions, buildInTools, customTools, mcpTools],
   )
 
   const getCurrentVariableType = useCallback(
@@ -108,7 +105,6 @@ export const useWorkflowVariables = () => {
         allPluginInfoList: {
           buildInTools: buildInTools || [],
           customTools: customTools || [],
-          workflowTools: workflowTools || [],
           mcpTools: mcpTools || [],
           dataSourceList: dataSourceList ?? [],
         },
@@ -116,7 +112,7 @@ export const useWorkflowVariables = () => {
         preferSchemaType,
       })
     },
-    [workflowStore, schemaTypeDefinitions, buildInTools, customTools, workflowTools, mcpTools],
+    [workflowStore, schemaTypeDefinitions, buildInTools, customTools, mcpTools],
   )
 
   return {

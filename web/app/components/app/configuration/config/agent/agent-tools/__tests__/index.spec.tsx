@@ -41,12 +41,10 @@ vi.mock('@/context/mitt-context', () => ({
 
 let builtInTools: ToolWithProvider[] = []
 let customTools: ToolWithProvider[] = []
-let workflowTools: ToolWithProvider[] = []
 let mcpTools: ToolWithProvider[] = []
 vi.mock('@/service/use-tools', () => ({
   useAllBuiltInTools: () => ({ data: builtInTools }),
   useAllCustomTools: () => ({ data: customTools }),
-  useAllWorkflowTools: () => ({ data: workflowTools }),
   useAllMCPTools: () => ({ data: mcpTools }),
 }))
 
@@ -280,7 +278,6 @@ describe('AgentTools', () => {
       }),
     ]
     customTools = []
-    workflowTools = []
     mcpTools = []
     singleToolSelection = {
       provider_id: 'provider-3',

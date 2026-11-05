@@ -9,12 +9,10 @@ import SettingBuiltInTool from '../setting-built-in-tool'
 const fetchModelToolList = vi.fn()
 const fetchBuiltInToolList = vi.fn()
 const fetchCustomToolList = vi.fn()
-const fetchWorkflowToolList = vi.fn()
 vi.mock('@/service/tools', () => ({
   fetchModelToolList: (collectionName: string) => fetchModelToolList(collectionName),
   fetchBuiltInToolList: (collectionName: string) => fetchBuiltInToolList(collectionName),
   fetchCustomToolList: (collectionName: string) => fetchCustomToolList(collectionName),
-  fetchWorkflowToolList: (appId: string) => fetchWorkflowToolList(appId),
 }))
 
 type MockFormProps = {
@@ -263,25 +261,11 @@ describe('SettingBuiltInTool', () => {
     expect(onHide).toHaveBeenCalled()
   })
 
-  it('should load workflow tools when workflow collection is provided', async () => {
-    fetchWorkflowToolList.mockResolvedValueOnce([
-      createTool({
-        name: 'workflow-tool',
-      }),
-    ])
-    renderComponent({
-      collection: {
-        ...baseCollection,
-        type: CollectionType.workflow,
-        tools: [],
-        id: 'workflow-1',
-      } as any,
-      isBuiltIn: false,
-      isModel: false,
+  it('should call onHide when back button is clicked', async () => {
+    const { onHide } = renderComponent({
+      showBackButton: true,
     })
-
-    await waitFor(() => {
-      expect(fetchWorkflowToolList).toHaveBeenCalledWith('workflow-1')
-    })
+    await userEvent.click(screen.getByText('plugin.detailPanel.operation.back'))
+    expect(onHide).toHaveBeenCalled()
   })
 })

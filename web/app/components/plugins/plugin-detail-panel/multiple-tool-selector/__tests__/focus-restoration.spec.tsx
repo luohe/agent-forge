@@ -15,7 +15,6 @@ vi.mock('@/service/use-tools', () => ({
   useAllBuiltInTools: () => ({ data: mockTools.builtIn, isFetched: true }),
   useAllCustomTools: () => ({ data: [], isFetched: true }),
   useAllMCPTools: () => ({ data: [], isFetched: true }),
-  useAllWorkflowTools: () => ({ data: [], isFetched: true }),
   useInvalidateAllBuiltInTools: () => vi.fn(),
 }))
 

@@ -10,7 +10,6 @@ import {
   useAllBuiltInTools,
   useAllCustomTools,
   useAllMCPTools,
-  useAllWorkflowTools,
 } from '@/service/use-tools'
 import { useAllTriggerPlugins } from '@/service/use-triggers'
 import { canFindTool } from '@/utils'
@@ -29,7 +28,6 @@ type IconValue = ToolWithProvider['icon']
 type ToolCollections = {
   buildInTools?: ToolWithProvider[]
   customTools?: ToolWithProvider[]
-  workflowTools?: ToolWithProvider[]
   mcpTools?: ToolWithProvider[]
 }
 
@@ -67,8 +65,6 @@ const getPrimaryToolCollection = (
       return collections.customTools
     case CollectionType.mcp:
       return collections.mcpTools
-    case CollectionType.workflow:
-      return collections.workflowTools
     case CollectionType.builtIn:
     default:
       return collections.buildInTools
@@ -83,7 +79,6 @@ const getCollectionsToSearch = (
     getPrimaryToolCollection(providerType, collections),
     collections.buildInTools,
     collections.customTools,
-    collections.workflowTools,
     collections.mcpTools,
   ] as Array<ToolWithProvider[] | undefined>
 }
@@ -169,7 +164,6 @@ const findNodeIcon = ({
 export const useToolIcon = (data?: Node['data']) => {
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
   const dataSourceList = useStore((s) => s.dataSourceList)
   const { data: triggerPlugins } = useAllTriggerPlugins()
@@ -182,7 +176,6 @@ export const useToolIcon = (data?: Node['data']) => {
         collections: {
           buildInTools,
           customTools,
-          workflowTools,
           mcpTools,
         },
         dataSourceList,
@@ -190,16 +183,7 @@ export const useToolIcon = (data?: Node['data']) => {
         theme,
       }) || ''
     )
-  }, [
-    data,
-    dataSourceList,
-    buildInTools,
-    customTools,
-    workflowTools,
-    mcpTools,
-    triggerPlugins,
-    theme,
-  ])
+  }, [data, dataSourceList, buildInTools, customTools, mcpTools, triggerPlugins, theme])
 
   return toolIcon
 }
@@ -207,7 +191,6 @@ export const useToolIcon = (data?: Node['data']) => {
 export const useGetToolIcon = () => {
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const { data: mcpTools } = useAllMCPTools()
   const { data: triggerPlugins } = useAllTriggerPlugins()
   const workflowStore = useWorkflowStore()
@@ -218,7 +201,6 @@ export const useGetToolIcon = () => {
       const {
         buildInTools: storeBuiltInTools,
         customTools: storeCustomTools,
-        workflowTools: storeWorkflowTools,
         mcpTools: storeMcpTools,
         dataSourceList,
       } = workflowStore.getState()
@@ -228,7 +210,6 @@ export const useGetToolIcon = () => {
         collections: {
           buildInTools: storeBuiltInTools ?? buildInTools,
           customTools: storeCustomTools ?? customTools,
-          workflowTools: storeWorkflowTools ?? workflowTools,
           mcpTools: storeMcpTools ?? mcpTools,
         },
         dataSourceList,
@@ -236,7 +217,7 @@ export const useGetToolIcon = () => {
         theme,
       })
     },
-    [workflowStore, triggerPlugins, buildInTools, customTools, workflowTools, mcpTools, theme],
+    [workflowStore, triggerPlugins, buildInTools, customTools, mcpTools, theme],
   )
 
   return getToolIcon

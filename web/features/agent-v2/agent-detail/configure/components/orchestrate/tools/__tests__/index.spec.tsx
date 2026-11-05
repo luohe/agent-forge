@@ -111,7 +111,6 @@ vi.mock('@/app/components/header/account-setting/model-provider-page/model-modal
 vi.mock('@/service/use-tools', () => ({
   useAllBuiltInTools: () => ({ data: toolProviderState.builtInTools }),
   useAllCustomTools: () => ({ data: [] }),
-  useAllWorkflowTools: () => ({ data: [] }),
   useAllMCPTools: () => ({ data: [] }),
   useInvalidToolsByType: () => vi.fn(),
 }))

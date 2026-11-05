@@ -7,7 +7,7 @@ import { useStore } from '@/app/components/workflow-shared/store'
 import { BlockEnum } from '@/app/components/workflow-shared/types'
 import { getNodeCatalogType } from '@/app/components/workflow-shared/utils/node'
 import { useGetLanguage } from '@/context/i18n'
-import { useAllBuiltInTools, useAllCustomTools, useAllWorkflowTools } from '@/service/use-tools'
+import { useAllBuiltInTools, useAllCustomTools } from '@/service/use-tools'
 import { canFindTool } from '@/utils'
 
 export const useNodesMetaData = () => {
@@ -25,7 +25,6 @@ export const useNodeMetaData = (node: Node) => {
   const language = useGetLanguage()
   const { data: buildInTools } = useAllBuiltInTools()
   const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
   const dataSourceList = useStore((s) => s.dataSourceList)
   const availableNodesMetaData = useNodesMetaData()
   const { data } = node
@@ -39,14 +38,11 @@ export const useNodeMetaData = (node: Node) => {
         return buildInTools?.find((toolWithProvider) =>
           canFindTool(toolWithProvider.id, data.provider_id),
         )?.author
-      if (data.provider_type === CollectionType.workflow)
-        return workflowTools?.find((toolWithProvider) => toolWithProvider.id === data.provider_id)
-          ?.author
       return customTools?.find((toolWithProvider) => toolWithProvider.id === data.provider_id)
         ?.author
     }
     return nodeMetaData?.metaData.author
-  }, [data, buildInTools, customTools, workflowTools, nodeMetaData, dataSourceList])
+  }, [data, buildInTools, customTools, nodeMetaData, dataSourceList])
 
   const description = useMemo(() => {
     if (data.type === BlockEnum.DataSource)
@@ -57,14 +53,11 @@ export const useNodeMetaData = (node: Node) => {
         return buildInTools?.find((toolWithProvider) =>
           canFindTool(toolWithProvider.id, data.provider_id),
         )?.description[language]
-      if (data.provider_type === CollectionType.workflow)
-        return workflowTools?.find((toolWithProvider) => toolWithProvider.id === data.provider_id)
-          ?.description[language]
       return customTools?.find((toolWithProvider) => toolWithProvider.id === data.provider_id)
         ?.description[language]
     }
     return nodeMetaData?.metaData.description
-  }, [data, buildInTools, customTools, workflowTools, nodeMetaData, dataSourceList, language])
+  }, [data, buildInTools, customTools, nodeMetaData, dataSourceList, language])
 
   return useMemo(() => {
     return {

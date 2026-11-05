@@ -30,7 +30,6 @@ let areToolQueriesFetched = true
 vi.mock('@/service/use-tools', () => ({
   useAllBuiltInTools: () => ({ data: mockTools, isFetched: areToolQueriesFetched }),
   useAllCustomTools: () => ({ data: [], isFetched: areToolQueriesFetched }),
-  useAllWorkflowTools: () => ({ data: [], isFetched: areToolQueriesFetched }),
   useAllMCPTools: () => ({ data: [], isFetched: areToolQueriesFetched }),
   useInvalidateAllBuiltInTools: () => vi.fn().mockResolvedValue(undefined),
 }))

@@ -70,7 +70,6 @@ export type AppPublisherProps = {
   inputs?: InputVar[]
   outputs?: Variable[]
   onRefreshData?: () => void
-  workflowToolAvailable?: boolean
   missingStartNode?: boolean
   hasTriggerNode?: boolean // Whether workflow currently contains any trigger nodes (used to hide missing-start CTA when triggers exist).
   startNodeLimitExceeded?: boolean
@@ -100,7 +99,6 @@ export function AppPublisher({
   inputs,
   outputs,
   onRefreshData,
-  workflowToolAvailable = true,
   missingStartNode = false,
   hasTriggerNode = false,
   startNodeLimitExceeded = false,

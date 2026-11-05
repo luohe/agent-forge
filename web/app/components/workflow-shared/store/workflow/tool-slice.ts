@@ -8,7 +8,6 @@ export type ToolSliceShape = {
   setLastPublishedHasUserInput: (hasUserInput: boolean) => void
   buildInTools?: ToolWithProvider[]
   customTools?: ToolWithProvider[]
-  workflowTools?: ToolWithProvider[]
   mcpTools?: ToolWithProvider[]
 }
 
@@ -20,6 +19,5 @@ export const createToolSlice: StateCreator<ToolSliceShape> = (set) => ({
     set(() => ({ lastPublishedHasUserInput: hasUserInput })),
   buildInTools: undefined,
   customTools: undefined,
-  workflowTools: undefined,
   mcpTools: undefined,
 })

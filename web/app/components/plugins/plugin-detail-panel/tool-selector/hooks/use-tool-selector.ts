@@ -19,7 +19,6 @@ import {
   useAllBuiltInTools,
   useAllCustomTools,
   useAllMCPTools,
-  useAllWorkflowTools,
   useInvalidateAllBuiltInTools,
 } from '@/service/use-tools'
 import { getIconFromMarketPlace } from '@/utils/get-icon'
@@ -40,11 +39,9 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
 
   const buildInToolsQuery = useAllBuiltInTools()
   const customToolsQuery = useAllCustomTools()
-  const workflowToolsQuery = useAllWorkflowTools()
   const mcpToolsQuery = useAllMCPTools()
   const { data: buildInTools } = buildInToolsQuery
   const { data: customTools } = customToolsQuery
-  const { data: workflowTools } = workflowToolsQuery
   const { data: mcpTools } = mcpToolsQuery
   const invalidateAllBuiltinTools = useInvalidateAllBuiltInTools()
   const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
@@ -53,15 +50,13 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
     const mergedTools = [
       ...(buildInTools || []),
       ...(customTools || []),
-      ...(workflowTools || []),
       ...(mcpTools || []),
     ]
     return mergedTools.find((toolWithProvider) => toolWithProvider.id === value?.provider_name)
-  }, [value, buildInTools, customTools, workflowTools, mcpTools])
+  }, [value, buildInTools, customTools, mcpTools])
   const areToolProvidersSettled = [
     buildInToolsQuery,
     customToolsQuery,
-    workflowToolsQuery,
     mcpToolsQuery,
   ].every((toolProvidersQuery) => toolProvidersQuery.isFetched)
 
