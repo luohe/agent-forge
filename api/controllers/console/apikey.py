@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 import flask_restx
+from flask import request
 from flask_restx import Resource
 from flask_restx._http import HTTPStatus
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -101,7 +102,10 @@ class BaseApiKeyListResource(Resource):
     max_keys = 10
 
     def _key_types(self) -> list[ApiTokenType]:
-        """list/delete 覆盖的 token 类型集合 (AppApp 侧返回 [app, offline_login_binding])。"""
+        """delete 覆盖的 token 类型集合 (App 侧返回 [app, offline_login_binding])。
+
+        GET 面不再共用本集合:列表按 ``list_type`` 精确过滤,见 ``_get_api_key_list``。
+        """
         assert self.resource_type is not None, "resource_type must be set"
         return [self.resource_type]
 
@@ -112,13 +116,22 @@ class BaseApiKeyListResource(Resource):
             self._get_api_key_list(resource_id, current_tenant_id, session=session),
         )
 
-    def _get_api_key_list(self, resource_id: str, current_tenant_id: str, *, session: Session) -> ApiKeyList:
+    def _get_api_key_list(
+        self,
+        resource_id: str,
+        current_tenant_id: str,
+        *,
+        session: Session,
+        list_type: ApiTokenType | None = None,
+    ) -> ApiKeyList:
+        """``list_type`` 给定则精确过滤该类型,否则用 ``_key_types()`` 全量。"""
         assert self.resource_id_field is not None, "resource_id_field must be set"
 
         _get_resource(resource_id, current_tenant_id, self.resource_model, session=session)
+        key_types = [list_type] if list_type is not None else self._key_types()
         keys = session.scalars(
             select(ApiToken).where(
-                ApiToken.type.in_(self._key_types()), getattr(ApiToken, self.resource_id_field) == resource_id
+                ApiToken.type.in_(key_types), getattr(ApiToken, self.resource_id_field) == resource_id
             )
         ).all()
         return ApiKeyList.model_validate({"data": keys}, from_attributes=True)
@@ -236,17 +249,42 @@ _APP_MAX_KEYS_BY_TYPE: dict[ApiTokenType, int] = {
 @console_ns.route("/apps/<uuid:resource_id>/api-keys")
 class AppApiKeyListResource(BaseApiKeyListResource):
     @console_ns.doc("get_app_api_keys")
-    @console_ns.doc(description="Get all API keys for an app")
-    @console_ns.doc(params={"resource_id": "App ID"})
+    @console_ns.doc(description="Get API keys for an app, optionally filtered by token type")
+    @console_ns.doc(
+        params={
+            "resource_id": "App ID",
+            "type": "Token type filter: 'app' (default, app- service keys) or 'offline_login_binding' (olb- remote keys)",
+        }
+    )
     @console_ns.response(200, "API keys retrieved successfully", console_ns.models[ApiKeyList.__name__])
+    @console_ns.response(400, "Unknown or unsupported token type filter")
     @with_current_tenant_id
     @agent_manage_required_for_agent_app
     @with_session(write=False)
     def get(self, session: Session, current_tenant_id: str, resource_id: UUID) -> dict[str, object]:
-        """Get all API keys for an app"""
+        """Get API keys for an app (v3.5: ``?type=`` 过滤)。
+
+        默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只
+        ``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。
+        """
+        raw_type = (request.args.get("type") or ApiTokenType.APP.value).strip()
+        try:
+            list_type = ApiTokenType(raw_type)
+        except ValueError:
+            flask_restx.abort(
+                HTTPStatus.BAD_REQUEST,
+                message=f"Unknown API key type: {raw_type}",
+                custom="invalid_param",
+            )
+        if list_type not in (ApiTokenType.APP, ApiTokenType.OFFLINE_LOGIN_BINDING):
+            flask_restx.abort(
+                HTTPStatus.BAD_REQUEST,
+                message=f"Unsupported type filter for app API keys: {raw_type}",
+                custom="invalid_param",
+            )
         return dump_response(
             ApiKeyList,
-            self._get_api_key_list(str(resource_id), current_tenant_id, session=session),
+            self._get_api_key_list(str(resource_id), current_tenant_id, list_type=list_type, session=session),
         )
 
     @console_ns.doc("create_app_api_key")
@@ -274,12 +312,22 @@ class AppApiKeyListResource(BaseApiKeyListResource):
     token_prefix = "app-"
 
     def _key_types(self) -> list[ApiTokenType]:
-        # App 侧 GET / DELETE 同时覆盖 app- 与 olb- 两种 type (决策 5: 删完 olb-=关闭远程通路)
+        # DELETE 同时覆盖 app- 与 olb- (决策 5: 删完 olb-=关闭远程通路);
+        # GET 面用 ?type= 分区,本集合只对 DELETE 生效。
         return [ApiTokenType.APP, ApiTokenType.OFFLINE_LOGIN_BINDING]
 
-    def _get_api_key_list(self, resource_id: str, current_tenant_id: str, *, session: Session) -> ApiKeyList:
-        """v3: 含 olb- token;olb- token 在 GET 响应中 mask 后 4 位 (决策 1)。"""
-        result = super()._get_api_key_list(resource_id, current_tenant_id, session=session)
+    def _get_api_key_list(
+        self,
+        resource_id: str,
+        current_tenant_id: str,
+        *,
+        session: Session,
+        list_type: ApiTokenType | None = None,
+    ) -> ApiKeyList:
+        """GET 面默认只 app-,?type=offline_login_binding 只 olb-;olb- token mask 后 4 位 (决策 1)。"""
+        result = super()._get_api_key_list(
+            resource_id, current_tenant_id, session=session, list_type=list_type
+        )
         for item in result.data:
             item.token = _mask_olb_token(item.token, item.type)
         return result

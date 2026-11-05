@@ -9,9 +9,9 @@
  *
  * 与 `app-` key 共用同一个 resource 端点(`/apps/{app_id}/api-keys`),按 `type` 分区:
  *
- * - list: GET,客户端按 `type` 过滤(响应带 type);
+ * - list: `GET ?type=offline_login_binding`,后端按 type 精确过滤(API Key 弹窗默认只 app-);
  * - create: POST body `{ type, name? }`,后端按 type 定前缀(`olb-`)/ 上限(2 把)/ 默认命名;
- * - delete: `/apps/<id>/api-keys/<key_id>` DELETE。
+ * - delete: `/apps/<id>/api-keys/<key_id>` DELETE (同一端点同时覆盖 app-/olb-)。
  *
  * Security invariant: 完整 token 只在 create 响应里出现一次。组件展示后不得写入
  * localStorage / 长期 query cache —— 展示态留在调用方局部 state。
@@ -42,12 +42,14 @@ const NAME_SPACE = 'olb-api-keys'
 
 export const olbApiKeysQueryKey = (appId: string) => [NAME_SPACE, 'list', appId] as const
 
-/** 当前 App 的 olb- key 列表(已按 type 过滤)。 */
+/** 当前 App 的 olb- key 列表(后端按 `?type=` 过滤,前端再兜一层 type 检查)。 */
 export const useOlbApiKeys = (appId: string | undefined) => {
   return useQuery<OlbApiKeyItem[]>({
     queryKey: olbApiKeysQueryKey(appId ?? ''),
     queryFn: async () => {
-      const response = await get<OlbApiKeysListResponse>(`/apps/${appId}/api-keys`)
+      const response = await get<OlbApiKeysListResponse>(
+        `/apps/${appId}/api-keys?type=${OLB_API_KEY_TYPE}`,
+      )
       return response.data.filter((key) => key.type === OLB_API_KEY_TYPE)
     },
     enabled: Boolean(appId),

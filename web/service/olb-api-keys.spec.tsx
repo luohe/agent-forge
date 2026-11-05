@@ -62,7 +62,7 @@ describe('useOlbApiKeys', () => {
     const { result } = renderServiceHook(() => useOlbApiKeys(APP_ID))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(mockGet).toHaveBeenCalledWith(`/apps/${APP_ID}/api-keys`)
+    expect(mockGet).toHaveBeenCalledWith(`/apps/${APP_ID}/api-keys?type=${OLB_API_KEY_TYPE}`)
     expect(result.current.data?.map((key) => key.id)).toEqual(['o1', 'o2'])
   })
 })
