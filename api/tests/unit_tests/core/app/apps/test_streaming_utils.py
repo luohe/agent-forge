@@ -5,7 +5,7 @@ import queue
 
 import pytest
 
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
+from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.streaming_utils import _normalize_terminal_events, stream_topic_events
 from core.app.entities.task_entities import StreamEvent
 from models.model import AppMode
@@ -60,14 +60,14 @@ def test_retrieve_events_calls_on_subscribe_after_subscription(monkeypatch: pyte
     def fake_get_response_topic(cls, app_mode, workflow_run_id):
         return topic
 
-    monkeypatch.setattr(MessageBasedAppGenerator, "get_response_topic", classmethod(fake_get_response_topic))
+    monkeypatch.setattr(MessageGenerator, "get_response_topic", classmethod(fake_get_response_topic))
 
     def on_subscribe() -> None:
         assert topic.subscribed is True
         event = {"event": StreamEvent.WORKFLOW_FINISHED.value}
         topic.publish(json.dumps(event).encode())
 
-    generator = MessageBasedAppGenerator.retrieve_events(
+    generator = MessageGenerator.retrieve_events(
         AppMode.WORKFLOW,
         "workflow-run-id",
         idle_timeout=0.5,

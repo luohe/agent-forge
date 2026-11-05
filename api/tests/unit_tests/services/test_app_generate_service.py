@@ -1,22 +1,17 @@
 """
-Comprehensive unit tests for services.app_generate_service.AppGenerateService.
+Unit tests for services.app_generate_service.AppGenerateService.
 
-Covers:
-  - _build_streaming_task_on_subscribe  (streams / pubsub / exception / idempotency)
-  - generate                           (COMPLETION / AGENT_CHAT / CHAT / ADVANCED_CHAT / WORKFLOW / invalid mode,
-                                         streaming & blocking, billing, quota-refund-on-error, rate_limit.exit)
-  - _get_max_active_requests            (all limit combos)
-  - generate_single_iteration           (ADVANCED_CHAT / WORKFLOW / invalid mode)
-  - generate_single_loop                (ADVANCED_CHAT / WORKFLOW / invalid mode)
-  - generate_more_like_this
-  - _get_workflow                       (debugger / non-debugger / specific id / invalid format / not found)
-  - get_response_generator              (ended / non-ended workflow run)
+Current production surface after the workflow engine removal:
+  - _build_streaming_task_on_subscribe  (live: streams / pubsub / exception / idempotency)
+  - generate / _run_with_guardrails     (live: billing quota, rate limit enter/exit/refund)
+  - _get_max_active_requests            (live alias of AppInvocationGuardrail.max_active_requests)
+  - _dispatch_generate / generate_single_iteration / generate_single_loop /
+    _get_workflow / get_response_generator
+                                        (removed: each raises NotImplementedError)
 """
 
 import threading
 import time
-import uuid
-from contextlib import contextmanager
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,7 +22,8 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from enums.quota_type import QuotaType
 from models.model import AppMode
 from services.app_generate_service import AppGenerateService
-from services.errors.app import WorkflowIdFormatError, WorkflowNotFoundError
+from services.errors.app import QuotaExceededError
+from services.errors.llm import InvokeRateLimitError
 
 
 # ---------------------------------------------------------------------------
@@ -36,12 +32,9 @@ from services.errors.app import WorkflowIdFormatError, WorkflowNotFoundError
 class _DummyRateLimit:
     """Minimal stand-in for RateLimit that never touches Redis."""
 
-    _instance_dict: dict[str, "_DummyRateLimit"] = {}
-
     def __new__(cls, client_id: str, max_active_requests: int):
         # avoid singleton caching across tests
-        instance = object.__new__(cls)
-        return instance
+        return object.__new__(cls)
 
     def __init__(self, client_id: str, max_active_requests: int) -> None:
         self.client_id = client_id
@@ -77,19 +70,6 @@ def _make_user() -> MagicMock:
     user = MagicMock()
     user.id = "user-id"
     return user
-
-
-def _make_workflow(*, workflow_id: str = "workflow-id", created_by: str = "owner-id") -> MagicMock:
-    workflow = MagicMock()
-    workflow.id = workflow_id
-    workflow.created_by = created_by
-    return workflow
-
-
-@contextmanager
-def _noop_rate_limit_context(rate_limit, request_id):
-    """Drop-in replacement for rate_limit_context that doesn't touch Redis."""
-    yield
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +155,7 @@ class TestBuildStreamingTaskOnSubscribe:
 
 
 # ---------------------------------------------------------------------------
-# _get_max_active_requests
+# _get_max_active_requests (alias of AppInvocationGuardrail.max_active_requests)
 # ---------------------------------------------------------------------------
 class TestGetMaxActiveRequests:
     def test_both_zero_returns_zero(self, monkeypatch: pytest.MonkeyPatch):
@@ -210,315 +190,47 @@ class TestGetMaxActiveRequests:
 
 
 # ---------------------------------------------------------------------------
-# generate – every AppMode branch
+# _run_with_guardrails (via generate and directly)
 # ---------------------------------------------------------------------------
-class TestGenerate:
-    """Tests for AppGenerateService.generate covering each mode."""
-
+class TestRunWithGuardrails:
     @pytest.fixture(autouse=True)
-    def _common(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", False)
+    def _rate_limit(self, mocker: MockerFixture):
         mocker.patch("services.app_generate_service.RateLimit", _DummyRateLimit)
-        # Prevent AppExecutionParams.new from touching real models via isinstance
-        mocker.patch(
-            "services.app_generate_service.rate_limit_context",
-            _noop_rate_limit_context,
-        )
 
-    # -- COMPLETION ---------------------------------------------------------
-    def test_completion_mode(self, mocker: MockerFixture):
-        gen_spy = mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate",
-            return_value={"result": "ok"},
-        )
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.COMPLETION),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=MagicMock(),
-        )
-        assert result == {"result": "ok"}
-        gen_spy.assert_called_once()
+    def test_generate_propagates_not_implemented(self, monkeypatch: pytest.MonkeyPatch):
+        """generate() still runs guardrails, then hits the removed dispatch."""
+        monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", False)
+        app = _make_app(AppMode.COMPLETION)
 
-    # -- AGENT_CHAT via mode ------------------------------------------------
-    def test_agent_chat_mode(self, mocker: MockerFixture):
-        gen_spy = mocker.patch(
-            "services.app_generate_service.AgentChatAppGenerator.generate",
-            return_value={"result": "agent"},
-        )
-        mocker.patch(
-            "services.app_generate_service.AgentChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.AGENT_CHAT),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=MagicMock(),
-        )
-        assert result == {"result": "agent"}
-        gen_spy.assert_called_once()
-
-    # -- AGENT_CHAT via is_agent flag (non-AGENT_CHAT mode) -----------------
-    def test_agent_via_is_agent_flag(self, mocker: MockerFixture):
-        gen_spy = mocker.patch(
-            "services.app_generate_service.AgentChatAppGenerator.generate",
-            return_value={"result": "agent-via-flag"},
-        )
-        mocker.patch(
-            "services.app_generate_service.AgentChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        app = _make_app(AppMode.CHAT, is_agent=True)
-        session = MagicMock()
-        result = AppGenerateService.generate(
-            app_model=app,
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=session,
-        )
-        assert result == {"result": "agent-via-flag"}
-        gen_spy.assert_called_once()
-        app.is_agent_with_session.assert_called_once_with(session=session)
-
-    # -- AGENT --------------------------------------------------------------
-    def test_agent_mode_passes_session(self, mocker: MockerFixture):
-        gen_spy = mocker.patch(
-            "services.app_generate_service.AgentAppGenerator.generate",
-            return_value={"result": "agent"},
-        )
-        mocker.patch(
-            "services.app_generate_service.AgentAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        session = MagicMock()
-
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.AGENT),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=True,
-            session=session,
-        )
-
-        assert result == {"result": "agent"}
-        assert gen_spy.call_args.kwargs["session"] is session
-
-    # -- CHAT ---------------------------------------------------------------
-    def test_chat_mode(self, mocker: MockerFixture):
-        gen_spy = mocker.patch(
-            "services.app_generate_service.ChatAppGenerator.generate",
-            return_value={"result": "chat"},
-        )
-        mocker.patch(
-            "services.app_generate_service.ChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        app = _make_app(AppMode.CHAT, is_agent=False)
-        result = AppGenerateService.generate(
-            app_model=app,
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=MagicMock(),
-        )
-        assert result == {"result": "chat"}
-        gen_spy.assert_called_once()
-
-    # -- ADVANCED_CHAT blocking ---------------------------------------------
-    def test_advanced_chat_blocking(self, mocker: MockerFixture):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-
-        retrieve_spy = mocker.patch("services.app_generate_service.AdvancedChatAppGenerator.retrieve_events")
-        gen_spy = mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.generate",
-            return_value={"result": "advanced-blocking"},
-        )
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-
-        session = MagicMock()
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.ADVANCED_CHAT),
-            user=_make_user(),
-            args={"workflow_id": None, "query": "hi", "inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=session,
-        )
-        assert result == {"result": "advanced-blocking"}
-        call_kwargs = gen_spy.call_args.kwargs
-        assert call_kwargs.get("streaming") is False
-        assert call_kwargs["session"] is session
-        retrieve_spy.assert_not_called()
-
-    # -- ADVANCED_CHAT streaming --------------------------------------------
-    def test_advanced_chat_streaming(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        mocker.patch(
-            "services.app_generate_service.AppExecutionParams.new",
-            return_value=MagicMock(workflow_run_id="wfr-1", model_dump_json=MagicMock(return_value="{}")),
-        )
-        delay_spy = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-        # Let _build_streaming_task_on_subscribe call the real on_subscribe
-        # so the inner closure (line 165) actually executes.
-        monkeypatch.setattr(ags_module.dify_config, "PUBSUB_REDIS_CHANNEL_TYPE", "streams")
-        gen_instance = MagicMock()
-        gen_instance.retrieve_events.return_value = iter([])
-        gen_instance.convert_to_event_stream.side_effect = lambda x: x
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator",
-            return_value=gen_instance,
-        )
-
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.ADVANCED_CHAT),
-            user=_make_user(),
-            args={"workflow_id": None, "query": "hi", "inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=True,
-            session=MagicMock(),
-        )
-        # In streaming mode it should go through retrieve_events, not generate
-        gen_instance.retrieve_events.assert_called_once()
-        # The inner on_subscribe closure was invoked by _build_streaming_task_on_subscribe
-        delay_spy.assert_called_once()
-
-    # -- WORKFLOW blocking --------------------------------------------------
-    def test_workflow_blocking(self, mocker: MockerFixture):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        gen_spy = mocker.patch(
-            "services.app_generate_service.WorkflowAppGenerator.generate",
-            return_value={"result": "workflow-blocking"},
-        )
-        mocker.patch(
-            "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-
-        session = MagicMock()
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.WORKFLOW),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=session,
-        )
-        assert result == {"result": "workflow-blocking"}
-        call_kwargs = gen_spy.call_args.kwargs
-        assert call_kwargs.get("pause_state_config") is not None
-        assert call_kwargs["pause_state_config"].state_owner_user_id == "owner-id"
-
-    # -- WORKFLOW streaming -------------------------------------------------
-    def test_workflow_streaming(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        mocker.patch(
-            "services.app_generate_service.AppExecutionParams.new",
-            return_value=MagicMock(workflow_run_id="wfr-2", model_dump_json=MagicMock(return_value="{}")),
-        )
-        delay_spy = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-        # Let _build_streaming_task_on_subscribe invoke the real on_subscribe
-        # so the inner closure (line 216) actually executes.
-        monkeypatch.setattr(ags_module.dify_config, "PUBSUB_REDIS_CHANNEL_TYPE", "streams")
-        retrieve_spy = mocker.patch(
-            "services.app_generate_service.MessageBasedAppGenerator.retrieve_events",
-            return_value=iter([]),
-        )
-        mocker.patch(
-            "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-
-        result = AppGenerateService.generate(
-            app_model=_make_app(AppMode.WORKFLOW),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=True,
-            session=MagicMock(),
-        )
-        retrieve_spy.assert_called_once()
-        # The inner on_subscribe closure was invoked by _build_streaming_task_on_subscribe
-        delay_spy.assert_called_once()
-
-    # -- Invalid mode -------------------------------------------------------
-    def test_invalid_mode_raises(self, mocker: MockerFixture):
-        app = _make_app("invalid-mode", is_agent=False)
-        with pytest.raises(ValueError, match="Invalid app mode"):
+        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
             AppGenerateService.generate(
                 app_model=app,
                 user=_make_user(),
-                args={},
+                args={"inputs": {}},
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=False,
                 session=MagicMock(),
             )
 
-
-# ---------------------------------------------------------------------------
-# generate – billing / quota
-# ---------------------------------------------------------------------------
-class TestGenerateBilling:
-    @pytest.fixture(autouse=True)
-    def _common(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
-        mocker.patch("services.app_generate_service.RateLimit", _DummyRateLimit)
-        mocker.patch(
-            "services.app_generate_service.rate_limit_context",
-            _noop_rate_limit_context,
-        )
-
-    def test_billing_enabled_consumes_quota(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
+    def test_billing_enabled_reserves_and_commits_quota(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", True)
         quota_charge = MagicMock()
         reserve_mock = mocker.patch(
             "services.app_generate_service.QuotaService.reserve",
             return_value=quota_charge,
         )
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate",
-            return_value={"ok": True},
-        )
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
+
+        result = AppGenerateService._run_with_guardrails(
+            app_model=_make_app(AppMode.COMPLETION),
+            streaming=False,
+            action=lambda rate_limit, request_id: "ok",
         )
 
-        AppGenerateService.generate(
-            app_model=_make_app(AppMode.COMPLETION),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=MagicMock(),
-        )
+        assert result == "ok"
         reserve_mock.assert_called_once_with(QuotaType.WORKFLOW, "tenant-id")
         quota_charge.commit.assert_called_once()
 
-    def test_billing_quota_exceeded_raises_rate_limit_error(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-    ):
-        from services.errors.app import QuotaExceededError
-        from services.errors.llm import InvokeRateLimitError
-
+    def test_quota_exceeded_raises_rate_limit_error(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", True)
         mocker.patch(
             "services.app_generate_service.QuotaService.reserve",
@@ -526,48 +238,31 @@ class TestGenerateBilling:
         )
 
         with pytest.raises(InvokeRateLimitError):
-            AppGenerateService.generate(
+            AppGenerateService._run_with_guardrails(
                 app_model=_make_app(AppMode.COMPLETION),
-                user=_make_user(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
                 streaming=False,
-                session=MagicMock(),
+                action=lambda rate_limit, request_id: "unreachable",
             )
 
-    def test_exception_refunds_quota_and_exits_rate_limit(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
+    def test_action_failure_refunds_quota(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", True)
         quota_charge = MagicMock()
         mocker.patch(
             "services.app_generate_service.QuotaService.reserve",
             return_value=quota_charge,
         )
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate",
-            side_effect=RuntimeError("boom"),
-        )
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
 
         with pytest.raises(RuntimeError, match="boom"):
-            AppGenerateService.generate(
+            AppGenerateService._run_with_guardrails(
                 app_model=_make_app(AppMode.COMPLETION),
-                user=_make_user(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=False,
-                session=MagicMock(),
+                streaming=True,
+                action=MagicMock(side_effect=RuntimeError("boom")),
             )
+
         quota_charge.refund.assert_called_once()
 
-    def test_rate_limit_exit_called_in_finally_for_blocking(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-    ):
-        """For non-streaming (blocking) calls, rate_limit.exit should be called in finally."""
+    def test_blocking_success_exits_rate_limit_in_finally(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", False)
-
         exit_calls: list[str] = []
 
         class _TrackingRateLimit(_DummyRateLimit):
@@ -575,33 +270,17 @@ class TestGenerateBilling:
                 exit_calls.append(request_id)
 
         mocker.patch("services.app_generate_service.RateLimit", _TrackingRateLimit)
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate",
-            return_value={"ok": True},
-        )
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
+
+        AppGenerateService._run_with_guardrails(
+            app_model=_make_app(AppMode.COMPLETION),
+            streaming=False,
+            action=lambda rate_limit, request_id: "ok",
         )
 
-        AppGenerateService.generate(
-            app_model=_make_app(AppMode.COMPLETION),
-            user=_make_user(),
-            args={"inputs": {}},
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            session=MagicMock(),
-        )
-        # exit is called in finally block for non-streaming
         assert exit_calls == ["dummy-request-id"]
 
     def test_blocking_failure_exits_rate_limit_once(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", True)
-        quota_charge = MagicMock()
-        mocker.patch(
-            "services.app_generate_service.QuotaService.reserve",
-            return_value=quota_charge,
-        )
+        monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", False)
         exit_calls: list[str] = []
 
         class _TrackingRateLimit(_DummyRateLimit):
@@ -609,31 +288,19 @@ class TestGenerateBilling:
                 exit_calls.append(request_id)
 
         mocker.patch("services.app_generate_service.RateLimit", _TrackingRateLimit)
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate",
-            side_effect=RuntimeError("boom"),
-        )
 
         with pytest.raises(RuntimeError, match="boom"):
-            AppGenerateService.generate(
+            AppGenerateService._run_with_guardrails(
                 app_model=_make_app(AppMode.COMPLETION),
-                user=_make_user(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
                 streaming=False,
-                session=MagicMock(),
+                action=MagicMock(side_effect=RuntimeError("boom")),
             )
 
-        quota_charge.refund.assert_called_once()
         assert exit_calls == ["dummy-request-id"]
 
     def test_streaming_failure_exits_rate_limit_once(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", True)
-        quota_charge = MagicMock()
-        mocker.patch(
-            "services.app_generate_service.QuotaService.reserve",
-            return_value=quota_charge,
-        )
+        """Streaming exits in except; the finally branch must not double-exit."""
+        monkeypatch.setattr(ags_module.dify_config, "BILLING_ENABLED", False)
         exit_calls: list[str] = []
 
         class _TrackingRateLimit(_DummyRateLimit):
@@ -641,290 +308,68 @@ class TestGenerateBilling:
                 exit_calls.append(request_id)
 
         mocker.patch("services.app_generate_service.RateLimit", _TrackingRateLimit)
-        mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate",
-            side_effect=RuntimeError("boom"),
-        )
 
         with pytest.raises(RuntimeError, match="boom"):
-            AppGenerateService.generate(
+            AppGenerateService._run_with_guardrails(
                 app_model=_make_app(AppMode.COMPLETION),
-                user=_make_user(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
                 streaming=True,
-                session=MagicMock(),
+                action=MagicMock(side_effect=RuntimeError("boom")),
             )
 
-        quota_charge.refund.assert_called_once()
         assert exit_calls == ["dummy-request-id"]
 
 
 # ---------------------------------------------------------------------------
-# _get_workflow
+# Removed workflow-engine entrypoints – sentinel tests
 # ---------------------------------------------------------------------------
-class TestGetWorkflow:
-    def test_debugger_fetches_draft(self, mocker: MockerFixture):
-        draft_wf = _make_workflow()
-        ws = MagicMock()
-        ws.get_draft_workflow.return_value = draft_wf
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
+class TestRemovedWorkflowEngineMethods:
+    """The old workflow-engine entrypoints must keep raising until callers stop referencing them."""
 
-        result = AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.DEBUGGER, session=MagicMock())
-        assert result is draft_wf
-        ws.get_draft_workflow.assert_called_once()
-
-    def test_debugger_raises_when_no_draft(self, mocker: MockerFixture):
-        ws = MagicMock()
-        ws.get_draft_workflow.return_value = None
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-        with pytest.raises(ValueError, match="Workflow not initialized"):
-            AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.DEBUGGER, session=MagicMock())
-
-    def test_non_debugger_fetches_published(self, mocker: MockerFixture):
-        pub_wf = _make_workflow()
-        ws = MagicMock()
-        ws.get_published_workflow.return_value = pub_wf
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-        result = AppGenerateService._get_workflow(
-            _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=MagicMock()
-        )
-        assert result is pub_wf
-        ws.get_published_workflow.assert_called_once()
-
-    def test_non_debugger_raises_when_no_published(self, mocker: MockerFixture):
-        ws = MagicMock()
-        ws.get_published_workflow.return_value = None
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-        with pytest.raises(ValueError, match="Workflow not published"):
-            AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=MagicMock())
-
-    def test_specific_workflow_id_valid_uuid(self, mocker: MockerFixture):
-        valid_uuid = str(uuid.uuid4())
-        specific_wf = _make_workflow(workflow_id=valid_uuid)
-        ws = MagicMock()
-        ws.get_published_workflow_by_id.return_value = specific_wf
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-        result = AppGenerateService._get_workflow(
-            _make_app(AppMode.WORKFLOW),
-            InvokeFrom.SERVICE_API,
-            workflow_id=valid_uuid,
-            session=MagicMock(),
-        )
-        assert result is specific_wf
-        ws.get_published_workflow_by_id.assert_called_once()
-
-    def test_specific_workflow_id_invalid_uuid(self, mocker: MockerFixture):
-        ws = MagicMock()
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-        with pytest.raises(WorkflowIdFormatError):
-            AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW),
-                InvokeFrom.SERVICE_API,
-                workflow_id="not-a-uuid",
+    def test_dispatch_generate_raises(self):
+        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
+            AppGenerateService._dispatch_generate(
+                app_model=_make_app(AppMode.WORKFLOW),
+                user=_make_user(),
+                args={},
+                invoke_from=InvokeFrom.SERVICE_API,
+                streaming=False,
+                root_node_id=None,
                 session=MagicMock(),
+                rate_limit=MagicMock(),
+                request_id="req-id",
             )
 
-    def test_specific_workflow_id_not_found(self, mocker: MockerFixture):
-        valid_uuid = str(uuid.uuid4())
-        ws = MagicMock()
-        ws.get_published_workflow_by_id.return_value = None
-        mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-        with pytest.raises(WorkflowNotFoundError):
-            AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW),
-                InvokeFrom.SERVICE_API,
-                workflow_id=valid_uuid,
-                session=MagicMock(),
-            )
-
-
-# ---------------------------------------------------------------------------
-# generate_single_iteration
-# ---------------------------------------------------------------------------
-class TestGenerateSingleIteration:
-    def test_advanced_chat_mode(self, mocker: MockerFixture):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        gen_spy = mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        iter_spy = mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.single_iteration_generate",
-            return_value={"event": "iteration"},
-        )
-        app = _make_app(AppMode.ADVANCED_CHAT)
-        session = MagicMock()
-        result = AppGenerateService.generate_single_iteration(
-            app_model=app,
-            user=_make_user(),
-            node_id="n1",
-            args={"k": "v"},
-            session=session,
-        )
-        iter_spy.assert_called_once()
-        assert iter_spy.call_args.kwargs["session"] is session
-        assert result == {"event": "iteration"}
-
-    def test_workflow_mode(self, mocker: MockerFixture):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        iter_spy = mocker.patch(
-            "services.app_generate_service.WorkflowAppGenerator.single_iteration_generate",
-            return_value={"event": "wf-iteration"},
-        )
-        app = _make_app(AppMode.WORKFLOW)
-        session = MagicMock()
-        result = AppGenerateService.generate_single_iteration(
-            app_model=app,
-            user=_make_user(),
-            node_id="n1",
-            args={"k": "v"},
-            session=session,
-        )
-        iter_spy.assert_called_once()
-        assert iter_spy.call_args.kwargs["session"] is session
-        assert result == {"event": "wf-iteration"}
-
-    def test_invalid_mode_raises(self, mocker: MockerFixture):
-        app = _make_app(AppMode.CHAT)
-        with pytest.raises(ValueError, match="Invalid app mode"):
+    def test_generate_single_iteration_raises(self):
+        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
             AppGenerateService.generate_single_iteration(
-                app_model=app, user=_make_user(), node_id="n1", args={}, session=MagicMock()
+                app_model=_make_app(AppMode.WORKFLOW),
+                user=_make_user(),
+                node_id="n1",
+                args={},
+                session=MagicMock(),
             )
 
-
-# ---------------------------------------------------------------------------
-# generate_single_loop
-# ---------------------------------------------------------------------------
-class TestGenerateSingleLoop:
-    def test_advanced_chat_mode(self, mocker: MockerFixture):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        loop_spy = mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.single_loop_generate",
-            return_value={"event": "loop"},
-        )
-        app = _make_app(AppMode.ADVANCED_CHAT)
-        session = MagicMock()
-        result = AppGenerateService.generate_single_loop(
-            app_model=app,
-            user=_make_user(),
-            node_id="n1",
-            args=MagicMock(),
-            session=session,
-        )
-        loop_spy.assert_called_once()
-        assert loop_spy.call_args.kwargs["session"] is session
-        assert result == {"event": "loop"}
-
-    def test_workflow_mode(self, mocker: MockerFixture):
-        workflow = _make_workflow()
-        mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-            side_effect=lambda x: x,
-        )
-        loop_spy = mocker.patch(
-            "services.app_generate_service.WorkflowAppGenerator.single_loop_generate",
-            return_value={"event": "wf-loop"},
-        )
-        app = _make_app(AppMode.WORKFLOW)
-        session = MagicMock()
-        result = AppGenerateService.generate_single_loop(
-            app_model=app,
-            user=_make_user(),
-            node_id="n1",
-            args=MagicMock(),
-            session=session,
-        )
-        loop_spy.assert_called_once()
-        assert loop_spy.call_args.kwargs["session"] is session
-        assert result == {"event": "wf-loop"}
-
-    def test_invalid_mode_raises(self, mocker: MockerFixture):
-        app = _make_app(AppMode.COMPLETION)
-        with pytest.raises(ValueError, match="Invalid app mode"):
+    def test_generate_single_loop_raises(self):
+        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
             AppGenerateService.generate_single_loop(
-                app_model=app, user=_make_user(), node_id="n1", args=MagicMock(), session=MagicMock()
+                app_model=_make_app(AppMode.WORKFLOW),
+                user=_make_user(),
+                node_id="n1",
+                args={},
+                session=MagicMock(),
             )
 
+    def test_get_workflow_raises(self):
+        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
+            AppGenerateService._get_workflow(
+                _make_app(AppMode.WORKFLOW),
+                InvokeFrom.SERVICE_API,
+                session=MagicMock(),
+            )
 
-# ---------------------------------------------------------------------------
-# generate_more_like_this
-# ---------------------------------------------------------------------------
-class TestGenerateMoreLikeThis:
-    def test_delegates_to_completion_generator(self, mocker: MockerFixture):
-        gen_spy = mocker.patch(
-            "services.app_generate_service.CompletionAppGenerator.generate_more_like_this",
-            return_value={"result": "similar"},
-        )
-        session = MagicMock()
-        result = AppGenerateService.generate_more_like_this(
-            app_model=_make_app(AppMode.COMPLETION),
-            user=_make_user(),
-            message_id="msg-1",
-            invoke_from=InvokeFrom.SERVICE_API,
-            session=session,
-            streaming=True,
-        )
-        assert result == {"result": "similar"}
-        gen_spy.assert_called_once()
-        assert gen_spy.call_args.kwargs["session"] is session
-        assert gen_spy.call_args.kwargs["stream"] is True
-
-
-# ---------------------------------------------------------------------------
-# get_response_generator
-# ---------------------------------------------------------------------------
-class TestGetResponseGenerator:
-    def test_non_ended_workflow_run(self, mocker: MockerFixture):
-        app = _make_app(AppMode.ADVANCED_CHAT)
-        workflow_run = MagicMock()
-        workflow_run.id = "run-1"
-        workflow_run.status.is_ended.return_value = False
-
-        gen_instance = MagicMock()
-        gen_instance.retrieve_events.return_value = iter([{"event": "started"}])
-        gen_instance.convert_to_event_stream.side_effect = lambda x: x
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator",
-            return_value=gen_instance,
-        )
-
-        result = AppGenerateService.get_response_generator(app_model=app, workflow_run=workflow_run)
-        gen_instance.retrieve_events.assert_called_once()
-
-    def test_ended_workflow_run_still_returns_generator(self, mocker: MockerFixture):
-        """Even when the run is ended, the current code still returns a generator (TODO branch)."""
-        app = _make_app(AppMode.WORKFLOW)
-        workflow_run = MagicMock()
-        workflow_run.id = "run-2"
-        workflow_run.status.is_ended.return_value = True
-
-        gen_instance = MagicMock()
-        gen_instance.retrieve_events.return_value = iter([])
-        gen_instance.convert_to_event_stream.side_effect = lambda x: x
-        mocker.patch(
-            "services.app_generate_service.AdvancedChatAppGenerator",
-            return_value=gen_instance,
-        )
-
-        result = AppGenerateService.get_response_generator(app_model=app, workflow_run=workflow_run)
-        # current impl falls through the TODO and still creates a generator
-        gen_instance.retrieve_events.assert_called_once()
+    def test_get_response_generator_raises(self):
+        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
+            AppGenerateService.get_response_generator(
+                app_model=_make_app(AppMode.WORKFLOW),
+                workflow_run=MagicMock(),
+            )
