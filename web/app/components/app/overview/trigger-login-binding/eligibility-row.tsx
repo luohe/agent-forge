@@ -83,7 +83,7 @@ export function EligibilityRow({ row, onAuthorize, onRevoke, onRecapture }: Elig
 
   return (
     <div
-      className="flex flex-col gap-2 rounded-lg border border-divider-subtle bg-components-panel-bg p-3"
+      className="flex flex-col gap-2 rounded-lg border border-divider-regular bg-components-panel-bg p-3"
       data-testid={`eligibility-row-${row.tool_id}-${row.registered_domain}`}
     >
       <div className="flex items-start gap-3">
@@ -147,28 +147,33 @@ export function EligibilityRow({ row, onAuthorize, onRevoke, onRecapture }: Elig
                 </TooltipContent>
               )}
             </Tooltip>
-            <div className="system-2xs-regular text-text-quaternary">
-              {formatExpiryDate(binding.effective_expires_at, i18n.language)}
-            </div>
-            <div className="system-2xs-regular text-text-quaternary" data-testid="remaining">
-              {formatRemaining(binding, t)}
-            </div>
-            {binding.was_capped && binding.actual_cookie_ttl_seconds != null && (
-              <div
-                className="system-2xs-regular text-text-quaternary"
-                data-testid="binding-capped-annotation"
-              >
-                {t(($) => $['overview.triggerInfo.loginBinding.badge.capped'], {
-                  ns: 'appOverview',
-                  actualDays: Math.max(
-                    1,
-                    Math.floor(binding.actual_cookie_ttl_seconds / SECONDS_PER_DAY),
-                  ),
-                })}
-              </div>
+            {/* revoked 后剩余时间已无意义,只保留徽标 + tooltip 里的撤销原因 */}
+            {binding.status !== 'revoked' && (
+              <>
+                <div className="system-xs-regular text-text-tertiary">
+                  {formatExpiryDate(binding.effective_expires_at, i18n.language)}
+                </div>
+                <div className="system-xs-regular text-text-tertiary" data-testid="remaining">
+                  {formatRemaining(binding, t)}
+                </div>
+                {binding.was_capped && binding.actual_cookie_ttl_seconds != null && (
+                  <div
+                    className="system-xs-regular text-text-tertiary"
+                    data-testid="binding-capped-annotation"
+                  >
+                    {t(($) => $['overview.triggerInfo.loginBinding.badge.capped'], {
+                      ns: 'appOverview',
+                      actualDays: Math.max(
+                        1,
+                        Math.floor(binding.actual_cookie_ttl_seconds / SECONDS_PER_DAY),
+                      ),
+                    })}
+                  </div>
+                )}
+              </>
             )}
             {(binding.account_name || binding.account_email) && (
-              <div className="system-2xs-regular text-text-quaternary">
+              <div className="system-xs-regular text-text-tertiary">
                 {t(($) => $['overview.triggerInfo.loginBinding.configuredBy'], {
                   ns: 'appOverview',
                   account: binding.account_name ?? '',
@@ -177,7 +182,7 @@ export function EligibilityRow({ row, onAuthorize, onRevoke, onRecapture }: Elig
               </div>
             )}
             {binding.credential_hint && (
-              <div className="system-2xs-regular text-text-quaternary">
+              <div className="system-xs-regular text-text-tertiary">
                 {t(($) => $['overview.triggerInfo.loginBinding.credentialHint'], {
                   ns: 'appOverview',
                   hint: binding.credential_hint,

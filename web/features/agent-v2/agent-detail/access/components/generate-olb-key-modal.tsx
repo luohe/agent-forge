@@ -74,9 +74,9 @@ export function GenerateOlbKeyModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-full max-w-[520px]! overflow-hidden px-8">
+      <DialogContent className="w-full max-w-[520px]! overflow-hidden">
         <DialogCloseButton />
-        <DialogTitle className="title-2xl-semi-bold text-text-primary">
+        <DialogTitle className="system-md-semibold text-text-primary">
           {t(($) => $['agentDetail.access.remoteApiKeys.generateTitle'])}
         </DialogTitle>
         <DialogDescription className="mt-1 system-sm-regular text-text-tertiary">

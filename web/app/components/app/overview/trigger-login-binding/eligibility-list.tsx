@@ -120,7 +120,7 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
 
   return (
     <div className="flex flex-col gap-3" data-testid="eligibility-list">
-      <div className="system-sm-semibold text-text-primary">
+      <div className="text-xs font-semibold text-text-tertiary">
         {t(($) => $['overview.triggerInfo.loginBinding.eligibility.title'], {
           ns: 'appOverview',
         })}{' '}
@@ -152,17 +152,19 @@ export function EligibilityList({ appId, triggerId }: TriggerLoginBindingPanelPr
 
       <AlertDialog open={revokeRow !== null} onOpenChange={(open) => !open && setRevokeRow(null)}>
         <AlertDialogContent>
-          <AlertDialogTitle>
-            {t(($) => $['overview.triggerInfo.loginBinding.revoke.confirm.title'], {
-              ns: 'appOverview',
-            })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t(($) => $['overview.triggerInfo.loginBinding.revoke.confirm.desc'], {
-              ns: 'appOverview',
-              domain: revokeRow?.registered_domain ?? '',
-            })}
-          </AlertDialogDescription>
+          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
+            <AlertDialogTitle className="w-full truncate system-md-semibold text-text-primary">
+              {t(($) => $['overview.triggerInfo.loginBinding.revoke.confirm.title'], {
+                ns: 'appOverview',
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="w-full system-sm-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+              {t(($) => $['overview.triggerInfo.loginBinding.revoke.confirm.desc'], {
+                ns: 'appOverview',
+                domain: revokeRow?.registered_domain ?? '',
+              })}
+            </AlertDialogDescription>
+          </div>
           <AlertDialogActions>
             <AlertDialogCancelButton disabled={revokePending}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
