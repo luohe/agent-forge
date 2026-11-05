@@ -278,6 +278,29 @@ class TestPolicyFallback:
         assert items[0].user_expires_policy is UserExpiresPolicy.FOLLOW_COOKIE
         assert items[0].custom_days is None
 
+    def test_dirty_binding_follow_cookie_with_stale_days_is_normalized(self, seeded) -> None:
+        """存量脏数据 (follow_cookie + custom_days 非空, 老 PATCH/selections 时代遗留):
+        沿用 policy 但归一化 custom_days=None — 否则单行死值会让整批一键授权
+        400 ``invalid_policy``; ``_compute_effective_expires_at`` 对 follow_cookie
+        本就忽略 custom_days, 归一化不丢语义。"""
+        provider_id = _seed_agent_and_provider(seeded, schema_yaml=_forward_schema("alpha.io", "thor"))
+        _insert_binding(
+            seeded.session,
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app.id,
+            scope_type=_SCOPE_API,
+            scope_id=str(seeded.app.id),
+            registered_domain="alpha.io",
+            user_expires_policy=UserExpiresPolicy.FOLLOW_COOKIE,
+            custom_days=45,
+        )
+
+        items = _build(seeded, scope_type=_SCOPE_API, provider_ids=[provider_id])
+
+        assert len(items) == 1
+        assert items[0].user_expires_policy is UserExpiresPolicy.FOLLOW_COOKIE
+        assert items[0].custom_days is None
+
 
 # ─────── 空展开 / 边界 ───────
 

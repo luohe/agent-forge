@@ -86,7 +86,10 @@ def _row_to_item(row: _BulkRowInput) -> BulkAuthorizeItem:
     binding = row.current_binding
     if binding is not None:
         policy = binding.user_expires_policy
-        custom_days = binding.custom_days
+        # 存量脏数据防御 (老 PATCH/selections 时代可写入 follow_cookie + custom_days 非空):
+        # follow_cookie 下 custom_days 是死值, ``_compute_effective_expires_at`` 本就忽略;
+        # 原样带出会撞 ``validate_policy_consistency`` 让整批授权 400 ``invalid_policy``。
+        custom_days = binding.custom_days if policy is UserExpiresPolicy.CUSTOM_DAYS else None
     else:
         policy = UserExpiresPolicy.FOLLOW_COOKIE
         custom_days = None
