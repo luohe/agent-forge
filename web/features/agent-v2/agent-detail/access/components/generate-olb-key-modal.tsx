@@ -17,9 +17,10 @@ import { useTranslation } from 'react-i18next'
 import CopyFeedback from '@/app/components/base/copy-feedback'
 import { parseOlbApiKeyError, useCreateOlbApiKey } from '@/service/olb-api-keys'
 
+/** service-api surface 路由段;版本前缀由 apiBaseUrl(app.api_base_url,含 /v1)提供。 */
 const REMOTE_BULK_AUTHORIZE_PATH: Record<BulkAuthorizeScopeKind, string> = {
-  service_api: '/v1/login-bindings/manage/service-api/bulk-authorize',
-  trigger: '/v1/login-bindings/manage/triggers/bulk-authorize',
+  service_api: '/login-bindings/manage/service-api/bulk-authorize',
+  trigger: '/login-bindings/manage/triggers/bulk-authorize',
 }
 
 type GenerateOlbKeyModalProps = {

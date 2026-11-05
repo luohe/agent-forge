@@ -57,7 +57,7 @@ const olbKey = (overrides: Partial<OlbApiKeyItem> = {}): OlbApiKeyItem => ({
 
 const renderButton = (kind: 'service_api' | 'trigger' = 'service_api') =>
   render(
-    <RemoteApiKeysButton appId="app-1" kind={kind} apiBaseUrl="https://api.dify.example.com/" />,
+    <RemoteApiKeysButton appId="app-1" kind={kind} apiBaseUrl="https://api.dify.example.com/v1" />,
   )
 
 // 弹窗懒挂载:点入口按钮前列表请求/内容都不存在,点击后才有管理弹窗 (v3.5 C5)。
