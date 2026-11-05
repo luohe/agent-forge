@@ -4,7 +4,6 @@ import { slashCommandRegistry } from './commands/registry'
 import { slashAction } from './commands/slash'
 import { knowledgeAction } from './knowledge'
 import { pluginAction } from './plugin'
-import { workflowNodesAction } from './workflow-nodes'
 
 const defaultActions = {
   slash: slashAction,
@@ -13,8 +12,7 @@ const defaultActions = {
   plugin: pluginAction,
 } satisfies Record<string, ActionItem>
 
-export function createActions(isWorkflowPage: boolean) {
-  if (isWorkflowPage) return { ...defaultActions, node: workflowNodesAction }
+export function createActions() {
   return defaultActions
 }
 

@@ -43,35 +43,20 @@ vi.mock('../commands/slash', () => ({
   } satisfies ActionItem,
 }))
 
-vi.mock('../workflow-nodes', () => ({
-  workflowNodesAction: {
-    key: '@node',
-    shortcut: '@node',
-    title: 'Workflow Nodes',
-    description: 'Search workflow nodes',
-    source: 'local',
-    search: vi.fn(() => []),
-  } satisfies ActionItem,
-}))
-
 vi.mock('../commands/registry')
 
 describe('createActions', () => {
-  it('returns only global actions outside graph pages', () => {
-    expect(createActions(false)).toEqual(
+  it('returns the global action set', () => {
+    expect(createActions()).toEqual(
       expect.objectContaining({ slash: expect.any(Object), app: expect.any(Object) }),
     )
-    expect(createActions(false)).not.toHaveProperty('node')
-  })
-
-  it('uses the workflow-owned node action on workflow pages', () => {
-    expect((createActions(true) as Record<string, ActionItem>).node!.title).toBe('Workflow Nodes')
+    expect(createActions()).not.toHaveProperty('node')
   })
 })
 
 describe('getActionSearchTerm', () => {
   it('removes either the action key or shortcut', () => {
-    const action = createActions(false).knowledge
+    const action = createActions().knowledge
 
     expect(getActionSearchTerm('@knowledge vector store', action)).toBe('vector store')
     expect(getActionSearchTerm('@kb vector store', action)).toBe('vector store')
@@ -79,7 +64,7 @@ describe('getActionSearchTerm', () => {
 })
 
 describe('matchAction', () => {
-  const actions = createActions(false)
+  const actions = createActions()
 
   beforeEach(() => {
     vi.mocked(slashCommandRegistry.getAllCommands).mockReturnValue([])

@@ -37,7 +37,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectWorkflowNode } from '@/app/components/workflow-shared/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
-import { usePathname, useRouter } from '@/next/navigation'
+import { useRouter } from '@/next/navigation'
 import { PluginInstallPermissionProvider } from '../plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '../plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '../plugins/install-plugin/install-from-marketplace'
@@ -52,9 +52,6 @@ import { EmptyState } from './components/empty-state'
 import { Footer } from './components/footer'
 import { gotoAnythingDialogHandle } from './dialog-handle'
 import { GOTO_ANYTHING_HOTKEY } from './hotkeys'
-
-const appWorkflowPathPattern = /^\/app\/[^/]+\/workflow$/
-const sharedWorkflowPathPattern = /^\/workflow\/[^/]+$/
 
 type CommandOption = {
   kind: 'command-option'
@@ -198,16 +195,13 @@ function groupSearchResults(results: SearchResult[]) {
 
 function GotoAnythingDialog() {
   const { t } = useTranslation()
-  const pathname = usePathname()
   const router = useRouter()
   const defaultLocale = useGetLanguage()
-  const isWorkflowPage =
-    appWorkflowPathPattern.test(pathname) || sharedWorkflowPathPattern.test(pathname)
   const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
   const [searchQuery, setSearchQuery] = useState('')
   const [activePlugin, setActivePlugin] = useState<Plugin>()
   const inputRef = useRef<HTMLInputElement>(null)
-  const actions = useMemo(() => createActions(isWorkflowPage), [isWorkflowPage])
+  const actions = useMemo(() => createActions(), [])
   const trimmedSearchQuery = searchQuery.trim()
   const isCommandsMode = isCommandSelectionQuery(searchQuery, actions)
   const searchMode = getSearchMode(searchQuery, isCommandsMode, actions)
