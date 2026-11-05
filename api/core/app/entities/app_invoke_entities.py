@@ -38,11 +38,6 @@ class InvokeFrom(StrEnum):
     def value_of(cls, value: str) -> "InvokeFrom":
         return cls(value)
 
-
-class ModelMode(StrEnum):
-    COMPLETION = auto()
-    CHAT = auto()
-
     def to_source(self) -> str:
         source_mapping = {
             InvokeFrom.WEB_APP: "web_app",
@@ -61,6 +56,11 @@ class ModelMode(StrEnum):
         EndUser. Single source of truth for the created-by-role / user-type
         split shared by the app runners and MCP identity forwarding."""
         return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
+
+
+class ModelMode(StrEnum):
+    COMPLETION = auto()
+    CHAT = auto()
 
 
 class DifyRunContext(BaseModel):
