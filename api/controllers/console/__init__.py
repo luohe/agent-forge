@@ -52,6 +52,7 @@ from .app import (
     app,
     mcp_server,
     offline_login_bindings,
+    site,
     trigger,
     trigger_login_bindings,
 )
@@ -150,6 +151,7 @@ __all__ = [
     "plugin",
     "rbac",
     "setup",
+    "site",
     "spec",
     "sso",
     "tags",

@@ -83,6 +83,7 @@ export function AgentApiKeyModal({ appId, open, onOpenChange }: AgentApiKeyModal
       params: {
         resource_id: appId,
       },
+      body: {},
     })
   }
 

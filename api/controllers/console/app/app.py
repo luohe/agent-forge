@@ -31,6 +31,7 @@ from controllers.console.wraps import (
     cloud_edition_billing_resource_check,
     edit_permission_required,
     enterprise_license_required,
+    is_admin_or_owner_required,
     rbac_permission_required,
     setup_required,
     with_current_tenant_id,
@@ -186,6 +187,14 @@ class AppIconPayload(BaseModel):
     icon: str | None = Field(default=None, description="Icon data")
     icon_type: IconType | None = Field(default=None, description="Icon type")
     icon_background: str | None = Field(default=None, description="Icon background color")
+
+
+class AppSiteStatusPayload(BaseModel):
+    enable_site: bool = Field(..., description="Enable or disable site")
+
+
+class AppApiStatusPayload(BaseModel):
+    enable_api: bool = Field(..., description="Enable or disable API")
 
 
 class Tag(ResponseModel):
@@ -542,6 +551,8 @@ register_schema_models(
     AppExportQuery,
     AppNamePayload,
     AppIconPayload,
+    AppSiteStatusPayload,
+    AppApiStatusPayload,
     Tag,
     WorkflowPartial,
     ModelConfigPartial,
@@ -999,6 +1010,62 @@ class AppIconApi(Resource):
             args.icon_type,
             session=session,
         )
+        return AppDetail.model_validate(
+            app_model,
+            from_attributes=True,
+            context={"session": session},
+        ).model_dump(mode="json")
+
+
+@console_ns.route("/apps/<uuid:app_id>/site-enable")
+class AppSiteStatus(Resource):
+    @console_ns.doc("update_app_site_status")
+    @console_ns.doc(description="Enable or disable app site")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.expect(console_ns.models[AppSiteStatusPayload.__name__])
+    @console_ns.response(200, "Site status updated successfully", console_ns.models[AppDetail.__name__])
+    @console_ns.response(403, "Insufficient permissions")
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @edit_permission_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
+    @agent_manage_required_for_agent_app
+    @with_session
+    @get_app_model(mode=None)
+    def post(self, session: Session, app_model: App):
+        args = AppSiteStatusPayload.model_validate(console_ns.payload)
+
+        app_service = AppService()
+        app_model = app_service.update_app_site_status(app_model, args.enable_site, session=session)
+        return AppDetail.model_validate(
+            app_model,
+            from_attributes=True,
+            context={"session": session},
+        ).model_dump(mode="json")
+
+
+@console_ns.route("/apps/<uuid:app_id>/api-enable")
+class AppApiStatus(Resource):
+    @console_ns.doc("update_app_api_status")
+    @console_ns.doc(description="Enable or disable app API")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.expect(console_ns.models[AppApiStatusPayload.__name__])
+    @console_ns.response(200, "API status updated successfully", console_ns.models[AppDetail.__name__])
+    @console_ns.response(403, "Insufficient permissions")
+    @setup_required
+    @login_required
+    @is_admin_or_owner_required
+    @account_initialization_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
+    @agent_manage_required_for_agent_app
+    @with_session
+    @get_app_model(mode=None)
+    def post(self, session: Session, app_model: App):
+        args = AppApiStatusPayload.model_validate(console_ns.payload)
+
+        app_service = AppService()
+        app_model = app_service.update_app_api_status(app_model, args.enable_api, session=session)
         return AppDetail.model_validate(
             app_model,
             from_attributes=True,
