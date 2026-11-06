@@ -20,10 +20,7 @@ from libs.passport import PassportService
 
 logger = logging.getLogger(__name__)
 
-CSRF_WHITE_LIST = [
-    re.compile(r"/console/api/apps/[a-f0-9-]+/workflows/draft"),
-    re.compile(r"/console/api/workflow-run-archives/downloads/[a-f0-9]+/file"),
-]
+CSRF_WHITE_LIST: list[re.Pattern[str]] = []
 
 
 # server is behind a reverse proxy, so we need to check the url

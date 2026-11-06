@@ -245,11 +245,6 @@ def test_generate_specs_include_console_contract_shapes_for_schema_migration(tmp
     app_detail = schemas["AppDetail"]
     assert "mode" in app_detail["properties"]
     assert "mode_compatible_with_agent" not in app_detail["properties"]
-    sync_draft_workflow = schemas["SyncDraftWorkflowResponse"]
-    assert _response_schema(paths["/apps/{app_id}/workflows/draft"]["post"])["$ref"] == (
-        "#/components/schemas/SyncDraftWorkflowResponse"
-    )
-    assert sync_draft_workflow["properties"]["updated_at"]["type"] == "integer"
     tool_icon_schema = schemas["ExploreAppMetaResponse"]["properties"]["tool_icons"]["additionalProperties"]
     assert {"type": "string"} in tool_icon_schema["anyOf"]
     assert {"additionalProperties": True, "type": "object"} in tool_icon_schema["anyOf"]
@@ -278,27 +273,9 @@ def test_generate_specs_include_console_contract_shapes_for_schema_migration(tmp
         == "#/components/schemas/SubscriptionBuilderApiEntity"
     )
 
-    conversation_variables = schemas["ConversationVariableUpdatePayload"]["properties"]["conversation_variables"]
-    assert conversation_variables["items"]["$ref"] == "#/components/schemas/ConversationVariableItemPayload"
-    workflow_features = schemas["WorkflowFeaturesPayload"]["properties"]["features"]
-    assert workflow_features["$ref"] == "#/components/schemas/WorkflowFeaturesConfigPayload"
-    workflow_feature_properties = schemas["WorkflowFeaturesConfigPayload"]["properties"]
-    assert _nullable_schema_ref(workflow_feature_properties["suggested_questions_after_answer"]) == (
-        "#/components/schemas/WorkflowSuggestedQuestionsAfterAnswerPayload"
-    )
-    assert _nullable_schema_ref(workflow_feature_properties["text_to_speech"]) == (
-        "#/components/schemas/WorkflowTextToSpeechPayload"
-    )
-    assert _nullable_schema_ref(workflow_feature_properties["sensitive_word_avoidance"]) == (
-        "#/components/schemas/WorkflowSensitiveWordAvoidancePayload"
-    )
-    assert {"enabled", "model", "prompt"} <= set(schemas["WorkflowSuggestedQuestionsAfterAnswerPayload"]["properties"])
-    assert {"enabled", "language", "voice", "autoPlay"} <= set(schemas["WorkflowTextToSpeechPayload"]["properties"])
-    assert {"enabled", "type", "config"} <= set(schemas["WorkflowSensitiveWordAvoidancePayload"]["properties"])
-    file_upload = schemas["WorkflowFileUploadPayload"]["properties"]
-    assert {"document", "audio", "video", "custom", "preview_config"} <= set(file_upload)
-    assert "detail" in schemas["WorkflowFileUploadImagePayload"]["properties"]
-    assert {"mode", "file_type_list"} <= set(schemas["WorkflowFileUploadPreviewConfigPayload"]["properties"])
+    service_path = next(path for path in written_paths if path.name == "service-openapi.json")
+    service_schemas = json.loads(service_path.read_text(encoding="utf-8"))["components"]["schemas"]
+    assert "value" in service_schemas["ConversationVariableUpdatePayload"]["properties"]
     assert schemas["AccountWithRoleResponse"]["properties"]["avatar_url"]["readOnly"] is True
 
 
