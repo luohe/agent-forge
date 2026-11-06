@@ -5678,44 +5678,6 @@ Bedrock retrieval test (internal use only)
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
 
-### [POST] /trial-apps/{app_id}/chat-messages
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ChatRequest](#chatrequest)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [POST] /trial-apps/{app_id}/completion-messages
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CompletionRequest](#completionrequest)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
 ### [GET] /trial-apps/{app_id}/datasets
 #### Parameters
 
@@ -5853,43 +5815,6 @@ Returns the site configuration for the application including theme, icons, and t
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [TrialWorkflowResponse](#trialworkflowresponse)<br> |
-
-### [POST] /trial-apps/{app_id}/workflows/run
-**Run workflow**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [WorkflowRunRequest](#workflowrunrequest)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [POST] /trial-apps/{app_id}/workflows/tasks/{task_id}/stop
-**Stop workflow task**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path |  | Yes | string (uuid) |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 
 ### [GET] /trial-models
 **Get hosted trial model provider configuration for model-provider pages**
@@ -10487,17 +10412,6 @@ Retrieval settings for Amazon Bedrock knowledge base queries.
 | first_id | string | First message ID for pagination | No |
 | limit | integer, <br>**Default:** 20 | Number of messages to return (1-100) | No |
 
-#### ChatRequest
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string |  | No |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
-| parent_message_id | string |  | No |
-| query | string |  | Yes |
-| retriever_from | string, <br>**Default:** explore_app |  | No |
-
 #### CheckDependenciesResult
 
 | Name | Type | Description | Required |
@@ -10601,16 +10515,6 @@ Retrieval settings for Amazon Bedrock knowledge base queries.
 | limit | integer, <br>**Default:** 20 | Page size (1-100) | No |
 | page | integer, <br>**Default:** 1 | Page number | No |
 | start | string | Start date (YYYY-MM-DD HH:MM) | No |
-
-#### CompletionRequest
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
-| query | string |  | No |
-| response_mode | string |  | No |
-| retriever_from | string, <br>**Default:** explore_app |  | No |
 
 #### ComplianceDownloadQuery
 
@@ -16723,13 +16627,6 @@ Visual-mode schedule settings (hourly / daily / weekly / monthly).
 | id | string |  | Yes |
 | updated_at | integer |  | No |
 | updated_by | string |  | No |
-
-#### WorkflowRunRequest
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
 
 #### WorkspaceAccessMatrix
 

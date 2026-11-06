@@ -35,27 +35,6 @@ export type AudioTranscriptResponse = {
   text: string
 }
 
-export type ChatRequest = {
-  conversation_id?: string | null
-  files?: Array<unknown> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  parent_message_id?: string | null
-  query: string
-  retriever_from?: string
-}
-
-export type CompletionRequest = {
-  files?: Array<unknown> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query?: string
-  response_mode?: 'blocking' | 'streaming' | null
-  retriever_from?: string
-}
-
 export type TrialDatasetListResponse = {
   data: Array<TrialDatasetResponse>
   has_more: boolean
@@ -159,17 +138,6 @@ export type TrialWorkflowResponse = {
   updated_at?: number | null
   updated_by?: TrialSimpleAccount | null
   version?: string | null
-}
-
-export type WorkflowRunRequest = {
-  files?: Array<unknown> | null
-  inputs: {
-    [key: string]: unknown
-  }
-}
-
-export type SimpleResultResponse = {
-  result: string
 }
 
 export type TrialDeletedToolResponse = {
@@ -355,42 +323,6 @@ export type PostTrialAppsByAppIdAudioToTextResponses = {
 export type PostTrialAppsByAppIdAudioToTextResponse =
   PostTrialAppsByAppIdAudioToTextResponses[keyof PostTrialAppsByAppIdAudioToTextResponses]
 
-export type PostTrialAppsByAppIdChatMessagesData = {
-  body: ChatRequest
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/trial-apps/{app_id}/chat-messages'
-}
-
-export type PostTrialAppsByAppIdChatMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostTrialAppsByAppIdChatMessagesResponse =
-  PostTrialAppsByAppIdChatMessagesResponses[keyof PostTrialAppsByAppIdChatMessagesResponses]
-
-export type PostTrialAppsByAppIdCompletionMessagesData = {
-  body: CompletionRequest
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/trial-apps/{app_id}/completion-messages'
-}
-
-export type PostTrialAppsByAppIdCompletionMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostTrialAppsByAppIdCompletionMessagesResponse =
-  PostTrialAppsByAppIdCompletionMessagesResponses[keyof PostTrialAppsByAppIdCompletionMessagesResponses]
-
 export type GetTrialAppsByAppIdDatasetsData = {
   body?: never
   path: {
@@ -526,38 +458,3 @@ export type GetTrialAppsByAppIdWorkflowsResponses = {
 
 export type GetTrialAppsByAppIdWorkflowsResponse =
   GetTrialAppsByAppIdWorkflowsResponses[keyof GetTrialAppsByAppIdWorkflowsResponses]
-
-export type PostTrialAppsByAppIdWorkflowsRunData = {
-  body: WorkflowRunRequest
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/trial-apps/{app_id}/workflows/run'
-}
-
-export type PostTrialAppsByAppIdWorkflowsRunResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostTrialAppsByAppIdWorkflowsRunResponse =
-  PostTrialAppsByAppIdWorkflowsRunResponses[keyof PostTrialAppsByAppIdWorkflowsRunResponses]
-
-export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/trial-apps/{app_id}/workflows/tasks/{task_id}/stop'
-}
-
-export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponse =
-  PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponses[keyof PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponses]

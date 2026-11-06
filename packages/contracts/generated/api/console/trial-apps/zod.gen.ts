@@ -10,29 +10,6 @@ export const zAudioTranscriptResponse = z.object({
 })
 
 /**
- * ChatRequest
- */
-export const zChatRequest = z.object({
-  conversation_id: z.string().nullish(),
-  files: z.array(z.unknown()).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  parent_message_id: z.string().nullish(),
-  query: z.string(),
-  retriever_from: z.string().optional().default('explore_app'),
-})
-
-/**
- * CompletionRequest
- */
-export const zCompletionRequest = z.object({
-  files: z.array(z.unknown()).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string().optional().default(''),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  retriever_from: z.string().optional().default('explore_app'),
-})
-
-/**
  * FileResponse
  */
 export const zFileResponse = z.object({
@@ -118,21 +95,6 @@ export const zTextToSpeechRequest = z.object({
 export const zAudioBinaryResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
-
-/**
- * WorkflowRunRequest
- */
-export const zWorkflowRunRequest = z.object({
-  files: z.array(z.unknown()).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-})
-
-/**
- * SimpleResultResponse
- */
-export const zSimpleResultResponse = z.object({
-  result: z.string(),
-})
 
 /**
  * TrialDeletedToolResponse
@@ -421,28 +383,6 @@ export const zPostTrialAppsByAppIdAudioToTextPath = z.object({
  */
 export const zPostTrialAppsByAppIdAudioToTextResponse = zAudioTranscriptResponse
 
-export const zPostTrialAppsByAppIdChatMessagesBody = zChatRequest
-
-export const zPostTrialAppsByAppIdChatMessagesPath = z.object({
-  app_id: z.uuid(),
-})
-
-/**
- * Success
- */
-export const zPostTrialAppsByAppIdChatMessagesResponse = z.record(z.string(), z.unknown())
-
-export const zPostTrialAppsByAppIdCompletionMessagesBody = zCompletionRequest
-
-export const zPostTrialAppsByAppIdCompletionMessagesPath = z.object({
-  app_id: z.uuid(),
-})
-
-/**
- * Success
- */
-export const zPostTrialAppsByAppIdCompletionMessagesResponse = z.record(z.string(), z.unknown())
-
 export const zGetTrialAppsByAppIdDatasetsPath = z.object({
   app_id: z.uuid(),
 })
@@ -531,24 +471,3 @@ export const zGetTrialAppsByAppIdWorkflowsPath = z.object({
  * Success
  */
 export const zGetTrialAppsByAppIdWorkflowsResponse = zTrialWorkflowResponse
-
-export const zPostTrialAppsByAppIdWorkflowsRunBody = zWorkflowRunRequest
-
-export const zPostTrialAppsByAppIdWorkflowsRunPath = z.object({
-  app_id: z.uuid(),
-})
-
-/**
- * Success
- */
-export const zPostTrialAppsByAppIdWorkflowsRunResponse = z.record(z.string(), z.unknown())
-
-export const zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopPath = z.object({
-  app_id: z.uuid(),
-  task_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponse = zSimpleResultResponse

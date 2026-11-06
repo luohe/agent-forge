@@ -18,12 +18,6 @@ import {
   zGetTrialAppsByAppIdWorkflowsResponse,
   zPostTrialAppsByAppIdAudioToTextPath,
   zPostTrialAppsByAppIdAudioToTextResponse,
-  zPostTrialAppsByAppIdChatMessagesBody,
-  zPostTrialAppsByAppIdChatMessagesPath,
-  zPostTrialAppsByAppIdChatMessagesResponse,
-  zPostTrialAppsByAppIdCompletionMessagesBody,
-  zPostTrialAppsByAppIdCompletionMessagesPath,
-  zPostTrialAppsByAppIdCompletionMessagesResponse,
   zPostTrialAppsByAppIdFilesUploadBody,
   zPostTrialAppsByAppIdFilesUploadPath,
   zPostTrialAppsByAppIdFilesUploadResponse,
@@ -33,11 +27,6 @@ import {
   zPostTrialAppsByAppIdTextToAudioBody,
   zPostTrialAppsByAppIdTextToAudioPath,
   zPostTrialAppsByAppIdTextToAudioResponse,
-  zPostTrialAppsByAppIdWorkflowsRunBody,
-  zPostTrialAppsByAppIdWorkflowsRunPath,
-  zPostTrialAppsByAppIdWorkflowsRunResponse,
-  zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopPath,
-  zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponse,
 } from './zod.gen'
 
 export const post = oc
@@ -53,46 +42,6 @@ export const post = oc
 
 export const audioToText = {
   post,
-}
-
-export const post2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postTrialAppsByAppIdChatMessages',
-    path: '/trial-apps/{app_id}/chat-messages',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostTrialAppsByAppIdChatMessagesBody,
-      params: zPostTrialAppsByAppIdChatMessagesPath,
-    }),
-  )
-  .output(zPostTrialAppsByAppIdChatMessagesResponse)
-
-export const chatMessages = {
-  post: post2,
-}
-
-export const post3 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postTrialAppsByAppIdCompletionMessages',
-    path: '/trial-apps/{app_id}/completion-messages',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostTrialAppsByAppIdCompletionMessagesBody,
-      params: zPostTrialAppsByAppIdCompletionMessagesPath,
-    }),
-  )
-  .output(zPostTrialAppsByAppIdCompletionMessagesResponse)
-
-export const completionMessages = {
-  post: post3,
 }
 
 export const get = oc
@@ -118,7 +67,7 @@ export const datasets = {
 /**
  * Upload a file into the tenant that owns the trial app
  */
-export const post4 = oc
+export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -137,7 +86,7 @@ export const post4 = oc
   .output(zPostTrialAppsByAppIdFilesUploadResponse)
 
 export const upload = {
-  post: post4,
+  post: post2,
 }
 
 export const files = {
@@ -189,7 +138,7 @@ export const parameters = {
 /**
  * Upload a remote file into the tenant that owns the trial app
  */
-export const post5 = oc
+export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -208,7 +157,7 @@ export const post5 = oc
   .output(zPostTrialAppsByAppIdRemoteFilesUploadResponse)
 
 export const upload2 = {
-  post: post5,
+  post: post3,
 }
 
 export const remoteFiles = {
@@ -238,7 +187,7 @@ export const site = {
   get: get4,
 }
 
-export const post6 = oc
+export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -255,58 +204,7 @@ export const post6 = oc
   .output(zPostTrialAppsByAppIdTextToAudioResponse)
 
 export const textToAudio = {
-  post: post6,
-}
-
-/**
- * Run workflow
- */
-export const post7 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postTrialAppsByAppIdWorkflowsRun',
-    path: '/trial-apps/{app_id}/workflows/run',
-    summary: 'Run workflow',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostTrialAppsByAppIdWorkflowsRunBody,
-      params: zPostTrialAppsByAppIdWorkflowsRunPath,
-    }),
-  )
-  .output(zPostTrialAppsByAppIdWorkflowsRunResponse)
-
-export const run = {
-  post: post7,
-}
-
-/**
- * Stop workflow task
- */
-export const post8 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postTrialAppsByAppIdWorkflowsTasksByTaskIdStop',
-    path: '/trial-apps/{app_id}/workflows/tasks/{task_id}/stop',
-    summary: 'Stop workflow task',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopPath }))
-  .output(zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponse)
-
-export const stop = {
-  post: post8,
-}
-
-export const byTaskId = {
-  stop,
-}
-
-export const tasks = {
-  byTaskId,
+  post: post4,
 }
 
 /**
@@ -326,8 +224,6 @@ export const get5 = oc
 
 export const workflows = {
   get: get5,
-  run,
-  tasks,
 }
 
 /**
@@ -348,8 +244,6 @@ export const get6 = oc
 export const byAppId = {
   get: get6,
   audioToText,
-  chatMessages,
-  completionMessages,
   datasets,
   files,
   messages,
