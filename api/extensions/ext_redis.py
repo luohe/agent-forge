@@ -225,13 +225,6 @@ redis_client: RedisClientWrapper = RedisClientWrapper()
 _pubsub_redis_client: redis.Redis | RedisCluster | None = None
 
 
-class RedisSSLParamsDict(TypedDict):
-    ssl_cert_reqs: int
-    ssl_ca_certs: str | None
-    ssl_certfile: str | None
-    ssl_keyfile: str | None
-
-
 class RedisHealthParamsDict(TypedDict):
     retry: Retry
     socket_timeout: float | None

@@ -127,26 +127,6 @@ def run(script):
     return subprocess.getstatusoutput("source /root/.bashrc && " + script)
 
 
-class AppIconUrlField(fields.Raw):
-    @override
-    def schema(self) -> dict[str, object]:
-        return {"type": "string", "nullable": True}
-
-    @override
-    def output(self, key, obj, **kwargs):
-        if obj is None:
-            return None
-
-        from models.model import App, IconType, Site
-
-        if isinstance(obj, dict) and "app" in obj:
-            obj = obj["app"]
-
-        if isinstance(obj, App | Site) and obj.icon_type == IconType.IMAGE:
-            return build_icon_url(obj.icon_type, obj.icon)
-        return None
-
-
 def build_icon_url(icon_type: Any, icon: str | None) -> str | None:
     if icon is None or icon_type is None:
         return None
@@ -165,16 +145,6 @@ def build_avatar_url(avatar: str | None) -> str | None:
     if avatar.startswith(("http://", "https://")):
         return avatar
     return file_helpers.get_signed_file_url(avatar)
-
-
-class TimestampField(fields.Raw):
-    @override
-    def schema(self) -> dict[str, object]:
-        return {"type": "integer", "format": "int64"}
-
-    @override
-    def format(self, value) -> int:
-        return int(value.timestamp())
 
 
 class OptionalTimestampField(fields.Raw):
@@ -318,23 +288,6 @@ class StrLen:
         if length > self.max_length:
             error = "Invalid {arg}: {val}. {arg} cannot exceed length {length}".format(
                 arg=self.argument, val=value, length=self.max_length
-            )
-            raise ValueError(error)
-
-        return value
-
-
-class DatetimeString:
-    def __init__(self, format, argument="argument"):
-        self.format = format
-        self.argument = argument
-
-    def __call__(self, value):
-        try:
-            datetime.strptime(value, self.format)
-        except ValueError:
-            error = "Invalid {arg}: {val}. {arg} must be conform to the format {format}".format(
-                arg=self.argument, val=value, format=self.format
             )
             raise ValueError(error)
 

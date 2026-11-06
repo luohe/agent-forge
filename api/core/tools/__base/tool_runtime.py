@@ -25,17 +25,3 @@ class ToolRuntime(BaseModel):
     runtime_parameters: dict[str, Any] = Field(default_factory=dict)
 
 
-class FakeToolRuntime(ToolRuntime):
-    """
-    Fake tool runtime for testing
-    """
-
-    def __init__(self):
-        super().__init__(
-            tenant_id="fake_tenant_id",
-            tool_id="fake_tool_id",
-            invoke_from=InvokeFrom.DEBUGGER,
-            tool_invoke_from=ToolInvokeFrom.AGENT,
-            credentials={},
-            runtime_parameters={},
-        )

@@ -12,6 +12,3 @@ TRIGGER_NODE_TYPES: Final[frozenset[str]] = frozenset(
     )
 )
 
-
-def is_trigger_node_type(node_type: str) -> bool:
-    return node_type in TRIGGER_NODE_TYPES

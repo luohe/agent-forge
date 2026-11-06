@@ -31,11 +31,6 @@ _AVAILABLE_PERMISSION_MODE_SET: Final[frozenset[str]] = frozenset(AVAILABLE_PERM
 _LAUNCH_PERMISSION_MODE_SET: Final[frozenset[str]] = frozenset(LAUNCH_PERMISSION_MODES)
 
 
-def is_permission_mode(value: object) -> TypeGuard[PermissionMode]:
-    """Return whether ``value`` is a platform-recognized SDK permission mode."""
-    return isinstance(value, str) and value in _PERMISSION_MODE_SET
-
-
 def is_available_permission_mode(value: object) -> TypeGuard[SessionPermissionMode]:
     """Return whether the current runtime can safely offer and apply ``value``."""
     return isinstance(value, str) and value in _AVAILABLE_PERMISSION_MODE_SET

@@ -67,9 +67,3 @@ def normalize_credit_usage_app_type(value: object) -> CreditUsageAppType:
             pass
     return CreditUsageAppType.UNKNOWN
 
-
-def created_by_from_app_type(app_type: CreditUsageAppTypeInput) -> CreditUsageCreatedBy:
-    normalized_app_type = normalize_credit_usage_app_type(app_type)
-    if normalized_app_type is CreditUsageAppType.UNKNOWN:
-        return CreditUsageCreatedBy.UNKNOWN
-    return CreditUsageCreatedBy.APP

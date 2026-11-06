@@ -177,11 +177,6 @@ class RetrievalModel(BaseModel):
     )
 
 
-class MetaDataConfig(BaseModel):
-    doc_type: str
-    doc_metadata: dict[str, Any]
-
-
 class KnowledgeConfig(BaseModel):
     original_document_id: str | None = Field(default=None, description="Original document ID for replacement updates.")
     duplicate: bool = Field(default=True, description="Whether duplicate document content is allowed.")
@@ -272,14 +267,6 @@ class MetadataArgs(BaseModel):
         description="`string` for text values, `number` for numeric values, `time` for date/time values."
     )
     name: str = Field(description="Metadata field name.")
-
-
-class MetadataUpdateArgs(BaseModel):
-    name: str = Field(description="Metadata field name.")
-    value: str | int | float | None = Field(
-        default=None,
-        description="Metadata value. Can be a string, number, or `null`.",
-    )
 
 
 class MetadataDetail(BaseModel):

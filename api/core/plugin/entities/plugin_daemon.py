@@ -9,7 +9,6 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.datasource.entities.datasource_entities import DatasourceProviderEntityWithPlugin
-from core.plugin.entities.agent_strategy import AgentProviderEntityWithPlugin
 from core.plugin.entities.base import BasePluginEntity
 from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin import PluginDeclaration, PluginEntity
@@ -30,20 +29,6 @@ class PluginDaemonBasicResponse[T: BaseModel | dict | list | bool | str](BaseMod
     data: T | None = None
 
 
-class InstallPluginMessage(BaseModel):
-    """
-    Message for installing a plugin.
-    """
-
-    class Event(StrEnum):
-        Info = "info"
-        Done = "done"
-        Error = "error"
-
-    event: Event
-    data: str
-
-
 class PluginToolProviderEntity(BaseModel):
     provider: str
     plugin_unique_identifier: str
@@ -57,14 +42,6 @@ class PluginDatasourceProviderEntity(BaseModel):
     plugin_id: str
     is_authorized: bool = False
     declaration: DatasourceProviderEntityWithPlugin
-
-
-class PluginAgentProviderEntity(BaseModel):
-    provider: str
-    plugin_unique_identifier: str
-    plugin_id: str
-    declaration: AgentProviderEntityWithPlugin
-    meta: PluginDeclaration.Meta
 
 
 class PluginBasicBooleanResponse(BaseModel):

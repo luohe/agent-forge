@@ -3,7 +3,6 @@ from collections import OrderedDict
 from collections.abc import Callable
 from functools import lru_cache
 
-from configs import dify_config
 from core.tools.utils.yaml_utils import load_yaml_file_cached
 
 
@@ -23,22 +22,6 @@ def get_position_map(folder_path: str, *, file_name: str = "_position.yaml") -> 
         yaml_content = []
     positions = [item.strip() for item in yaml_content if item and isinstance(item, str) and item.strip()]
     return {name: index for index, name in enumerate(positions)}
-
-
-@lru_cache(maxsize=128)
-def get_tool_position_map(folder_path: str, file_name: str = "_position.yaml") -> dict[str, int]:
-    """
-    Get the mapping for tools from name to index from a YAML file.
-    :param folder_path:
-    :param file_name: the YAML file name, default to '_position.yaml'
-    :return: a dict with name as key and index as value
-    """
-    position_map = get_position_map(folder_path, file_name=file_name)
-
-    return pin_position_map(
-        position_map,
-        pin_list=dify_config.POSITION_TOOL_PINS_LIST,
-    )
 
 
 def pin_position_map(original_position_map: dict[str, int], pin_list: list[str]) -> dict[str, int]:

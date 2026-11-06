@@ -79,15 +79,6 @@ def _api_provider_declarations(session: Any, tenant_id: str, provider_ids: list[
     return declarations
 
 
-def app_has_login_forward_declaration(tenant_id: str, agent: Any, runtime_role: Any) -> bool:
-    """判断该 agent 在指定角色下是否使用了带登录态声明的自定义 API 工具。"""
-    from core.agent_sdk.application.session_runtime.contracts import RuntimeRole as _RuntimeRole
-
-    with session_factory.create_session() as session:
-        provider_ids = _desired_api_provider_ids(agent, session, tenant_id, runtime_role or _RuntimeRole.PREVIEW)
-        return bool(_api_provider_declarations(session, tenant_id, provider_ids))
-
-
 def _read_user_token(declaration: LoginForwardDeclaration, cookies: dict[str, str], headers: Any) -> str:
     """按声明从入站 cookies/headers 读 ``userToken`` 值；缺失/空返回空串。"""
     if declaration.user_token_in == "cookie":
@@ -170,7 +161,6 @@ def resolve_entry_declarations(tenant_id: str, agent: Any, runtime_role: Any) ->
 
 __all__ = [
     "LoginForwardDeclaration",
-    "app_has_login_forward_declaration",
     "maybe_write_run_binding",
     "resolve_entry_declarations",
 ]

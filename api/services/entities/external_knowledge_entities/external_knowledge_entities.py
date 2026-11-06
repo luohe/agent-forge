@@ -14,11 +14,6 @@ class Authorization(BaseModel):
     config: AuthorizationConfig | None = None
 
 
-class ProcessStatusSetting(BaseModel):
-    request_method: str
-    url: str
-
-
 class ExternalKnowledgeApiSetting(BaseModel):
     url: str
     request_method: str

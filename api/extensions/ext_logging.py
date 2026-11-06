@@ -118,36 +118,3 @@ def get_request_id() -> str:
     from core.logging.context import get_request_id as _get_request_id
 
     return _get_request_id()
-
-
-# Backward compatibility aliases
-class RequestIdFilter(logging.Filter):
-    """Deprecated: Use TraceContextFilter from core.logging.filters instead."""
-
-    @override
-    def filter(self, record: logging.LogRecord) -> bool:
-        from core.logging.context import get_request_id as _get_request_id
-        from core.logging.context import get_trace_id as _get_trace_id
-
-        record.req_id = _get_request_id()
-        record.trace_id = _get_trace_id()
-        return True
-
-
-class RequestIdFormatter(logging.Formatter):
-    """Deprecated: Use _TextFormatter instead."""
-
-    @override
-    def format(self, record: logging.LogRecord) -> str:
-        if not hasattr(record, "req_id"):
-            record.req_id = ""
-        if not hasattr(record, "trace_id"):
-            record.trace_id = ""
-        return super().format(record)
-
-
-def apply_request_id_formatter():
-    """Deprecated: Formatter is now applied in init_app."""
-    for handler in logging.root.handlers:
-        if handler.formatter:
-            handler.formatter = RequestIdFormatter(dify_config.LOG_FORMAT, dify_config.LOG_DATEFORMAT)

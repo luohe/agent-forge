@@ -11,10 +11,6 @@ class RuntimeTargetNotFound(SessionRuntimeError):  # noqa: N818
     """The authenticated principal cannot resolve the requested Agent/App."""
 
 
-class SessionNotFound(SessionRuntimeError):  # noqa: N818
-    """The session does not exist or is not owned by the principal."""
-
-
 class AgentNotPublished(SessionRuntimeError):  # noqa: N818
     """The Agent has no published runtime configuration."""
 
