@@ -1,9 +1,9 @@
-import type { IOnCompleted, IOnData, IOnError, IOnMessageReplace, IOtherOptions } from './base'
+import type { IOnCompleted, IOnData, IOnError, IOnMessageReplace } from './base'
 import type { FormData as HumanInputFormData } from '@/app/(humanInputLayout)/form/[token]/form'
 import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AccessMode } from '@/models/access-control'
-import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
+import type { AppData, AppMeta } from '@/models/share'
 import { WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 import {
   del as consoleDel,
@@ -105,124 +105,8 @@ export const sendCompletionMessage = async (
   )
 }
 
-export const sendWorkflowMessage = async (
-  body: Record<string, any>,
-  otherOptions: IOtherOptions,
-  appSourceType: AppSourceType,
-  appId = '',
-) => {
-  return ssePost(
-    getUrl('workflows/run', appSourceType, appId),
-    {
-      body: {
-        ...body,
-        response_mode: 'streaming',
-      },
-    },
-    {
-      ...otherOptions,
-      isPublicAPI: getIsPublicAPI(appSourceType),
-    },
-  )
-}
-
-export const stopWorkflowMessage = async (
-  _appId: string,
-  taskId: string,
-  appSourceType: AppSourceType,
-  installedAppId = '',
-) => {
-  if (!taskId) return
-  return getAction(
-    'post',
-    appSourceType,
-  )(getUrl(`workflows/tasks/${taskId}/stop`, appSourceType, installedAppId))
-}
-
 export const fetchAppInfo = async () => {
   return get('/site') as Promise<AppData>
-}
-
-export const fetchConversations = async (
-  appSourceType: AppSourceType,
-  installedAppId = '',
-  last_id?: string,
-  pinned?: boolean,
-  limit?: number,
-) => {
-  return getAction('get', appSourceType)(getUrl('conversations', appSourceType, installedAppId), {
-    params: {
-      limit: limit || 20,
-      ...(last_id ? { last_id } : {}),
-      ...(pinned !== undefined ? { pinned } : {}),
-    },
-  }) as Promise<AppConversationData>
-}
-
-export const pinConversation = async (
-  appSourceType: AppSourceType,
-  installedAppId = '',
-  id: string,
-) => {
-  return getAction(
-    'patch',
-    appSourceType,
-  )(getUrl(`conversations/${id}/pin`, appSourceType, installedAppId))
-}
-
-export const unpinConversation = async (
-  appSourceType: AppSourceType,
-  installedAppId = '',
-  id: string,
-) => {
-  return getAction(
-    'patch',
-    appSourceType,
-  )(getUrl(`conversations/${id}/unpin`, appSourceType, installedAppId))
-}
-
-export const delConversation = async (
-  appSourceType: AppSourceType,
-  installedAppId = '',
-  id: string,
-) => {
-  return getAction(
-    'del',
-    appSourceType,
-  )(getUrl(`conversations/${id}`, appSourceType, installedAppId))
-}
-
-export const renameConversation = async (
-  appSourceType: AppSourceType,
-  installedAppId = '',
-  id: string,
-  name: string,
-) => {
-  return getAction('post', appSourceType)(
-    getUrl(`conversations/${id}/name`, appSourceType, installedAppId),
-    { body: { name } },
-  )
-}
-
-export const generationConversationName = async (
-  appSourceType: AppSourceType,
-  installedAppId = '',
-  id: string,
-) => {
-  return getAction('post', appSourceType)(
-    getUrl(`conversations/${id}/name`, appSourceType, installedAppId),
-    { body: { auto_generate: true } },
-  ) as Promise<ConversationItem>
-}
-
-export const fetchChatList = async (
-  conversationId: string,
-  appSourceType: AppSourceType,
-  installedAppId = '',
-) => {
-  return getAction('get', appSourceType)(getUrl('messages', appSourceType, installedAppId), {
-    params: { conversation_id: conversationId, limit: 20, last_id: '' },
-  }) as any
 }
 
 // Abandoned API interface
@@ -338,38 +222,6 @@ export const fetchMoreLikeThis = async (
       },
     },
   )
-}
-
-export const saveMessage = (
-  messageId: string,
-  appSourceType: AppSourceType,
-  installedAppId = '',
-) => {
-  return getAction('post', appSourceType)(
-    getUrl('/saved-messages', appSourceType, installedAppId),
-    { body: { message_id: messageId } },
-  )
-}
-
-export const fetchSavedMessage = async (appSourceType: AppSourceType, installedAppId = '') => {
-  return getAction('get', appSourceType)(
-    getUrl('/saved-messages', appSourceType, installedAppId),
-    {},
-    {
-      silent: true,
-    },
-  )
-}
-
-export const removeMessage = (
-  messageId: string,
-  appSourceType: AppSourceType,
-  installedAppId = '',
-) => {
-  return getAction(
-    'del',
-    appSourceType,
-  )(getUrl(`/saved-messages/${messageId}`, appSourceType, installedAppId))
 }
 
 export const fetchSuggestedQuestions = (
