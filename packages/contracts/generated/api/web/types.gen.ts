@@ -32,21 +32,6 @@ export type AgentSessionListItemResponse = {
 
 export type AgentSessionListResponse = Array<AgentSessionListItemResponse>
 
-export type AgentThought = {
-  answer?: string | null
-  chain_id?: string | null
-  created_at?: number | null
-  files: Array<string>
-  id: string
-  message_id: string
-  observation?: string | null
-  position: number
-  thought?: string | null
-  tool?: string | null
-  tool_input?: string | null
-  tool_labels: JsonValue
-}
-
 export type AppAccessModeQuery = {
   appCode?: string | null
   appId?: string | null
@@ -92,10 +77,6 @@ export type AttachmentUploadResponse = {
   width?: number | null
 }
 
-export type AudioToTextResponse = {
-  text: string
-}
-
 export type BinaryFileResponse = Blob | File
 
 export type BooleanResultResponse = {
@@ -108,33 +89,6 @@ export type BrandingModel = {
   favicon: string
   login_page_logo: string
   workspace_logo: string
-}
-
-export type ConversationInfiniteScrollPagination = {
-  data: Array<SimpleConversation>
-  has_more: boolean
-  limit: number
-}
-
-export type ConversationListQuery = {
-  last_id?: string | null
-  limit?: number
-  pinned?: boolean | null
-  sort_by?: '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
-}
-
-export type ConversationRenamePayload = (
-  | {
-      auto_generate: true
-      name?: string | null
-    }
-  | {
-      auto_generate?: false
-      name: string
-    }
-) & {
-  auto_generate?: boolean
-  name?: string | null
 }
 
 export type DeploymentEdition = 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
@@ -151,8 +105,6 @@ export type EmailCodeLoginVerifyPayload = {
 }
 
 export type EventStreamResponse = string
-
-export type ExecutionContentType = 'human_input'
 
 export type FileResponse = {
   conversation_id?: string | null
@@ -200,49 +152,9 @@ export type ForgotPasswordSendPayload = {
   language?: string | null
 }
 
-export type HumanInputContent = {
-  form_definition?: HumanInputFormDefinition | null
-  form_submission_data?: HumanInputFormSubmissionData | null
-  submitted: boolean
-  type?: ExecutionContentType
-  workflow_run_id: string
-}
-
-export type HumanInputFormDefinition = {
-  actions?: Array<unknown>
-  display_in_ui?: boolean
-  expiration_time: number
-  form_content: string
-  form_id: string
-  form_token?: string | null
-  inputs?: Array<unknown>
-  node_id: string
-  node_title: string
-  resolved_default_values?: {
-    [key: string]: unknown
-  }
-}
-
-export type HumanInputFormSubmissionData = {
-  action_id: string
-  action_text: string
-  node_id: string
-  node_title: string
-  rendered_content: string
-  submitted_data?: {
-    [key: string]: JsonValue2
-  } | null
-}
-
 export type JsonObject = {
   [key: string]: unknown
 }
-
-export type JsonValue = unknown
-
-export type JsonValueType = unknown
-
-export type JsonValue2 = unknown
 
 export type LicenseStatus = 'active' | 'expired' | 'expiring' | 'inactive' | 'lost' | 'none'
 
@@ -263,29 +175,6 @@ export type LoginStatusQuery = {
 export type LoginStatusResponse = {
   app_logged_in: boolean
   logged_in: boolean
-}
-
-export type MessageFeedbackPayload = {
-  content?: string | null
-  rating?: 'dislike' | 'like' | null
-}
-
-export type MessageFile = {
-  belongs_to?: string | null
-  filename: string
-  id: string
-  mime_type?: string | null
-  size?: number | null
-  transfer_method: string
-  type: string
-  upload_file_id?: string | null
-  url?: string | null
-}
-
-export type MessageListQuery = {
-  conversation_id: string
-  first_id?: string | null
-  limit?: number
 }
 
 export type Parameters = {
@@ -363,57 +252,6 @@ export type RemoteFileUploadPayload = {
   url: string
 }
 
-export type ResultResponse = {
-  result: string
-}
-
-export type RetrieverResource = {
-  content?: string | null
-  created_at?: number | null
-  data_source_type?: string | null
-  dataset_id?: string | null
-  dataset_name?: string | null
-  document_id?: string | null
-  document_name?: string | null
-  hit_count?: number | null
-  id?: string
-  index_node_hash?: string | null
-  message_id?: string
-  position: number
-  score?: number | null
-  segment_id?: string | null
-  segment_position?: number | null
-  summary?: string | null
-  word_count?: number | null
-}
-
-export type SavedMessageCreatePayload = {
-  message_id: string
-}
-
-export type SavedMessageInfiniteScrollPagination = {
-  data: Array<SavedMessageItem>
-  has_more: boolean
-  limit: number
-}
-
-export type SavedMessageItem = {
-  answer: string
-  created_at?: number | null
-  feedback?: SimpleFeedback | null
-  id: string
-  inputs: {
-    [key: string]: JsonValueType
-  }
-  message_files: Array<MessageFile>
-  query: string
-}
-
-export type SavedMessageListQuery = {
-  last_id?: string | null
-  limit?: number
-}
-
 export type SessionAcceptedResponse = {
   accepted: boolean
 }
@@ -431,22 +269,6 @@ export type SessionResolveResponse = {
   request_id: string
 }
 
-export type SimpleConversation = {
-  created_at?: number | null
-  id: string
-  inputs: {
-    [key: string]: JsonValue
-  }
-  introduction?: string | null
-  name: string
-  status: string
-  updated_at?: number | null
-}
-
-export type SimpleFeedback = {
-  rating?: string | null
-}
-
 export type SimpleResultDataResponse = {
   data: string
   result: string
@@ -454,10 +276,6 @@ export type SimpleResultDataResponse = {
 
 export type SimpleResultResponse = {
   result: string
-}
-
-export type SuggestedQuestionsResponse = {
-  data: Array<string>
 }
 
 export type SystemFeatureModel = {
@@ -494,13 +312,6 @@ export type SystemParameters = {
   workflow_file_upload_limit: number
 }
 
-export type TextToAudioPayload = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  voice?: string | null
-}
-
 export type VerificationTokenResponse = {
   email: string
   is_valid: boolean
@@ -535,38 +346,6 @@ export type WebAppSiteResponse = {
   model_config?: WebModelConfigResponse | null
   plan: string
   site: WebSiteResponse
-}
-
-export type WebMessageInfiniteScrollPagination = {
-  data: Array<WebMessageListItem>
-  has_more: boolean
-  limit: number
-}
-
-export type WebMessageListItem = {
-  agent_thoughts: Array<AgentThought>
-  answer: string
-  answer_tokens?: number
-  conversation_id: string
-  created_at?: number | null
-  currency?: string | null
-  error?: string | null
-  extra_contents: Array<HumanInputContent>
-  feedback?: SimpleFeedback | null
-  id: string
-  inputs: {
-    [key: string]: JsonValueType
-  }
-  message_files: Array<MessageFile>
-  message_tokens?: number
-  metadata?: JsonValueType | null
-  parent_message_id?: string | null
-  provider_response_latency?: number
-  query: string
-  retriever_resources: Array<RetrieverResource>
-  status: string
-  total_price?: string | null
-  readonly total_tokens: number
 }
 
 export type WebModelConfigResponse = {
@@ -686,37 +465,6 @@ export type WorkspaceRenamePayload = {
   new_name: string
   overwrite?: boolean
   path: string
-}
-
-export type WebMessageInfiniteScrollPaginationWritable = {
-  data: Array<WebMessageListItemWritable>
-  has_more: boolean
-  limit: number
-}
-
-export type WebMessageListItemWritable = {
-  agent_thoughts: Array<AgentThought>
-  answer: string
-  answer_tokens?: number
-  conversation_id: string
-  created_at?: number | null
-  currency?: string | null
-  error?: string | null
-  extra_contents: Array<HumanInputContent>
-  feedback?: SimpleFeedback | null
-  id: string
-  inputs: {
-    [key: string]: JsonValueType
-  }
-  message_files: Array<MessageFile>
-  message_tokens?: number
-  metadata?: JsonValueType | null
-  parent_message_id?: string | null
-  provider_response_latency?: number
-  query: string
-  retriever_resources: Array<RetrieverResource>
-  status: string
-  total_price?: string | null
 }
 
 export type PostAgentAttachmentsUploadsData = {
@@ -1101,153 +849,6 @@ export type PostAgentWorkspaceUploadResponses = {
 export type PostAgentWorkspaceUploadResponse =
   PostAgentWorkspaceUploadResponses[keyof PostAgentWorkspaceUploadResponses]
 
-export type PostAudioToTextData = {
-  body?: never
-  path?: never
-  query?: never
-  url: '/audio-to-text'
-}
-
-export type PostAudioToTextErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  413: unknown
-  415: unknown
-  500: unknown
-}
-
-export type PostAudioToTextResponses = {
-  200: AudioToTextResponse
-}
-
-export type PostAudioToTextResponse = PostAudioToTextResponses[keyof PostAudioToTextResponses]
-
-export type GetConversationsData = {
-  body?: never
-  path?: never
-  query?: {
-    last_id?: string
-    limit?: number
-    pinned?: boolean
-    sort_by?: '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
-  }
-  url: '/conversations'
-}
-
-export type GetConversationsErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type GetConversationsResponses = {
-  200: ConversationInfiniteScrollPagination
-}
-
-export type GetConversationsResponse = GetConversationsResponses[keyof GetConversationsResponses]
-
-export type DeleteConversationsByCIdData = {
-  body?: never
-  path: {
-    c_id: string
-  }
-  query?: never
-  url: '/conversations/{c_id}'
-}
-
-export type DeleteConversationsByCIdErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type DeleteConversationsByCIdResponses = {
-  204: void
-}
-
-export type DeleteConversationsByCIdResponse =
-  DeleteConversationsByCIdResponses[keyof DeleteConversationsByCIdResponses]
-
-export type PostConversationsByCIdNameData = {
-  body: ConversationRenamePayload
-  path: {
-    c_id: string
-  }
-  query?: {
-    auto_generate?: boolean
-    name?: string
-  }
-  url: '/conversations/{c_id}/name'
-}
-
-export type PostConversationsByCIdNameErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostConversationsByCIdNameResponses = {
-  200: SimpleConversation
-}
-
-export type PostConversationsByCIdNameResponse =
-  PostConversationsByCIdNameResponses[keyof PostConversationsByCIdNameResponses]
-
-export type PatchConversationsByCIdPinData = {
-  body?: never
-  path: {
-    c_id: string
-  }
-  query?: never
-  url: '/conversations/{c_id}/pin'
-}
-
-export type PatchConversationsByCIdPinErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PatchConversationsByCIdPinResponses = {
-  200: ResultResponse
-}
-
-export type PatchConversationsByCIdPinResponse =
-  PatchConversationsByCIdPinResponses[keyof PatchConversationsByCIdPinResponses]
-
-export type PatchConversationsByCIdUnpinData = {
-  body?: never
-  path: {
-    c_id: string
-  }
-  query?: never
-  url: '/conversations/{c_id}/unpin'
-}
-
-export type PatchConversationsByCIdUnpinErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PatchConversationsByCIdUnpinResponses = {
-  200: ResultResponse
-}
-
-export type PatchConversationsByCIdUnpinResponse =
-  PatchConversationsByCIdUnpinResponses[keyof PatchConversationsByCIdUnpinResponses]
-
 export type PostEmailCodeLoginData = {
   body: EmailCodeLoginSendPayload
   path?: never
@@ -1418,82 +1019,6 @@ export type PostLogoutResponses = {
 
 export type PostLogoutResponse = PostLogoutResponses[keyof PostLogoutResponses]
 
-export type GetMessagesData = {
-  body?: never
-  path?: never
-  query: {
-    conversation_id: string
-    first_id?: string
-    limit?: number
-  }
-  url: '/messages'
-}
-
-export type GetMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type GetMessagesResponses = {
-  200: WebMessageInfiniteScrollPagination
-}
-
-export type GetMessagesResponse = GetMessagesResponses[keyof GetMessagesResponses]
-
-export type PostMessagesByMessageIdFeedbacksData = {
-  body: MessageFeedbackPayload
-  path: {
-    message_id: string
-  }
-  query?: {
-    content?: string
-    rating?: 'dislike' | 'like'
-  }
-  url: '/messages/{message_id}/feedbacks'
-}
-
-export type PostMessagesByMessageIdFeedbacksErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostMessagesByMessageIdFeedbacksResponses = {
-  200: ResultResponse
-}
-
-export type PostMessagesByMessageIdFeedbacksResponse =
-  PostMessagesByMessageIdFeedbacksResponses[keyof PostMessagesByMessageIdFeedbacksResponses]
-
-export type GetMessagesByMessageIdSuggestedQuestionsData = {
-  body?: never
-  path: {
-    message_id: string
-  }
-  query?: never
-  url: '/messages/{message_id}/suggested-questions'
-}
-
-export type GetMessagesByMessageIdSuggestedQuestionsErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type GetMessagesByMessageIdSuggestedQuestionsResponses = {
-  200: SuggestedQuestionsResponse
-}
-
-export type GetMessagesByMessageIdSuggestedQuestionsResponse =
-  GetMessagesByMessageIdSuggestedQuestionsResponses[keyof GetMessagesByMessageIdSuggestedQuestionsResponses]
-
 export type GetMetaData = {
   body?: never
   path?: never
@@ -1599,77 +1124,6 @@ export type GetRemoteFilesByUrlResponses = {
 export type GetRemoteFilesByUrlResponse =
   GetRemoteFilesByUrlResponses[keyof GetRemoteFilesByUrlResponses]
 
-export type GetSavedMessagesData = {
-  body?: never
-  path?: never
-  query?: {
-    last_id?: string
-    limit?: number
-  }
-  url: '/saved-messages'
-}
-
-export type GetSavedMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type GetSavedMessagesResponses = {
-  200: SavedMessageInfiniteScrollPagination
-}
-
-export type GetSavedMessagesResponse = GetSavedMessagesResponses[keyof GetSavedMessagesResponses]
-
-export type PostSavedMessagesData = {
-  body: SavedMessageCreatePayload
-  path?: never
-  query: {
-    message_id: string
-  }
-  url: '/saved-messages'
-}
-
-export type PostSavedMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostSavedMessagesResponses = {
-  200: ResultResponse
-}
-
-export type PostSavedMessagesResponse = PostSavedMessagesResponses[keyof PostSavedMessagesResponses]
-
-export type DeleteSavedMessagesByMessageIdData = {
-  body?: never
-  path: {
-    message_id: string
-  }
-  query?: never
-  url: '/saved-messages/{message_id}'
-}
-
-export type DeleteSavedMessagesByMessageIdErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type DeleteSavedMessagesByMessageIdResponses = {
-  204: void
-}
-
-export type DeleteSavedMessagesByMessageIdResponse =
-  DeleteSavedMessagesByMessageIdResponses[keyof DeleteSavedMessagesByMessageIdResponses]
-
 export type GetSiteData = {
   body?: never
   path?: never
@@ -1707,28 +1161,6 @@ export type GetSystemFeaturesResponses = {
 }
 
 export type GetSystemFeaturesResponse = GetSystemFeaturesResponses[keyof GetSystemFeaturesResponses]
-
-export type PostTextToAudioData = {
-  body: TextToAudioPayload
-  path?: never
-  query?: never
-  url: '/text-to-audio'
-}
-
-export type PostTextToAudioErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  500: unknown
-}
-
-export type PostTextToAudioResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]
 
 export type GetWebappAccessModeData = {
   body?: never

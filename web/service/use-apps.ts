@@ -136,35 +136,6 @@ export const useDeleteAppMutation = () => {
   })
 }
 
-export const useToggleAppStarMutation = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({ appId, isStarred }: { appId: string; isStarred: boolean }) => {
-      return isStarred
-        ? consoleClient.apps.byAppId.star.delete({
-            params: { app_id: appId },
-          })
-        : consoleClient.apps.byAppId.star.post({
-            params: { app_id: appId },
-          })
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.apps.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.apps.starred.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: useAppFullListKey,
-        }),
-      ])
-    },
-  })
-}
-
 export const useAppVoices = (appId?: string, language?: string) => {
   return useQuery<AppVoicesListResponse>({
     queryKey: [NAME_SPACE, 'voices', appId, language || 'en-US'],

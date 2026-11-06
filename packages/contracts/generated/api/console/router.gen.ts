@@ -8,7 +8,6 @@ import { allWorkspaces } from './all-workspaces/orpc.gen'
 import { apiBasedExtension } from './api-based-extension/orpc.gen'
 import { apiKeyAuth } from './api-key-auth/orpc.gen'
 import { appDslVersion } from './app-dsl-version/orpc.gen'
-import { app } from './app/orpc.gen'
 import { apps } from './apps/orpc.gen'
 import { auth } from './auth/orpc.gen'
 import { billing } from './billing/orpc.gen'
@@ -18,13 +17,11 @@ import { dataSource } from './data-source/orpc.gen'
 import { datasets } from './datasets/orpc.gen'
 import { emailCodeLogin } from './email-code-login/orpc.gen'
 import { emailRegister } from './email-register/orpc.gen'
-import { explore } from './explore/orpc.gen'
 import { features } from './features/orpc.gen'
 import { files } from './files/orpc.gen'
 import { forgotPassword } from './forgot-password/orpc.gen'
 import { info } from './info/orpc.gen'
 import { init } from './init/orpc.gen'
-import { installedApps } from './installed-apps/orpc.gen'
 import { login } from './login/orpc.gen'
 import { logout } from './logout/orpc.gen'
 import { notification } from './notification/orpc.gen'
@@ -41,7 +38,6 @@ import { systemFeatures } from './system-features/orpc.gen'
 import { tagBindings } from './tag-bindings/orpc.gen'
 import { tags } from './tags/orpc.gen'
 import { test } from './test/orpc.gen'
-import { trialApps } from './trial-apps/orpc.gen'
 import { trialModels } from './trial-models/orpc.gen'
 import { version } from './version/orpc.gen'
 import { website } from './website/orpc.gen'
@@ -54,7 +50,6 @@ const communityContract = {
   allWorkspaces,
   apiBasedExtension,
   apiKeyAuth,
-  app,
   appDslVersion,
   apps,
   auth,
@@ -65,13 +60,11 @@ const communityContract = {
   datasets,
   emailCodeLogin,
   emailRegister,
-  explore,
   features,
   files,
   forgotPassword,
   info,
   init,
-  installedApps,
   login,
   logout,
   notification,
@@ -88,7 +81,6 @@ const communityContract = {
   tagBindings,
   tags,
   test,
-  trialApps,
   trialModels,
   version,
   website,

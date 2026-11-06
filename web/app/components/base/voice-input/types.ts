@@ -11,7 +11,3 @@ export type SpeechToTextTarget =
       appId: string
       appSourceType: Exclude<AppSourceType, AppSourceType.webApp>
     }
-  | {
-      type: 'consoleApp'
-      appId: string
-    }

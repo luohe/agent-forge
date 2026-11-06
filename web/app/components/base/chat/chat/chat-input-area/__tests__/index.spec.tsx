@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { transcribeAudio } from '@/app/components/base/voice-input/api'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
+import { AppSourceType } from '@/service/share'
 import { TransferMethod } from '@/types/app'
 import ChatInputArea from '../index'
 
@@ -198,8 +199,9 @@ const mockVisionConfig: FileUpload = {
 }
 
 const speechToTextTarget = {
-  type: 'consoleApp' as const,
+  type: 'app' as const,
   appId: 'app-123',
+  appSourceType: AppSourceType.installedApp,
 }
 
 const makeFile = (overrides: Partial<FileEntity> = {}): FileEntity =>

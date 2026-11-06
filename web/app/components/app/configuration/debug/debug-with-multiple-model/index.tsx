@@ -136,7 +136,6 @@ const DebugWithMultipleModel = () => {
             onFeatureBarClick={setShowAppConfigureFeaturesModal}
             onSend={handleSend}
             speechToTextConfig={speech2text as any}
-            speechToTextTarget={{ type: 'consoleApp', appId }}
             visionConfig={file}
             inputs={inputs}
             inputsForm={inputsForm}

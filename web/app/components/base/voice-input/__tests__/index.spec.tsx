@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { transcribeAudio } from '../api'
 import VoiceInput from '../index'
 import { startVoiceRecorder } from '../recorder'
+import { AppSourceType } from '@/service/share'
 
 vi.mock('../api', () => ({ transcribeAudio: vi.fn() }))
 
@@ -23,8 +24,9 @@ const recorder: VoiceRecorder = {
   cancel: recorderCancel,
 }
 const target = {
-  type: 'consoleApp' as const,
+  type: 'app' as const,
   appId: 'app-123',
+  appSourceType: AppSourceType.installedApp,
 }
 const canvasContext = {
   beginPath: vi.fn(),

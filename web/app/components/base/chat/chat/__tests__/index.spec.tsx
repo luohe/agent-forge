@@ -5,6 +5,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useStore as useAppStore } from '@/app/components/app/store'
 import Chat from '../index'
+import { AppSourceType } from '@/service/share'
 
 // ─── Why each mock exists ─────────────────────────────────────────────────────
 //
@@ -407,14 +408,15 @@ describe('Chat', () => {
     it('should pass the explicit speech-to-text target to ChatInputArea', () => {
       renderChat({
         speechToTextTarget: {
-          type: 'consoleApp',
+          type: 'app',
           appId: 'app-123',
+          appSourceType: AppSourceType.webApp,
         },
       })
       expect(screen.getByTestId('chat-input-area')).toHaveAttribute('data-speech-app-id', 'app-123')
       expect(screen.getByTestId('chat-input-area')).toHaveAttribute(
         'data-speech-source',
-        'consoleApp',
+        'webApp',
       )
     })
 

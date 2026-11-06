@@ -116,13 +116,6 @@ export const zAttachmentUploadResponse = z.object({
 })
 
 /**
- * AudioToTextResponse
- */
-export const zAudioToTextResponse = z.object({
-  text: z.string(),
-})
-
-/**
  * BinaryFileResponse
  */
 export const zBinaryFileResponse = z.custom<Blob | File>(
@@ -146,36 +139,6 @@ export const zBrandingModel = z.object({
   login_page_logo: z.string().default(''),
   workspace_logo: z.string().default(''),
 })
-
-/**
- * ConversationListQuery
- */
-export const zConversationListQuery = z.object({
-  last_id: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  pinned: z.boolean().nullish(),
-  sort_by: z
-    .enum(['-created_at', '-updated_at', 'created_at', 'updated_at'])
-    .optional()
-    .default('-updated_at'),
-})
-
-export const zConversationRenamePayload = z.intersection(
-  z.union([
-    z.object({
-      auto_generate: z.literal(true),
-      name: z.string().nullish(),
-    }),
-    z.object({
-      auto_generate: z.literal(false).optional().default(false),
-      name: z.string().regex(/.*\S.*/),
-    }),
-  ]),
-  z.object({
-    auto_generate: z.boolean().optional().default(false),
-    name: z.string().nullish(),
-  }),
-)
 
 /**
  * DeploymentEdition
@@ -205,11 +168,6 @@ export const zEmailCodeLoginVerifyPayload = z.object({
  * EventStreamResponse
  */
 export const zEventStreamResponse = z.string()
-
-/**
- * ExecutionContentType
- */
-export const zExecutionContentType = z.enum(['human_input'])
 
 /**
  * FileResponse
@@ -272,70 +230,7 @@ export const zForgotPasswordSendPayload = z.object({
   language: z.string().nullish(),
 })
 
-/**
- * HumanInputFormDefinition
- */
-export const zHumanInputFormDefinition = z.object({
-  actions: z.array(z.unknown()).optional(),
-  display_in_ui: z.boolean().optional().default(false),
-  expiration_time: z.int(),
-  form_content: z.string(),
-  form_id: z.string(),
-  form_token: z.string().nullish(),
-  inputs: z.array(z.unknown()).optional(),
-  node_id: z.string(),
-  node_title: z.string(),
-  resolved_default_values: z.record(z.string(), z.unknown()).optional(),
-})
-
 export const zJsonObject = z.record(z.string(), z.unknown())
-
-export const zJsonValue = z.unknown()
-
-/**
- * AgentThought
- */
-export const zAgentThought = z.object({
-  answer: z.string().nullish(),
-  chain_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  files: z.array(z.string()),
-  id: z.string(),
-  message_id: z.string(),
-  observation: z.string().nullish(),
-  position: z.int(),
-  thought: z.string().nullish(),
-  tool: z.string().nullish(),
-  tool_input: z.string().nullish(),
-  tool_labels: zJsonValue,
-})
-
-export const zJsonValueType = z.unknown()
-
-export const zJsonValue2 = z.unknown()
-
-/**
- * HumanInputFormSubmissionData
- */
-export const zHumanInputFormSubmissionData = z.object({
-  action_id: z.string(),
-  action_text: z.string(),
-  node_id: z.string(),
-  node_title: z.string(),
-  rendered_content: z.string(),
-  submitted_data: z.record(z.string(), zJsonValue2).nullish(),
-})
-
-/**
- * HumanInputContent
- */
-export const zHumanInputContent = z.object({
-  form_definition: zHumanInputFormDefinition.nullish(),
-  form_submission_data: zHumanInputFormSubmissionData.nullish(),
-  submitted: z.boolean(),
-  type: zExecutionContentType.optional().default('human_input'),
-  workflow_run_id: z.string(),
-})
 
 /**
  * LicenseStatus
@@ -371,38 +266,6 @@ export const zLoginStatusQuery = z.object({
 export const zLoginStatusResponse = z.object({
   app_logged_in: z.boolean(),
   logged_in: z.boolean(),
-})
-
-/**
- * MessageFeedbackPayload
- */
-export const zMessageFeedbackPayload = z.object({
-  content: z.string().nullish(),
-  rating: z.enum(['dislike', 'like']).nullish(),
-})
-
-/**
- * MessageFile
- */
-export const zMessageFile = z.object({
-  belongs_to: z.string().nullish(),
-  filename: z.string(),
-  id: z.string(),
-  mime_type: z.string().nullish(),
-  size: z.int().nullish(),
-  transfer_method: z.string(),
-  type: z.string(),
-  upload_file_id: z.string().nullish(),
-  url: z.string().nullish(),
-})
-
-/**
- * MessageListQuery
- */
-export const zMessageListQuery = z.object({
-  conversation_id: z.string(),
-  first_id: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
 })
 
 /**
@@ -501,51 +364,6 @@ export const zRemoteFileUploadPayload = z.object({
 })
 
 /**
- * ResultResponse
- */
-export const zResultResponse = z.object({
-  result: z.string(),
-})
-
-/**
- * RetrieverResource
- */
-export const zRetrieverResource = z.object({
-  content: z.string().nullish(),
-  created_at: z.int().nullish(),
-  data_source_type: z.string().nullish(),
-  dataset_id: z.string().nullish(),
-  dataset_name: z.string().nullish(),
-  document_id: z.string().nullish(),
-  document_name: z.string().nullish(),
-  hit_count: z.int().nullish(),
-  id: z.string().optional(),
-  index_node_hash: z.string().nullish(),
-  message_id: z.string().optional(),
-  position: z.int(),
-  score: z.number().nullish(),
-  segment_id: z.string().nullish(),
-  segment_position: z.int().nullish(),
-  summary: z.string().nullish(),
-  word_count: z.int().nullish(),
-})
-
-/**
- * SavedMessageCreatePayload
- */
-export const zSavedMessageCreatePayload = z.object({
-  message_id: z.string(),
-})
-
-/**
- * SavedMessageListQuery
- */
-export const zSavedMessageListQuery = z.object({
-  last_id: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-})
-
-/**
  * SessionAcceptedResponse
  */
 export const zSessionAcceptedResponse = z.object({
@@ -572,57 +390,6 @@ export const zSessionResolveResponse = z.object({
 })
 
 /**
- * SimpleConversation
- */
-export const zSimpleConversation = z.object({
-  created_at: z.int().nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValue),
-  introduction: z.string().nullish(),
-  name: z.string(),
-  status: z.string(),
-  updated_at: z.int().nullish(),
-})
-
-/**
- * ConversationInfiniteScrollPagination
- */
-export const zConversationInfiniteScrollPagination = z.object({
-  data: z.array(zSimpleConversation),
-  has_more: z.boolean(),
-  limit: z.int(),
-})
-
-/**
- * SimpleFeedback
- */
-export const zSimpleFeedback = z.object({
-  rating: z.string().nullish(),
-})
-
-/**
- * SavedMessageItem
- */
-export const zSavedMessageItem = z.object({
-  answer: z.string(),
-  created_at: z.int().nullish(),
-  feedback: zSimpleFeedback.nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValueType),
-  message_files: z.array(zMessageFile),
-  query: z.string(),
-})
-
-/**
- * SavedMessageInfiniteScrollPagination
- */
-export const zSavedMessageInfiniteScrollPagination = z.object({
-  data: z.array(zSavedMessageItem),
-  has_more: z.boolean(),
-  limit: z.int(),
-})
-
-/**
  * SimpleResultDataResponse
  */
 export const zSimpleResultDataResponse = z.object({
@@ -635,13 +402,6 @@ export const zSimpleResultDataResponse = z.object({
  */
 export const zSimpleResultResponse = z.object({
   result: z.string(),
-})
-
-/**
- * SuggestedQuestionsResponse
- */
-export const zSuggestedQuestionsResponse = z.object({
-  data: z.array(z.string()),
 })
 
 /**
@@ -671,16 +431,6 @@ export const zParameters = z.object({
   system_parameters: zSystemParameters,
   text_to_speech: zJsonObject,
   user_input_form: z.array(zJsonObject),
-})
-
-/**
- * TextToAudioPayload
- */
-export const zTextToAudioPayload = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  voice: z.string().nullish(),
 })
 
 /**
@@ -764,45 +514,6 @@ export const zSystemFeatureModel = z.object({
 export const zWebAppCustomConfigResponse = z.object({
   remove_webapp_brand: z.boolean(),
   replace_webapp_logo: z.string().nullish(),
-})
-
-/**
- * WebMessageListItem
- */
-export const zWebMessageListItem = z.object({
-  agent_thoughts: z.array(zAgentThought),
-  answer: z.string(),
-  answer_tokens: z.int().optional().default(0),
-  conversation_id: z.string(),
-  created_at: z.int().nullish(),
-  currency: z.string().nullish(),
-  error: z.string().nullish(),
-  extra_contents: z.array(zHumanInputContent),
-  feedback: zSimpleFeedback.nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValueType),
-  message_files: z.array(zMessageFile),
-  message_tokens: z.int().optional().default(0),
-  metadata: zJsonValueType.nullish(),
-  parent_message_id: z.string().nullish(),
-  provider_response_latency: z.number().optional().default(0),
-  query: z.string(),
-  retriever_resources: z.array(zRetrieverResource),
-  status: z.string(),
-  total_price: z
-    .string()
-    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
-    .nullish(),
-  total_tokens: z.int().readonly(),
-})
-
-/**
- * WebMessageInfiniteScrollPagination
- */
-export const zWebMessageInfiniteScrollPagination = z.object({
-  data: z.array(zWebMessageListItem),
-  has_more: z.boolean(),
-  limit: z.int(),
 })
 
 /**
@@ -982,44 +693,6 @@ export const zWorkspaceRenamePayload = z.object({
   new_name: z.string().min(1),
   overwrite: z.boolean().optional().default(false),
   path: z.string(),
-})
-
-/**
- * WebMessageListItem
- */
-export const zWebMessageListItemWritable = z.object({
-  agent_thoughts: z.array(zAgentThought),
-  answer: z.string(),
-  answer_tokens: z.int().optional().default(0),
-  conversation_id: z.string(),
-  created_at: z.int().nullish(),
-  currency: z.string().nullish(),
-  error: z.string().nullish(),
-  extra_contents: z.array(zHumanInputContent),
-  feedback: zSimpleFeedback.nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValueType),
-  message_files: z.array(zMessageFile),
-  message_tokens: z.int().optional().default(0),
-  metadata: zJsonValueType.nullish(),
-  parent_message_id: z.string().nullish(),
-  provider_response_latency: z.number().optional().default(0),
-  query: z.string(),
-  retriever_resources: z.array(zRetrieverResource),
-  status: z.string(),
-  total_price: z
-    .string()
-    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
-    .nullish(),
-})
-
-/**
- * WebMessageInfiniteScrollPagination
- */
-export const zWebMessageInfiniteScrollPaginationWritable = z.object({
-  data: z.array(zWebMessageListItemWritable),
-  has_more: z.boolean(),
-  limit: z.int(),
 })
 
 export const zPostAgentAttachmentsUploadsBody = z.object({
@@ -1227,69 +900,6 @@ export const zPostAgentWorkspaceUploadBody = z.object({
  */
 export const zPostAgentWorkspaceUploadResponse = zWorkspaceEntryResponse
 
-/**
- * Success
- */
-export const zPostAudioToTextResponse = zAudioToTextResponse
-
-export const zGetConversationsQuery = z.object({
-  last_id: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  pinned: z.boolean().optional(),
-  sort_by: z
-    .enum(['-created_at', '-updated_at', 'created_at', 'updated_at'])
-    .optional()
-    .default('-updated_at'),
-})
-
-/**
- * Success
- */
-export const zGetConversationsResponse = zConversationInfiniteScrollPagination
-
-export const zDeleteConversationsByCIdPath = z.object({
-  c_id: z.uuid(),
-})
-
-/**
- * Conversation deleted successfully
- */
-export const zDeleteConversationsByCIdResponse = z.void()
-
-export const zPostConversationsByCIdNameBody = zConversationRenamePayload
-
-export const zPostConversationsByCIdNamePath = z.object({
-  c_id: z.uuid(),
-})
-
-export const zPostConversationsByCIdNameQuery = z.object({
-  auto_generate: z.boolean().optional().default(false),
-  name: z.string().optional(),
-})
-
-/**
- * Conversation renamed successfully
- */
-export const zPostConversationsByCIdNameResponse = zSimpleConversation
-
-export const zPatchConversationsByCIdPinPath = z.object({
-  c_id: z.uuid(),
-})
-
-/**
- * Conversation pinned successfully
- */
-export const zPatchConversationsByCIdPinResponse = zResultResponse
-
-export const zPatchConversationsByCIdUnpinPath = z.object({
-  c_id: z.uuid(),
-})
-
-/**
- * Conversation unpinned successfully
- */
-export const zPatchConversationsByCIdUnpinResponse = zResultResponse
-
 export const zPostEmailCodeLoginBody = zEmailCodeLoginSendPayload
 
 /**
@@ -1352,42 +962,6 @@ export const zGetLoginStatusResponse = zLoginStatusResponse
  */
 export const zPostLogoutResponse = zSimpleResultResponse
 
-export const zGetMessagesQuery = z.object({
-  conversation_id: z.string(),
-  first_id: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-})
-
-/**
- * Success
- */
-export const zGetMessagesResponse = zWebMessageInfiniteScrollPagination
-
-export const zPostMessagesByMessageIdFeedbacksBody = zMessageFeedbackPayload
-
-export const zPostMessagesByMessageIdFeedbacksPath = z.object({
-  message_id: z.uuid(),
-})
-
-export const zPostMessagesByMessageIdFeedbacksQuery = z.object({
-  content: z.string().optional(),
-  rating: z.enum(['dislike', 'like']).optional(),
-})
-
-/**
- * Feedback submitted successfully
- */
-export const zPostMessagesByMessageIdFeedbacksResponse = zResultResponse
-
-export const zGetMessagesByMessageIdSuggestedQuestionsPath = z.object({
-  message_id: z.uuid(),
-})
-
-/**
- * Success
- */
-export const zGetMessagesByMessageIdSuggestedQuestionsResponse = zSuggestedQuestionsResponse
-
 /**
  * Success
  */
@@ -1423,36 +997,6 @@ export const zGetRemoteFilesByUrlPath = z.object({
  */
 export const zGetRemoteFilesByUrlResponse = zRemoteFileInfo
 
-export const zGetSavedMessagesQuery = z.object({
-  last_id: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-})
-
-/**
- * Success
- */
-export const zGetSavedMessagesResponse = zSavedMessageInfiniteScrollPagination
-
-export const zPostSavedMessagesBody = zSavedMessageCreatePayload
-
-export const zPostSavedMessagesQuery = z.object({
-  message_id: z.string(),
-})
-
-/**
- * Message saved successfully
- */
-export const zPostSavedMessagesResponse = zResultResponse
-
-export const zDeleteSavedMessagesByMessageIdPath = z.object({
-  message_id: z.uuid(),
-})
-
-/**
- * Message removed successfully
- */
-export const zDeleteSavedMessagesByMessageIdResponse = z.void()
-
 /**
  * Success
  */
@@ -1462,13 +1006,6 @@ export const zGetSiteResponse = zWebAppSiteResponse
  * System features retrieved successfully
  */
 export const zGetSystemFeaturesResponse = zSystemFeatureModel
-
-export const zPostTextToAudioBody = zTextToAudioPayload
-
-/**
- * Success
- */
-export const zPostTextToAudioResponse = z.record(z.string(), z.unknown())
 
 export const zGetWebappAccessModeQuery = z.object({
   appCode: z.string().optional(),

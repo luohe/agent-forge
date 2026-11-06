@@ -8,7 +8,6 @@ import type { StepByStepTourSessionState } from '@/app/components/step-by-step-t
 import type { ModalContextState } from '@/context/modal-context'
 import type { ProviderContextState } from '@/context/provider-context'
 import type { ICurrentWorkspace, IWorkspace } from '@/models/common'
-import type { InstalledApp } from '@/models/explore'
 import type { ConsoleStateFixture } from '@/test/console/state-fixture'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
@@ -27,10 +26,8 @@ import { useProviderContext } from '@/context/provider-context'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/client'
-import { useGetInstalledApps, useUninstallApp, useUpdateAppPinStatus } from '@/service/use-explore'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { seedRegisteredConsoleStateFixture } from '@/test/console/state-fixture'
-import { AppModeEnum } from '@/types/app'
 import { MainNav } from '../index'
 
 type StepByStepTourTestUiState = StepByStepTourSessionState & { minimized: boolean }
@@ -306,12 +303,6 @@ vi.mock('@/service/client', async (importOriginal) => {
   }
 })
 
-vi.mock('@/service/use-explore', () => ({
-  useGetInstalledApps: vi.fn(),
-  useUninstallApp: vi.fn(),
-  useUpdateAppPinStatus: vi.fn(),
-}))
-
 vi.mock('@langgenius/dify-ui/toast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@langgenius/dify-ui/toast')>()
   return {
@@ -344,11 +335,7 @@ vi.mock('@/config', async (importOriginal) => {
 const mockPush = vi.fn()
 const mockSetShowPricingModal = vi.fn()
 const mockSetShowAccountSettingModal = vi.fn()
-const mockUninstall = vi.fn()
-const mockUpdatePinStatus = vi.fn()
 let mockPathname = '/apps'
-let mockInstalledApps: InstalledApp[] = []
-let mockInstalledAppsPending = false
 let mockWorkspaces: IWorkspace[] = []
 
 const ownerWorkspacePermissionKeys = [
@@ -368,23 +355,6 @@ const datasetOperatorWorkspacePermissionKeys = [
   'dataset.create_and_management',
   'dataset.external.connect',
 ]
-
-const createInstalledApp = (overrides: Partial<InstalledApp> = {}): InstalledApp => ({
-  id: overrides.id ?? 'installed-1',
-  uninstallable: overrides.uninstallable ?? false,
-  is_pinned: overrides.is_pinned ?? false,
-  app: {
-    id: overrides.app?.id ?? 'app-1',
-    mode: overrides.app?.mode ?? AppModeEnum.CHAT,
-    icon_type: overrides.app?.icon_type ?? 'emoji',
-    icon: overrides.app?.icon ?? '🤖',
-    icon_background: overrides.app?.icon_background ?? '#fff',
-    icon_url: overrides.app?.icon_url ?? '',
-    name: overrides.app?.name ?? 'Alpha App',
-    description: overrides.app?.description ?? '',
-    use_icon_as_answer_icon: overrides.app?.use_icon_as_answer_icon ?? false,
-  },
-})
 
 const mainNavUserProfile = {
   id: 'user-1',
@@ -495,8 +465,6 @@ describe('MainNav', () => {
     gotoAnythingDialogHandle.close()
     localStorage.clear()
     mockPathname = '/apps'
-    mockInstalledApps = []
-    mockInstalledAppsPending = false
     mockWorkspaces = [
       {
         id: 'workspace-1',
@@ -539,17 +507,6 @@ describe('MainNav', () => {
       setShowPricingModal: mockSetShowPricingModal,
       setShowAccountSettingModal: mockSetShowAccountSettingModal,
     } as unknown as ModalContextState)
-    ;(useGetInstalledApps as Mock).mockImplementation(() => ({
-      isPending: mockInstalledAppsPending,
-      data: { installed_apps: mockInstalledApps },
-    }))
-    ;(useUninstallApp as Mock).mockReturnValue({
-      mutateAsync: mockUninstall,
-      isPending: false,
-    })
-    ;(useUpdateAppPinStatus as Mock).mockReturnValue({
-      mutateAsync: mockUpdatePinStatus,
-    })
     mockSwitchWorkspace.mockReturnValue(new Promise(() => {}))
   })
 
@@ -561,7 +518,6 @@ describe('MainNav', () => {
       Plan.team,
     )
     expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toHaveAttribute('href', '/apps')
     expect(screen.getByRole('link', { name: /Agents/ })).toHaveAttribute('href', '/agents')
     expect(screen.getByRole('link', { name: /Agents common.menus.status/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute(
@@ -629,9 +585,7 @@ describe('MainNav', () => {
     expect(screen.queryByRole('link', { name: /common.menus.deployments/ })).not.toBeInTheDocument()
   })
 
-  it('aligns the global navigation spacing with the main sidebar design', async () => {
-    mockInstalledApps = [createInstalledApp()]
-
+  it('aligns the global navigation spacing with the main sidebar design', () => {
     const { container } = renderMainNav()
 
     const mainNav = container.querySelector('aside')
@@ -645,9 +599,6 @@ describe('MainNav', () => {
     const homeLink = screen.getByRole('link', { name: /common.mainNav.home/ })
     expect(homeLink.closest('nav')).toHaveClass('isolate', 'flex', 'flex-col', 'gap-px', 'p-2')
     expect(homeLink).toHaveClass('h-8', 'w-full', 'rounded-[10px]', 'px-2', 'py-1.5')
-
-    const webAppsButton = await screen.findByRole('button', { name: 'explore.sidebar.webApps' })
-    expect(webAppsButton.parentElement).toHaveClass('py-1', 'pr-2', 'pl-2')
 
     const helpButton = screen.getByRole('button', { name: 'common.mainNav.help.openMenu' })
     expect(helpButton.parentElement?.parentElement).toHaveClass('w-60')
@@ -741,7 +692,6 @@ describe('MainNav', () => {
     renderMainNav()
 
     expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toHaveAttribute('href', '/apps')
     expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute(
       'href',
@@ -778,7 +728,6 @@ describe('MainNav', () => {
     renderMainNav({ branding: { enabled: false }, enable_app_deploy: true })
 
     expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Agents/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /common.mainNav.integrations/ })).toBeInTheDocument()
@@ -808,19 +757,6 @@ describe('MainNav', () => {
     expect(screen.queryByTestId('agent-detail-top')).not.toBeInTheDocument()
     expect(screen.queryByTestId('agent-detail-section')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
-  })
-
-  it('keeps MainNav on primary navigation when it is mounted on a detail route', () => {
-    mockPathname = '/app/app-1/overview'
-
-    renderMainNav()
-
-    expect(screen.queryByTestId('app-detail-top')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('app-detail-section')).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toHaveAttribute('href', '/apps')
   })
 
   it.each(['/deployments', '/deployments/create'])(
@@ -889,22 +825,6 @@ describe('MainNav', () => {
 
     expect(homeLink).toHaveClass(activeGradientMaskClassName)
     expect(homeLink).toHaveClass(activeStackingClassName)
-  })
-
-  it('keeps Home active on the legacy explore apps route only', () => {
-    mockPathname = '/explore/apps'
-
-    const { rerender } = renderMainNav()
-
-    const homeLink = screen.getByRole('link', { name: /common.mainNav.home/ })
-    expect(homeLink).toHaveAttribute('aria-current', 'page')
-
-    mockPathname = '/installed/installed-1'
-    rerender(<MainNav />)
-
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).not.toHaveAttribute(
-      'aria-current',
-    )
   })
 
   it('opens goto anything from the search button', async () => {
@@ -1201,173 +1121,4 @@ describe('MainNav', () => {
     expect(screen.queryByText('common.mainNav.workspace.inviteMembers')).not.toBeInTheDocument()
   })
 
-  it('filters installed web apps and renders installed app navigation link', () => {
-    mockInstalledApps = [
-      createInstalledApp({
-        id: 'installed-1',
-        app: { ...createInstalledApp().app, name: 'Alpha App' },
-      }),
-      createInstalledApp({
-        id: 'installed-2',
-        app: { ...createInstalledApp().app, name: 'Beta Tool' },
-      }),
-    ]
-
-    renderMainNav()
-
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.search' }))
-    fireEvent.change(screen.getByPlaceholderText('common.mainNav.webApps.searchPlaceholder'), {
-      target: { value: 'beta' },
-    })
-
-    expect(screen.queryByText('Alpha App')).not.toBeInTheDocument()
-    expect(screen.getByText('Beta Tool')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'common.mainNav.webApps.openApp:{"name":"Beta Tool"}' }),
-    ).toHaveAttribute('href', '/installed/installed-2')
-  })
-
-  it('renders web app skeleton rows while installed apps are loading', () => {
-    mockInstalledAppsPending = true
-
-    renderMainNav()
-
-    expect(screen.getByRole('region', { name: 'explore.sidebar.webApps' })).toHaveAttribute(
-      'aria-busy',
-      'true',
-    )
-    expect(
-      screen.queryByRole('button', { name: 'explore.sidebar.webApps' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'common.operation.search' }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText('common.loading')).not.toBeInTheDocument()
-    expect(screen.queryByText('Alpha App')).not.toBeInTheDocument()
-  })
-
-  it('hides the installed web apps section when no web apps are available', () => {
-    renderMainNav()
-
-    expect(
-      screen.queryByRole('button', { name: 'explore.sidebar.webApps' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('region', { name: 'explore.sidebar.webApps' }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText('explore.sidebar.noApps.title')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'common.operation.search' }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('separates pinned and unpinned installed web apps', () => {
-    mockInstalledApps = [
-      createInstalledApp({
-        id: 'installed-1',
-        is_pinned: true,
-        app: { ...createInstalledApp().app, name: 'Pinned App' },
-      }),
-      createInstalledApp({
-        id: 'installed-2',
-        is_pinned: false,
-        app: { ...createInstalledApp().app, name: 'Unpinned App' },
-      }),
-    ]
-
-    renderMainNav()
-
-    expect(screen.getByText('Pinned App')).toBeInTheDocument()
-    expect(screen.getByText('Unpinned App')).toBeInTheDocument()
-    expect(screen.getByTestId('divider')).toBeInTheDocument()
-  })
-
-  it('keeps long installed web app names truncated in the main nav item', () => {
-    const longName = 'A very long installed web app name that should stay on one line and truncate'
-    mockInstalledApps = [
-      createInstalledApp({
-        id: 'installed-1',
-        app: { ...createInstalledApp().app, name: longName },
-      }),
-    ]
-
-    renderMainNav()
-
-    expect(screen.getByText(longName)).toHaveClass('truncate')
-  })
-
-  it('virtualizes large installed web app lists', async () => {
-    const offsetHeightSpy = vi
-      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
-      .mockReturnValue(320)
-    const offsetWidthSpy = vi
-      .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
-      .mockReturnValue(240)
-    mockInstalledApps = Array.from({ length: 100 }, (_, index) =>
-      createInstalledApp({
-        id: `installed-${index}`,
-        app: {
-          ...createInstalledApp().app,
-          id: `app-${index}`,
-          name: `Web App ${index}`,
-        },
-      }),
-    )
-
-    try {
-      renderMainNav()
-
-      expect(await screen.findByText('Web App 0')).toBeInTheDocument()
-      expect(screen.queryByText('Web App 99')).not.toBeInTheDocument()
-    } finally {
-      offsetHeightSpy.mockRestore()
-      offsetWidthSpy.mockRestore()
-    }
-  })
-
-  it('collapses and expands installed web apps from the section arrow', async () => {
-    mockInstalledApps = [createInstalledApp()]
-
-    renderMainNav()
-
-    const webAppsButton = await screen.findByRole('button', { name: 'explore.sidebar.webApps' })
-    expect(webAppsButton).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('Alpha App')).toBeInTheDocument()
-
-    fireEvent.click(webAppsButton)
-
-    expect(webAppsButton).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Alpha App')).not.toBeInTheDocument()
-
-    fireEvent.click(webAppsButton)
-
-    expect(webAppsButton).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('Alpha App')).toBeInTheDocument()
-  })
-
-  it('updates pin status and reuses the existing delete confirmation for installed web apps', async () => {
-    mockInstalledApps = [createInstalledApp()]
-    mockUninstall.mockResolvedValue(undefined)
-    mockUpdatePinStatus.mockResolvedValue(undefined)
-
-    renderMainNav()
-
-    fireEvent.mouseEnter(screen.getByText('Alpha App'))
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.more' }))
-    fireEvent.click(await screen.findByText('explore.sidebar.action.pin'))
-
-    await waitFor(() => {
-      expect(mockUpdatePinStatus).toHaveBeenCalledWith({ appId: 'installed-1', isPinned: true })
-    })
-
-    fireEvent.mouseEnter(screen.getByText('Alpha App'))
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.more' }))
-    fireEvent.click(await screen.findByText('explore.sidebar.action.delete'))
-    fireEvent.click(await screen.findByText('common.operation.confirm'))
-
-    await waitFor(() => {
-      expect(mockUninstall).toHaveBeenCalledWith('installed-1')
-      expect(mockToastSuccess).toHaveBeenCalledWith('common.api.remove')
-    })
-  })
 })

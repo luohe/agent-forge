@@ -284,46 +284,6 @@ describe('consoleQuery transport context', () => {
     )
   })
 
-  it('should serialize trial app dataset ids as repeated query params', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: [],
-          has_more: false,
-          limit: 20,
-          page: 1,
-          total: 0,
-        }),
-        {
-          status: 200,
-          headers: {
-            'content-type': 'application/json',
-          },
-        },
-      ),
-    )
-    const consoleQuery = await loadConsoleQueryWithFetch()
-    const queryOptions = consoleQuery.trialApps.byAppId.datasets.get.queryOptions({
-      input: {
-        params: {
-          app_id: 'app-1',
-        },
-        query: {
-          ids: ['id-1', 'id-2'],
-        },
-      },
-    })
-
-    await queryOptions.queryFn({ signal: new AbortController().signal } as QueryFunctionContext)
-
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    const resource = fetchSpy.mock.calls[0]![0]
-    const requestURL = new URL(resource instanceof Request ? resource.url : resource.toString())
-    expect(requestURL.searchParams.getAll('ids')).toEqual(['id-1', 'id-2'])
-    expect(requestURL.searchParams.has('ids[0]')).toBe(false)
-    expect(requestURL.searchParams.has('ids[1]')).toBe(false)
-  })
-
   it('should consume KnowledgeFS processing events through the generated stream contract', async () => {
     const request = vi.fn().mockResolvedValue(
       new Response(

@@ -11,7 +11,6 @@ export const contractLoaders = {
       apiBasedExtension,
     })),
   apiKeyAuth: () => import('./api-key-auth/orpc.gen').then(({ apiKeyAuth }) => ({ apiKeyAuth })),
-  app: () => import('./app/orpc.gen').then(({ app }) => ({ app })),
   appDslVersion: () =>
     import('./app-dsl-version/orpc.gen').then(({ appDslVersion }) => ({ appDslVersion })),
   apps: () => import('./apps/orpc.gen').then(({ apps }) => ({ apps })),
@@ -28,15 +27,12 @@ export const contractLoaders = {
     import('./email-code-login/orpc.gen').then(({ emailCodeLogin }) => ({ emailCodeLogin })),
   emailRegister: () =>
     import('./email-register/orpc.gen').then(({ emailRegister }) => ({ emailRegister })),
-  explore: () => import('./explore/orpc.gen').then(({ explore }) => ({ explore })),
   features: () => import('./features/orpc.gen').then(({ features }) => ({ features })),
   files: () => import('./files/orpc.gen').then(({ files }) => ({ files })),
   forgotPassword: () =>
     import('./forgot-password/orpc.gen').then(({ forgotPassword }) => ({ forgotPassword })),
   info: () => import('./info/orpc.gen').then(({ info }) => ({ info })),
   init: () => import('./init/orpc.gen').then(({ init }) => ({ init })),
-  installedApps: () =>
-    import('./installed-apps/orpc.gen').then(({ installedApps }) => ({ installedApps })),
   login: () => import('./login/orpc.gen').then(({ login }) => ({ login })),
   logout: () => import('./logout/orpc.gen').then(({ logout }) => ({ logout })),
   notification: () =>
@@ -57,7 +53,6 @@ export const contractLoaders = {
   tagBindings: () => import('./tag-bindings/orpc.gen').then(({ tagBindings }) => ({ tagBindings })),
   tags: () => import('./tags/orpc.gen').then(({ tags }) => ({ tags })),
   test: () => import('./test/orpc.gen').then(({ test }) => ({ test })),
-  trialApps: () => import('./trial-apps/orpc.gen').then(({ trialApps }) => ({ trialApps })),
   trialModels: () => import('./trial-models/orpc.gen').then(({ trialModels }) => ({ trialModels })),
   version: () => import('./version/orpc.gen').then(({ version }) => ({ version })),
   website: () => import('./website/orpc.gen').then(({ website }) => ({ website })),

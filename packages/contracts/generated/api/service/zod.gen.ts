@@ -14,95 +14,6 @@ export const zAgentChatRequestPayload = z.object({
 })
 
 /**
- * Annotation
- */
-export const zAnnotation = z.object({
-  answer: z.string().nullish(),
-  created_at: z.int().nullish(),
-  hit_count: z.int().nullish(),
-  id: z.string(),
-  question: z.string().nullish(),
-})
-
-/**
- * AnnotationCreatePayload
- */
-export const zAnnotationCreatePayload = z.object({
-  answer: z.string(),
-  question: z.string(),
-})
-
-/**
- * AnnotationJobStatusDetailResponse
- */
-export const zAnnotationJobStatusDetailResponse = z.object({
-  error_msg: z.string().optional().default(''),
-  job_id: z.string(),
-  job_status: z.union([z.enum(['completed', 'error', 'processing', 'waiting']), z.string()]),
-})
-
-/**
- * AnnotationJobStatusResponse
- */
-export const zAnnotationJobStatusResponse = z.object({
-  job_id: z.string(),
-  job_status: z.union([z.enum(['completed', 'error', 'processing', 'waiting']), z.string()]),
-})
-
-/**
- * AnnotationList
- */
-export const zAnnotationList = z.object({
-  data: z.array(zAnnotation),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
-
-/**
- * AnnotationListQuery
- */
-export const zAnnotationListQuery = z.object({
-  keyword: z.string().optional().default(''),
-  limit: z.int().gte(1).optional().default(20),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * AnnotationReplyActionPayload
- */
-export const zAnnotationReplyActionPayload = z.object({
-  embedding_model_name: z.string(),
-  embedding_provider_name: z.string(),
-  score_threshold: z.number(),
-})
-
-/**
- * AppFeedbackResponse
- */
-export const zAppFeedbackResponse = z.object({
-  app_id: z.string(),
-  content: z.string().nullish(),
-  conversation_id: z.string(),
-  created_at: z.string(),
-  from_account_id: z.string().nullish(),
-  from_end_user_id: z.string().nullish(),
-  from_source: z.string(),
-  id: z.string(),
-  message_id: z.string(),
-  rating: z.string(),
-  updated_at: z.string(),
-})
-
-/**
- * AppFeedbackListResponse
- */
-export const zAppFeedbackListResponse = z.object({
-  data: z.array(zAppFeedbackResponse),
-})
-
-/**
  * AppInfoResponse
  */
 export const zAppInfoResponse = z.object({
@@ -140,57 +51,6 @@ export const zAudioTranscriptResponse = z.object({
 export const zBinaryFileResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
-
-export const zChatOrAgentRequestPayloadWithUser = z.union([
-  z.object({
-    auto_generate_name: z.boolean().optional().default(true),
-    conversation_id: z.string().nullish(),
-    files: z
-      .array(
-        z.object({
-          transfer_method: z.enum(['local_file', 'remote_url']),
-          type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-          upload_file_id: z.string().optional(),
-          url: z.string().optional(),
-        }),
-      )
-      .nullish(),
-    inputs: z.record(z.string(), z.unknown()),
-    query: z.string(),
-    response_mode: z.enum(['blocking', 'streaming']).nullish(),
-    user: z.string(),
-    workflow_id: z.string().nullish(),
-  }),
-  z.object({
-    inputs: z.record(z.string(), z.unknown()).optional(),
-    query: z.string(),
-    response_mode: z.enum(['blocking', 'streaming']).optional().default('streaming'),
-    session_id: z.uuid().nullish(),
-    user: z.string(),
-  }),
-])
-
-/**
- * ChatRequestPayload
- */
-export const zChatRequestPayload = z.object({
-  auto_generate_name: z.boolean().optional().default(true),
-  conversation_id: z.string().nullish(),
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string(),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  workflow_id: z.string().nullish(),
-})
 
 /**
  * ChildChunkCreatePayload
@@ -248,45 +108,6 @@ export const zChildChunkUpdatePayload = z.object({
 })
 
 /**
- * CompletionRequestPayload
- */
-export const zCompletionRequestPayload = z.object({
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string().optional().default(''),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-})
-
-/**
- * CompletionRequestPayload
- */
-export const zCompletionRequestPayloadWithUser = z.object({
-  files: z
-    .array(
-      z.object({
-        transfer_method: z.enum(['local_file', 'remote_url']),
-        type: z.enum(['audio', 'custom', 'document', 'image', 'video']),
-        upload_file_id: z.string().optional(),
-        url: z.string().optional(),
-      }),
-    )
-    .nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string().optional().default(''),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  user: z.string(),
-})
-
-/**
  * Condition
  *
  * Condition detail
@@ -314,101 +135,6 @@ export const zCondition = z.object({
   ]),
   name: z.string(),
   value: z.union([z.string(), z.array(z.string()), z.number()]).nullish(),
-})
-
-/**
- * ConversationListQuery
- */
-export const zConversationListQuery = z.object({
-  last_id: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  sort_by: z
-    .enum(['-created_at', '-updated_at', 'created_at', 'updated_at'])
-    .optional()
-    .default('-updated_at'),
-})
-
-export const zConversationRenamePayload = z.intersection(
-  z.union([
-    z.object({
-      auto_generate: z.literal(true),
-      name: z.string().nullish(),
-    }),
-    z.object({
-      auto_generate: z.literal(false).optional().default(false),
-      name: z.string().regex(/.*\S.*/),
-    }),
-  ]),
-  z.object({
-    auto_generate: z.boolean().optional().default(false),
-    name: z.string().nullish(),
-  }),
-)
-
-export const zConversationRenamePayloadWithUser = z.intersection(
-  z.union([
-    z.object({
-      auto_generate: z.literal(true),
-      name: z.string().nullish(),
-      user: z.string().optional(),
-    }),
-    z.object({
-      auto_generate: z.literal(false).optional().default(false),
-      name: z.string().regex(/.*\S.*/),
-      user: z.string().optional(),
-    }),
-  ]),
-  z.object({
-    auto_generate: z.boolean().optional().default(false),
-    name: z.string().nullish(),
-    user: z.string().optional(),
-  }),
-)
-
-/**
- * ConversationVariableResponse
- */
-export const zConversationVariableResponse = z.object({
-  created_at: z.int().nullish(),
-  description: z.string().nullish(),
-  id: z.string(),
-  name: z.string(),
-  updated_at: z.int().nullish(),
-  value: z.string().nullish(),
-  value_type: z.string(),
-})
-
-/**
- * ConversationVariableInfiniteScrollPaginationResponse
- */
-export const zConversationVariableInfiniteScrollPaginationResponse = z.object({
-  data: z.array(zConversationVariableResponse),
-  has_more: z.boolean(),
-  limit: z.int(),
-})
-
-/**
- * ConversationVariableUpdatePayload
- */
-export const zConversationVariableUpdatePayload = z.object({
-  value: z.unknown(),
-})
-
-/**
- * ConversationVariableUpdatePayload
- */
-export const zConversationVariableUpdatePayloadWithUser = z.object({
-  user: z.string().optional(),
-  value: z.unknown(),
-})
-
-/**
- * ConversationVariablesQuery
- */
-export const zConversationVariablesQuery = z.object({
-  last_id: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  variable_name: z.string().min(1).max(255).nullish(),
 })
 
 /**
@@ -877,19 +603,6 @@ export const zEndUserDetail = z.object({
 })
 
 /**
- * ExecutionContentType
- */
-export const zExecutionContentType = z.enum(['human_input'])
-
-/**
- * FeedbackListQuery
- */
-export const zFeedbackListQuery = z.object({
-  limit: z.int().gte(1).lte(101).optional().default(20),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
  * FetchFrom
  *
  * Enum class for fetch from.
@@ -1014,22 +727,6 @@ export const zHitTestingResponse = z.object({
 })
 
 /**
- * HumanInputFormDefinition
- */
-export const zHumanInputFormDefinition = z.object({
-  actions: z.array(z.unknown()).optional(),
-  display_in_ui: z.boolean().optional().default(false),
-  expiration_time: z.int(),
-  form_content: z.string(),
-  form_id: z.string(),
-  form_token: z.string().nullish(),
-  inputs: z.array(z.unknown()).optional(),
-  node_id: z.string(),
-  node_title: z.string(),
-  resolved_default_values: z.record(z.string(), z.unknown()).optional(),
-})
-
-/**
  * I18nObject
  *
  * Model class for i18n object.
@@ -1050,53 +747,6 @@ export const zIndexInfoResponse = z.object({
 
 export const zJsonObject = z.record(z.string(), z.unknown())
 
-export const zJsonValue = z.unknown()
-
-/**
- * AgentThought
- */
-export const zAgentThought = z.object({
-  answer: z.string().nullish(),
-  chain_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  files: z.array(z.string()),
-  id: z.string(),
-  message_id: z.string(),
-  observation: z.string().nullish(),
-  position: z.int(),
-  thought: z.string().nullish(),
-  tool: z.string().nullish(),
-  tool_input: z.string().nullish(),
-  tool_labels: zJsonValue,
-})
-
-export const zJsonValueType = z.unknown()
-
-export const zJsonValue2 = z.unknown()
-
-/**
- * HumanInputFormSubmissionData
- */
-export const zHumanInputFormSubmissionData = z.object({
-  action_id: z.string(),
-  action_text: z.string(),
-  node_id: z.string(),
-  node_title: z.string(),
-  rendered_content: z.string(),
-  submitted_data: z.record(z.string(), zJsonValue2).nullish(),
-})
-
-/**
- * HumanInputContent
- */
-export const zHumanInputContent = z.object({
-  form_definition: zHumanInputFormDefinition.nullish(),
-  form_submission_data: zHumanInputFormSubmissionData.nullish(),
-  submitted: z.boolean(),
-  type: zExecutionContentType.optional().default('human_input'),
-  workflow_run_id: z.string(),
-})
-
 /**
  * KnowledgeTagResponse
  */
@@ -1111,47 +761,6 @@ export const zKnowledgeTagResponse = z.object({
  * KnowledgeTagListResponse
  */
 export const zKnowledgeTagListResponse = z.array(zKnowledgeTagResponse)
-
-/**
- * MessageFeedbackPayload
- */
-export const zMessageFeedbackPayload = z.object({
-  content: z.string().nullish(),
-  rating: z.enum(['dislike', 'like']).nullish(),
-})
-
-/**
- * MessageFeedbackPayload
- */
-export const zMessageFeedbackPayloadWithUser = z.object({
-  content: z.string().nullish(),
-  rating: z.enum(['dislike', 'like']).nullish(),
-  user: z.string(),
-})
-
-/**
- * MessageFile
- */
-export const zMessageFile = z.object({
-  belongs_to: z.string().nullish(),
-  filename: z.string(),
-  id: z.string(),
-  mime_type: z.string().nullish(),
-  size: z.int().nullish(),
-  transfer_method: z.string(),
-  type: z.string(),
-  upload_file_id: z.string().nullish(),
-  url: z.string().nullish(),
-})
-
-/**
- * MessageListQuery
- */
-export const zMessageListQuery = z.object({
-  conversation_id: z.string(),
-  first_id: z.string().nullish(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-})
 
 /**
  * MetadataArgs
@@ -1271,13 +880,6 @@ export const zModelType = z.enum([
 ])
 
 /**
- * ServiceApiUserPayload
- */
-export const zOptionalServiceApiUserPayload = z.object({
-  user: z.string().optional(),
-})
-
-/**
  * PermissionEnum
  *
  * Shared permission levels for resources (datasets, credentials, etc.)
@@ -1340,25 +942,11 @@ export const zProviderWithModelsListResponse = z.object({
 })
 
 /**
- * ServiceApiUserPayload
- */
-export const zRequiredServiceApiUserPayload = z.object({
-  user: z.string(),
-})
-
-/**
  * RerankingModel
  */
 export const zRerankingModel = z.object({
   reranking_model_name: z.string().nullish(),
   reranking_provider_name: z.string().nullish(),
-})
-
-/**
- * ResultResponse
- */
-export const zResultResponse = z.object({
-  result: z.string(),
 })
 
 /**
@@ -1370,29 +958,6 @@ export const zRetrievalMethod = z.enum([
   'keyword_search',
   'semantic_search',
 ])
-
-/**
- * RetrieverResource
- */
-export const zRetrieverResource = z.object({
-  content: z.string().nullish(),
-  created_at: z.int().nullish(),
-  data_source_type: z.string().nullish(),
-  dataset_id: z.string().nullish(),
-  dataset_name: z.string().nullish(),
-  document_id: z.string().nullish(),
-  document_name: z.string().nullish(),
-  hit_count: z.int().nullish(),
-  id: z.string().optional(),
-  index_node_hash: z.string().nullish(),
-  message_id: z.string().optional(),
-  position: z.int(),
-  score: z.number().nullish(),
-  segment_id: z.string().nullish(),
-  segment_position: z.int().nullish(),
-  summary: z.string().nullish(),
-  word_count: z.int().nullish(),
-})
 
 /**
  * SegmentAttachmentResponse
@@ -1542,84 +1107,9 @@ export const zProcessRule = z.object({
 })
 
 /**
- * SimpleConversation
- */
-export const zSimpleConversation = z.object({
-  created_at: z.int().nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValue),
-  introduction: z.string().nullish(),
-  name: z.string(),
-  status: z.string(),
-  updated_at: z.int().nullish(),
-})
-
-/**
- * ConversationInfiniteScrollPagination
- */
-export const zConversationInfiniteScrollPagination = z.object({
-  data: z.array(zSimpleConversation),
-  has_more: z.boolean(),
-  limit: z.int(),
-})
-
-/**
- * SimpleFeedback
- */
-export const zSimpleFeedback = z.object({
-  rating: z.string().nullish(),
-})
-
-/**
- * MessageListItem
- */
-export const zMessageListItem = z.object({
-  agent_thoughts: z.array(zAgentThought),
-  answer: z.string(),
-  answer_tokens: z.int().optional().default(0),
-  conversation_id: z.string(),
-  created_at: z.int().nullish(),
-  currency: z.string().nullish(),
-  error: z.string().nullish(),
-  extra_contents: z.array(zHumanInputContent),
-  feedback: zSimpleFeedback.nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValueType),
-  message_files: z.array(zMessageFile),
-  message_tokens: z.int().optional().default(0),
-  parent_message_id: z.string().nullish(),
-  provider_response_latency: z.number().optional().default(0),
-  query: z.string(),
-  retriever_resources: z.array(zRetrieverResource),
-  status: z.string(),
-  total_price: z
-    .string()
-    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
-    .nullish(),
-  total_tokens: z.int().readonly(),
-})
-
-/**
- * MessageInfiniteScrollPagination
- */
-export const zMessageInfiniteScrollPagination = z.object({
-  data: z.array(zMessageListItem),
-  has_more: z.boolean(),
-  limit: z.int(),
-})
-
-/**
  * SimpleResultResponse
  */
 export const zSimpleResultResponse = z.object({
-  result: z.string(),
-})
-
-/**
- * SimpleResultStringListResponse
- */
-export const zSimpleResultStringListResponse = z.object({
-  data: z.array(z.string()),
   result: z.string(),
 })
 
@@ -1916,43 +1406,6 @@ export const zHitTestingPayload = z.object({
 })
 
 /**
- * MessageListItem
- */
-export const zMessageListItemWritable = z.object({
-  agent_thoughts: z.array(zAgentThought),
-  answer: z.string(),
-  answer_tokens: z.int().optional().default(0),
-  conversation_id: z.string(),
-  created_at: z.int().nullish(),
-  currency: z.string().nullish(),
-  error: z.string().nullish(),
-  extra_contents: z.array(zHumanInputContent),
-  feedback: zSimpleFeedback.nullish(),
-  id: z.string(),
-  inputs: z.record(z.string(), zJsonValueType),
-  message_files: z.array(zMessageFile),
-  message_tokens: z.int().optional().default(0),
-  parent_message_id: z.string().nullish(),
-  provider_response_latency: z.number().optional().default(0),
-  query: z.string(),
-  retriever_resources: z.array(zRetrieverResource),
-  status: z.string(),
-  total_price: z
-    .string()
-    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
-    .nullish(),
-})
-
-/**
- * MessageInfiniteScrollPagination
- */
-export const zMessageInfiniteScrollPaginationWritable = z.object({
-  data: z.array(zMessageListItemWritable),
-  has_more: z.boolean(),
-  limit: z.int(),
-})
-
-/**
  * Site
  */
 export const zSiteWritable = z.object({
@@ -1977,76 +1430,6 @@ export const zSiteWritable = z.object({
  */
 export const zGetRootResponse = zIndexInfoResponse
 
-export const zGetAppFeedbacksQuery = z.object({
-  limit: z.int().gte(1).lte(101).optional().default(20),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * A list of application feedbacks.
- */
-export const zGetAppFeedbacksResponse = zAppFeedbackListResponse
-
-export const zPostAppsAnnotationReplyByActionBody = zAnnotationReplyActionPayload
-
-export const zPostAppsAnnotationReplyByActionPath = z.object({
-  action: z.enum(['disable', 'enable']),
-})
-
-/**
- * Annotation reply settings task initiated.
- */
-export const zPostAppsAnnotationReplyByActionResponse = zAnnotationJobStatusResponse
-
-export const zGetAppsAnnotationReplyByActionStatusByJobIdPath = z.object({
-  action: z.enum(['disable', 'enable']),
-  job_id: z.uuid(),
-})
-
-/**
- * Successfully retrieved task status.
- */
-export const zGetAppsAnnotationReplyByActionStatusByJobIdResponse =
-  zAnnotationJobStatusDetailResponse
-
-export const zGetAppsAnnotationsQuery = z.object({
-  keyword: z.string().optional().default(''),
-  limit: z.int().gte(1).optional().default(20),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * Successfully retrieved annotation list.
- */
-export const zGetAppsAnnotationsResponse = zAnnotationList
-
-export const zPostAppsAnnotationsBody = zAnnotationCreatePayload
-
-/**
- * Annotation created successfully.
- */
-export const zPostAppsAnnotationsResponse = zAnnotation
-
-export const zDeleteAppsAnnotationsByAnnotationIdPath = z.object({
-  annotation_id: z.uuid(),
-})
-
-/**
- * Annotation deleted successfully.
- */
-export const zDeleteAppsAnnotationsByAnnotationIdResponse = z.void()
-
-export const zPutAppsAnnotationsByAnnotationIdBody = zAnnotationCreatePayload
-
-export const zPutAppsAnnotationsByAnnotationIdPath = z.object({
-  annotation_id: z.uuid(),
-})
-
-/**
- * Annotation updated successfully.
- */
-export const zPutAppsAnnotationsByAnnotationIdResponse = zAnnotation
-
 export const zPostAudioToTextBody = z.object({
   file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
   user: z.string().optional(),
@@ -2057,114 +1440,10 @@ export const zPostAudioToTextBody = z.object({
  */
 export const zPostAudioToTextResponse = zAudioTranscriptResponse
 
-export const zPostChatMessagesBody = zChatOrAgentRequestPayloadWithUser
-
 /**
- * Successful response. The content type and structure depend on the `response_mode` parameter in the request.
- *
- * - If `response_mode` is `blocking`, returns `application/json` with a `ChatCompletionResponse` object.
- * - If `response_mode` is `streaming`, returns `text/event-stream` with a stream of Server-Sent Events.
+ * Message sent successfully
  */
 export const zPostChatMessagesResponse = z.record(z.string(), z.unknown())
-
-export const zPostChatMessagesByTaskIdStopBody = zRequiredServiceApiUserPayload
-
-export const zPostChatMessagesByTaskIdStopPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * Task stopped successfully
- */
-export const zPostChatMessagesByTaskIdStopResponse = zSimpleResultResponse
-
-export const zPostCompletionMessagesBody = zCompletionRequestPayloadWithUser
-
-/**
- * Successful response. The content type and structure depend on the `response_mode` parameter in the request.
- *
- * - If `response_mode` is `blocking`, returns `application/json` with a `CompletionResponse` object.
- * - If `response_mode` is `streaming`, returns `text/event-stream` with a stream of `ChunkCompletionEvent` objects.
- */
-export const zPostCompletionMessagesResponse = z.record(z.string(), z.unknown())
-
-export const zPostCompletionMessagesByTaskIdStopBody = zRequiredServiceApiUserPayload
-
-export const zPostCompletionMessagesByTaskIdStopPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * Task stopped successfully
- */
-export const zPostCompletionMessagesByTaskIdStopResponse = zSimpleResultResponse
-
-export const zGetConversationsQuery = z.object({
-  last_id: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  sort_by: z
-    .enum(['-created_at', '-updated_at', 'created_at', 'updated_at'])
-    .optional()
-    .default('-updated_at'),
-  user: z.string().optional(),
-})
-
-/**
- * Successfully retrieved conversations list.
- */
-export const zGetConversationsResponse = zConversationInfiniteScrollPagination
-
-export const zDeleteConversationsByCIdBody = zOptionalServiceApiUserPayload
-
-export const zDeleteConversationsByCIdPath = z.object({
-  c_id: z.uuid(),
-})
-
-/**
- * Conversation deleted successfully.
- */
-export const zDeleteConversationsByCIdResponse = z.void()
-
-export const zPostConversationsByCIdNameBody = zConversationRenamePayloadWithUser
-
-export const zPostConversationsByCIdNamePath = z.object({
-  c_id: z.uuid(),
-})
-
-/**
- * Conversation renamed successfully.
- */
-export const zPostConversationsByCIdNameResponse = zSimpleConversation
-
-export const zGetConversationsByCIdVariablesPath = z.object({
-  c_id: z.uuid(),
-})
-
-export const zGetConversationsByCIdVariablesQuery = z.object({
-  last_id: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  user: z.string().optional(),
-  variable_name: z.string().min(1).max(255).optional(),
-})
-
-/**
- * Successfully retrieved conversation variables.
- */
-export const zGetConversationsByCIdVariablesResponse =
-  zConversationVariableInfiniteScrollPaginationResponse
-
-export const zPutConversationsByCIdVariablesByVariableIdBody =
-  zConversationVariableUpdatePayloadWithUser
-
-export const zPutConversationsByCIdVariablesByVariableIdPath = z.object({
-  c_id: z.uuid(),
-  variable_id: z.uuid(),
-})
-
-/**
- * Variable updated successfully.
- */
-export const zPutConversationsByCIdVariablesByVariableIdResponse = zConversationVariableResponse
 
 export const zGetDatasetsQuery = z.object({
   include_all: z.boolean().optional().default(false),
@@ -2754,42 +2033,6 @@ export const zPostLoginBindingsByApiTokenIdByScopeSlugPath = z.object({
  * Success
  */
 export const zPostLoginBindingsByApiTokenIdByScopeSlugResponse = z.record(z.string(), z.unknown())
-
-export const zGetMessagesQuery = z.object({
-  conversation_id: z.string(),
-  first_id: z.string().optional(),
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  user: z.string().optional(),
-})
-
-/**
- * Successfully retrieved conversation history.
- */
-export const zGetMessagesResponse = zMessageInfiniteScrollPagination
-
-export const zPostMessagesByMessageIdFeedbacksBody = zMessageFeedbackPayloadWithUser
-
-export const zPostMessagesByMessageIdFeedbacksPath = z.object({
-  message_id: z.uuid(),
-})
-
-/**
- * Feedback submitted successfully
- */
-export const zPostMessagesByMessageIdFeedbacksResponse = zResultResponse
-
-export const zGetMessagesByMessageIdSuggestedPath = z.object({
-  message_id: z.uuid(),
-})
-
-export const zGetMessagesByMessageIdSuggestedQuery = z.object({
-  user: z.string(),
-})
-
-/**
- * Suggested questions retrieved successfully
- */
-export const zGetMessagesByMessageIdSuggestedResponse = zSimpleResultStringListResponse
 
 /**
  * Successfully retrieved application meta information.

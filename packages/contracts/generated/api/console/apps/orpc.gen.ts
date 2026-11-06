@@ -3,23 +3,10 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
-  zDeleteAppsByAppIdAnnotationsByAnnotationIdPath,
-  zDeleteAppsByAppIdAnnotationsByAnnotationIdResponse,
-  zDeleteAppsByAppIdAnnotationsPath,
-  zDeleteAppsByAppIdAnnotationsResponse,
-  zDeleteAppsByAppIdChatConversationsByConversationIdPath,
-  zDeleteAppsByAppIdChatConversationsByConversationIdResponse,
-  zDeleteAppsByAppIdCompletionConversationsByConversationIdPath,
-  zDeleteAppsByAppIdCompletionConversationsByConversationIdResponse,
   zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdPath,
   zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponse,
   zDeleteAppsByAppIdPath,
   zDeleteAppsByAppIdResponse,
-  zDeleteAppsByAppIdStarPath,
-  zDeleteAppsByAppIdStarResponse,
-  zDeleteAppsByAppIdTraceConfigPath,
-  zDeleteAppsByAppIdTraceConfigQuery,
-  zDeleteAppsByAppIdTraceConfigResponse,
   zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdPath,
   zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponse,
   zDeleteAppsByAppIdTriggersPluginByTriggerIdPath,
@@ -30,42 +17,9 @@ import {
   zDeleteAppsByAppIdTriggersWebhookByWebhookIdResponse,
   zDeleteAppsByResourceIdApiKeysByApiKeyIdPath,
   zDeleteAppsByResourceIdApiKeysByApiKeyIdResponse,
-  zGetAppsByAppIdAnnotationReplyByActionStatusByJobIdPath,
-  zGetAppsByAppIdAnnotationReplyByActionStatusByJobIdResponse,
-  zGetAppsByAppIdAnnotationsBatchImportStatusByJobIdPath,
-  zGetAppsByAppIdAnnotationsBatchImportStatusByJobIdResponse,
-  zGetAppsByAppIdAnnotationsByAnnotationIdHitHistoriesPath,
-  zGetAppsByAppIdAnnotationsByAnnotationIdHitHistoriesQuery,
-  zGetAppsByAppIdAnnotationsByAnnotationIdHitHistoriesResponse,
-  zGetAppsByAppIdAnnotationsCountPath,
-  zGetAppsByAppIdAnnotationsCountResponse,
-  zGetAppsByAppIdAnnotationSettingPath,
-  zGetAppsByAppIdAnnotationSettingResponse,
-  zGetAppsByAppIdAnnotationsExportPath,
-  zGetAppsByAppIdAnnotationsExportResponse,
-  zGetAppsByAppIdAnnotationsPath,
-  zGetAppsByAppIdAnnotationsQuery,
-  zGetAppsByAppIdAnnotationsResponse,
-  zGetAppsByAppIdChatConversationsByConversationIdPath,
-  zGetAppsByAppIdChatConversationsByConversationIdResponse,
-  zGetAppsByAppIdChatConversationsPath,
-  zGetAppsByAppIdChatConversationsQuery,
-  zGetAppsByAppIdChatConversationsResponse,
-  zGetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsPath,
-  zGetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponse,
-  zGetAppsByAppIdChatMessagesPath,
-  zGetAppsByAppIdChatMessagesQuery,
-  zGetAppsByAppIdChatMessagesResponse,
-  zGetAppsByAppIdCompletionConversationsByConversationIdPath,
-  zGetAppsByAppIdCompletionConversationsByConversationIdResponse,
-  zGetAppsByAppIdCompletionConversationsPath,
-  zGetAppsByAppIdCompletionConversationsQuery,
-  zGetAppsByAppIdCompletionConversationsResponse,
   zGetAppsByAppIdExportPath,
   zGetAppsByAppIdExportQuery,
   zGetAppsByAppIdExportResponse,
-  zGetAppsByAppIdMessagesByMessageIdPath,
-  zGetAppsByAppIdMessagesByMessageIdResponse,
   zGetAppsByAppIdOfflineLoginBindingsByBindingIdPath,
   zGetAppsByAppIdOfflineLoginBindingsByBindingIdResponse,
   zGetAppsByAppIdOfflineLoginBindingsEligibilityPath,
@@ -76,38 +30,6 @@ import {
   zGetAppsByAppIdResponse,
   zGetAppsByAppIdServerPath,
   zGetAppsByAppIdServerResponse,
-  zGetAppsByAppIdStatisticsAverageResponseTimePath,
-  zGetAppsByAppIdStatisticsAverageResponseTimeQuery,
-  zGetAppsByAppIdStatisticsAverageResponseTimeResponse,
-  zGetAppsByAppIdStatisticsAverageSessionInteractionsPath,
-  zGetAppsByAppIdStatisticsAverageSessionInteractionsQuery,
-  zGetAppsByAppIdStatisticsAverageSessionInteractionsResponse,
-  zGetAppsByAppIdStatisticsDailyConversationsPath,
-  zGetAppsByAppIdStatisticsDailyConversationsQuery,
-  zGetAppsByAppIdStatisticsDailyConversationsResponse,
-  zGetAppsByAppIdStatisticsDailyEndUsersPath,
-  zGetAppsByAppIdStatisticsDailyEndUsersQuery,
-  zGetAppsByAppIdStatisticsDailyEndUsersResponse,
-  zGetAppsByAppIdStatisticsDailyMessagesPath,
-  zGetAppsByAppIdStatisticsDailyMessagesQuery,
-  zGetAppsByAppIdStatisticsDailyMessagesResponse,
-  zGetAppsByAppIdStatisticsTokenCostsPath,
-  zGetAppsByAppIdStatisticsTokenCostsQuery,
-  zGetAppsByAppIdStatisticsTokenCostsResponse,
-  zGetAppsByAppIdStatisticsTokensPerSecondPath,
-  zGetAppsByAppIdStatisticsTokensPerSecondQuery,
-  zGetAppsByAppIdStatisticsTokensPerSecondResponse,
-  zGetAppsByAppIdStatisticsUserSatisfactionRatePath,
-  zGetAppsByAppIdStatisticsUserSatisfactionRateQuery,
-  zGetAppsByAppIdStatisticsUserSatisfactionRateResponse,
-  zGetAppsByAppIdTextToAudioVoicesPath,
-  zGetAppsByAppIdTextToAudioVoicesQuery,
-  zGetAppsByAppIdTextToAudioVoicesResponse,
-  zGetAppsByAppIdTraceConfigPath,
-  zGetAppsByAppIdTraceConfigQuery,
-  zGetAppsByAppIdTraceConfigResponse,
-  zGetAppsByAppIdTracePath,
-  zGetAppsByAppIdTraceResponse,
   zGetAppsByAppIdTriggerLoginBindingsByBindingIdPath,
   zGetAppsByAppIdTriggerLoginBindingsByBindingIdResponse,
   zGetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityPath,
@@ -121,50 +43,20 @@ import {
   zGetAppsByResourceIdApiKeysResponse,
   zGetAppsByServerIdServerRefreshPath,
   zGetAppsByServerIdServerRefreshResponse,
-  zGetAppsImportsByAppIdCheckDependenciesPath,
-  zGetAppsImportsByAppIdCheckDependenciesResponse,
   zGetAppsQuery,
   zGetAppsRecentQuery,
   zGetAppsRecentResponse,
   zGetAppsResponse,
-  zGetAppsStarredQuery,
-  zGetAppsStarredResponse,
-  zPatchAppsByAppIdTraceConfigBody,
-  zPatchAppsByAppIdTraceConfigPath,
-  zPatchAppsByAppIdTraceConfigResponse,
   zPostAppsBody,
-  zPostAppsByAppIdAnnotationReplyByActionBody,
-  zPostAppsByAppIdAnnotationReplyByActionPath,
-  zPostAppsByAppIdAnnotationReplyByActionResponse,
-  zPostAppsByAppIdAnnotationsBatchImportPath,
-  zPostAppsByAppIdAnnotationsBatchImportResponse,
-  zPostAppsByAppIdAnnotationsBody,
-  zPostAppsByAppIdAnnotationsByAnnotationIdBody,
-  zPostAppsByAppIdAnnotationsByAnnotationIdPath,
-  zPostAppsByAppIdAnnotationsByAnnotationIdResponse,
-  zPostAppsByAppIdAnnotationSettingsByAnnotationSettingIdBody,
-  zPostAppsByAppIdAnnotationSettingsByAnnotationSettingIdPath,
-  zPostAppsByAppIdAnnotationSettingsByAnnotationSettingIdResponse,
-  zPostAppsByAppIdAnnotationsPath,
-  zPostAppsByAppIdAnnotationsResponse,
   zPostAppsByAppIdApiEnableBody,
   zPostAppsByAppIdApiEnablePath,
   zPostAppsByAppIdApiEnableResponse,
-  zPostAppsByAppIdAudioToTextBody,
-  zPostAppsByAppIdAudioToTextPath,
-  zPostAppsByAppIdAudioToTextResponse,
   zPostAppsByAppIdCopyBody,
   zPostAppsByAppIdCopyPath,
   zPostAppsByAppIdCopyResponse,
-  zPostAppsByAppIdFeedbacksBody,
-  zPostAppsByAppIdFeedbacksPath,
-  zPostAppsByAppIdFeedbacksResponse,
   zPostAppsByAppIdIconBody,
   zPostAppsByAppIdIconPath,
   zPostAppsByAppIdIconResponse,
-  zPostAppsByAppIdModelConfigBody,
-  zPostAppsByAppIdModelConfigPath,
-  zPostAppsByAppIdModelConfigResponse,
   zPostAppsByAppIdNameBody,
   zPostAppsByAppIdNamePath,
   zPostAppsByAppIdNameResponse,
@@ -191,8 +83,6 @@ import {
   zPostAppsByAppIdOfflineLoginBindingsPreviewPath,
   zPostAppsByAppIdOfflineLoginBindingsPreviewResponse,
   zPostAppsByAppIdOfflineLoginBindingsResponse,
-  zPostAppsByAppIdPublishToCreatorsPlatformPath,
-  zPostAppsByAppIdPublishToCreatorsPlatformResponse,
   zPostAppsByAppIdServerBody,
   zPostAppsByAppIdServerPath,
   zPostAppsByAppIdServerResponse,
@@ -204,17 +94,6 @@ import {
   zPostAppsByAppIdSiteEnableResponse,
   zPostAppsByAppIdSitePath,
   zPostAppsByAppIdSiteResponse,
-  zPostAppsByAppIdStarPath,
-  zPostAppsByAppIdStarResponse,
-  zPostAppsByAppIdTextToAudioBody,
-  zPostAppsByAppIdTextToAudioPath,
-  zPostAppsByAppIdTextToAudioResponse,
-  zPostAppsByAppIdTraceBody,
-  zPostAppsByAppIdTraceConfigBody,
-  zPostAppsByAppIdTraceConfigPath,
-  zPostAppsByAppIdTraceConfigResponse,
-  zPostAppsByAppIdTracePath,
-  zPostAppsByAppIdTraceResponse,
   zPostAppsByAppIdTriggerEnableBody,
   zPostAppsByAppIdTriggerEnablePath,
   zPostAppsByAppIdTriggerEnableResponse,
@@ -248,10 +127,6 @@ import {
   zPostAppsByResourceIdApiKeysBody,
   zPostAppsByResourceIdApiKeysPath,
   zPostAppsByResourceIdApiKeysResponse,
-  zPostAppsImportsBody,
-  zPostAppsImportsByImportIdConfirmPath,
-  zPostAppsImportsByImportIdConfirmResponse,
-  zPostAppsImportsResponse,
   zPostAppsResponse,
   zPutAppsByAppIdBody,
   zPutAppsByAppIdPath,
@@ -270,67 +145,12 @@ import {
   zPutAppsByAppIdTriggersWebhookByWebhookIdResponse,
 } from './zod.gen'
 
-export const get = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsImportsByAppIdCheckDependencies',
-    path: '/apps/imports/{app_id}/check-dependencies',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsImportsByAppIdCheckDependenciesPath }))
-  .output(zGetAppsImportsByAppIdCheckDependenciesResponse)
-
-export const checkDependencies = {
-  get,
-}
-
-export const byAppId = {
-  checkDependencies,
-}
-
-export const post = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsImportsByImportIdConfirm',
-    path: '/apps/imports/{import_id}/confirm',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostAppsImportsByImportIdConfirmPath }))
-  .output(zPostAppsImportsByImportIdConfirmResponse)
-
-export const confirm = {
-  post,
-}
-
-export const byImportId = {
-  confirm,
-}
-
-export const post2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsImports',
-    path: '/apps/imports',
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPostAppsImportsBody }))
-  .output(zPostAppsImportsResponse)
-
-export const imports = {
-  post: post2,
-  byAppId,
-  byImportId,
-}
-
 /**
  * Return the lightweight app cards needed by the Explore home page
  *
  * Get recently modified apps for the home Continue Work section
  */
-export const get2 = oc
+export const get = oc
   .route({
     description: 'Get recently modified apps for the home Continue Work section',
     inputStructure: 'detailed',
@@ -344,334 +164,13 @@ export const get2 = oc
   .output(zGetAppsRecentResponse)
 
 export const recent = {
-  get: get2,
-}
-
-/**
- * Get applications starred by the current account
- */
-export const get3 = oc
-  .route({
-    description: 'Get applications starred by the current account',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsStarred',
-    path: '/apps/starred',
-    tags: ['console'],
-  })
-  .input(z.object({ query: zGetAppsStarredQuery.optional() }))
-  .output(zGetAppsStarredResponse)
-
-export const starred = {
-  get: get3,
-}
-
-/**
- * Get status of annotation reply action job
- */
-export const get4 = oc
-  .route({
-    description: 'Get status of annotation reply action job',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotationReplyByActionStatusByJobId',
-    path: '/apps/{app_id}/annotation-reply/{action}/status/{job_id}',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdAnnotationReplyByActionStatusByJobIdPath }))
-  .output(zGetAppsByAppIdAnnotationReplyByActionStatusByJobIdResponse)
-
-export const byJobId = {
-  get: get4,
-}
-
-export const status = {
-  byJobId,
-}
-
-/**
- * Enable or disable annotation reply for an app
- */
-export const post3 = oc
-  .route({
-    description: 'Enable or disable annotation reply for an app',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdAnnotationReplyByAction',
-    path: '/apps/{app_id}/annotation-reply/{action}',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostAppsByAppIdAnnotationReplyByActionBody,
-      params: zPostAppsByAppIdAnnotationReplyByActionPath,
-    }),
-  )
-  .output(zPostAppsByAppIdAnnotationReplyByActionResponse)
-
-export const byAction = {
-  post: post3,
-  status,
-}
-
-export const annotationReply = {
-  byAction,
-}
-
-/**
- * Get annotation settings for an app
- */
-export const get5 = oc
-  .route({
-    description: 'Get annotation settings for an app',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotationSetting',
-    path: '/apps/{app_id}/annotation-setting',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdAnnotationSettingPath }))
-  .output(zGetAppsByAppIdAnnotationSettingResponse)
-
-export const annotationSetting = {
-  get: get5,
-}
-
-/**
- * Update annotation settings for an app
- */
-export const post4 = oc
-  .route({
-    description: 'Update annotation settings for an app',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdAnnotationSettingsByAnnotationSettingId',
-    path: '/apps/{app_id}/annotation-settings/{annotation_setting_id}',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostAppsByAppIdAnnotationSettingsByAnnotationSettingIdBody,
-      params: zPostAppsByAppIdAnnotationSettingsByAnnotationSettingIdPath,
-    }),
-  )
-  .output(zPostAppsByAppIdAnnotationSettingsByAnnotationSettingIdResponse)
-
-export const byAnnotationSettingId = {
-  post: post4,
-}
-
-export const annotationSettings = {
-  byAnnotationSettingId,
-}
-
-/**
- * Batch import annotations from CSV file with rate limiting and security checks
- */
-export const post5 = oc
-  .route({
-    description: 'Batch import annotations from CSV file with rate limiting and security checks',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdAnnotationsBatchImport',
-    path: '/apps/{app_id}/annotations/batch-import',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostAppsByAppIdAnnotationsBatchImportPath }))
-  .output(zPostAppsByAppIdAnnotationsBatchImportResponse)
-
-export const batchImport = {
-  post: post5,
-}
-
-/**
- * Get status of batch import job
- */
-export const get6 = oc
-  .route({
-    description: 'Get status of batch import job',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotationsBatchImportStatusByJobId',
-    path: '/apps/{app_id}/annotations/batch-import-status/{job_id}',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdAnnotationsBatchImportStatusByJobIdPath }))
-  .output(zGetAppsByAppIdAnnotationsBatchImportStatusByJobIdResponse)
-
-export const byJobId2 = {
-  get: get6,
-}
-
-export const batchImportStatus = {
-  byJobId: byJobId2,
-}
-
-/**
- * Get count of message annotations for the app
- */
-export const get7 = oc
-  .route({
-    description: 'Get count of message annotations for the app',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotationsCount',
-    path: '/apps/{app_id}/annotations/count',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdAnnotationsCountPath }))
-  .output(zGetAppsByAppIdAnnotationsCountResponse)
-
-export const count = {
-  get: get7,
-}
-
-/**
- * Export all annotations for an app with CSV injection protection
- */
-export const get8 = oc
-  .route({
-    description: 'Export all annotations for an app with CSV injection protection',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotationsExport',
-    path: '/apps/{app_id}/annotations/export',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdAnnotationsExportPath }))
-  .output(zGetAppsByAppIdAnnotationsExportResponse)
-
-export const export_ = {
-  get: get8,
-}
-
-/**
- * Get hit histories for an annotation
- */
-export const get9 = oc
-  .route({
-    description: 'Get hit histories for an annotation',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotationsByAnnotationIdHitHistories',
-    path: '/apps/{app_id}/annotations/{annotation_id}/hit-histories',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdAnnotationsByAnnotationIdHitHistoriesPath,
-      query: zGetAppsByAppIdAnnotationsByAnnotationIdHitHistoriesQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdAnnotationsByAnnotationIdHitHistoriesResponse)
-
-export const hitHistories = {
-  get: get9,
-}
-
-export const delete_ = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'DELETE',
-    operationId: 'deleteAppsByAppIdAnnotationsByAnnotationId',
-    path: '/apps/{app_id}/annotations/{annotation_id}',
-    successStatus: 204,
-    tags: ['console'],
-  })
-  .input(z.object({ params: zDeleteAppsByAppIdAnnotationsByAnnotationIdPath }))
-  .output(zDeleteAppsByAppIdAnnotationsByAnnotationIdResponse)
-
-/**
- * Update or delete an annotation
- */
-export const post6 = oc
-  .route({
-    description: 'Update or delete an annotation',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdAnnotationsByAnnotationId',
-    path: '/apps/{app_id}/annotations/{annotation_id}',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostAppsByAppIdAnnotationsByAnnotationIdBody,
-      params: zPostAppsByAppIdAnnotationsByAnnotationIdPath,
-    }),
-  )
-  .output(zPostAppsByAppIdAnnotationsByAnnotationIdResponse)
-
-export const byAnnotationId = {
-  delete: delete_,
-  post: post6,
-  hitHistories,
-}
-
-export const delete2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'DELETE',
-    operationId: 'deleteAppsByAppIdAnnotations',
-    path: '/apps/{app_id}/annotations',
-    successStatus: 204,
-    tags: ['console'],
-  })
-  .input(z.object({ params: zDeleteAppsByAppIdAnnotationsPath }))
-  .output(zDeleteAppsByAppIdAnnotationsResponse)
-
-/**
- * Get annotations for an app with pagination
- */
-export const get10 = oc
-  .route({
-    description: 'Get annotations for an app with pagination',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdAnnotations',
-    path: '/apps/{app_id}/annotations',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdAnnotationsPath,
-      query: zGetAppsByAppIdAnnotationsQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdAnnotationsResponse)
-
-/**
- * Create a new annotation for an app
- */
-export const post7 = oc
-  .route({
-    description: 'Create a new annotation for an app',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdAnnotations',
-    path: '/apps/{app_id}/annotations',
-    successStatus: 201,
-    tags: ['console'],
-  })
-  .input(
-    z.object({ body: zPostAppsByAppIdAnnotationsBody, params: zPostAppsByAppIdAnnotationsPath }),
-  )
-  .output(zPostAppsByAppIdAnnotationsResponse)
-
-export const annotations = {
-  delete: delete2,
-  get: get10,
-  post: post7,
-  batchImport,
-  batchImportStatus,
-  count,
-  export: export_,
-  byAnnotationId,
+  get,
 }
 
 /**
  * Enable or disable app API
  */
-export const post8 = oc
+export const post = oc
   .route({
     description: 'Enable or disable app API',
     inputStructure: 'detailed',
@@ -684,195 +183,7 @@ export const post8 = oc
   .output(zPostAppsByAppIdApiEnableResponse)
 
 export const apiEnable = {
-  post: post8,
-}
-
-/**
- * Transcript audio to text for chat messages
- */
-export const post9 = oc
-  .route({
-    description: 'Transcript audio to text for chat messages',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdAudioToText',
-    path: '/apps/{app_id}/audio-to-text',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ body: zPostAppsByAppIdAudioToTextBody, params: zPostAppsByAppIdAudioToTextPath }),
-  )
-  .output(zPostAppsByAppIdAudioToTextResponse)
-
-export const audioToText = {
-  post: post9,
-}
-
-/**
- * Delete a chat conversation
- */
-export const delete3 = oc
-  .route({
-    description: 'Delete a chat conversation',
-    inputStructure: 'detailed',
-    method: 'DELETE',
-    operationId: 'deleteAppsByAppIdChatConversationsByConversationId',
-    path: '/apps/{app_id}/chat-conversations/{conversation_id}',
-    successStatus: 204,
-    tags: ['console'],
-  })
-  .input(z.object({ params: zDeleteAppsByAppIdChatConversationsByConversationIdPath }))
-  .output(zDeleteAppsByAppIdChatConversationsByConversationIdResponse)
-
-/**
- * Get chat conversation details
- */
-export const get11 = oc
-  .route({
-    description: 'Get chat conversation details',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdChatConversationsByConversationId',
-    path: '/apps/{app_id}/chat-conversations/{conversation_id}',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdChatConversationsByConversationIdPath }))
-  .output(zGetAppsByAppIdChatConversationsByConversationIdResponse)
-
-export const byConversationId = {
-  delete: delete3,
-  get: get11,
-}
-
-/**
- * Get chat conversations with pagination, filtering and summary
- */
-export const get12 = oc
-  .route({
-    description: 'Get chat conversations with pagination, filtering and summary',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdChatConversations',
-    path: '/apps/{app_id}/chat-conversations',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdChatConversationsPath,
-      query: zGetAppsByAppIdChatConversationsQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdChatConversationsResponse)
-
-export const chatConversations = {
-  get: get12,
-  byConversationId,
-}
-
-/**
- * Get suggested questions for a message
- */
-export const get13 = oc
-  .route({
-    description: 'Get suggested questions for a message',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdChatMessagesByMessageIdSuggestedQuestions',
-    path: '/apps/{app_id}/chat-messages/{message_id}/suggested-questions',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsPath }))
-  .output(zGetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponse)
-
-export const suggestedQuestions = {
-  get: get13,
-}
-
-export const byMessageId = {
-  suggestedQuestions,
-}
-
-/**
- * Get chat messages for a conversation with pagination
- */
-export const get14 = oc
-  .route({
-    description: 'Get chat messages for a conversation with pagination',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdChatMessages',
-    path: '/apps/{app_id}/chat-messages',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ params: zGetAppsByAppIdChatMessagesPath, query: zGetAppsByAppIdChatMessagesQuery }),
-  )
-  .output(zGetAppsByAppIdChatMessagesResponse)
-
-export const chatMessages = {
-  get: get14,
-  byMessageId,
-}
-
-/**
- * Delete a completion conversation
- */
-export const delete4 = oc
-  .route({
-    description: 'Delete a completion conversation',
-    inputStructure: 'detailed',
-    method: 'DELETE',
-    operationId: 'deleteAppsByAppIdCompletionConversationsByConversationId',
-    path: '/apps/{app_id}/completion-conversations/{conversation_id}',
-    successStatus: 204,
-    tags: ['console'],
-  })
-  .input(z.object({ params: zDeleteAppsByAppIdCompletionConversationsByConversationIdPath }))
-  .output(zDeleteAppsByAppIdCompletionConversationsByConversationIdResponse)
-
-/**
- * Get completion conversation details with messages
- */
-export const get15 = oc
-  .route({
-    description: 'Get completion conversation details with messages',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdCompletionConversationsByConversationId',
-    path: '/apps/{app_id}/completion-conversations/{conversation_id}',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdCompletionConversationsByConversationIdPath }))
-  .output(zGetAppsByAppIdCompletionConversationsByConversationIdResponse)
-
-export const byConversationId2 = {
-  delete: delete4,
-  get: get15,
-}
-
-/**
- * Get completion conversations with pagination and filtering
- */
-export const get16 = oc
-  .route({
-    description: 'Get completion conversations with pagination and filtering',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdCompletionConversations',
-    path: '/apps/{app_id}/completion-conversations',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdCompletionConversationsPath,
-      query: zGetAppsByAppIdCompletionConversationsQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdCompletionConversationsResponse)
-
-export const completionConversations = {
-  get: get16,
-  byConversationId: byConversationId2,
+  post,
 }
 
 /**
@@ -880,7 +191,7 @@ export const completionConversations = {
  *
  * Create a copy of an existing application
  */
-export const post10 = oc
+export const post2 = oc
   .route({
     description: 'Create a copy of an existing application',
     inputStructure: 'detailed',
@@ -895,7 +206,7 @@ export const post10 = oc
   .output(zPostAppsByAppIdCopyResponse)
 
 export const copy = {
-  post: post10,
+  post: post2,
 }
 
 /**
@@ -903,7 +214,7 @@ export const copy = {
  *
  * Export application configuration as DSL
  */
-export const get17 = oc
+export const get2 = oc
   .route({
     description: 'Export application configuration as DSL',
     inputStructure: 'detailed',
@@ -918,33 +229,14 @@ export const get17 = oc
   )
   .output(zGetAppsByAppIdExportResponse)
 
-export const export2 = {
-  get: get17,
-}
-
-/**
- * Create or update message feedback (like/dislike)
- */
-export const post11 = oc
-  .route({
-    description: 'Create or update message feedback (like/dislike)',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdFeedbacks',
-    path: '/apps/{app_id}/feedbacks',
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPostAppsByAppIdFeedbacksBody, params: zPostAppsByAppIdFeedbacksPath }))
-  .output(zPostAppsByAppIdFeedbacksResponse)
-
-export const feedbacks = {
-  post: post11,
+export const export_ = {
+  get: get2,
 }
 
 /**
  * Update application icon
  */
-export const post12 = oc
+export const post3 = oc
   .route({
     description: 'Update application icon',
     inputStructure: 'detailed',
@@ -957,60 +249,13 @@ export const post12 = oc
   .output(zPostAppsByAppIdIconResponse)
 
 export const icon = {
-  post: post12,
-}
-
-/**
- * Get message details by ID
- */
-export const get18 = oc
-  .route({
-    description: 'Get message details by ID',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdMessagesByMessageId',
-    path: '/apps/{app_id}/messages/{message_id}',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdMessagesByMessageIdPath }))
-  .output(zGetAppsByAppIdMessagesByMessageIdResponse)
-
-export const byMessageId2 = {
-  get: get18,
-}
-
-export const messages = {
-  byMessageId: byMessageId2,
-}
-
-/**
- * Modify the app model config and dataset joins in one request transaction
- *
- * Update application model configuration
- */
-export const post13 = oc
-  .route({
-    description: 'Update application model configuration',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdModelConfig',
-    path: '/apps/{app_id}/model-config',
-    summary: 'Modify the app model config and dataset joins in one request transaction',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ body: zPostAppsByAppIdModelConfigBody, params: zPostAppsByAppIdModelConfigPath }),
-  )
-  .output(zPostAppsByAppIdModelConfigResponse)
-
-export const modelConfig = {
-  post: post13,
+  post: post3,
 }
 
 /**
  * Check if app name is available
  */
-export const post14 = oc
+export const post4 = oc
   .route({
     description: 'Check if app name is available',
     inputStructure: 'detailed',
@@ -1023,13 +268,13 @@ export const post14 = oc
   .output(zPostAppsByAppIdNameResponse)
 
 export const name = {
-  post: post14,
+  post: post4,
 }
 
 /**
  * One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)
  */
-export const post15 = oc
+export const post5 = oc
   .route({
     description:
       'One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)',
@@ -1043,13 +288,13 @@ export const post15 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponse)
 
 export const serviceApi = {
-  post: post15,
+  post: post5,
 }
 
 /**
  * One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)
  */
-export const post16 = oc
+export const post6 = oc
   .route({
     description:
       'One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)',
@@ -1063,7 +308,7 @@ export const post16 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponse)
 
 export const triggers = {
-  post: post16,
+  post: post6,
 }
 
 export const bulkAuthorize = {
@@ -1074,7 +319,7 @@ export const bulkAuthorize = {
 /**
  * Two-step authorize step 2: consume preview_token → persist binding to PG
  */
-export const post17 = oc
+export const post7 = oc
   .route({
     description: 'Two-step authorize step 2: consume preview_token → persist binding to PG',
     inputStructure: 'detailed',
@@ -1091,14 +336,14 @@ export const post17 = oc
   )
   .output(zPostAppsByAppIdOfflineLoginBindingsConfirmResponse)
 
-export const confirm2 = {
-  post: post17,
+export const confirm = {
+  post: post7,
 }
 
 /**
  * List login-binding eligibility rows for Service API scope (PUBLISHED role)
  */
-export const get19 = oc
+export const get3 = oc
   .route({
     description: 'List login-binding eligibility rows for Service API scope (PUBLISHED role)',
     inputStructure: 'detailed',
@@ -1111,13 +356,13 @@ export const get19 = oc
   .output(zGetAppsByAppIdOfflineLoginBindingsEligibilityResponse)
 
 export const eligibility = {
-  get: get19,
+  get: get3,
 }
 
 /**
  * Two-step authorize step 1: capture → Redis short TTL, returns preview_token
  */
-export const post18 = oc
+export const post8 = oc
   .route({
     description: 'Two-step authorize step 1: capture → Redis short TTL, returns preview_token',
     inputStructure: 'detailed',
@@ -1135,10 +380,10 @@ export const post18 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsPreviewResponse)
 
 export const preview = {
-  post: post18,
+  post: post8,
 }
 
-export const post19 = oc
+export const post9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1155,13 +400,13 @@ export const post19 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponse)
 
 export const recapture = {
-  post: post19,
+  post: post9,
 }
 
 /**
  * Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
  */
-export const post20 = oc
+export const post10 = oc
   .route({
     description:
       'Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)',
@@ -1180,13 +425,13 @@ export const post20 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponse)
 
 export const recaptureConfirm = {
-  post: post20,
+  post: post10,
 }
 
 /**
  * Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
  */
-export const post21 = oc
+export const post11 = oc
   .route({
     description:
       'Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit',
@@ -1200,10 +445,10 @@ export const post21 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponse)
 
 export const recapturePreview = {
-  post: post21,
+  post: post11,
 }
 
-export const post22 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1215,10 +460,10 @@ export const post22 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponse)
 
 export const revoke = {
-  post: post22,
+  post: post12,
 }
 
-export const delete5 = oc
+export const delete_ = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -1229,7 +474,7 @@ export const delete5 = oc
   .input(z.object({ params: zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdPath }))
   .output(zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponse)
 
-export const get20 = oc
+export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1241,8 +486,8 @@ export const get20 = oc
   .output(zGetAppsByAppIdOfflineLoginBindingsByBindingIdResponse)
 
 export const byBindingId = {
-  delete: delete5,
-  get: get20,
+  delete: delete_,
+  get: get4,
   recapture,
   recaptureConfirm,
   recapturePreview,
@@ -1252,7 +497,7 @@ export const byBindingId = {
 /**
  * List bindings of Service API scope
  */
-export const get21 = oc
+export const get5 = oc
   .route({
     description: 'List bindings of Service API scope',
     inputStructure: 'detailed',
@@ -1267,7 +512,7 @@ export const get21 = oc
 /**
  * Capture a new Service API login binding (forward | exchange)
  */
-export const post23 = oc
+export const post13 = oc
   .route({
     description: 'Capture a new Service API login binding (forward | exchange)',
     inputStructure: 'detailed',
@@ -1285,38 +530,19 @@ export const post23 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsResponse)
 
 export const offlineLoginBindings = {
-  get: get21,
-  post: post23,
+  get: get5,
+  post: post13,
   bulkAuthorize,
-  confirm: confirm2,
+  confirm,
   eligibility,
   preview,
   byBindingId,
 }
 
 /**
- * Publish app to Creators Platform
- */
-export const post24 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdPublishToCreatorsPlatform',
-    path: '/apps/{app_id}/publish-to-creators-platform',
-    summary: 'Publish app to Creators Platform',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostAppsByAppIdPublishToCreatorsPlatformPath }))
-  .output(zPostAppsByAppIdPublishToCreatorsPlatformResponse)
-
-export const publishToCreatorsPlatform = {
-  post: post24,
-}
-
-/**
  * Get MCP server configuration for an application
  */
-export const get22 = oc
+export const get6 = oc
   .route({
     description: 'Get MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -1331,7 +557,7 @@ export const get22 = oc
 /**
  * Create MCP server configuration for an application
  */
-export const post25 = oc
+export const post14 = oc
   .route({
     description: 'Create MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -1360,15 +586,15 @@ export const put = oc
   .output(zPutAppsByAppIdServerResponse)
 
 export const server = {
-  get: get22,
-  post: post25,
+  get: get6,
+  post: post14,
   put,
 }
 
 /**
  * Reset access token for application site
  */
-export const post26 = oc
+export const post15 = oc
   .route({
     description: 'Reset access token for application site',
     inputStructure: 'detailed',
@@ -1381,13 +607,13 @@ export const post26 = oc
   .output(zPostAppsByAppIdSiteAccessTokenResetResponse)
 
 export const accessTokenReset = {
-  post: post26,
+  post: post15,
 }
 
 /**
  * Update application site configuration
  */
-export const post27 = oc
+export const post16 = oc
   .route({
     description: 'Update application site configuration',
     inputStructure: 'detailed',
@@ -1400,14 +626,14 @@ export const post27 = oc
   .output(zPostAppsByAppIdSiteResponse)
 
 export const site = {
-  post: post27,
+  post: post16,
   accessTokenReset,
 }
 
 /**
  * Enable or disable app site
  */
-export const post28 = oc
+export const post17 = oc
   .route({
     description: 'Enable or disable app site',
     inputStructure: 'detailed',
@@ -1420,424 +646,13 @@ export const post28 = oc
   .output(zPostAppsByAppIdSiteEnableResponse)
 
 export const siteEnable = {
-  post: post28,
-}
-
-/**
- * Remove the current account's star from an application
- */
-export const delete6 = oc
-  .route({
-    description: "Remove the current account's star from an application",
-    inputStructure: 'detailed',
-    method: 'DELETE',
-    operationId: 'deleteAppsByAppIdStar',
-    path: '/apps/{app_id}/star',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zDeleteAppsByAppIdStarPath }))
-  .output(zDeleteAppsByAppIdStarResponse)
-
-/**
- * Star an application for the current account
- */
-export const post29 = oc
-  .route({
-    description: 'Star an application for the current account',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdStar',
-    path: '/apps/{app_id}/star',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostAppsByAppIdStarPath }))
-  .output(zPostAppsByAppIdStarResponse)
-
-export const star = {
-  delete: delete6,
-  post: post29,
-}
-
-/**
- * Get average response time statistics for an application
- */
-export const get23 = oc
-  .route({
-    description: 'Get average response time statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsAverageResponseTime',
-    path: '/apps/{app_id}/statistics/average-response-time',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsAverageResponseTimePath,
-      query: zGetAppsByAppIdStatisticsAverageResponseTimeQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsAverageResponseTimeResponse)
-
-export const averageResponseTime = {
-  get: get23,
-}
-
-/**
- * Get average session interaction statistics for an application
- */
-export const get24 = oc
-  .route({
-    description: 'Get average session interaction statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsAverageSessionInteractions',
-    path: '/apps/{app_id}/statistics/average-session-interactions',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsAverageSessionInteractionsPath,
-      query: zGetAppsByAppIdStatisticsAverageSessionInteractionsQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsAverageSessionInteractionsResponse)
-
-export const averageSessionInteractions = {
-  get: get24,
-}
-
-/**
- * Get daily conversation statistics for an application
- */
-export const get25 = oc
-  .route({
-    description: 'Get daily conversation statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsDailyConversations',
-    path: '/apps/{app_id}/statistics/daily-conversations',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsDailyConversationsPath,
-      query: zGetAppsByAppIdStatisticsDailyConversationsQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsDailyConversationsResponse)
-
-export const dailyConversations = {
-  get: get25,
-}
-
-/**
- * Get daily terminal/end-user statistics for an application
- */
-export const get26 = oc
-  .route({
-    description: 'Get daily terminal/end-user statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsDailyEndUsers',
-    path: '/apps/{app_id}/statistics/daily-end-users',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsDailyEndUsersPath,
-      query: zGetAppsByAppIdStatisticsDailyEndUsersQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsDailyEndUsersResponse)
-
-export const dailyEndUsers = {
-  get: get26,
-}
-
-/**
- * Get daily message statistics for an application
- */
-export const get27 = oc
-  .route({
-    description: 'Get daily message statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsDailyMessages',
-    path: '/apps/{app_id}/statistics/daily-messages',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsDailyMessagesPath,
-      query: zGetAppsByAppIdStatisticsDailyMessagesQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsDailyMessagesResponse)
-
-export const dailyMessages = {
-  get: get27,
-}
-
-/**
- * Get daily token cost statistics for an application
- */
-export const get28 = oc
-  .route({
-    description: 'Get daily token cost statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsTokenCosts',
-    path: '/apps/{app_id}/statistics/token-costs',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsTokenCostsPath,
-      query: zGetAppsByAppIdStatisticsTokenCostsQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsTokenCostsResponse)
-
-export const tokenCosts = {
-  get: get28,
-}
-
-/**
- * Get tokens per second statistics for an application
- */
-export const get29 = oc
-  .route({
-    description: 'Get tokens per second statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsTokensPerSecond',
-    path: '/apps/{app_id}/statistics/tokens-per-second',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsTokensPerSecondPath,
-      query: zGetAppsByAppIdStatisticsTokensPerSecondQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsTokensPerSecondResponse)
-
-export const tokensPerSecond = {
-  get: get29,
-}
-
-/**
- * Get user satisfaction rate statistics for an application
- */
-export const get30 = oc
-  .route({
-    description: 'Get user satisfaction rate statistics for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdStatisticsUserSatisfactionRate',
-    path: '/apps/{app_id}/statistics/user-satisfaction-rate',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdStatisticsUserSatisfactionRatePath,
-      query: zGetAppsByAppIdStatisticsUserSatisfactionRateQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdStatisticsUserSatisfactionRateResponse)
-
-export const userSatisfactionRate = {
-  get: get30,
-}
-
-export const statistics = {
-  averageResponseTime,
-  averageSessionInteractions,
-  dailyConversations,
-  dailyEndUsers,
-  dailyMessages,
-  tokenCosts,
-  tokensPerSecond,
-  userSatisfactionRate,
-}
-
-/**
- * Get available TTS voices for a specific language
- */
-export const get31 = oc
-  .route({
-    description: 'Get available TTS voices for a specific language',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdTextToAudioVoices',
-    path: '/apps/{app_id}/text-to-audio/voices',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdTextToAudioVoicesPath,
-      query: zGetAppsByAppIdTextToAudioVoicesQuery,
-    }),
-  )
-  .output(zGetAppsByAppIdTextToAudioVoicesResponse)
-
-export const voices = {
-  get: get31,
-}
-
-/**
- * Convert text to speech for chat messages
- */
-export const post30 = oc
-  .route({
-    description: 'Convert text to speech for chat messages',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdTextToAudio',
-    path: '/apps/{app_id}/text-to-audio',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ body: zPostAppsByAppIdTextToAudioBody, params: zPostAppsByAppIdTextToAudioPath }),
-  )
-  .output(zPostAppsByAppIdTextToAudioResponse)
-
-export const textToAudio = {
-  post: post30,
-  voices,
-}
-
-/**
- * Get app trace
- *
- * Get app tracing configuration
- */
-export const get32 = oc
-  .route({
-    description: 'Get app tracing configuration',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdTrace',
-    path: '/apps/{app_id}/trace',
-    summary: 'Get app trace',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdTracePath }))
-  .output(zGetAppsByAppIdTraceResponse)
-
-/**
- * Update app tracing configuration
- */
-export const post31 = oc
-  .route({
-    description: 'Update app tracing configuration',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdTrace',
-    path: '/apps/{app_id}/trace',
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPostAppsByAppIdTraceBody, params: zPostAppsByAppIdTracePath }))
-  .output(zPostAppsByAppIdTraceResponse)
-
-export const trace = {
-  get: get32,
-  post: post31,
-}
-
-/**
- * Delete an existing trace app configuration
- *
- * Delete an existing tracing configuration for an application
- */
-export const delete7 = oc
-  .route({
-    description: 'Delete an existing tracing configuration for an application',
-    inputStructure: 'detailed',
-    method: 'DELETE',
-    operationId: 'deleteAppsByAppIdTraceConfig',
-    path: '/apps/{app_id}/trace-config',
-    successStatus: 204,
-    summary: 'Delete an existing trace app configuration',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zDeleteAppsByAppIdTraceConfigPath,
-      query: zDeleteAppsByAppIdTraceConfigQuery,
-    }),
-  )
-  .output(zDeleteAppsByAppIdTraceConfigResponse)
-
-/**
- * Get tracing configuration for an application
- */
-export const get33 = oc
-  .route({
-    description: 'Get tracing configuration for an application',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdTraceConfig',
-    path: '/apps/{app_id}/trace-config',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ params: zGetAppsByAppIdTraceConfigPath, query: zGetAppsByAppIdTraceConfigQuery }),
-  )
-  .output(zGetAppsByAppIdTraceConfigResponse)
-
-/**
- * Update an existing trace app configuration
- *
- * Update an existing tracing configuration for an application
- */
-export const patch = oc
-  .route({
-    description: 'Update an existing tracing configuration for an application',
-    inputStructure: 'detailed',
-    method: 'PATCH',
-    operationId: 'patchAppsByAppIdTraceConfig',
-    path: '/apps/{app_id}/trace-config',
-    summary: 'Update an existing trace app configuration',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ body: zPatchAppsByAppIdTraceConfigBody, params: zPatchAppsByAppIdTraceConfigPath }),
-  )
-  .output(zPatchAppsByAppIdTraceConfigResponse)
-
-/**
- * Create a new trace app configuration
- *
- * Create a new tracing configuration for an application
- */
-export const post32 = oc
-  .route({
-    description: 'Create a new tracing configuration for an application',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdTraceConfig',
-    path: '/apps/{app_id}/trace-config',
-    successStatus: 201,
-    summary: 'Create a new trace app configuration',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ body: zPostAppsByAppIdTraceConfigBody, params: zPostAppsByAppIdTraceConfigPath }),
-  )
-  .output(zPostAppsByAppIdTraceConfigResponse)
-
-export const traceConfig = {
-  delete: delete7,
-  get: get33,
-  patch,
-  post: post32,
+  post: post17,
 }
 
 /**
  * Enable or disable a trigger source
  */
-export const post33 = oc
+export const post18 = oc
   .route({
     description: 'Enable or disable a trigger source',
     inputStructure: 'detailed',
@@ -1855,10 +670,10 @@ export const post33 = oc
   .output(zPostAppsByAppIdTriggerEnableResponse)
 
 export const triggerEnable = {
-  post: post33,
+  post: post18,
 }
 
-export const post34 = oc
+export const post19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1875,13 +690,13 @@ export const post34 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponse)
 
 export const recapture2 = {
-  post: post34,
+  post: post19,
 }
 
 /**
  * Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
  */
-export const post35 = oc
+export const post20 = oc
   .route({
     description:
       'Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)',
@@ -1900,13 +715,13 @@ export const post35 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponse)
 
 export const recaptureConfirm2 = {
-  post: post35,
+  post: post20,
 }
 
 /**
  * Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
  */
-export const post36 = oc
+export const post21 = oc
   .route({
     description:
       'Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit',
@@ -1920,10 +735,10 @@ export const post36 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponse)
 
 export const recapturePreview2 = {
-  post: post36,
+  post: post21,
 }
 
-export const post37 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1935,10 +750,10 @@ export const post37 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponse)
 
 export const revoke2 = {
-  post: post37,
+  post: post22,
 }
 
-export const delete8 = oc
+export const delete2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -1949,7 +764,7 @@ export const delete8 = oc
   .input(z.object({ params: zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdPath }))
   .output(zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponse)
 
-export const get34 = oc
+export const get7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1961,8 +776,8 @@ export const get34 = oc
   .output(zGetAppsByAppIdTriggerLoginBindingsByBindingIdResponse)
 
 export const byBindingId2 = {
-  delete: delete8,
-  get: get34,
+  delete: delete2,
+  get: get7,
   recapture: recapture2,
   recaptureConfirm: recaptureConfirm2,
   recapturePreview: recapturePreview2,
@@ -1976,7 +791,7 @@ export const triggerLoginBindings = {
 /**
  * Unbind a plugin trigger (delete the AppTrigger row, keep the subscription)
  */
-export const delete9 = oc
+export const delete3 = oc
   .route({
     description: 'Unbind a plugin trigger (delete the AppTrigger row, keep the subscription)',
     inputStructure: 'detailed',
@@ -2010,14 +825,14 @@ export const put2 = oc
   .output(zPutAppsByAppIdTriggersPluginByTriggerIdResponse)
 
 export const byTriggerId = {
-  delete: delete9,
+  delete: delete3,
   put: put2,
 }
 
 /**
  * Bind an existing plugin subscription to the application as a trigger
  */
-export const post38 = oc
+export const post23 = oc
   .route({
     description: 'Bind an existing plugin subscription to the application as a trigger',
     inputStructure: 'detailed',
@@ -2036,14 +851,14 @@ export const post38 = oc
   .output(zPostAppsByAppIdTriggersPluginResponse)
 
 export const plugin = {
-  post: post38,
+  post: post23,
   byTriggerId,
 }
 
 /**
  * Delete a schedule trigger for an application
  */
-export const delete10 = oc
+export const delete4 = oc
   .route({
     description: 'Delete a schedule trigger for an application',
     inputStructure: 'detailed',
@@ -2077,14 +892,14 @@ export const put3 = oc
   .output(zPutAppsByAppIdTriggersScheduleByScheduleIdResponse)
 
 export const byScheduleId = {
-  delete: delete10,
+  delete: delete4,
   put: put3,
 }
 
 /**
  * Create a schedule trigger for an application
  */
-export const post39 = oc
+export const post24 = oc
   .route({
     description: 'Create a schedule trigger for an application',
     inputStructure: 'detailed',
@@ -2103,14 +918,14 @@ export const post39 = oc
   .output(zPostAppsByAppIdTriggersScheduleResponse)
 
 export const schedule = {
-  post: post39,
+  post: post24,
   byScheduleId,
 }
 
 /**
  * Delete a webhook trigger for an application
  */
-export const delete11 = oc
+export const delete5 = oc
   .route({
     description: 'Delete a webhook trigger for an application',
     inputStructure: 'detailed',
@@ -2144,14 +959,14 @@ export const put4 = oc
   .output(zPutAppsByAppIdTriggersWebhookByWebhookIdResponse)
 
 export const byWebhookId = {
-  delete: delete11,
+  delete: delete5,
   put: put4,
 }
 
 /**
  * Generate a webhook URL for an application
  */
-export const post40 = oc
+export const post25 = oc
   .route({
     description: 'Generate a webhook URL for an application',
     inputStructure: 'detailed',
@@ -2165,14 +980,14 @@ export const post40 = oc
   .output(zPostAppsByAppIdTriggersWebhookResponse)
 
 export const webhook = {
-  post: post40,
+  post: post25,
   byWebhookId,
 }
 
 /**
  * List login-binding eligibility rows for one trigger
  */
-export const get35 = oc
+export const get8 = oc
   .route({
     description: 'List login-binding eligibility rows for one trigger',
     inputStructure: 'detailed',
@@ -2185,13 +1000,13 @@ export const get35 = oc
   .output(zGetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponse)
 
 export const loginBindingEligibility = {
-  get: get35,
+  get: get8,
 }
 
 /**
  * Two-step authorize step 2: consume preview_token → persist binding to PG
  */
-export const post41 = oc
+export const post26 = oc
   .route({
     description: 'Two-step authorize step 2: consume preview_token → persist binding to PG',
     inputStructure: 'detailed',
@@ -2208,14 +1023,14 @@ export const post41 = oc
   )
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponse)
 
-export const confirm3 = {
-  post: post41,
+export const confirm2 = {
+  post: post26,
 }
 
 /**
  * Two-step authorize step 1: capture → Redis short TTL, returns preview_token
  */
-export const post42 = oc
+export const post27 = oc
   .route({
     description: 'Two-step authorize step 1: capture → Redis short TTL, returns preview_token',
     inputStructure: 'detailed',
@@ -2233,13 +1048,13 @@ export const post42 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse)
 
 export const preview2 = {
-  post: post42,
+  post: post27,
 }
 
 /**
  * List bindings owned by one trigger
  */
-export const get36 = oc
+export const get9 = oc
   .route({
     description: 'List bindings owned by one trigger',
     inputStructure: 'detailed',
@@ -2254,7 +1069,7 @@ export const get36 = oc
 /**
  * Capture a new login binding (forward | exchange)
  */
-export const post43 = oc
+export const post28 = oc
   .route({
     description: 'Capture a new login binding (forward | exchange)',
     inputStructure: 'detailed',
@@ -2272,9 +1087,9 @@ export const post43 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsResponse)
 
 export const loginBindings = {
-  get: get36,
-  post: post43,
-  confirm: confirm3,
+  get: get9,
+  post: post28,
+  confirm: confirm2,
   preview: preview2,
 }
 
@@ -2286,7 +1101,7 @@ export const byTriggerId2 = {
 /**
  * List all trigger sources for an application
  */
-export const get37 = oc
+export const get10 = oc
   .route({
     description: 'List all trigger sources for an application',
     inputStructure: 'detailed',
@@ -2299,7 +1114,7 @@ export const get37 = oc
   .output(zGetAppsByAppIdTriggersResponse)
 
 export const triggers2 = {
-  get: get37,
+  get: get10,
   plugin,
   schedule,
   webhook,
@@ -2311,7 +1126,7 @@ export const triggers2 = {
  *
  * Delete application
  */
-export const delete12 = oc
+export const delete6 = oc
   .route({
     description: 'Delete application',
     inputStructure: 'detailed',
@@ -2330,7 +1145,7 @@ export const delete12 = oc
  *
  * Get application details
  */
-export const get38 = oc
+export const get11 = oc
   .route({
     description: 'Get application details',
     inputStructure: 'detailed',
@@ -2361,36 +1176,19 @@ export const put5 = oc
   .input(z.object({ body: zPutAppsByAppIdBody, params: zPutAppsByAppIdPath }))
   .output(zPutAppsByAppIdResponse)
 
-export const byAppId2 = {
-  delete: delete12,
-  get: get38,
+export const byAppId = {
+  delete: delete6,
+  get: get11,
   put: put5,
-  annotationReply,
-  annotationSetting,
-  annotationSettings,
-  annotations,
   apiEnable,
-  audioToText,
-  chatConversations,
-  chatMessages,
-  completionConversations,
   copy,
-  export: export2,
-  feedbacks,
+  export: export_,
   icon,
-  messages,
-  modelConfig,
   name,
   offlineLoginBindings,
-  publishToCreatorsPlatform,
   server,
   site,
   siteEnable,
-  star,
-  statistics,
-  textToAudio,
-  trace,
-  traceConfig,
   triggerEnable,
   triggerLoginBindings,
   triggers: triggers2,
@@ -2401,7 +1199,7 @@ export const byAppId2 = {
  *
  * Delete an API key for an app
  */
-export const delete13 = oc
+export const delete7 = oc
   .route({
     description: 'Delete an API key for an app',
     inputStructure: 'detailed',
@@ -2416,7 +1214,7 @@ export const delete13 = oc
   .output(zDeleteAppsByResourceIdApiKeysByApiKeyIdResponse)
 
 export const byApiKeyId = {
-  delete: delete13,
+  delete: delete7,
 }
 
 /**
@@ -2428,7 +1226,7 @@ export const byApiKeyId = {
  * 默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只
  * ``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。
  */
-export const get39 = oc
+export const get12 = oc
   .route({
     description:
       'Get API keys for an app, optionally filtered by token type\n5: ``?type=`` 过滤)。\n\n默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只\n``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。',
@@ -2452,7 +1250,7 @@ export const get39 = oc
  *
  * Create a new API key for an app
  */
-export const post44 = oc
+export const post29 = oc
   .route({
     description: 'Create a new API key for an app',
     inputStructure: 'detailed',
@@ -2470,8 +1268,8 @@ export const post44 = oc
   .output(zPostAppsByResourceIdApiKeysResponse)
 
 export const apiKeys = {
-  get: get39,
-  post: post44,
+  get: get12,
+  post: post29,
   byApiKeyId,
 }
 
@@ -2482,7 +1280,7 @@ export const byResourceId = {
 /**
  * Refresh MCP server configuration and regenerate server code
  */
-export const get40 = oc
+export const get13 = oc
   .route({
     description: 'Refresh MCP server configuration and regenerate server code',
     inputStructure: 'detailed',
@@ -2495,7 +1293,7 @@ export const get40 = oc
   .output(zGetAppsByServerIdServerRefreshResponse)
 
 export const refresh = {
-  get: get40,
+  get: get13,
 }
 
 export const server2 = {
@@ -2511,7 +1309,7 @@ export const byServerId = {
  *
  * Get list of applications with pagination and filtering
  */
-export const get41 = oc
+export const get14 = oc
   .route({
     description: 'Get list of applications with pagination and filtering',
     inputStructure: 'detailed',
@@ -2529,7 +1327,7 @@ export const get41 = oc
  *
  * Create a new application
  */
-export const post45 = oc
+export const post30 = oc
   .route({
     description: 'Create a new application',
     inputStructure: 'detailed',
@@ -2544,12 +1342,10 @@ export const post45 = oc
   .output(zPostAppsResponse)
 
 export const apps = {
-  get: get41,
-  post: post45,
-  imports,
+  get: get14,
+  post: post30,
   recent,
-  starred,
-  byAppId: byAppId2,
+  byAppId,
   byResourceId,
   byServerId,
 }

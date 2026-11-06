@@ -60,7 +60,6 @@ type ActionsSectionProps = Pick<
   disabledFunctionButton: boolean
   disabledFunctionTooltip?: string
   handleEmbed: () => void
-  handleOpenInExplore: () => void
   handleOpenRunConfig?: (url: string) => void
   handlePublish: (params?: ModelAndParameter | PublishWorkflowParams) => Promise<void>
   published: boolean
@@ -258,7 +257,6 @@ export const PublisherActionsSection = ({
   disabledFunctionButton,
   disabledFunctionTooltip,
   handleEmbed,
-  handleOpenInExplore,
   handleOpenRunConfig,
   hasHumanInputNode = false,
   hasTriggerNode = false,
@@ -324,18 +322,6 @@ export const PublisherActionsSection = ({
           {t(($) => $['common.embedIntoSite'], { ns: 'workflow' })}
         </SuggestedAction>
       )}
-      <ActionTooltip disabled={disabledFunctionButton} tooltip={disabledFunctionTooltip}>
-        <SuggestedAction
-          className="flex-1"
-          onClick={() => {
-            if (publishedAt) handleOpenInExplore()
-          }}
-          disabled={disabledFunctionButton}
-          icon={<span className="i-ri-planet-line size-4" />}
-        >
-          {t(($) => $['common.openInExplore'], { ns: 'workflow' })}
-        </SuggestedAction>
-      </ActionTooltip>
       <ActionTooltip
         disabled={!publishedAt || missingStartNode}
         tooltip={

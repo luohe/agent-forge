@@ -14,83 +14,6 @@ export type AgentChatRequestPayload = {
   user: string
 }
 
-export type AgentThought = {
-  answer?: string | null
-  chain_id?: string | null
-  created_at?: number | null
-  files: Array<string>
-  id: string
-  message_id: string
-  observation?: string | null
-  position: number
-  thought?: string | null
-  tool?: string | null
-  tool_input?: string | null
-  tool_labels: JsonValue
-}
-
-export type Annotation = {
-  answer?: string | null
-  created_at?: number | null
-  hit_count?: number | null
-  id: string
-  question?: string | null
-}
-
-export type AnnotationCreatePayload = {
-  answer: string
-  question: string
-}
-
-export type AnnotationJobStatusDetailResponse = {
-  error_msg?: string
-  job_id: string
-  job_status: 'completed' | 'error' | 'processing' | 'waiting' | string
-}
-
-export type AnnotationJobStatusResponse = {
-  job_id: string
-  job_status: 'completed' | 'error' | 'processing' | 'waiting' | string
-}
-
-export type AnnotationList = {
-  data: Array<Annotation>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
-export type AnnotationListQuery = {
-  keyword?: string
-  limit?: number
-  page?: number
-}
-
-export type AnnotationReplyActionPayload = {
-  embedding_model_name: string
-  embedding_provider_name: string
-  score_threshold: number
-}
-
-export type AppFeedbackListResponse = {
-  data: Array<AppFeedbackResponse>
-}
-
-export type AppFeedbackResponse = {
-  app_id: string
-  content?: string | null
-  conversation_id: string
-  created_at: string
-  from_account_id?: string | null
-  from_end_user_id?: string | null
-  from_source: string
-  id: string
-  message_id: string
-  rating: string
-  updated_at: string
-}
-
 export type AppInfoResponse = {
   author_name: string | null
   description: string | null
@@ -112,51 +35,6 @@ export type AudioTranscriptResponse = {
 }
 
 export type BinaryFileResponse = Blob | File
-
-export type ChatOrAgentRequestPayloadWithUser =
-  | {
-      auto_generate_name?: boolean
-      conversation_id?: string | null
-      files?: Array<{
-        transfer_method: 'local_file' | 'remote_url'
-        type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-        upload_file_id?: string
-        url?: string
-      }> | null
-      inputs: {
-        [key: string]: unknown
-      }
-      query: string
-      response_mode?: 'blocking' | 'streaming' | null
-      user: string
-      workflow_id?: string | null
-    }
-  | {
-      inputs?: {
-        [key: string]: unknown
-      }
-      query: string
-      response_mode?: 'blocking' | 'streaming'
-      session_id?: string | null
-      user: string
-    }
-
-export type ChatRequestPayload = {
-  auto_generate_name?: boolean
-  conversation_id?: string | null
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query: string
-  response_mode?: 'blocking' | 'streaming' | null
-  workflow_id?: string | null
-}
 
 export type ChildChunkCreatePayload = {
   content: string
@@ -195,35 +73,6 @@ export type ChildChunkUpdatePayload = {
   content: string
 }
 
-export type CompletionRequestPayload = {
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query?: string
-  response_mode?: 'blocking' | 'streaming' | null
-}
-
-export type CompletionRequestPayloadWithUser = {
-  files?: Array<{
-    transfer_method: 'local_file' | 'remote_url'
-    type: 'audio' | 'custom' | 'document' | 'image' | 'video'
-    upload_file_id?: string
-    url?: string
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query?: string
-  response_mode?: 'blocking' | 'streaming' | null
-  user: string
-}
-
 export type Condition = {
   comparison_operator:
     | '<'
@@ -246,80 +95,6 @@ export type Condition = {
     | '≥'
   name: string
   value?: string | Array<string> | number | null
-}
-
-export type ConversationInfiniteScrollPagination = {
-  data: Array<SimpleConversation>
-  has_more: boolean
-  limit: number
-}
-
-export type ConversationListQuery = {
-  last_id?: string | null
-  limit?: number
-  sort_by?: '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
-}
-
-export type ConversationRenamePayload = (
-  | {
-      auto_generate: true
-      name?: string | null
-    }
-  | {
-      auto_generate?: false
-      name: string
-    }
-) & {
-  auto_generate?: boolean
-  name?: string | null
-}
-
-export type ConversationRenamePayloadWithUser = (
-  | {
-      auto_generate: true
-      name?: string | null
-      user?: string
-    }
-  | {
-      auto_generate?: false
-      name: string
-      user?: string
-    }
-) & {
-  auto_generate?: boolean
-  name?: string | null
-  user?: string
-}
-
-export type ConversationVariableInfiniteScrollPaginationResponse = {
-  data: Array<ConversationVariableResponse>
-  has_more: boolean
-  limit: number
-}
-
-export type ConversationVariableResponse = {
-  created_at?: number | null
-  description?: string | null
-  id: string
-  name: string
-  updated_at?: number | null
-  value?: string | null
-  value_type: string
-}
-
-export type ConversationVariableUpdatePayload = {
-  value: unknown
-}
-
-export type ConversationVariableUpdatePayloadWithUser = {
-  user?: string
-  value: unknown
-}
-
-export type ConversationVariablesQuery = {
-  last_id?: string | null
-  limit?: number
-  variable_name?: string | null
 }
 
 export type CustomConfigurationStatus = 'active' | 'no-configure'
@@ -768,13 +543,6 @@ export type EndUserDetail = {
   updated_at: string
 }
 
-export type ExecutionContentType = 'human_input'
-
-export type FeedbackListQuery = {
-  limit?: number
-  page?: number
-}
-
 export type FetchFrom = 'customizable-model' | 'predefined-model'
 
 export type FilePreviewQuery = {
@@ -878,40 +646,6 @@ export type HitTestingSegment = {
   word_count: number
 }
 
-export type HumanInputContent = {
-  form_definition?: HumanInputFormDefinition | null
-  form_submission_data?: HumanInputFormSubmissionData | null
-  submitted: boolean
-  type?: ExecutionContentType
-  workflow_run_id: string
-}
-
-export type HumanInputFormDefinition = {
-  actions?: Array<unknown>
-  display_in_ui?: boolean
-  expiration_time: number
-  form_content: string
-  form_id: string
-  form_token?: string | null
-  inputs?: Array<unknown>
-  node_id: string
-  node_title: string
-  resolved_default_values?: {
-    [key: string]: unknown
-  }
-}
-
-export type HumanInputFormSubmissionData = {
-  action_id: string
-  action_text: string
-  node_id: string
-  node_title: string
-  rendered_content: string
-  submitted_data?: {
-    [key: string]: JsonValue2
-  } | null
-}
-
 export type I18nObject = {
   en_US: string
   zh_Hans?: string | null
@@ -927,12 +661,6 @@ export type JsonObject = {
   [key: string]: unknown
 }
 
-export type JsonValue = unknown
-
-export type JsonValueType = unknown
-
-export type JsonValue2 = unknown
-
 export type KnowledgeTagListResponse = Array<KnowledgeTagResponse>
 
 export type KnowledgeTagResponse = {
@@ -940,66 +668,6 @@ export type KnowledgeTagResponse = {
   id: string
   name: string
   type: string
-}
-
-export type MessageFeedbackPayload = {
-  content?: string | null
-  rating?: 'dislike' | 'like' | null
-}
-
-export type MessageFeedbackPayloadWithUser = {
-  content?: string | null
-  rating?: 'dislike' | 'like' | null
-  user: string
-}
-
-export type MessageFile = {
-  belongs_to?: string | null
-  filename: string
-  id: string
-  mime_type?: string | null
-  size?: number | null
-  transfer_method: string
-  type: string
-  upload_file_id?: string | null
-  url?: string | null
-}
-
-export type MessageInfiniteScrollPagination = {
-  data: Array<MessageListItem>
-  has_more: boolean
-  limit: number
-}
-
-export type MessageListItem = {
-  agent_thoughts: Array<AgentThought>
-  answer: string
-  answer_tokens?: number
-  conversation_id: string
-  created_at?: number | null
-  currency?: string | null
-  error?: string | null
-  extra_contents: Array<HumanInputContent>
-  feedback?: SimpleFeedback | null
-  id: string
-  inputs: {
-    [key: string]: JsonValueType
-  }
-  message_files: Array<MessageFile>
-  message_tokens?: number
-  parent_message_id?: string | null
-  provider_response_latency?: number
-  query: string
-  retriever_resources: Array<RetrieverResource>
-  status: string
-  total_price?: string | null
-  readonly total_tokens: number
-}
-
-export type MessageListQuery = {
-  conversation_id: string
-  first_id?: string | null
-  limit?: number
 }
 
 export type MetadataArgs = {
@@ -1061,10 +729,6 @@ export type ModelStatus =
 
 export type ModelType = 'llm' | 'moderation' | 'rerank' | 'speech2text' | 'text-embedding' | 'tts'
 
-export type OptionalServiceApiUserPayload = {
-  user?: string
-}
-
 export type Parameters = {
   annotation_reply: JsonObject
   file_upload: JsonObject
@@ -1123,17 +787,9 @@ export type ProviderWithModelsResponse = {
   tenant_id: string
 }
 
-export type RequiredServiceApiUserPayload = {
-  user: string
-}
-
 export type RerankingModel = {
   reranking_model_name?: string | null
   reranking_provider_name?: string | null
-}
-
-export type ResultResponse = {
-  result: string
 }
 
 export type RetrievalMethod =
@@ -1152,26 +808,6 @@ export type RetrievalModel = {
   search_method: RetrievalMethod
   top_k: number
   weights?: WeightModel | null
-}
-
-export type RetrieverResource = {
-  content?: string | null
-  created_at?: number | null
-  data_source_type?: string | null
-  dataset_id?: string | null
-  dataset_name?: string | null
-  document_id?: string | null
-  document_name?: string | null
-  hit_count?: number | null
-  id?: string
-  index_node_hash?: string | null
-  message_id?: string
-  position: number
-  score?: number | null
-  segment_id?: string | null
-  segment_position?: number | null
-  summary?: string | null
-  word_count?: number | null
 }
 
 export type Rule = {
@@ -1277,28 +913,7 @@ export type Segmentation = {
   separator?: string
 }
 
-export type SimpleConversation = {
-  created_at?: number | null
-  id: string
-  inputs: {
-    [key: string]: JsonValue
-  }
-  introduction?: string | null
-  name: string
-  status: string
-  updated_at?: number | null
-}
-
-export type SimpleFeedback = {
-  rating?: string | null
-}
-
 export type SimpleResultResponse = {
-  result: string
-}
-
-export type SimpleResultStringListResponse = {
-  data: Array<string>
   result: string
 }
 
@@ -1393,36 +1008,6 @@ export type WeightVectorSetting = {
   vector_weight: number
 }
 
-export type MessageInfiniteScrollPaginationWritable = {
-  data: Array<MessageListItemWritable>
-  has_more: boolean
-  limit: number
-}
-
-export type MessageListItemWritable = {
-  agent_thoughts: Array<AgentThought>
-  answer: string
-  answer_tokens?: number
-  conversation_id: string
-  created_at?: number | null
-  currency?: string | null
-  error?: string | null
-  extra_contents: Array<HumanInputContent>
-  feedback?: SimpleFeedback | null
-  id: string
-  inputs: {
-    [key: string]: JsonValueType
-  }
-  message_files: Array<MessageFile>
-  message_tokens?: number
-  parent_message_id?: string | null
-  provider_response_latency?: number
-  query: string
-  retriever_resources: Array<RetrieverResource>
-  status: string
-  total_price?: string | null
-}
-
 export type SiteWritable = {
   chat_color_theme?: string | null
   chat_color_theme_inverted: boolean
@@ -1453,158 +1038,6 @@ export type GetRootResponses = {
 
 export type GetRootResponse = GetRootResponses[keyof GetRootResponses]
 
-export type GetAppFeedbacksData = {
-  body?: never
-  path?: never
-  query?: {
-    limit?: number
-    page?: number
-  }
-  url: '/app/feedbacks'
-}
-
-export type GetAppFeedbacksErrors = {
-  401: unknown
-  403: unknown
-}
-
-export type GetAppFeedbacksResponses = {
-  200: AppFeedbackListResponse
-}
-
-export type GetAppFeedbacksResponse = GetAppFeedbacksResponses[keyof GetAppFeedbacksResponses]
-
-export type PostAppsAnnotationReplyByActionData = {
-  body: AnnotationReplyActionPayload
-  path: {
-    action: 'disable' | 'enable'
-  }
-  query?: never
-  url: '/apps/annotation-reply/{action}'
-}
-
-export type PostAppsAnnotationReplyByActionErrors = {
-  401: unknown
-  403: unknown
-}
-
-export type PostAppsAnnotationReplyByActionResponses = {
-  200: AnnotationJobStatusResponse
-}
-
-export type PostAppsAnnotationReplyByActionResponse =
-  PostAppsAnnotationReplyByActionResponses[keyof PostAppsAnnotationReplyByActionResponses]
-
-export type GetAppsAnnotationReplyByActionStatusByJobIdData = {
-  body?: never
-  path: {
-    action: 'disable' | 'enable'
-    job_id: string
-  }
-  query?: never
-  url: '/apps/annotation-reply/{action}/status/{job_id}'
-}
-
-export type GetAppsAnnotationReplyByActionStatusByJobIdErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetAppsAnnotationReplyByActionStatusByJobIdResponses = {
-  200: AnnotationJobStatusDetailResponse
-}
-
-export type GetAppsAnnotationReplyByActionStatusByJobIdResponse =
-  GetAppsAnnotationReplyByActionStatusByJobIdResponses[keyof GetAppsAnnotationReplyByActionStatusByJobIdResponses]
-
-export type GetAppsAnnotationsData = {
-  body?: never
-  path?: never
-  query?: {
-    keyword?: string
-    limit?: number
-    page?: number
-  }
-  url: '/apps/annotations'
-}
-
-export type GetAppsAnnotationsErrors = {
-  401: unknown
-  403: unknown
-}
-
-export type GetAppsAnnotationsResponses = {
-  200: AnnotationList
-}
-
-export type GetAppsAnnotationsResponse =
-  GetAppsAnnotationsResponses[keyof GetAppsAnnotationsResponses]
-
-export type PostAppsAnnotationsData = {
-  body: AnnotationCreatePayload
-  path?: never
-  query?: never
-  url: '/apps/annotations'
-}
-
-export type PostAppsAnnotationsErrors = {
-  401: unknown
-  403: unknown
-}
-
-export type PostAppsAnnotationsResponses = {
-  201: Annotation
-}
-
-export type PostAppsAnnotationsResponse =
-  PostAppsAnnotationsResponses[keyof PostAppsAnnotationsResponses]
-
-export type DeleteAppsAnnotationsByAnnotationIdData = {
-  body?: never
-  path: {
-    annotation_id: string
-  }
-  query?: never
-  url: '/apps/annotations/{annotation_id}'
-}
-
-export type DeleteAppsAnnotationsByAnnotationIdErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type DeleteAppsAnnotationsByAnnotationIdResponses = {
-  204: void
-}
-
-export type DeleteAppsAnnotationsByAnnotationIdResponse =
-  DeleteAppsAnnotationsByAnnotationIdResponses[keyof DeleteAppsAnnotationsByAnnotationIdResponses]
-
-export type PutAppsAnnotationsByAnnotationIdData = {
-  body: AnnotationCreatePayload
-  path: {
-    annotation_id: string
-  }
-  query?: never
-  url: '/apps/annotations/{annotation_id}'
-}
-
-export type PutAppsAnnotationsByAnnotationIdErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PutAppsAnnotationsByAnnotationIdResponses = {
-  200: Annotation
-}
-
-export type PutAppsAnnotationsByAnnotationIdResponse =
-  PutAppsAnnotationsByAnnotationIdResponses[keyof PutAppsAnnotationsByAnnotationIdResponses]
-
 export type PostAudioToTextData = {
   body: {
     file: Blob | File
@@ -1631,7 +1064,7 @@ export type PostAudioToTextResponses = {
 export type PostAudioToTextResponse = PostAudioToTextResponses[keyof PostAudioToTextResponses]
 
 export type PostChatMessagesData = {
-  body: ChatOrAgentRequestPayloadWithUser
+  body?: never
   path?: never
   query?: never
   url: '/chat-messages'
@@ -1653,200 +1086,6 @@ export type PostChatMessagesResponses = {
 }
 
 export type PostChatMessagesResponse = PostChatMessagesResponses[keyof PostChatMessagesResponses]
-
-export type PostChatMessagesByTaskIdStopData = {
-  body: RequiredServiceApiUserPayload
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/chat-messages/{task_id}/stop'
-}
-
-export type PostChatMessagesByTaskIdStopErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PostChatMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostChatMessagesByTaskIdStopResponse =
-  PostChatMessagesByTaskIdStopResponses[keyof PostChatMessagesByTaskIdStopResponses]
-
-export type PostCompletionMessagesData = {
-  body: CompletionRequestPayloadWithUser
-  path?: never
-  query?: never
-  url: '/completion-messages'
-}
-
-export type PostCompletionMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  429: unknown
-  500: unknown
-}
-
-export type PostCompletionMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostCompletionMessagesResponse =
-  PostCompletionMessagesResponses[keyof PostCompletionMessagesResponses]
-
-export type PostCompletionMessagesByTaskIdStopData = {
-  body: RequiredServiceApiUserPayload
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/completion-messages/{task_id}/stop'
-}
-
-export type PostCompletionMessagesByTaskIdStopErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PostCompletionMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostCompletionMessagesByTaskIdStopResponse =
-  PostCompletionMessagesByTaskIdStopResponses[keyof PostCompletionMessagesByTaskIdStopResponses]
-
-export type GetConversationsData = {
-  body?: never
-  path?: never
-  query?: {
-    last_id?: string
-    limit?: number
-    sort_by?: '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
-    user?: string
-  }
-  url: '/conversations'
-}
-
-export type GetConversationsErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetConversationsResponses = {
-  200: ConversationInfiniteScrollPagination
-}
-
-export type GetConversationsResponse = GetConversationsResponses[keyof GetConversationsResponses]
-
-export type DeleteConversationsByCIdData = {
-  body: OptionalServiceApiUserPayload
-  path: {
-    c_id: string
-  }
-  query?: never
-  url: '/conversations/{c_id}'
-}
-
-export type DeleteConversationsByCIdErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type DeleteConversationsByCIdResponses = {
-  204: void
-}
-
-export type DeleteConversationsByCIdResponse =
-  DeleteConversationsByCIdResponses[keyof DeleteConversationsByCIdResponses]
-
-export type PostConversationsByCIdNameData = {
-  body: ConversationRenamePayloadWithUser
-  path: {
-    c_id: string
-  }
-  query?: never
-  url: '/conversations/{c_id}/name'
-}
-
-export type PostConversationsByCIdNameErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PostConversationsByCIdNameResponses = {
-  200: SimpleConversation
-}
-
-export type PostConversationsByCIdNameResponse =
-  PostConversationsByCIdNameResponses[keyof PostConversationsByCIdNameResponses]
-
-export type GetConversationsByCIdVariablesData = {
-  body?: never
-  path: {
-    c_id: string
-  }
-  query?: {
-    last_id?: string
-    limit?: number
-    user?: string
-    variable_name?: string
-  }
-  url: '/conversations/{c_id}/variables'
-}
-
-export type GetConversationsByCIdVariablesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetConversationsByCIdVariablesResponses = {
-  200: ConversationVariableInfiniteScrollPaginationResponse
-}
-
-export type GetConversationsByCIdVariablesResponse =
-  GetConversationsByCIdVariablesResponses[keyof GetConversationsByCIdVariablesResponses]
-
-export type PutConversationsByCIdVariablesByVariableIdData = {
-  body: ConversationVariableUpdatePayloadWithUser
-  path: {
-    c_id: string
-    variable_id: string
-  }
-  query?: never
-  url: '/conversations/{c_id}/variables/{variable_id}'
-}
-
-export type PutConversationsByCIdVariablesByVariableIdErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PutConversationsByCIdVariablesByVariableIdResponses = {
-  200: ConversationVariableResponse
-}
-
-export type PutConversationsByCIdVariablesByVariableIdResponse =
-  PutConversationsByCIdVariablesByVariableIdResponses[keyof PutConversationsByCIdVariablesByVariableIdResponses]
 
 export type GetDatasetsData = {
   body?: never
@@ -3035,79 +2274,6 @@ export type PostLoginBindingsByApiTokenIdByScopeSlugResponses = {
 
 export type PostLoginBindingsByApiTokenIdByScopeSlugResponse =
   PostLoginBindingsByApiTokenIdByScopeSlugResponses[keyof PostLoginBindingsByApiTokenIdByScopeSlugResponses]
-
-export type GetMessagesData = {
-  body?: never
-  path?: never
-  query: {
-    conversation_id: string
-    first_id?: string
-    limit?: number
-    user?: string
-  }
-  url: '/messages'
-}
-
-export type GetMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type GetMessagesResponses = {
-  200: MessageInfiniteScrollPagination
-}
-
-export type GetMessagesResponse = GetMessagesResponses[keyof GetMessagesResponses]
-
-export type PostMessagesByMessageIdFeedbacksData = {
-  body: MessageFeedbackPayloadWithUser
-  path: {
-    message_id: string
-  }
-  query?: never
-  url: '/messages/{message_id}/feedbacks'
-}
-
-export type PostMessagesByMessageIdFeedbacksErrors = {
-  401: unknown
-  403: unknown
-  404: unknown
-}
-
-export type PostMessagesByMessageIdFeedbacksResponses = {
-  200: ResultResponse
-}
-
-export type PostMessagesByMessageIdFeedbacksResponse =
-  PostMessagesByMessageIdFeedbacksResponses[keyof PostMessagesByMessageIdFeedbacksResponses]
-
-export type GetMessagesByMessageIdSuggestedData = {
-  body?: never
-  path: {
-    message_id: string
-  }
-  query: {
-    user: string
-  }
-  url: '/messages/{message_id}/suggested'
-}
-
-export type GetMessagesByMessageIdSuggestedErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type GetMessagesByMessageIdSuggestedResponses = {
-  200: SimpleResultStringListResponse
-}
-
-export type GetMessagesByMessageIdSuggestedResponse =
-  GetMessagesByMessageIdSuggestedResponses[keyof GetMessagesByMessageIdSuggestedResponses]
 
 export type GetMetaData = {
   body?: never

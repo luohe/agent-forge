@@ -10,24 +10,8 @@ import type {
 } from '@/models/log'
 import { useQuery } from '@tanstack/react-query'
 import { get } from './base'
-import { consoleClient } from './client'
 
 const NAME_SPACE = 'log'
-
-// ============ Annotations Count ============
-
-export const useAnnotationsCount = (appId: string) => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'annotations-count', appId],
-    queryFn: () =>
-      consoleClient.apps.byAppId.annotations.count.get({
-        params: {
-          app_id: appId,
-        },
-      }),
-    enabled: !!appId,
-  })
-}
 
 // ============ Chat Conversations ============
 
