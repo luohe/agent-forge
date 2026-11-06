@@ -1,6 +1,5 @@
 import type {
   DataSourceAuth,
-  DataSourceCredential,
 } from '@/app/components/header/account-setting/data-source-page-new/types'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { get } from './base'
@@ -43,21 +42,6 @@ export const useGetDataSourceOAuthUrl = (provider: string) => {
         context_id: string
       }>(`/oauth/plugin/${provider}/datasource/get-authorization-url?credential_id=${credentialId}`)
     },
-  })
-}
-
-export const useGetDataSourceAuth = ({
-  pluginId,
-  provider,
-}: {
-  pluginId: string
-  provider: string
-}) => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'specific-data-source', pluginId, provider],
-    queryFn: () =>
-      get<{ result: DataSourceCredential[] }>(`/auth/plugin/datasource/${pluginId}/${provider}`),
-    retry: 0,
   })
 }
 

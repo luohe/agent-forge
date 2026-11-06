@@ -2,9 +2,8 @@ import type { PluginInstallationItemResponse } from '@dify/contracts/api/console
 import type {
   PluginInfoFromMarketPlace,
   PluginsFromMarketplaceByInfoResponse,
-  PluginsFromMarketplaceResponse,
 } from '@dify/contracts/marketplace'
-import type { MutateOptions, QueryClient, QueryOptions } from '@tanstack/react-query'
+import type { MutateOptions, QueryClient } from '@tanstack/react-query'
 import type {
   FormOption,
   ModelProvider,
@@ -576,19 +575,6 @@ const useRecommendedMarketplacePlugins = ({
 export const useFeaturedToolsRecommendations = (enabled: boolean, limit = 15) => {
   const { data: plugins = [], isLoading } = useRecommendedMarketplacePlugins({
     collection: '__recommended-plugins-tools',
-    enabled,
-    limit,
-  })
-
-  return {
-    plugins,
-    isLoading,
-  }
-}
-
-export const useFeaturedTriggersRecommendations = (enabled: boolean, limit = 15) => {
-  const { data: plugins = [], isLoading } = useRecommendedMarketplacePlugins({
-    collection: '__recommended-plugins-triggers',
     enabled,
     limit,
   })
@@ -1245,24 +1231,6 @@ export const useRemoveAutoUpgrade = () => {
         queryKey: pluginAutoUpgradeSettingsQueryKey(payload.category),
       })
     },
-  })
-}
-
-export const useFetchPluginsInMarketPlaceByIds = (
-  unique_identifiers: string[],
-  options?: QueryOptions<{ data: PluginsFromMarketplaceResponse }>,
-) => {
-  return useQuery({
-    ...options,
-    queryKey: [NAME_SPACE, 'fetchPluginsInMarketPlaceByIds', unique_identifiers],
-    queryFn: () =>
-      postMarketplace<{ data: PluginsFromMarketplaceResponse }>('/plugins/identifier/batch', {
-        body: {
-          unique_identifiers,
-        },
-      }),
-    enabled: unique_identifiers?.filter((i) => !!i).length > 0,
-    retry: 0,
   })
 }
 

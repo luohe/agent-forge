@@ -5,8 +5,6 @@ import type {
   ChunkingMode,
   CrawlOptions,
   CrawlResultItem,
-  CreateDatasetReq,
-  CreateDatasetResponse,
   CreateDocumentReq,
   createDocumentResponse,
   CustomFile,
@@ -240,30 +238,6 @@ export const useFetchDefaultProcessRule = (
   return useMutation({
     mutationFn: async (url: string) => {
       return fetchDefaultProcessRule({ url })
-    },
-    ...mutationOptions,
-  })
-}
-
-export const useCreatePipelineDataset = (
-  mutationOptions: MutationOptions<CreateDatasetResponse, Error> = {},
-) => {
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'create-pipeline-empty-dataset'],
-    mutationFn: () => {
-      return post<CreateDatasetResponse>('/rag/pipeline/empty-dataset')
-    },
-    ...mutationOptions,
-  })
-}
-
-export const useCreatePipelineDatasetFromCustomized = (
-  mutationOptions: MutationOptions<CreateDatasetResponse, Error, CreateDatasetReq> = {},
-) => {
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'create-pipeline-dataset'],
-    mutationFn: (req: CreateDatasetReq) => {
-      return post<CreateDatasetResponse>('/rag/pipeline/dataset', { body: req })
     },
     ...mutationOptions,
   })

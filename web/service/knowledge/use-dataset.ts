@@ -9,8 +9,6 @@ import type {
   ExternalAPIListResponse,
   FetchDatasetsParams,
   HitTestingRecordsResponse,
-  IndexingStatusBatchRequest,
-  IndexingStatusBatchResponse,
   ProcessRuleResponse,
   RelatedAppResponse,
 } from '@/models/datasets'
@@ -123,19 +121,6 @@ export const useDatasetRelatedApps = (datasetId: string, options?: { enabled?: b
     queryKey: [NAME_SPACE, 'related-apps', datasetId],
     queryFn: () => get<RelatedAppResponse>(`/datasets/${datasetId}/related-apps`),
     enabled: options?.enabled ?? !!datasetId,
-  })
-}
-
-export const useIndexingStatusBatch = (
-  params: IndexingStatusBatchRequest,
-  mutationOptions: MutationOptions<IndexingStatusBatchResponse, Error> = {},
-) => {
-  const { datasetId, batchId } = params
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'indexing-status-batch', datasetId, batchId],
-    mutationFn: () =>
-      get<IndexingStatusBatchResponse>(`/datasets/${datasetId}/batch/${batchId}/indexing-status`),
-    ...mutationOptions,
   })
 }
 

@@ -11,8 +11,6 @@ import type {
   CommonResponse,
   FileUploadConfigResponse,
   Member,
-  StructuredOutputRulesRequestBody,
-  StructuredOutputRulesResponse,
 } from '@/models/common'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -24,7 +22,6 @@ const NAME_SPACE = 'common'
 export const commonQueryKeys = {
   fileUploadConfig: [NAME_SPACE, 'file-upload-config'] as const,
   members: [NAME_SPACE, 'members'] as const,
-  filePreview: (fileID: string) => [NAME_SPACE, 'file-preview', fileID] as const,
   schemaDefinitions: [NAME_SPACE, 'schema-type-definitions'] as const,
   modelProviders: [NAME_SPACE, 'model-providers'] as const,
   modelList: (type: ModelTypeEnum) => [NAME_SPACE, 'model-list', type] as const,
@@ -55,15 +52,6 @@ export const useFileUploadConfig = () => {
   return useQuery<FileUploadConfigResponse>({
     queryKey: commonQueryKeys.fileUploadConfig,
     queryFn: () => get<FileUploadConfigResponse>('/files/upload'),
-  })
-}
-
-export const useGenerateStructuredOutputRules = () => {
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'generate-structured-output-rules'],
-    mutationFn: (body: StructuredOutputRulesRequestBody) => {
-      return post<StructuredOutputRulesResponse>('/rule-structured-output-generate', { body })
-    },
   })
 }
 
@@ -125,18 +113,6 @@ export const useMembers = (language?: AccessControlTemplateLanguage) => {
           language,
         },
       }),
-  })
-}
-
-type FilePreviewResponse = {
-  content: string
-}
-
-export const useFilePreview = (fileID: string) => {
-  return useQuery<FilePreviewResponse>({
-    queryKey: commonQueryKeys.filePreview(fileID),
-    queryFn: () => get<FilePreviewResponse>(`/files/${fileID}/preview`),
-    enabled: !!fileID,
   })
 }
 

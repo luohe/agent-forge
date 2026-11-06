@@ -450,13 +450,3 @@ export const fetchInstalledAppMeta = (appId: string) => {
     })
     .then(normalizeAppMeta)
 }
-
-export const fetchBanners = (language?: string) => {
-  if (!language) return consoleClient.explore.banners.get({}).then(normalizeBannersResponse)
-
-  return consoleClient.explore.banners
-    .get({
-      query: { language },
-    })
-    .then(normalizeBannersResponse)
-}

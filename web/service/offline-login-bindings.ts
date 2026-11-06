@@ -1,13 +1,11 @@
 import type {
   OfflineLoginBindingConfirmPayload,
-  OfflineLoginBindingCreatePayload,
   OfflineLoginBindingEligibilityListResponse,
   OfflineLoginBindingEntity,
   OfflineLoginBindingErrorCode,
   OfflineLoginBindingPreviewPayload,
   OfflineLoginBindingPreviewResponse,
   OfflineLoginBindingRecaptureConfirmPayload,
-  OfflineLoginBindingRecapturePayload,
   OfflineLoginBindingRevokeResponse,
 } from '@/features/agent-v2/agent-detail/access/components/offline-login-binding-modal/types'
 /**
@@ -27,7 +25,7 @@ import type {
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 // oxlint-disable-next-line no-restricted-imports -- This adapter is the public boundary for offline-login-binding REST calls until the generated console client exposes these paths.
-import { del, get, post } from '@/service/base'
+import { get, post } from '@/service/base'
 
 const NAME_SPACE = 'offline-login-binding'
 
@@ -61,37 +59,10 @@ const useInvalidateEligibility = () => {
     })
 }
 
-type CreateBindingArgs = {
-  appId: string
-  payload: OfflineLoginBindingCreatePayload
-}
-
-export const useCreateOfflineLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'create'],
-    mutationFn: ({ appId, payload }: CreateBindingArgs) =>
-      post<OfflineLoginBindingEntity>(`/apps/${appId}/offline-login-bindings`, {
-        body: payload,
-      }),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId)
-    },
-  })
-}
-
 type PreviewBindingArgs = {
   appId: string
   payload: OfflineLoginBindingPreviewPayload
 }
-
-/**
- * Two-step authorization step 1: ask the backend to run the capture immediately and stage
- * the result in Redis (5 min TTL, single use). Returns a `preview_token` and the cookie's
- * natural lifetime so the dialog can render expiry-policy warnings before the user confirms.
- *
- * Does NOT invalidate eligibility on settlement — nothing has been persisted yet.
- */
 export const usePreviewOfflineLoginBinding = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'preview'],
@@ -126,41 +97,10 @@ export const useConfirmOfflineLoginBinding = () => {
   })
 }
 
-type RecaptureBindingArgs = {
-  appId: string
-  bindingId: string
-  payload?: OfflineLoginBindingRecapturePayload
-}
-
-export const useRecaptureOfflineLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'recapture'],
-    mutationFn: ({ appId, bindingId, payload }: RecaptureBindingArgs) =>
-      post<OfflineLoginBindingEntity>(
-        `/apps/${appId}/offline-login-bindings/${bindingId}/recapture`,
-        { body: payload ?? {} },
-      ),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId)
-    },
-  })
-}
-
 type PreviewRecaptureBindingArgs = {
   appId: string
   bindingId: string
 }
-
-/**
- * Two-step recapture step 1: probe the target site (forward cookies / exchange)
- * without writing PG, stash the capture in Redis under a 5-min preview_token,
- * return the real natural TTL so the dialog can render expiry options.
- *
- * Mirrors `usePreviewOfflineLoginBinding` for the create path; the difference is
- * that the backend UPDATEs the same binding row on confirm (recapture semantics)
- * instead of INSERTing a new one.
- */
 export const usePreviewRecaptureOfflineLoginBinding = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'recapture-preview'],
@@ -218,19 +158,7 @@ export const useRevokeOfflineLoginBinding = () => {
   })
 }
 
-export const useDeleteOfflineLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'delete'],
-    mutationFn: ({ appId, bindingId }: RevokeBindingArgs) =>
-      del<OfflineLoginBindingRevokeResponse>(`/apps/${appId}/offline-login-bindings/${bindingId}`),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId)
-    },
-  })
-}
-
-export type ParsedOfflineLoginBindingError = {
+type ParsedOfflineLoginBindingError = {
   code?: OfflineLoginBindingErrorCode | string
   message?: string
   cookieName?: string

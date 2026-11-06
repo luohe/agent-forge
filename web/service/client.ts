@@ -29,15 +29,11 @@ import {
 } from '@/config'
 import { isClient } from '@/utils/client'
 // oxlint-disable-next-line no-restricted-imports
-import { request, sseGeneratorPost } from './base'
+import { request } from './base'
 import { createConsoleDynamicLink } from './console-link'
 import { normalizeConsoleOpenAPIURL } from './console-openapi-url'
 // oxlint-disable-next-line no-restricted-imports
 import { base as fetchBase } from './fetch'
-
-export function streamWorkflowGeneration(...args: Parameters<typeof sseGeneratorPost>) {
-  return sseGeneratorPost(...args)
-}
 
 function getMarketplaceHeaders() {
   return new Headers({
@@ -122,7 +118,6 @@ const webLink = new OpenAPILink<ConsoleClientContext>(webRouterContract, {
 
 export const webClient: JsonifiedClient<ContractRouterClient<typeof webRouterContract>> =
   createORPCClient(webLink)
-export const webQuery = createTanstackQueryUtils(webClient, { path: ['web'] })
 
 const marketplaceLink = new OpenAPILink(marketplaceRouterContract, {
   url: MARKETPLACE_API_PREFIX,

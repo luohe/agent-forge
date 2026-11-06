@@ -1,13 +1,11 @@
 import type {
   TriggerLoginBindingConfirmPayload,
-  TriggerLoginBindingCreatePayload,
   TriggerLoginBindingEligibilityListResponse,
   TriggerLoginBindingEntity,
   TriggerLoginBindingErrorCode,
   TriggerLoginBindingPreviewPayload,
   TriggerLoginBindingPreviewResponse,
   TriggerLoginBindingRecaptureConfirmPayload,
-  TriggerLoginBindingRecapturePayload,
   TriggerLoginBindingRevokeResponse,
 } from '@/app/components/app/overview/trigger-login-binding/types'
 /**
@@ -28,7 +26,7 @@ import type {
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 // oxlint-disable-next-line no-restricted-imports -- This adapter is the public boundary for trigger-login-binding REST calls until the generated console client exposes these paths.
-import { del, get, post } from '@/service/base'
+import { get, post } from '@/service/base'
 
 const NAME_SPACE = 'trigger-login-binding'
 
@@ -87,39 +85,11 @@ const useInvalidateEligibility = () => {
     })
 }
 
-type CreateBindingArgs = {
-  appId: string
-  triggerId: string
-  payload: TriggerLoginBindingCreatePayload
-}
-
-export const useCreateTriggerLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'create'],
-    mutationFn: ({ appId, triggerId, payload }: CreateBindingArgs) =>
-      post<TriggerLoginBindingEntity>(`/apps/${appId}/triggers/${triggerId}/login-bindings`, {
-        body: payload,
-      }),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId, variables.triggerId)
-    },
-  })
-}
-
 type PreviewBindingArgs = {
   appId: string
   triggerId: string
   payload: TriggerLoginBindingPreviewPayload
 }
-
-/**
- * Two-step authorization step 1: ask the backend to run the capture immediately and stage
- * the result in Redis (5 min TTL, single use). Returns a `preview_token` and the cookie's
- * natural lifetime so the dialog can render expiry-policy warnings before the user confirms.
- *
- * Does NOT invalidate eligibility on settlement — nothing has been persisted yet.
- */
 export const usePreviewTriggerLoginBinding = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'preview'],
@@ -157,42 +127,10 @@ export const useConfirmTriggerLoginBinding = () => {
   })
 }
 
-type RecaptureBindingArgs = {
-  appId: string
-  triggerId: string
-  bindingId: string
-  payload?: TriggerLoginBindingRecapturePayload
-}
-
-export const useRecaptureTriggerLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'recapture'],
-    mutationFn: ({ appId, bindingId, payload }: RecaptureBindingArgs) =>
-      post<TriggerLoginBindingEntity>(
-        `/apps/${appId}/trigger-login-bindings/${bindingId}/recapture`,
-        { body: payload ?? {} },
-      ),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId, variables.triggerId)
-    },
-  })
-}
-
 type PreviewRecaptureBindingArgs = {
   appId: string
   bindingId: string
 }
-
-/**
- * Two-step recapture step 1: probe the target site (forward cookies / exchange)
- * without writing PG, stash the capture in Redis under a 5-min preview_token,
- * return the real natural TTL so the dialog can render expiry options.
- *
- * Mirrors `usePreviewTriggerLoginBinding` for the create path; the difference is
- * that the backend UPDATEs the same binding row on confirm (recapture semantics)
- * instead of INSERTing a new one.
- */
 export const usePreviewRecaptureTriggerLoginBinding = () => {
   return useMutation({
     mutationKey: [NAME_SPACE, 'recapture-preview'],
@@ -252,19 +190,7 @@ export const useRevokeTriggerLoginBinding = () => {
   })
 }
 
-export const useDeleteTriggerLoginBinding = () => {
-  const invalidate = useInvalidateEligibility()
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'delete'],
-    mutationFn: ({ appId, bindingId }: RevokeBindingArgs) =>
-      del<TriggerLoginBindingRevokeResponse>(`/apps/${appId}/trigger-login-bindings/${bindingId}`),
-    onSettled: (_data, _error, variables) => {
-      invalidate(variables.appId, variables.triggerId)
-    },
-  })
-}
-
-export type ParsedTriggerLoginBindingError = {
+type ParsedTriggerLoginBindingError = {
   code?: TriggerLoginBindingErrorCode | string
   message?: string
   cookieName?: string
