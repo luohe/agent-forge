@@ -42,7 +42,7 @@ export const MAIN_NAV_ROUTES = [
     key: 'home',
     href: '/',
     labelKey: 'mainNav.home',
-    active: (path: string) => path === '/' || path === '/explore/apps',
+    active: (path: string) => path === '/',
     icon: 'i-custom-vender-main-nav-home',
     activeIcon: 'i-custom-vender-main-nav-home-active',
     visibility: VISIBLE_TO_ALL,
@@ -70,8 +70,7 @@ export const MAIN_NAV_ROUTES = [
     key: 'integrations',
     href: buildIntegrationPath('provider'),
     labelKey: 'mainNav.integrations',
-    active: (path: string) =>
-      isPathUnderRoute(path, '/integrations') || isPathUnderRoute(path, '/tools'),
+    active: (path: string) => isPathUnderRoute(path, '/integrations'),
     icon: 'i-custom-vender-main-nav-integrations',
     activeIcon: 'i-custom-vender-main-nav-integrations-active',
     visibility: VISIBLE_TO_ALL,
@@ -107,10 +106,6 @@ export function isMainNavRouteVisible(
   if (route.feature === 'marketplace' && !options.marketplaceEnabled) return false
 
   return route.visibility(options)
-}
-
-function isAppDetailPathname(pathname: string) {
-  return pathname.startsWith('/app/')
 }
 
 function isDatasetDetailPathname(pathname: string) {
@@ -157,8 +152,6 @@ export function shouldUseDetailSidebar(pathname: string, options: DetailSidebarV
   if (isDatasetDetailPathname(pathname)) return true
 
   if (options.isCurrentWorkspaceDatasetOperator) return false
-
-  if (isAppDetailPathname(pathname)) return true
 
   if (options.agentV2Enabled && isAgentDetailPathname(pathname)) return true
 

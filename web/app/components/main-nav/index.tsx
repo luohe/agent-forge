@@ -18,7 +18,6 @@ import {
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useCanManageAgents } from '@/features/agent-v2/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import dynamic from '@/next/dynamic'
 import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import AccountSection from './components/account-section'
@@ -27,8 +26,6 @@ import MainNavLink from './components/nav-link'
 import { MainNavSearchButton } from './components/search-button'
 import { WorkspaceCard } from './components/workspace-card'
 import { isMainNavRouteVisible, MAIN_NAV_ROUTES } from './routes'
-
-const WebAppsSection = dynamic(() => import('./components/web-apps-section'), { ssr: false })
 
 export function MainNav({ className }: MainNavProps) {
   const { t } = useTranslation()
@@ -125,7 +122,6 @@ export function MainNav({ className }: MainNavProps) {
             </MainNavLink>
           ))}
         </nav>
-        {!isCurrentWorkspaceDatasetOperator && <WebAppsSection />}
         {showEnvTag && (
           <div className="relative z-30 mt-auto shrink-0 px-3 pb-2">
             <EnvNav />
