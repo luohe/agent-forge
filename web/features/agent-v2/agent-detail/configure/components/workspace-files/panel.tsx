@@ -78,6 +78,29 @@ async function errorCode(error: unknown) {
     : (error.headers.get('x-error-code') ?? undefined)
 }
 
+// 工作区实例首次打开时可能仍在 provision（INITIALIZING）或尚未绑到健康节点
+// （UNAVAILABLE）；后端以 HTTP 409 + 这些 code 提示"稍后重试"。首次加载若直接
+// 把这些当成终态错误，会命中"打开即报错、点重新加载才成功"的体验。这里在目录
+// 读取层做有界退避重试，让树在重试期间保持 loading，重试耗尽后才落到错误条。
+const WORKSPACE_INIT_RETRIABLE_CODES = new Set([
+  'app_instance_initializing',
+  'app_instance_unavailable',
+])
+const WORKSPACE_INIT_RETRY_DELAYS_MS = [400, 800, 1600, 2400]
+
+function isTransientWorkspaceInitError(error: unknown, code: string | undefined) {
+  return (
+    error instanceof Response &&
+    error.status === 409 &&
+    code !== undefined &&
+    WORKSPACE_INIT_RETRIABLE_CODES.has(code)
+  )
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 const WORKSPACE_ERROR_MESSAGE_KEYS = {
   app_instance_initializing: 'agentDetail.configure.workspaceFiles.errorInitializing',
   app_instance_maintenance: 'agentDetail.configure.workspaceFiles.errorReadonly',
@@ -203,20 +226,28 @@ export function WorkspaceFilesPanel({
 
   const loadDirectory = useCallback(
     async (path: string) => {
-      const entries: WorkspaceEntryResponse[] = []
-      let cursor: string | undefined
-      let pageCount = 0
-      do {
-        const page = await transport.listDirectory(path, {
-          cursor,
-          limit: 200,
-          signal: new AbortController().signal,
-        })
-        entries.push(...page.entries)
-        cursor = page.next_cursor ?? undefined
-        pageCount += 1
-      } while (cursor && pageCount < 10)
-      return entries
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const entries: WorkspaceEntryResponse[] = []
+          let cursor: string | undefined
+          let pageCount = 0
+          do {
+            const page = await transport.listDirectory(path, {
+              cursor,
+              limit: 200,
+              signal: new AbortController().signal,
+            })
+            entries.push(...page.entries)
+            cursor = page.next_cursor ?? undefined
+            pageCount += 1
+          } while (cursor && pageCount < 10)
+          return entries
+        } catch (error) {
+          const retryable = isTransientWorkspaceInitError(error, await errorCode(error))
+          if (!retryable || attempt >= WORKSPACE_INIT_RETRY_DELAYS_MS.length) throw error
+          await delay(WORKSPACE_INIT_RETRY_DELAYS_MS[attempt] ?? 0)
+        }
+      }
     },
     [transport],
   )
