@@ -1,16 +1,6 @@
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
-import type {
-  ApiKeysListResponse,
-  AppDailyConversationsResponse,
-  AppDailyEndUsersResponse,
-  AppDailyMessagesResponse,
-  AppListResponse,
-  AppStatisticsResponse,
-  AppTokenCostsResponse,
-  AppVoicesListResponse,
-  WorkflowDailyConversationsResponse,
-} from '@/models/app'
+import type { ApiKeysListResponse, AppListResponse, AppVoicesListResponse } from '@/models/app'
 import type { App, AppIconType } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AccessMode, isAccessMode } from '@/models/access-control'
@@ -19,11 +9,6 @@ import { AppModeEnum } from '@/types/app'
 import { get, post } from './base'
 
 const NAME_SPACE = 'apps'
-
-type DateRangeParams = {
-  start?: string
-  end?: string
-}
 
 export const appDetailQueryKeyPrefix = [NAME_SPACE, 'detail']
 const useAppFullListKey = [NAME_SPACE, 'full-list']
@@ -178,78 +163,6 @@ export const useToggleAppStarMutation = () => {
       ])
     },
   })
-}
-
-const useAppStatisticsQuery = <T>(metric: string, appId: string, params?: DateRangeParams) => {
-  return useQuery<T>({
-    queryKey: [NAME_SPACE, 'statistics', metric, appId, params],
-    queryFn: () => get<T>(`/apps/${appId}/statistics/${metric}`, { params }),
-    enabled: !!appId,
-  })
-}
-
-const useWorkflowStatisticsQuery = <T>(metric: string, appId: string, params?: DateRangeParams) => {
-  return useQuery<T>({
-    queryKey: [NAME_SPACE, 'workflow-statistics', metric, appId, params],
-    queryFn: () => get<T>(`/apps/${appId}/workflow/statistics/${metric}`, { params }),
-    enabled: !!appId,
-  })
-}
-
-export const useAppDailyMessages = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppDailyMessagesResponse>('daily-messages', appId, params)
-}
-
-export const useAppDailyConversations = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppDailyConversationsResponse>('daily-conversations', appId, params)
-}
-
-export const useAppDailyEndUsers = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppDailyEndUsersResponse>('daily-end-users', appId, params)
-}
-
-export const useAppAverageSessionInteractions = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppStatisticsResponse>('average-session-interactions', appId, params)
-}
-
-export const useAppAverageResponseTime = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppStatisticsResponse>('average-response-time', appId, params)
-}
-
-export const useAppTokensPerSecond = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppStatisticsResponse>('tokens-per-second', appId, params)
-}
-
-export const useAppSatisfactionRate = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppStatisticsResponse>('user-satisfaction-rate', appId, params)
-}
-
-export const useAppTokenCosts = (appId: string, params?: DateRangeParams) => {
-  return useAppStatisticsQuery<AppTokenCostsResponse>('token-costs', appId, params)
-}
-
-export const useWorkflowDailyConversations = (appId: string, params?: DateRangeParams) => {
-  return useWorkflowStatisticsQuery<WorkflowDailyConversationsResponse>(
-    'daily-conversations',
-    appId,
-    params,
-  )
-}
-
-export const useWorkflowDailyTerminals = (appId: string, params?: DateRangeParams) => {
-  return useWorkflowStatisticsQuery<AppDailyEndUsersResponse>('daily-terminals', appId, params)
-}
-
-export const useWorkflowTokenCosts = (appId: string, params?: DateRangeParams) => {
-  return useWorkflowStatisticsQuery<AppTokenCostsResponse>('token-costs', appId, params)
-}
-
-export const useWorkflowAverageInteractions = (appId: string, params?: DateRangeParams) => {
-  return useWorkflowStatisticsQuery<AppStatisticsResponse>(
-    'average-app-interactions',
-    appId,
-    params,
-  )
 }
 
 export const useAppVoices = (appId?: string, language?: string) => {
