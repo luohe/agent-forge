@@ -4,25 +4,12 @@ import time
 from collections.abc import Sequence
 
 import click
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app
 from configs import dify_config
 from extensions.ext_database import db
-from models.model import (
-    AppAnnotationHitHistory,
-    Conversation,
-    DatasetRetrieverResource,
-    Message,
-    MessageAgentThought,
-    MessageAnnotation,
-    MessageChain,
-    MessageFeedback,
-    MessageFile,
-)
-from models.web import SavedMessage
-from models.workflow import ConversationVariable, WorkflowRun
+from models.workflow import WorkflowRun
 from repositories.factory import DifyAPIRepositoryFactory
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 
@@ -42,9 +29,9 @@ def _get_specific_workflow_ids() -> list[str]:
 
 @app.celery.task(queue="retention")
 def clean_workflow_runlogs_precise() -> None:
-    """Clean expired workflow run logs with retry mechanism and complete message cascade"""
+    """Clean expired workflow run logs with retry mechanism."""
 
-    click.echo(click.style("Start clean workflow run logs (precise mode with complete cascade).", fg="green"))
+    click.echo(click.style("Start clean workflow run logs (precise mode).", fg="green"))
     start_at = time.perf_counter()
 
     retention_days = dify_config.WORKFLOW_LOG_RETENTION_DAYS
@@ -110,39 +97,9 @@ def _delete_batch(
     workflow_runs: Sequence[WorkflowRun],
     attempt_count: int,
 ) -> bool:
-    """Delete a single batch of workflow runs and all related data within a nested transaction."""
+    """Delete a single batch of workflow runs and their run-scoped data within a nested transaction."""
     try:
         with session.begin_nested():
-            workflow_run_ids = [run.id for run in workflow_runs]
-            message_data = session.execute(
-                select(Message.id, Message.conversation_id).where(Message.workflow_run_id.in_(workflow_run_ids))
-            ).all()
-            message_id_list = [msg.id for msg in message_data]
-            conversation_id_list = list({msg.conversation_id for msg in message_data if msg.conversation_id})
-            if message_id_list:
-                message_related_models = [
-                    AppAnnotationHitHistory,
-                    DatasetRetrieverResource,
-                    MessageAgentThought,
-                    MessageChain,
-                    MessageFile,
-                    MessageAnnotation,
-                    MessageFeedback,
-                    SavedMessage,
-                ]
-                for model in message_related_models:
-                    session.execute(delete(model).where(model.message_id.in_(message_id_list)))  # type: ignore
-                    # error: "DeclarativeAttributeIntercept" has no attribute "message_id". But this type is only in lib
-                    # and these 6 types all have the message_id field.
-
-                session.execute(delete(Message).where(Message.workflow_run_id.in_(workflow_run_ids)))
-
-            if conversation_id_list:
-                session.execute(
-                    delete(ConversationVariable).where(ConversationVariable.conversation_id.in_(conversation_id_list))
-                )
-
-                session.execute(delete(Conversation).where(Conversation.id.in_(conversation_id_list)))
 
             def _delete_node_executions(active_session: Session, runs: Sequence[WorkflowRun]) -> tuple[int, int]:
                 run_ids = [run.id for run in runs]

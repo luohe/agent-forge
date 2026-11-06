@@ -200,12 +200,6 @@ def init_app(app: DifyApp) -> Celery:
             "task": "schedule.update_tidb_serverless_status_task.update_tidb_serverless_status_task",
             "schedule": timedelta(minutes=10),
         }
-    if dify_config.ENABLE_CLEAN_MESSAGES:
-        imports.append("schedule.clean_messages")
-        beat_schedule["clean_messages"] = {
-            "task": "schedule.clean_messages.clean_messages",
-            "schedule": crontab(minute="0", hour="4", day_of_month=f"*/{day}"),
-        }
     if dify_config.ENABLE_MAIL_CLEAN_DOCUMENT_NOTIFY_TASK:
         imports.append("schedule.mail_clean_document_notify_task")
         beat_schedule["mail_clean_document_notify_task"] = {
