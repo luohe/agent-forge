@@ -8,11 +8,10 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 from deprecated import deprecated
-from sqlalchemy import ForeignKey, String, func, select
+from sqlalchemy import String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
@@ -512,51 +511,3 @@ class ToolFile(TypeBase):
     name: Mapped[str] = mapped_column(String(255), default="")
     # size
     size: Mapped[int] = mapped_column(sa.Integer, default=-1)
-
-
-@deprecated
-class DeprecatedPublishedAppTool(TypeBase):
-    """
-    The table stores the apps published as a tool for each person.
-    """
-
-    __tablename__ = "tool_published_apps"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="published_app_tool_pkey"),
-        sa.UniqueConstraint("app_id", "user_id", name="unique_published_app_tool"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    # id of the app
-    app_id: Mapped[str] = mapped_column(StringUUID, ForeignKey("apps.id"), nullable=False)
-
-    user_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # who published this tool
-    description: Mapped[str] = mapped_column(LongText, nullable=False)
-    # llm_description of the tool, for LLM
-    llm_description: Mapped[str] = mapped_column(LongText, nullable=False)
-    # query description, query will be seem as a parameter of the tool,
-    # to describe this parameter to llm, we need this field
-    query_description: Mapped[str] = mapped_column(LongText, nullable=False)
-    # query name, the name of the query parameter
-    query_name: Mapped[str] = mapped_column(String(40), nullable=False)
-    # name of the tool provider
-    tool_name: Mapped[str] = mapped_column(String(40), nullable=False)
-    # author
-    author: Mapped[str] = mapped_column(String(40), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-    @property
-    def description_i18n(self) -> I18nObject:
-        return I18nObject.model_validate(json.loads(self.description))

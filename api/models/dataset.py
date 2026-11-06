@@ -1642,75 +1642,6 @@ class DatasetMetadataBinding(TypeBase):
     created_by: Mapped[str] = mapped_column(StringUUID, nullable=False)
 
 
-class PipelineBuiltInTemplate(TypeBase):
-    __tablename__ = "pipeline_built_in_templates"
-    __table_args__ = (sa.PrimaryKeyConstraint("id", name="pipeline_built_in_template_pkey"),)
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuidv7()), default_factory=lambda: str(uuidv7()), init=False
-    )
-    name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    description: Mapped[str] = mapped_column(LongText, nullable=False)
-    chunk_structure: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    icon: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False)
-    yaml_content: Mapped[str] = mapped_column(LongText, nullable=False)
-    copyright: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    privacy_policy: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    position: Mapped[int] = mapped_column(sa.Integer, nullable=False)
-    install_count: Mapped[int] = mapped_column(sa.Integer, nullable=False)
-    language: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-
-class PipelineCustomizedTemplate(TypeBase):
-    __tablename__ = "pipeline_customized_templates"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="pipeline_customized_template_pkey"),
-        sa.Index("pipeline_customized_template_tenant_idx", "tenant_id"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuidv7()), default_factory=lambda: str(uuidv7()), init=False
-    )
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    description: Mapped[str] = mapped_column(LongText, nullable=False)
-    chunk_structure: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    icon: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False)
-    position: Mapped[int] = mapped_column(sa.Integer, nullable=False)
-    yaml_content: Mapped[str] = mapped_column(LongText, nullable=False)
-    install_count: Mapped[int] = mapped_column(sa.Integer, nullable=False)
-    language: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    created_by: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    updated_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None, init=False)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-    @property
-    def created_user_name(self):
-        account = db.session.scalar(select(Account).where(Account.id == self.created_by))
-        if account:
-            return account.name
-        return ""
-
-
 class Pipeline(TypeBase):
     __tablename__ = "pipelines"
     __table_args__ = (sa.PrimaryKeyConstraint("id", name="pipeline_pkey"),)
@@ -1762,30 +1693,6 @@ class DocumentPipelineExecutionLog(TypeBase):
     created_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-
-
-class PipelineRecommendedPlugin(TypeBase):
-    __tablename__ = "pipeline_recommended_plugins"
-    __table_args__ = (sa.PrimaryKeyConstraint("id", name="pipeline_recommended_plugin_pkey"),)
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuidv7()), default_factory=lambda: str(uuidv7()), init=False
-    )
-    plugin_id: Mapped[str] = mapped_column(LongText, nullable=False)
-    provider_name: Mapped[str] = mapped_column(LongText, nullable=False)
-    type: Mapped[str] = mapped_column(sa.String(50), nullable=False, server_default=sa.text("'tool'"))
-    position: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
-    active: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
     )
 
 
