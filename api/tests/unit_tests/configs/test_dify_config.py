@@ -72,14 +72,12 @@ def test_dify_config(monkeypatch: pytest.MonkeyPatch):
     # Set environment variables using monkeypatch
     monkeypatch.setenv("CONSOLE_API_URL", "https://example.com")
     monkeypatch.setenv("CONSOLE_WEB_URL", "https://example.com")
-    monkeypatch.setenv("HTTP_REQUEST_MAX_WRITE_TIMEOUT", "30")  # Custom value for testing
     monkeypatch.setenv("DB_TYPE", "postgresql")
     monkeypatch.setenv("DB_USERNAME", "postgres")
     monkeypatch.setenv("DB_PASSWORD", "postgres")
     monkeypatch.setenv("DB_HOST", "localhost")
     monkeypatch.setenv("DB_PORT", "5432")
     monkeypatch.setenv("DB_DATABASE", "dify")
-    monkeypatch.setenv("HTTP_REQUEST_MAX_READ_TIMEOUT", "300")  # Custom value for testing
 
     # load dotenv file with pydantic-settings
     # Disable `.env` loading to ensure test stability across environments
@@ -92,14 +90,7 @@ def test_dify_config(monkeypatch: pytest.MonkeyPatch):
     assert config.EDITION == "SELF_HOSTED"
     assert config.API_COMPRESSION_ENABLED is False
     assert config.SENTRY_TRACES_SAMPLE_RATE == 1.0
-    assert config.TEMPLATE_TRANSFORM_MAX_LENGTH == 400_000
     assert config.AGENT_WORKSPACE_FILE_MAX_BYTES == 15 * 1024 * 1024
-
-    # annotated field with custom configured value
-    assert config.HTTP_REQUEST_MAX_READ_TIMEOUT == 300
-
-    # annotated field with custom configured value
-    assert config.HTTP_REQUEST_MAX_WRITE_TIMEOUT == 30
 
     # values from pyproject.toml
     assert Version(config.project.version) >= Version("1.0.0")
@@ -186,28 +177,6 @@ def test_new_user_default_models_reject_duplicate_model_types(monkeypatch: pytes
 
     with pytest.raises(ValueError, match="duplicate model type: llm"):
         _ = config.NEW_USER_DEFAULT_MODEL_LIST
-
-
-def test_http_timeout_defaults(monkeypatch: pytest.MonkeyPatch):
-    """Test that HTTP timeout defaults are correctly set"""
-    # clear system environment variables
-    _clear_environment(monkeypatch)
-
-    # Set minimal required env vars
-    monkeypatch.setenv("DB_TYPE", "postgresql")
-    monkeypatch.setenv("DB_USERNAME", "postgres")
-    monkeypatch.setenv("DB_PASSWORD", "postgres")
-    monkeypatch.setenv("DB_HOST", "localhost")
-    monkeypatch.setenv("DB_PORT", "5432")
-    monkeypatch.setenv("DB_DATABASE", "dify")
-
-    # Disable `.env` loading to ensure test stability across environments
-    config = DifyConfig(_env_file=None)
-
-    # Verify default timeout values
-    assert config.HTTP_REQUEST_MAX_CONNECT_TIMEOUT == 10
-    assert config.HTTP_REQUEST_MAX_READ_TIMEOUT == 600
-    assert config.HTTP_REQUEST_MAX_WRITE_TIMEOUT == 600
 
 
 def test_internal_files_url_falls_back_to_server_console_api_url(monkeypatch: pytest.MonkeyPatch):

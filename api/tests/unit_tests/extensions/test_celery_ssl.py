@@ -145,7 +145,6 @@ class TestCelerySSLConfiguration:
     def test_celery_init_applies_ssl_to_broker_and_backend(self):
         """Test that SSL options are applied to both broker and backend when using Redis."""
         mock_config = MagicMock()
-        mock_config.HUMAN_INPUT_TIMEOUT_TASK_INTERVAL = 1
         mock_config.CELERY_BROKER_URL = "redis://localhost:6379/0"
         mock_config.CELERY_BACKEND = "redis"
         mock_config.CELERY_RESULT_BACKEND = "redis://localhost:6379/0"
@@ -197,7 +196,6 @@ class TestCelerySSLConfiguration:
         mock_config = MagicMock()
         mock_config.BROKER_USE_SSL = False
         mock_config.REDIS_KEY_PREFIX = "enterprise-a"
-        mock_config.HUMAN_INPUT_TIMEOUT_TASK_INTERVAL = 1
         mock_config.CELERY_BROKER_URL = "redis://localhost:6379/0"
         mock_config.CELERY_BACKEND = "redis"
         mock_config.CELERY_RESULT_BACKEND = "redis://localhost:6379/0"
@@ -215,11 +213,8 @@ class TestCelerySSLConfiguration:
         mock_config.ENABLE_CLEAN_MESSAGES = False
         mock_config.ENABLE_MAIL_CLEAN_DOCUMENT_NOTIFY_TASK = False
         mock_config.ENABLE_DATASETS_QUEUE_MONITOR = False
-        mock_config.ENABLE_HUMAN_INPUT_TIMEOUT_TASK = False
         mock_config.ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK = False
         mock_config.MARKETPLACE_ENABLED = False
-        mock_config.WORKFLOW_LOG_CLEANUP_ENABLED = False
-        mock_config.ENABLE_WORKFLOW_RUN_CLEANUP_TASK = False
         mock_config.ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK = False
         mock_config.WORKFLOW_SCHEDULE_POLLER_INTERVAL = 1
         mock_config.ENABLE_TRIGGER_PROVIDER_REFRESH_TASK = False

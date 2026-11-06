@@ -66,10 +66,6 @@ const clientSchema = {
    * CSP https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
    */
   NEXT_PUBLIC_CSP_WHITELIST: z.string().optional(),
-  /**
-   * For production release, change this to PRODUCTION
-   */
-  NEXT_PUBLIC_DEPLOY_ENV: z.enum(['DEVELOPMENT', 'PRODUCTION', 'TESTING']).optional(),
   NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
   /**
@@ -119,7 +115,6 @@ const clientSchema = {
   NEXT_PUBLIC_SITE_ABOUT: z.string().optional(),
   NEXT_PUBLIC_SOCKET_URL: z.string().optional(),
   NEXT_PUBLIC_SUPPORT_EMAIL_ADDRESS: z.email().optional(),
-  NEXT_PUBLIC_SUPPORT_MAIL_LOGIN: coercedBoolean.default(false),
   /**
    * The timeout for the text generation in millisecond
    */
@@ -128,10 +123,6 @@ const clientSchema = {
    * The maximum number of top-k value for RAG.
    */
   NEXT_PUBLIC_TOP_K_MAX_VALUE: coercedNumber.default(10),
-  /**
-   * Disable Upload Image as WebApp icon default is false
-   */
-  NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
   NEXT_PUBLIC_WEB_PREFIX: z.url().optional(),
   NEXT_PUBLIC_ZENDESK_FIELD_ID_EMAIL: z.string().optional(),
   NEXT_PUBLIC_ZENDESK_FIELD_ID_ENVIRONMENT: z.string().optional(),
@@ -191,9 +182,6 @@ export const env = createEnv({
     NEXT_PUBLIC_CSP_WHITELIST: isServer
       ? process.env.NEXT_PUBLIC_CSP_WHITELIST
       : getRuntimeEnvFromBody('cspWhitelist'),
-    NEXT_PUBLIC_DEPLOY_ENV: isServer
-      ? process.env.NEXT_PUBLIC_DEPLOY_ENV
-      : getRuntimeEnvFromBody('deployEnv'),
     NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: isServer
       ? process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON
       : getRuntimeEnvFromBody('disableUploadImageAsIcon'),
@@ -251,18 +239,12 @@ export const env = createEnv({
     NEXT_PUBLIC_SUPPORT_EMAIL_ADDRESS: isServer
       ? process.env.NEXT_PUBLIC_SUPPORT_EMAIL_ADDRESS
       : getRuntimeEnvFromBody('supportEmailAddress'),
-    NEXT_PUBLIC_SUPPORT_MAIL_LOGIN: isServer
-      ? process.env.NEXT_PUBLIC_SUPPORT_MAIL_LOGIN
-      : getRuntimeEnvFromBody('supportMailLogin'),
     NEXT_PUBLIC_TEXT_GENERATION_TIMEOUT_MS: isServer
       ? process.env.NEXT_PUBLIC_TEXT_GENERATION_TIMEOUT_MS
       : getRuntimeEnvFromBody('textGenerationTimeoutMs'),
     NEXT_PUBLIC_TOP_K_MAX_VALUE: isServer
       ? process.env.NEXT_PUBLIC_TOP_K_MAX_VALUE
       : getRuntimeEnvFromBody('topKMaxValue'),
-    NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON: isServer
-      ? process.env.NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON
-      : getRuntimeEnvFromBody('uploadImageAsIcon'),
     NEXT_PUBLIC_WEB_PREFIX: isServer
       ? process.env.NEXT_PUBLIC_WEB_PREFIX
       : getRuntimeEnvFromBody('webPrefix'),
