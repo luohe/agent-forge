@@ -204,6 +204,65 @@ export const zAppNamePayload = z.object({
 })
 
 /**
+ * OfflineLoginBindingCreatePayload
+ *
+ * POST 创建。``declaration_type`` 决定走 forward / exchange 双轨(决策 5.5)。
+ */
+export const zOfflineLoginBindingCreatePayload = z.object({
+  custom_days: z.int().nullish(),
+  declaration_type: z.enum(['exchange', 'forward']),
+  registered_domain: z.string(),
+  tool_id: z.string(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']),
+})
+
+/**
+ * OfflineLoginBindingConfirmPayload
+ *
+ * POST confirm (两步授权第 2 步, 契约 §4.4): 凭 ``preview_token`` 一次性消费,
+ * 落 PG 并返回 binding (含 ``actual_cookie_ttl_seconds`` / ``was_capped``)。
+ */
+export const zOfflineLoginBindingConfirmPayload = z.object({
+  custom_days: z.int().nullish(),
+  preview_token: z.string(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']),
+})
+
+/**
+ * OfflineLoginBindingPreviewPayload
+ *
+ * POST preview (两步授权第 1 步, 契约 §4.4): 立即产生 capture, Redis 短 TTL 暂存,
+ * 前端拿到 ``preview_token`` 用以 confirm (决策 4 UX 透明化)。
+ */
+export const zOfflineLoginBindingPreviewPayload = z.object({
+  declaration_type: z.enum(['exchange', 'forward']),
+  registered_domain: z.string(),
+  tool_id: z.string(),
+})
+
+/**
+ * OfflineLoginBindingRecapturePayload
+ *
+ * POST recapture (契约 §4.4): 按原 ``capture_source`` 重捕获。
+ */
+export const zOfflineLoginBindingRecapturePayload = z.object({
+  custom_days: z.int().nullish(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']).nullish(),
+})
+
+/**
+ * OfflineLoginBindingRecaptureConfirmPayload
+ *
+ * POST recapture-confirm (两步重授权第 2 步): ``preview_token`` 一次性消费,
+ * UPDATE 同一行 binding, 返回最新 binding。
+ */
+export const zOfflineLoginBindingRecaptureConfirmPayload = z.object({
+  custom_days: z.int().nullish(),
+  preview_token: z.string(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']),
+})
+
+/**
  * RedirectUrlResponse
  */
 export const zRedirectUrlResponse = z.object({
@@ -339,6 +398,28 @@ export const zTriggerEnablePayload = z.object({
 })
 
 /**
+ * TriggerLoginBindingRecapturePayload
+ *
+ * POST recapture (契约 §4.4): 按原 ``capture_source`` 重捕获。
+ */
+export const zTriggerLoginBindingRecapturePayload = z.object({
+  custom_days: z.int().nullish(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']).nullish(),
+})
+
+/**
+ * TriggerLoginBindingRecaptureConfirmPayload
+ *
+ * POST recapture-confirm (两步重授权第 2 步): ``preview_token`` 一次性消费,
+ * UPDATE 同一行 binding, 返回最新 binding。
+ */
+export const zTriggerLoginBindingRecaptureConfirmPayload = z.object({
+  custom_days: z.int().nullish(),
+  preview_token: z.string(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']),
+})
+
+/**
  * PluginTriggerCreatePayload
  */
 export const zPluginTriggerCreatePayload = z.object({
@@ -352,6 +433,9 @@ export const zPluginTriggerCreatePayload = z.object({
  * PluginTriggerUpdatePayload
  */
 export const zPluginTriggerUpdatePayload = z.object({
+  continuity_window_seconds: z.int().nullish(),
+  conversation_key_extractor: z.record(z.string(), z.unknown()).nullish(),
+  conversation_key_mode: z.enum(['extract', 'none', 'trigger']).nullish(),
   event_name: z.string().nullish(),
   prompt: z.string().nullish(),
   title: z.string().nullish(),
@@ -361,8 +445,61 @@ export const zPluginTriggerUpdatePayload = z.object({
  * WebhookUpdatePayload
  */
 export const zWebhookUpdatePayload = z.object({
+  continuity_window_seconds: z.int().nullish(),
+  conversation_key_extractor: z.record(z.string(), z.unknown()).nullish(),
+  conversation_key_mode: z.enum(['extract', 'none', 'trigger']).nullish(),
   prompt: z.string().nullish(),
   title: z.string().nullish(),
+})
+
+/**
+ * TriggerLoginBindingCreatePayload
+ *
+ * POST 创建。``declaration_type`` 决定走 forward / exchange 双轨(决策 5.5)。
+ */
+export const zTriggerLoginBindingCreatePayload = z.object({
+  custom_days: z.int().nullish(),
+  declaration_type: z.enum(['exchange', 'forward']),
+  registered_domain: z.string(),
+  tool_id: z.string(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']),
+})
+
+/**
+ * TriggerLoginBindingConfirmPayload
+ *
+ * POST confirm (两步授权第 2 步, 契约 §4.4): 凭 ``preview_token`` 一次性消费,
+ * 落 PG 并返回 binding (含 ``actual_cookie_ttl_seconds`` / ``was_capped``)。
+ */
+export const zTriggerLoginBindingConfirmPayload = z.object({
+  custom_days: z.int().nullish(),
+  preview_token: z.string(),
+  user_expires_policy: z.enum(['custom_days', 'follow_cookie']),
+})
+
+/**
+ * TriggerLoginBindingPreviewPayload
+ *
+ * POST preview (两步授权第 1 步, 契约 §4.4): 立即产生 capture, Redis 短 TTL 暂存,
+ * 前端拿到 ``preview_token`` 用以 confirm (决策 4 UX 透明化 — 用户能看到 cookie 自然寿命)。
+ */
+export const zTriggerLoginBindingPreviewPayload = z.object({
+  declaration_type: z.enum(['exchange', 'forward']),
+  registered_domain: z.string(),
+  tool_id: z.string(),
+})
+
+/**
+ * ApiKeyCreatePayload
+ *
+ * POST /apps/<id>/api-keys body (v3, TRD §3.4)。
+ *
+ * 旧 UI 不带 body 或传 ``{}`` → ``type`` 默认 ``'app'``,行为兼容。
+ * `olb-` 与 `app-` 在同一资源模型下按 type 分区配额与展示。
+ */
+export const zApiKeyCreatePayload = z.object({
+  name: z.string().min(1).max(255).nullish(),
+  type: z.string().optional().default('app'),
 })
 
 /**
@@ -372,6 +509,7 @@ export const zApiKeyItem = z.object({
   created_at: z.int().nullish(),
   id: z.string(),
   last_used_at: z.int().nullish(),
+  name: z.string().nullish(),
   token: z.string(),
   type: z.string(),
 })
@@ -703,30 +841,6 @@ export const zFeedbackStat = z.object({
   like: z.int(),
 })
 
-/**
- * ConversationVariableResponse
- */
-export const zConversationVariableResponse = z.object({
-  created_at: z.int().nullish(),
-  description: z.string().nullish(),
-  id: z.string(),
-  name: z.string(),
-  updated_at: z.int().nullish(),
-  value: z.string().nullish(),
-  value_type: z.string(),
-})
-
-/**
- * PaginatedConversationVariableResponse
- */
-export const zPaginatedConversationVariableResponse = z.object({
-  data: z.array(zConversationVariableResponse),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
-
 export const zJsonValue = z.unknown()
 
 /**
@@ -965,6 +1079,9 @@ export const zAppTriggerStatus = z.enum(['disabled', 'enabled', 'rate_limited', 
  * AppTriggerResponse
  */
 export const zAppTriggerResponse = z.object({
+  continuity_window_seconds: z.int().nullish(),
+  conversation_key_extractor: z.record(z.string(), z.unknown()).nullish(),
+  conversation_key_mode: z.string().nullish(),
   created_at: z.int().nullish(),
   cron_expression: z.string().nullish(),
   event_name: z.string().nullish(),
@@ -1014,6 +1131,9 @@ export const zScheduleCreatePayload = z.object({
  * ScheduleUpdatePayload
  */
 export const zScheduleUpdatePayload = z.object({
+  continuity_window_seconds: z.int().nullish(),
+  conversation_key_extractor: z.record(z.string(), z.unknown()).nullish(),
+  conversation_key_mode: z.enum(['extract', 'none', 'trigger']).nullish(),
   cron_expression: z.string().nullish(),
   frequency: z.enum(['daily', 'hourly', 'monthly', 'weekly']).nullish(),
   mode: z.enum(['cron', 'visual']).optional().default('cron'),
@@ -1620,7 +1740,7 @@ export const zProviderConfigType = z.enum([
  * Model class for common provider settings like credentials
  */
 export const zProviderConfig = z.object({
-  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  default: z.union([z.int(), z.string(), z.number(), z.boolean(), z.array(z.unknown())]).nullish(),
   help: zI18nObject.nullish(),
   label: zI18nObject.nullish(),
   multiple: z.boolean().optional().default(false),
@@ -2684,19 +2804,6 @@ export const zPostAppsByAppIdCompletionMessagesByTaskIdStopPath = z.object({
  */
 export const zPostAppsByAppIdCompletionMessagesByTaskIdStopResponse = zSimpleResultResponse
 
-export const zGetAppsByAppIdConversationVariablesPath = z.object({
-  app_id: z.uuid(),
-})
-
-export const zGetAppsByAppIdConversationVariablesQuery = z.object({
-  conversation_id: z.string(),
-})
-
-/**
- * Conversation variables retrieved successfully
- */
-export const zGetAppsByAppIdConversationVariablesResponse = zPaginatedConversationVariableResponse
-
 export const zPostAppsByAppIdCopyBody = zCopyAppPayload
 
 export const zPostAppsByAppIdCopyPath = z.object({
@@ -2790,6 +2897,168 @@ export const zPostAppsByAppIdNamePath = z.object({
  * Name availability checked
  */
 export const zPostAppsByAppIdNameResponse = zAppDetail
+
+export const zGetAppsByAppIdOfflineLoginBindingsPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdOfflineLoginBindingsResponse = z.record(z.string(), z.unknown())
+
+export const zPostAppsByAppIdOfflineLoginBindingsBody = zOfflineLoginBindingCreatePayload
+
+export const zPostAppsByAppIdOfflineLoginBindingsPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsResponse = z.record(z.string(), z.unknown())
+
+export const zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsConfirmBody = zOfflineLoginBindingConfirmPayload
+
+export const zPostAppsByAppIdOfflineLoginBindingsConfirmPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsConfirmResponse = z.record(z.string(), z.unknown())
+
+export const zGetAppsByAppIdOfflineLoginBindingsEligibilityPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdOfflineLoginBindingsEligibilityResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsPreviewBody = zOfflineLoginBindingPreviewPayload
+
+export const zPostAppsByAppIdOfflineLoginBindingsPreviewPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsPreviewResponse = z.record(z.string(), z.unknown())
+
+export const zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zGetAppsByAppIdOfflineLoginBindingsByBindingIdPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdOfflineLoginBindingsByBindingIdResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureBody =
+  zOfflineLoginBindingRecapturePayload
+
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmBody =
+  zOfflineLoginBindingRecaptureConfirmPayload
+
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRevokePath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
 
 export const zPostAppsByAppIdPublishToCreatorsPlatformPath = z.object({
   app_id: z.uuid(),
@@ -3099,6 +3368,90 @@ export const zPostAppsByAppIdTriggerEnablePath = z.object({
  */
 export const zPostAppsByAppIdTriggerEnableResponse = zAppTriggerResponse
 
+export const zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zGetAppsByAppIdTriggerLoginBindingsByBindingIdPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdTriggerLoginBindingsByBindingIdResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureBody =
+  zTriggerLoginBindingRecapturePayload
+
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmBody =
+  zTriggerLoginBindingRecaptureConfirmPayload
+
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewPath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRevokePath = z.object({
+  app_id: z.uuid(),
+  binding_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
 export const zGetAppsByAppIdTriggersPath = z.object({
   app_id: z.uuid(),
 })
@@ -3205,14 +3558,94 @@ export const zPutAppsByAppIdTriggersWebhookByWebhookIdPath = z.object({
  */
 export const zPutAppsByAppIdTriggersWebhookByWebhookIdResponse = zAppTriggerResponse
 
+export const zGetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zGetAppsByAppIdTriggersByTriggerIdLoginBindingsPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdTriggersByTriggerIdLoginBindingsResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsBody =
+  zTriggerLoginBindingCreatePayload
+
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmBody =
+  zTriggerLoginBindingConfirmPayload
+
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewBody =
+  zTriggerLoginBindingPreviewPayload
+
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewPath = z.object({
+  app_id: z.uuid(),
+  trigger_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse = z.record(
+  z.string(),
+  z.unknown(),
+)
+
 export const zGetAppsByResourceIdApiKeysPath = z.object({
   resource_id: z.uuid(),
+})
+
+export const zGetAppsByResourceIdApiKeysQuery = z.object({
+  type: z.string().optional(),
 })
 
 /**
  * API keys retrieved successfully
  */
 export const zGetAppsByResourceIdApiKeysResponse = zApiKeyList
+
+export const zPostAppsByResourceIdApiKeysBody = zApiKeyCreatePayload
 
 export const zPostAppsByResourceIdApiKeysPath = z.object({
   resource_id: z.uuid(),

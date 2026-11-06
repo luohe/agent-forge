@@ -1662,22 +1662,6 @@ Stop a running completion message generation
 | ---- | ----------- | ------ |
 | 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 
-### [GET] /apps/{app_id}/conversation-variables
-Get conversation variables for an application
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| conversation_id | query | Conversation ID to filter variables | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Conversation variables retrieved successfully | **application/json**: [PaginatedConversationVariableResponse](#paginatedconversationvariableresponse)<br> |
-
 ### [POST] /apps/{app_id}/copy
 **Copy app**
 
@@ -1853,6 +1837,229 @@ Check if app name is available
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Name availability checked | **application/json**: [AppDetail](#appdetail)<br> |
+
+### [GET] /apps/{app_id}/offline-login-bindings
+List bindings of Service API scope
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings
+Capture a new Service API login binding (forward \| exchange)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [OfflineLoginBindingCreatePayload](#offlineloginbindingcreatepayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/bulk-authorize/service-api
+One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/bulk-authorize/triggers
+One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/confirm
+Two-step authorize step 2: consume preview_token → persist binding to PG
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [OfflineLoginBindingConfirmPayload](#offlineloginbindingconfirmpayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [GET] /apps/{app_id}/offline-login-bindings/eligibility
+List login-binding eligibility rows for Service API scope (PUBLISHED role)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/preview
+Two-step authorize step 1: capture → Redis short TTL, returns preview_token
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [OfflineLoginBindingPreviewPayload](#offlineloginbindingpreviewpayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [DELETE] /apps/{app_id}/offline-login-bindings/{binding_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [GET] /apps/{app_id}/offline-login-bindings/{binding_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/{binding_id}/recapture
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [OfflineLoginBindingRecapturePayload](#offlineloginbindingrecapturepayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/{binding_id}/recapture-confirm
+Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [OfflineLoginBindingRecaptureConfirmPayload](#offlineloginbindingrecaptureconfirmpayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/{binding_id}/recapture-preview
+Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/offline-login-bindings/{binding_id}/revoke
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
 
 ### [POST] /apps/{app_id}/publish-to-creators-platform
 **Publish app to Creators Platform**
@@ -2346,6 +2553,106 @@ Enable or disable a trigger source
 | 200 | Trigger status updated | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
 | 404 | Trigger not found |  |
 
+### [DELETE] /apps/{app_id}/trigger-login-bindings/{binding_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [GET] /apps/{app_id}/trigger-login-bindings/{binding_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/trigger-login-bindings/{binding_id}/recapture
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [TriggerLoginBindingRecapturePayload](#triggerloginbindingrecapturepayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/trigger-login-bindings/{binding_id}/recapture-confirm
+Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [TriggerLoginBindingRecaptureConfirmPayload](#triggerloginbindingrecaptureconfirmpayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/trigger-login-bindings/{binding_id}/recapture-preview
+Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/trigger-login-bindings/{binding_id}/revoke
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| binding_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
 ### [GET] /apps/{app_id}/triggers
 List all trigger sources for an application
 
@@ -2540,29 +2847,143 @@ Update a webhook trigger's prompt and title
 | 200 | Webhook trigger updated | **application/json**: [AppTriggerResponse](#apptriggerresponse)<br> |
 | 404 | Webhook trigger not found |  |
 
+### [GET] /apps/{app_id}/triggers/{trigger_id}/login-binding-eligibility
+List login-binding eligibility rows for one trigger
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| trigger_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [GET] /apps/{app_id}/triggers/{trigger_id}/login-bindings
+List bindings owned by one trigger
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| trigger_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/triggers/{trigger_id}/login-bindings
+Capture a new login binding (forward \| exchange)
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| trigger_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [TriggerLoginBindingCreatePayload](#triggerloginbindingcreatepayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/triggers/{trigger_id}/login-bindings/confirm
+Two-step authorize step 2: consume preview_token → persist binding to PG
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| trigger_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [TriggerLoginBindingConfirmPayload](#triggerloginbindingconfirmpayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
+### [POST] /apps/{app_id}/triggers/{trigger_id}/login-bindings/preview
+Two-step authorize step 1: capture → Redis short TTL, returns preview_token
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| trigger_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [TriggerLoginBindingPreviewPayload](#triggerloginbindingpreviewpayload)<br> |
+
+#### Responses
+
+| Code | Description |
+| ---- | ----------- |
+| 200 | Success |
+
 ### [GET] /apps/{resource_id}/api-keys
-**Get all API keys for an app**
+**Get API keys for an app (v3**
+
+Get API keys for an app, optionally filtered by token type
+5: ``?type=`` 过滤)。
+
+默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只
+``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | resource_id | path | App ID | Yes | string (uuid) |
+| type | query | Token type filter: 'app' (default, app- service keys) or 'offline_login_binding' (olb- remote keys) | No | string |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | API keys retrieved successfully | **application/json**: [ApiKeyList](#apikeylist)<br> |
+| 400 | Unknown or unsupported token type filter |  |
 
 ### [POST] /apps/{resource_id}/api-keys
-**Create a new API key for an app**
+**Create a new API key for an app (v3 支持 type='offline_login_binding' 颁发 olb- 前缀密钥)**
+
+Create a new API key for an app
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | resource_id | path | App ID | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ApiKeyCreatePayload](#apikeycreatepayload)<br> |
 
 #### Responses
 
@@ -5223,6 +5644,42 @@ Used for frontend component type mapping
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SchemaDefinitionsResponse](#schemadefinitionsresponse)<br> |
+
+### [GET] /sso/callback
+Handle ssa callback and complete JD SSO login
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| sso_service_ticket | query | Cross-domain ticket handoff — set by ssa when the console host is outside the cookie scope | No | string |
+| state | query | Echo state carried through the ssa ReturnUrl | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 302 | Redirect to console with session cookies | **application/json**: [RedirectResponse](#redirectresponse)<br> |
+| 400 | SSO login disabled |  |
+
+### [GET] /sso/login
+Redirect to ssa.jd.com for JD SSO login
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| invite_token | query | Optional invitation token | No | string |
+| language | query | Preferred interface language | No | string |
+| redirect_url | query | Relative page to resume after login | No | string |
+| timezone | query | Preferred timezone | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 302 | Redirect to ssa login page | **application/json**: [RedirectResponse](#redirectresponse)<br> |
+| 400 | SSO login disabled |  |
 
 ### [GET] /system-features
 **Get the non-sensitive bootstrap snapshot exposed before authentication**
@@ -9130,18 +9587,28 @@ Reference to model credentials resolved only at runtime.
 
 Persistable Agent SDK execution knobs without any secret material.
 
-``permission_mode`` uses the same closed product contract for Preview and
-Published sessions. Secrets (e.g. ``api_key``) MUST NOT be stored here; they
-are resolved at runtime from the tenant-scoped credential store.
+``permission_mode`` is the mode a new session starts in. It includes
+``dontAsk`` so an unattended agent can deny unapproved tools without
+prompting. The live in-chat switcher is a smaller set and does not offer
+``dontAsk``. Secrets (e.g. ``api_key``) MUST NOT be stored here; they are
+resolved at runtime from the tenant-scoped credential store.
+
+``allowed_tools`` is the historical name of the model-visible tool set (the
+SDK ``tools`` option). An empty list means the platform default visible set.
+``auto_approved_tools`` is the SDK ``allowed_tools`` subset that runs without
+a prompt. ``None`` means "derive the current default" (visible tools minus
+the dangerous set). An explicit list, including an empty one, is the user's
+choice for those visible tools.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | allowed_tools | [ string ] |  | No |
+| auto_approved_tools | [ string ] |  | No |
 | disallowed_tools | [ string ] |  | No |
 | effort | string, <br>**Available values:** "high", "low", "medium", <br>**Default:** high | *Enum:* `"high"`, `"low"`, `"medium"` | No |
 | max_budget_tokens | integer |  | No |
 | max_turns | integer, <br>**Default:** 200 |  | No |
-| permission_mode | string, <br>**Available values:** "acceptEdits", "auto", "bypassPermissions", "default", "plan", <br>**Default:** default | *Enum:* `"acceptEdits"`, `"auto"`, `"bypassPermissions"`, `"default"`, `"plan"` | No |
+| permission_mode | string, <br>**Available values:** "acceptEdits", "auto", "bypassPermissions", "default", "dontAsk", "plan", <br>**Default:** default | *Enum:* `"acceptEdits"`, `"auto"`, `"bypassPermissions"`, `"default"`, `"dontAsk"`, `"plan"` | No |
 
 #### AgentSoulToolsConfig
 
@@ -9388,6 +9855,18 @@ Legacy Chat App model config used only for follow-up question generation.
 | ---- | ---- | ----------- | -------- |
 | sources | [ [ApiKeyAuthDataSourceItem](#apikeyauthdatasourceitem) ] |  | Yes |
 
+#### ApiKeyCreatePayload
+
+POST /apps/<id>/api-keys body (v3, TRD §3.4)。
+
+旧 UI 不带 body 或传 ``{}`` → ``type`` 默认 ``'app'``,行为兼容。
+`olb-` 与 `app-` 在同一资源模型下按 type 分区配额与展示。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | No |
+| type | string, <br>**Default:** app |  | No |
+
 #### ApiKeyItem
 
 | Name | Type | Description | Required |
@@ -9395,6 +9874,7 @@ Legacy Chat App model config used only for follow-up question generation.
 | created_at | integer |  | No |
 | id | string |  | Yes |
 | last_used_at | integer |  | No |
+| name | string |  | No |
 | token | string |  | Yes |
 | type | string |  | Yes |
 
@@ -9859,6 +10339,9 @@ AppMCPServer Status Enum
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| continuity_window_seconds | integer |  | No |
+| conversation_key_extractor | object |  | No |
+| conversation_key_mode | string |  | No |
 | created_at | integer |  | No |
 | cron_expression | string |  | No |
 | event_name | string |  | No |
@@ -10524,23 +11007,17 @@ Current Console create body. Web create still returns the wider summary.
 | auto_generate | boolean | Automatically generate the conversation name. When `true`, the `name` field is ignored. | No |
 | name | string | Conversation name. Required when `auto_generate` is `false`. | No |
 
-#### ConversationVariableResponse
+#### ConversationStrategyMixin
+
+trigger-session-continuity P1: 会话策略字段(reusable across update payloads).
+
+三列一起持久化到 ``AppTrigger``,NULL 视为默认("none" / 1800s)。
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| created_at | integer |  | No |
-| description | string |  | No |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| updated_at | integer |  | No |
-| value | string |  | No |
-| value_type | string |  | Yes |
-
-#### ConversationVariablesQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string | Conversation ID to filter variables | Yes |
+| continuity_window_seconds | integer | Reverse-lookup window, NULL treated as 1800 | No |
+| conversation_key_extractor | object | Webhook extractor DSL {sources[], fallback, template?} | No |
+| conversation_key_mode | string | Conversation key mode: "none" (per-trigger-new) / "trigger" (one main thread) / "extract" (webhook jsonpath) | No |
 
 #### ConversationWithSummary
 
@@ -13297,6 +13774,60 @@ OAuth schema
 | redirect_uri | string |  | No |
 | refresh_token | string |  | No |
 
+#### OfflineLoginBindingConfirmPayload
+
+POST confirm (两步授权第 2 步, 契约 §4.4): 凭 ``preview_token`` 一次性消费,
+落 PG 并返回 binding (含 ``actual_cookie_ttl_seconds`` / ``was_capped``)。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer |  | No |
+| preview_token | string | preview endpoint 返回的一次性 token | Yes |
+| user_expires_policy | string, <br>**Available values:** "custom_days", "follow_cookie" | *Enum:* `"custom_days"`, `"follow_cookie"` | Yes |
+
+#### OfflineLoginBindingCreatePayload
+
+POST 创建。``declaration_type`` 决定走 forward / exchange 双轨(决策 5.5)。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer | CUSTOM_DAYS 模式必填, 其他模式必须 None | No |
+| declaration_type | string, <br>**Available values:** "exchange", "forward" | 声明类型(forward / exchange)<br>*Enum:* `"exchange"`, `"forward"` | Yes |
+| registered_domain | string | 工具 servers[0].url 的注册域 | Yes |
+| tool_id | string | 目标 API 工具(ApiToolProvider) id | Yes |
+| user_expires_policy | string, <br>**Available values:** "custom_days", "follow_cookie" | 用户配置的过期策略 (三层 min 之一)<br>*Enum:* `"custom_days"`, `"follow_cookie"` | Yes |
+
+#### OfflineLoginBindingPreviewPayload
+
+POST preview (两步授权第 1 步, 契约 §4.4): 立即产生 capture, Redis 短 TTL 暂存,
+前端拿到 ``preview_token`` 用以 confirm (决策 4 UX 透明化)。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| declaration_type | string, <br>**Available values:** "exchange", "forward" | *Enum:* `"exchange"`, `"forward"` | Yes |
+| registered_domain | string | 工具 servers[0].url 的注册域 | Yes |
+| tool_id | string | 目标 API 工具(ApiToolProvider) id | Yes |
+
+#### OfflineLoginBindingRecaptureConfirmPayload
+
+POST recapture-confirm (两步重授权第 2 步): ``preview_token`` 一次性消费,
+UPDATE 同一行 binding, 返回最新 binding。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer |  | No |
+| preview_token | string | recapture-preview endpoint 返回的一次性 token | Yes |
+| user_expires_policy | string, <br>**Available values:** "custom_days", "follow_cookie" | *Enum:* `"custom_days"`, `"follow_cookie"` | Yes |
+
+#### OfflineLoginBindingRecapturePayload
+
+POST recapture (契约 §4.4): 按原 ``capture_source`` 重捕获。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer |  | No |
+| user_expires_policy | string |  | No |
+
 #### Option
 
 | Name | Type | Description | Required |
@@ -13329,16 +13860,6 @@ OAuth schema
 | ---- | ---- | ----------- | -------- |
 | manifest | [PluginDeclaration](#plugindeclaration) |  | Yes |
 | unique_identifier | string |  | Yes |
-
-#### PaginatedConversationVariableResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| data | [ [ConversationVariableResponse](#conversationvariableresponse) ] |  | Yes |
-| has_more | boolean |  | Yes |
-| limit | integer |  | Yes |
-| page | integer |  | Yes |
-| total | integer |  | Yes |
 
 #### Pagination
 
@@ -14147,6 +14668,9 @@ Shared permission levels for resources (datasets, credentials, etc.)
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| continuity_window_seconds | integer | Reverse-lookup window, NULL treated as 1800 | No |
+| conversation_key_extractor | object | Webhook extractor DSL {sources[], fallback, template?} | No |
+| conversation_key_mode | string | Conversation key mode: "none" (per-trigger-new) / "trigger" (one main thread) / "extract" (webhook jsonpath) | No |
 | event_name | string | Subscription event name to scope to | No |
 | prompt | string | Agent instruction template | No |
 | title | string | Plugin trigger title | No |
@@ -14280,7 +14804,7 @@ Model class for common provider settings like credentials
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| default | integer<br>string<br>number<br>boolean |  | No |
+| default | integer<br>string<br>number<br>boolean<br>[ object ] |  | No |
 | help | [I18nObject](#i18nobject) |  | No |
 | label | [I18nObject](#i18nobject) |  | No |
 | multiple | boolean |  | No |
@@ -14880,6 +15404,9 @@ Whitelist scopes accepted by RBAC app and dataset access config APIs.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| continuity_window_seconds | integer | Reverse-lookup window, NULL treated as 1800 | No |
+| conversation_key_extractor | object | Webhook extractor DSL {sources[], fallback, template?} | No |
+| conversation_key_mode | string | Conversation key mode: "none" (per-trigger-new) / "trigger" (one main thread) / "extract" (webhook jsonpath) | No |
 | cron_expression | string | Five-field cron expression | No |
 | frequency | string | Visual-mode frequency | No |
 | mode | string, <br>**Available values:** "cron", "visual", <br>**Default:** cron | Authoring surface<br>*Enum:* `"cron"`, `"visual"` | No |
@@ -15128,6 +15655,22 @@ Simple provider entity response.
 | title | string |  | Yes |
 | use_icon_as_answer_icon | boolean |  | Yes |
 
+#### SsoCallbackQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| sso_service_ticket | string | Cross-domain ticket handoff — set by ssa when the console host is outside the cookie scope | No |
+| state | string | Echo state carried through the ssa ReturnUrl | No |
+
+#### SsoLoginQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| invite_token | string | Optional invitation token | No |
+| language | string | Preferred interface language | No |
+| redirect_url | string | Relative page to resume after login | No |
+| timezone | string | Preferred timezone | No |
+
 #### StarredAppListQuery
 
 | Name | Type | Description | Required |
@@ -15291,6 +15834,7 @@ Non-sensitive bootstrap snapshot exposed before Console or Web authentication.
 | enable_email_code_login | boolean |  | Yes |
 | enable_email_password_login | boolean, <br>**Default:** true |  | Yes |
 | enable_explore_banner | boolean |  | Yes |
+| enable_jd_sso_login | boolean |  | Yes |
 | enable_learn_app | boolean, <br>**Default:** true |  | Yes |
 | enable_marketplace | boolean |  | Yes |
 | enable_social_oauth_login | boolean |  | Yes |
@@ -15982,6 +16526,60 @@ Enum class for tool provider
 | enable_trigger | boolean | Whether to enable the trigger | Yes |
 | trigger_id | string | Trigger ID | Yes |
 
+#### TriggerLoginBindingConfirmPayload
+
+POST confirm (两步授权第 2 步, 契约 §4.4): 凭 ``preview_token`` 一次性消费,
+落 PG 并返回 binding (含 ``actual_cookie_ttl_seconds`` / ``was_capped``)。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer |  | No |
+| preview_token | string | preview endpoint 返回的一次性 token | Yes |
+| user_expires_policy | string, <br>**Available values:** "custom_days", "follow_cookie" | *Enum:* `"custom_days"`, `"follow_cookie"` | Yes |
+
+#### TriggerLoginBindingCreatePayload
+
+POST 创建。``declaration_type`` 决定走 forward / exchange 双轨(决策 5.5)。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer | CUSTOM_DAYS 模式必填, 其他模式必须 None | No |
+| declaration_type | string, <br>**Available values:** "exchange", "forward" | 声明类型(forward / exchange)<br>*Enum:* `"exchange"`, `"forward"` | Yes |
+| registered_domain | string | 工具 servers[0].url 的注册域 | Yes |
+| tool_id | string | 目标 API 工具(ApiToolProvider) id | Yes |
+| user_expires_policy | string, <br>**Available values:** "custom_days", "follow_cookie" | 用户配置的过期策略 (三层 min 之一)<br>*Enum:* `"custom_days"`, `"follow_cookie"` | Yes |
+
+#### TriggerLoginBindingPreviewPayload
+
+POST preview (两步授权第 1 步, 契约 §4.4): 立即产生 capture, Redis 短 TTL 暂存,
+前端拿到 ``preview_token`` 用以 confirm (决策 4 UX 透明化 — 用户能看到 cookie 自然寿命)。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| declaration_type | string, <br>**Available values:** "exchange", "forward" | *Enum:* `"exchange"`, `"forward"` | Yes |
+| registered_domain | string | 工具 servers[0].url 的注册域 | Yes |
+| tool_id | string | 目标 API 工具(ApiToolProvider) id | Yes |
+
+#### TriggerLoginBindingRecaptureConfirmPayload
+
+POST recapture-confirm (两步重授权第 2 步): ``preview_token`` 一次性消费,
+UPDATE 同一行 binding, 返回最新 binding。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer |  | No |
+| preview_token | string | recapture-preview endpoint 返回的一次性 token | Yes |
+| user_expires_policy | string, <br>**Available values:** "custom_days", "follow_cookie" | *Enum:* `"custom_days"`, `"follow_cookie"` | Yes |
+
+#### TriggerLoginBindingRecapturePayload
+
+POST recapture (契约 §4.4): 按原 ``capture_source`` 重捕获。
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| custom_days | integer |  | No |
+| user_expires_policy | string |  | No |
+
 #### TriggerOAuthAuthorizeResponse
 
 | Name | Type | Description | Required |
@@ -16260,6 +16858,9 @@ Visual-mode schedule settings (hourly / daily / weekly / monthly).
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| continuity_window_seconds | integer | Reverse-lookup window, NULL treated as 1800 | No |
+| conversation_key_extractor | object | Webhook extractor DSL {sources[], fallback, template?} | No |
+| conversation_key_mode | string | Conversation key mode: "none" (per-trigger-new) / "trigger" (one main thread) / "extract" (webhook jsonpath) | No |
 | prompt | string | Agent instruction text | No |
 | title | string | Webhook trigger title | No |
 

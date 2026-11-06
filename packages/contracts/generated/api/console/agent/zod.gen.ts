@@ -456,6 +456,13 @@ export const zAgentSoulPromptConfig = z.object({
  * prompting. The live in-chat switcher is a smaller set and does not offer
  * ``dontAsk``. Secrets (e.g. ``api_key``) MUST NOT be stored here; they are
  * resolved at runtime from the tenant-scoped credential store.
+ *
+ * ``allowed_tools`` is the historical name of the model-visible tool set (the
+ * SDK ``tools`` option). An empty list means the platform default visible set.
+ * ``auto_approved_tools`` is the SDK ``allowed_tools`` subset that runs without
+ * a prompt. ``None`` means "derive the current default" (visible tools minus
+ * the dangerous set). An explicit list, including an empty one, is the user's
+ * choice for those visible tools.
  */
 export const zAgentSoulSdkConfig = z.object({
   allowed_tools: z.array(z.string()).optional(),

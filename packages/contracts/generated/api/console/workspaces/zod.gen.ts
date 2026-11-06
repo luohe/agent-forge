@@ -1901,7 +1901,7 @@ export const zProviderConfigType = z.enum([
  * Model class for common provider settings like credentials
  */
 export const zProviderConfig = z.object({
-  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  default: z.union([z.int(), z.string(), z.number(), z.boolean(), z.array(z.unknown())]).nullish(),
   help: zI18nObject.nullish(),
   label: zI18nObject.nullish(),
   multiple: z.boolean().optional().default(false),

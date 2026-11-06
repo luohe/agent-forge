@@ -77,7 +77,7 @@ export type DatasourceCredentialResponse = {
 }
 
 export type ProviderConfig = {
-  default?: number | string | number | boolean | null
+  default?: number | string | number | boolean | Array<unknown> | null
   help?: I18nObject | null
   label?: I18nObject | null
   multiple?: boolean

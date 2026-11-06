@@ -74,6 +74,7 @@ export type ApiKeyItem = {
   created_at?: number | null
   id: string
   last_used_at?: number | null
+  name?: string | null
   token: string
   type: string
 }

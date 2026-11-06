@@ -281,14 +281,6 @@ export type CompletionMessagePayload = {
   retriever_from?: string
 }
 
-export type PaginatedConversationVariableResponse = {
-  data: Array<ConversationVariableResponse>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
 export type CopyAppPayload = {
   description?: string | null
   icon?: string | null
@@ -388,6 +380,37 @@ export type ModelConfigRequest = {
 
 export type AppNamePayload = {
   name: string
+}
+
+export type OfflineLoginBindingCreatePayload = {
+  custom_days?: number | null
+  declaration_type: 'exchange' | 'forward'
+  registered_domain: string
+  tool_id: string
+  user_expires_policy: 'custom_days' | 'follow_cookie'
+}
+
+export type OfflineLoginBindingConfirmPayload = {
+  custom_days?: number | null
+  preview_token: string
+  user_expires_policy: 'custom_days' | 'follow_cookie'
+}
+
+export type OfflineLoginBindingPreviewPayload = {
+  declaration_type: 'exchange' | 'forward'
+  registered_domain: string
+  tool_id: string
+}
+
+export type OfflineLoginBindingRecapturePayload = {
+  custom_days?: number | null
+  user_expires_policy?: 'custom_days' | 'follow_cookie' | null
+}
+
+export type OfflineLoginBindingRecaptureConfirmPayload = {
+  custom_days?: number | null
+  preview_token: string
+  user_expires_policy: 'custom_days' | 'follow_cookie'
 }
 
 export type RedirectUrlResponse = {
@@ -548,6 +571,11 @@ export type TriggerEnablePayload = {
 }
 
 export type AppTriggerResponse = {
+  continuity_window_seconds?: number | null
+  conversation_key_extractor?: {
+    [key: string]: unknown
+  } | null
+  conversation_key_mode?: string | null
   created_at?: number | null
   cron_expression?: string | null
   event_name?: string | null
@@ -570,6 +598,17 @@ export type AppTriggerResponse = {
   webhook_url?: string | null
 }
 
+export type TriggerLoginBindingRecapturePayload = {
+  custom_days?: number | null
+  user_expires_policy?: 'custom_days' | 'follow_cookie' | null
+}
+
+export type TriggerLoginBindingRecaptureConfirmPayload = {
+  custom_days?: number | null
+  preview_token: string
+  user_expires_policy: 'custom_days' | 'follow_cookie'
+}
+
 export type PluginTriggerCreatePayload = {
   event_name?: string | null
   prompt: string
@@ -578,6 +617,11 @@ export type PluginTriggerCreatePayload = {
 }
 
 export type PluginTriggerUpdatePayload = {
+  continuity_window_seconds?: number | null
+  conversation_key_extractor?: {
+    [key: string]: unknown
+  } | null
+  conversation_key_mode?: 'extract' | 'none' | 'trigger' | null
   event_name?: string | null
   prompt?: string | null
   title?: string | null
@@ -594,6 +638,11 @@ export type ScheduleCreatePayload = {
 }
 
 export type ScheduleUpdatePayload = {
+  continuity_window_seconds?: number | null
+  conversation_key_extractor?: {
+    [key: string]: unknown
+  } | null
+  conversation_key_mode?: 'extract' | 'none' | 'trigger' | null
   cron_expression?: string | null
   frequency?: 'daily' | 'hourly' | 'monthly' | 'weekly' | null
   mode?: 'cron' | 'visual'
@@ -604,18 +653,49 @@ export type ScheduleUpdatePayload = {
 }
 
 export type WebhookUpdatePayload = {
+  continuity_window_seconds?: number | null
+  conversation_key_extractor?: {
+    [key: string]: unknown
+  } | null
+  conversation_key_mode?: 'extract' | 'none' | 'trigger' | null
   prompt?: string | null
   title?: string | null
+}
+
+export type TriggerLoginBindingCreatePayload = {
+  custom_days?: number | null
+  declaration_type: 'exchange' | 'forward'
+  registered_domain: string
+  tool_id: string
+  user_expires_policy: 'custom_days' | 'follow_cookie'
+}
+
+export type TriggerLoginBindingConfirmPayload = {
+  custom_days?: number | null
+  preview_token: string
+  user_expires_policy: 'custom_days' | 'follow_cookie'
+}
+
+export type TriggerLoginBindingPreviewPayload = {
+  declaration_type: 'exchange' | 'forward'
+  registered_domain: string
+  tool_id: string
 }
 
 export type ApiKeyList = {
   data: Array<ApiKeyItem>
 }
 
+export type ApiKeyCreatePayload = {
+  name?: string | null
+  type?: string
+}
+
 export type ApiKeyItem = {
   created_at?: number | null
   id: string
   last_used_at?: number | null
+  name?: string | null
   token: string
   type: string
 }
@@ -851,16 +931,6 @@ export type MessageDetail = {
   query: string
   status: string
   workflow_run_id?: string | null
-}
-
-export type ConversationVariableResponse = {
-  created_at?: number | null
-  description?: string | null
-  id: string
-  name: string
-  updated_at?: number | null
-  value?: string | null
-  value_type: string
 }
 
 export type AgentThought = {
@@ -1184,7 +1254,7 @@ export type AgentStrategyProviderIdentity = {
 }
 
 export type ProviderConfig = {
-  default?: number | string | number | boolean | null
+  default?: number | string | number | boolean | Array<unknown> | null
   help?: I18nObject | null
   label?: I18nObject | null
   multiple?: boolean
@@ -2408,24 +2478,6 @@ export type PostAppsByAppIdCompletionMessagesByTaskIdStopResponses = {
 export type PostAppsByAppIdCompletionMessagesByTaskIdStopResponse =
   PostAppsByAppIdCompletionMessagesByTaskIdStopResponses[keyof PostAppsByAppIdCompletionMessagesByTaskIdStopResponses]
 
-export type GetAppsByAppIdConversationVariablesData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query: {
-    conversation_id: string
-  }
-  url: '/apps/{app_id}/conversation-variables'
-}
-
-export type GetAppsByAppIdConversationVariablesResponses = {
-  200: PaginatedConversationVariableResponse
-}
-
-export type GetAppsByAppIdConversationVariablesResponse =
-  GetAppsByAppIdConversationVariablesResponses[keyof GetAppsByAppIdConversationVariablesResponses]
-
 export type PostAppsByAppIdCopyData = {
   body: CopyAppPayload
   path: {
@@ -2596,6 +2648,246 @@ export type PostAppsByAppIdNameResponses = {
 
 export type PostAppsByAppIdNameResponse =
   PostAppsByAppIdNameResponses[keyof PostAppsByAppIdNameResponses]
+
+export type GetAppsByAppIdOfflineLoginBindingsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings'
+}
+
+export type GetAppsByAppIdOfflineLoginBindingsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdOfflineLoginBindingsResponse =
+  GetAppsByAppIdOfflineLoginBindingsResponses[keyof GetAppsByAppIdOfflineLoginBindingsResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsData = {
+  body: OfflineLoginBindingCreatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsResponse =
+  PostAppsByAppIdOfflineLoginBindingsResponses[keyof PostAppsByAppIdOfflineLoginBindingsResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/bulk-authorize/service-api'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponse =
+  PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponses[keyof PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/bulk-authorize/triggers'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponse =
+  PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponses[keyof PostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsConfirmData = {
+  body: OfflineLoginBindingConfirmPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/confirm'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsConfirmResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsConfirmResponse =
+  PostAppsByAppIdOfflineLoginBindingsConfirmResponses[keyof PostAppsByAppIdOfflineLoginBindingsConfirmResponses]
+
+export type GetAppsByAppIdOfflineLoginBindingsEligibilityData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/eligibility'
+}
+
+export type GetAppsByAppIdOfflineLoginBindingsEligibilityResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdOfflineLoginBindingsEligibilityResponse =
+  GetAppsByAppIdOfflineLoginBindingsEligibilityResponses[keyof GetAppsByAppIdOfflineLoginBindingsEligibilityResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsPreviewData = {
+  body: OfflineLoginBindingPreviewPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/preview'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsPreviewResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsPreviewResponse =
+  PostAppsByAppIdOfflineLoginBindingsPreviewResponses[keyof PostAppsByAppIdOfflineLoginBindingsPreviewResponses]
+
+export type DeleteAppsByAppIdOfflineLoginBindingsByBindingIdData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/{binding_id}'
+}
+
+export type DeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type DeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponse =
+  DeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponses[keyof DeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponses]
+
+export type GetAppsByAppIdOfflineLoginBindingsByBindingIdData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/{binding_id}'
+}
+
+export type GetAppsByAppIdOfflineLoginBindingsByBindingIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdOfflineLoginBindingsByBindingIdResponse =
+  GetAppsByAppIdOfflineLoginBindingsByBindingIdResponses[keyof GetAppsByAppIdOfflineLoginBindingsByBindingIdResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureData = {
+  body: OfflineLoginBindingRecapturePayload
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/{binding_id}/recapture'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponse =
+  PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponses[keyof PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmData = {
+  body: OfflineLoginBindingRecaptureConfirmPayload
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/{binding_id}/recapture-confirm'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponse =
+  PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponses[keyof PostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/{binding_id}/recapture-preview'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponse =
+  PostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponses[keyof PostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponses]
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/offline-login-bindings/{binding_id}/revoke'
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponse =
+  PostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponses[keyof PostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponses]
 
 export type PostAppsByAppIdPublishToCreatorsPlatformData = {
   body?: never
@@ -3111,6 +3403,120 @@ export type PostAppsByAppIdTriggerEnableResponses = {
 export type PostAppsByAppIdTriggerEnableResponse =
   PostAppsByAppIdTriggerEnableResponses[keyof PostAppsByAppIdTriggerEnableResponses]
 
+export type DeleteAppsByAppIdTriggerLoginBindingsByBindingIdData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-login-bindings/{binding_id}'
+}
+
+export type DeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type DeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponse =
+  DeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponses[keyof DeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponses]
+
+export type GetAppsByAppIdTriggerLoginBindingsByBindingIdData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-login-bindings/{binding_id}'
+}
+
+export type GetAppsByAppIdTriggerLoginBindingsByBindingIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdTriggerLoginBindingsByBindingIdResponse =
+  GetAppsByAppIdTriggerLoginBindingsByBindingIdResponses[keyof GetAppsByAppIdTriggerLoginBindingsByBindingIdResponses]
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureData = {
+  body: TriggerLoginBindingRecapturePayload
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-login-bindings/{binding_id}/recapture'
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponse =
+  PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponses[keyof PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponses]
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmData = {
+  body: TriggerLoginBindingRecaptureConfirmPayload
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-login-bindings/{binding_id}/recapture-confirm'
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponse =
+  PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponses[keyof PostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponses]
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-login-bindings/{binding_id}/recapture-preview'
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponse =
+  PostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponses[keyof PostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponses]
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeData = {
+  body?: never
+  path: {
+    app_id: string
+    binding_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/trigger-login-bindings/{binding_id}/revoke'
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponse =
+  PostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponses[keyof PostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponses]
+
 export type GetAppsByAppIdTriggersData = {
   body?: never
   path: {
@@ -3306,13 +3712,114 @@ export type PutAppsByAppIdTriggersWebhookByWebhookIdResponses = {
 export type PutAppsByAppIdTriggersWebhookByWebhookIdResponse =
   PutAppsByAppIdTriggersWebhookByWebhookIdResponses[keyof PutAppsByAppIdTriggersWebhookByWebhookIdResponses]
 
+export type GetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityData = {
+  body?: never
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}/login-binding-eligibility'
+}
+
+export type GetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponse =
+  GetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponses[keyof GetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponses]
+
+export type GetAppsByAppIdTriggersByTriggerIdLoginBindingsData = {
+  body?: never
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}/login-bindings'
+}
+
+export type GetAppsByAppIdTriggersByTriggerIdLoginBindingsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdTriggersByTriggerIdLoginBindingsResponse =
+  GetAppsByAppIdTriggersByTriggerIdLoginBindingsResponses[keyof GetAppsByAppIdTriggersByTriggerIdLoginBindingsResponses]
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsData = {
+  body: TriggerLoginBindingCreatePayload
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}/login-bindings'
+}
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsResponse =
+  PostAppsByAppIdTriggersByTriggerIdLoginBindingsResponses[keyof PostAppsByAppIdTriggersByTriggerIdLoginBindingsResponses]
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmData = {
+  body: TriggerLoginBindingConfirmPayload
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}/login-bindings/confirm'
+}
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponse =
+  PostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponses[keyof PostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponses]
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewData = {
+  body: TriggerLoginBindingPreviewPayload
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}/login-bindings/preview'
+}
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse =
+  PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponses[keyof PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponses]
+
 export type GetAppsByResourceIdApiKeysData = {
   body?: never
   path: {
     resource_id: string
   }
-  query?: never
+  query?: {
+    type?: string
+  }
   url: '/apps/{resource_id}/api-keys'
+}
+
+export type GetAppsByResourceIdApiKeysErrors = {
+  400: unknown
 }
 
 export type GetAppsByResourceIdApiKeysResponses = {
@@ -3323,7 +3830,7 @@ export type GetAppsByResourceIdApiKeysResponse =
   GetAppsByResourceIdApiKeysResponses[keyof GetAppsByResourceIdApiKeysResponses]
 
 export type PostAppsByResourceIdApiKeysData = {
-  body?: never
+  body: ApiKeyCreatePayload
   path: {
     resource_id: string
   }

@@ -16,6 +16,7 @@ export const zApiKeyItem = z.object({
   created_at: z.int().nullish(),
   id: z.string(),
   last_used_at: z.int().nullish(),
+  name: z.string().nullish(),
   token: z.string(),
   type: z.string(),
 })

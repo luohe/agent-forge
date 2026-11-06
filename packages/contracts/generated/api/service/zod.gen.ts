@@ -2745,6 +2745,16 @@ export const zGetFilesByFileIdPreviewResponse = z.custom<Blob | File>(
  */
 export const zGetInfoResponse = zAppInfoResponse
 
+export const zPostLoginBindingsByApiTokenIdByScopeSlugPath = z.object({
+  api_token_id: z.uuid(),
+  scope_slug: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zPostLoginBindingsByApiTokenIdByScopeSlugResponse = z.record(z.string(), z.unknown())
+
 export const zGetMessagesQuery = z.object({
   conversation_id: z.string(),
   first_id: z.string().optional(),

@@ -3017,6 +3017,25 @@ export type GetInfoResponses = {
 
 export type GetInfoResponse = GetInfoResponses[keyof GetInfoResponses]
 
+export type PostLoginBindingsByApiTokenIdByScopeSlugData = {
+  body?: never
+  path: {
+    api_token_id: string
+    scope_slug: string
+  }
+  query?: never
+  url: '/login-bindings/{api_token_id}/{scope_slug}'
+}
+
+export type PostLoginBindingsByApiTokenIdByScopeSlugResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostLoginBindingsByApiTokenIdByScopeSlugResponse =
+  PostLoginBindingsByApiTokenIdByScopeSlugResponses[keyof PostLoginBindingsByApiTokenIdByScopeSlugResponses]
+
 export type GetMessagesData = {
   body?: never
   path?: never

@@ -174,6 +174,8 @@ import {
   zPostDatasetsTagsUnbindingResponse,
   zPostFilesUploadBody,
   zPostFilesUploadResponse,
+  zPostLoginBindingsByApiTokenIdByScopeSlugPath,
+  zPostLoginBindingsByApiTokenIdByScopeSlugResponse,
   zPostMessagesByMessageIdFeedbacksBody,
   zPostMessagesByMessageIdFeedbacksPath,
   zPostMessagesByMessageIdFeedbacksResponse,
@@ -1928,12 +1930,35 @@ export const info = {
   get: get22,
 }
 
+export const post31 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postLoginBindingsByApiTokenIdByScopeSlug',
+    path: '/login-bindings/{api_token_id}/{scope_slug}',
+    tags: ['service_api'],
+  })
+  .input(z.object({ params: zPostLoginBindingsByApiTokenIdByScopeSlugPath }))
+  .output(zPostLoginBindingsByApiTokenIdByScopeSlugResponse)
+
+export const byScopeSlug = {
+  post: post31,
+}
+
+export const byApiTokenId = {
+  byScopeSlug,
+}
+
+export const loginBindings = {
+  byApiTokenId,
+}
+
 /**
  * Submit Message Feedback
  *
  * Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.
  */
-export const post31 = oc
+export const post32 = oc
   .route({
     description:
       'Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.',
@@ -1953,7 +1978,7 @@ export const post31 = oc
   .output(zPostMessagesByMessageIdFeedbacksResponse)
 
 export const feedbacks2 = {
-  post: post31,
+  post: post32,
 }
 
 /**
@@ -2083,7 +2108,7 @@ export const site = {
  *
  * Convert text to speech.
  */
-export const post32 = oc
+export const post33 = oc
   .route({
     description: 'Convert text to speech.',
     inputStructure: 'detailed',
@@ -2097,7 +2122,7 @@ export const post32 = oc
   .output(zPostTextToAudioResponse)
 
 export const textToAudio = {
-  post: post32,
+  post: post33,
 }
 
 /**
@@ -2151,6 +2176,7 @@ export const contract = {
   endUsers,
   files,
   info,
+  loginBindings,
   messages,
   meta,
   parameters,
