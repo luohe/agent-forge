@@ -335,13 +335,6 @@ class PaymentStatus(StrEnum):
     REFUNDED = "refunded"
 
 
-class BannerStatus(StrEnum):
-    """ExporleBanner status"""
-
-    ENABLED = "enabled"
-    DISABLED = "disabled"
-
-
 class SummaryStatus(StrEnum):
     """Document segment summary status"""
 

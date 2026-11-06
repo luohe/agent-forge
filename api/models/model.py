@@ -36,7 +36,6 @@ from .enums import (
     ApiTokenType,
     AppMCPServerStatus,
     AppStatus,
-    BannerStatus,
     ConversationFromSource,
     ConversationStatus,
     CreatorUserRole,
@@ -1105,29 +1104,6 @@ class AccountTrialAppRecord(TypeBase):
         return db.session.scalar(select(Account).where(Account.id == self.account_id))
 
 
-class ExporleBanner(TypeBase):
-    __tablename__ = "exporle_banners"
-    __table_args__ = (sa.PrimaryKeyConstraint("id", name="exporler_banner_pkey"),)
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=gen_uuidv4_string, default_factory=gen_uuidv4_string, init=False
-    )
-    content: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False)
-    link: Mapped[str] = mapped_column(String(255), nullable=False)
-    sort: Mapped[int] = mapped_column(sa.Integer, nullable=False)
-    status: Mapped[BannerStatus] = mapped_column(
-        EnumText(BannerStatus, length=255),
-        nullable=False,
-        server_default=sa.text("'enabled'"),
-        default=BannerStatus.ENABLED,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    language: Mapped[str] = mapped_column(
-        String(255), nullable=False, server_default=sa.text("'en-US'"), default="en-US"
-    )
-
-
 class OAuthProviderApp(TypeBase):
     """
     Globally shared OAuth provider app information.
@@ -2169,33 +2145,6 @@ def load_annotation_reply_config(session: Session, app_id: str) -> AnnotationRep
     }
 
 
-class OperationLog(TypeBase):
-    __tablename__ = "operation_logs"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="operation_log_pkey"),
-        sa.Index("operation_log_account_action_idx", "tenant_id", "account_id", "action"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    account_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    action: Mapped[str] = mapped_column(String(255), nullable=False)
-    content: Mapped[Any | None] = mapped_column(sa.JSON, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    created_ip: Mapped[str] = mapped_column(String(255), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-
 class DefaultEndUserSessionID(StrEnum):
     """
     End User Session ID enum.
@@ -2469,27 +2418,6 @@ class UploadFile(TypeBase):
         self.used_at = used_at
         self.hash = hash
         self.source_url = source_url
-
-
-class ApiRequest(TypeBase):
-    __tablename__ = "api_requests"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="api_request_pkey"),
-        sa.Index("api_request_token_idx", "tenant_id", "api_token_id"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    api_token_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    path: Mapped[str] = mapped_column(String(255), nullable=False)
-    request: Mapped[str | None] = mapped_column(LongText, nullable=True)
-    response: Mapped[str | None] = mapped_column(LongText, nullable=True)
-    ip: Mapped[str] = mapped_column(String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
 
 
 class MessageChain(TypeBase):

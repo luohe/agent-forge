@@ -11,7 +11,6 @@ from sqlalchemy.pool import QueuePool
 import core.db.session_factory as session_factory_module
 from models.account import Account
 from models.base import TypeBase
-from models.model import ExporleBanner
 
 
 def test_sqlite_session_contains_the_full_registered_schema(sqlite_session: Session) -> None:
@@ -24,7 +23,7 @@ def test_sqlite_session_contains_the_full_registered_schema(sqlite_session: Sess
 def test_sqlite_session_accepts_deferred_legacy_indirect_parameters(sqlite_session: Session) -> None:
     """Prove legacy model parameters no longer limit the copied schema."""
 
-    assert inspect(sqlite_session.get_bind()).has_table(ExporleBanner.__tablename__)
+    assert inspect(sqlite_session.get_bind()).has_table(Account.__tablename__)
 
 
 def test_sqlite_engine_is_a_pristine_file_copy(
