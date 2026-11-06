@@ -14,11 +14,6 @@
   }
 }
 
-.codeBrowserIcon {
-  @apply h-4 w-4 bg-center bg-no-repeat;
-  background-image: url(./assets/code-browser.svg);
-}
-
 .refreshIcon {
   background-image: url(./assets/refresh.svg);
   background-position: center;
