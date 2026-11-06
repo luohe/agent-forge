@@ -346,86 +346,6 @@ Convert audio file to text using speech-to-text service.
 | 415 | Unsupported audio type |  |
 | 500 | Internal Server Error |  |
 
-### [POST] /chat-messages
-Create a chat message for conversational applications.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ChatMessagePayload](#chatmessagepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | App Not Found |  |
-| 500 | Internal Server Error |  |
-
-### [POST] /chat-messages/{task_id}/stop
-Stop a running chat message task.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path | Task ID to stop | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | Task Not Found |  |
-| 500 | Internal Server Error |  |
-
-### [POST] /completion-messages
-Create a completion message for text generation applications.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CompletionMessagePayload](#completionmessagepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | App Not Found |  |
-| 500 | Internal Server Error |  |
-
-### [POST] /completion-messages/{task_id}/stop
-Stop a running completion message task.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| task_id | path | Task ID to stop | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-| 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | Task Not Found |  |
-| 500 | Internal Server Error |  |
-
 ### [GET] /conversations
 Retrieve paginated list of conversations for a chat application.
 
@@ -752,27 +672,6 @@ Submit feedback (like/dislike) for a specific message.
 | ---- | ----------- | ------ |
 | 200 | Feedback submitted successfully | **application/json**: [ResultResponse](#resultresponse)<br> |
 | 400 | Bad Request |  |
-| 401 | Unauthorized |  |
-| 403 | Forbidden |  |
-| 404 | Message Not Found |  |
-| 500 | Internal Server Error |  |
-
-### [GET] /messages/{message_id}/more-like-this
-Generate a new completion similar to an existing message (completion apps only).
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| response_mode | query | Response mode | Yes | string, <br>**Available values:** "blocking", "streaming" |
-| message_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [GeneratedAppResponse](#generatedappresponse)<br> |
-| 400 | Bad Request - Not a completion app or feature disabled |  |
 | 401 | Unauthorized |  |
 | 403 | Forbidden |  |
 | 404 | Message Not Found |  |
@@ -1218,28 +1117,6 @@ Node session row. ``updated_at`` is the SDK last-modified time in epoch millisec
 | login_page_logo | string |  | Yes |
 | workspace_logo | string |  | Yes |
 
-#### ChatMessagePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string | Conversation ID | No |
-| files | [ object ] | Files to be processed | No |
-| inputs | object | Input variables for the chat | Yes |
-| parent_message_id | string | Parent message ID | No |
-| query | string | User query/message | Yes |
-| response_mode | string | Response mode: blocking or streaming | No |
-| retriever_from | string, <br>**Default:** web_app | Source of retriever | No |
-
-#### CompletionMessagePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] | Files to be processed | No |
-| inputs | object | Input variables for the completion | Yes |
-| query | string | Query text for completion | No |
-| response_mode | string | Response mode: blocking or streaming | No |
-| retriever_from | string, <br>**Default:** web_app | Source of retriever | No |
-
 #### ConversationInfiniteScrollPagination
 
 | Name | Type | Description | Required |
@@ -1354,12 +1231,6 @@ Enum representing the deployment edition of the platform.
 | ---- | ---- | ----------- | -------- |
 | email | string |  | Yes |
 | language | string |  | No |
-
-#### GeneratedAppResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| GeneratedAppResponse |  |  |  |
 
 #### HumanInputContent
 
@@ -1482,12 +1353,6 @@ Enum representing the deployment edition of the platform.
 | conversation_id | string | Conversation ID. | Yes |
 | first_id | string | The ID of the first chat record on the current page. Omit this value to fetch the latest messages; for subsequent pages, use the first message ID from the current list to fetch older messages. | No |
 | limit | integer, <br>**Default:** 20 | Number of chat history messages to return per request. | No |
-
-#### MessageMoreLikeThisQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| response_mode | string, <br>**Available values:** "blocking", "streaming" | Response mode<br>*Enum:* `"blocking"`, `"streaming"` | Yes |
 
 #### Parameters
 

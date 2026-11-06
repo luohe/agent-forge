@@ -50,7 +50,6 @@ These endpoints call `helper.compact_generate_response(...)`. They return JSON i
 
 | Spec    | Method | Path                                                                              | Streaming behavior                                                        | Schema                      |
 | ------- | ------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------- |
-| console | POST   | `/apps/{app_id}/completion-messages`                                              | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
 | console | POST   | `/apps/{app_id}/advanced-chat/workflows/draft/run`                                | Always streaming                                                          | `GeneratedAppResponse`      |
 | console | POST   | `/apps/{app_id}/advanced-chat/workflows/draft/iteration/nodes/{node_id}/run`      | Always streaming                                                          | `GeneratedAppResponse`      |
 | console | POST   | `/apps/{app_id}/advanced-chat/workflows/draft/loop/nodes/{node_id}/run`           | Always streaming                                                          | `GeneratedAppResponse`      |
@@ -59,10 +58,6 @@ These endpoints call `helper.compact_generate_response(...)`. They return JSON i
 | console | POST   | `/apps/{app_id}/workflows/draft/loop/nodes/{node_id}/run`                         | Always streaming                                                          | `GeneratedAppResponse`      |
 | console | POST   | `/apps/{app_id}/workflows/draft/trigger/run`                                      | Returns waiting JSON until an event arrives; then streams workflow events | `GeneratedAppResponse`      |
 | console | POST   | `/apps/{app_id}/workflows/draft/trigger/run-all`                                  | Returns waiting JSON until an event arrives; then streams workflow events | `GeneratedAppResponse`      |
-| console | GET    | `/installed-apps/{installed_app_id}/messages/{message_id}/more-like-this`         | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
-| console | POST   | `/installed-apps/{installed_app_id}/completion-messages`                          | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
-| console | POST   | `/installed-apps/{installed_app_id}/chat-messages`                                | Always streaming                                                          | `GeneratedAppResponse`      |
-| console | POST   | `/installed-apps/{installed_app_id}/workflows/run`                                | Always streaming                                                          | `GeneratedAppResponse`      |
 | console | POST   | `/trial-apps/{app_id}/chat-messages`                                              | Always streaming                                                          | `GeneratedAppResponse`      |
 | console | POST   | `/trial-apps/{app_id}/completion-messages`                                        | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
 | console | POST   | `/trial-apps/{app_id}/workflows/run`                                              | Always streaming                                                          | `GeneratedAppResponse`      |
@@ -81,10 +76,6 @@ These endpoints call `helper.compact_generate_response(...)`. They return JSON i
 | service | POST   | `/workflows/{workflow_id}/run`                                                    | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
 | service | POST   | `/datasets/{dataset_id}/pipeline/run`                                             | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
 | service | POST   | `/datasets/{dataset_id}/pipeline/datasource/nodes/{node_id}/run`                  | Always streaming                                                          | `GeneratedAppResponse`      |
-| web     | POST   | `/completion-messages`                                                            | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
-| web     | POST   | `/chat-messages`                                                                  | `response_mode=streaming`; agent apps are streaming-only                  | `GeneratedAppResponse`      |
-| web     | GET    | `/messages/{message_id}/more-like-this`                                           | `response_mode=streaming`                                                 | `GeneratedAppResponse`      |
-| web     | POST   | `/workflows/run`                                                                  | Always streaming                                                          | `GeneratedAppResponse`      |
 
 ## Redirects Not Included In Generated Contracts
 

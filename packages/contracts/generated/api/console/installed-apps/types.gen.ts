@@ -29,38 +29,6 @@ export type AudioTranscriptResponse = {
   text: string
 }
 
-export type ChatMessagePayload = {
-  conversation_id?: string | null
-  draft_type?: 'debug_build' | 'draft'
-  files?: Array<unknown> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  model_config?: {
-    [key: string]: unknown
-  }
-  parent_message_id?: string | null
-  query: string
-  response_mode?: 'blocking' | 'streaming'
-  retriever_from?: string
-}
-
-export type SimpleResultResponse = {
-  result: string
-}
-
-export type CompletionMessageExplorePayload = {
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query?: string
-  response_mode?: 'blocking' | 'streaming' | null
-  retriever_from?: string
-}
-
 export type ConversationInfiniteScrollPagination = {
   data: Array<SimpleConversation>
   has_more: boolean
@@ -456,76 +424,6 @@ export type PostInstalledAppsByInstalledAppIdAudioToTextResponses = {
 export type PostInstalledAppsByInstalledAppIdAudioToTextResponse =
   PostInstalledAppsByInstalledAppIdAudioToTextResponses[keyof PostInstalledAppsByInstalledAppIdAudioToTextResponses]
 
-export type PostInstalledAppsByInstalledAppIdChatMessagesData = {
-  body: ChatMessagePayload
-  path: {
-    installed_app_id: string
-  }
-  query?: never
-  url: '/installed-apps/{installed_app_id}/chat-messages'
-}
-
-export type PostInstalledAppsByInstalledAppIdChatMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostInstalledAppsByInstalledAppIdChatMessagesResponse =
-  PostInstalledAppsByInstalledAppIdChatMessagesResponses[keyof PostInstalledAppsByInstalledAppIdChatMessagesResponses]
-
-export type PostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopData = {
-  body?: never
-  path: {
-    installed_app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/installed-apps/{installed_app_id}/chat-messages/{task_id}/stop'
-}
-
-export type PostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopResponse =
-  PostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopResponses[keyof PostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopResponses]
-
-export type PostInstalledAppsByInstalledAppIdCompletionMessagesData = {
-  body: CompletionMessageExplorePayload
-  path: {
-    installed_app_id: string
-  }
-  query?: never
-  url: '/installed-apps/{installed_app_id}/completion-messages'
-}
-
-export type PostInstalledAppsByInstalledAppIdCompletionMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostInstalledAppsByInstalledAppIdCompletionMessagesResponse =
-  PostInstalledAppsByInstalledAppIdCompletionMessagesResponses[keyof PostInstalledAppsByInstalledAppIdCompletionMessagesResponses]
-
-export type PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopData = {
-  body?: never
-  path: {
-    installed_app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/installed-apps/{installed_app_id}/completion-messages/{task_id}/stop'
-}
-
-export type PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponse =
-  PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponses[keyof PostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponses]
-
 export type GetInstalledAppsByInstalledAppIdConversationsData = {
   body?: never
   path: {
@@ -650,27 +548,6 @@ export type PostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksRespons
 
 export type PostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksResponse =
   PostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksResponses[keyof PostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksResponses]
-
-export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisData = {
-  body?: never
-  path: {
-    installed_app_id: string
-    message_id: string
-  }
-  query: {
-    response_mode: 'blocking' | 'streaming'
-  }
-  url: '/installed-apps/{installed_app_id}/messages/{message_id}/more-like-this'
-}
-
-export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisResponse =
-  GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisResponses[keyof GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisResponses]
 
 export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdSuggestedQuestionsData = {
   body?: never

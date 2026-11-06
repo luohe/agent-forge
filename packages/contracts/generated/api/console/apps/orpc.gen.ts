@@ -153,13 +153,6 @@ import {
   zPostAppsByAppIdAudioToTextBody,
   zPostAppsByAppIdAudioToTextPath,
   zPostAppsByAppIdAudioToTextResponse,
-  zPostAppsByAppIdChatMessagesByTaskIdStopPath,
-  zPostAppsByAppIdChatMessagesByTaskIdStopResponse,
-  zPostAppsByAppIdCompletionMessagesBody,
-  zPostAppsByAppIdCompletionMessagesByTaskIdStopPath,
-  zPostAppsByAppIdCompletionMessagesByTaskIdStopResponse,
-  zPostAppsByAppIdCompletionMessagesPath,
-  zPostAppsByAppIdCompletionMessagesResponse,
   zPostAppsByAppIdCopyBody,
   zPostAppsByAppIdCopyPath,
   zPostAppsByAppIdCopyResponse,
@@ -800,29 +793,6 @@ export const byMessageId = {
 }
 
 /**
- * Stop a running chat message generation
- */
-export const post10 = oc
-  .route({
-    description: 'Stop a running chat message generation',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdChatMessagesByTaskIdStop',
-    path: '/apps/{app_id}/chat-messages/{task_id}/stop',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostAppsByAppIdChatMessagesByTaskIdStopPath }))
-  .output(zPostAppsByAppIdChatMessagesByTaskIdStopResponse)
-
-export const stop = {
-  post: post10,
-}
-
-export const byTaskId = {
-  stop,
-}
-
-/**
  * Get chat messages for a conversation with pagination
  */
 export const get14 = oc
@@ -842,7 +812,6 @@ export const get14 = oc
 export const chatMessages = {
   get: get14,
   byMessageId,
-  byTaskId,
 }
 
 /**
@@ -907,59 +876,11 @@ export const completionConversations = {
 }
 
 /**
- * Stop a running completion message generation
- */
-export const post11 = oc
-  .route({
-    description: 'Stop a running completion message generation',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdCompletionMessagesByTaskIdStop',
-    path: '/apps/{app_id}/completion-messages/{task_id}/stop',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPostAppsByAppIdCompletionMessagesByTaskIdStopPath }))
-  .output(zPostAppsByAppIdCompletionMessagesByTaskIdStopResponse)
-
-export const stop2 = {
-  post: post11,
-}
-
-export const byTaskId2 = {
-  stop: stop2,
-}
-
-/**
- * Generate completion message for debugging
- */
-export const post12 = oc
-  .route({
-    description: 'Generate completion message for debugging',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdCompletionMessages',
-    path: '/apps/{app_id}/completion-messages',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostAppsByAppIdCompletionMessagesBody,
-      params: zPostAppsByAppIdCompletionMessagesPath,
-    }),
-  )
-  .output(zPostAppsByAppIdCompletionMessagesResponse)
-
-export const completionMessages = {
-  post: post12,
-  byTaskId: byTaskId2,
-}
-
-/**
  * Copy app
  *
  * Create a copy of an existing application
  */
-export const post13 = oc
+export const post10 = oc
   .route({
     description: 'Create a copy of an existing application',
     inputStructure: 'detailed',
@@ -974,7 +895,7 @@ export const post13 = oc
   .output(zPostAppsByAppIdCopyResponse)
 
 export const copy = {
-  post: post13,
+  post: post10,
 }
 
 /**
@@ -1004,7 +925,7 @@ export const export2 = {
 /**
  * Create or update message feedback (like/dislike)
  */
-export const post14 = oc
+export const post11 = oc
   .route({
     description: 'Create or update message feedback (like/dislike)',
     inputStructure: 'detailed',
@@ -1017,13 +938,13 @@ export const post14 = oc
   .output(zPostAppsByAppIdFeedbacksResponse)
 
 export const feedbacks = {
-  post: post14,
+  post: post11,
 }
 
 /**
  * Update application icon
  */
-export const post15 = oc
+export const post12 = oc
   .route({
     description: 'Update application icon',
     inputStructure: 'detailed',
@@ -1036,7 +957,7 @@ export const post15 = oc
   .output(zPostAppsByAppIdIconResponse)
 
 export const icon = {
-  post: post15,
+  post: post12,
 }
 
 /**
@@ -1067,7 +988,7 @@ export const messages = {
  *
  * Update application model configuration
  */
-export const post16 = oc
+export const post13 = oc
   .route({
     description: 'Update application model configuration',
     inputStructure: 'detailed',
@@ -1083,13 +1004,13 @@ export const post16 = oc
   .output(zPostAppsByAppIdModelConfigResponse)
 
 export const modelConfig = {
-  post: post16,
+  post: post13,
 }
 
 /**
  * Check if app name is available
  */
-export const post17 = oc
+export const post14 = oc
   .route({
     description: 'Check if app name is available',
     inputStructure: 'detailed',
@@ -1102,13 +1023,13 @@ export const post17 = oc
   .output(zPostAppsByAppIdNameResponse)
 
 export const name = {
-  post: post17,
+  post: post14,
 }
 
 /**
  * One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)
  */
-export const post18 = oc
+export const post15 = oc
   .route({
     description:
       'One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)',
@@ -1122,13 +1043,13 @@ export const post18 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponse)
 
 export const serviceApi = {
-  post: post18,
+  post: post15,
 }
 
 /**
  * One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)
  */
-export const post19 = oc
+export const post16 = oc
   .route({
     description:
       'One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)',
@@ -1142,7 +1063,7 @@ export const post19 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponse)
 
 export const triggers = {
-  post: post19,
+  post: post16,
 }
 
 export const bulkAuthorize = {
@@ -1153,7 +1074,7 @@ export const bulkAuthorize = {
 /**
  * Two-step authorize step 2: consume preview_token → persist binding to PG
  */
-export const post20 = oc
+export const post17 = oc
   .route({
     description: 'Two-step authorize step 2: consume preview_token → persist binding to PG',
     inputStructure: 'detailed',
@@ -1171,7 +1092,7 @@ export const post20 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsConfirmResponse)
 
 export const confirm2 = {
-  post: post20,
+  post: post17,
 }
 
 /**
@@ -1196,7 +1117,7 @@ export const eligibility = {
 /**
  * Two-step authorize step 1: capture → Redis short TTL, returns preview_token
  */
-export const post21 = oc
+export const post18 = oc
   .route({
     description: 'Two-step authorize step 1: capture → Redis short TTL, returns preview_token',
     inputStructure: 'detailed',
@@ -1214,10 +1135,10 @@ export const post21 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsPreviewResponse)
 
 export const preview = {
-  post: post21,
+  post: post18,
 }
 
-export const post22 = oc
+export const post19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1234,13 +1155,13 @@ export const post22 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponse)
 
 export const recapture = {
-  post: post22,
+  post: post19,
 }
 
 /**
  * Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
  */
-export const post23 = oc
+export const post20 = oc
   .route({
     description:
       'Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)',
@@ -1259,13 +1180,13 @@ export const post23 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponse)
 
 export const recaptureConfirm = {
-  post: post23,
+  post: post20,
 }
 
 /**
  * Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
  */
-export const post24 = oc
+export const post21 = oc
   .route({
     description:
       'Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit',
@@ -1279,10 +1200,10 @@ export const post24 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponse)
 
 export const recapturePreview = {
-  post: post24,
+  post: post21,
 }
 
-export const post25 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1294,7 +1215,7 @@ export const post25 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponse)
 
 export const revoke = {
-  post: post25,
+  post: post22,
 }
 
 export const delete5 = oc
@@ -1346,7 +1267,7 @@ export const get21 = oc
 /**
  * Capture a new Service API login binding (forward | exchange)
  */
-export const post26 = oc
+export const post23 = oc
   .route({
     description: 'Capture a new Service API login binding (forward | exchange)',
     inputStructure: 'detailed',
@@ -1365,7 +1286,7 @@ export const post26 = oc
 
 export const offlineLoginBindings = {
   get: get21,
-  post: post26,
+  post: post23,
   bulkAuthorize,
   confirm: confirm2,
   eligibility,
@@ -1376,7 +1297,7 @@ export const offlineLoginBindings = {
 /**
  * Publish app to Creators Platform
  */
-export const post27 = oc
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1389,7 +1310,7 @@ export const post27 = oc
   .output(zPostAppsByAppIdPublishToCreatorsPlatformResponse)
 
 export const publishToCreatorsPlatform = {
-  post: post27,
+  post: post24,
 }
 
 /**
@@ -1410,7 +1331,7 @@ export const get22 = oc
 /**
  * Create MCP server configuration for an application
  */
-export const post28 = oc
+export const post25 = oc
   .route({
     description: 'Create MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -1440,14 +1361,14 @@ export const put = oc
 
 export const server = {
   get: get22,
-  post: post28,
+  post: post25,
   put,
 }
 
 /**
  * Reset access token for application site
  */
-export const post29 = oc
+export const post26 = oc
   .route({
     description: 'Reset access token for application site',
     inputStructure: 'detailed',
@@ -1460,13 +1381,13 @@ export const post29 = oc
   .output(zPostAppsByAppIdSiteAccessTokenResetResponse)
 
 export const accessTokenReset = {
-  post: post29,
+  post: post26,
 }
 
 /**
  * Update application site configuration
  */
-export const post30 = oc
+export const post27 = oc
   .route({
     description: 'Update application site configuration',
     inputStructure: 'detailed',
@@ -1479,14 +1400,14 @@ export const post30 = oc
   .output(zPostAppsByAppIdSiteResponse)
 
 export const site = {
-  post: post30,
+  post: post27,
   accessTokenReset,
 }
 
 /**
  * Enable or disable app site
  */
-export const post31 = oc
+export const post28 = oc
   .route({
     description: 'Enable or disable app site',
     inputStructure: 'detailed',
@@ -1499,7 +1420,7 @@ export const post31 = oc
   .output(zPostAppsByAppIdSiteEnableResponse)
 
 export const siteEnable = {
-  post: post31,
+  post: post28,
 }
 
 /**
@@ -1520,7 +1441,7 @@ export const delete6 = oc
 /**
  * Star an application for the current account
  */
-export const post32 = oc
+export const post29 = oc
   .route({
     description: 'Star an application for the current account',
     inputStructure: 'detailed',
@@ -1534,7 +1455,7 @@ export const post32 = oc
 
 export const star = {
   delete: delete6,
-  post: post32,
+  post: post29,
 }
 
 /**
@@ -1767,7 +1688,7 @@ export const voices = {
 /**
  * Convert text to speech for chat messages
  */
-export const post33 = oc
+export const post30 = oc
   .route({
     description: 'Convert text to speech for chat messages',
     inputStructure: 'detailed',
@@ -1782,7 +1703,7 @@ export const post33 = oc
   .output(zPostAppsByAppIdTextToAudioResponse)
 
 export const textToAudio = {
-  post: post33,
+  post: post30,
   voices,
 }
 
@@ -1807,7 +1728,7 @@ export const get32 = oc
 /**
  * Update app tracing configuration
  */
-export const post34 = oc
+export const post31 = oc
   .route({
     description: 'Update app tracing configuration',
     inputStructure: 'detailed',
@@ -1821,7 +1742,7 @@ export const post34 = oc
 
 export const trace = {
   get: get32,
-  post: post34,
+  post: post31,
 }
 
 /**
@@ -1890,7 +1811,7 @@ export const patch = oc
  *
  * Create a new tracing configuration for an application
  */
-export const post35 = oc
+export const post32 = oc
   .route({
     description: 'Create a new tracing configuration for an application',
     inputStructure: 'detailed',
@@ -1910,13 +1831,13 @@ export const traceConfig = {
   delete: delete7,
   get: get33,
   patch,
-  post: post35,
+  post: post32,
 }
 
 /**
  * Enable or disable a trigger source
  */
-export const post36 = oc
+export const post33 = oc
   .route({
     description: 'Enable or disable a trigger source',
     inputStructure: 'detailed',
@@ -1934,10 +1855,10 @@ export const post36 = oc
   .output(zPostAppsByAppIdTriggerEnableResponse)
 
 export const triggerEnable = {
-  post: post36,
+  post: post33,
 }
 
-export const post37 = oc
+export const post34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1954,13 +1875,13 @@ export const post37 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponse)
 
 export const recapture2 = {
-  post: post37,
+  post: post34,
 }
 
 /**
  * Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
  */
-export const post38 = oc
+export const post35 = oc
   .route({
     description:
       'Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)',
@@ -1979,13 +1900,13 @@ export const post38 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponse)
 
 export const recaptureConfirm2 = {
-  post: post38,
+  post: post35,
 }
 
 /**
  * Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
  */
-export const post39 = oc
+export const post36 = oc
   .route({
     description:
       'Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit',
@@ -1999,10 +1920,10 @@ export const post39 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponse)
 
 export const recapturePreview2 = {
-  post: post39,
+  post: post36,
 }
 
-export const post40 = oc
+export const post37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2014,7 +1935,7 @@ export const post40 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponse)
 
 export const revoke2 = {
-  post: post40,
+  post: post37,
 }
 
 export const delete8 = oc
@@ -2096,7 +2017,7 @@ export const byTriggerId = {
 /**
  * Bind an existing plugin subscription to the application as a trigger
  */
-export const post41 = oc
+export const post38 = oc
   .route({
     description: 'Bind an existing plugin subscription to the application as a trigger',
     inputStructure: 'detailed',
@@ -2115,7 +2036,7 @@ export const post41 = oc
   .output(zPostAppsByAppIdTriggersPluginResponse)
 
 export const plugin = {
-  post: post41,
+  post: post38,
   byTriggerId,
 }
 
@@ -2163,7 +2084,7 @@ export const byScheduleId = {
 /**
  * Create a schedule trigger for an application
  */
-export const post42 = oc
+export const post39 = oc
   .route({
     description: 'Create a schedule trigger for an application',
     inputStructure: 'detailed',
@@ -2182,7 +2103,7 @@ export const post42 = oc
   .output(zPostAppsByAppIdTriggersScheduleResponse)
 
 export const schedule = {
-  post: post42,
+  post: post39,
   byScheduleId,
 }
 
@@ -2230,7 +2151,7 @@ export const byWebhookId = {
 /**
  * Generate a webhook URL for an application
  */
-export const post43 = oc
+export const post40 = oc
   .route({
     description: 'Generate a webhook URL for an application',
     inputStructure: 'detailed',
@@ -2244,7 +2165,7 @@ export const post43 = oc
   .output(zPostAppsByAppIdTriggersWebhookResponse)
 
 export const webhook = {
-  post: post43,
+  post: post40,
   byWebhookId,
 }
 
@@ -2270,7 +2191,7 @@ export const loginBindingEligibility = {
 /**
  * Two-step authorize step 2: consume preview_token → persist binding to PG
  */
-export const post44 = oc
+export const post41 = oc
   .route({
     description: 'Two-step authorize step 2: consume preview_token → persist binding to PG',
     inputStructure: 'detailed',
@@ -2288,13 +2209,13 @@ export const post44 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponse)
 
 export const confirm3 = {
-  post: post44,
+  post: post41,
 }
 
 /**
  * Two-step authorize step 1: capture → Redis short TTL, returns preview_token
  */
-export const post45 = oc
+export const post42 = oc
   .route({
     description: 'Two-step authorize step 1: capture → Redis short TTL, returns preview_token',
     inputStructure: 'detailed',
@@ -2312,7 +2233,7 @@ export const post45 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse)
 
 export const preview2 = {
-  post: post45,
+  post: post42,
 }
 
 /**
@@ -2333,7 +2254,7 @@ export const get36 = oc
 /**
  * Capture a new login binding (forward | exchange)
  */
-export const post46 = oc
+export const post43 = oc
   .route({
     description: 'Capture a new login binding (forward | exchange)',
     inputStructure: 'detailed',
@@ -2352,7 +2273,7 @@ export const post46 = oc
 
 export const loginBindings = {
   get: get36,
-  post: post46,
+  post: post43,
   confirm: confirm3,
   preview: preview2,
 }
@@ -2453,7 +2374,6 @@ export const byAppId2 = {
   chatConversations,
   chatMessages,
   completionConversations,
-  completionMessages,
   copy,
   export: export2,
   feedbacks,
@@ -2532,7 +2452,7 @@ export const get39 = oc
  *
  * Create a new API key for an app
  */
-export const post47 = oc
+export const post44 = oc
   .route({
     description: 'Create a new API key for an app',
     inputStructure: 'detailed',
@@ -2551,7 +2471,7 @@ export const post47 = oc
 
 export const apiKeys = {
   get: get39,
-  post: post47,
+  post: post44,
   byApiKeyId,
 }
 
@@ -2609,7 +2529,7 @@ export const get41 = oc
  *
  * Create a new application
  */
-export const post48 = oc
+export const post45 = oc
   .route({
     description: 'Create a new application',
     inputStructure: 'detailed',
@@ -2625,7 +2545,7 @@ export const post48 = oc
 
 export const apps = {
   get: get41,
-  post: post48,
+  post: post45,
   imports,
   recent,
   starred,

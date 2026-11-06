@@ -19,7 +19,6 @@ console_ns = Namespace("console", description="Console management API operations
 RESOURCE_MODULES = (
     "controllers.console.app.app_import",
     "controllers.console.explore.audio",
-    "controllers.console.explore.completion",
     "controllers.console.explore.conversation",
     "controllers.console.explore.message",
     "controllers.console.files",
@@ -58,7 +57,6 @@ from .app import (
     annotation,
     app,
     audio,
-    completion,
     conversation,
     mcp_server,
     message,
@@ -145,7 +143,6 @@ __all__ = [
     "banner",
     "billing",
     "bp",
-    "completion",
     "compliance",
     "console_ns",
     "conversation",

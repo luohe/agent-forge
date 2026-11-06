@@ -245,10 +245,6 @@ export type SuggestedQuestionsResponse = {
   data: Array<string>
 }
 
-export type SimpleResultResponse = {
-  result: string
-}
-
 export type ConversationPagination = {
   data: Array<Conversation>
   has_more: boolean
@@ -266,19 +262,6 @@ export type ConversationMessageDetail = {
   message?: MessageDetail | null
   model_config?: ModelConfig | null
   status: string
-}
-
-export type CompletionMessagePayload = {
-  files?: Array<unknown> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  model_config?: {
-    [key: string]: unknown
-  }
-  query?: string
-  response_mode?: 'blocking' | 'streaming'
-  retriever_from?: string
 }
 
 export type CopyAppPayload = {
@@ -308,6 +291,10 @@ export type MessageFeedbackPayload = {
   content?: string | null
   message_id: string
   rating?: 'dislike' | 'like' | null
+}
+
+export type SimpleResultResponse = {
+  result: string
 }
 
 export type AppIconPayload = {
@@ -2348,23 +2335,6 @@ export type GetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponses = {
 export type GetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponse =
   GetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponses[keyof GetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponses]
 
-export type PostAppsByAppIdChatMessagesByTaskIdStopData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/chat-messages/{task_id}/stop'
-}
-
-export type PostAppsByAppIdChatMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostAppsByAppIdChatMessagesByTaskIdStopResponse =
-  PostAppsByAppIdChatMessagesByTaskIdStopResponses[keyof PostAppsByAppIdChatMessagesByTaskIdStopResponses]
-
 export type GetAppsByAppIdCompletionConversationsData = {
   body?: never
   path: {
@@ -2435,46 +2405,6 @@ export type GetAppsByAppIdCompletionConversationsByConversationIdResponses = {
 
 export type GetAppsByAppIdCompletionConversationsByConversationIdResponse =
   GetAppsByAppIdCompletionConversationsByConversationIdResponses[keyof GetAppsByAppIdCompletionConversationsByConversationIdResponses]
-
-export type PostAppsByAppIdCompletionMessagesData = {
-  body: CompletionMessagePayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/completion-messages'
-}
-
-export type PostAppsByAppIdCompletionMessagesErrors = {
-  400: unknown
-  404: unknown
-}
-
-export type PostAppsByAppIdCompletionMessagesResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostAppsByAppIdCompletionMessagesResponse =
-  PostAppsByAppIdCompletionMessagesResponses[keyof PostAppsByAppIdCompletionMessagesResponses]
-
-export type PostAppsByAppIdCompletionMessagesByTaskIdStopData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/completion-messages/{task_id}/stop'
-}
-
-export type PostAppsByAppIdCompletionMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostAppsByAppIdCompletionMessagesByTaskIdStopResponse =
-  PostAppsByAppIdCompletionMessagesByTaskIdStopResponses[keyof PostAppsByAppIdCompletionMessagesByTaskIdStopResponses]
 
 export type PostAppsByAppIdCopyData = {
   body: CopyAppPayload

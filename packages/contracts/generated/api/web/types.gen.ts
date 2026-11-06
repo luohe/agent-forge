@@ -110,32 +110,6 @@ export type BrandingModel = {
   workspace_logo: string
 }
 
-export type ChatMessagePayload = {
-  conversation_id?: string | null
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  parent_message_id?: string | null
-  query: string
-  response_mode?: 'blocking' | 'streaming' | null
-  retriever_from?: string
-}
-
-export type CompletionMessagePayload = {
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
-  inputs: {
-    [key: string]: unknown
-  }
-  query?: string
-  response_mode?: 'blocking' | 'streaming' | null
-  retriever_from?: string
-}
-
 export type ConversationInfiniteScrollPagination = {
   data: Array<SimpleConversation>
   has_more: boolean
@@ -226,8 +200,6 @@ export type ForgotPasswordSendPayload = {
   language?: string | null
 }
 
-export type GeneratedAppResponse = JsonValue
-
 export type HumanInputContent = {
   form_definition?: HumanInputFormDefinition | null
   form_submission_data?: HumanInputFormSubmissionData | null
@@ -314,10 +286,6 @@ export type MessageListQuery = {
   conversation_id: string
   first_id?: string | null
   limit?: number
-}
-
-export type MessageMoreLikeThisQuery = {
-  response_mode: 'blocking' | 'streaming'
 }
 
 export type Parameters = {
@@ -719,8 +687,6 @@ export type WorkspaceRenamePayload = {
   overwrite?: boolean
   path: string
 }
-
-export type GeneratedAppResponseWritable = JsonValue
 
 export type WebMessageInfiniteScrollPaginationWritable = {
   data: Array<WebMessageListItemWritable>
@@ -1157,97 +1123,6 @@ export type PostAudioToTextResponses = {
 
 export type PostAudioToTextResponse = PostAudioToTextResponses[keyof PostAudioToTextResponses]
 
-export type PostChatMessagesData = {
-  body: ChatMessagePayload
-  path?: never
-  query?: never
-  url: '/chat-messages'
-}
-
-export type PostChatMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostChatMessagesResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostChatMessagesResponse = PostChatMessagesResponses[keyof PostChatMessagesResponses]
-
-export type PostChatMessagesByTaskIdStopData = {
-  body?: never
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/chat-messages/{task_id}/stop'
-}
-
-export type PostChatMessagesByTaskIdStopErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostChatMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostChatMessagesByTaskIdStopResponse =
-  PostChatMessagesByTaskIdStopResponses[keyof PostChatMessagesByTaskIdStopResponses]
-
-export type PostCompletionMessagesData = {
-  body: CompletionMessagePayload
-  path?: never
-  query?: never
-  url: '/completion-messages'
-}
-
-export type PostCompletionMessagesErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostCompletionMessagesResponses = {
-  200: GeneratedAppResponse
-}
-
-export type PostCompletionMessagesResponse =
-  PostCompletionMessagesResponses[keyof PostCompletionMessagesResponses]
-
-export type PostCompletionMessagesByTaskIdStopData = {
-  body?: never
-  path: {
-    task_id: string
-  }
-  query?: never
-  url: '/completion-messages/{task_id}/stop'
-}
-
-export type PostCompletionMessagesByTaskIdStopErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type PostCompletionMessagesByTaskIdStopResponses = {
-  200: SimpleResultResponse
-}
-
-export type PostCompletionMessagesByTaskIdStopResponse =
-  PostCompletionMessagesByTaskIdStopResponses[keyof PostCompletionMessagesByTaskIdStopResponses]
-
 export type GetConversationsData = {
   body?: never
   path?: never
@@ -1594,32 +1469,6 @@ export type PostMessagesByMessageIdFeedbacksResponses = {
 
 export type PostMessagesByMessageIdFeedbacksResponse =
   PostMessagesByMessageIdFeedbacksResponses[keyof PostMessagesByMessageIdFeedbacksResponses]
-
-export type GetMessagesByMessageIdMoreLikeThisData = {
-  body?: never
-  path: {
-    message_id: string
-  }
-  query: {
-    response_mode: 'blocking' | 'streaming'
-  }
-  url: '/messages/{message_id}/more-like-this'
-}
-
-export type GetMessagesByMessageIdMoreLikeThisErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
-export type GetMessagesByMessageIdMoreLikeThisResponses = {
-  200: GeneratedAppResponse
-}
-
-export type GetMessagesByMessageIdMoreLikeThisResponse =
-  GetMessagesByMessageIdMoreLikeThisResponses[keyof GetMessagesByMessageIdMoreLikeThisResponses]
 
 export type GetMessagesByMessageIdSuggestedQuestionsData = {
   body?: never

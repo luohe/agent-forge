@@ -38,39 +38,6 @@ export const zAudioTranscriptResponse = z.object({
   text: z.string(),
 })
 
-/**
- * ChatMessagePayload
- */
-export const zChatMessagePayload = z.object({
-  conversation_id: z.string().nullish(),
-  draft_type: z.enum(['debug_build', 'draft']).optional().default('draft'),
-  files: z.array(z.unknown()).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  model_config: z.record(z.string(), z.unknown()).optional(),
-  parent_message_id: z.string().nullish(),
-  query: z.string(),
-  response_mode: z.enum(['blocking', 'streaming']).optional().default('blocking'),
-  retriever_from: z.string().optional().default('dev'),
-})
-
-/**
- * SimpleResultResponse
- */
-export const zSimpleResultResponse = z.object({
-  result: z.string(),
-})
-
-/**
- * CompletionMessageExplorePayload
- */
-export const zCompletionMessageExplorePayload = z.object({
-  files: z.array(z.record(z.string(), z.unknown())).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string().optional().default(''),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  retriever_from: z.string().optional().default('explore_app'),
-})
-
 export const zConversationRenamePayload = z.intersection(
   z.union([
     z.object({
@@ -529,57 +496,6 @@ export const zPostInstalledAppsByInstalledAppIdAudioToTextPath = z.object({
  */
 export const zPostInstalledAppsByInstalledAppIdAudioToTextResponse = zAudioTranscriptResponse
 
-export const zPostInstalledAppsByInstalledAppIdChatMessagesBody = zChatMessagePayload
-
-export const zPostInstalledAppsByInstalledAppIdChatMessagesPath = z.object({
-  installed_app_id: z.uuid(),
-})
-
-/**
- * Success
- */
-export const zPostInstalledAppsByInstalledAppIdChatMessagesResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
-
-export const zPostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopPath = z.object({
-  installed_app_id: z.uuid(),
-  task_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopResponse =
-  zSimpleResultResponse
-
-export const zPostInstalledAppsByInstalledAppIdCompletionMessagesBody =
-  zCompletionMessageExplorePayload
-
-export const zPostInstalledAppsByInstalledAppIdCompletionMessagesPath = z.object({
-  installed_app_id: z.uuid(),
-})
-
-/**
- * Success
- */
-export const zPostInstalledAppsByInstalledAppIdCompletionMessagesResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
-
-export const zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopPath = z.object({
-  installed_app_id: z.uuid(),
-  task_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponse =
-  zSimpleResultResponse
-
 export const zGetInstalledAppsByInstalledAppIdConversationsPath = z.object({
   installed_app_id: z.uuid(),
 })
@@ -668,23 +584,6 @@ export const zPostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksPath 
  */
 export const zPostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksResponse =
   zResultResponse
-
-export const zGetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisPath = z.object({
-  installed_app_id: z.uuid(),
-  message_id: z.uuid(),
-})
-
-export const zGetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisQuery = z.object({
-  response_mode: z.enum(['blocking', 'streaming']),
-})
-
-/**
- * Success
- */
-export const zGetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
 
 export const zGetInstalledAppsByInstalledAppIdMessagesByMessageIdSuggestedQuestionsPath = z.object({
   installed_app_id: z.uuid(),

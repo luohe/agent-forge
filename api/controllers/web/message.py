@@ -1,23 +1,17 @@
 import logging
-from typing import Literal
 from uuid import UUID
 
 from flask import request
-from pydantic import BaseModel, Field, TypeAdapter
-from sqlalchemy.orm import Session
+from pydantic import TypeAdapter
 from werkzeug.exceptions import InternalServerError, NotFound
 
 from controllers.common.controller_schemas import MessageFeedbackPayload, MessageListQuery
-from controllers.common.fields import GeneratedAppResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
-from controllers.console.app.wraps import with_session
 from controllers.web import web_ns
 from controllers.web.error import (
-    AppMoreLikeThisDisabledError,
     AppSuggestedQuestionsAfterAnswerDisabledError,
     CompletionRequestError,
     NotChatAppError,
-    NotCompletionAppError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
@@ -29,11 +23,8 @@ from extensions.ext_database import db
 from fields.conversation_fields import MessageResponseSource, ResultResponse
 from fields.message_fields import SuggestedQuestionsResponse, WebMessageInfiniteScrollPagination, WebMessageListItem
 from graphon.model_runtime.errors.invoke import InvokeError
-from libs import helper
 from models.enums import FeedbackRating
 from models.model import App, AppMode, EndUser
-from services.app_generate_service import AppGenerateService
-from services.errors.app import MoreLikeThisDisabledError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import (
     FirstMessageNotExistsError,
@@ -45,16 +36,9 @@ from services.message_service import MessageService
 logger = logging.getLogger(__name__)
 
 
-class MessageMoreLikeThisQuery(BaseModel):
-    response_mode: Literal["blocking", "streaming"] = Field(
-        description="Response mode",
-    )
-
-
-register_schema_models(web_ns, MessageListQuery, MessageFeedbackPayload, MessageMoreLikeThisQuery)
+register_schema_models(web_ns, MessageListQuery, MessageFeedbackPayload)
 register_response_schema_models(
     web_ns,
-    GeneratedAppResponse,
     ResultResponse,
     SuggestedQuestionsResponse,
     WebMessageInfiniteScrollPagination,
@@ -152,65 +136,6 @@ class MessageFeedbackApi(WebApiResource):
             raise NotFound("Message Not Exists.")
 
         return ResultResponse(result="success").model_dump(mode="json")
-
-
-@web_ns.route("/messages/<uuid:message_id>/more-like-this")
-class MessageMoreLikeThisApi(WebApiResource):
-    @web_ns.doc("Generate More Like This")
-    @web_ns.doc(description="Generate a new completion similar to an existing message (completion apps only).")
-    @web_ns.doc(params=query_params_from_model(MessageMoreLikeThisQuery))
-    @web_ns.doc(
-        responses={
-            200: "Success",
-            400: "Bad Request - Not a completion app or feature disabled",
-            401: "Unauthorized",
-            403: "Forbidden",
-            404: "Message Not Found",
-            500: "Internal Server Error",
-        }
-    )
-    @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
-    @with_session
-    def get(self, session: Session, app_model: App, end_user: EndUser, message_id: UUID):
-        if app_model.mode != "completion":
-            raise NotCompletionAppError()
-
-        message_id_str = str(message_id)
-
-        raw_args = request.args.to_dict()
-        query = MessageMoreLikeThisQuery.model_validate(raw_args)
-
-        streaming = query.response_mode == "streaming"
-
-        try:
-            response = AppGenerateService.generate_more_like_this(
-                session=session,
-                app_model=app_model,
-                user=end_user,
-                message_id=message_id_str,
-                invoke_from=InvokeFrom.WEB_APP,
-                streaming=streaming,
-            )
-
-            # response-contract:ignore compact_generate_response
-            return helper.compact_generate_response(response)
-        except MessageNotExistsError:
-            raise NotFound("Message Not Exists.")
-        except MoreLikeThisDisabledError:
-            raise AppMoreLikeThisDisabledError()
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
-        except InvokeError as e:
-            raise CompletionRequestError(e.description)
-        except ValueError as e:
-            raise e
-        except Exception:
-            logger.exception("internal server error.")
-            raise InternalServerError()
 
 
 @web_ns.route("/messages/<uuid:message_id>/suggested-questions")

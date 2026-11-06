@@ -1549,22 +1549,6 @@ Get suggested questions for a message
 | 200 | Suggested questions retrieved successfully | **application/json**: [SuggestedQuestionsResponse](#suggestedquestionsresponse)<br> |
 | 404 | Message or conversation not found |  |
 
-### [POST] /apps/{app_id}/chat-messages/{task_id}/stop
-Stop a running chat message generation
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| task_id | path | Task ID to stop | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
 ### [GET] /apps/{app_id}/completion-conversations
 Get completion conversations with pagination and filtering
 
@@ -1622,45 +1606,6 @@ Get completion conversation details with messages
 | 200 | Success | **application/json**: [ConversationMessageDetail](#conversationmessagedetail)<br> |
 | 403 | Insufficient permissions |  |
 | 404 | Conversation not found |  |
-
-### [POST] /apps/{app_id}/completion-messages
-Generate completion message for debugging
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CompletionMessagePayload](#completionmessagepayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Completion generated successfully |
-| 400 | Invalid request parameters |
-| 404 | App not found |
-
-### [POST] /apps/{app_id}/completion-messages/{task_id}/stop
-Stop a running completion message generation
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| app_id | path | Application ID | Yes | string (uuid) |
-| task_id | path | Task ID to stop | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Task stopped successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 
 ### [POST] /apps/{app_id}/copy
 **Copy app**
@@ -4912,72 +4857,6 @@ Verify password reset code
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [AudioTranscriptResponse](#audiotranscriptresponse)<br> |
 
-### [POST] /installed-apps/{installed_app_id}/chat-messages
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| installed_app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ChatMessagePayload](#chatmessagepayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [POST] /installed-apps/{installed_app_id}/chat-messages/{task_id}/stop
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| installed_app_id | path |  | Yes | string (uuid) |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
-### [POST] /installed-apps/{installed_app_id}/completion-messages
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| installed_app_id | path |  | Yes | string (uuid) |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [CompletionMessageExplorePayload](#completionmessageexplorepayload)<br> |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
-
-### [POST] /installed-apps/{installed_app_id}/completion-messages/{task_id}/stop
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| installed_app_id | path |  | Yes | string (uuid) |
-| task_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
-
 ### [GET] /installed-apps/{installed_app_id}/conversations
 #### Parameters
 
@@ -5091,21 +4970,6 @@ Verify password reset code
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Feedback submitted successfully | **application/json**: [ResultResponse](#resultresponse)<br> |
-
-### [GET] /installed-apps/{installed_app_id}/messages/{message_id}/more-like-this
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| response_mode | query |  | Yes | string, <br>**Available values:** "blocking", "streaming" |
-| installed_app_id | path |  | Yes | string (uuid) |
-| message_id | path |  | Yes | string (uuid) |
-
-#### Responses
-
-| Code | Description |
-| ---- | ----------- |
-| 200 | Success |
 
 ### [GET] /installed-apps/{installed_app_id}/messages/{message_id}/suggested-questions
 #### Parameters
@@ -10615,20 +10479,6 @@ Retrieval settings for Amazon Bedrock knowledge base queries.
 | sort_by | string, <br>**Available values:** "-created_at", "-updated_at", "created_at", "updated_at", <br>**Default:** -updated_at | Sort field and direction<br>*Enum:* `"-created_at"`, `"-updated_at"`, `"created_at"`, `"updated_at"` | No |
 | start | string | Start date (YYYY-MM-DD HH:MM) | No |
 
-#### ChatMessagePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| conversation_id | string | Conversation ID | No |
-| draft_type | string, <br>**Available values:** "debug_build", "draft", <br>**Default:** draft | Agent App debug config source. Use debug_build while the Agent is in build mode.<br>*Enum:* `"debug_build"`, `"draft"` | No |
-| files | [ object ] | Uploaded files | No |
-| inputs | object |  | Yes |
-| model_config | object |  | No |
-| parent_message_id | string | Parent message ID | No |
-| query | string | User query | Yes |
-| response_mode | string, <br>**Available values:** "blocking", "streaming", <br>**Default:** blocking | Response mode<br>*Enum:* `"blocking"`, `"streaming"` | No |
-| retriever_from | string, <br>**Default:** dev | Retriever source | No |
-
 #### ChatMessagesQuery
 
 | Name | Type | Description | Required |
@@ -10751,27 +10601,6 @@ Retrieval settings for Amazon Bedrock knowledge base queries.
 | limit | integer, <br>**Default:** 20 | Page size (1-100) | No |
 | page | integer, <br>**Default:** 1 | Page number | No |
 | start | string | Start date (YYYY-MM-DD HH:MM) | No |
-
-#### CompletionMessageExplorePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] |  | No |
-| inputs | object |  | Yes |
-| query | string |  | No |
-| response_mode | string |  | No |
-| retriever_from | string, <br>**Default:** explore_app |  | No |
-
-#### CompletionMessagePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | [ object ] | Uploaded files | No |
-| inputs | object |  | Yes |
-| model_config | object |  | No |
-| query | string | Query text | No |
-| response_mode | string, <br>**Available values:** "blocking", "streaming", <br>**Default:** blocking | Response mode<br>*Enum:* `"blocking"`, `"streaming"` | No |
-| retriever_from | string, <br>**Default:** dev | Retriever source | No |
 
 #### CompletionRequest
 
@@ -13526,12 +13355,6 @@ Model with provider entity.
 | model_type | [ModelType](#modeltype) |  | Yes |
 | provider | [SimpleProviderEntityResponse](#simpleproviderentityresponse) |  | Yes |
 | status | [ModelStatus](#modelstatus) |  | Yes |
-
-#### MoreLikeThisQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| response_mode | string, <br>**Available values:** "blocking", "streaming" | *Enum:* `"blocking"`, `"streaming"` | Yes |
 
 #### MyPermissionsResponse
 

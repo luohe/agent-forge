@@ -1,4 +1,4 @@
-"""Unit tests for controllers.web.message — feedback, more-like-this, suggested questions."""
+"""Unit tests for controllers.web.message — feedback and suggested questions."""
 
 from __future__ import annotations
 
@@ -10,17 +10,11 @@ import pytest
 from flask import Flask
 from werkzeug.exceptions import NotFound
 
-from controllers.web.error import (
-    AppMoreLikeThisDisabledError,
-    NotChatAppError,
-    NotCompletionAppError,
-)
+from controllers.web.error import NotChatAppError
 from controllers.web.message import (
     MessageFeedbackApi,
-    MessageMoreLikeThisApi,
     MessageSuggestedQuestionApi,
 )
-from services.errors.app import MoreLikeThisDisabledError
 from services.errors.message import MessageNotExistsError
 
 
@@ -75,48 +69,6 @@ class TestMessageFeedbackApi:
         with app.test_request_context(f"/messages/{msg_id}/feedbacks", method="POST"):
             with pytest.raises(NotFound, match="Message Not Exists"):
                 MessageFeedbackApi().post(_chat_app(), _end_user(), msg_id)
-
-
-# ---------------------------------------------------------------------------
-# MessageMoreLikeThisApi
-# ---------------------------------------------------------------------------
-class TestMessageMoreLikeThisApi:
-    def test_wrong_mode_raises(self, app: Flask) -> None:
-        msg_id = uuid4()
-        with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
-            with pytest.raises(NotCompletionAppError):
-                MessageMoreLikeThisApi().get(_chat_app(), _end_user(), msg_id)
-
-    @patch("controllers.web.message.helper.compact_generate_response", return_value={"answer": "similar"})
-    @patch("controllers.web.message.AppGenerateService.generate_more_like_this")
-    def test_happy_path(self, mock_gen: MagicMock, mock_compact: MagicMock, app: Flask) -> None:
-        msg_id = uuid4()
-        mock_gen.return_value = "response"
-
-        with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
-            result = MessageMoreLikeThisApi().get(_completion_app(), _end_user(), msg_id)
-
-        assert result == {"answer": "similar"}
-
-    @patch(
-        "controllers.web.message.AppGenerateService.generate_more_like_this",
-        side_effect=MessageNotExistsError(),
-    )
-    def test_message_not_found(self, mock_gen: MagicMock, app: Flask) -> None:
-        msg_id = uuid4()
-        with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
-            with pytest.raises(NotFound, match="Message Not Exists"):
-                MessageMoreLikeThisApi().get(_completion_app(), _end_user(), msg_id)
-
-    @patch(
-        "controllers.web.message.AppGenerateService.generate_more_like_this",
-        side_effect=MoreLikeThisDisabledError(),
-    )
-    def test_feature_disabled(self, mock_gen: MagicMock, app: Flask) -> None:
-        msg_id = uuid4()
-        with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
-            with pytest.raises(AppMoreLikeThisDisabledError):
-                MessageMoreLikeThisApi().get(_completion_app(), _end_user(), msg_id)
 
 
 # ---------------------------------------------------------------------------

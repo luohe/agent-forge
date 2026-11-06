@@ -6,7 +6,6 @@ from werkzeug.exceptions import InternalServerError, NotFound
 
 import controllers.console.explore.message as module
 from controllers.console.app.error import (
-    AppMoreLikeThisDisabledError,
     CompletionRequestError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
@@ -15,7 +14,6 @@ from controllers.console.app.error import (
 from controllers.console.explore.error import (
     AppSuggestedQuestionsAfterAnswerDisabledError,
     NotChatAppError,
-    NotCompletionAppError,
 )
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
@@ -180,183 +178,6 @@ class TestMessageFeedbackApi:
         ):
             with pytest.raises(NotFound):
                 method(MagicMock(), installed_app, "mid")
-
-
-class TestMessageMoreLikeThisApi:
-    def test_get_success(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                return_value={"ok": True},
-            ),
-            patch.object(
-                module.helper,
-                "compact_generate_response",
-                return_value=("ok", 200),
-            ),
-        ):
-            resp = method(MagicMock(), MagicMock(), installed_app, "mid")
-
-        assert resp == ("ok", 200)
-
-    def test_not_completion_app(self):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="chat")
-
-        with pytest.raises(NotCompletionAppError):
-            method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_more_like_this_disabled(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=module.MoreLikeThisDisabledError(),
-            ),
-        ):
-            with pytest.raises(AppMoreLikeThisDisabledError):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_message_not_exists_more_like_this(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=MessageNotExistsError(),
-            ),
-        ):
-            with pytest.raises(NotFound):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_provider_not_init_more_like_this(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=ProviderTokenNotInitError("test"),
-            ),
-        ):
-            with pytest.raises(ProviderNotInitializeError):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_quota_exceeded_more_like_this(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=QuotaExceededError(),
-            ),
-        ):
-            with pytest.raises(ProviderQuotaExceededError):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_model_not_support_more_like_this(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=ModelCurrentlyNotSupportError(),
-            ),
-        ):
-            with pytest.raises(ProviderModelCurrentlyNotSupportError):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_invoke_error_more_like_this(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=InvokeError("test error"),
-            ),
-        ):
-            with pytest.raises(CompletionRequestError):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
-
-    def test_unexpected_error_more_like_this(self, app: Flask):
-        api = module.MessageMoreLikeThisApi()
-        method = unwrap(api.get)
-
-        installed_app = make_installed_app(mode="completion")
-
-        with (
-            app.test_request_context(
-                "/",
-                query_string={"response_mode": "blocking"},
-            ),
-            patch.object(
-                module.AppGenerateService,
-                "generate_more_like_this",
-                side_effect=Exception("unexpected"),
-            ),
-        ):
-            with pytest.raises(InternalServerError):
-                method(MagicMock(), MagicMock(), installed_app, "mid")
 
 
 class TestMessageSuggestedQuestionApi:

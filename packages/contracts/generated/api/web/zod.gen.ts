@@ -148,30 +148,6 @@ export const zBrandingModel = z.object({
 })
 
 /**
- * ChatMessagePayload
- */
-export const zChatMessagePayload = z.object({
-  conversation_id: z.string().nullish(),
-  files: z.array(z.record(z.string(), z.unknown())).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  parent_message_id: z.string().nullish(),
-  query: z.string(),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  retriever_from: z.string().optional().default('web_app'),
-})
-
-/**
- * CompletionMessagePayload
- */
-export const zCompletionMessagePayload = z.object({
-  files: z.array(z.record(z.string(), z.unknown())).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  query: z.string().optional().default(''),
-  response_mode: z.enum(['blocking', 'streaming']).nullish(),
-  retriever_from: z.string().optional().default('web_app'),
-})
-
-/**
  * ConversationListQuery
  */
 export const zConversationListQuery = z.object({
@@ -334,11 +310,6 @@ export const zAgentThought = z.object({
   tool_labels: zJsonValue,
 })
 
-/**
- * GeneratedAppResponse
- */
-export const zGeneratedAppResponse = zJsonValue
-
 export const zJsonValueType = z.unknown()
 
 export const zJsonValue2 = z.unknown()
@@ -432,13 +403,6 @@ export const zMessageListQuery = z.object({
   conversation_id: z.string(),
   first_id: z.string().nullish(),
   limit: z.int().gte(1).lte(100).optional().default(20),
-})
-
-/**
- * MessageMoreLikeThisQuery
- */
-export const zMessageMoreLikeThisQuery = z.object({
-  response_mode: z.enum(['blocking', 'streaming']),
 })
 
 /**
@@ -1021,11 +985,6 @@ export const zWorkspaceRenamePayload = z.object({
 })
 
 /**
- * GeneratedAppResponse
- */
-export const zGeneratedAppResponseWritable = zJsonValue
-
-/**
  * WebMessageListItem
  */
 export const zWebMessageListItemWritable = z.object({
@@ -1273,38 +1232,6 @@ export const zPostAgentWorkspaceUploadResponse = zWorkspaceEntryResponse
  */
 export const zPostAudioToTextResponse = zAudioToTextResponse
 
-export const zPostChatMessagesBody = zChatMessagePayload
-
-/**
- * Success
- */
-export const zPostChatMessagesResponse = zGeneratedAppResponse
-
-export const zPostChatMessagesByTaskIdStopPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostChatMessagesByTaskIdStopResponse = zSimpleResultResponse
-
-export const zPostCompletionMessagesBody = zCompletionMessagePayload
-
-/**
- * Success
- */
-export const zPostCompletionMessagesResponse = zGeneratedAppResponse
-
-export const zPostCompletionMessagesByTaskIdStopPath = z.object({
-  task_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostCompletionMessagesByTaskIdStopResponse = zSimpleResultResponse
-
 export const zGetConversationsQuery = z.object({
   last_id: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
@@ -1451,19 +1378,6 @@ export const zPostMessagesByMessageIdFeedbacksQuery = z.object({
  * Feedback submitted successfully
  */
 export const zPostMessagesByMessageIdFeedbacksResponse = zResultResponse
-
-export const zGetMessagesByMessageIdMoreLikeThisPath = z.object({
-  message_id: z.uuid(),
-})
-
-export const zGetMessagesByMessageIdMoreLikeThisQuery = z.object({
-  response_mode: z.enum(['blocking', 'streaming']),
-})
-
-/**
- * Success
- */
-export const zGetMessagesByMessageIdMoreLikeThisResponse = zGeneratedAppResponse
 
 export const zGetMessagesByMessageIdSuggestedQuestionsPath = z.object({
   message_id: z.uuid(),

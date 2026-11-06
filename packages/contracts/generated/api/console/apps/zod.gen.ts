@@ -139,25 +139,6 @@ export const zSuggestedQuestionsResponse = z.object({
 })
 
 /**
- * SimpleResultResponse
- */
-export const zSimpleResultResponse = z.object({
-  result: z.string(),
-})
-
-/**
- * CompletionMessagePayload
- */
-export const zCompletionMessagePayload = z.object({
-  files: z.array(z.unknown()).nullish(),
-  inputs: z.record(z.string(), z.unknown()),
-  model_config: z.record(z.string(), z.unknown()).optional(),
-  query: z.string().optional().default(''),
-  response_mode: z.enum(['blocking', 'streaming']).optional().default('blocking'),
-  retriever_from: z.string().optional().default('dev'),
-})
-
-/**
  * AppExportResponse
  */
 export const zAppExportResponse = z.object({
@@ -171,6 +152,13 @@ export const zMessageFeedbackPayload = z.object({
   content: z.string().nullish(),
   message_id: z.string(),
   rating: z.enum(['dislike', 'like']).nullish(),
+})
+
+/**
+ * SimpleResultResponse
+ */
+export const zSimpleResultResponse = z.object({
+  result: z.string(),
 })
 
 /**
@@ -2729,16 +2717,6 @@ export const zGetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsPath = z.ob
 export const zGetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsResponse =
   zSuggestedQuestionsResponse
 
-export const zPostAppsByAppIdChatMessagesByTaskIdStopPath = z.object({
-  app_id: z.uuid(),
-  task_id: z.string(),
-})
-
-/**
- * Task stopped successfully
- */
-export const zPostAppsByAppIdChatMessagesByTaskIdStopResponse = zSimpleResultResponse
-
 export const zGetAppsByAppIdCompletionConversationsPath = z.object({
   app_id: z.uuid(),
 })
@@ -2777,27 +2755,6 @@ export const zGetAppsByAppIdCompletionConversationsByConversationIdPath = z.obje
  */
 export const zGetAppsByAppIdCompletionConversationsByConversationIdResponse =
   zConversationMessageDetail
-
-export const zPostAppsByAppIdCompletionMessagesBody = zCompletionMessagePayload
-
-export const zPostAppsByAppIdCompletionMessagesPath = z.object({
-  app_id: z.uuid(),
-})
-
-/**
- * Completion generated successfully
- */
-export const zPostAppsByAppIdCompletionMessagesResponse = z.record(z.string(), z.unknown())
-
-export const zPostAppsByAppIdCompletionMessagesByTaskIdStopPath = z.object({
-  app_id: z.uuid(),
-  task_id: z.string(),
-})
-
-/**
- * Task stopped successfully
- */
-export const zPostAppsByAppIdCompletionMessagesByTaskIdStopResponse = zSimpleResultResponse
 
 export const zPostAppsByAppIdCopyBody = zCopyAppPayload
 
