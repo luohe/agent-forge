@@ -12,10 +12,6 @@ from .update_app_dataset_join_when_app_model_config_updated import (
     handle as handle_update_app_dataset_join_when_app_model_config_updated,
 )
 
-# Consolidated handler replaces both deduct_quota_when_message_created and
-# update_provider_last_used_at_when_message_created
-from .update_provider_when_message_created import handle as handle_update_provider_when_message_created
-
 __all__ = [
     "handle_clean_when_dataset_deleted",
     "handle_clean_when_document_deleted",
@@ -26,5 +22,4 @@ __all__ = [
     "handle_queue_credential_sync_when_tenant_created",
     "handle_queue_default_plugin_install_when_tenant_created",
     "handle_update_app_dataset_join_when_app_model_config_updated",
-    "handle_update_provider_when_message_created",
 ]
