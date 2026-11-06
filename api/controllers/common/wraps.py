@@ -138,7 +138,7 @@ def _extract_resource_id(
 
     Some legacy route classes use neutral names such as ``resource_id`` for
     app/dataset resources, and Agent routes carry ``agent_id``, which is
-    resolved to the App backing that Agent.
+    used directly as the authz resource id.
     Dataset endpoints behind a rag-pipeline route contain ``pipeline_id``
     instead of ``dataset_id``. In that case we look up the associated
     ``Dataset`` row via ``Dataset.pipeline_id``.

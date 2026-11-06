@@ -287,28 +287,24 @@ def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sy
     agent_types = (
         repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "agent" / "types.gen.ts"
     ).read_text(encoding="utf-8")
-    apps_types = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "apps" / "types.gen.ts"
-    ).read_text(encoding="utf-8")
     agent_zod = (
         repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "agent" / "zod.gen.ts"
-    ).read_text(encoding="utf-8")
-    apps_zod = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "apps" / "zod.gen.ts"
     ).read_text(encoding="utf-8")
 
     assert "#### AgentKnowledgeSetConfig" in markdown
     assert "#### AgentSoulKnowledgeConfig" in markdown
     assert "#### AgentKnowledgeQueryMode" in markdown
 
-    for content in (agent_types, apps_types):
+    # agent knowledge 契约自 6ca08c36 起归属于 console/agent 命名空间，
+    # 不再在 console/apps 模块重复导出。
+    for content in (agent_types,):
         assert "export type AgentKnowledgeSetConfig = {" in content
         assert "export type AgentSoulKnowledgeConfig = {" in content
         assert "AgentKnowledgeQueryMode" in content
         assert "generated_query" in content
         assert "user_query" in content
 
-    for content in (agent_zod, apps_zod):
+    for content in (agent_zod,):
         assert "export const zAgentKnowledgeSetConfig = z.object({" in content
         assert "export const zAgentSoulKnowledgeConfig = z.object({" in content
         assert "zAgentKnowledgeQueryMode = z.enum([" in content
