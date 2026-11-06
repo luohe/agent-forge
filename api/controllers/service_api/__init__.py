@@ -16,14 +16,11 @@ service_api_ns = Namespace("service_api", description="Service operations", path
 
 from . import index
 from .app import (
-    annotation,
     app,
     audio,
     completion,
-    conversation,
     file,
     file_preview,
-    message,
     offline_login_bindings,
     site,
 )
@@ -38,11 +35,9 @@ from .end_user import end_user
 from .workspace import models
 
 __all__ = [
-    "annotation",
     "app",
     "audio",
     "completion",
-    "conversation",
     "dataset",
     "document",
     "end_user",
@@ -50,7 +45,6 @@ __all__ = [
     "file_preview",
     "hit_testing",
     "index",
-    "message",
     "metadata",
     "models",
     "offline_login_bindings",

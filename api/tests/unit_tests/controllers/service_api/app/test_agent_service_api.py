@@ -10,7 +10,7 @@ from flask import Flask
 from pydantic import ValidationError
 
 from controllers.service_api.app import completion
-from controllers.service_api.app.completion import AgentChatRequestPayload, ChatApi, ChatStopApi
+from controllers.service_api.app.completion import AgentChatRequestPayload, ChatApi
 from models.model import AppMode
 
 
@@ -28,11 +28,9 @@ def test_agent_blocking_uses_runtime_service_not_legacy_generator(app: Flask, mo
     service = Mock()
     service.create_session.return_value = str(uuid4())
     service.run_blocking.return_value = {"event": "message_end"}
-    legacy_generate = Mock()
     lease = Mock()
     monkeypatch.setattr(completion, "build_agent_service", lambda: service)
     monkeypatch.setattr(completion.AppInvocationGuardrail, "acquire", lambda _app: lease)
-    monkeypatch.setattr(completion.AppGenerateService, "generate", legacy_generate)
 
     app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT, max_active_requests=0)
     end_user = SimpleNamespace(id="end-user-1", tenant_id="tenant-1")
@@ -42,25 +40,27 @@ def test_agent_blocking_uses_runtime_service_not_legacy_generator(app: Flask, mo
         method="POST",
         json={"query": "hi", "user": "caller", "response_mode": "blocking"},
     ):
-        result = handler(ChatApi(), session=Mock(), app_model=app_model, end_user=end_user)
+        result = handler(ChatApi(), app_model=app_model, end_user=end_user)
 
     assert result == {"event": "message_end"}
     runtime_request = service.run_blocking.call_args.args[0]
     assert runtime_request.role.value == "published"
     assert runtime_request.principal.actor_type == "service_end_user"
     assert runtime_request.principal.authenticated_app_id == "app-1"
-    legacy_generate.assert_not_called()
 
 
-def test_agent_legacy_task_stop_route_is_rejected(app: Flask) -> None:
-    app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT)
+def test_non_agent_mode_is_rejected(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = Mock()
+    monkeypatch.setattr(completion, "build_agent_service", lambda: service)
+
+    app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1", mode=AppMode.CHAT, max_active_requests=0)
     end_user = SimpleNamespace(id="end-user-1", tenant_id="tenant-1")
-    handler = unwrap(ChatStopApi().post)
+    handler = unwrap(ChatApi().post)
 
     with app.test_request_context(
-        "/chat-messages/legacy-task/stop",
+        "/chat-messages",
         method="POST",
-        json={"user": "caller"},
+        json={"query": "hi", "user": "caller"},
     ):
         with pytest.raises(completion.NotChatAppError):
-            handler(ChatStopApi(), app_model=app_model, end_user=end_user, task_id="legacy-task")
+            handler(ChatApi(), app_model=app_model, end_user=end_user)
