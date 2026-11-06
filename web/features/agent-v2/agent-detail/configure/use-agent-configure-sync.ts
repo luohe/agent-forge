@@ -165,10 +165,16 @@ export function useAgentConfigureSync({
             agent_id: agentId,
           },
         })
-        await queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.composer.get.key(),
-        })
       }
+
+      // A saved draft diverges from the published snapshot, so the publish bar
+      // must re-read `active_config_is_published` instead of keeping the stale
+      // "published" state (which reads like save == publish). Refetch the
+      // composer payload after both save and publish; publish also picks up the
+      // fresh snapshot pointer from the same refetch.
+      await queryClient.invalidateQueries({
+        queryKey: consoleQuery.agent.byAgentId.composer.get.key(),
+      })
 
       return true
     },

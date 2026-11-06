@@ -876,6 +876,26 @@ describe('useAgentConfigureSync', () => {
     )
   })
 
+  it('should refetch the composer payload after saving so the publish bar recomputes the published flag', async () => {
+    const { queryClient, result, store } = renderUseAgentConfigureSync()
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    act(() => {
+      store.set(agentComposerDraftAtom, {
+        ...defaultAgentSoulConfigFormState,
+        prompt: 'Draft only prompt',
+      })
+    })
+
+    await act(async () => {
+      await result.current.saveDraft()
+    })
+
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ['agent-composer'],
+    })
+  })
+
   it('should reject explicit save requests when the draft cannot be saved', async () => {
     composerPutMutationFn.mockRejectedValueOnce(new Error('save failed'))
     const { result, store } = renderUseAgentConfigureSync()
