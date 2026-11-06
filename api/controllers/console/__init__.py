@@ -17,10 +17,6 @@ api = ExternalApi(
 console_ns = Namespace("console", description="Console management API operations", path="/")
 
 RESOURCE_MODULES = (
-    "controllers.console.app.app_import",
-    "controllers.console.explore.audio",
-    "controllers.console.explore.conversation",
-    "controllers.console.explore.message",
     "controllers.console.files",
     "controllers.console.remote_files",
 )
@@ -53,18 +49,9 @@ from .agent import roster as agent_roster
 
 # Import app controllers
 from .app import (
-    advanced_prompt_template,
-    annotation,
     app,
-    audio,
-    conversation,
     mcp_server,
-    message,
-    model_config,
     offline_login_bindings,
-    ops_trace,
-    site,
-    statistic,
     trigger,
     trigger_login_bindings,
 )
@@ -98,16 +85,6 @@ from .datasets import (
     website,
 )
 
-# Import explore controllers
-from .explore import (
-    banner,
-    installed_app,
-    parameter,
-    recommended_app,
-    saved_message,
-    trial,
-)
-
 # Import tag controllers
 from .tag import tags
 
@@ -131,21 +108,16 @@ api.add_namespace(console_ns)
 __all__ = [
     "account",
     "activate",
-    "advanced_prompt_template",
     "agent_preview_sessions",
     "agent_preview_workspace",
     "agent_roster",
-    "annotation",
     "api",
     "apikey",
     "app",
-    "audio",
-    "banner",
     "billing",
     "bp",
     "compliance",
     "console_ns",
-    "conversation",
     "data_source",
     "data_source_bearer_auth",
     "data_source_oauth",
@@ -161,15 +133,12 @@ __all__ = [
     "forgot_password",
     "hit_testing",
     "init_validate",
-    "installed_app",
     "knowledge_fs_proxy",
     "load_balancing_config",
     "login",
     "mcp_server",
     "members",
-    "message",
     "metadata",
-    "model_config",
     "model_providers",
     "models",
     "notification",
@@ -177,21 +146,14 @@ __all__ = [
     "oauth_server",
     "offline_login_bindings",
     "onboarding",
-    "ops_trace",
-    "parameter",
     "ping",
     "plugin",
     "rbac",
-    "recommended_app",
-    "saved_message",
     "setup",
-    "site",
     "spec",
     "sso",
-    "statistic",
     "tags",
     "tool_providers",
-    "trial",
     "trigger",
     "trigger_login_bindings",
     "trigger_providers",

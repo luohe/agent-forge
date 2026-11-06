@@ -13,7 +13,6 @@ from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
 from configs import dify_config
 from controllers.common.app_access import resolve_app_access_filter
-from controllers.common.fields import RedirectUrlResponse, SimpleResultResponse
 from controllers.common.helpers import FileInfo
 from controllers.common.schema import (
     query_params_from_model,
@@ -32,14 +31,12 @@ from controllers.console.wraps import (
     cloud_edition_billing_resource_check,
     edit_permission_required,
     enterprise_license_required,
-    is_admin_or_owner_required,
     rbac_permission_required,
     setup_required,
     with_current_tenant_id,
     with_current_user,
     with_current_user_id,
 )
-from core.ops.ops_trace_manager import OpsTraceManager
 from core.rag.entities import PreProcessingRule, Rule, Segmentation
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.rbac import RBACResourceWhitelistScope
@@ -59,7 +56,6 @@ from services.app_service import (
     AppService,
     CreateAppParams,
     RecentAppMode,
-    StarredAppListParams,
 )
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -148,10 +144,6 @@ class AppListQuery(AppListBaseQuery):
     pass
 
 
-class StarredAppListQuery(AppListBaseQuery):
-    pass
-
-
 class CreateAppPayload(BaseModel):
     name: str = Field(..., min_length=1, description="App name")
     description: str | None = Field(default=None, description="App description (max 400 chars)", max_length=400)
@@ -194,31 +186,6 @@ class AppIconPayload(BaseModel):
     icon: str | None = Field(default=None, description="Icon data")
     icon_type: IconType | None = Field(default=None, description="Icon type")
     icon_background: str | None = Field(default=None, description="Icon background color")
-
-
-class AppSiteStatusPayload(BaseModel):
-    enable_site: bool = Field(..., description="Enable or disable site")
-
-
-class AppApiStatusPayload(BaseModel):
-    enable_api: bool = Field(..., description="Enable or disable API")
-
-
-class AppTracePayload(BaseModel):
-    enabled: bool = Field(..., description="Enable or disable tracing")
-    tracing_provider: str | None = Field(default=None, description="Tracing provider")
-
-    @field_validator("tracing_provider")
-    @classmethod
-    def validate_tracing_provider(cls, value: str | None, info) -> str | None:
-        if info.data.get("enabled") and not value:
-            raise ValueError("tracing_provider is required when enabled is True")
-        return value
-
-
-class AppTraceResponse(ResponseModel):
-    enabled: bool = False
-    tracing_provider: str | None = None
 
 
 class Tag(ResponseModel):
@@ -561,10 +528,7 @@ def _enrich_app_list_items(session: Session, *, apps: Sequence[App], tenant_id: 
 register_enum_models(console_ns, RetrievalMethod, WorkflowExecutionStatus, DatasetPermissionEnum)
 register_response_schema_models(
     console_ns,
-    RedirectUrlResponse,
-    SimpleResultResponse,
     AppImportResponse,
-    AppTraceResponse,
     AppModelConfigResponse,
     AppDetail,
 )
@@ -572,16 +536,12 @@ register_response_schema_models(
 register_schema_models(
     console_ns,
     AppListQuery,
-    StarredAppListQuery,
     CreateAppPayload,
     UpdateAppPayload,
     CopyAppPayload,
     AppExportQuery,
     AppNamePayload,
     AppIconPayload,
-    AppSiteStatusPayload,
-    AppApiStatusPayload,
-    AppTracePayload,
     Tag,
     WorkflowPartial,
     ModelConfigPartial,
@@ -776,83 +736,6 @@ class RecentAppListApi(Resource):
             for app in recent_apps
         ]
         return dump_response(RecentAppListResponse, {"data": response_items}), 200
-
-
-@console_ns.route("/apps/starred")
-class StarredAppListApi(Resource):
-    @console_ns.doc("list_starred_apps")
-    @console_ns.doc(description="Get applications starred by the current account")
-    @console_ns.doc(params=query_params_from_model(StarredAppListQuery))
-    @console_ns.response(200, "Success", console_ns.models[AppPagination.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_session(write=False)
-    @with_current_user_id
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str, current_user_id: str, session: Session):
-        args = query_params_from_request(StarredAppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
-        params = StarredAppListParams(
-            page=args.page,
-            limit=args.limit,
-            mode=args.mode,
-            sort_by=args.sort_by,
-            name=args.name,
-            tag_ids=args.tag_ids,
-            creator_ids=args.creator_ids,
-            is_created_by_me=args.is_created_by_me,
-        )
-
-        app_pagination = AppService().get_paginate_starred_apps(current_user_id, current_tenant_id, params, session)
-        if not app_pagination:
-            empty = AppPagination(page=args.page, limit=args.limit, total=0, has_more=False, data=[])
-            return empty.model_dump(mode="json"), 200
-
-        _enrich_app_list_items(session, apps=app_pagination.items, tenant_id=current_tenant_id)
-        return (
-            AppPagination.model_validate(
-                app_pagination,
-                from_attributes=True,
-                context={"session": session},
-            ).model_dump(mode="json"),
-            200,
-        )
-
-
-@console_ns.route("/apps/<uuid:app_id>/star")
-class AppStarApi(Resource):
-    @console_ns.doc("star_app")
-    @console_ns.doc(description="Star an application for the current account")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @console_ns.response(404, "App not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_current_user_id
-    @with_session
-    @get_app_model(mode=None)
-    def post(self, session: Session, current_user_id: str, app_model: App):
-        AppService.star_app(app=app_model, account_id=current_user_id, session=session)
-        return SimpleResultResponse(result="success").model_dump(mode="json")
-
-    @console_ns.doc("unstar_app")
-    @console_ns.doc(description="Remove the current account's star from an application")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @console_ns.response(404, "App not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_current_user_id
-    @with_session
-    @get_app_model(mode=None)
-    def delete(self, session: Session, current_user_id: str, app_model: App):
-        AppService.unstar_app(app=app_model, account_id=current_user_id, session=session)
-        return SimpleResultResponse(result="success").model_dump(mode="json")
 
 
 @console_ns.route("/apps/<uuid:app_id>")
@@ -1062,33 +945,6 @@ class AppExportApi(Resource):
         return response.model_dump(mode="json")
 
 
-@console_ns.route("/apps/<uuid:app_id>/publish-to-creators-platform")
-class AppPublishToCreatorsPlatformApi(Resource):
-    @console_ns.response(200, "Success", console_ns.models[RedirectUrlResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_IMPORT_EXPORT_DSL)
-    @agent_manage_required_for_agent_app
-    @with_current_user_id
-    @get_app_model(mode=None)
-    def post(self, current_user_id: str, app_model: App):
-        """Publish app to Creators Platform"""
-        from core.helper.creators import get_redirect_url, upload_dsl
-
-        if not dify_config.CREATORS_PLATFORM_FEATURES_ENABLED:
-            return {"error": "Creators Platform features are not enabled"}, 403
-
-        dsl_content = AppDslService.export_dsl(app_model=app_model, session=db.session(), include_secret=False)
-        dsl_bytes = dsl_content.encode("utf-8")
-
-        claim_code = upload_dsl(dsl_bytes)
-        redirect_url = get_redirect_url(current_user_id, claim_code)
-
-        return RedirectUrlResponse(redirect_url=redirect_url).model_dump(mode="json")
-
-
 @console_ns.route("/apps/<uuid:app_id>/name")
 class AppNameApi(Resource):
     @console_ns.doc("check_app_name")
@@ -1148,110 +1004,3 @@ class AppIconApi(Resource):
             from_attributes=True,
             context={"session": session},
         ).model_dump(mode="json")
-
-
-@console_ns.route("/apps/<uuid:app_id>/site-enable")
-class AppSiteStatus(Resource):
-    @console_ns.doc("update_app_site_status")
-    @console_ns.doc(description="Enable or disable app site")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[AppSiteStatusPayload.__name__])
-    @console_ns.response(200, "Site status updated successfully", console_ns.models[AppDetail.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
-    @agent_manage_required_for_agent_app
-    @with_session
-    @get_app_model(mode=None)
-    def post(self, session: Session, app_model: App):
-        args = AppSiteStatusPayload.model_validate(console_ns.payload)
-
-        app_service = AppService()
-        app_model = app_service.update_app_site_status(app_model, args.enable_site, session=session)
-        return AppDetail.model_validate(
-            app_model,
-            from_attributes=True,
-            context={"session": session},
-        ).model_dump(mode="json")
-
-
-@console_ns.route("/apps/<uuid:app_id>/api-enable")
-class AppApiStatus(Resource):
-    @console_ns.doc("update_app_api_status")
-    @console_ns.doc(description="Enable or disable app API")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[AppApiStatusPayload.__name__])
-    @console_ns.response(200, "API status updated successfully", console_ns.models[AppDetail.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
-    @agent_manage_required_for_agent_app
-    @with_session
-    @get_app_model(mode=None)
-    def post(self, session: Session, app_model: App):
-        args = AppApiStatusPayload.model_validate(console_ns.payload)
-
-        app_service = AppService()
-        app_model = app_service.update_app_api_status(app_model, args.enable_api, session=session)
-        return AppDetail.model_validate(
-            app_model,
-            from_attributes=True,
-            context={"session": session},
-        ).model_dump(mode="json")
-
-
-@console_ns.route("/apps/<uuid:app_id>/trace")
-class AppTraceApi(Resource):
-    @console_ns.doc("get_app_trace")
-    @console_ns.doc(description="Get app tracing configuration")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Trace configuration retrieved successfully",
-        console_ns.models[AppTraceResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_session
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_VIEW_LAYOUT)
-    @get_app_model
-    def get(self, session: Session, app_model: App):
-        """Get app trace"""
-        app_trace_config = OpsTraceManager.get_app_tracing_config(app_model.id, session)
-
-        return dump_response(AppTraceResponse, app_trace_config)
-
-    @console_ns.doc("update_app_trace")
-    @console_ns.doc(description="Update app tracing configuration")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[AppTracePayload.__name__])
-    @console_ns.response(
-        200,
-        "Trace configuration updated successfully",
-        console_ns.models[SimpleResultResponse.__name__],
-    )
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_TRACING_CONFIG)
-    @get_app_model
-    def post(self, app_model: App):
-        # add app trace
-        args = AppTracePayload.model_validate(console_ns.payload)
-
-        OpsTraceManager.update_app_tracing_config(
-            app_id=app_model.id,
-            enabled=args.enabled,
-            tracing_provider=args.tracing_provider,
-        )
-
-        return SimpleResultResponse(result="success").model_dump(mode="json")
