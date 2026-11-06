@@ -10,7 +10,6 @@ import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow-shared/no
 import { CUSTOM_LOOP_START_NODE } from '@/app/components/workflow-shared/nodes/loop-start/constants'
 import { AppModeEnum } from '@/types/app'
 import { SUPPORT_OUTPUT_VARS_NODE } from '../constants'
-import { useHooksStore } from '../hooks-store'
 import {
   findUsedVarNodes,
   getNodeOutputVars,
@@ -18,7 +17,6 @@ import {
 } from '../nodes/_base/components/variable/utils'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { useStore, useWorkflowStore } from '../store'
-import { WorkflowRunningStatus } from '../types'
 import { getNodeCatalogType } from '../utils'
 import { getWorkflowEntryNode, isWorkflowEntryNode } from '../utils/workflow-entry'
 import { useAvailableBlocks } from './use-available-blocks'
@@ -436,109 +434,5 @@ export const useWorkflow = () => {
     getStartNodes,
     isFromStartNode,
     getNode,
-  }
-}
-
-export const useWorkflowReadOnly = () => {
-  const workflowStore = useWorkflowStore()
-  const workflowRunningData = useStore((s) => s.workflowRunningData)
-  const canvasReadOnly = useStore((s) => s.canvasReadOnly)
-
-  const getWorkflowReadOnly = useCallback(() => {
-    const { canvasReadOnly, workflowRunningData } = workflowStore.getState()
-
-    return canvasReadOnly || workflowRunningData?.result.status === WorkflowRunningStatus.Running
-  }, [workflowStore])
-
-  return {
-    workflowReadOnly:
-      canvasReadOnly || workflowRunningData?.result.status === WorkflowRunningStatus.Running,
-    getWorkflowReadOnly,
-  }
-}
-
-const useNodesReadOnlyBase = (canEdit: boolean) => {
-  const workflowStore = useWorkflowStore()
-  const canvasReadOnly = useStore((s) => s.canvasReadOnly)
-  const workflowRunningData = useStore((s) => s.workflowRunningData)
-  const historyWorkflowData = useStore((s) => s.historyWorkflowData)
-  const isRestoring = useStore((s) => s.isRestoring)
-
-  const getNodesReadOnly = useCallback((): boolean => {
-    const { workflowRunningData, historyWorkflowData, isRestoring, canvasReadOnly } =
-      workflowStore.getState()
-
-    return !!(
-      canvasReadOnly ||
-      !canEdit ||
-      workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
-      workflowRunningData?.result.status === WorkflowRunningStatus.Paused ||
-      historyWorkflowData ||
-      isRestoring
-    )
-  }, [workflowStore, canEdit])
-
-  return {
-    nodesReadOnly: !!(
-      canvasReadOnly ||
-      !canEdit ||
-      workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
-      workflowRunningData?.result.status === WorkflowRunningStatus.Paused ||
-      historyWorkflowData ||
-      isRestoring
-    ),
-    getNodesReadOnly,
-  }
-}
-
-export const useNodesReadOnlyByCanEdit = (canEdit: boolean) => {
-  return useNodesReadOnlyBase(canEdit)
-}
-
-export const useNodesReadOnly = () => {
-  const canEdit = useHooksStore((s) => s.accessControl.canEdit)
-
-  return useNodesReadOnlyBase(canEdit)
-}
-
-export const useIsNodeInIteration = (iterationId: string) => {
-  const collaborativeWorkflow = useCollaborativeWorkflow()
-
-  const isNodeInIteration = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-      const node = nodes.find((node) => node.id === nodeId)
-
-      if (!node) return false
-
-      if (node.parentId === iterationId) return true
-
-      return false
-    },
-    [iterationId, collaborativeWorkflow],
-  )
-  return {
-    isNodeInIteration,
-  }
-}
-
-export const useIsNodeInLoop = (loopId: string) => {
-  const collaborativeWorkflow = useCollaborativeWorkflow()
-
-  const isNodeInLoop = useCallback(
-    (nodeId: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-      const node = nodes.find((node) => node.id === nodeId)
-
-      if (!node) return false
-
-      if (node.parentId === loopId) return true
-
-      return false
-    },
-    [loopId, collaborativeWorkflow],
-  )
-  return {
-    isNodeInLoop,
   }
 }

@@ -22,8 +22,6 @@ const mockUpdateAppInfo = vi.fn()
 const mockCopyApp = vi.fn()
 const mockExportAppDsl = vi.fn()
 const mockExportState = { isExporting: false }
-const mockExportWorkflowAppDsl = vi.fn()
-const mockWorkflowExportState = { isExporting: false }
 const mockDeleteApp = vi.fn()
 const mockFetchAppDetail = vi.fn()
 const mockGetSocket = vi.fn()
@@ -59,10 +57,6 @@ vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => ({
     exportAppDsl: mockExportAppDsl,
     isExporting: mockExportState.isExporting,
-  }),
-  useExportWorkflowAppDsl: () => ({
-    exportWorkflowAppDsl: mockExportWorkflowAppDsl,
-    isExporting: mockWorkflowExportState.isExporting,
   }),
 }))
 
@@ -121,8 +115,6 @@ describe('useAppInfoActions', () => {
     vi.clearAllMocks()
     mockExportState.isExporting = false
     mockExportAppDsl.mockResolvedValue({ status: 'downloaded' })
-    mockWorkflowExportState.isExporting = false
-    mockExportWorkflowAppDsl.mockResolvedValue({ status: 'downloaded' })
     mockOnAppMetaUpdate.mockReturnValue(() => {})
     mockGetSocket.mockReturnValue(null)
     mockSetQueryData.mockReset()
@@ -459,7 +451,7 @@ describe('useAppInfoActions', () => {
   })
 
   describe('handleConfirmExport', () => {
-    it('should export directly when no secret env variables', async () => {
+    it('should export through the app export command', async () => {
       mockAppDetail = { ...mockAppDetail, mode: AppModeEnum.WORKFLOW }
       const { result } = renderHook(() => useAppInfoActions({}))
 
@@ -467,7 +459,7 @@ describe('useAppInfoActions', () => {
         await result.current.handleConfirmExport()
       })
 
-      expect(mockExportWorkflowAppDsl).toHaveBeenCalledWith({
+      expect(mockExportAppDsl).toHaveBeenCalledWith({
         appId: 'app-1',
         appName: 'Test App',
       })
@@ -484,7 +476,7 @@ describe('useAppInfoActions', () => {
         await result.current.handleConfirmExport()
       })
 
-      expect(mockExportWorkflowAppDsl).not.toHaveBeenCalled()
+      expect(mockExportAppDsl).not.toHaveBeenCalled()
     })
   })
 

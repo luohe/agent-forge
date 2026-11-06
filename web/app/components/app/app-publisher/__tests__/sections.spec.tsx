@@ -52,7 +52,6 @@ describe('app-publisher sections', () => {
     render(
       <PublisherSummarySection
         debugWithMultipleModel={false}
-        draftUpdatedAt={Date.now()}
         formatTimeFromNow={() => '3 minutes ago'}
         handlePublish={vi.fn()}
         handleRestore={handleRestore}
@@ -89,7 +88,6 @@ describe('app-publisher sections', () => {
     render(
       <PublisherSummarySection
         debugWithMultipleModel={false}
-        draftUpdatedAt={Date.now()}
         formatTimeFromNow={() => '1 minute ago'}
         handlePublish={vi.fn()}
         handleRestore={vi.fn()}
@@ -112,7 +110,6 @@ describe('app-publisher sections', () => {
     render(
       <PublisherSummarySection
         debugWithMultipleModel
-        draftUpdatedAt={Date.now()}
         formatTimeFromNow={() => '1 minute ago'}
         handlePublish={handlePublish}
         handleRestore={vi.fn()}
@@ -135,7 +132,6 @@ describe('app-publisher sections', () => {
     render(
       <PublisherSummarySection
         debugWithMultipleModel={false}
-        draftUpdatedAt={Date.now()}
         formatTimeFromNow={() => '1 minute ago'}
         handlePublish={vi.fn()}
         handleRestore={vi.fn()}

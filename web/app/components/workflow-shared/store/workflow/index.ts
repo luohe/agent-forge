@@ -4,7 +4,6 @@ import type { ChatVariableSliceShape } from './chat-variable-slice'
 import type { InspectVarsSliceShape } from './debug/inspect-vars-slice'
 import type { EnvVariableSliceShape } from './env-variable-slice'
 import type { FormSliceShape } from './form-slice'
-import type { HelpLineSliceShape } from './help-line-slice'
 import type { HistorySliceShape, WorkflowHistoryTemporalState } from './history-slice'
 import type { LayoutSliceShape } from './layout-slice'
 import type { NodeSliceShape } from './node-slice'
@@ -25,7 +24,6 @@ import { createChatVariableSlice } from './chat-variable-slice'
 import { createInspectVarsSlice } from './debug/inspect-vars-slice'
 import { createEnvVariableSlice } from './env-variable-slice'
 import { createFormSlice } from './form-slice'
-import { createHelpLineSlice } from './help-line-slice'
 import {
   createHistorySlice,
   getWorkflowHistoryTemporalState,
@@ -52,7 +50,6 @@ export type SliceFromInjection = Partial<WorkflowAppSliceShape> & Partial<RagPip
 export type Shape = ChatVariableSliceShape &
   EnvVariableSliceShape &
   FormSliceShape &
-  HelpLineSliceShape &
   HistorySliceShape &
   NodeSliceShape &
   PanelSliceShape &
@@ -83,7 +80,6 @@ export const createWorkflowStore = (params: CreateWorkflowStoreParams) => {
         ...createChatVariableSlice(...args),
         ...createEnvVariableSlice(...args),
         ...createFormSlice(...args),
-        ...createHelpLineSlice(...args),
         ...createHistorySlice(...args),
         ...createNodeSlice(...args),
         ...createPanelSlice(...args),

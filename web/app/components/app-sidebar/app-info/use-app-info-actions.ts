@@ -6,7 +6,7 @@ import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useAppStore } from '@/app/components/app/store'
-import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
+import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { useSetNeedRefreshAppList } from '@/app/components/apps/storage'
 import { useProviderContext } from '@/context/provider-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -58,9 +58,7 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
   const appDetail = useAppStore((state) => state.appDetail)
   const setAppDetail = useAppStore((state) => state.setAppDetail)
   const invalidateAppList = useInvalidateAppList()
-  const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
-  const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
-  const isExporting = isAppDslExporting || isWorkflowAppDslExporting
+  const { exportAppDsl, isExporting } = useExportAppDsl()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isRbacEnabled = systemFeatures.rbac_enabled
 
@@ -252,12 +250,12 @@ export function useAppInfoActions({ onDetailExpand, resetKey }: UseAppInfoAction
 
   const handleConfirmExport = useCallback(async () => {
     if (!appDetail) return
-    await exportWorkflowAppDsl({
+    await exportAppDsl({
       appId: appDetail.id,
       appName: appDetail.name,
     })
     closeModal()
-  }, [appDetail, closeModal, exportWorkflowAppDsl])
+  }, [appDetail, closeModal, exportAppDsl])
 
   const onConfirmDelete = useCallback(async () => {
     if (!appDetail) return

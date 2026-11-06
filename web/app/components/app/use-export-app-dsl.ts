@@ -89,27 +89,3 @@ export function useExportAppDsl() {
   }
 }
 
-/** Exports Workflow and Advanced Chat apps (the secret-env pre-check was removed with the backend route). */
-export function useExportWorkflowAppDsl() {
-  const messages = useExportAppDslMessages()
-  const { mutateAsync, isPending } = useMutation({
-    mutationFn: (input: ExportAppDslInput): Promise<ExportAppDslResult> =>
-      downloadAppDsl(input, messages),
-  })
-
-  const exportWorkflowAppDsl = useCallback(
-    async (input: ExportAppDslInput): Promise<ExportAppDslResult> => {
-      try {
-        return await mutateAsync(input)
-      } catch {
-        return { status: 'failed' }
-      }
-    },
-    [mutateAsync],
-  )
-
-  return {
-    exportWorkflowAppDsl,
-    isExporting: isPending,
-  }
-}

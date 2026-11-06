@@ -57,8 +57,6 @@ export type AppPublisherProps = {
   disabled?: boolean
   publishDisabled?: boolean
   publishedAt?: number
-  /** only needed in workflow / chatflow mode */
-  draftUpdatedAt?: number
   debugWithMultipleModel?: boolean
   multipleModelConfigs?: ModelAndParameter[]
   /** modelAndParameter is passed when debugWithMultipleModel is true */
@@ -88,7 +86,6 @@ export function AppPublisher({
   disabled = false,
   publishDisabled = false,
   publishedAt,
-  draftUpdatedAt,
   debugWithMultipleModel = false,
   multipleModelConfigs = [],
   onPublish,
@@ -352,7 +349,6 @@ export function AppPublisher({
           <div className="w-[320px] rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl shadow-shadow-shadow-5">
             <PublisherSummarySection
               debugWithMultipleModel={debugWithMultipleModel}
-              draftUpdatedAt={draftUpdatedAt}
               formatTimeFromNow={formatTimeFromNow}
               handlePublish={handlePublish}
               handleRestore={handleRestore}

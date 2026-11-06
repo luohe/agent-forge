@@ -19,7 +19,6 @@ import { ACCESS_MODE_MAP } from './utils'
 type SummarySectionProps = Pick<
   AppPublisherProps,
   | 'debugWithMultipleModel'
-  | 'draftUpdatedAt'
   | 'multipleModelConfigs'
   | 'publishDisabled'
   | 'publishedAt'
@@ -90,7 +89,6 @@ export const AccessModeDisplay = ({ mode }: { mode?: keyof typeof ACCESS_MODE_MA
 
 export const PublisherSummarySection = ({
   debugWithMultipleModel = false,
-  draftUpdatedAt,
   formatTimeFromNow,
   handlePublish,
   handleRestore,
@@ -129,8 +127,7 @@ export const PublisherSummarySection = ({
         </div>
       ) : (
         <div className="flex items-center system-sm-medium text-text-secondary">
-          {t(($) => $['common.autoSaved'], { ns: 'workflow' })} ·
-          {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt!)}
+          {t(($) => $['common.autoSaved'], { ns: 'workflow' })}
         </div>
       )}
       {debugWithMultipleModel ? (

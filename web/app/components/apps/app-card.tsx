@@ -29,7 +29,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
-import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
+import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { useSetNeedRefreshAppList } from '@/app/components/apps/storage'
 import AppIcon from '@/app/components/base/app-icon'
 import StarIcon from '@/app/components/base/icons/src/vender/Star'
@@ -362,9 +362,7 @@ export function AppCardActionBar({ app, onRefresh }: AppCardActionBarProps) {
 
   const { mutateAsync: mutateDeleteApp, isPending: isDeleting } = useDeleteAppMutation()
   const { mutateAsync: mutateToggleAppStar, isPending: isTogglingStar } = useToggleAppStarMutation()
-  const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
-  const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
-  const isExporting = isAppDslExporting || isWorkflowAppDslExporting
+  const { exportAppDsl, isExporting } = useExportAppDsl()
   const setNeedRefresh = useSetNeedRefreshAppList()
   const resourceMaintainer = getAppResourceMaintainer(app)
   const maintainerPermissionOptions = useMemo(
@@ -524,13 +522,7 @@ export function AppCardActionBar({ app, onRefresh }: AppCardActionBarProps) {
     if (isExporting) return
 
     setIsOperationsMenuOpen(false)
-    const isWorkflowApp =
-      app.mode === AppModeEnum.WORKFLOW || app.mode === AppModeEnum.ADVANCED_CHAT
-    if (isWorkflowApp) {
-      await exportWorkflowAppDsl({ appId: app.id, appName: app.name })
-    } else {
-      await exportAppDsl({ appId: app.id, appName: app.name })
-    }
+    await exportAppDsl({ appId: app.id, appName: app.name })
   }
 
   const onSwitch = () => {
@@ -835,9 +827,7 @@ export function AppCard({
 
   const { mutateAsync: mutateDeleteApp, isPending: isDeleting } = useDeleteAppMutation()
   const { mutateAsync: mutateToggleAppStar, isPending: isTogglingStar } = useToggleAppStarMutation()
-  const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
-  const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
-  const isExporting = isAppDslExporting || isWorkflowAppDslExporting
+  const { exportAppDsl, isExporting } = useExportAppDsl()
   const setNeedRefresh = useSetNeedRefreshAppList()
   const resourceMaintainer = getAppResourceMaintainer(app)
   const maintainerPermissionOptions = useMemo(
@@ -989,13 +979,7 @@ export function AppCard({
     if (isExporting) return
 
     setIsOperationsMenuOpen(false)
-    const isWorkflowApp =
-      app.mode === AppModeEnum.WORKFLOW || app.mode === AppModeEnum.ADVANCED_CHAT
-    if (isWorkflowApp) {
-      await exportWorkflowAppDsl({ appId: app.id, appName: app.name })
-    } else {
-      await exportAppDsl({ appId: app.id, appName: app.name })
-    }
+    await exportAppDsl({ appId: app.id, appName: app.name })
   }
 
   const onSwitch = () => {

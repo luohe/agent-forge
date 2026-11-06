@@ -22,14 +22,9 @@ const mockAppDslExport = vi.hoisted(() => ({
   exportAppDsl: vi.fn(),
   isExporting: false,
 }))
-const mockWorkflowAppDslExport = vi.hoisted(() => ({
-  exportWorkflowAppDsl: vi.fn(),
-  isExporting: false,
-}))
 
 vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => mockAppDslExport,
-  useExportWorkflowAppDsl: () => mockWorkflowAppDslExport,
 }))
 
 const render = (ui: React.ReactElement) =>
@@ -516,8 +511,6 @@ describe('AppCard', () => {
     mockToggleStarMutationPending = false
     mockAppDslExport.isExporting = false
     mockAppDslExport.exportAppDsl.mockResolvedValue({ status: 'downloaded' })
-    mockWorkflowAppDslExport.isExporting = false
-    mockWorkflowAppDslExport.exportWorkflowAppDsl.mockResolvedValue({ status: 'downloaded' })
     mockConsoleState.isCurrentWorkspaceEditor = true
     mockConsoleState.userProfile = { id: 'user-1' }
     mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
@@ -1421,7 +1414,7 @@ describe('AppCard', () => {
   })
 
   describe('Workflow Export', () => {
-    it('should use the workflow export command for workflow apps', async () => {
+    it('should export workflow apps through the app export command', async () => {
       const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
       render(<AppCard app={workflowApp} />)
 
@@ -1431,15 +1424,14 @@ describe('AppCard', () => {
       })
 
       await waitFor(() => {
-        expect(mockWorkflowAppDslExport.exportWorkflowAppDsl).toHaveBeenCalledWith({
+        expect(mockAppDslExport.exportAppDsl).toHaveBeenCalledWith({
           appId: workflowApp.id,
           appName: workflowApp.name,
         })
       })
-      expect(mockAppDslExport.exportAppDsl).not.toHaveBeenCalled()
     })
 
-    it('should use the workflow export command for advanced chat apps', async () => {
+    it('should export advanced chat apps through the app export command', async () => {
       const advancedChatApp = { ...mockApp, mode: AppModeEnum.ADVANCED_CHAT }
       render(<AppCard app={advancedChatApp} />)
 
@@ -1449,7 +1441,7 @@ describe('AppCard', () => {
       })
 
       await waitFor(() => {
-        expect(mockWorkflowAppDslExport.exportWorkflowAppDsl).toHaveBeenCalledWith({
+        expect(mockAppDslExport.exportAppDsl).toHaveBeenCalledWith({
           appId: advancedChatApp.id,
           appName: advancedChatApp.name,
         })
