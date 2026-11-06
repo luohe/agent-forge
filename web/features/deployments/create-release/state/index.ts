@@ -110,7 +110,7 @@ const createReleaseFormAtoms = createFormAtoms(createReleaseFormAtom)
 export const createReleaseFormIsSubmittingAtom = createReleaseFormAtoms.isSubmittingAtom
 export const createReleaseSourceModeFieldAtom =
   createReleaseFormAtoms.fieldAtom('releaseSourceMode')
-export const createReleaseSourceAppFieldAtom = createReleaseFormAtoms.fieldAtom('sourceApp')
+const createReleaseSourceAppFieldAtom = createReleaseFormAtoms.fieldAtom('sourceApp')
 export const createReleaseDslFileFieldAtom = createReleaseFormAtoms.fieldAtom('dslFile')
 export const createReleaseNameFieldAtom = createReleaseFormAtoms.fieldAtom('releaseName')
 export const createReleaseDescriptionFieldAtom =

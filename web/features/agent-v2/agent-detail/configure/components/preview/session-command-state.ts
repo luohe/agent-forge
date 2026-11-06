@@ -75,7 +75,7 @@ export function toolEventsToInvocations(
   })
 }
 
-export type AssistantMessageDraft = {
+type AssistantMessageDraft = {
   id: string
   runId: string | null
   content: string

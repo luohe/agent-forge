@@ -10,7 +10,7 @@ import { useModelListAndDefaultModel } from '@/app/components/header/account-set
 import { AgentSessionChat } from './agent-session-chat'
 import { createPreviewSessionTransport } from './session-transport'
 
-export type AgentPreviewSessionChatProps = {
+type AgentPreviewSessionChatProps = {
   agentId: string
   agentName?: string
   agentIcon?: string | null

@@ -4,7 +4,7 @@ import type { SessionSummary, SessionTransport } from './session-transport'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-export type SessionListProps = {
+type SessionListProps = {
   activeSessionId: string | null
   // Session runtime transport (Preview or Published), binding its own runtime
   // identity internally. Required and referentially stable (memoized by the

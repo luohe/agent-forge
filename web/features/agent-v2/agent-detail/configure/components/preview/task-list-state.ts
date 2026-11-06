@@ -1,6 +1,6 @@
 import type { ToolInvocation } from './session-command-state'
 
-export type PreviewTaskStatus = 'pending' | 'in_progress' | 'completed'
+type PreviewTaskStatus = 'pending' | 'in_progress' | 'completed'
 
 export type PreviewTask = {
   id: string
@@ -13,7 +13,7 @@ export type PreviewTask = {
   blockedBy: string[]
 }
 
-export type TaskListProjection = {
+type TaskListProjection = {
   tasks: PreviewTask[]
   handledToolUseIds: string[]
   anchorToolUseId?: string
@@ -246,7 +246,7 @@ function applyTaskList(tasks: Map<string, PreviewTask>, invocation: ToolInvocati
   return true
 }
 
-export function isTaskTool(name: string): boolean {
+function isTaskTool(name: string): boolean {
   return TASK_TOOL_NAMES.has(name)
 }
 

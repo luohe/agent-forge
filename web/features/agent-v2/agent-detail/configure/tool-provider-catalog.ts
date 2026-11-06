@@ -17,12 +17,12 @@ type AgentToolPresentationProvider = Pick<
 >
 type AgentToolPresentationSource = AgentTool | AgentToolPresentationProvider
 
-export type AgentToolProviderCatalog = {
+type AgentToolProviderCatalog = {
   providerById: Map<string, ToolWithProvider>
   resolvedProviderTypes: Set<AgentProviderTool['providerType']>
 }
 
-export function createAgentToolProviderCatalog({
+function createAgentToolProviderCatalog({
   buildInTools,
   customTools,
   mcpTools,

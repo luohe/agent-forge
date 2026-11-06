@@ -10,7 +10,7 @@ import { useClipboard } from 'foxact/use-clipboard'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
-export type AccessSurfaceCardProps = {
+type AccessSurfaceCardProps = {
   title: string
   icon: string
   iconClassName: string

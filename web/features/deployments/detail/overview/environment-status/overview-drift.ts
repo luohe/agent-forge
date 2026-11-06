@@ -1,7 +1,7 @@
 import type { EnvironmentDeployment, Release } from '@dify/contracts/enterprise/types.gen'
 import { isUndeployedDeploymentRow } from '../../../shared/domain/runtime-status'
 
-export type Drift =
+type Drift =
   | { kind: 'undeployed' }
   | { kind: 'unknown' }
   | { kind: 'up-to-date' }

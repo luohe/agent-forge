@@ -83,7 +83,7 @@ function describeSystemNotice(
 // Agent presentation metadata shared by both surfaces (Preview reads it from the
 // roster agent; Published reads it from the web-app site info). Transport-only —
 // no runtime identity leaks into this display type.
-export type AgentSessionDisplay = {
+type AgentSessionDisplay = {
   agentName?: string
   agentIcon?: string | null
   agentIconBackground?: string | null

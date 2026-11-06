@@ -12,7 +12,7 @@ import { useInteractionResponse } from './use-interaction-response'
 const optionClassName =
   'flex w-full items-start gap-2.5 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-left transition-colors hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg'
 
-export type AskQuestionCardProps = {
+type AskQuestionCardProps = {
   interaction: PendingInteraction
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
 }

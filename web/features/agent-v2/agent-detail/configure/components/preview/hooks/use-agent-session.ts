@@ -36,9 +36,9 @@ import {
 } from '../session-command-state'
 import { SendMessageError } from '../session-transport'
 
-export type PreviewInstanceStatus = 'initializing' | 'ready' | 'unavailable' | 'maintenance'
+type PreviewInstanceStatus = 'initializing' | 'ready' | 'unavailable' | 'maintenance'
 
-export type PreviewMessageStatus = 'sending' | 'streaming' | 'done' | 'error'
+type PreviewMessageStatus = 'sending' | 'streaming' | 'done' | 'error'
 
 export type PreviewChatMessage = {
   id: string
@@ -53,7 +53,7 @@ export type PreviewChatMessage = {
   thinking?: string
 }
 
-export type SendMessageInput = {
+type SendMessageInput = {
   text: string
   attachments: MessageAttachment[]
   uploadIds: string[]
@@ -67,7 +67,7 @@ export type PreviewSystemNotice = {
   data: Record<string, unknown>
 }
 
-export type UseAgentSessionArgs = {
+type UseAgentSessionArgs = {
   sessionId: string | null
   // The session runtime transport (Preview or Published). It binds its own
   // runtime identity (agentId / share code) internally, so this hook is

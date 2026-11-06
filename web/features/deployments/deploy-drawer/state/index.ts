@@ -56,7 +56,7 @@ export const closeDeployDrawerAtom = atom(null, (_get, set) => {
   set(deployDrawerReleaseIdAtom, undefined)
 })
 
-export type DeployReadyFormConfig = {
+type DeployReadyFormConfig = {
   appInstanceId: string
   environments: Environment[]
   releases: Release[]

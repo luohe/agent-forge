@@ -24,7 +24,7 @@ export type AgentOrchestrateAddActions = Partial<
   Record<AgentOrchestrateAddActionKey, AgentOrchestrateAddAction>
 >
 
-export type AgentOrchestrateAddActionsContextValue = {
+type AgentOrchestrateAddActionsContextValue = {
   actions: AgentOrchestrateAddActions
   registerAction: (
     key: AgentOrchestrateAddActionKey,

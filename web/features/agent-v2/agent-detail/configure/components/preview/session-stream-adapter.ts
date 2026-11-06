@@ -8,7 +8,7 @@
 // (`code=agent_stopped`) is flagged `neutral` so the reducer treats it as a
 // clean stop, not an error.
 
-export type SessionStreamEventName =
+type SessionStreamEventName =
   | 'message_accepted'
   | 'message'
   | 'thinking'
@@ -22,11 +22,11 @@ export type SessionStreamEventName =
   | 'runtime_state'
 
 // HITL interaction kind (backend contract §3.1): drives which card the UI renders.
-export type InteractionKind = 'tool_permission' | 'ask_question' | 'exit_plan'
+type InteractionKind = 'tool_permission' | 'ask_question' | 'exit_plan'
 
 // Tool activity carried by `agent_thought` (backend contract: kind discriminates
 // call vs result; tool_use_id pairs them; tool_result has no name).
-export type SessionToolEvent =
+type SessionToolEvent =
   | {
       kind: 'tool_use'
       toolUseId: string

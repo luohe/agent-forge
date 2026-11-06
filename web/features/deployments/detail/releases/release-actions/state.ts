@@ -8,7 +8,7 @@ import { atomWithLazy, selectAtom } from 'jotai/utils'
 import { consoleQuery } from '@/service/client'
 import { deploymentRouteAppInstanceIdAtom } from '../../../route-state'
 
-export type ReleaseActionItem = {
+type ReleaseActionItem = {
   releaseId: string
   releaseRows: Release[]
 }

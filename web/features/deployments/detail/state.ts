@@ -63,7 +63,7 @@ export const deploymentEnvironmentDeploymentsQueryAtom = atomWithQuery((get) => 
   })
 })
 
-export const deploymentEnvironmentDeploymentsAtom = selectAtom(
+const deploymentEnvironmentDeploymentsAtom = selectAtom(
   deploymentEnvironmentDeploymentsQueryAtom,
   (query) => query.data,
 )

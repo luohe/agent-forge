@@ -14,7 +14,7 @@ export type UnsupportedDslNode = {
   type?: string
 }
 
-export type UnsupportedDslNodeError = {
+type UnsupportedDslNodeError = {
   message?: string
   nodes: UnsupportedDslNode[]
 }

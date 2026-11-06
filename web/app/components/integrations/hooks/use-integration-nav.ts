@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 
-export type IntegrationHeader = {
+type IntegrationHeader = {
   description: string
   title: string
 }

@@ -29,12 +29,12 @@ import {
 import { getWebAppPassport } from '@/service/webapp-auth'
 import { parseSessionEvent } from './session-stream-adapter'
 
-export type PreviewFileRef = {
+type PreviewFileRef = {
   path: string
   name: string
 }
 
-export type AttachmentContentRef = {
+type AttachmentContentRef = {
   sessionId: string
   messageId: string
   blockIndex: number
@@ -88,7 +88,7 @@ export type SubscribeEventsArgs = {
   onDone: () => void
 }
 
-export type StreamHandle = {
+type StreamHandle = {
   abort: () => void
 }
 

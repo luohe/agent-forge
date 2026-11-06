@@ -26,7 +26,7 @@ export const DOCUMENT_UPLOAD_ACCEPT = DOCUMENT_UPLOAD_EXTENSIONS.map(
   (extension) => `.${extension}`,
 ).join(',')
 
-export type DocumentUploadIssue = 'fileSize' | 'fileType'
+type DocumentUploadIssue = 'fileSize' | 'fileType'
 
 export function documentUploadFileExtension(name: string) {
   const normalizedName = name.trim().toLocaleLowerCase()

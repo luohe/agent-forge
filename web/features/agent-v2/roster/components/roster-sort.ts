@@ -1,6 +1,6 @@
 import type { GetAgentData } from '@dify/contracts/api/console/agent/types.gen'
 
-export type RosterSortBy = NonNullable<NonNullable<GetAgentData['query']>['sort_by']>
+type RosterSortBy = NonNullable<NonNullable<GetAgentData['query']>['sort_by']>
 
 export const DEFAULT_ROSTER_SORT_BY = 'last_modified' satisfies RosterSortBy
 

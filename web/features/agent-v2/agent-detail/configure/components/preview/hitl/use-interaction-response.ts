@@ -2,7 +2,7 @@ import type { ResolveInteractionBody } from '../session-transport'
 import { useCallback, useState } from 'react'
 import { SessionCommandError } from '../session-transport'
 
-export type InteractionResponseState =
+type InteractionResponseState =
   | 'idle'
   | 'submitting'
   | 'authority-transferred'

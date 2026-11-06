@@ -1,6 +1,6 @@
 import type { PendingInteraction } from '../session-command-state'
 
-export type ToolPermissionPayload = {
+type ToolPermissionPayload = {
   toolName: string
   title: string
   description?: string
@@ -8,23 +8,23 @@ export type ToolPermissionPayload = {
   toolInput: Record<string, string>
 }
 
-export type AskQuestionOption = {
+type AskQuestionOption = {
   label: string
   description?: string
 }
 
-export type AskQuestion = {
+type AskQuestion = {
   question: string
   header: string
   options: AskQuestionOption[]
   multiSelect: boolean
 }
 
-export type AskQuestionPayload = {
+type AskQuestionPayload = {
   questions: AskQuestion[]
 }
 
-export type ExitPlanPayload = {
+type ExitPlanPayload = {
   plan: string
 }
 

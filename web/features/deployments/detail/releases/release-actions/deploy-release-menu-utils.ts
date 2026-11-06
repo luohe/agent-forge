@@ -10,9 +10,9 @@ import {
   isUndeployedDeploymentRow,
 } from '../../../shared/domain/runtime-status'
 
-export type DeployMenuRowState = 'deploy' | 'rollback' | 'current' | 'deploying'
+type DeployMenuRowState = 'deploy' | 'rollback' | 'current' | 'deploying'
 
-export type DeployMenuRow = {
+type DeployMenuRow = {
   env?: Environment
   environmentId: string
   state: DeployMenuRowState
@@ -20,9 +20,9 @@ export type DeployMenuRow = {
   disabledReason?: string
 }
 
-export type DeployMenuGroup = 'deploy' | 'rollback' | 'unavailable'
+type DeployMenuGroup = 'deploy' | 'rollback' | 'unavailable'
 
-export type DeployMenuSection = {
+type DeployMenuSection = {
   group: DeployMenuGroup
   rows: DeployMenuRow[]
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
-export type HitlCardShellProps = {
+type HitlCardShellProps = {
   icon: string
   eyebrow: string
   title: string

@@ -4,7 +4,7 @@ import { AskQuestionCard } from './ask-question-card'
 import { ExitPlanCard } from './exit-plan-card'
 import { ToolPermissionCard } from './tool-permission-card'
 
-export type HitlInteractionPanelProps = {
+type HitlInteractionPanelProps = {
   interactions: PendingInteraction[]
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
 }

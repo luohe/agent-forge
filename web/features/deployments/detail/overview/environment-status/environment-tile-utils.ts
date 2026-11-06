@@ -4,7 +4,7 @@ import type { computeDrift } from './overview-drift'
 import { RuntimeInstanceStatus } from '@dify/contracts/enterprise/types.gen'
 import { isRuntimeDeploymentInProgress } from '../../../shared/domain/runtime-status'
 
-export type TileKind = 'empty' | 'latest' | 'behind' | 'older' | 'deploying' | 'failed'
+type TileKind = 'empty' | 'latest' | 'behind' | 'older' | 'deploying' | 'failed'
 
 export type TileConfig = {
   kind: TileKind

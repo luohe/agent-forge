@@ -3,7 +3,7 @@
 // A live reply accumulates `thinking` deltas. History keeps the finished text in
 // `info` and has no live tail.
 
-export function thinkingFromInfo(info: unknown): string {
+function thinkingFromInfo(info: unknown): string {
   if (!Array.isArray(info)) return ''
   const parts: string[] = []
   for (const item of info) {

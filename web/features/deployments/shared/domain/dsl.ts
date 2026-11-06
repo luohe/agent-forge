@@ -1,7 +1,7 @@
 import { AppModeEnum } from '@/types/app'
 import { loadYaml } from '@/utils/yaml'
 
-export type DslEnvVarSlot = {
+type DslEnvVarSlot = {
   key: string
   description?: string
   defaultValue?: string

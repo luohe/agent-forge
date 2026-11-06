@@ -6,7 +6,7 @@ import { HitlCardShell } from './hitl-card-shell'
 import { getToolPermissionPayload } from './payload'
 import { useInteractionResponse } from './use-interaction-response'
 
-export type ToolPermissionCardProps = {
+type ToolPermissionCardProps = {
   interaction: PendingInteraction
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
 }

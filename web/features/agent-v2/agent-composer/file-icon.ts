@@ -31,20 +31,6 @@ const imageFileExtensions = new Set([
   'svg',
   'webp',
 ])
-const driveFileIconTypes = new Set<FileTreeIconType>([
-  'archive',
-  'code',
-  'database',
-  'file',
-  'folder',
-  'image',
-  'json',
-  'markdown',
-  'pdf',
-  'table',
-  'text',
-])
-
 function getFileExtension(fileName: string) {
   return fileName.split('.').pop()?.toLowerCase() ?? ''
 }
@@ -62,23 +48,4 @@ export function getFileIconType(fileName: string, mimeType?: string | null): Fil
   if (mimeType?.startsWith('text/')) return 'text'
 
   return 'file'
-}
-
-export function getDriveFileIconType({
-  fileKind,
-  fileName,
-  mimeType,
-}: {
-  fileKind?: string | null
-  fileName: string
-  mimeType?: string | null
-}): FileTreeIconType {
-  const normalizedFileKind = fileKind?.toLowerCase()
-
-  if (normalizedFileKind === 'directory') return 'folder'
-
-  if (normalizedFileKind && driveFileIconTypes.has(normalizedFileKind as FileTreeIconType))
-    return normalizedFileKind as FileTreeIconType
-
-  return getFileIconType(fileName, mimeType)
 }

@@ -21,7 +21,7 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
 import { sourceName } from './document-model'
 
-export type DocumentFilter = DocumentDisplayStatus | 'all'
+type DocumentFilter = DocumentDisplayStatus | 'all'
 
 const DOCUMENT_RENDER_BATCH_SIZE = 100
 const PARTIAL_RESULTS_DESCRIPTION_ID = 'partial-document-results'

@@ -8,7 +8,7 @@ import { HitlCardShell } from './hitl-card-shell'
 import { getExitPlanPayload } from './payload'
 import { useInteractionResponse } from './use-interaction-response'
 
-export type ExitPlanCardProps = {
+type ExitPlanCardProps = {
   interaction: PendingInteraction
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
 }

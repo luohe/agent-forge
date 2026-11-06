@@ -69,7 +69,7 @@ export const parseEnvImport = (content: string) => {
   }
 }
 
-export type EnvImportPlatform = 'mac' | 'windows' | 'other'
+type EnvImportPlatform = 'mac' | 'windows' | 'other'
 
 export const getEnvImportPlatform = ({
   platform,

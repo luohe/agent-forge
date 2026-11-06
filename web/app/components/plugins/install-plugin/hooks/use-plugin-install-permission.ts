@@ -3,7 +3,7 @@ import { createContext, use } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 
-export type PluginInstallPermissionState = {
+type PluginInstallPermissionState = {
   canInstallPlugin: boolean
   canUpdatePlugin: boolean
   currentDifyVersion?: string
@@ -13,7 +13,7 @@ type PluginInstallPermissionAction = {
   setPluginInstallPermission: (state: PluginInstallPermissionState) => void
 }
 
-export type PluginInstallPermissionStoreState = PluginInstallPermissionState &
+type PluginInstallPermissionStoreState = PluginInstallPermissionState &
   PluginInstallPermissionAction
 
 export type PluginInstallPermissionStore = StoreApi<PluginInstallPermissionStoreState>

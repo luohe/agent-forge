@@ -7,7 +7,7 @@ const MAX_DIFF_LINES = 4_000
 const MAX_HIGHLIGHT_CHARACTERS = 50_000
 const MAX_HIGHLIGHT_LINES = 2_000
 
-export type EditToolArgs = {
+type EditToolArgs = {
   file_path: string
   old_string: string
   new_string: string
@@ -27,7 +27,7 @@ export type FileDiffModel = {
   file: FileData
 }
 
-export type EditPatchArtifact = {
+type EditPatchArtifact = {
   kind: 'edit_patch'
   version: 1
   file_path: string
@@ -41,7 +41,7 @@ export type EditPatchArtifact = {
   truncated: false
 }
 
-export type FileDiffBuildResult =
+type FileDiffBuildResult =
   | { kind: 'diff'; model: FileDiffModel }
   | { kind: 'too-large'; args: EditToolArgs }
   | { kind: 'invalid' }

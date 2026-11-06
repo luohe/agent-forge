@@ -32,7 +32,7 @@ const PERMISSION_MODE_ICONS: Record<string, string> = {
   dontAsk: 'i-ri-spam-3-line',
 }
 
-export type RuntimeControlsProps = {
+type RuntimeControlsProps = {
   runtimeState: RuntimeStateView | null
   modelList?: Model[]
   fallbackModel?: DefaultModel

@@ -13,9 +13,9 @@ import { consoleClient, webClient } from '@/service/client'
 // oxlint-disable-next-line no-restricted-imports
 import { base as fetchBase } from '@/service/fetch'
 
-export type WorkspaceSurface = 'preview' | 'published'
+type WorkspaceSurface = 'preview' | 'published'
 
-export type WorkspaceRawFile = {
+type WorkspaceRawFile = {
   blob?: Blob
   revision?: string
   notModified: boolean

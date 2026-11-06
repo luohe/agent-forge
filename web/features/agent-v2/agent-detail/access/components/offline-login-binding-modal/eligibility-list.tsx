@@ -34,7 +34,7 @@ import { CaptureDialog } from './capture-dialog'
 import { EligibilityRow } from './eligibility-row'
 import { normalizeServiceApiScopeRows } from './scope-filter'
 
-export type OfflineLoginBindingEligibilityListProps = {
+type OfflineLoginBindingEligibilityListProps = {
   appId: string
   /** Modal 打开时才发起 eligibility 查询(卡片常驻时避免空跑)。 */
   enabled?: boolean

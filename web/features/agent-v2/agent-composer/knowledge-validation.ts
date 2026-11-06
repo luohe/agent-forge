@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import { RETRIEVE_TYPE } from '@/types/app'
 
-export type KnowledgeValidationIssueCode =
+type KnowledgeValidationIssueCode =
   | 'name_required'
   | 'name_duplicate'
   | 'datasets_required'
@@ -20,7 +20,7 @@ type KnowledgeValidationIssue = {
   field: KnowledgeValidationField
 }
 
-export type KnowledgeValidationResult = {
+type KnowledgeValidationResult = {
   byId: Record<string, Partial<Record<KnowledgeValidationField, KnowledgeValidationIssueCode>>>
   firstIssue?: KnowledgeValidationIssue
   isValid: boolean

@@ -14,7 +14,7 @@ function isDraft(value: MessageAttachment | DraftAttachment): value is DraftAtta
   return 'status' in value
 }
 
-export function AttachmentChip({ attachment, onOpen, onRemove, onRetry }: AttachmentChipProps) {
+function AttachmentChip({ attachment, onOpen, onRemove, onRetry }: AttachmentChipProps) {
   const { t } = useTranslation('agentV2')
   const draft = isDraft(attachment) ? attachment : null
   const icon =

@@ -9,15 +9,15 @@
 // (decision 5.5 + contract §7.1).
 
 /** 登录态绑定归属的 scope 判别(ADR 决策 1)。Service API 管理面固定消费 `service_api`。 */
-export type OfflineLoginBindingScopeType = 'trigger' | 'service_api'
+type OfflineLoginBindingScopeType = 'trigger' | 'service_api'
 
-export type OfflineLoginBindingDeclarationType = 'forward' | 'exchange'
+type OfflineLoginBindingDeclarationType = 'forward' | 'exchange'
 
 export type OfflineLoginBindingUserExpiresPolicy = 'follow_cookie' | 'custom_days'
 
-export type OfflineLoginBindingStatus = 'active' | 'revoked' | 'expired'
+type OfflineLoginBindingStatus = 'active' | 'revoked' | 'expired'
 
-export type OfflineLoginBindingRevokedReason =
+type OfflineLoginBindingRevokedReason =
   | 'manual'
   | 'logout'
   | 'account_inactive'
@@ -143,7 +143,7 @@ export type OfflineLoginBindingErrorCode =
   | 'forbidden'
   | 'provider_invoke_error'
 
-export type OfflineLoginBindingErrorBody = {
+type OfflineLoginBindingErrorBody = {
   code: OfflineLoginBindingErrorCode | string
   message: string
   status: number

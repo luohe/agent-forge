@@ -4,7 +4,7 @@ import type {
   LogicalDocumentRevision,
 } from '@dify/contracts/knowledge-fs/types.gen'
 
-export type DocumentChunkTreeNode = {
+type DocumentChunkTreeNode = {
   children: DocumentChunkTreeNode[]
   chunk: DocumentRevisionChunk
 }

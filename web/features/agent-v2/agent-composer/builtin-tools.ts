@@ -71,7 +71,7 @@ export type BuiltinTool = VisibleBuiltinTool | NonVisibleBuiltinTool
 // Background task management pulled in by any tool that can spawn background work.
 const BACKGROUND_TASK_TOOLS = ['Monitor', 'TaskOutput', 'TaskStop'] as const
 
-export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
+const BUILTIN_TOOLS: readonly BuiltinTool[] = [
   {
     name: 'Read',
     icon: 'i-ri-file-text-line',
@@ -150,8 +150,6 @@ export const BUILTIN_TOOLS: readonly BuiltinTool[] = [
   { name: 'ListMcpResourcesTool', disabled: true },
   { name: 'ReadMcpResourceTool', disabled: true },
 ] as const
-
-export const BUILTIN_TOOL_NAMES: BuiltinToolName[] = BUILTIN_TOOLS.map((tool) => tool.name)
 
 // Tools the whitelist UI renders and the user toggles. The stored whitelist is
 // expressed purely in terms of these; hidden/disabled tools never enter it.

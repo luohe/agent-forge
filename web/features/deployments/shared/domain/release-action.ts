@@ -1,6 +1,6 @@
 import type { Release } from '@dify/contracts/enterprise/types.gen'
 
-export type ReleaseDeploymentAction = 'deploy' | 'deployExistingRelease' | 'promote' | 'rollback'
+type ReleaseDeploymentAction = 'deploy' | 'deployExistingRelease' | 'promote' | 'rollback'
 
 function releaseCreatedAt(release: Release) {
   const time = Date.parse(release.createdAt)
