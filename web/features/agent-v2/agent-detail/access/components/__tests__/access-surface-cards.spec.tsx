@@ -59,7 +59,7 @@ vi.mock('@/service/olb-api-keys', async (importOriginal) => {
   }
 })
 
-vi.mock('@/app/components/base/chat/embedded-chatbot/theme/theme-context', () => ({
+vi.mock('@/app/components/base/chat/theme/theme-context', () => ({
   useThemeContext: () => ({
     buildTheme: vi.fn(),
     theme: {

@@ -27,7 +27,7 @@ const mockThemeBuilder = {
 vi.mock('copy-to-clipboard', () => ({
   default: vi.fn(),
 }))
-vi.mock('@/app/components/base/chat/embedded-chatbot/theme/theme-context', () => ({
+vi.mock('@/app/components/base/chat/theme/theme-context', () => ({
   useThemeContext: () => mockThemeBuilder,
 }))
 const mockWindowOpen = vi.spyOn(window, 'open').mockImplementation(() => null)
