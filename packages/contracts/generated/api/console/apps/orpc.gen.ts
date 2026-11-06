@@ -64,9 +64,6 @@ import {
   zGetAppsByAppIdExportPath,
   zGetAppsByAppIdExportQuery,
   zGetAppsByAppIdExportResponse,
-  zGetAppsByAppIdFeedbacksExportPath,
-  zGetAppsByAppIdFeedbacksExportQuery,
-  zGetAppsByAppIdFeedbacksExportResponse,
   zGetAppsByAppIdMessagesByMessageIdPath,
   zGetAppsByAppIdMessagesByMessageIdResponse,
   zGetAppsByAppIdOfflineLoginBindingsByBindingIdPath,
@@ -1005,30 +1002,6 @@ export const export2 = {
 }
 
 /**
- * Export user feedback data for Google Sheets
- */
-export const get18 = oc
-  .route({
-    description: 'Export user feedback data for Google Sheets',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdFeedbacksExport',
-    path: '/apps/{app_id}/feedbacks/export',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      params: zGetAppsByAppIdFeedbacksExportPath,
-      query: zGetAppsByAppIdFeedbacksExportQuery.optional(),
-    }),
-  )
-  .output(zGetAppsByAppIdFeedbacksExportResponse)
-
-export const export3 = {
-  get: get18,
-}
-
-/**
  * Create or update message feedback (like/dislike)
  */
 export const post14 = oc
@@ -1045,7 +1018,6 @@ export const post14 = oc
 
 export const feedbacks = {
   post: post14,
-  export: export3,
 }
 
 /**
@@ -1070,7 +1042,7 @@ export const icon = {
 /**
  * Get message details by ID
  */
-export const get19 = oc
+export const get18 = oc
   .route({
     description: 'Get message details by ID',
     inputStructure: 'detailed',
@@ -1083,7 +1055,7 @@ export const get19 = oc
   .output(zGetAppsByAppIdMessagesByMessageIdResponse)
 
 export const byMessageId2 = {
-  get: get19,
+  get: get18,
 }
 
 export const messages = {
@@ -1205,7 +1177,7 @@ export const confirm2 = {
 /**
  * List login-binding eligibility rows for Service API scope (PUBLISHED role)
  */
-export const get20 = oc
+export const get19 = oc
   .route({
     description: 'List login-binding eligibility rows for Service API scope (PUBLISHED role)',
     inputStructure: 'detailed',
@@ -1218,7 +1190,7 @@ export const get20 = oc
   .output(zGetAppsByAppIdOfflineLoginBindingsEligibilityResponse)
 
 export const eligibility = {
-  get: get20,
+  get: get19,
 }
 
 /**
@@ -1336,7 +1308,7 @@ export const delete5 = oc
   .input(z.object({ params: zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdPath }))
   .output(zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponse)
 
-export const get21 = oc
+export const get20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1349,7 +1321,7 @@ export const get21 = oc
 
 export const byBindingId = {
   delete: delete5,
-  get: get21,
+  get: get20,
   recapture,
   recaptureConfirm,
   recapturePreview,
@@ -1359,7 +1331,7 @@ export const byBindingId = {
 /**
  * List bindings of Service API scope
  */
-export const get22 = oc
+export const get21 = oc
   .route({
     description: 'List bindings of Service API scope',
     inputStructure: 'detailed',
@@ -1392,7 +1364,7 @@ export const post26 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsResponse)
 
 export const offlineLoginBindings = {
-  get: get22,
+  get: get21,
   post: post26,
   bulkAuthorize,
   confirm: confirm2,
@@ -1423,7 +1395,7 @@ export const publishToCreatorsPlatform = {
 /**
  * Get MCP server configuration for an application
  */
-export const get23 = oc
+export const get22 = oc
   .route({
     description: 'Get MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -1467,7 +1439,7 @@ export const put = oc
   .output(zPutAppsByAppIdServerResponse)
 
 export const server = {
-  get: get23,
+  get: get22,
   post: post28,
   put,
 }
@@ -1568,7 +1540,7 @@ export const star = {
 /**
  * Get average response time statistics for an application
  */
-export const get24 = oc
+export const get23 = oc
   .route({
     description: 'Get average response time statistics for an application',
     inputStructure: 'detailed',
@@ -1586,13 +1558,13 @@ export const get24 = oc
   .output(zGetAppsByAppIdStatisticsAverageResponseTimeResponse)
 
 export const averageResponseTime = {
-  get: get24,
+  get: get23,
 }
 
 /**
  * Get average session interaction statistics for an application
  */
-export const get25 = oc
+export const get24 = oc
   .route({
     description: 'Get average session interaction statistics for an application',
     inputStructure: 'detailed',
@@ -1610,13 +1582,13 @@ export const get25 = oc
   .output(zGetAppsByAppIdStatisticsAverageSessionInteractionsResponse)
 
 export const averageSessionInteractions = {
-  get: get25,
+  get: get24,
 }
 
 /**
  * Get daily conversation statistics for an application
  */
-export const get26 = oc
+export const get25 = oc
   .route({
     description: 'Get daily conversation statistics for an application',
     inputStructure: 'detailed',
@@ -1634,13 +1606,13 @@ export const get26 = oc
   .output(zGetAppsByAppIdStatisticsDailyConversationsResponse)
 
 export const dailyConversations = {
-  get: get26,
+  get: get25,
 }
 
 /**
  * Get daily terminal/end-user statistics for an application
  */
-export const get27 = oc
+export const get26 = oc
   .route({
     description: 'Get daily terminal/end-user statistics for an application',
     inputStructure: 'detailed',
@@ -1658,13 +1630,13 @@ export const get27 = oc
   .output(zGetAppsByAppIdStatisticsDailyEndUsersResponse)
 
 export const dailyEndUsers = {
-  get: get27,
+  get: get26,
 }
 
 /**
  * Get daily message statistics for an application
  */
-export const get28 = oc
+export const get27 = oc
   .route({
     description: 'Get daily message statistics for an application',
     inputStructure: 'detailed',
@@ -1682,13 +1654,13 @@ export const get28 = oc
   .output(zGetAppsByAppIdStatisticsDailyMessagesResponse)
 
 export const dailyMessages = {
-  get: get28,
+  get: get27,
 }
 
 /**
  * Get daily token cost statistics for an application
  */
-export const get29 = oc
+export const get28 = oc
   .route({
     description: 'Get daily token cost statistics for an application',
     inputStructure: 'detailed',
@@ -1706,13 +1678,13 @@ export const get29 = oc
   .output(zGetAppsByAppIdStatisticsTokenCostsResponse)
 
 export const tokenCosts = {
-  get: get29,
+  get: get28,
 }
 
 /**
  * Get tokens per second statistics for an application
  */
-export const get30 = oc
+export const get29 = oc
   .route({
     description: 'Get tokens per second statistics for an application',
     inputStructure: 'detailed',
@@ -1730,13 +1702,13 @@ export const get30 = oc
   .output(zGetAppsByAppIdStatisticsTokensPerSecondResponse)
 
 export const tokensPerSecond = {
-  get: get30,
+  get: get29,
 }
 
 /**
  * Get user satisfaction rate statistics for an application
  */
-export const get31 = oc
+export const get30 = oc
   .route({
     description: 'Get user satisfaction rate statistics for an application',
     inputStructure: 'detailed',
@@ -1754,7 +1726,7 @@ export const get31 = oc
   .output(zGetAppsByAppIdStatisticsUserSatisfactionRateResponse)
 
 export const userSatisfactionRate = {
-  get: get31,
+  get: get30,
 }
 
 export const statistics = {
@@ -1771,7 +1743,7 @@ export const statistics = {
 /**
  * Get available TTS voices for a specific language
  */
-export const get32 = oc
+export const get31 = oc
   .route({
     description: 'Get available TTS voices for a specific language',
     inputStructure: 'detailed',
@@ -1789,7 +1761,7 @@ export const get32 = oc
   .output(zGetAppsByAppIdTextToAudioVoicesResponse)
 
 export const voices = {
-  get: get32,
+  get: get31,
 }
 
 /**
@@ -1819,7 +1791,7 @@ export const textToAudio = {
  *
  * Get app tracing configuration
  */
-export const get33 = oc
+export const get32 = oc
   .route({
     description: 'Get app tracing configuration',
     inputStructure: 'detailed',
@@ -1848,7 +1820,7 @@ export const post34 = oc
   .output(zPostAppsByAppIdTraceResponse)
 
 export const trace = {
-  get: get33,
+  get: get32,
   post: post34,
 }
 
@@ -1879,7 +1851,7 @@ export const delete7 = oc
 /**
  * Get tracing configuration for an application
  */
-export const get34 = oc
+export const get33 = oc
   .route({
     description: 'Get tracing configuration for an application',
     inputStructure: 'detailed',
@@ -1936,7 +1908,7 @@ export const post35 = oc
 
 export const traceConfig = {
   delete: delete7,
-  get: get34,
+  get: get33,
   patch,
   post: post35,
 }
@@ -2056,7 +2028,7 @@ export const delete8 = oc
   .input(z.object({ params: zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdPath }))
   .output(zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponse)
 
-export const get35 = oc
+export const get34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2069,7 +2041,7 @@ export const get35 = oc
 
 export const byBindingId2 = {
   delete: delete8,
-  get: get35,
+  get: get34,
   recapture: recapture2,
   recaptureConfirm: recaptureConfirm2,
   recapturePreview: recapturePreview2,
@@ -2279,7 +2251,7 @@ export const webhook = {
 /**
  * List login-binding eligibility rows for one trigger
  */
-export const get36 = oc
+export const get35 = oc
   .route({
     description: 'List login-binding eligibility rows for one trigger',
     inputStructure: 'detailed',
@@ -2292,7 +2264,7 @@ export const get36 = oc
   .output(zGetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponse)
 
 export const loginBindingEligibility = {
-  get: get36,
+  get: get35,
 }
 
 /**
@@ -2346,7 +2318,7 @@ export const preview2 = {
 /**
  * List bindings owned by one trigger
  */
-export const get37 = oc
+export const get36 = oc
   .route({
     description: 'List bindings owned by one trigger',
     inputStructure: 'detailed',
@@ -2379,7 +2351,7 @@ export const post46 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsResponse)
 
 export const loginBindings = {
-  get: get37,
+  get: get36,
   post: post46,
   confirm: confirm3,
   preview: preview2,
@@ -2393,7 +2365,7 @@ export const byTriggerId2 = {
 /**
  * List all trigger sources for an application
  */
-export const get38 = oc
+export const get37 = oc
   .route({
     description: 'List all trigger sources for an application',
     inputStructure: 'detailed',
@@ -2406,7 +2378,7 @@ export const get38 = oc
   .output(zGetAppsByAppIdTriggersResponse)
 
 export const triggers2 = {
-  get: get38,
+  get: get37,
   plugin,
   schedule,
   webhook,
@@ -2437,7 +2409,7 @@ export const delete12 = oc
  *
  * Get application details
  */
-export const get39 = oc
+export const get38 = oc
   .route({
     description: 'Get application details',
     inputStructure: 'detailed',
@@ -2470,7 +2442,7 @@ export const put5 = oc
 
 export const byAppId2 = {
   delete: delete12,
-  get: get39,
+  get: get38,
   put: put5,
   annotationReply,
   annotationSetting,
@@ -2536,7 +2508,7 @@ export const byApiKeyId = {
  * 默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只
  * ``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。
  */
-export const get40 = oc
+export const get39 = oc
   .route({
     description:
       'Get API keys for an app, optionally filtered by token type\n5: ``?type=`` 过滤)。\n\n默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只\n``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。',
@@ -2578,7 +2550,7 @@ export const post47 = oc
   .output(zPostAppsByResourceIdApiKeysResponse)
 
 export const apiKeys = {
-  get: get40,
+  get: get39,
   post: post47,
   byApiKeyId,
 }
@@ -2590,7 +2562,7 @@ export const byResourceId = {
 /**
  * Refresh MCP server configuration and regenerate server code
  */
-export const get41 = oc
+export const get40 = oc
   .route({
     description: 'Refresh MCP server configuration and regenerate server code',
     inputStructure: 'detailed',
@@ -2603,7 +2575,7 @@ export const get41 = oc
   .output(zGetAppsByServerIdServerRefreshResponse)
 
 export const refresh = {
-  get: get41,
+  get: get40,
 }
 
 export const server2 = {
@@ -2619,7 +2591,7 @@ export const byServerId = {
  *
  * Get list of applications with pagination and filtering
  */
-export const get42 = oc
+export const get41 = oc
   .route({
     description: 'Get list of applications with pagination and filtering',
     inputStructure: 'detailed',
@@ -2652,7 +2624,7 @@ export const post48 = oc
   .output(zPostAppsResponse)
 
 export const apps = {
-  get: get42,
+  get: get41,
   post: post48,
   imports,
   recent,
