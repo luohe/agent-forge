@@ -66,7 +66,7 @@ from .enums import (
     WorkflowTriggerStatus,
 )
 from .execution_extra_content import ExecutionExtraContent, HumanInputContent
-from .human_input import HumanInputForm, HumanInputFormUploadFile, HumanInputFormUploadToken
+from .human_input import HumanInputForm
 from .model import (
     AccountTrialAppRecord,
     ApiToken,
@@ -228,8 +228,6 @@ __all__ = [
     "ExternalKnowledgeBindings",
     "HumanInputContent",
     "HumanInputForm",
-    "HumanInputFormUploadFile",
-    "HumanInputFormUploadToken",
     "IconType",
     "InstalledApp",
     "InvitationCode",
