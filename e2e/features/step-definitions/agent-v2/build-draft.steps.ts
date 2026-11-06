@@ -336,21 +336,6 @@ Then('the Agent v2 Build draft should not be checked out', async function (this:
 })
 
 Then(
-  'I should see the e2e-summary-skill Skill in the Skills section',
-  async function (this: DifyWorld) {
-    const skillsSection = this.getPage().getByRole('region', { name: 'Skills' })
-
-    await expect(skillsSection).toBeVisible({ timeout: 30_000 })
-    await expect(
-      skillsSection.getByRole('button', {
-        exact: true,
-        name: agentBuilderPreseededResources.summarySkill,
-      }),
-    ).toBeVisible()
-  },
-)
-
-Then(
   'I should not see the e2e-summary-skill Skill in the Skills section',
   async function (this: DifyWorld) {
     const skillsSection = this.getPage().getByRole('region', { name: 'Skills' })

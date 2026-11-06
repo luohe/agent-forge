@@ -16,12 +16,10 @@ const nonFrontendIgnores = [
   'api/**',
   'codecov.yml',
   'depot.json',
-  'dify-agent/**',
   'docker/**',
   'docs/**',
   'scripts/**',
   'sdks/php-client/**',
-  'sdks/python-client/**',
 ]
 
 const generatedIgnores = [

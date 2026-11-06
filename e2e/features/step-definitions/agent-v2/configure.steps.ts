@@ -9,20 +9,14 @@ import {
   getAgentConfigurePath,
   saveAgentComposerDraft,
 } from '../../agent-v2/support/agent'
-import { getAgentDriveSkills, uploadAgentDriveSkill } from '../../agent-v2/support/agent-drive'
 import {
   concurrentFirstAgentPrompt,
   concurrentSecondAgentPrompt,
   createAgentSoulConfigWithModel,
-  createPublishableAgentSoulConfig,
   normalAgentPrompt,
   normalAgentSoulConfig,
   updatedAgentPrompt,
 } from '../../agent-v2/support/agent-soul'
-import {
-  agentBuilderTestMaterials,
-  getAgentBuilderTestMaterialPath,
-} from '../../agent-v2/support/test-materials'
 import {
   expectNormalAgentPromptDraft,
   getCurrentAgentId,
@@ -129,52 +123,9 @@ Given('the Agent v2 composer draft uses the normal E2E prompt', async function (
   )
 })
 
-Given('the Agent v2 composer draft is publishable', async function (this: DifyWorld) {
-  await saveAgentComposerDraft(
-    this.getConsoleClient(),
-    getCurrentAgentId(this),
-    createPublishableAgentSoulConfig(normalAgentSoulConfig),
-  )
-})
-
-Given(
-  'the e2e-summary-skill Skill is available to the Agent v2 test agent',
-  async function (this: DifyWorld) {
-    const agentId = getCurrentAgentId(this)
-    const upload = await uploadAgentDriveSkill(this.getConsoleClient(), {
-      agentId,
-      fileName: agentBuilderTestMaterials.summarySkill,
-      filePath: getAgentBuilderTestMaterialPath('summarySkill'),
-    })
-    this.createdAgentDriveFiles.push({ agentId, key: upload.skill.skill_md_key })
-    if (upload.skill.archive_key)
-      this.createdAgentDriveFiles.push({ agentId, key: upload.skill.archive_key })
-  },
-)
-
-Then(
-  'the Agent v2 test agent should include drive skill {string}',
-  async function (this: DifyWorld, skillName: string) {
-    const skills = await getAgentDriveSkills(this.getConsoleClient(), getCurrentAgentId(this))
-
-    expect(skills.map((skill) => skill.name)).toContain(skillName)
-  },
-)
-
 When('I open the Agent v2 configure page', async function (this: DifyWorld) {
   await this.getPage().goto(getAgentConfigurePath(getCurrentAgentId(this)))
 })
-
-When(
-  'I select the stable E2E model in the Agent v2 model selector',
-  async function (this: DifyWorld) {
-    const stableModel = this.agentBuilder.fixtures.stableModel
-    if (!stableModel)
-      throw new Error('Stable chat model fixture setup must run before selecting the Agent model.')
-
-    await selectAgentModel(this.getPage(), stableModel.name)
-  },
-)
 
 When(
   'I select the agent-decision E2E model in the Agent v2 model selector',
