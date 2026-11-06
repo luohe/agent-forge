@@ -184,8 +184,6 @@ export default defineConfig([
   globalIgnores(
     [
       '**/*',
-      '!cli/',
-      '!cli/**/*',
       '!e2e/',
       '!e2e/**/*',
       '!packages/',
@@ -211,10 +209,6 @@ export default defineConfig([
     [
       '**/.git/**',
       '**/node_modules/**',
-      'cli/context/**',
-      'cli/coverage/**',
-      'cli/dist/**',
-      'cli/docs/**',
       '**/.next/**',
       '**/.vinext/**',
       '**/coverage/**',

@@ -39,7 +39,6 @@ jobs:
         with:
           files: |
             web/**
-            cli/**
             e2e/**
             packages/**
             sdks/nodejs-client/**

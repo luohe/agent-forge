@@ -240,29 +240,6 @@ type ApiReferencePath =
   | '/api-reference/guides/streaming'
   | '/api-reference/guides/workflow'
 
-// Cli paths
-type CliPath =
-  | '/cli/authenticate'
-  | '/cli/common-tasks'
-  | '/cli/install'
-  | '/cli/integrate-agents/auth-for-agent-deployments'
-  | '/cli/integrate-agents/error-handling-and-retries-for-agents'
-  | '/cli/integrate-agents/install-the-difyctl-skill'
-  | '/cli/integrate-agents/overview'
-  | '/cli/overview'
-  | '/cli/quick-start'
-  | '/cli/reference/apps'
-  | '/cli/reference/auth-and-contexts'
-  | '/cli/reference/command-index'
-  | '/cli/reference/environment-variables'
-  | '/cli/reference/global-flags'
-  | '/cli/reference/help'
-  | '/cli/reference/output-formats-and-exit-codes'
-  | '/cli/reference/skills'
-  | '/cli/reference/version'
-  | '/cli/reference/workspaces'
-  | '/cli/troubleshooting'
-
 // DevelopPlugin paths
 type DevelopPluginPath =
   | '/develop-plugin/dev-guides-and-walkthroughs/agent-strategy-plugin'
@@ -522,7 +499,6 @@ type DocPathWithoutLangBase =
   | LearnPath
   | QuickStartPath
   | ApiReferencePath
-  | CliPath
   | DevelopPluginPath
   | SelfHostPath
   | DeployPath

@@ -25,8 +25,6 @@ export const lintConfig = {
     '.github/**',
     '.vscode/**',
     'api/**',
-    'cli/coverage/**',
-    'cli/dist/**',
     'docker/**',
     'docs/**',
     'scripts/**',
@@ -602,7 +600,6 @@ export const lintConfig = {
         'antfu/no-top-level-await': 'off',
         'no-console': 'off',
       },
-      excludeFiles: ['cli/**'],
     },
     {
       files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
@@ -1270,29 +1267,6 @@ export const lintConfig = {
       ],
       rules: {
         'eslint-react/purity': 'off',
-      },
-    },
-    {
-      files: ['cli/bin/**'],
-      rules: {
-        'antfu/no-top-level-await': 'off',
-      },
-    },
-    {
-      files: ['cli/src/**/*.ts'],
-      rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            patterns: [
-              {
-                group: ['../**', './*/**', '..'],
-                message:
-                  'Use the @/ (or @test/) alias for parent-directory or nested relative imports; keep ./ only for same-folder siblings.',
-              },
-            ],
-          },
-        ],
       },
     },
     {

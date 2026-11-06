@@ -154,7 +154,6 @@ jobs:
         with:
           files: |
             web/**
-            cli/**
             e2e/**
             sdks/nodejs-client/**
             packages/**
