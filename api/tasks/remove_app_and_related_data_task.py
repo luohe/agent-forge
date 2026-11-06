@@ -29,14 +29,12 @@ from models import (
     AppTrigger,
     Conversation,
     EndUser,
-    InstalledApp,
     Message,
     MessageAgentThought,
     MessageAnnotation,
     MessageChain,
     MessageFeedback,
     MessageFile,
-    RecommendedApp,
     Site,
     TagBinding,
     TraceAppConfig,
@@ -70,9 +68,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
         _delete_app_site(tenant_id, app_id)
         _delete_app_mcp_servers(tenant_id, app_id)
         _delete_app_api_tokens(tenant_id, app_id)
-        _delete_installed_apps(tenant_id, app_id)
         _delete_app_stars(tenant_id, app_id)
-        _delete_recommended_apps(tenant_id, app_id)
         _delete_app_annotation_data(tenant_id, app_id)
         _delete_app_dataset_joins(tenant_id, app_id)
         _delete_app_workflows(tenant_id, app_id)
@@ -317,20 +313,6 @@ def _delete_app_api_tokens(tenant_id: str, app_id: str):
     )
 
 
-def _delete_installed_apps(tenant_id: str, app_id: str):
-    def del_installed_app(session, installed_app_id: str):
-        session.execute(
-            delete(InstalledApp).where(InstalledApp.id == installed_app_id).execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from installed_apps where tenant_id=:tenant_id and app_id=:app_id limit 1000""",
-        {"tenant_id": tenant_id, "app_id": app_id},
-        del_installed_app,
-        "installed app",
-    )
-
-
 def _delete_app_stars(tenant_id: str, app_id: str):
     def del_app_star(session, app_star_id: str):
         session.execute(delete(AppStar).where(AppStar.id == app_star_id).execution_options(synchronize_session=False))
@@ -340,22 +322,6 @@ def _delete_app_stars(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_app_star,
         "app star",
-    )
-
-
-def _delete_recommended_apps(tenant_id: str, app_id: str):
-    def del_recommended_app(session, recommended_app_id: str):
-        session.execute(
-            delete(RecommendedApp)
-            .where(RecommendedApp.id == recommended_app_id)
-            .execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from recommended_apps where app_id=:app_id limit 1000""",
-        {"app_id": app_id},
-        del_recommended_app,
-        "recommended app",
     )
 
 
