@@ -24,7 +24,7 @@ const NAME_SPACE = 'bulk-login-binding'
 // encoders (`_serialize_bulk_result`). Additive changes to the backend wire shape must land in
 // the contract doc first.
 
-export type BulkAuthorizeScopeType = 'service_api' | 'trigger'
+type BulkAuthorizeScopeType = 'service_api' | 'trigger'
 
 /** scope × tool × domain 的行标识:请求失败明细行共用同一 key 形状。 */
 export const bulkRowKey = (row: {
@@ -34,14 +34,14 @@ export const bulkRowKey = (row: {
   registered_domain: string
 }) => `${row.scope_type}:${row.scope_id}:${row.tool_id}:${row.registered_domain}`
 
-export type BulkAuthorizeFailureReason =
+type BulkAuthorizeFailureReason =
   | 'missing_cookie'
   | 'ssrf_blocked'
   | 'target_rejected'
   | 'target_unreachable'
   | 'internal_error'
 
-export type BulkAuthorizeRowSuccess = {
+type BulkAuthorizeRowSuccess = {
   scope_type: BulkAuthorizeScopeType
   scope_id: string
   tool_id: string
@@ -51,7 +51,7 @@ export type BulkAuthorizeRowSuccess = {
   effective_expires_at: number
 }
 
-export type BulkAuthorizeRowFailure = {
+type BulkAuthorizeRowFailure = {
   scope_type: BulkAuthorizeScopeType
   scope_id: string
   tool_id: string
@@ -97,7 +97,7 @@ export const scopeBulkAuthorizeUrl = (
 ) =>
   `${(apiBaseUrl || '<api-base-url>').replace(/\/$/, '')}/login-bindings/${keyId}/${SCOPE_SLUG[kind]}`
 
-export type ScopeBulkAuthorizeArgs = { appId: string; kind: BulkAuthorizeScopeKind }
+type ScopeBulkAuthorizeArgs = { appId: string; kind: BulkAuthorizeScopeKind }
 
 /**
  * Scope 一键授权(决策 12):无 body,后端按 scope 当前 eligibility 全量展开;
@@ -125,7 +125,7 @@ export const useScopeBulkAuthorize = () => {
   })
 }
 
-export type ParsedBulkLoginBindingError = {
+type ParsedBulkLoginBindingError = {
   code?: string
   message?: string
   status?: number

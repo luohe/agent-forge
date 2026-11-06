@@ -231,7 +231,7 @@ type WorkflowLogDetails = {
   trigger_metadata?: TriggerMetadata
 }
 
-export type WorkflowRunDetail = {
+type WorkflowRunDetail = {
   id: string
   version: string
   status: 'running' | 'succeeded' | 'failed' | 'stopped'

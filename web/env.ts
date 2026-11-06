@@ -85,10 +85,6 @@ const clientSchema = {
    */
   NEXT_PUBLIC_INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: coercedNumber.default(4000),
   NEXT_PUBLIC_IS_MARKETPLACE: coercedBoolean.default(false),
-  /**
-   * Maximum loop count in the workflow
-   */
-  NEXT_PUBLIC_LOOP_NODE_MAX_COUNT: coercedNumber.default(100),
   NEXT_PUBLIC_MAINTENANCE_NOTICE: z.string().optional(),
   /**
    * The API PREFIX for MARKETPLACE
@@ -102,10 +98,6 @@ const clientSchema = {
    * The maximum number of iterations for agent setting
    */
   NEXT_PUBLIC_MAX_ITERATIONS_NUM: coercedNumber.default(99),
-  /**
-   * Maximum number of Parallelism branches in the workflow
-   */
-  NEXT_PUBLIC_MAX_PARALLEL_LIMIT: coercedNumber.default(10),
   /**
    * Maximum number of tools in the agent/workflow
    */
@@ -226,9 +218,6 @@ export const env = createEnv({
     NEXT_PUBLIC_IS_MARKETPLACE: isServer
       ? process.env.NEXT_PUBLIC_IS_MARKETPLACE
       : getRuntimeEnvFromBody('isMarketplace'),
-    NEXT_PUBLIC_LOOP_NODE_MAX_COUNT: isServer
-      ? process.env.NEXT_PUBLIC_LOOP_NODE_MAX_COUNT
-      : getRuntimeEnvFromBody('loopNodeMaxCount'),
     NEXT_PUBLIC_MAINTENANCE_NOTICE: isServer
       ? process.env.NEXT_PUBLIC_MAINTENANCE_NOTICE
       : getRuntimeEnvFromBody('maintenanceNotice'),
@@ -241,9 +230,6 @@ export const env = createEnv({
     NEXT_PUBLIC_MAX_ITERATIONS_NUM: isServer
       ? process.env.NEXT_PUBLIC_MAX_ITERATIONS_NUM
       : getRuntimeEnvFromBody('maxIterationsNum'),
-    NEXT_PUBLIC_MAX_PARALLEL_LIMIT: isServer
-      ? process.env.NEXT_PUBLIC_MAX_PARALLEL_LIMIT
-      : getRuntimeEnvFromBody('maxParallelLimit'),
     NEXT_PUBLIC_MAX_TOOLS_NUM: isServer
       ? process.env.NEXT_PUBLIC_MAX_TOOLS_NUM
       : getRuntimeEnvFromBody('maxToolsNum'),

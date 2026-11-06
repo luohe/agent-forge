@@ -2,7 +2,6 @@ import type { ModelParameterRule } from '@/app/components/header/account-setting
 import { InputVarType } from '@/app/components/workflow-shared/types'
 import { env } from '@/env'
 import { PromptRole } from '@/models/debug'
-import { PipelineInputVarType } from '@/models/pipeline'
 import { AgentStrategy } from '@/types/app'
 import pkg from '../package.json'
 
@@ -156,14 +155,6 @@ export const VAR_ITEM_TEMPLATE_IN_WORKFLOW = {
   options: [],
 }
 
-export const VAR_ITEM_TEMPLATE_IN_PIPELINE = {
-  variable: '',
-  label: '',
-  type: PipelineInputVarType.textInput,
-  required: true,
-  options: [],
-}
-
 export const appDefaultIconBackground = '#D5F5F6'
 
 export const DATASET_DEFAULT = {
@@ -284,9 +275,7 @@ export const FULL_DOC_PREVIEW_LENGTH = 50
 export const JSON_SCHEMA_MAX_DEPTH = 10
 
 export const MAX_TOOLS_NUM = env.NEXT_PUBLIC_MAX_TOOLS_NUM
-export const MAX_PARALLEL_LIMIT = env.NEXT_PUBLIC_MAX_PARALLEL_LIMIT
 export const TEXT_GENERATION_TIMEOUT_MS = env.NEXT_PUBLIC_TEXT_GENERATION_TIMEOUT_MS
-export const LOOP_NODE_MAX_COUNT = env.NEXT_PUBLIC_LOOP_NODE_MAX_COUNT
 export const MAX_ITERATIONS_NUM = env.NEXT_PUBLIC_MAX_ITERATIONS_NUM
 export const MAX_TREE_DEPTH = env.NEXT_PUBLIC_MAX_TREE_DEPTH
 
@@ -296,8 +285,6 @@ export const ENABLE_WEBSITE_JINAREADER = env.NEXT_PUBLIC_ENABLE_WEBSITE_JINAREAD
 export const ENABLE_WEBSITE_FIRECRAWL = env.NEXT_PUBLIC_ENABLE_WEBSITE_FIRECRAWL
 export const ENABLE_WEBSITE_WATERCRAWL = env.NEXT_PUBLIC_ENABLE_WEBSITE_WATERCRAWL
 export const ENABLE_SINGLE_DOLLAR_LATEX = env.NEXT_PUBLIC_ENABLE_SINGLE_DOLLAR_LATEX
-
-export const VALUE_SELECTOR_DELIMITER = '@@@'
 
 export const validPassword = /^(?=.*[a-z])(?=.*\d)\S{8,}$/i
 
@@ -315,8 +302,6 @@ export const SUPPORT_EMAIL_ADDRESS = getStringConfig(env.NEXT_PUBLIC_SUPPORT_EMA
 export const APP_VERSION = pkg.version
 
 export const IS_MARKETPLACE = env.NEXT_PUBLIC_IS_MARKETPLACE
-
-export const RAG_PIPELINE_PREVIEW_CHUNK_NUM = 20
 
 export const PROVIDER_WITH_PRESET_TONE = [
   'langgenius/openai/openai',

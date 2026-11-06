@@ -11,7 +11,7 @@ type SearchAccessSubjectsResult = {
   hasMore: boolean
 }
 
-export type SearchAccessSubjectsQuery = {
+type SearchAccessSubjectsQuery = {
   keyword?: string
   groupId?: AccessControlGroup['id']
   resultsPerPage?: number

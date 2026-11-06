@@ -845,7 +845,7 @@ export const sseGet = async (
     })
 }
 
-export type GeneratorStreamCallbacks = {
+type GeneratorStreamCallbacks = {
   /** Fired once when the planner stage finishes — carries the high-level plan. */
   onPlan?: (data: Record<string, unknown>) => void
   /** Fired once when the builder + validation finish — carries the final graph envelope. */

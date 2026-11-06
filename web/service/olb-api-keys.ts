@@ -94,7 +94,7 @@ export const useDeleteOlbApiKey = () => {
   })
 }
 
-export type OlbApiKeyError = { code?: string; message?: string }
+type OlbApiKeyError = { code?: string; message?: string }
 
 /**
  * 从 `@/service/base` 抛出的 `Response` 里取 wire `code` / `message`(如 400

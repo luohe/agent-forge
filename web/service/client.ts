@@ -70,7 +70,7 @@ export function getBaseURL(path: string) {
   return url
 }
 
-export type ConsoleClientContext = TanstackQueryOperationContext & {
+type ConsoleClientContext = TanstackQueryOperationContext & {
   keepalive?: boolean
   silent?: boolean
 }

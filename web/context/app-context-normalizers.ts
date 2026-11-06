@@ -14,14 +14,14 @@ const workspaceRoles = new Set<ICurrentWorkspace['role']>([
 
 export const emptyWorkspacePermissionKeys: string[] = []
 
-export type WorkspaceRoleFlags = {
+type WorkspaceRoleFlags = {
   isCurrentWorkspaceManager: boolean
   isCurrentWorkspaceOwner: boolean
   isCurrentWorkspaceEditor: boolean
   isCurrentWorkspaceDatasetOperator: boolean
 }
 
-export type ProfileMeta = {
+type ProfileMeta = {
   currentVersion: string | null
   currentEnv: string | null
 }

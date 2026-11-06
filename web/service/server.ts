@@ -11,7 +11,7 @@ import { SERVER_CONSOLE_API_PREFIX } from '@/config/server'
 import { createConsoleDynamicLink } from './console-link'
 import 'server-only'
 
-export type ServerConsoleClientContext = {
+type ServerConsoleClientContext = {
   cookie?: string
   csrfToken?: string
 }

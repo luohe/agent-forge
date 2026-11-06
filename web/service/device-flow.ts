@@ -65,7 +65,7 @@ function consoleCsrfHeader(): Record<string, string> {
 
 // ----- Account branch --------------------------------------------------------
 
-export type DeviceLookupReply = {
+type DeviceLookupReply = {
   valid: boolean
   expires_in_remaining: number
   client_id: string

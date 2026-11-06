@@ -394,7 +394,7 @@ export type HumanInputFormTimeoutResponse = {
   data: HumanInputFormTimeoutData
 }
 
-export type WorkflowRunHistory = {
+type WorkflowRunHistory = {
   id: string
   version: string
   conversation_id?: string
