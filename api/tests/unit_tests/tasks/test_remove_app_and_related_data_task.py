@@ -18,65 +18,7 @@ from tasks.remove_app_and_related_data_task import (
     _delete_app_stars,
     _delete_app_workflow_archive_logs,
     _delete_archived_workflow_run_files,
-    _delete_draft_variable_offload_data,
-    _delete_draft_variables,
-    delete_draft_variables_batch,
 )
-
-
-class TestDeleteDraftVariablesBatch:
-    def test_delete_draft_variables_batch_invalid_batch_size(self):
-        """Test that invalid batch size raises ValueError."""
-        app_id = "test-app-id"
-
-        with pytest.raises(ValueError, match="batch_size must be positive"):
-            delete_draft_variables_batch(app_id, -1)
-
-        with pytest.raises(ValueError, match="batch_size must be positive"):
-            delete_draft_variables_batch(app_id, 0)
-
-    @patch("tasks.remove_app_and_related_data_task.delete_draft_variables_batch")
-    def test_delete_draft_variables_calls_batch_function(self, mock_batch_delete):
-        """Test that _delete_draft_variables calls the batch function correctly."""
-        app_id = "test-app-id"
-        expected_return = 42
-        mock_batch_delete.return_value = expected_return
-
-        result = _delete_draft_variables(app_id)
-
-        assert result == expected_return
-        mock_batch_delete.assert_called_once_with(app_id, batch_size=1000)
-
-
-class TestDeleteDraftVariableOffloadData:
-    """Test the Offload data cleanup functionality."""
-
-    def test_delete_draft_variable_offload_data_empty_file_ids(self):
-        """Test handling of empty file_ids list."""
-        mock_conn = MagicMock()
-
-        result = _delete_draft_variable_offload_data(mock_conn, [])
-
-        assert result == 0
-        mock_conn.execute.assert_not_called()
-
-    def test_delete_draft_variable_offload_data_database_failure(self, caplog: pytest.LogCaptureFixture):
-        """Test handling of database operation failures."""
-        mock_conn = MagicMock()
-        file_ids = ["file-1"]
-
-        # Make execute raise an exception
-        mock_conn.execute.side_effect = Exception("Database error")
-
-        # Execute function - should not raise, but log error
-        with caplog.at_level(logging.ERROR):
-            result = _delete_draft_variable_offload_data(mock_conn, file_ids)
-
-        # Should return 0 when error occurs
-        assert result == 0
-
-        # Verify error was logged
-        assert "Error deleting draft variable offload data:" in caplog.text
 
 
 class TestDeleteWorkflowArchiveLogs:

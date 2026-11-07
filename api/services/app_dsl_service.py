@@ -274,7 +274,6 @@ class AppDslService:
                 import_app_id=import_app_id,
             )
 
-            # WorkflowDraftVariableService removed with workflow engine
             result_status = self._status_with_warnings(status)
             return Import(
                 id=import_id,

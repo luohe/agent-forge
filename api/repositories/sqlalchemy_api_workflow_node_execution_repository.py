@@ -229,8 +229,8 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
         """
         Get a workflow node execution by its ID.
 
-        This method replicates the query pattern from WorkflowDraftVariableService
-        and WorkflowService.single_step_run_workflow_node() using SQLAlchemy 2.0 style syntax.
+        This method replicates the query pattern used by WorkflowService.single_step_run_workflow_node()
+        using SQLAlchemy 2.0 style syntax.
 
         When `tenant_id` is None, it's the caller's responsibility to ensure proper data isolation between tenants.
         If the `execution_id` comes from untrusted sources (e.g., retrieved from an API request), the caller should

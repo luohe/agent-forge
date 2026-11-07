@@ -557,13 +557,6 @@ class TestAppDslService:
             lambda *_args, **_kwargs: created_app,
         )
 
-        draft_var_service = MagicMock()
-        monkeypatch.setattr(
-            app_dsl_service,
-            "WorkflowDraftVariableService",
-            lambda *args, **kwargs: draft_var_service,
-        )
-
         data: dict = {
             "version": "0.1.5",
             "kind": "app",
@@ -581,7 +574,6 @@ class TestAppDslService:
             yaml_content=_yaml_dump(data),
         )
         assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
-        draft_var_service.delete_app_workflow_variables.assert_called_once_with(app_id=created_app.id)
 
     # ── Confirm Import ────────────────────────────────────────────────
 

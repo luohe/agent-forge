@@ -1,13 +1,12 @@
 import logging
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 import click
 import sqlalchemy as sa
 from celery import shared_task
 from sqlalchemy import delete, select
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -85,7 +84,6 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
         _delete_end_users(tenant_id, app_id)
         _delete_trace_app_configs(tenant_id, app_id)
         _delete_conversation_variables(app_id=app_id)
-        _delete_draft_variables(app_id)
         _delete_app_triggers(tenant_id, app_id)
         _delete_workflow_webhook_triggers(tenant_id, app_id)
         _delete_workflow_schedule_plans(tenant_id, app_id)
@@ -591,150 +589,6 @@ def _delete_trace_app_configs(tenant_id: str, app_id: str):
         del_trace_app_config,
         "trace app config",
     )
-
-
-def _delete_draft_variables(app_id: str):
-    """Delete all workflow draft variables for an app in batches."""
-    return delete_draft_variables_batch(app_id, batch_size=1000)
-
-
-def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
-    """
-    Delete draft variables for an app in batches.
-
-    This function now handles cleanup of associated Offload data including:
-    - WorkflowDraftVariableFile records
-    - UploadFile records
-    - Object storage files
-
-    Args:
-        app_id: The ID of the app whose draft variables should be deleted
-        batch_size: Number of records to delete per batch
-
-    Returns:
-        Total number of records deleted
-    """
-    if batch_size <= 0:
-        raise ValueError("batch_size must be positive")
-
-    total_deleted = 0
-    total_files_deleted = 0
-
-    while True:
-        with session_factory.create_session() as session, session.begin():
-            # Get a batch of draft variable IDs along with their file_ids
-            query_sql = """
-                SELECT id, file_id FROM workflow_draft_variables
-                WHERE app_id = :app_id
-                LIMIT :batch_size
-            """
-            result = session.execute(sa.text(query_sql), {"app_id": app_id, "batch_size": batch_size})
-
-            rows = list(result)
-            if not rows:
-                break
-
-            draft_var_ids = [row[0] for row in rows]
-            file_ids = [row[1] for row in rows if row[1] is not None]
-
-            # Clean up associated Offload data first
-            if file_ids:
-                files_deleted = _delete_draft_variable_offload_data(session, file_ids)
-                total_files_deleted += files_deleted
-
-            # Delete the draft variables
-            delete_sql = """
-                DELETE FROM workflow_draft_variables
-                WHERE id IN :ids
-            """
-            deleted_result = cast(
-                CursorResult[Any],
-                session.execute(sa.text(delete_sql), {"ids": tuple(draft_var_ids)}),
-            )
-            batch_deleted: int = int(getattr(deleted_result, "rowcount", 0) or 0)
-            total_deleted += batch_deleted
-
-            logger.info(click.style(f"Deleted {batch_deleted} draft variables (batch) for app {app_id}", fg="green"))
-
-    logger.info(
-        click.style(
-            f"Deleted {total_deleted} total draft variables for app {app_id}. "
-            f"Cleaned up {total_files_deleted} total associated files.",
-            fg="green",
-        )
-    )
-    return total_deleted
-
-
-def _delete_draft_variable_offload_data(session, file_ids: list[str]) -> int:
-    """
-    Delete Offload data associated with WorkflowDraftVariable file_ids.
-
-    This function:
-    1. Finds WorkflowDraftVariableFile records by file_ids
-    2. Deletes associated files from object storage
-    3. Deletes UploadFile records
-    4. Deletes WorkflowDraftVariableFile records
-
-    Args:
-        session: Database connection
-        file_ids: List of WorkflowDraftVariableFile IDs
-
-    Returns:
-        Number of files cleaned up
-    """
-    from extensions.ext_storage import storage
-
-    if not file_ids:
-        return 0
-
-    files_deleted = 0
-
-    try:
-        # Get WorkflowDraftVariableFile records and their associated UploadFile keys
-        query_sql = """
-                    SELECT wdvf.id, uf.key, uf.id as upload_file_id
-                    FROM workflow_draft_variable_files wdvf
-                             JOIN upload_files uf ON wdvf.upload_file_id = uf.id
-                    WHERE wdvf.id IN :file_ids \
-                    """
-        result = session.execute(sa.text(query_sql), {"file_ids": tuple(file_ids)})
-        file_records = list(result)
-
-        # Delete from object storage and collect upload file IDs
-        upload_file_ids = []
-        for _, storage_key, upload_file_id in file_records:
-            try:
-                storage.delete(storage_key)
-                upload_file_ids.append(upload_file_id)
-                files_deleted += 1
-            except Exception:
-                logging.exception("Failed to delete storage object %s", storage_key)
-                # Continue with database cleanup even if storage deletion fails
-                upload_file_ids.append(upload_file_id)
-
-        # Delete UploadFile records
-        if upload_file_ids:
-            delete_upload_files_sql = """
-                                      DELETE \
-                                      FROM upload_files
-                                      WHERE id IN :upload_file_ids \
-                                      """
-            session.execute(sa.text(delete_upload_files_sql), {"upload_file_ids": tuple(upload_file_ids)})
-
-        # Delete WorkflowDraftVariableFile records
-        delete_variable_files_sql = """
-                                    DELETE \
-                                    FROM workflow_draft_variable_files
-                                    WHERE id IN :file_ids \
-                                    """
-        session.execute(sa.text(delete_variable_files_sql), {"file_ids": tuple(file_ids)})
-
-    except Exception:
-        logging.exception("Error deleting draft variable offload data:")
-        # Don't raise, as we want to continue with the main deletion process
-
-    return files_deleted
 
 
 def _delete_app_triggers(tenant_id: str, app_id: str):
