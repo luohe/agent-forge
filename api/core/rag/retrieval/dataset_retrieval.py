@@ -26,9 +26,7 @@ from core.entities.agent_entities import PlanningStrategy
 from core.entities.model_entities import ModelStatus
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance, ModelManager
-from core.ops.entities.trace_entity import TraceTaskName
-from core.ops.ops_trace_manager import TraceQueueManager, TraceTask
-from core.ops.utils import measure_time
+from core.helper.measure_time import measure_time
 from core.prompt.advanced_prompt_transform import AdvancedPromptTransform
 from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate
 from core.rag.data_post_processor.data_post_processor import DataPostProcessor, RerankingModelDict, WeightsDict
@@ -649,7 +647,6 @@ class DatasetRetrieval:
             dataset_id, router_usage = function_call_router.invoke(query, tools, model_config, model_instance)
 
         self._record_usage(router_usage)
-        timer = None
         if dataset_id:
             # get retrieval model config
             dataset_stmt = select(Dataset).where(Dataset.id == dataset_id)
@@ -712,7 +709,7 @@ class DatasetRetrieval:
                     if score_threshold_enabled:
                         score_threshold = retrieval_model_config.get("score_threshold", 0.0)
 
-                    with measure_time() as timer:
+                    with measure_time():
                         results = RetrievalService.retrieve(
                             retrieval_method=retrieval_method,
                             dataset_id=selected_dataset.id,
@@ -733,7 +730,6 @@ class DatasetRetrieval:
                             "flask_app": current_app._get_current_object(),  # type: ignore
                             "documents": results,
                             "message_id": message_id,
-                            "timer": timer,
                         },
                     )
                     thread.start()
@@ -797,7 +793,7 @@ class DatasetRetrieval:
                     ].embedding_model_provider
                     weights["vector_setting"]["embedding_model_name"] = available_datasets[0].embedding_model
         dataset_count = len(available_datasets)
-        with measure_time() as timer:
+        with measure_time():
             cancel_event = threading.Event()
             thread_exceptions: list[Exception] = []
 
@@ -875,7 +871,6 @@ class DatasetRetrieval:
                     "flask_app": current_app._get_current_object(),  # type: ignore
                     "documents": all_documents,
                     "message_id": message_id,
-                    "timer": timer,
                 },
             )
             retrieval_end_thread.start()
@@ -896,13 +891,11 @@ class DatasetRetrieval:
         flask_app: Flask,
         documents: list[Document],
         message_id: str | None = None,
-        timer: dict[str, Any] | None = None,
     ):
         """Handle retrieval end."""
         with flask_app.app_context():
             dify_documents = [document for document in documents if document.provider == "dify"]
             if not dify_documents:
-                self._send_trace_task(message_id, documents, timer)
                 return
 
             with sessionmaker(bind=db.engine).begin() as session:
@@ -913,7 +906,6 @@ class DatasetRetrieval:
                     if doc.metadata and "document_id" in doc.metadata
                 }
                 if not document_ids:
-                    self._send_trace_task(message_id, documents, timer)
                     return
 
                 dataset_docs_stmt = select(DatasetDocument).where(DatasetDocument.id.in_(document_ids))
@@ -998,20 +990,6 @@ class DatasetRetrieval:
                         .values(hit_count=DocumentSegment.hit_count + 1)
                         .execution_options(synchronize_session=False)
                     )
-
-            self._send_trace_task(message_id, documents, timer)
-
-    def _send_trace_task(self, message_id: str | None, documents: list[Document], timer: dict[str, Any] | None):
-        """Send trace task if trace manager is available."""
-        trace_manager: TraceQueueManager | None = (
-            self.application_generate_entity.trace_manager if self.application_generate_entity else None
-        )
-        if trace_manager:
-            trace_manager.add_trace_task(
-                TraceTask(
-                    TraceTaskName.DATASET_RETRIEVAL_TRACE, message_id=message_id, documents=documents, timer=timer
-                )
-            )
 
     @staticmethod
     def _resolve_creator_user_role(user_from: str) -> CreatorUserRole | None:

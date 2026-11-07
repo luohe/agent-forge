@@ -11,9 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-from core.ops.ops_trace_manager import TraceQueueManager
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import (
     ToolInvokeMessage,
@@ -43,117 +41,6 @@ class ToolEngine:
     """
     Tool runtime engine take care of the tool executions.
     """
-
-    @staticmethod
-    def agent_invoke(
-        session: Session,
-        tool: Tool,
-        tool_parameters: Union[str, dict[str, Any]],
-        user_id: str,
-        tenant_id: str,
-        message: Message,
-        invoke_from: InvokeFrom,
-        agent_tool_callback: DifyAgentCallbackHandler,
-        trace_manager: TraceQueueManager | None = None,
-        conversation_id: str | None = None,
-        app_id: str | None = None,
-        message_id: str | None = None,
-    ) -> tuple[str, list[str], ToolInvokeMeta]:
-        """
-        Agent invokes the tool with the given arguments.
-        """
-        # check if arguments is a string
-        if isinstance(tool_parameters, str):
-            # check if this tool has only one parameter
-            parameters = [
-                parameter
-                for parameter in tool.get_runtime_parameters()
-                if parameter.form == ToolParameter.ToolParameterForm.LLM
-            ]
-            if parameters and len(parameters) == 1:
-                tool_parameters = {parameters[0].name: tool_parameters}
-            else:
-                with contextlib.suppress(Exception):
-                    tool_parameters = json.loads(tool_parameters)
-                if not isinstance(tool_parameters, dict):
-                    raise ValueError(f"tool_parameters should be a dict, but got a string: {tool_parameters}")
-
-        try:
-            # hit the callback handler
-            agent_tool_callback.on_tool_start(tool_name=tool.entity.identity.name, tool_inputs=tool_parameters)
-
-            messages = ToolEngine._invoke(session, tool, tool_parameters, user_id, conversation_id, app_id, message_id)
-            invocation_meta_dict: dict[str, ToolInvokeMeta] = {}
-
-            def message_callback(
-                invocation_meta_dict: dict[str, ToolInvokeMeta],
-                messages: Generator[ToolInvokeMessage | ToolInvokeMeta, None, None],
-            ):
-                for message in messages:
-                    if isinstance(message, ToolInvokeMeta):
-                        invocation_meta_dict["meta"] = message
-                    else:
-                        yield message
-
-            messages = ToolFileMessageTransformer.transform_tool_invoke_messages(
-                messages=message_callback(invocation_meta_dict, messages),
-                user_id=user_id,
-                tenant_id=tenant_id,
-                conversation_id=message.conversation_id,
-            )
-
-            message_list = list(messages)
-
-            # extract binary data from tool invoke message
-            binary_files = ToolEngine._extract_tool_response_binary_and_text(message_list)
-            # create message file
-            message_files = ToolEngine._create_message_files(
-                tool_messages=binary_files, agent_message=message, invoke_from=invoke_from, user_id=user_id
-            )
-
-            plain_text = ToolEngine.tool_response_to_str(message_list)
-
-            meta = invocation_meta_dict["meta"]
-
-            # hit the callback handler
-            agent_tool_callback.on_tool_end(
-                tool_name=tool.entity.identity.name,
-                tool_inputs=tool_parameters,
-                tool_outputs=plain_text,
-                message_id=message.id,
-                trace_manager=trace_manager,
-            )
-
-            # transform tool invoke message to get LLM friendly message
-            return plain_text, message_files, meta
-        except ToolProviderCredentialValidationError as e:
-            logger.error(e, exc_info=True)
-            error_response = "Please check your tool provider credentials"
-            agent_tool_callback.on_tool_error(e)
-        except (ToolNotFoundError, ToolNotSupportedError, ToolProviderNotFoundError) as e:
-            error_response = f"there is not a tool named {tool.entity.identity.name}"
-            logger.error(e, exc_info=True)
-            agent_tool_callback.on_tool_error(e)
-        except ToolParameterValidationError as e:
-            error_response = f"tool parameters validation error: {e}, please check your tool parameters"
-            agent_tool_callback.on_tool_error(e)
-            logger.error(e, exc_info=True)
-        except ToolInvokeError as e:
-            error_response = f"tool invoke error: {e}"
-            agent_tool_callback.on_tool_error(e)
-            logger.error(e, exc_info=True)
-        except ToolEngineInvokeError as e:
-            meta = e.meta
-            error_response = f"tool invoke error: {meta.error}"
-            agent_tool_callback.on_tool_error(e)
-            logger.error(e, exc_info=True)
-            return error_response, [], meta
-        except Exception as e:
-            error_response = f"unknown error: {e}"
-            agent_tool_callback.on_tool_error(e)
-            logger.error(e, exc_info=True)
-
-        return error_response, [], ToolInvokeMeta.error_instance(error_response)
 
     @staticmethod
     def generic_invoke(

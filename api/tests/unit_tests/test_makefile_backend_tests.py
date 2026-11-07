@@ -10,7 +10,6 @@ def test_default_make_test_runs_backend_unit_suites():
 
     assert "api/tests/unit_tests" in dry_run_output
     assert "api/providers/vdb/*/tests/unit_tests" in dry_run_output
-    assert "api/providers/trace/*/tests/unit_tests" in dry_run_output
     assert "-p no:benchmark" in dry_run_output
     assert "api/tests/unit_tests/controllers" in dry_run_output
     assert "--start-middleware" not in dry_run_output
@@ -28,7 +27,6 @@ def test_make_test_all_runs_backend_pytest_suites():
 
     assert "api/tests/unit_tests" in dry_run_output
     assert "api/providers/vdb/*/tests/unit_tests" in dry_run_output
-    assert "api/providers/trace/*/tests/unit_tests" in dry_run_output
     assert "-p no:benchmark" in dry_run_output
     assert "--start-middleware" in dry_run_output
     assert "api/tests/integration_tests/workflow" in dry_run_output

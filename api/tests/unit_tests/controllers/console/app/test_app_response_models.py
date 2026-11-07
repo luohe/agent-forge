@@ -84,8 +84,6 @@ def app_module():
         "controllers.common.schema": sys.modules.get("controllers.common.schema"),
         module_name: sys.modules.get(module_name),
     }
-    stubbed_modules: list[tuple[str, ModuleType | None]] = []
-
     console_module = _ConsoleModule("controllers.console")
     console_module.__path__ = [str(root / "controllers" / "console")]
     console_module.console_ns = stub_namespace
@@ -98,32 +96,6 @@ def app_module():
     sys.modules["controllers.console.app"] = app_package
     console_module.app = app_package
 
-    def _stub_module(name: str, attrs: dict[str, object]) -> None:
-        original = sys.modules.get(name)
-        module = ModuleType(name)
-        for key, value in attrs.items():
-            setattr(module, key, value)
-        sys.modules[name] = module
-        stubbed_modules.append((name, original))
-
-    class _OpsTraceManager:
-        @staticmethod
-        def get_app_tracing_config(app_id: str) -> dict[str, object]:
-            return {}
-
-        @staticmethod
-        def update_app_tracing_config(app_id: str, **kwargs) -> None:
-            return None
-
-    _stub_module(
-        "core.ops.ops_trace_manager",
-        {
-            "OpsTraceManager": _OpsTraceManager,
-            "TraceQueueManager": object,
-            "TraceTask": object,
-        },
-    )
-
     spec = util.spec_from_file_location(module_name, module_path)
     assert spec is not None
     module = util.module_from_spec(spec)
@@ -135,11 +107,6 @@ def app_module():
     try:
         yield module
     finally:
-        for name, original in reversed(stubbed_modules):
-            if original is not None:
-                sys.modules[name] = original
-            else:
-                sys.modules.pop(name, None)
         for name, original in original_modules.items():
             if original is not None:
                 sys.modules[name] = original

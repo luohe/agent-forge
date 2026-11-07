@@ -3,17 +3,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, StrictStr, ValidationError
 from werkzeug.exceptions import BadRequest
-
-
-class ParentTraceContext(BaseModel):
-    """Typed parent trace context propagated from an outer workflow tool node."""
-
-    parent_workflow_run_id: StrictStr
-    parent_node_execution_id: StrictStr | None = None
-
-    model_config = ConfigDict(extra="forbid")
 
 
 def is_valid_trace_id(trace_id: str) -> bool:
@@ -134,31 +124,6 @@ def omit_trace_session_id_from_payload(payload: Any) -> Any:
     if isinstance(payload, Mapping) and TRACE_SESSION_ID_ARG in payload:
         return {key: value for key, value in payload.items() if key != TRACE_SESSION_ID_ARG}
     return payload
-
-
-def extract_parent_trace_context_from_args(args: Mapping[str, Any]) -> dict[str, ParentTraceContext]:
-    """
-    Extract 'parent_trace_context' from args.
-
-    Returns a dict suitable for use in extras when both parent identifiers exist.
-    Returns an empty dict if the context is missing or incomplete.
-    """
-    parent_trace_context = args.get("parent_trace_context")
-    match parent_trace_context:
-        case ParentTraceContext():
-            context = parent_trace_context
-        case Mapping():
-            try:
-                context = ParentTraceContext.model_validate(parent_trace_context)
-            except ValidationError:
-                return {}
-        case _:
-            return {}
-
-    if context.parent_node_execution_id is None:
-        return {}
-
-    return {"parent_trace_context": context}
 
 
 def get_trace_id_from_otel_context() -> str | None:

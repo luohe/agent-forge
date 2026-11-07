@@ -1,8 +1,7 @@
 """Telemetry gateway — single routing layer for all editions.
 
-Maps ``TelemetryCase`` → ``CaseRoute`` and dispatches events to either
-the CE/EE trace pipeline (``TraceQueueManager``) or the enterprise-only
-metric/log Celery queue.
+Maps ``TelemetryCase`` → ``CaseRoute`` and dispatches metric/log events to
+the enterprise-only Celery queue.
 
 This module lives in ``core/`` so both CE and EE share one routing table
 and one ``emit()`` entry point.  No separate enterprise gateway module is
@@ -17,12 +16,10 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from core.ops.entities.trace_entity import TraceTaskName
-from enterprise.telemetry.contracts import CaseRoute, SignalType
+from enterprise.telemetry.contracts import CaseRoute
 from extensions.ext_storage import storage
 
 if TYPE_CHECKING:
-    from core.ops.ops_trace_manager import TraceQueueManager
     from enterprise.telemetry.contracts import TelemetryCase
 
 logger = logging.getLogger(__name__)
@@ -33,33 +30,7 @@ PAYLOAD_SIZE_THRESHOLD_BYTES = 1 * 1024 * 1024
 # Routing table — authoritative mapping for all editions
 # ---------------------------------------------------------------------------
 
-_case_to_trace_task: dict[TelemetryCase, TraceTaskName] | None = None
 _case_routing: dict[TelemetryCase, CaseRoute] | None = None
-
-
-def _get_case_to_trace_task() -> dict[TelemetryCase, TraceTaskName]:
-    global _case_to_trace_task
-    if _case_to_trace_task is None:
-        from enterprise.telemetry.contracts import TelemetryCase
-
-        _case_to_trace_task = {
-            TelemetryCase.WORKFLOW_RUN: TraceTaskName.WORKFLOW_TRACE,
-            TelemetryCase.MESSAGE_RUN: TraceTaskName.MESSAGE_TRACE,
-            TelemetryCase.NODE_EXECUTION: TraceTaskName.NODE_EXECUTION_TRACE,
-            TelemetryCase.DRAFT_NODE_EXECUTION: TraceTaskName.DRAFT_NODE_EXECUTION_TRACE,
-            TelemetryCase.PROMPT_GENERATION: TraceTaskName.PROMPT_GENERATION_TRACE,
-            TelemetryCase.TOOL_EXECUTION: TraceTaskName.TOOL_TRACE,
-            TelemetryCase.MODERATION_CHECK: TraceTaskName.MODERATION_TRACE,
-            TelemetryCase.SUGGESTED_QUESTION: TraceTaskName.SUGGESTED_QUESTION_TRACE,
-            TelemetryCase.DATASET_RETRIEVAL: TraceTaskName.DATASET_RETRIEVAL_TRACE,
-            TelemetryCase.GENERATE_NAME: TraceTaskName.GENERATE_NAME_TRACE,
-        }
-    return _case_to_trace_task
-
-
-def get_trace_task_to_case() -> dict[TraceTaskName, TelemetryCase]:
-    """Return TraceTaskName → TelemetryCase (inverse of _get_case_to_trace_task)."""
-    return {v: k for k, v in _get_case_to_trace_task().items()}
 
 
 def _get_case_routing() -> dict[TelemetryCase, CaseRoute]:
@@ -68,23 +39,10 @@ def _get_case_routing() -> dict[TelemetryCase, CaseRoute]:
         from enterprise.telemetry.contracts import CaseRoute, SignalType, TelemetryCase
 
         _case_routing = {
-            # TRACE — CE-eligible (flow in both CE and EE)
-            TelemetryCase.WORKFLOW_RUN: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            TelemetryCase.MESSAGE_RUN: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            TelemetryCase.TOOL_EXECUTION: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            TelemetryCase.MODERATION_CHECK: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            TelemetryCase.SUGGESTED_QUESTION: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            TelemetryCase.DATASET_RETRIEVAL: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            TelemetryCase.GENERATE_NAME: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=True),
-            # TRACE — enterprise-only
-            TelemetryCase.NODE_EXECUTION: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=False),
-            TelemetryCase.DRAFT_NODE_EXECUTION: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=False),
-            TelemetryCase.PROMPT_GENERATION: CaseRoute(signal_type=SignalType.TRACE, ce_eligible=False),
             # METRIC_LOG — enterprise-only (signal-driven, not trace)
             TelemetryCase.APP_CREATED: CaseRoute(signal_type=SignalType.METRIC_LOG, ce_eligible=False),
             TelemetryCase.APP_UPDATED: CaseRoute(signal_type=SignalType.METRIC_LOG, ce_eligible=False),
             TelemetryCase.APP_DELETED: CaseRoute(signal_type=SignalType.METRIC_LOG, ce_eligible=False),
-            TelemetryCase.FEEDBACK_CREATED: CaseRoute(signal_type=SignalType.METRIC_LOG, ce_eligible=False),
         }
     return _case_routing
 
@@ -93,8 +51,6 @@ def __getattr__(name: str) -> Any:
     """Lazy module-level access to routing tables."""
     if name == "CASE_ROUTING":
         return _get_case_routing()
-    if name == "CASE_TO_TRACE_TASK":
-        return _get_case_to_trace_task()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -152,16 +108,10 @@ def emit(
     case: TelemetryCase,
     context: dict[str, Any],
     payload: dict[str, Any],
-    trace_manager: TraceQueueManager | None = None,
 ) -> None:
-    """Route a telemetry event to the correct pipeline.
+    """Route a telemetry event to the enterprise metric/log pipeline.
 
-    TRACE events are enqueued into ``TraceQueueManager`` (works in both CE
-    and EE).  Enterprise-only traces are silently dropped when EE is
-    disabled.
-
-    METRIC_LOG events are dispatched to the enterprise Celery queue;
-    silently dropped when enterprise telemetry is unavailable.
+    Enterprise-only events are silently dropped when EE is disabled.
     """
     route = _get_case_routing().get(case)
     if route is None:
@@ -172,32 +122,7 @@ def emit(
         logger.debug("Dropping EE-only event: case=%s (EE disabled)", case)
         return
 
-    if route.signal_type == SignalType.TRACE:
-        _emit_trace(case, context, payload, trace_manager)
-    else:
-        _emit_metric_log(case, context, payload)
-
-
-def _emit_trace(
-    case: TelemetryCase,
-    context: dict[str, Any],
-    payload: dict[str, Any],
-    trace_manager: TraceQueueManager | None,
-) -> None:
-    from core.ops.ops_trace_manager import TraceQueueManager as LocalTraceQueueManager
-    from core.ops.ops_trace_manager import TraceTask
-
-    trace_task_name = _get_case_to_trace_task().get(case)
-    if trace_task_name is None:
-        logger.warning("No TraceTaskName mapping for case: %s", case)
-        return
-
-    queue_manager = trace_manager or LocalTraceQueueManager(
-        app_id=context.get("app_id"),
-        user_id=context.get("user_id"),
-    )
-    queue_manager.add_trace_task(TraceTask(trace_task_name, user_id=context.get("user_id"), **payload))
-    logger.debug("Enqueued trace task: case=%s, app_id=%s", case, context.get("app_id"))
+    _emit_metric_log(case, context, payload)
 
 
 def _emit_metric_log(

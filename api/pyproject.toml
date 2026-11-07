@@ -67,8 +67,8 @@ min_difyctl_version = "0.2.0"
 packages = []
 
 [tool.uv.workspace]
-members = ["providers/vdb/*", "providers/trace/*"]
-exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
+members = ["providers/vdb/*"]
+exclude = ["providers/vdb/__pycache__"]
 
 [tool.uv.sources]
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "27758e26f8f740d7525d5039c51a9e524b6e2b68" }
@@ -102,17 +102,9 @@ dify-vdb-upstash = { workspace = true }
 dify-vdb-vastbase = { workspace = true }
 dify-vdb-vikingdb = { workspace = true }
 dify-vdb-weaviate = { workspace = true }
-dify-trace-aliyun = { workspace = true }
-dify-trace-arize-phoenix = { workspace = true }
-dify-trace-langfuse = { workspace = true }
-dify-trace-langsmith = { workspace = true }
-dify-trace-mlflow = { workspace = true }
-dify-trace-opik = { workspace = true }
-dify-trace-tencent = { workspace = true }
-dify-trace-weave = { workspace = true }
 
 [tool.uv]
-default-groups = ["storage", "tools", "vdb-all", "trace-all"]
+default-groups = ["storage", "tools", "vdb-all"]
 package = false
 override-dependencies = [
     "litellm>=1.83.10,<2.0.0",
@@ -282,25 +274,6 @@ vdb-vikingdb = ["dify-vdb-vikingdb"]
 vdb-weaviate = ["dify-vdb-weaviate"]
 # Optional client used by some tests / integrations (not a vector backend plugin)
 vdb-xinference = ["xinference-client>=2.7.0,<3.0.0"]
-
-trace-all = [
-    "dify-trace-aliyun",
-    "dify-trace-arize-phoenix",
-    "dify-trace-langfuse",
-    "dify-trace-langsmith",
-    "dify-trace-mlflow",
-    "dify-trace-opik",
-    "dify-trace-tencent",
-    "dify-trace-weave",
-]
-trace-aliyun = ["dify-trace-aliyun"]
-trace-arize-phoenix = ["dify-trace-arize-phoenix"]
-trace-langfuse = ["dify-trace-langfuse"]
-trace-langsmith = ["dify-trace-langsmith"]
-trace-mlflow = ["dify-trace-mlflow"]
-trace-opik = ["dify-trace-opik"]
-trace-tencent = ["dify-trace-tencent"]
-trace-weave = ["dify-trace-weave"]
 
 ############################################################
 # [ Runner ] dependency group
