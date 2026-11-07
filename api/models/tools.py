@@ -16,7 +16,6 @@ from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
     ToolProviderType,
-    WorkflowToolParameterConfiguration,
 )
 
 from .base import TypeBase
@@ -225,73 +224,6 @@ class ToolLabelBinding(TypeBase):
     tool_type: Mapped[ToolProviderType] = mapped_column(EnumText(ToolProviderType, length=40), nullable=False)
     # label name
     label_name: Mapped[str] = mapped_column(String(40), nullable=False)
-
-
-class WorkflowToolProvider(TypeBase):
-    """
-    The table stores the workflow providers.
-    """
-
-    __tablename__ = "tool_workflow_providers"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="tool_workflow_provider_pkey"),
-        sa.UniqueConstraint("name", "tenant_id", name="unique_workflow_tool_provider"),
-        sa.UniqueConstraint("tenant_id", "app_id", name="unique_workflow_tool_provider_app_id"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    # name of the workflow provider
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    # label of the workflow provider
-    label: Mapped[str] = mapped_column(String(255), nullable=False, server_default="")
-    # icon
-    icon: Mapped[str] = mapped_column(String(255), nullable=False)
-    # app id of the workflow provider
-    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # version of the workflow provider
-    version: Mapped[str] = mapped_column(String(255), nullable=False, server_default="")
-    # who created this tool
-    user_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # tenant id
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # description of the provider
-    description: Mapped[str] = mapped_column(LongText, nullable=False)
-    # parameter configuration
-    parameter_configuration: Mapped[str] = mapped_column(LongText, nullable=False, default="[]")
-    # privacy policy
-    privacy_policy: Mapped[str | None] = mapped_column(String(255), nullable=True, server_default="", default=None)
-
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-    @property
-    def user(self) -> Account | None:
-        return db.session.scalar(select(Account).where(Account.id == self.user_id))
-
-    @property
-    def tenant(self) -> Tenant | None:
-        return db.session.scalar(select(Tenant).where(Tenant.id == self.tenant_id))
-
-    @property
-    def parameter_configurations(self) -> list[WorkflowToolParameterConfiguration]:
-        return [
-            WorkflowToolParameterConfiguration.model_validate(config)
-            for config in json.loads(self.parameter_configuration)
-        ]
-
-    @property
-    def app(self) -> App | None:
-        return db.session.scalar(select(App).where(App.id == self.app_id))
 
 
 class MCPToolProvider(TypeBase):

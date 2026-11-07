@@ -51,7 +51,7 @@ class ToolTransformService:
         match provider_type:
             case ToolProviderType.BUILT_IN:
                 return str(url_prefix / "builtin" / provider_name / "icon")
-            case ToolProviderType.API | ToolProviderType.WORKFLOW:
+            case ToolProviderType.API:
                 try:
                     if isinstance(icon, str):
                         parsed = emoji_icon_adapter.validate_json(icon)

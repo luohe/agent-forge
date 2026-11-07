@@ -41,13 +41,11 @@ from controllers.console.wraps import (
 from core.rag.entities import PreProcessingRule, Rule, Segmentation
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.rbac import RBACResourceWhitelistScope
-from core.trigger.constants import TRIGGER_NODE_TYPES
 from extensions.ext_database import db
 from fields.base import ResponseModel
-from graphon.enums import WorkflowExecutionStatus
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from libs.login import login_required
-from models import Account, App, DatasetPermissionEnum, Workflow
+from models import Account, App, DatasetPermissionEnum
 from models.model import IconType
 from services.app_dsl_service import AppDslService
 from services.app_service import (
@@ -203,19 +201,6 @@ class Tag(ResponseModel):
     type: str
 
 
-class WorkflowPartial(ResponseModel):
-    id: str
-    created_by: str | None = None
-    created_at: int | None = None
-    updated_by: str | None = None
-    updated_at: int | None = None
-
-    @field_validator("created_at", "updated_at", mode="before")
-    @classmethod
-    def _normalize_timestamp(cls, value: datetime | int | None) -> int | None:
-        return to_timestamp(value)
-
-
 class ModelConfigPartial(ResponseModel):
     model: Any | None = Field(default=None, validation_alias=AliasChoices("model_dict", "model"))
     pre_prompt: str | None = None
@@ -364,7 +349,6 @@ class AppPartial(AppResponseModel):
         validation_alias=AliasChoices("app_model_config", "model_config"),
         alias="model_config",
     )
-    workflow: WorkflowPartial | None = None
     use_icon_as_answer_icon: bool | None = None
     created_by: str | None = None
     created_at: int | None = None
@@ -374,7 +358,6 @@ class AppPartial(AppResponseModel):
     access_mode: str | None = None
     create_user_name: str | None = None
     author_name: str | None = None
-    has_draft_trigger: bool | None = None
     permission_keys: list[str] = Field(default_factory=list)
     # For Agent App type: the roster Agent backing this app (None otherwise).
     bound_agent_id: str | None = None
@@ -435,7 +418,6 @@ class AppDetail(AppResponseModel):
         validation_alias=AliasChoices("app_model_config", "model_config"),
         alias="model_config",
     )
-    workflow: WorkflowPartial | None = None
     tracing: Any | None = None
     use_icon_as_answer_icon: bool | None = None
     created_by: str | None = None
@@ -504,37 +486,8 @@ def _enrich_app_list_items(session: Session, *, apps: Sequence[App], tenant_id: 
             if str(app.id) in res:
                 app.access_mode = res[str(app.id)].access_mode
 
-    workflow_capable_app_ids = [str(app.id) for app in apps if app.mode in {"workflow", "advanced-chat"}]
-    draft_trigger_app_ids: set[str] = set()
-    if workflow_capable_app_ids:
-        draft_workflows = (
-            session.execute(
-                select(Workflow).where(
-                    Workflow.version == Workflow.VERSION_DRAFT,
-                    Workflow.app_id.in_(workflow_capable_app_ids),
-                    Workflow.tenant_id == tenant_id,
-                )
-            )
-            .scalars()
-            .all()
-        )
-        trigger_node_types = TRIGGER_NODE_TYPES
-        for workflow in draft_workflows:
-            node_id = None
-            try:
-                for node_id, node_data in workflow.walk_nodes():
-                    if node_data.get("type") in trigger_node_types:
-                        draft_trigger_app_ids.add(str(workflow.app_id))
-                        break
-            except Exception:
-                _logger.exception("error while walking nodes, workflow_id=%s, node_id=%s", workflow.id, node_id)
-                continue
 
-    for app in apps:
-        app.has_draft_trigger = str(app.id) in draft_trigger_app_ids
-
-
-register_enum_models(console_ns, RetrievalMethod, WorkflowExecutionStatus, DatasetPermissionEnum)
+register_enum_models(console_ns, RetrievalMethod, DatasetPermissionEnum)
 register_response_schema_models(
     console_ns,
     AppImportResponse,
@@ -554,7 +507,6 @@ register_schema_models(
     AppSiteStatusPayload,
     AppApiStatusPayload,
     Tag,
-    WorkflowPartial,
     ModelConfigPartial,
     AppDetailSiteResponse,
     DeletedTool,

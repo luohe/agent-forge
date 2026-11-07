@@ -30,7 +30,6 @@ from models.account import Tenant
 from models.model import App, AppMode, AppModelConfig
 from models.provider_ids import ModelProviderID, ToolProviderID
 from models.tools import BuiltinToolProvider
-from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 
@@ -188,10 +187,9 @@ class PluginMigration:
         """
         tools = cls.extract_tool_tables(tenant_id)
         models = cls.extract_model_tables(tenant_id)
-        workflows = cls.extract_workflow_tables(tenant_id)
         apps = cls.extract_app_tables(tenant_id)
 
-        return list({*tools, *models, *workflows, *apps})
+        return list({*tools, *models, *apps})
 
     @classmethod
     def extract_model_tables(cls, tenant_id: str) -> Sequence[str]:
@@ -244,30 +242,6 @@ class PluginMigration:
             result = []
             for row in rs:
                 result.append(ToolProviderID(row.provider).plugin_id)
-
-            return result
-
-    @classmethod
-    def extract_workflow_tables(cls, tenant_id: str) -> Sequence[str]:
-        """
-        Extract workflow tables, only ToolNode is required.
-        """
-
-        with Session(db.engine) as session:
-            rs = session.scalars(select(Workflow).where(Workflow.tenant_id == tenant_id)).all()
-            result = []
-            for row in rs:
-                graph = row.graph_dict
-                # get nodes
-                nodes = graph.get("nodes", [])
-
-                for node in nodes:
-                    data = node.get("data", {})
-                    if data.get("type") == "tool":
-                        provider_name = data.get("provider_name")
-                        provider_type = data.get("provider_type")
-                        if provider_name not in excluded_providers and provider_type == ToolProviderType.BUILT_IN:
-                            result.append(ToolProviderID(provider_name).plugin_id)
 
             return result
 

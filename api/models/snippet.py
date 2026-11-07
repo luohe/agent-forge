@@ -43,9 +43,6 @@ class CustomizedSnippet(Base):
     description: Mapped[str | None] = mapped_column(LongText, nullable=True)
     type: Mapped[str] = mapped_column(String(50), nullable=False, server_default=sa.text("'node'"))
 
-    # Workflow reference for published version
-    workflow_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
-
     # State flags
     is_published: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("false"))
     version: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("1"))
@@ -64,17 +61,6 @@ class CustomizedSnippet(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
-
-    @property
-    def graph_dict(self) -> dict[str, Any]:
-        """Get graph from associated workflow."""
-        if self.workflow_id:
-            from .workflow import Workflow
-
-            workflow = db.session.get(Workflow, self.workflow_id)
-            if workflow:
-                return json.loads(workflow.graph) if workflow.graph else {}
-        return {}
 
     @property
     def input_fields_list(self) -> list[dict[str, Any]]:

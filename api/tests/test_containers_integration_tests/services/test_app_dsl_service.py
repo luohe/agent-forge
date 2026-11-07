@@ -37,7 +37,6 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import AppModelConfig, IconType
-from models.workflow import Workflow, WorkflowType
 from services import app_dsl_service
 from services.account_service import AccountService, TenantService
 from services.app_dsl_service import (

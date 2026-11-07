@@ -33,7 +33,6 @@ from graphon.nodes.tool.entities import ToolNodeData
 from libs.datetime_utils import naive_utc_now
 from models import Account, App, AppMode
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
-from models.workflow import Workflow
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.enterprise.rbac_service import RBACService
@@ -630,17 +629,6 @@ class AppDslService:
                 tenant_id=app_model.tenant_id, dependencies=dependencies
             )
         ]
-
-    @classmethod
-    def _extract_dependencies_from_workflow(cls, workflow: Workflow) -> list[str]:
-        """
-        Extract dependencies from workflow
-        :param workflow: Workflow instance
-        :return: dependencies list format like ["langgenius/google"]
-        """
-        graph = workflow.graph_dict
-        dependencies = cls._extract_dependencies_from_workflow_graph(graph)
-        return dependencies
 
     @classmethod
     def _extract_dependencies_from_workflow_graph(cls, graph: Mapping) -> list[str]:

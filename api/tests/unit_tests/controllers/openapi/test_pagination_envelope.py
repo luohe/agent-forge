@@ -100,8 +100,6 @@ def test_response_models_dump_per_mode():
     from controllers.openapi._models import (
         ChatMessageResponse,
         CompletionMessageResponse,
-        WorkflowRunData,
-        WorkflowRunResponse,
     )
 
     chat = ChatMessageResponse(
@@ -115,13 +113,6 @@ def test_response_models_dump_per_mode():
         created_at=0,
     )
     assert chat.model_dump(mode="json")["mode"] == "chat"
-    wf = WorkflowRunResponse(
-        workflow_run_id="r1",
-        task_id="t1",
-        data=WorkflowRunData(id="r1", workflow_id="w1", status="succeeded"),
-    )
-    assert wf.model_dump(mode="json")["data"]["status"] == "succeeded"
-    assert wf.model_dump(mode="json")["mode"] == "workflow"
     comp = CompletionMessageResponse(
         event="message",
         task_id="t2",

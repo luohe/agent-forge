@@ -9,7 +9,6 @@ from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor_factory import IndexProcessorFactory
 from core.tools.utils.web_reader_tool import get_image_upload_file_ids
 from extensions.ext_storage import storage
-from models import WorkflowType
 from models.dataset import (
     AppDatasetJoin,
     Dataset,
@@ -23,7 +22,6 @@ from models.dataset import (
     SegmentAttachmentBinding,
 )
 from models.model import UploadFile
-from models.workflow import Workflow
 from tasks.refresh_billing_vector_space_task import schedule_billing_vector_space_refresh
 
 logger = logging.getLogger(__name__)
@@ -161,16 +159,9 @@ def clean_dataset_task(
             # delete dataset metadata
             session.execute(delete(DatasetMetadata).where(DatasetMetadata.dataset_id == dataset_id))
             session.execute(delete(DatasetMetadataBinding).where(DatasetMetadataBinding.dataset_id == dataset_id))
-            # delete pipeline and workflow
+            # delete pipeline
             if pipeline_id:
                 session.execute(delete(Pipeline).where(Pipeline.id == pipeline_id))
-                session.execute(
-                    delete(Workflow).where(
-                        Workflow.tenant_id == tenant_id,
-                        Workflow.app_id == pipeline_id,
-                        Workflow.type == WorkflowType.RAG_PIPELINE,
-                    )
-                )
             # delete files
             if documents:
                 file_ids = []

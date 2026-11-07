@@ -91,14 +91,12 @@ def app_model(
         WorkflowTriggerLog,
         WorkflowWebhookTrigger,
     )
-    from models.workflow import Workflow
 
     db_session_with_containers.execute(delete(WorkflowTriggerLog).where(WorkflowTriggerLog.app_id == app.id))
     db_session_with_containers.execute(delete(WorkflowSchedulePlan).where(WorkflowSchedulePlan.app_id == app.id))
     db_session_with_containers.execute(delete(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.app_id == app.id))
     db_session_with_containers.execute(delete(AppTrigger).where(AppTrigger.app_id == app.id))
     db_session_with_containers.execute(delete(TriggerSubscription).where(TriggerSubscription.tenant_id == tenant.id))
-    db_session_with_containers.execute(delete(Workflow).where(Workflow.app_id == app.id))
     db_session_with_containers.execute(delete(App).where(App.id == app.id))
     db_session_with_containers.commit()
 

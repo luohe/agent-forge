@@ -777,28 +777,22 @@ def test_generate_tool_icon_urls_for_builtin_and_plugin():
     assert "/plugin/icon" in plugin_url
 
 
-def test_generate_tool_icon_urls_for_workflow_and_api():
-    workflow_provider = SimpleNamespace(icon='{"background": "#222", "content": "W"}')
+def test_generate_tool_icon_urls_for_builtin_and_api():
     api_provider = SimpleNamespace(icon='{"background": "#333", "content": "A"}')
     mock_engine = object()
     with patch("core.tools.tool_manager.db") as mock_db:
         mock_db.engine = mock_engine
         with patch("core.tools.tool_manager.Session") as mock_session_cls:
             mock_session = MagicMock()
-            mock_session.scalar.side_effect = [workflow_provider, api_provider]
+            mock_session.scalar.return_value = api_provider
             mock_session_cls.return_value.__enter__ = MagicMock(return_value=mock_session)
             mock_session_cls.return_value.__exit__ = MagicMock(return_value=False)
-            assert ToolManager.generate_workflow_tool_icon_url("tenant-1", "wf-1") == {
-                "background": "#222",
-                "content": "W",
-            }
             assert ToolManager.generate_api_tool_icon_url("tenant-1", "api-1") == {"background": "#333", "content": "A"}
             # Verify sessions are created with the engine
-            assert mock_session_cls.call_count == 2
             mock_session_cls.assert_called_with(mock_engine, expire_on_commit=False)
 
 
-def test_generate_tool_icon_urls_missing_workflow_and_api_use_default():
+def test_generate_tool_icon_url_missing_api_uses_default():
     mock_engine = object()
     with patch("core.tools.tool_manager.db") as mock_db:
         mock_db.engine = mock_engine
@@ -807,9 +801,7 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default():
             mock_session.scalar.return_value = None
             mock_session_cls.return_value.__enter__ = MagicMock(return_value=mock_session)
             mock_session_cls.return_value.__exit__ = MagicMock(return_value=False)
-            assert ToolManager.generate_workflow_tool_icon_url("tenant-1", "missing")["background"] == "#252525"
             assert ToolManager.generate_api_tool_icon_url("tenant-1", "missing")["background"] == "#252525"
-            assert mock_session_cls.call_count == 2
 
 
 def test_get_tool_icon_for_builtin_provider_variants():
@@ -825,12 +817,9 @@ def test_get_tool_icon_for_builtin_provider_variants():
             assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.BUILT_IN, "time") == "builtin-icon"
 
 
-def test_get_tool_icon_for_api_workflow_and_mcp():
+def test_get_tool_icon_for_api_and_mcp():
     with patch.object(ToolManager, "generate_api_tool_icon_url", return_value={"background": "#000"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.API, "api-1") == {"background": "#000"}
-
-    with patch.object(ToolManager, "generate_workflow_tool_icon_url", return_value={"background": "#111"}):
-        assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.WORKFLOW, "wf-1") == {"background": "#111"}
 
     with patch.object(ToolManager, "generate_mcp_tool_icon_url", return_value={"background": "#222"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.MCP, "mcp-1") == {"background": "#222"}
