@@ -6,9 +6,9 @@ from flask import Request
 from werkzeug.exceptions import Unauthorized
 from werkzeug.wrappers import Response
 
-from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
+from constants import COOKIE_NAME_ACCESS_TOKEN
 from libs import token
-from libs.token import extract_access_token, extract_webapp_access_token, set_csrf_token_to_cookie
+from libs.token import extract_access_token, set_csrf_token_to_cookie
 
 
 class MockRequest:
@@ -30,15 +30,13 @@ def test_extract_access_token():
         return cast(Request, MockRequest(headers, cookies, args))
 
     test_cases = [
-        (_mock_request({"Authorization": "Bearer 123"}, {}, {}), "123", "123"),
-        (_mock_request({}, {COOKIE_NAME_ACCESS_TOKEN: "123"}, {}), "123", None),
-        (_mock_request({}, {}, {}), None, None),
-        (_mock_request({"Authorization": "Bearer_aaa 123"}, {}, {}), None, None),
-        (_mock_request({}, {COOKIE_NAME_WEBAPP_ACCESS_TOKEN: "123"}, {}), None, "123"),
+        (_mock_request({"Authorization": "Bearer 123"}, {}, {}), "123"),
+        (_mock_request({}, {COOKIE_NAME_ACCESS_TOKEN: "123"}, {}), "123"),
+        (_mock_request({}, {}, {}), None),
+        (_mock_request({"Authorization": "Bearer_aaa 123"}, {}, {}), None),
     ]
-    for request, expected_console, expected_webapp in test_cases:
+    for request, expected_console in test_cases:
         assert extract_access_token(request) == expected_console
-        assert extract_webapp_access_token(request) == expected_webapp
 
 
 def test_real_cookie_name_uses_host_prefix_without_domain(monkeypatch: pytest.MonkeyPatch):

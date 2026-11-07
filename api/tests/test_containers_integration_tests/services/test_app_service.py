@@ -25,15 +25,9 @@ class TestAppService:
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
-            patch("services.app_service.FeatureService") as mock_feature_service,
-            patch("services.app_service.EnterpriseService") as mock_enterprise_service,
             patch("services.app_service.ModelManager.for_tenant") as mock_model_manager,
             patch("services.account_service.FeatureService") as mock_account_feature_service,
         ):
-            # Setup default mock returns for app service
-            mock_feature_service.get_system_features.return_value.webapp_auth.enabled = False
-            mock_enterprise_service.WebAppAuth.update_app_access_mode.return_value = None
-            mock_enterprise_service.WebAppAuth.cleanup_webapp.return_value = None
 
             # Setup default mock returns for account service
             mock_account_feature_service.get_system_features.return_value.is_allow_register = True
@@ -44,8 +38,6 @@ class TestAppService:
             mock_model_instance.get_default_provider_model_name.return_value = ("openai", "gpt-3.5-turbo")
 
             yield {
-                "feature_service": mock_feature_service,
-                "enterprise_service": mock_enterprise_service,
                 "model_manager": mock_model_manager,
                 "account_feature_service": mock_account_feature_service,
             }
@@ -1252,22 +1244,12 @@ class TestAppService:
         # Store app ID for verification
         app_id = app.id
 
-        # Mock webapp auth cleanup
-        mock_external_service_dependencies[
-            "feature_service"
-        ].get_system_features.return_value.webapp_auth.enabled = True
-
         # Mock the async deletion task
         with patch("services.app_service.remove_app_and_related_data_task") as mock_delete_task:
             mock_delete_task.delay.return_value = None
 
             # Delete app
             app_service.delete_app(app, session=db_session_with_containers)
-
-            # Verify webapp auth cleanup was called
-            mock_external_service_dependencies["enterprise_service"].WebAppAuth.cleanup_webapp.assert_called_once_with(
-                app_id
-            )
 
             # Verify async deletion task was called
             mock_delete_task.delay.assert_called_once_with(tenant_id=tenant.id, app_id=app_id)

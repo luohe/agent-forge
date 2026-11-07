@@ -2,7 +2,6 @@ import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { AppDetailResponse } from '@/models/app'
 import type { AppSSO } from '@/types/app'
 import { BlockEnum, InputVarType } from '@/app/components/workflow-shared/types'
-import { AccessMode } from '@/models/access-control'
 import { AppModeEnum } from '@/types/app'
 import { basePath } from '@/utils/var'
 
@@ -28,14 +27,6 @@ type WorkflowLike =
           }
         }>
       }
-    }
-  | null
-  | undefined
-
-type AccessSubjectsLike =
-  | {
-      groups?: unknown[]
-      members?: unknown[]
     }
   | null
   | undefined
@@ -272,17 +263,6 @@ export const getAppCardDisplayState = ({
       ? `${appBaseUrl}${basePath}/${appMode}/${accessToken}`
       : (appInfo.api_base_url ?? ''),
   }
-}
-
-export const isAppAccessConfigured = (
-  appDetail: AppDetailResponse | null | undefined,
-  appAccessSubjects: AccessSubjectsLike,
-) => {
-  if (!appDetail || !appAccessSubjects) return true
-
-  if (appDetail.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS) return true
-
-  return Boolean(appAccessSubjects.groups?.length || appAccessSubjects.members?.length)
 }
 
 export const getAppCardOperationKeys = ({

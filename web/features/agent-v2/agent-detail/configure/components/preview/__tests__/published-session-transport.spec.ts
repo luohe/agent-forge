@@ -1,7 +1,6 @@
 import { PASSPORT_HEADER_NAME, PUBLIC_API_PREFIX, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 
 vi.mock('@/service/webapp-auth', () => ({
-  getWebAppAccessToken: vi.fn(() => 'access-token-xyz'),
   getWebAppPassport: vi.fn((code: string) => `passport-for-${code}`),
 }))
 
@@ -33,7 +32,7 @@ describe('createPublishedSessionTransport', () => {
     expect(request.method).toBe('POST')
   })
 
-  it('sends the web-app auth triple (bearer + passport + share code) on every request', async () => {
+  it('sends the web-app share code and passport on every request', async () => {
     const { createPublishedSessionTransport } = await import('../session-transport')
     fetchMock.mockResolvedValueOnce(okJson([], 200))
 
@@ -42,7 +41,6 @@ describe('createPublishedSessionTransport', () => {
 
     const request = fetchMock.mock.calls[0]![0] as unknown as Request
     const headers = request.headers
-    expect(headers.get('Authorization')).toBe('Bearer access-token-xyz')
     expect(headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
     expect(headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
   })
@@ -109,7 +107,7 @@ describe('createPublishedSessionTransport', () => {
     expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9`)
   })
 
-  it('answers a pending interaction on the resolve endpoint with the auth triple', async () => {
+  it('answers a pending interaction on the resolve endpoint with the share code and passport', async () => {
     const { createPublishedSessionTransport } = await import('../session-transport')
     fetchMock.mockResolvedValueOnce(okJson({}, 200))
 
@@ -124,7 +122,6 @@ describe('createPublishedSessionTransport', () => {
     expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9/interactions/ir-1/resolve`)
     expect(request.method).toBe('POST')
     const headers = request.headers
-    expect(headers.get('Authorization')).toBe('Bearer access-token-xyz')
     expect(headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
     expect(headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
     expect(await request.clone().json()).toEqual({

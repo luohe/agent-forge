@@ -1,5 +1,5 @@
 /* oxlint-disable react/only-export-components */
-import type { SelectorParam, TFunction } from 'i18next'
+import type { TFunction } from 'i18next'
 import type { ComponentType, FormEvent, ReactNode } from 'react'
 import type {
   OverviewOperationKey,
@@ -23,25 +23,18 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import {
-  RiArrowRightSLine,
   RiBookOpenLine,
-  RiBuildingLine,
   RiExternalLinkLine,
-  RiGlobalLine,
-  RiLockLine,
   RiPaintBrushLine,
   RiPaletteLine,
   RiSettings2Line,
-  RiVerifiedBadgeLine,
   RiWindowLine,
 } from '@remixicon/react'
 import { Trans } from 'react-i18next'
 import CopyFeedback from '@/app/components/base/copy-feedback'
 import Divider from '@/app/components/base/divider'
 import ShareQRCode from '@/app/components/base/qrcode'
-import { AccessMode } from '@/models/access-control'
 import { AppModeEnum } from '@/types/app'
-import AccessControl from '../app-access-control'
 import CustomizeModal from './customize'
 import EmbeddedModal from './embedded'
 import SettingsModal from './settings'
@@ -72,20 +65,6 @@ const OPERATION_ICON_MAP: Record<OverviewOperationKey, OperationIcon> = {
   customize: RiPaintBrushLine,
   settings: RiPaletteLine,
   develop: RiBookOpenLine,
-}
-
-const ACCESS_MODE_ICON_MAP: Record<AccessMode, OperationIcon> = {
-  [AccessMode.ORGANIZATION]: RiBuildingLine,
-  [AccessMode.SPECIFIC_GROUPS_MEMBERS]: RiLockLine,
-  [AccessMode.PUBLIC]: RiGlobalLine,
-  [AccessMode.EXTERNAL_MEMBERS]: RiVerifiedBadgeLine,
-}
-
-const ACCESS_MODE_LABEL_MAP: Record<AccessMode, SelectorParam<'app'>> = {
-  [AccessMode.ORGANIZATION]: ($) => $['accessControlDialog.accessItems.organization'],
-  [AccessMode.SPECIFIC_GROUPS_MEMBERS]: ($) => $['accessControlDialog.accessItems.specific'],
-  [AccessMode.PUBLIC]: ($) => $['accessControlDialog.accessItems.anyone'],
-  [AccessMode.EXTERNAL_MEMBERS]: ($) => $['accessControlDialog.accessItems.external'],
 }
 
 const MaybeTooltip = ({
@@ -292,46 +271,6 @@ export const AppCardUrlSection = ({
   </div>
 )
 
-export const AppCardAccessControlSection = ({
-  t,
-  appDetail,
-  isAppAccessSet,
-  onClick,
-}: {
-  t: TFunction
-  appDetail: AppDetailResponse
-  isAppAccessSet: boolean
-  onClick: () => void
-}) => {
-  const Icon = ACCESS_MODE_ICON_MAP[appDetail.access_mode]
-  const labelSelector = ACCESS_MODE_LABEL_MAP[appDetail.access_mode]
-
-  return (
-    <div className="flex flex-col items-start justify-center self-stretch">
-      <div className="pb-1 system-xs-medium text-text-tertiary">
-        {t(($) => $['publishApp.title'], { ns: 'app' })}
-      </div>
-      <div
-        className="flex h-9 w-full cursor-pointer items-center gap-x-0.5 rounded-lg bg-components-input-bg-normal py-1 pr-2 pl-2.5"
-        onClick={onClick}
-      >
-        <div className="flex grow items-center gap-x-1.5 pr-1">
-          <Icon className="size-4 shrink-0 text-text-secondary" />
-          <p className="system-sm-medium text-text-secondary">{t(labelSelector, { ns: 'app' })}</p>
-        </div>
-        {!isAppAccessSet && (
-          <p className="shrink-0 system-xs-regular text-text-tertiary">
-            {t(($) => $['publishApp.notSet'], { ns: 'app' })}
-          </p>
-        )}
-        <div className="flex size-4 shrink-0 items-center justify-center">
-          <RiArrowRightSLine className="size-4 text-text-quaternary" />
-        </div>
-      </div>
-    </div>
-  )
-}
-
 export const AppCardOperations = ({
   t,
   operations,
@@ -447,14 +386,10 @@ export const AppCardDialogs = ({
   showSettingsModal,
   showEmbedded,
   showCustomizeModal,
-  showAccessControl,
-  appDetail,
   onCloseSettings,
   onCloseEmbedded,
   onCloseCustomize,
-  onCloseAccessControl,
   onSaveSiteConfig,
-  onConfirmAccessControl,
   hiddenInputs,
 }: {
   isApp: boolean
@@ -463,14 +398,10 @@ export const AppCardDialogs = ({
   showSettingsModal: boolean
   showEmbedded: boolean
   showCustomizeModal: boolean
-  showAccessControl: boolean
-  appDetail: AppDetailResponse | null | undefined
   onCloseSettings: () => void
   onCloseEmbedded: () => void
   onCloseCustomize: () => void
-  onCloseAccessControl: () => void
   onSaveSiteConfig?: (params: ConfigParams) => Promise<void>
-  onConfirmAccessControl: () => Promise<void>
   hiddenInputs?: WorkflowHiddenStartVariable[]
 }) => {
   if (!isApp) return null
@@ -499,13 +430,6 @@ export const AppCardDialogs = ({
         api_base_url={appInfo.api_base_url}
         mode={appInfo.mode}
       />
-      {showAccessControl && appDetail && (
-        <AccessControl
-          app={appDetail}
-          onConfirm={onConfirmAccessControl}
-          onClose={onCloseAccessControl}
-        />
-      )}
     </>
   )
 }

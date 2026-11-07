@@ -6,7 +6,6 @@ describe('proxy frame options', () => {
     expect(canEmbedPath('/chatbot/token')).toBe(true)
     expect(canEmbedPath('/workflow/token')).toBe(true)
     expect(canEmbedPath('/completion/token')).toBe(true)
-    expect(canEmbedPath('/webapp-signin')).toBe(true)
     expect(canEmbedPath('/agent/token')).toBe(true)
   })
 

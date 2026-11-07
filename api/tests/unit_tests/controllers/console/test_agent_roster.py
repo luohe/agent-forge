@@ -99,10 +99,6 @@ def test_post_agent_creates_agent_app_and_returns_roster_agent(
     )
     monkeypatch.setattr("controllers.console.agent.roster.dify_config.RBAC_ENABLED", True)
     monkeypatch.setattr(
-        "controllers.console.agent.roster.FeatureService.get_system_features",
-        Mock(return_value=SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False))),
-    )
-    monkeypatch.setattr(
         "controllers.console.agent.roster.initialize_created_app_rbac_access_task.delay",
         initialize_rbac,
     )

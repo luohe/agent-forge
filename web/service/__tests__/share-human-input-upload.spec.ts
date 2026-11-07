@@ -14,10 +14,6 @@ vi.mock('../base', () => ({
   upload: (...args: unknown[]) => mockUpload(...args),
 }))
 
-vi.mock('../webapp-auth', () => ({
-  getWebAppAccessToken: vi.fn(),
-}))
-
 describe('human input form upload services', () => {
   beforeEach(() => {
     vi.clearAllMocks()

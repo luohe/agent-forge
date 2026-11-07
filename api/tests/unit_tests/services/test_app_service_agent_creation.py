@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -14,10 +13,6 @@ def _disable_create_app_external_side_effects(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(
         "services.app_service.enterprise_rbac_service.try_sync_creator_access_policy_member_bindings",
         Mock(),
-    )
-    monkeypatch.setattr(
-        "services.app_service.FeatureService.get_system_features",
-        Mock(return_value=SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False))),
     )
     monkeypatch.setattr("services.app_service.dify_config.BILLING_ENABLED", False)
 

@@ -12,11 +12,9 @@ import { useTranslation } from 'react-i18next'
 import EmbeddedModal from '@/app/components/app/overview/embedded'
 import SettingsModal from '@/app/components/app/overview/settings'
 import ShareQRCode from '@/app/components/base/qrcode'
-import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/client'
 import { AppModeEnum } from '@/types/app'
 import { accessSurfaceActionClassName, AccessSurfaceCard } from './access-surface-card'
-import { WebAppAccessControlButton } from './web-app-access-control-button'
 
 export function WebAppAccessCard({
   agent,
@@ -51,7 +49,6 @@ export function WebAppAccessCard({
         }
       : null
   const settingsAppInfo = agent ? createSettingsAppInfo(agent) : null
-  const showSsoBadge = agent?.access_mode === AccessMode.EXTERNAL_MEMBERS
   const [showEmbeddedModal, setShowEmbeddedModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
   const agentDetailQueryKey = consoleQuery.agent.byAgentId.get.queryKey({
@@ -188,7 +185,6 @@ export function WebAppAccessCard({
       enabled={isEnabled}
       onEnabledChange={handleEnabledChange}
       copyLabel={t(($) => $['agentDetail.access.copyAccessUrl'])}
-      badge={showSsoBadge ? <SsoBadge /> : undefined}
       endpointActions={
         webAppUrl ? (
           <>
@@ -253,7 +249,6 @@ export function WebAppAccessCard({
           {t(($) => $['agentDetail.access.webApp.actions.settings'])}
         </Button>
       )}
-      <WebAppAccessControlButton agent={agent} />
       {settingsAppInfo && (
         <SettingsModal
           isChat
@@ -348,15 +343,4 @@ function getAgentWebAppUrl(agent?: AgentAppDetailResponse) {
   const baseUrl =
     site?.app_base_url || (typeof window === 'undefined' ? '' : window.location.origin)
   return `${baseUrl.replace(/\/$/, '')}/agent/${token}`
-}
-
-function SsoBadge() {
-  const { t } = useTranslation('agentV2')
-
-  return (
-    <span className="inline-flex h-4.5 shrink-0 items-center gap-1 rounded-sm border border-divider-deep px-1.5 system-2xs-semibold-uppercase text-text-tertiary">
-      <span aria-hidden className="i-ri-shield-check-line size-3" />
-      {t(($) => $['agentDetail.access.webApp.ssoEnabled'])}
-    </span>
-  )
 }

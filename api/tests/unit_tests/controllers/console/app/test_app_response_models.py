@@ -153,16 +153,6 @@ def _dummy_model_config():
     )
 
 
-def _dummy_workflow():
-    return SimpleNamespace(
-        id="wf-1",
-        created_by="workflow-author",
-        created_at=_ts(8),
-        updated_by="workflow-editor",
-        updated_at=_ts(9),
-    )
-
-
 def test_app_list_query_reads_repeated_tag_ids(app_module):
     first_tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
     second_tag_id = "3c39395b-6d1f-4030-8b17-eaa7cc85221c"
@@ -305,16 +295,13 @@ def test_app_partial_serialization_uses_aliases(app_models):
         icon="icon-key",
         icon_background="#fff",
         app_model_config=_dummy_model_config(),
-        workflow=_dummy_workflow(),
         created_by="creator",
         created_at=created_at,
         updated_by="editor",
         updated_at=created_at,
         tags=[SimpleNamespace(id="tag-1", name="Utilities", type="app")],
-        access_mode="private",
         create_user_name="Creator",
         author_name="Author",
-        has_draft_trigger=True,
         permission_keys=["app.acl.view_layout"],
         role="Should stay agent-only",
     )
@@ -327,7 +314,6 @@ def test_app_partial_serialization_uses_aliases(app_models):
     assert serialized["created_at"] == int(created_at.timestamp())
     assert serialized["updated_at"] == int(created_at.timestamp())
     assert serialized["model_config"]["model"] == {"provider": "openai", "name": "gpt-4o"}
-    assert serialized["workflow"]["id"] == "wf-1"
     assert serialized["tags"][0]["name"] == "Utilities"
     assert serialized["permission_keys"] == ["app.acl.view_layout"]
     assert "role" not in serialized
@@ -360,14 +346,12 @@ def test_app_detail_with_site_includes_nested_serialization(app_models):
             "model": {"provider": "openai", "name": "gpt-4o"},
             "retriever_resource": {"enabled": True},
         },
-        workflow=_dummy_workflow(),
         tracing={"enabled": True},
         use_icon_as_answer_icon=True,
         created_by="creator",
         created_at=timestamp,
         updated_by="editor",
         updated_at=timestamp,
-        access_mode="public",
         tags=[SimpleNamespace(id="tag-2", name="Prod", type="app")],
         permission_keys=["app.acl.view_layout", "app.acl.edit"],
         api_base_url="https://api.example.com/v1",
@@ -475,69 +459,6 @@ def test_app_pagination_aliases_per_page_and_has_next(app_models):
     assert serialized["data"][1]["icon_url"] is None
 
 
-def test_app_list_uses_injected_session_for_draft_workflows(
-    app: Flask, app_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    api = app_module.AppListApi()
-    method = _unwrap(api.get)
-    app_item = SimpleNamespace(
-        id="app-1",
-        name="Workflow App",
-        desc_or_prompt="Summary",
-        mode="workflow",
-        mode_compatible_with_agent="workflow",
-    )
-    app_pagination = SimpleNamespace(page=1, per_page=20, total=1, has_next=False, items=[app_item])
-    workflow = SimpleNamespace(
-        id="workflow-1",
-        app_id="app-1",
-        walk_nodes=lambda: iter([("trigger-1", {"type": "trigger-webhook"})]),
-    )
-    session = MagicMock()
-    session.execute.return_value.scalars.return_value.all.return_value = [workflow]
-    scoped_session = MagicMock()
-    scoped_session.execute.side_effect = AssertionError("db.session should not be used")
-
-    monkeypatch.setattr(
-        app_module,
-        "AppService",
-        lambda: SimpleNamespace(get_paginate_apps=lambda *_args, **_kwargs: app_pagination),
-    )
-    monkeypatch.setattr(
-        app_module,
-        "FeatureService",
-        SimpleNamespace(get_system_features=lambda: SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False))),
-    )
-    get_permissions = MagicMock(
-        return_value=app_module.enterprise_rbac_service.MyPermissionsResponse(
-            app=app_module.enterprise_rbac_service.ResourcePermissionSnapshot(
-                overrides=[
-                    app_module.enterprise_rbac_service.ResourcePermissionKeys(
-                        resource_id="app-1",
-                        permission_keys=["app.acl.edit"],
-                    )
-                ]
-            )
-        )
-    )
-    monkeypatch.setattr(
-        app_module.enterprise_rbac_service.RBACService.MyPermissions,
-        "get",
-        get_permissions,
-    )
-    monkeypatch.setattr(app_module, "db", SimpleNamespace(session=scoped_session))
-
-    with app.test_request_context("/console/api/apps?page=1&limit=20", method="GET"):
-        response, status = method("tenant-1", "user-1", session)
-
-    assert status == 200
-    assert response["data"][0]["has_draft_trigger"] is True
-    session.execute.assert_called_once()
-    scoped_session.execute.assert_not_called()
-    get_permissions.assert_called_once_with("tenant-1", "user-1", session=session)
-    assert response["data"][0]["permission_keys"] == ["app.acl.edit"]
-
-
 def test_app_create_api_attaches_permission_keys(app, app_module):
     method = app_module.AppListApi.post
     while hasattr(method, "__wrapped__"):
@@ -617,11 +538,6 @@ def test_app_list_api_attaches_permission_keys(app, app_module):
                 app_module.AppService,
                 "get_paginate_apps",
                 get_paginate_apps,
-            )
-            monkeypatch.setattr(
-                app_module.FeatureService,
-                "get_system_features",
-                lambda: SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False)),
             )
             monkeypatch.setattr(
                 app_module.enterprise_rbac_service.RBACService.MyPermissions,
@@ -796,11 +712,6 @@ def test_app_list_api_limits_to_apps_created_by_current_user_without_view_permis
                 "whitelist_resources",
                 lambda tenant_id, account_id: SimpleNamespace(resource_ids=["app-shared", "app-not-permitted"]),
             )
-            monkeypatch.setattr(
-                app_module.FeatureService,
-                "get_system_features",
-                lambda: SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False)),
-            )
 
             session = MagicMock()
             resp, status = method(app_module.AppListApi(), "tenant-1", "acct-1", session)
@@ -854,11 +765,6 @@ def test_app_list_api_limits_to_preview_overrides_without_manage_own_permission(
                     resource_ids=["app-shared", "app-acl-shared", "app-full", "app-whitelist-only"]
                 ),
             )
-            monkeypatch.setattr(
-                app_module.FeatureService,
-                "get_system_features",
-                lambda: SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False)),
-            )
 
             session = MagicMock()
             method(app_module.AppListApi(), "tenant-1", "acct-1", session)
@@ -891,11 +797,6 @@ def test_app_list_api_returns_no_apps_without_workspace_or_resource_view_permiss
                 "whitelist_resources",
                 lambda tenant_id, account_id: SimpleNamespace(resource_ids=["app-not-permitted"]),
             )
-            monkeypatch.setattr(
-                app_module.FeatureService,
-                "get_system_features",
-                lambda: SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False)),
-            )
 
             session = MagicMock()
             method(app_module.AppListApi(), "tenant-1", "acct-1", session)
@@ -926,11 +827,6 @@ def test_app_detail_api_attaches_current_user_permission_keys(app, app_module):
             monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
             get_app = MagicMock(return_value=app_obj)
             monkeypatch.setattr(app_module, "AppService", lambda: SimpleNamespace(get_app=get_app))
-            monkeypatch.setattr(
-                app_module.FeatureService,
-                "get_system_features",
-                lambda: SimpleNamespace(webapp_auth=SimpleNamespace(enabled=False)),
-            )
             get_permissions = MagicMock(
                 return_value=app_module.enterprise_rbac_service.MyPermissionsResponse(
                     app=app_module.enterprise_rbac_service.ResourcePermissionSnapshot(

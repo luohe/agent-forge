@@ -7,7 +7,6 @@ import {
   getAppCardDisplayState,
   getAppCardOperationKeys,
   hasWorkflowStartNode,
-  isAppAccessConfigured,
 } from '../app-card-utils'
 
 describe('app-card-utils', () => {
@@ -105,29 +104,4 @@ describe('app-card-utils', () => {
     })
   })
 
-  describe('isAppAccessConfigured', () => {
-    it('should require members or groups for specific access mode', () => {
-      expect(
-        isAppAccessConfigured(
-          {
-            id: 'app-1',
-            access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
-          } as unknown as AppDetailResponse,
-          { groups: [], members: [] },
-        ),
-      ).toBe(false)
-    })
-
-    it('should treat non-specific access modes as configured', () => {
-      expect(
-        isAppAccessConfigured(
-          {
-            id: 'app-1',
-            access_mode: AccessMode.PUBLIC,
-          } as unknown as AppDetailResponse,
-          { groups: [], members: [] },
-        ),
-      ).toBe(true)
-    })
-  })
 })

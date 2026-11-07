@@ -14,7 +14,7 @@ import {
   WEB_APP_SHARE_CODE_HEADER_NAME,
 } from '@/config'
 import { clearRequestErrorToasts, notifyRequestError } from './request-error-toast'
-import { getWebAppAccessToken, getWebAppPassport } from './webapp-auth'
+import { getWebAppPassport } from './webapp-auth'
 
 const TIME_OUT = 100000
 
@@ -88,7 +88,7 @@ const afterResponseErrorCode = (otherOptions: IOtherOptions): AfterResponseHook 
   }
 }
 
-const SHARE_ROUTE_DENY_LIST = new Set(['webapp-signin', 'check-code', 'login'])
+const SHARE_ROUTE_DENY_LIST = new Set(['check-code', 'login'])
 
 const resolveShareCode = () => {
   const pathnameSegments = globalThis.location.pathname.split('/').filter(Boolean)
@@ -108,11 +108,6 @@ const resolveShareCode = () => {
 }
 
 const beforeRequestPublicWithCode: BeforeRequestHook = ({ request }) => {
-  if (!request.headers.has('Authorization')) {
-    const accessToken = getWebAppAccessToken()
-    if (accessToken) request.headers.set('Authorization', `Bearer ${accessToken}`)
-    else request.headers.delete('Authorization')
-  }
   const shareCode = resolveShareCode()
   if (!shareCode) return
   request.headers.set(WEB_APP_SHARE_CODE_HEADER_NAME, shareCode)

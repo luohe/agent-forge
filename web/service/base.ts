@@ -214,44 +214,6 @@ function unicodeToChar(text: string) {
   })
 }
 
-const WBB_APP_LOGIN_PATH = '/webapp-signin'
-
-export function isWebAppSigninPath(pathname: string) {
-  const basePathSegment = basePath.replace(/^\/+|\/+$/g, '')
-  const signinPath = `${basePathSegment ? `/${basePathSegment}` : ''}${WBB_APP_LOGIN_PATH}`
-  return pathname === signinPath || pathname === `${signinPath}/`
-}
-
-export function buildWebAppSigninUrlWithRedirect(
-  origin: string,
-  pathname: string,
-  search: string,
-  message?: string,
-  code?: number,
-) {
-  const params = new URLSearchParams()
-  params.set('redirect_url', `${pathname}${search}`)
-  if (message) params.set('message', message)
-  if (code) params.set('code', String(code))
-
-  return `${origin}${basePath}${WBB_APP_LOGIN_PATH}?${params.toString()}`
-}
-
-function requiredWebSSOLogin(message?: string, code?: number) {
-  if (!isClient) return
-
-  // prevent redirect loop
-  if (isWebAppSigninPath(window.location.pathname)) return
-
-  window.location.href = buildWebAppSigninUrlWithRedirect(
-    window.location.origin,
-    window.location.pathname,
-    window.location.search,
-    message,
-    code,
-  )
-}
-
 function formatURL(url: string, isPublicAPI: boolean) {
   const urlPrefix = isPublicAPI ? PUBLIC_API_PREFIX : API_PREFIX
   if (url.startsWith('http://') || url.startsWith('https://')) return url
@@ -610,15 +572,7 @@ export const ssePost = async (
       if (!/^[23]\d{2}$/.test(String(res.status))) {
         if (res.status === 401) {
           if (isPublicAPI) {
-            res.json().then((data: { code?: string; message?: string }) => {
-              if (isPublicAPI) {
-                if (data.code === 'web_app_access_denied') requiredWebSSOLogin(data.message, 403)
-
-                if (data.code === 'web_sso_auth_required') requiredWebSSOLogin()
-
-                if (data.code === 'unauthorized') requiredWebSSOLogin()
-              }
-            })
+            onError?.('Unauthorized')
           } else {
             refreshAccessTokenOrReLogin(TIME_OUT)
               .then(() => {
@@ -765,15 +719,7 @@ export const sseGet = async (
       if (!/^[23]\d{2}$/.test(String(res.status))) {
         if (res.status === 401) {
           if (isPublicAPI) {
-            res.json().then((data: { code?: string; message?: string }) => {
-              if (isPublicAPI) {
-                if (data.code === 'web_app_access_denied') requiredWebSSOLogin(data.message, 403)
-
-                if (data.code === 'web_sso_auth_required') requiredWebSSOLogin()
-
-                if (data.code === 'unauthorized') requiredWebSSOLogin()
-              }
-            })
+            onError?.('Unauthorized')
           } else {
             refreshAccessTokenOrReLogin(TIME_OUT)
               .then(() => {
@@ -970,24 +916,14 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
       if (/\/login/.test(url)) return Promise.reject(errRespData)
       // special code
       const { code, message } = errRespData
-      // webapp sso
-      if (code === 'web_app_access_denied') {
-        requiredWebSSOLogin(message, 403)
-        return Promise.reject(err)
-      }
-      if (code === 'web_sso_auth_required') {
-        requiredWebSSOLogin()
-        return Promise.reject(err)
-      }
       if (code === 'unauthorized_and_force_logout') {
         // Cookies will be cleared by the backend
         window.location.reload()
         return Promise.reject(err)
       }
       const { isPublicAPI = false, silent } = otherOptionsForBaseFetch
-      if (isPublicAPI && code === 'unauthorized') {
-        requiredWebSSOLogin()
-        return Promise.reject(err)
+      if (isPublicAPI) {
+        return Promise.reject(errRespData)
       }
       if (code === 'init_validate_failed' && !silent) {
         toast.error(message, { timeout: 4000 })

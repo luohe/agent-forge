@@ -150,12 +150,9 @@ def test_generate_specs_writes_service_api_reference_descriptions(tmp_path):
     payload = json.loads(service_path.read_text(encoding="utf-8"))
 
     chat_operation = payload["paths"]["/chat-messages"]["post"]
-    assert chat_operation["summary"] == "Send Chat Message"
-    assert chat_operation["description"] == "Send a request to the chat application."
-    assert chat_operation["tags"] == ["Chatflows", "Chats"]
-
-    rename_operation = payload["paths"]["/conversations/{c_id}/name"]["post"]
-    assert rename_operation["summary"] == "Rename Conversation"
+    assert chat_operation["summary"] == "Send a message to an Agent application"
+    assert chat_operation["description"].startswith("Send a message to an Agent application")
+    assert chat_operation["tags"] == ["service_api"]
 
 
 def test_standalone_inline_model_name_includes_list_constraints():
@@ -251,9 +248,6 @@ def test_generate_specs_include_console_contract_shapes_for_schema_migration(tmp
         == "#/components/schemas/SubscriptionBuilderApiEntity"
     )
 
-    service_path = next(path for path in written_paths if path.name == "service-openapi.json")
-    service_schemas = json.loads(service_path.read_text(encoding="utf-8"))["components"]["schemas"]
-    assert "value" in service_schemas["ConversationVariableUpdatePayload"]["properties"]
     assert schemas["AccountWithRoleResponse"]["properties"]["avatar_url"]["readOnly"] is True
 
 

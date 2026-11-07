@@ -22,8 +22,6 @@ describe('cloud analytics request boundary', () => {
     '/chatbot/token',
     '/completion/token',
     '/workflow/token',
-    '/webapp-signin',
-    '/webapp-reset-password/check-code',
   ])('excludes published and embeddable path %s', (pathname) => {
     expect(isCloudAnalyticsPath(pathname)).toBe(false)
     expect(isCloudAnalyticsRequest({ ...baseRequest, pathname })).toBe(false)

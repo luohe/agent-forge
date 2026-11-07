@@ -16,14 +16,6 @@ const mocks = vi.hoisted(() => ({
   apiEnableMutation: vi.fn(),
   createApiKeyMutation: vi.fn(),
   deleteApiKeyMutation: vi.fn(),
-  accessControlRender: vi.fn(),
-}))
-
-vi.mock('@/app/components/app/app-access-control', () => ({
-  default: ({ app }: { app: { id: string; access_mode: string } }) => {
-    mocks.accessControlRender(app)
-    return <div role="dialog" aria-label="access-control" />
-  },
 }))
 
 vi.mock('@/context/i18n', () => ({
@@ -259,18 +251,15 @@ function createAgent(overrides: Partial<AgentAppDetailResponse> = {}): AgentAppD
   }
 }
 
-function renderWithQueryClient(
-  ui: React.ReactElement,
-  { webAppAuthEnabled = true }: { webAppAuthEnabled?: boolean } = {},
-) {
-  const queryClient = createConsoleQueryClient(webAppAuthEnabled)
+function renderWithQueryClient(ui: React.ReactElement) {
+  const queryClient = createConsoleQueryClient()
 
   render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
 
   return queryClient
 }
 
-function createConsoleQueryClient(webAppAuthEnabled = true) {
+function createConsoleQueryClient() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -281,11 +270,7 @@ function createConsoleQueryClient(webAppAuthEnabled = true) {
       },
     },
   })
-  seedSystemFeatures(queryClient, {
-    webapp_auth: {
-      enabled: webAppAuthEnabled,
-    },
-  })
+  seedSystemFeatures(queryClient, {})
   return queryClient
 }
 
@@ -307,7 +292,6 @@ describe('Agent access surface cards', () => {
       expect(
         screen.getByRole('link', { name: 'agentV2.agentDetail.access.webApp.actions.launch' }),
       ).toHaveAttribute('href', 'https://chat.example.test/agent/site-token')
-      expect(screen.getByText('agentV2.agentDetail.access.webApp.ssoEnabled')).toBeInTheDocument()
 
       await user.click(
         screen.getByRole('switch', {
@@ -705,97 +689,6 @@ describe('Agent access surface cards', () => {
           },
           expect.anything(),
         )
-      })
-    })
-  })
-
-  describe('Web app access control', () => {
-    const accessControlAgent = () =>
-      createAgent({
-        access_mode: 'private',
-        maintainer: 'user-1',
-        permission_keys: ['app.acl.release_and_version'],
-      })
-
-    const accessControlButtonName = 'agentV2.agentDetail.access.webApp.actions.accessControl'
-
-    it('should render the access control button when webapp auth is enabled and user can manage', () => {
-      renderWithQueryClient(
-        <WebAppAccessCard agent={accessControlAgent()} agentId="agent-1" isLoading={false} />,
-      )
-
-      expect(screen.getByRole('button', { name: accessControlButtonName })).toBeInTheDocument()
-    })
-
-    it('should hide the access control button when webapp auth is disabled', () => {
-      renderWithQueryClient(
-        <WebAppAccessCard agent={accessControlAgent()} agentId="agent-1" isLoading={false} />,
-        { webAppAuthEnabled: false },
-      )
-
-      expect(
-        screen.queryByRole('button', { name: accessControlButtonName }),
-      ).not.toBeInTheDocument()
-    })
-
-    it('should hide the access control button when the user cannot manage access control', () => {
-      renderWithQueryClient(
-        <WebAppAccessCard
-          agent={createAgent({ access_mode: 'private', permission_keys: [] })}
-          agentId="agent-1"
-          isLoading={false}
-        />,
-      )
-
-      expect(
-        screen.queryByRole('button', { name: accessControlButtonName }),
-      ).not.toBeInTheDocument()
-    })
-
-    it.each([null, 'future-access-mode'])(
-      'should hide the access control button when the access mode is %s',
-      (accessMode) => {
-        renderWithQueryClient(
-          <WebAppAccessCard
-            agent={createAgent({
-              access_mode: accessMode,
-              maintainer: 'user-1',
-              permission_keys: ['app.acl.release_and_version'],
-            })}
-            agentId="agent-1"
-            isLoading={false}
-          />,
-        )
-
-        expect(
-          screen.queryByRole('button', { name: accessControlButtonName }),
-        ).not.toBeInTheDocument()
-      },
-    )
-
-    it('should open the access control dialog wired with the backing app id', async () => {
-      const user = userEvent.setup()
-
-      renderWithQueryClient(
-        <WebAppAccessCard
-          agent={createAgent({
-            access_mode: 'private',
-            app_id: 'source-app-1',
-            backing_app_id: 'backing-app-1',
-            maintainer: 'user-1',
-            permission_keys: ['app.acl.release_and_version'],
-          })}
-          agentId="agent-1"
-          isLoading={false}
-        />,
-      )
-
-      await user.click(screen.getByRole('button', { name: accessControlButtonName }))
-
-      expect(screen.getByRole('dialog', { name: 'access-control' })).toBeInTheDocument()
-      expect(mocks.accessControlRender).toHaveBeenCalledWith({
-        id: 'backing-app-1',
-        access_mode: 'private',
       })
     })
   })
