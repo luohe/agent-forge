@@ -15,6 +15,7 @@
   "chat.startChat": "चैट शुरू करें",
   "chat.unpinnedTitle": "चैट",
   "chat.viewChatSettings": "चैट सेटिंग्स देखें",
+  "common.appOffline": "ऐप को ऑफ़लाइन कर दिया गया है।",
   "common.appUnavailable": "ऐप उपलब्ध नहीं है",
   "common.appUnknownError": "अज्ञात त्रुटि, कृपया पुनः प्रयास करें",
   "generation.batchFailed.info": "{{num}} विफल कार्यान्वयन",

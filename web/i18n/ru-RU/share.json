@@ -15,6 +15,7 @@
   "chat.startChat": "Начать чат",
   "chat.unpinnedTitle": "Чаты",
   "chat.viewChatSettings": "Посмотреть настройки чата",
+  "common.appOffline": "Приложение отключено.",
   "common.appUnavailable": "Приложение недоступно",
   "common.appUnknownError": "Приложение недоступно",
   "generation.batchFailed.info": "{{num}} неудачных выполнений",

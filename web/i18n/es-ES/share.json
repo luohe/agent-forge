@@ -15,6 +15,7 @@
   "chat.startChat": "Iniciar chat",
   "chat.unpinnedTitle": "Chats",
   "chat.viewChatSettings": "Ver configuraciones de chat",
+  "common.appOffline": "La aplicación se ha dado de baja.",
   "common.appUnavailable": "La aplicación no está disponible",
   "common.appUnknownError": "La aplicación no está disponible",
   "generation.batchFailed.info": "{{num}} ejecuciones fallidas",

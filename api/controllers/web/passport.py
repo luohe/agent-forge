@@ -4,11 +4,12 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from werkzeug.exceptions import NotFound, Unauthorized
+from werkzeug.exceptions import Unauthorized
 
 from constants import HEADER_NAME_APP_CODE
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.web import web_ns
+from controllers.web.error import SiteUnavailableError
 from extensions.ext_database import db
 from fields.base import ResponseModel
 from libs.helper import dump_response
@@ -55,11 +56,11 @@ class PassportResource(Resource):
         # get site from db and check if it is normal
         site = db.session.scalar(select(Site).where(Site.code == app_code, Site.status == "normal"))
         if not site:
-            raise NotFound()
+            raise SiteUnavailableError()
         # get app from db and check if it is normal and enable_site
         app_model = db.session.scalar(select(App).where(App.id == site.app_id))
         if not app_model or app_model.status != "normal" or not app_model.enable_site:
-            raise NotFound()
+            raise SiteUnavailableError()
 
         if user_id:
             end_user = db.session.scalar(

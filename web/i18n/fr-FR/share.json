@@ -15,6 +15,7 @@
   "chat.startChat": "Commencer le Chat",
   "chat.unpinnedTitle": "Discussions",
   "chat.viewChatSettings": "Voir les paramètres de chat",
+  "common.appOffline": "L'application a été mise hors ligne.",
   "common.appUnavailable": "L'application n'est pas disponible",
   "common.appUnknownError": "L'application n'est pas disponible",
   "generation.batchFailed.info": "{{num}} exécutions échouées",

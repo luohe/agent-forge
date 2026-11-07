@@ -15,6 +15,7 @@
   "chat.startChat": "Почати чат",
   "chat.unpinnedTitle": "Чати",
   "chat.viewChatSettings": "Переглянути налаштування чату",
+  "common.appOffline": "Додаток вимкнено.",
   "common.appUnavailable": "Додаток недоступний",
   "common.appUnknownError": "Додаток недоступний",
   "generation.batchFailed.info": "{{num}} виконань не вдалося",

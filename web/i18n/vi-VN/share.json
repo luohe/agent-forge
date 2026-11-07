@@ -15,6 +15,7 @@
   "chat.startChat": "Bắt đầu trò chuyện",
   "chat.unpinnedTitle": "Trò chuyện",
   "chat.viewChatSettings": "Xem cài đặt trò chuyện",
+  "common.appOffline": "Ứng dụng đã ngừng hoạt động.",
   "common.appUnavailable": "Ứng dụng không khả dụng",
   "common.appUnknownError": "Ứng dụng gặp lỗi không xác định",
   "generation.batchFailed.info": "{{num}} lần thực thi thất bại",

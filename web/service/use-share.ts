@@ -24,11 +24,47 @@ export const shareQueryKeys = {
   humanInputForm: (token: string) => [NAME_SPACE, 'humanInputForm', token] as const,
 }
 
+// Structured error for the share bootstrap requests. The raw transport rejects
+// HTTP failures with a `Response`, so the queries unwrap the body into a typed
+// error carrying the backend `code`/`message`/`status` — letting the share
+// layout render the app-offline state instead of leaking the raw HTTP error.
+export class ShareRequestError extends Error {
+  code: string
+  status: number
+
+  constructor(code: string, message: string, status: number) {
+    super(message)
+    this.name = 'ShareRequestError'
+    this.code = code
+    this.status = status
+  }
+}
+
+const parseShareRequestError = async (error: unknown): Promise<never> => {
+  if (error instanceof Response) {
+    let code = 'unknown'
+    let message = error.statusText || 'Request failed'
+    try {
+      const data = (await error.clone().json()) as { code?: string; message?: string }
+      code = data.code ?? code
+      message = data.message ?? message
+    } catch {
+      // Non-JSON error body; keep the status text fallback.
+    }
+    throw new ShareRequestError(code, message, error.status)
+  }
+  throw error
+}
+
 export const useGetWebAppInfo = () => {
   return useQuery({
     queryKey: shareQueryKeys.appInfo,
-    queryFn: () => {
-      return fetchAppInfo()
+    queryFn: async () => {
+      try {
+        return await fetchAppInfo()
+      } catch (error) {
+        return parseShareRequestError(error)
+      }
     },
   })
 }
@@ -36,8 +72,12 @@ export const useGetWebAppInfo = () => {
 export const useGetWebAppParams = () => {
   return useQuery({
     queryKey: shareQueryKeys.appParams,
-    queryFn: () => {
-      return fetchAppParams(AppSourceType.webApp)
+    queryFn: async () => {
+      try {
+        return await fetchAppParams(AppSourceType.webApp)
+      } catch (error) {
+        return parseShareRequestError(error)
+      }
     },
   })
 }
@@ -45,8 +85,12 @@ export const useGetWebAppParams = () => {
 export const useGetWebAppMeta = () => {
   return useQuery({
     queryKey: shareQueryKeys.appMeta,
-    queryFn: () => {
-      return fetchAppMeta(AppSourceType.webApp)
+    queryFn: async () => {
+      try {
+        return await fetchAppMeta(AppSourceType.webApp)
+      } catch (error) {
+        return parseShareRequestError(error)
+      }
     },
   })
 }

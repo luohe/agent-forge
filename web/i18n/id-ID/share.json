@@ -15,6 +15,7 @@
   "chat.startChat": "Mulai Obrolan",
   "chat.unpinnedTitle": "Baru saja",
   "chat.viewChatSettings": "Melihat pengaturan obrolan",
+  "common.appOffline": "Aplikasi telah diturunkan.",
   "common.appUnavailable": "Aplikasi tidak tersedia",
   "common.appUnknownError": "Aplikasi tidak tersedia",
   "generation.batchFailed.info": "{{num}} eksekusi gagal",

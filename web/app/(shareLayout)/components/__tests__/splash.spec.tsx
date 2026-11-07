@@ -72,8 +72,21 @@ describe('Splash', () => {
     expect(webAppAuthMocks.setWebAppPassport).toHaveBeenCalledWith('share-app', 'fresh-passport')
   })
 
-  it('shows the app unavailable state when the passport request fails', async () => {
+  it('shows the app offline state when the passport request returns 404', async () => {
     fetchAccessTokenMock.mockRejectedValue(new Response(null, { status: 404 }))
+
+    render(
+      <Splash>
+        <div>share application</div>
+      </Splash>,
+    )
+
+    expect(await screen.findByText('share.common.appOffline')).toBeInTheDocument()
+    expect(screen.queryByText('404')).not.toBeInTheDocument()
+  })
+
+  it('shows the app unavailable state for non-404 passport failures', async () => {
+    fetchAccessTokenMock.mockRejectedValue(new Response(null, { status: 500 }))
 
     render(
       <Splash>

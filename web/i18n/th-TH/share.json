@@ -15,6 +15,7 @@
   "chat.startChat": "เริ่มแชท",
   "chat.unpinnedTitle": "แมว",
   "chat.viewChatSettings": "ดูการตั้งค่าการแชท",
+  "common.appOffline": "แอพถูกปิดใช้งานแล้ว",
   "common.appUnavailable": "แอพไม่พร้อมใช้งาน",
   "common.appUnknownError": "แอพไม่พร้อมใช้งาน",
   "generation.batchFailed.info": "{{num}} การดําเนินการที่ล้มเหลว",

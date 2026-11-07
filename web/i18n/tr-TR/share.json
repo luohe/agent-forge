@@ -15,6 +15,7 @@
   "chat.startChat": "Sohbete Başla",
   "chat.unpinnedTitle": "Sohbetler",
   "chat.viewChatSettings": "Sohbet ayarlarını görüntüle",
+  "common.appOffline": "Uygulama yayından kaldırıldı.",
   "common.appUnavailable": "Uygulama kullanılamıyor",
   "common.appUnknownError": "Uygulama kullanılamıyor",
   "generation.batchFailed.info": "{{num}} başarısız işlemler",

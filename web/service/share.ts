@@ -104,7 +104,7 @@ export const sendCompletionMessage = async (
 }
 
 export const fetchAppInfo = async () => {
-  return get('/site') as Promise<AppData>
+  return get('/site', {}, { silent: true }) as Promise<AppData>
 }
 
 // Abandoned API interface
@@ -117,7 +117,7 @@ export const fetchAppParams = async (appSourceType: AppSourceType, appId = '') =
   return getAction(
     'get',
     appSourceType,
-  )(getUrl('parameters', appSourceType, appId)) as Promise<ChatConfig>
+  )(getUrl('parameters', appSourceType, appId), {}, { silent: true }) as Promise<ChatConfig>
 }
 
 export const fetchWebSAMLSSOUrl = async (appCode: string, redirectUrl: string) => {
@@ -196,7 +196,7 @@ export const fetchAppMeta = async (appSourceType: AppSourceType, installedAppId 
   return getAction(
     'get',
     appSourceType,
-  )(getUrl('meta', appSourceType, installedAppId)) as Promise<AppMeta>
+  )(getUrl('meta', appSourceType, installedAppId), {}, { silent: true }) as Promise<AppMeta>
 }
 
 export const updateFeedback = async (
@@ -260,7 +260,7 @@ export const fetchAccessToken = async ({
   const params = new URLSearchParams()
   if (userId) params.append('user_id', userId)
   const url = `/passport?${params.toString()}`
-  return get<{ access_token: string }>(url, { headers }) as Promise<{ access_token: string }>
+  return get<{ access_token: string }>(url, { headers }, { silent: true }) as Promise<{ access_token: string }>
 }
 
 export const getHumanInputForm = (token: string) => {

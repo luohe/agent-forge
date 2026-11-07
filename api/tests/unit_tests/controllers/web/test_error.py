@@ -22,6 +22,7 @@ from controllers.web.error import (
     ProviderNotInitializeError,
     ProviderNotSupportSpeechToTextError,
     ProviderQuotaExceededError,
+    SiteUnavailableError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
     WebFormRateLimitExceededError,
@@ -30,6 +31,7 @@ from controllers.web.error import (
 _ERROR_SPECS: list[tuple[type, str, int]] = [
     (AppUnavailableError, "app_unavailable", 400),
     (AgentNotPublishedError, "agent_not_published", 400),
+    (SiteUnavailableError, "site_unavailable", 404),
     (NotCompletionAppError, "not_completion_app", 400),
     (NotChatAppError, "not_chat_app", 400),
     (NotWorkflowAppError, "not_workflow_app", 400),

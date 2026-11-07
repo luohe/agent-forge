@@ -15,6 +15,7 @@
   "chat.startChat": "Začni klepet",
   "chat.unpinnedTitle": "Klepeti",
   "chat.viewChatSettings": "Ogled nastavitve klepeta",
+  "common.appOffline": "Aplikacija ni več na voljo.",
   "common.appUnavailable": "Aplikacija ni na voljo",
   "common.appUnknownError": "Aplikacija ni na voljo",
   "generation.batchFailed.info": "{{num}} neuspelih izvedb",

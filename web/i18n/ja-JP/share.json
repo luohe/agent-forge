@@ -15,6 +15,7 @@
   "chat.startChat": "チャットを開始",
   "chat.unpinnedTitle": "チャットリスト",
   "chat.viewChatSettings": "設定を確認",
+  "common.appOffline": "アプリはオフラインになりました。",
   "common.appUnavailable": "アプリケーションは利用できません",
   "common.appUnknownError": "アプリケーションは利用できません",
   "generation.batchFailed.info": "{{num}}件の失敗",

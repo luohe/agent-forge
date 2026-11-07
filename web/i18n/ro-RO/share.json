@@ -15,6 +15,7 @@
   "chat.startChat": "Începe chat",
   "chat.unpinnedTitle": "Conversații",
   "chat.viewChatSettings": "Vizualizează setările de chat",
+  "common.appOffline": "Aplicația a fost dezactivată.",
   "common.appUnavailable": "Aplicația nu este disponibilă",
   "common.appUnknownError": "Aplicația nu este disponibilă",
   "generation.batchFailed.info": "{{num}} execuții eșuate",

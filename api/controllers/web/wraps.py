@@ -15,6 +15,8 @@ from libs.passport import PassportService
 from libs.token import extract_webapp_passport
 from models.model import App, EndUser, Site
 
+from .error import SiteUnavailableError
+
 
 def validate_jwt_token[**P, R](
     view: Callable[Concatenate[App, EndUser, P], R] | None = None,
@@ -50,7 +52,7 @@ def decode_jwt_token(app_code: str | None = None, user_id: str | None = None) ->
         app_model = session.scalar(select(App).where(App.id == app_id))
         site = session.scalar(select(Site).where(Site.code == app_code))
         if not app_model:
-            raise NotFound()
+            raise SiteUnavailableError()
         if not app_code or not site:
             raise BadRequest("Site URL is no longer valid.")
         if app_model.enable_site is False:

@@ -15,6 +15,7 @@
   "chat.startChat": "بدء الدردشة",
   "chat.unpinnedTitle": "الأخيرة",
   "chat.viewChatSettings": "عرض إعدادات الدردشة",
+  "common.appOffline": "التطبيق غير متصل",
   "common.appUnavailable": "التطبيق غير متوفر",
   "common.appUnknownError": "التطبيق غير متوفر",
   "generation.batchFailed.info": "{{num}} عمليات تنفيذ فاشلة",

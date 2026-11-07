@@ -15,6 +15,7 @@
   "chat.startChat": "شروع چت",
   "chat.unpinnedTitle": "چت‌ها",
   "chat.viewChatSettings": "تنظیمات چت را مشاهده کنید",
+  "common.appOffline": "اپ آفلاین شده است.",
   "common.appUnavailable": "اپ در دسترس نیست",
   "common.appUnknownError": "اپ در دسترس نیست",
   "generation.batchFailed.info": "{{num}} اجرای ناموفق",

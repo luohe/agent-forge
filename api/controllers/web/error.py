@@ -13,6 +13,12 @@ class AgentNotPublishedError(BaseHTTPException):
     code = 400
 
 
+class SiteUnavailableError(BaseHTTPException):
+    error_code = "site_unavailable"
+    description = "The app has been taken offline."
+    code = 404
+
+
 class AppInstanceUnavailableHTTPError(BaseHTTPException):
     error_code = "app_instance_unavailable"
     description = "The bound App node/container is unavailable; retry later."

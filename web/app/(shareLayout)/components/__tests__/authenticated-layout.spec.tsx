@@ -113,4 +113,17 @@ describe('AuthenticatedLayout', () => {
 
     expect(screen.queryByText('Session chat content')).not.toBeInTheDocument()
   })
+
+  it('should show the app offline state when the site is unavailable', () => {
+    appInfoQueryState.data = undefined
+    const offlineError = new Error('site unavailable') as Error & { code?: string }
+    offlineError.code = 'site_unavailable'
+    appInfoQueryState.error = offlineError
+
+    renderLayout()
+
+    expect(screen.queryByText('Session chat content')).not.toBeInTheDocument()
+    expect(screen.queryByText('404')).not.toBeInTheDocument()
+    expect(screen.getByText('share.common.appOffline')).toBeInTheDocument()
+  })
 })

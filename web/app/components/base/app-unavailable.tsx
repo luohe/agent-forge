@@ -5,7 +5,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IAppUnavailableProps = {
-  code?: number | string
+  code?: number | string | null
   isUnknownReason?: boolean
   unknownReason?: string
   className?: string
@@ -18,17 +18,20 @@ const AppUnavailable: FC<IAppUnavailableProps> = ({
   className,
 }) => {
   const { t } = useTranslation()
+  const showCode = code !== null && code !== ''
 
   return (
     <div className={cn('flex h-screen w-screen items-center justify-center', className)}>
-      <h1
-        className="mr-5 h-[50px] shrink-0 pr-5 text-[24px] leading-[50px] font-medium"
-        style={{
-          borderRight: '1px solid rgba(0,0,0,.3)',
-        }}
-      >
-        {code}
-      </h1>
+      {showCode && (
+        <h1
+          className="mr-5 h-[50px] shrink-0 pr-5 text-[24px] leading-[50px] font-medium"
+          style={{
+            borderRight: '1px solid rgba(0,0,0,.3)',
+          }}
+        >
+          {code}
+        </h1>
+      )}
       <div className="text-sm">
         {unknownReason ||
           (isUnknownReason

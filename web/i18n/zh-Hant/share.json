@@ -15,6 +15,7 @@
   "chat.startChat": "開始對話",
   "chat.unpinnedTitle": "對話列表",
   "chat.viewChatSettings": "查看聊天設定",
+  "common.appOffline": "應用已下線",
   "common.appUnavailable": "應用不可用",
   "common.appUnknownError": "應用不可用",
   "generation.batchFailed.info": "{{num}} 次執行失敗",

@@ -15,6 +15,7 @@
   "chat.startChat": "채팅 시작",
   "chat.unpinnedTitle": "채팅",
   "chat.viewChatSettings": "채팅 설정 보기",
+  "common.appOffline": "앱이 오프라인 상태입니다.",
   "common.appUnavailable": "앱을 사용할 수 없습니다",
   "common.appUnknownError": "앱을 사용할 수 없습니다",
   "generation.batchFailed.info": "{{num}} 회의 실행이 실패했습니다",
