@@ -14,7 +14,6 @@ import {
   getEmbeddedScriptSnippet,
   getWorkflowHiddenStartVariables,
   hasWorkflowStartNode,
-  isAppAccessConfigured,
   isWorkflowLaunchInputSupported,
 } from '../app-card-utils'
 
@@ -195,29 +194,6 @@ describe('app-card-utils', () => {
     })
     expect(missingStartState.missingStartNode).toBe(true)
     expect(missingStartState.runningStatus).toBe(false)
-  })
-
-  it('should require specific access subjects only for the specific access mode', () => {
-    expect(
-      isAppAccessConfigured(
-        { ...baseAppInfo, access_mode: AccessMode.PUBLIC },
-        { groups: [], members: [] },
-      ),
-    ).toBe(true)
-
-    expect(
-      isAppAccessConfigured(
-        { ...baseAppInfo, access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS },
-        { groups: [], members: [] },
-      ),
-    ).toBe(false)
-
-    expect(
-      isAppAccessConfigured(
-        { ...baseAppInfo, access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS },
-        { groups: [{ id: 'group-1' }], members: [] },
-      ),
-    ).toBe(true)
   })
 
   it('should derive operation keys for api and webapp cards', () => {

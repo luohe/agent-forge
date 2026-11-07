@@ -61,8 +61,6 @@ class TestFeatureService:
                     "workspaceLogo": "https://example.com/workspace.png",
                     "favicon": "https://example.com/favicon.ico",
                 },
-                "WebAppAuth": {"allowSso": True, "allowEmailCodeLogin": True, "allowEmailPasswordLogin": False},
-                "SSOEnforcedForWebProtocol": "oidc",
                 "EnableAppDeploy": True,
                 "License": {
                     "status": "active",
@@ -296,7 +294,6 @@ class TestFeatureService:
         # Verify enterprise features
         assert result.enable_app_deploy is True
         assert result.branding.enabled is True
-        assert result.webapp_auth.enabled is True
         assert result.enable_change_email is False
 
         # Verify SSO configuration
@@ -314,12 +311,6 @@ class TestFeatureService:
         assert result.branding.login_page_logo == "https://example.com/logo.png"
         assert result.branding.workspace_logo == "https://example.com/workspace.png"
         assert result.branding.favicon == "https://example.com/favicon.ico"
-
-        # Verify webapp auth configuration
-        assert result.webapp_auth.allow_sso is True
-        assert result.webapp_auth.allow_email_code_login is True
-        assert result.webapp_auth.allow_email_password_login is False
-        assert result.webapp_auth.sso_config.protocol == "oidc"
 
         # Verify license status (public system-features exposes status only; detail lives on get_license)
         assert result.license.status.value == "active"
@@ -469,7 +460,6 @@ class TestFeatureService:
             # Verify basic configuration
             assert result.enable_app_deploy is False
             assert result.branding.enabled is False
-            assert result.webapp_auth.enabled is False
             assert result.enable_change_email is True
 
             # Verify authentication settings from config
@@ -669,7 +659,6 @@ class TestFeatureService:
             # Verify enterprise features are disabled
             assert result.enable_app_deploy is False
             assert result.branding.enabled is False
-            assert result.webapp_auth.enabled is False
             assert result.enable_change_email is True
 
             # Verify authentication settings from config
@@ -859,63 +848,6 @@ class TestFeatureService:
 
         # Verify mock interactions
         mock_external_service_dependencies["billing_service"].get_info.assert_called_once_with(tenant_id)
-
-    def test_get_system_features_edge_case_webapp_auth(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test system features retrieval with edge case webapp auth configuration.
-
-        This test verifies:
-        - Proper handling of webapp auth configuration
-        - Correct enterprise service integration
-        - Proper fallback to default values
-        - Return value correctness and structure
-        """
-        # Arrange: Setup edge case webapp auth mock with proper config
-        with patch("services.feature_service.dify_config") as mock_config:
-            mock_config.DEPLOYMENT_EDITION = DeploymentEdition.ENTERPRISE
-            mock_config.ENTERPRISE_ENABLED = True
-            mock_config.MARKETPLACE_ENABLED = False
-            mock_config.ENABLE_EMAIL_CODE_LOGIN = False
-            mock_config.ENABLE_EMAIL_PASSWORD_LOGIN = True
-            mock_config.ENABLE_SOCIAL_OAUTH_LOGIN = False
-            mock_config.ALLOW_REGISTER = False
-            mock_config.ALLOW_CREATE_WORKSPACE = False
-            mock_config.MAIL_TYPE = "smtp"
-            mock_config.PLUGIN_MAX_PACKAGE_SIZE = 100
-
-            mock_external_service_dependencies["enterprise_service"].get_info.return_value = {
-                "WebAppAuth": {"allowSso": False, "allowEmailCodeLogin": True, "allowEmailPasswordLogin": False}
-            }
-
-            # Act: Execute the method under test
-            result = FeatureService.get_system_features()
-
-        # Assert: Verify the expected outcomes
-        assert result is not None
-        assert isinstance(result, SystemFeatureModel)
-
-        # Verify webapp auth configuration
-        assert result.webapp_auth.allow_sso is False
-        assert result.webapp_auth.allow_email_code_login is True
-        assert result.webapp_auth.allow_email_password_login is False
-        assert result.webapp_auth.sso_config.protocol == ""
-
-        # Verify enterprise features
-        assert result.branding.enabled is True
-        assert result.webapp_auth.enabled is True
-        assert result.enable_change_email is False
-
-        # Verify default values for missing enterprise info
-        assert result.sso_enforced_for_signin is False
-        assert result.sso_enforced_for_signin_protocol == ""
-        assert result.enable_email_code_login is False
-        assert result.enable_email_password_login is True
-        assert result.is_allow_register is False
-
-        # Verify mock interactions
-        mock_external_service_dependencies["enterprise_service"].get_info.assert_called_once()
 
     def test_get_features_edge_case_members_quota(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -1201,7 +1133,7 @@ class TestFeatureService:
             mock_external_service_dependencies["enterprise_service"].get_info.return_value = {
                 "SSOEnforcedForSignin": True,
                 "Branding": {"applicationTitle": "Partial Enterprise"},
-                # Missing WebAppAuth, License, PluginInstallationPermission, etc.
+                # Missing License, PluginInstallationPermission, etc.
             }
 
             # Act: Execute the method under test
@@ -1213,7 +1145,6 @@ class TestFeatureService:
 
         # Verify enterprise features
         assert result.branding.enabled is True
-        assert result.webapp_auth.enabled is True
         assert result.enable_change_email is False
 
         # Verify SSO configuration
@@ -1225,12 +1156,6 @@ class TestFeatureService:
         assert result.branding.login_page_logo == ""
         assert result.branding.workspace_logo == ""
         assert result.branding.favicon == ""
-
-        # Verify default values for missing enterprise info
-        assert result.webapp_auth.allow_sso is False
-        assert result.webapp_auth.allow_email_code_login is False
-        assert result.webapp_auth.allow_email_password_login is False
-        assert result.webapp_auth.sso_config.protocol == ""
 
         # Verify default license status
         assert result.license.status == "none"
@@ -1330,8 +1255,6 @@ class TestFeatureService:
 
             mock_external_service_dependencies["enterprise_service"].get_info.return_value = {
                 "SSOEnforcedForSigninProtocol": "",
-                "SSOEnforcedForWebProtocol": "   ",
-                "WebAppAuth": {"allowSso": True, "allowEmailCodeLogin": False, "allowEmailPasswordLogin": True},
             }
 
             # Act: Execute the method under test
@@ -1343,16 +1266,9 @@ class TestFeatureService:
 
         # Verify edge case protocols
         assert result.sso_enforced_for_signin_protocol == ""
-        assert result.webapp_auth.sso_config.protocol == "   "
-
-        # Verify webapp auth configuration
-        assert result.webapp_auth.allow_sso is True
-        assert result.webapp_auth.allow_email_code_login is False
-        assert result.webapp_auth.allow_email_password_login is True
 
         # Verify enterprise features
         assert result.branding.enabled is True
-        assert result.webapp_auth.enabled is True
         assert result.enable_change_email is False
 
         # Verify mock interactions
@@ -1652,7 +1568,6 @@ class TestFeatureService:
 
         # Verify enterprise features
         assert result.branding.enabled is True
-        assert result.webapp_auth.enabled is True
         assert result.enable_change_email is False
 
         # Verify default values for missing enterprise info
@@ -1830,7 +1745,6 @@ class TestFeatureService:
 
         # Verify enterprise features
         assert result.branding.enabled is True
-        assert result.webapp_auth.enabled is True
         assert result.enable_change_email is False
 
         # Verify default values for missing enterprise info

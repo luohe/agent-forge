@@ -5,7 +5,6 @@ import {
   fetchAppInfo,
   fetchAppMeta,
   fetchAppParams,
-  getAppAccessModeByAppCode,
   getHumanInputForm,
   submitHumanInputForm,
 } from './share'
@@ -19,21 +18,10 @@ type ShareQueryOptions = {
 }
 
 export const shareQueryKeys = {
-  appAccessMode: (code: string | null) => [NAME_SPACE, 'appAccessMode', code] as const,
   appInfo: [NAME_SPACE, 'appInfo'] as const,
   appParams: [NAME_SPACE, 'appParams'] as const,
   appMeta: [NAME_SPACE, 'appMeta'] as const,
   humanInputForm: (token: string) => [NAME_SPACE, 'humanInputForm', token] as const,
-}
-
-export const useGetWebAppAccessModeByCode = (code: string | null) => {
-  return useQuery({
-    queryKey: shareQueryKeys.appAccessMode(code),
-    queryFn: () => getAppAccessModeByAppCode(code!),
-    enabled: !!code,
-    staleTime: 0, // backend change the access mode may cause the logic error. Because /permission API is no cached.
-    gcTime: 0,
-  })
 }
 
 export const useGetWebAppInfo = () => {

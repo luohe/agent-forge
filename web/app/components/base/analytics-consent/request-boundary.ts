@@ -6,8 +6,6 @@ const EXCLUDED_ANALYTICS_PATH_SEGMENTS = [
   '/chatbot',
   '/completion',
   '/workflow',
-  '/webapp-reset-password',
-  '/webapp-signin',
 ] as const
 
 type CloudAnalyticsRequest = {

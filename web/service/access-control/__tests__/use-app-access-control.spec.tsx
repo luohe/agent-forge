@@ -1,6 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { get } from '@/service/base'
-import { getUserCanAccess } from '@/service/share'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import {
   useAppWhiteListSubjects,
@@ -18,10 +17,6 @@ const { mockGetWebAppWhitelistSubjects } = vi.hoisted(() => ({
 vi.mock('@/service/base', () => ({
   get: vi.fn(),
   request: vi.fn(),
-}))
-
-vi.mock('@/service/share', () => ({
-  getUserCanAccess: vi.fn(),
 }))
 
 vi.mock('@/service/client', async (importOriginal) => {
@@ -62,7 +57,6 @@ describe('use-app-access-control', () => {
     mockSystemFeatures.webappAuthEnabled = false
     vi.mocked(get).mockResolvedValue({ groups: [], members: [] })
     mockGetWebAppWhitelistSubjects.mockResolvedValue({ groups: [], members: [] })
-    vi.mocked(getUserCanAccess).mockResolvedValue({ result: true })
   })
 
   // Queries build the enterprise whitelist endpoints from app and filter inputs.
@@ -130,26 +124,13 @@ describe('use-app-access-control', () => {
       })
     })
 
-    it('should return public access when webapp auth is disabled', async () => {
+    it('should always report access granted after webapp auth removal', async () => {
       const { result } = renderHook(() => useGetUserCanAccessApp({ appId: 'app-1' }), {
         wrapper: createWrapper(),
       })
 
       await waitFor(() => {
         expect(result.current.data).toEqual({ result: true })
-      })
-      expect(getUserCanAccess).not.toHaveBeenCalled()
-    })
-
-    it('should call share access check when webapp auth is enabled', async () => {
-      mockSystemFeatures.webappAuthEnabled = true
-
-      renderHook(() => useGetUserCanAccessApp({ appId: 'app-1', isInstalledApp: false }), {
-        wrapper: createWrapper(),
-      })
-
-      await waitFor(() => {
-        expect(getUserCanAccess).toHaveBeenCalledWith('app-1', false)
       })
     })
   })

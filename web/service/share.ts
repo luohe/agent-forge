@@ -2,7 +2,6 @@ import type { IOnCompleted, IOnData, IOnError, IOnMessageReplace } from './base'
 import type { FormData as HumanInputFormData } from '@/app/(humanInputLayout)/form/[token]/form'
 import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig } from '@/app/components/base/chat/types'
-import type { AccessMode } from '@/models/access-control'
 import type { AppData, AppMeta } from '@/models/share'
 import { WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 import {
@@ -17,7 +16,6 @@ import {
   ssePost,
   upload,
 } from './base'
-import { getWebAppAccessToken } from './webapp-auth'
 
 export enum AppSourceType {
   webApp = 'webApp',
@@ -259,23 +257,10 @@ export const fetchAccessToken = async ({
 }) => {
   const headers = new Headers()
   headers.append(WEB_APP_SHARE_CODE_HEADER_NAME, appCode)
-  const accessToken = getWebAppAccessToken()
-  if (accessToken) headers.append('Authorization', `Bearer ${accessToken}`)
   const params = new URLSearchParams()
   if (userId) params.append('user_id', userId)
   const url = `/passport?${params.toString()}`
   return get<{ access_token: string }>(url, { headers }) as Promise<{ access_token: string }>
-}
-
-export const getUserCanAccess = (appId: string, isInstalledApp: boolean) => {
-  if (isInstalledApp)
-    return consoleGet<{ result: boolean }>(`/enterprise/webapp/permission?appId=${appId}`)
-
-  return get<{ result: boolean }>(`/webapp/permission?appId=${appId}`)
-}
-
-export const getAppAccessModeByAppCode = (appCode: string) => {
-  return get<{ accessMode: AccessMode }>(`/webapp/access-mode?appCode=${appCode}`)
 }
 
 export const getHumanInputForm = (token: string) => {

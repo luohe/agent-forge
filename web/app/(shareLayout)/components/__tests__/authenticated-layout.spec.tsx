@@ -9,29 +9,12 @@ type QueryState<TData> = {
   isFetching: boolean
 }
 
-type UserCanAccessApp = {
-  result: boolean
-}
-
-const updateAppInfo = vi.fn()
-const updateAppParams = vi.fn()
-const updateWebAppMeta = vi.fn()
-const updateUserCanAccessApp = vi.fn()
-
-const mockWebAppState = {
-  shareCode: 'share-code',
-  updateAppInfo,
-  updateAppParams,
-  updateWebAppMeta,
-  updateUserCanAccessApp,
-}
-
 const appInfoQueryState: QueryState<AppData> = {
   data: {
     app_id: 'app-id',
     custom_config: null,
     site: {
-      title: 'Workflow App',
+      title: 'Agent App',
     },
   },
   error: null,
@@ -57,40 +40,10 @@ const appMetaQueryState: QueryState<AppMeta> = {
   isFetching: false,
 }
 
-const userCanAccessAppQueryState: QueryState<UserCanAccessApp> = {
-  data: {
-    result: true,
-  },
-  error: null,
-  isLoading: false,
-  isFetching: false,
-}
-
-vi.mock('@/context/web-app-context', () => ({
-  useWebAppStore: (selector: (state: typeof mockWebAppState) => unknown) =>
-    selector(mockWebAppState),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/workflow/share-code',
-  useRouter: () => ({
-    replace: vi.fn(),
-  }),
-  useSearchParams: () => new URLSearchParams(),
-}))
-
 vi.mock('@/service/use-share', () => ({
   useGetWebAppInfo: () => appInfoQueryState,
   useGetWebAppParams: () => appParamsQueryState,
   useGetWebAppMeta: () => appMetaQueryState,
-}))
-
-vi.mock('@/service/access-control/use-app-access-control', () => ({
-  useGetUserCanAccessApp: () => userCanAccessAppQueryState,
-}))
-
-vi.mock('@/service/webapp-auth', () => ({
-  webAppLogout: vi.fn(),
 }))
 
 const resetQueryStates = () => {
@@ -98,7 +51,7 @@ const resetQueryStates = () => {
     app_id: 'app-id',
     custom_config: null,
     site: {
-      title: 'Workflow App',
+      title: 'Agent App',
     },
   }
   appInfoQueryState.error = null
@@ -118,47 +71,46 @@ const resetQueryStates = () => {
   appMetaQueryState.error = null
   appMetaQueryState.isLoading = false
   appMetaQueryState.isFetching = false
-
-  userCanAccessAppQueryState.data = {
-    result: true,
-  }
-  userCanAccessAppQueryState.error = null
-  userCanAccessAppQueryState.isLoading = false
-  userCanAccessAppQueryState.isFetching = false
 }
 
 const renderLayout = () =>
   render(
     <AuthenticatedLayout>
-      <div>Workflow form content</div>
+      <div>Session chat content</div>
     </AuthenticatedLayout>,
   )
 
 describe('AuthenticatedLayout', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
     resetQueryStates()
   })
 
-  describe('Loading State', () => {
-    it('should keep children mounted when existing app config is background refetching', () => {
-      appInfoQueryState.isFetching = true
-      appParamsQueryState.isFetching = true
-      appMetaQueryState.isFetching = true
+  it('should keep children mounted when existing app config is background refetching', () => {
+    appInfoQueryState.isFetching = true
+    appParamsQueryState.isFetching = true
+    appMetaQueryState.isFetching = true
 
-      renderLayout()
+    renderLayout()
 
-      expect(screen.getByText('Workflow form content')).toBeInTheDocument()
-    })
+    expect(screen.getByText('Session chat content')).toBeInTheDocument()
+  })
 
-    it('should hide children while initial app config is loading', () => {
-      appInfoQueryState.data = undefined
-      appInfoQueryState.isLoading = true
-      appInfoQueryState.isFetching = true
+  it('should hide children while initial app config is loading', () => {
+    appInfoQueryState.data = undefined
+    appInfoQueryState.isLoading = true
+    appInfoQueryState.isFetching = true
 
-      renderLayout()
+    renderLayout()
 
-      expect(screen.queryByText('Workflow form content')).not.toBeInTheDocument()
-    })
+    expect(screen.queryByText('Session chat content')).not.toBeInTheDocument()
+  })
+
+  it('should show the app unavailable state when app info fails to load', () => {
+    appInfoQueryState.data = undefined
+    appInfoQueryState.error = new Error('site fetch failed')
+
+    renderLayout()
+
+    expect(screen.queryByText('Session chat content')).not.toBeInTheDocument()
   })
 })

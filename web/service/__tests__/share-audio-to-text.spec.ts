@@ -14,10 +14,6 @@ vi.mock('../base', () => ({
   upload: vi.fn(),
 }))
 
-vi.mock('../webapp-auth', () => ({
-  getWebAppAccessToken: vi.fn(),
-}))
-
 describe('audioToText', () => {
   beforeEach(() => {
     vi.clearAllMocks()

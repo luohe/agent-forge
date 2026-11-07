@@ -1,9 +1,7 @@
 import type { AccessControlGroup, Subject } from '@/models/access-control'
-import { useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { get } from '../base'
 import { consoleQuery } from '../client'
-import { getUserCanAccess } from '../share'
 
 const NAME_SPACE = 'access-control'
 
@@ -78,6 +76,8 @@ export const useSearchForWhiteListCandidates = (
   })
 }
 
+// 保留给 app-publisher（orchestration-frontend 批次整删前过渡用）。
+// webapp 访问鉴权已下线，后端无对应权限接口，统一返回可访问。
 export const useGetUserCanAccessApp = ({
   appId,
   isInstalledApp = true,
@@ -87,14 +87,9 @@ export const useGetUserCanAccessApp = ({
   isInstalledApp?: boolean
   enabled?: boolean
 }) => {
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const webappAuthEnabled = systemFeatures.webapp_auth.enabled
   return useQuery({
-    queryKey: [NAME_SPACE, 'user-can-access-app', appId, webappAuthEnabled, isInstalledApp],
-    queryFn: () => {
-      if (webappAuthEnabled) return getUserCanAccess(appId!, isInstalledApp)
-      else return { result: true }
-    },
+    queryKey: [NAME_SPACE, 'user-can-access-app', appId, isInstalledApp],
+    queryFn: () => ({ result: true }),
     enabled: enabled !== undefined ? enabled : !!appId,
     staleTime: 0,
     gcTime: 0,

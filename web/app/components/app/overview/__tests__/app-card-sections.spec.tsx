@@ -1,12 +1,9 @@
 import type { FormEvent } from 'react'
-import type { AppDetailResponse } from '@/models/app'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { InputVarType } from '@/app/components/workflow-shared/types'
-import { AccessMode } from '@/models/access-control'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { AppModeEnum } from '@/types/app'
 import {
-  AppCardAccessControlSection,
   AppCardDialogs,
   AppCardOperations,
   AppCardUrlSection,
@@ -25,30 +22,6 @@ vi.mock('../embedded', () => ({
 vi.mock('../customize', () => ({
   default: () => <div data-testid="customize-modal" />,
 }))
-
-vi.mock('../../app-access-control', () => {
-  const MockAccessControl = ({
-    onClose,
-    onConfirm,
-  }: {
-    onClose: () => void
-    onConfirm: () => void
-  }) => (
-    <div data-testid="access-control">
-      <button type="button" onClick={onClose}>
-        close-access
-      </button>
-      <button type="button" onClick={onConfirm}>
-        confirm-access
-      </button>
-    </div>
-  )
-
-  return {
-    default: MockAccessControl,
-    AccessControl: MockAccessControl,
-  }
-})
 
 describe('app-card-sections', () => {
   const t = withSelectorKey((key: string) => key)
@@ -77,25 +50,6 @@ describe('app-card-sections', () => {
       disabled: false,
       label: 'overview.appInfo.settings.entry',
     })
-  })
-
-  it('should render the access-control section and call onClick', () => {
-    const onClick = vi.fn()
-    render(
-      <AppCardAccessControlSection
-        t={t as never}
-        appDetail={{ access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS } as AppDetailResponse}
-        isAppAccessSet={false}
-        onClick={onClick}
-      />,
-    )
-
-    fireEvent.click(screen.getByText(/(?:^|\.)publishApp\.notSet(?=$|:)/))
-
-    expect(
-      screen.getByText(/(?:^|\.)accessControlDialog\.accessItems\.specific(?=$|:)/),
-    ).toBeInTheDocument()
-    expect(onClick).toHaveBeenCalledTimes(1)
   })
 
   it('should render operation buttons and execute enabled actions', () => {
@@ -307,21 +261,16 @@ describe('app-card-sections', () => {
         showSettingsModal
         showEmbedded
         showCustomizeModal
-        showAccessControl
-        appDetail={{ id: 'app-1', access_mode: AccessMode.PUBLIC } as AppDetailResponse}
         onCloseSettings={vi.fn()}
         onCloseEmbedded={vi.fn()}
         onCloseCustomize={vi.fn()}
-        onCloseAccessControl={vi.fn()}
         onSaveSiteConfig={vi.fn()}
-        onConfirmAccessControl={vi.fn()}
       />,
     )
 
     expect(screen.getByTestId('settings-modal')).toBeInTheDocument()
     expect(screen.getByTestId('embedded-modal')).toBeInTheDocument()
     expect(screen.getByTestId('customize-modal')).toBeInTheDocument()
-    expect(screen.getByTestId('access-control')).toBeInTheDocument()
   })
 
   it('should return null for AppCardDialogs when not an app', () => {
@@ -333,14 +282,10 @@ describe('app-card-sections', () => {
         showSettingsModal={false}
         showEmbedded={false}
         showCustomizeModal={false}
-        showAccessControl={false}
-        appDetail={null}
         onCloseSettings={vi.fn()}
         onCloseEmbedded={vi.fn()}
         onCloseCustomize={vi.fn()}
-        onCloseAccessControl={vi.fn()}
         onSaveSiteConfig={vi.fn()}
-        onConfirmAccessControl={vi.fn()}
       />,
     )
 
