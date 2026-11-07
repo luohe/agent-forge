@@ -1,6 +1,15 @@
 import type { AppDetailResponse } from '@/models/app'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { renderWithAccountProfile as render } from '@/test/console/account-profile'
+import type { ReactElement } from 'react'
+import { fireEvent, render as renderRTL, screen, waitFor } from '@testing-library/react'
+import { createAccountProfileQueryClient } from '@/test/console/account-profile'
+import { createQueryClientWrapper } from '@/test/console/query-client'
+import { ensureWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
+
+const render = (ui: ReactElement) => {
+  const queryClient = createAccountProfileQueryClient()
+  ensureWorkspacePermissionsQuery(queryClient)
+  return renderRTL(ui, { wrapper: createQueryClientWrapper(queryClient) })
+}
 import { AppModeEnum } from '@/types/app'
 import { AppACLPermission } from '@/utils/permission'
 import TriggerCard from '../trigger-card'
@@ -96,6 +105,13 @@ vi.mock('@/service/use-triggers', () => ({
 
 vi.mock('@/utils', () => ({
   canFindTool: () => false,
+  asyncRunSafe: async <T,>(fn: Promise<T>): Promise<[Error] | [null, T]> => {
+    try {
+      return [null, await fn]
+    } catch (e: any) {
+      return [e || new Error('unknown error')]
+    }
+  },
 }))
 
 vi.mock('@/utils/timezone', async (importOriginal) => {
@@ -514,6 +530,10 @@ describe('TriggerCard', () => {
       const cronInput = screen.getByPlaceholderText('0 0 * * *')
       fireEvent.change(cronInput, { target: { value: '0 12 * * *' } })
 
+      fireEvent.change(screen.getByPlaceholderText(/promptPlaceholder/), {
+        target: { value: 'run daily check' },
+      })
+
       fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
 
       await waitFor(() => {
@@ -534,7 +554,10 @@ describe('TriggerCard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.createSchedule/ }))
 
-      // Defaults to visual mode + daily frequency; submit without further changes.
+      // Defaults to visual mode + daily frequency; fill the required prompt and submit.
+      fireEvent.change(screen.getByPlaceholderText(/promptPlaceholder/), {
+        target: { value: 'run daily check' },
+      })
       fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
 
       await waitFor(() => {
@@ -576,6 +599,10 @@ describe('TriggerCard', () => {
 
       const cronInput = screen.getByPlaceholderText('0 0 * * *')
       fireEvent.change(cronInput, { target: { value: '0 0 * * *' } })
+
+      fireEvent.change(screen.getByPlaceholderText(/promptPlaceholder/), {
+        target: { value: 'run daily check' },
+      })
 
       fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
 
@@ -633,8 +660,16 @@ describe('TriggerCard', () => {
         screen.getByRole('button', { name: /overview\.triggerInfo\.generateWebhook/ }),
       )
 
+      // The generate flow opens a webhook form dialog; fill the required prompt and save.
+      fireEvent.change(screen.getByPlaceholderText(/promptPlaceholder/), {
+        target: { value: 'handle incoming events' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
+
       await waitFor(() => {
-        expect(mockCreateWebhook).toHaveBeenCalledWith({ appId: 'test-app-id' })
+        expect(mockCreateWebhook).toHaveBeenCalledWith(
+          expect.objectContaining({ appId: 'test-app-id' }),
+        )
         expect(mockInvalidateAppTriggers).toHaveBeenCalledWith('test-app-id')
       })
     })
