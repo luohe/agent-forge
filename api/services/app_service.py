@@ -42,8 +42,6 @@ from models.model import App, AppMode, AppModelConfig, IconType, Site, load_anno
 from models.tools import ApiToolProvider
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
-from services.enterprise.enterprise_service import EnterpriseService
-from services.feature_service import FeatureService
 from services.openapi.visibility import apply_openapi_gate, is_openapi_visible
 from services.tag_service import TagService
 from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
@@ -659,10 +657,6 @@ class AppService:
             app.id,
         )
 
-        if FeatureService.get_system_features().webapp_auth.enabled:
-            # update web app setting as private
-            EnterpriseService.WebAppAuth.update_app_access_mode(app.id, "private")
-
         if dify_config.BILLING_ENABLED:
             BillingService.clean_billing_info_cache(app.tenant_id)
 
@@ -983,10 +977,6 @@ class AppService:
 
         session.delete(app)
         session.commit()
-
-        # clean up web app settings
-        if FeatureService.get_system_features().webapp_auth.enabled:
-            EnterpriseService.WebAppAuth.cleanup_webapp(app.id)
 
         if dify_config.BILLING_ENABLED:
             BillingService.clean_billing_info_cache(app.tenant_id)

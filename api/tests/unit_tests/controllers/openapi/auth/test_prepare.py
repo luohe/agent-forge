@@ -10,7 +10,6 @@ from controllers.openapi.auth.data import AuthData, ExternalIdentity
 from controllers.openapi.auth.prepare import (
     load_account,
     load_app,
-    load_app_access_mode,
     load_tenant,
     load_tenant_from_request,
     load_workspace_role,
@@ -186,40 +185,6 @@ def test_resolve_external_user_raises_unauthorized_when_context_missing():
     data = _make_auth_data(tenant=None, app=MagicMock(), external_identity=ExternalIdentity(email="u@s.com"))
     with pytest.raises(Unauthorized):
         resolve_external_user(data)
-
-
-def test_load_app_access_mode_writes_mode():
-    from services.enterprise.enterprise_service import WebAppAccessMode
-
-    app = MagicMock()
-    app.id = "app-1"
-    settings = MagicMock()
-    settings.access_mode = "public"
-    data = _make_auth_data(app=app)
-    with patch(
-        "controllers.openapi.auth.prepare.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-        return_value=settings,
-    ):
-        load_app_access_mode(data)
-    assert data.app_access_mode == WebAppAccessMode.PUBLIC
-
-
-def test_load_app_access_mode_writes_none_when_value_error():
-    app = MagicMock()
-    app.id = "app-1"
-    data = _make_auth_data(app=app)
-    with patch(
-        "controllers.openapi.auth.prepare.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-        side_effect=ValueError("No data found."),
-    ):
-        load_app_access_mode(data)
-    assert data.app_access_mode is None
-
-
-def test_load_app_access_mode_no_op_when_app_missing():
-    data = _make_auth_data()
-    load_app_access_mode(data)
-    assert data.app_access_mode is None
 
 
 @pytest.fixture

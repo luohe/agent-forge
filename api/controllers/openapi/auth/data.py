@@ -12,7 +12,6 @@ from enums.deployment_edition import DeploymentEdition
 from libs.oauth_bearer import Scope, TokenType
 from models.account import Account, Tenant, TenantAccountRole
 from models.model import App, EndUser
-from services.enterprise.enterprise_service import WebAppAccessMode
 
 
 class Edition(StrEnum):
@@ -78,7 +77,6 @@ class AuthData(BaseModel):
 
     app: App | None = None
     tenant: Tenant | None = None
-    app_access_mode: WebAppAccessMode | None = None
 
     tenant_role: TenantAccountRole | None = None
 

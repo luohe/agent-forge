@@ -81,14 +81,6 @@ class AppListResponse(BaseModel):
     data: list[AppListRow]
 
 
-class PermittedExternalAppsListResponse(BaseModel):
-    page: int
-    limit: int
-    total: int
-    has_more: bool
-    data: list[AppListRow]
-
-
 class AppInfo(BaseModel):
     id: str
     name: str
@@ -331,17 +323,6 @@ class DeviceLookupQuery(BaseModel):
 
 class DeviceMutateRequest(BaseModel):
     user_code: str
-
-
-class PermittedExternalAppsListQuery(BaseModel):
-    """Strict (extra='forbid')."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    page: int = Field(1, ge=1)
-    limit: int = Field(20, ge=1, le=MAX_PAGE_LIMIT)
-    mode: SupportedAppType | None = None
-    name: str | None = Field(None, max_length=200)
 
 
 _EMAIL_FIELD = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")

@@ -64,7 +64,6 @@ from services.agent_roster_service import (
 )
 from services.app_service import AppService, CreateAppParams
 from services.enterprise import rbac_service as enterprise_rbac_service
-from services.feature_service import FeatureService
 from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
@@ -347,7 +346,6 @@ class RosterAgentListApi(Resource):
                 session=session,
                 permission_keys=permission_keys_map.get(app_id, []),
             )
-            response["access_mode"] = "private" if FeatureService.get_system_features().webapp_auth.enabled else None
             response["max_active_requests"] = app.max_active_requests
             response["api_base_url"] = app.api_base_url
 

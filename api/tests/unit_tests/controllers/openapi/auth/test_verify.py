@@ -7,10 +7,8 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.openapi.auth.data import AuthData, RBACRequirement
 from controllers.openapi.auth.verify import (
-    check_acl,
     check_app_access,
     check_app_api_enabled,
-    check_private_app_permission,
     check_rbac_permission,
     check_scope,
     check_workspace_member,
@@ -21,7 +19,6 @@ from core.rbac import RBACPermission, RBACResourceScope
 from libs.oauth_bearer import Scope, TokenType
 from models.account import Tenant, TenantAccountRole
 from models.model import App
-from services.enterprise.enterprise_service import WebAppAccessMode
 
 
 def _data(**kwargs) -> AuthData:
@@ -136,62 +133,6 @@ def test_check_rbac_enforces_for_account_caller():
         resource_required=True,
         path_args={"app_id": "app-1"},
     )
-
-
-def test_check_acl_raises_when_app_or_mode_missing():
-    with pytest.raises(Forbidden):
-        check_acl(_data(app=None, app_access_mode=None))
-
-
-def test_check_acl_account_allowed_for_public():
-    app = MagicMock(spec=App)
-    data = _data(token_type=TokenType.OAUTH_ACCOUNT, app=app, app_access_mode=WebAppAccessMode.PUBLIC)
-    check_acl(data)
-
-
-def test_check_acl_external_sso_blocked_for_private():
-    app = MagicMock(spec=App)
-    data = _data(
-        token_type=TokenType.OAUTH_EXTERNAL_SSO,
-        app=app,
-        app_access_mode=WebAppAccessMode.PRIVATE,
-    )
-    with pytest.raises(Forbidden, match="subject_not_allowed_for_access_mode"):
-        check_acl(data)
-
-
-def test_check_acl_external_sso_allowed_for_sso_verified():
-    app = MagicMock(spec=App)
-    data = _data(
-        token_type=TokenType.OAUTH_EXTERNAL_SSO,
-        app=app,
-        app_access_mode=WebAppAccessMode.SSO_VERIFIED,
-    )
-    check_acl(data)
-
-
-def test_check_private_app_permission_raises_when_app_none():
-    with pytest.raises(Forbidden):
-        check_private_app_permission(_data(app=None))
-
-
-def test_check_private_app_permission_raises_when_user_not_allowed():
-    app = MagicMock(spec=App)
-    app.id = "app-1"
-    data = _data(account_id=uuid.uuid4(), app=app)
-    target = "controllers.openapi.auth.verify.EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp"
-    with patch(target, return_value=False):
-        with pytest.raises(Forbidden, match="user_not_allowed_for_private_app"):
-            check_private_app_permission(data)
-
-
-def test_check_private_app_permission_passes_when_allowed():
-    app = MagicMock(spec=App)
-    app.id = "app-1"
-    data = _data(account_id=uuid.uuid4(), app=app)
-    target = "controllers.openapi.auth.verify.EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp"
-    with patch(target, return_value=True):
-        check_private_app_permission(data)
 
 
 # --- check_workspace_mismatch ---

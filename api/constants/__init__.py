@@ -71,7 +71,6 @@ COOKIE_NAME_REFRESH_TOKEN = "refresh_token"
 COOKIE_NAME_CSRF_TOKEN = "csrf_token"
 
 # webapp
-COOKIE_NAME_WEBAPP_ACCESS_TOKEN = "webapp_access_token"
 COOKIE_NAME_PASSPORT = "passport"
 
 HEADER_NAME_CSRF_TOKEN = "X-CSRF-Token"

@@ -24,8 +24,6 @@ from controllers.web.error import (
     ProviderQuotaExceededError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
-    WebAppAuthAccessDeniedError,
-    WebAppAuthRequiredError,
     WebFormRateLimitExceededError,
 )
 
@@ -47,8 +45,6 @@ _ERROR_SPECS: list[tuple[type, str, int]] = [
     (UnsupportedAudioTypeError, "unsupported_audio_type", 415),
     (ProviderNotSupportSpeechToTextError, "provider_not_support_speech_to_text", 400),
     (SpeechToTextDisabledError, "speech_to_text_disabled", 400),
-    (WebAppAuthRequiredError, "web_sso_auth_required", 401),
-    (WebAppAuthAccessDeniedError, "web_app_access_denied", 401),
     (InvokeRateLimitError, "rate_limit_error", 429),
     (WebFormRateLimitExceededError, "web_form_rate_limit_exceeded", 429),
     (NotFoundError, "not_found", 404),
