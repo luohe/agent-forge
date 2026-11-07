@@ -18,6 +18,7 @@ web_ns = Namespace("web", description="Web application API operations", path="/"
 from . import (
     agent_sessions,
     agent_workspace,
+    app,
     feature,
     files,
     passport,
