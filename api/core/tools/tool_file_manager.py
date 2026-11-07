@@ -18,7 +18,6 @@ from core.file import remote_fetcher
 from core.workflow.file_reference import build_file_reference
 from extensions.ext_storage import storage
 from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
-from models.model import MessageFile
 from models.tools import ToolFile
 
 logger = logging.getLogger(__name__)
@@ -155,38 +154,6 @@ class ToolFileManager:
         """
         with session_factory.create_session() as session:
             tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == id).limit(1))
-
-        if not tool_file:
-            return None
-
-        blob = storage.load_once(tool_file.file_key)
-
-        return blob, tool_file.mimetype
-
-    def get_file_binary_by_message_file_id(self, id: str) -> tuple[bytes, str] | None:
-        """
-        get file binary
-
-        :param id: the id of the file
-
-        :return: the binary of the file, mime type
-        """
-        with session_factory.create_session() as session:
-            message_file: MessageFile | None = session.scalar(select(MessageFile).where(MessageFile.id == id).limit(1))
-
-            # Check if message_file is not None
-            if message_file is not None:
-                # get tool file id
-                if message_file.url is not None:
-                    tool_file_id = message_file.url.split("/")[-1]
-                    # trim extension
-                    tool_file_id = tool_file_id.split(".")[0]
-                else:
-                    tool_file_id = None
-            else:
-                tool_file_id = None
-
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
 
         if not tool_file:
             return None

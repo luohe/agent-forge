@@ -17,17 +17,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.tools.tool_file_manager as tool_file_manager_module
 from core.tools.tool_file_manager import ToolFileManager
-from graphon.file import FileTransferMethod, FileType
+from graphon.file import FileTransferMethod
 from models.base import TypeBase
-from models.enums import CreatorUserRole
-from models.model import MessageFile
 from models.tools import ToolFile
 
 
 @pytest.fixture
 def sqlite_tool_file_session(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> Iterator[Session]:
     """Bind manager-owned sessions to SQLite and expose a setup/assertion session."""
-    TypeBase.metadata.create_all(sqlite_engine, tables=[ToolFile.__table__, MessageFile.__table__])
+    TypeBase.metadata.create_all(sqlite_engine, tables=[ToolFile.__table__])
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     monkeypatch.setattr(tool_file_manager_module.session_factory, "create_session", factory)
     with factory() as session:
@@ -44,17 +42,6 @@ def _tool_file(*, file_key: str = "k1", mimetype: str = "text/plain", name: str 
         original_url=None,
         name=name,
         size=12,
-    )
-
-
-def _message_file(*, url: str | None) -> MessageFile:
-    return MessageFile(
-        message_id=str(uuid4()),
-        type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.TOOL_FILE,
-        created_by_role=CreatorUserRole.ACCOUNT,
-        created_by=str(uuid4()),
-        url=url,
     )
 
 
@@ -190,36 +177,6 @@ def test_get_file_binary_returns_bytes_when_found(sqlite_tool_file_session: Sess
 
     assert result == (b"hello", "text/plain")
     storage.load_once.assert_called_once_with("k1")
-
-
-def test_get_file_binary_by_message_file_id_when_messagefile_missing(
-    sqlite_tool_file_session: Session,
-) -> None:
-    assert ToolFileManager().get_file_binary_by_message_file_id(str(uuid4())) is None
-
-
-def test_get_file_binary_by_message_file_id_when_url_is_none(sqlite_tool_file_session: Session) -> None:
-    message_file = _message_file(url=None)
-    sqlite_tool_file_session.add(message_file)
-    sqlite_tool_file_session.commit()
-
-    assert ToolFileManager().get_file_binary_by_message_file_id(message_file.id) is None
-
-
-def test_get_file_binary_by_message_file_id_returns_bytes_when_found(
-    sqlite_tool_file_session: Session,
-) -> None:
-    tool_file = _tool_file(file_key="k2", mimetype="image/png", name="image.png")
-    message_file = _message_file(url=f"https://x/files/tools/{tool_file.id}.png")
-    sqlite_tool_file_session.add_all([tool_file, message_file])
-    sqlite_tool_file_session.commit()
-
-    with patch("core.tools.tool_file_manager.storage") as storage:
-        storage.load_once.return_value = b"img"
-        result = ToolFileManager().get_file_binary_by_message_file_id(message_file.id)
-
-    assert result == (b"img", "image/png")
-    storage.load_once.assert_called_once_with("k2")
 
 
 def test_get_file_generator_returns_none_when_toolfile_missing(sqlite_tool_file_session: Session) -> None:

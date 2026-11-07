@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 import sqlalchemy as sa
-from deprecated import deprecated
 from sqlalchemy import String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -369,48 +368,6 @@ class ToolModelInvoke(TypeBase):
         onupdate=func.current_timestamp(),
         init=False,
     )
-
-
-@deprecated
-class ToolConversationVariables(TypeBase):
-    """
-    store the conversation variables from tool invoke
-    """
-
-    __tablename__ = "tool_conversation_variables"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="tool_conversation_variables_pkey"),
-        # add index for user_id and conversation_id
-        sa.Index("user_id_idx", "user_id"),
-        sa.Index("conversation_id_idx", "conversation_id"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    # conversation user id
-    user_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # tenant id
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # conversation id
-    conversation_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    # variables pool
-    variables_str: Mapped[str] = mapped_column(LongText, nullable=False)
-
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-    @property
-    def variables(self):
-        return json.loads(self.variables_str)
 
 
 class ToolFile(TypeBase):

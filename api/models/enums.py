@@ -28,16 +28,6 @@ class DraftVariableType(StrEnum):
     CONVERSATION = "conversation"
 
 
-class MessageStatus(StrEnum):
-    """
-    Message Status Enum
-    """
-
-    NORMAL = "normal"
-    PAUSED = "paused"
-    ERROR = "error"
-
-
 class ExecutionOffLoadType(StrEnum):
     INPUTS = "inputs"
     PROCESS_DATA = "process_data"
@@ -98,12 +88,6 @@ class AppMCPServerStatus(StrEnum):
     INACTIVE = "inactive"
 
 
-class ConversationStatus(StrEnum):
-    """Conversation Status Enum"""
-
-    NORMAL = "normal"
-
-
 class DataSourceType(StrEnum):
     """Data Source Type for Dataset and Document"""
 
@@ -144,20 +128,6 @@ class DocumentCreatedFrom(StrEnum):
     RAG_PIPELINE = "rag-pipeline"
 
 
-class ConversationFromSource(StrEnum):
-    """Conversation / Message from_source"""
-
-    API = "api"
-    CONSOLE = "console"
-
-
-class FeedbackFromSource(StrEnum):
-    """MessageFeedback from_source"""
-
-    USER = "user"
-    ADMIN = "admin"
-
-
 class CustomizeTokenStrategy(StrEnum):
     """Site token customization strategy"""
 
@@ -165,13 +135,6 @@ class CustomizeTokenStrategy(StrEnum):
     ALLOW = "allow"
     NOT_ALLOW = "not_allow"
     UUID = "uuid"
-
-
-class FeedbackRating(StrEnum):
-    """MessageFeedback rating"""
-
-    LIKE = "like"
-    DISLIKE = "dislike"
 
 
 class InvokeFrom(StrEnum):
@@ -302,13 +265,6 @@ class TidbAuthBindingStatus(StrEnum):
     ACTIVE = "ACTIVE"
 
 
-class MessageFileBelongsTo(StrEnum):
-    """MessageFile belongs_to"""
-
-    USER = "user"
-    ASSISTANT = "assistant"
-
-
 class CredentialSourceType(StrEnum):
     """Load balancing credential source type"""
 
@@ -333,12 +289,6 @@ class SummaryStatus(StrEnum):
     COMPLETED = "completed"
     ERROR = "error"
     TIMEOUT = "timeout"
-
-
-class MessageChainType(StrEnum):
-    """Message chain type"""
-
-    SYSTEM = "system"
 
 
 class PromptType(StrEnum):

@@ -125,7 +125,6 @@ register_enum_models(openapi_ns, OpenApiErrorCode)
 from . import (
     _meta,
     account,
-    app_run,
     apps,
     files,
     index,
@@ -139,7 +138,6 @@ from . import (
 __all__ = [
     "_meta",
     "account",
-    "app_run",
     "apps",
     "files",
     "index",

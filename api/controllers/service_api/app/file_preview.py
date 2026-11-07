@@ -5,7 +5,6 @@ from uuid import UUID
 from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.file_response import enforce_download_for_html
@@ -19,7 +18,7 @@ from controllers.service_api.schema import binary_response
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from extensions.ext_database import db
 from extensions.ext_storage import storage
-from models.model import App, EndUser, Message, MessageFile, UploadFile
+from models.model import App, EndUser, UploadFile
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +108,7 @@ class FilePreviewApi(Resource):
         Preview/Download a file that was uploaded via Service API.
 
         Provides secure file preview/download functionality.
-        Files can only be accessed if they belong to messages within the requesting app's context.
+        Files can only be accessed within the requesting app's tenant boundary.
         """
         file_id_str = str(file_id)
 
@@ -117,7 +116,7 @@ class FilePreviewApi(Resource):
         args = FilePreviewQuery.model_validate(request.args.to_dict())
 
         # Validate file ownership and get file objects
-        _, upload_file = self._validate_file_ownership(file_id_str, app_model.id)
+        upload_file = self._validate_file_ownership(file_id_str, app_model)
 
         # Get file content generator
         try:
@@ -130,58 +129,39 @@ class FilePreviewApi(Resource):
 
         return response
 
-    def _validate_file_ownership(self, file_id: str, app_id: str) -> tuple[MessageFile, UploadFile]:
+    def _validate_file_ownership(self, file_id: str, app_model: App) -> UploadFile:
         """
-        Validate that the file belongs to a message within the requesting app's context
+        Validate that the upload file falls within the requesting app's tenant boundary.
 
-        Security validations performed:
-        1. File exists in MessageFile table (was used in a conversation)
-        2. Message belongs to the requesting app
-        3. UploadFile record exists and is accessible
-        4. File tenant matches app tenant (additional security layer)
+        The legacy message-based ownership check was removed together with the
+        conversation chain; the Service API key already grants full trust scope
+        over the owning tenant, so tenant isolation is the enforced boundary.
 
         Args:
             file_id: UUID of the file to validate
-            app_id: UUID of the requesting app
+            app_model: The requesting app
 
         Returns:
-            Tuple of (MessageFile, UploadFile) if validation passes
+            UploadFile if validation passes
 
         Raises:
-            FileNotFoundError: File or related records not found
-            FileAccessDeniedError: File does not belong to the app's context
+            FileNotFoundError: File not found
+            FileAccessDeniedError: File does not belong to the requesting tenant
         """
         try:
             # Input validation
-            if not file_id or not app_id:
+            if not file_id or not app_model.id:
                 raise FileAccessDeniedError("Invalid file or app identifier")
 
-            # First, find the MessageFile that references this upload file
-            message_file = db.session.scalar(select(MessageFile).where(MessageFile.upload_file_id == file_id).limit(1))
-
-            if not message_file:
-                raise FileNotFoundError("File not found in message context")
-
-            # Get the message and verify it belongs to the requesting app
-            message = db.session.scalar(
-                select(Message).where(Message.id == message_file.message_id, Message.app_id == app_id).limit(1)
-            )
-
-            if not message:
-                raise FileAccessDeniedError("File access denied: not owned by requesting app")
-
-            # Get the actual upload file record
             upload_file = db.session.get(UploadFile, file_id)
-
             if not upload_file:
                 raise FileNotFoundError("Upload file record not found")
 
-            # Additional security: verify tenant isolation
-            app = db.session.get(App, app_id)
-            if app and upload_file.tenant_id != app.tenant_id:
+            # Tenant isolation boundary
+            if upload_file.tenant_id != app_model.tenant_id:
                 raise FileAccessDeniedError("File access denied: tenant mismatch")
 
-            return message_file, upload_file
+            return upload_file
 
         except (FileNotFoundError, FileAccessDeniedError):
             # Re-raise our custom exceptions
@@ -190,7 +170,7 @@ class FilePreviewApi(Resource):
             # Log unexpected errors for debugging
             logger.exception(
                 "Unexpected error during file ownership validation",
-                extra={"file_id": file_id, "app_id": app_id, "error": str(e)},
+                extra={"file_id": file_id, "app_id": app_model.id, "error": str(e)},
             )
             raise FileAccessDeniedError("File access validation failed")
 

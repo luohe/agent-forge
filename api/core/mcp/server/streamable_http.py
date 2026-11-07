@@ -1,17 +1,12 @@
-import json
 import logging
-from collections.abc import Mapping
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, TypedDict, cast
 
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from core.mcp import types as mcp_types
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.model import App, AppMCPServer, AppMode, EndUser
-from services.app_generate_service import AppGenerateService
 
 logger = logging.getLogger(__name__)
 
@@ -52,18 +47,13 @@ class ToolParameterSchemaDict(TypedDict):
     required: list[str]
 
 
-class ToolArgumentsDict(TypedDict):
-    query: NotRequired[str]
-    inputs: dict[str, Any]
-
-
 def handle_mcp_request(
-    session: Session,
+    session: Session,  # noqa: ARG001 - kept for call-site compatibility; tool invocation is decommissioned
     app: App,
     request: mcp_types.ClientRequest,
     user_input_form: list[VariableEntity],
     mcp_server: AppMCPServer,
-    end_user: EndUser | None = None,
+    end_user: EndUser | None = None,  # noqa: ARG001 - same compatibility reason as `session`
     request_id: int | str = 1,
     protocol_version: str = mcp_types.DEFAULT_NEGOTIATED_VERSION,
 ) -> mcp_types.JSONRPCResponse | mcp_types.JSONRPCError:
@@ -123,8 +113,11 @@ def handle_mcp_request(
                     )
                 )
             case mcp_types.CallToolRequest():
-                return create_success_response(
-                    handle_call_tool(session, app, request, user_input_form, end_user, protocol_version)
+                # Legacy app invocation pipeline (AppGenerateService) has been decommissioned;
+                # apps can no longer be executed through MCP tool calls.
+                return create_error_response(
+                    mcp_types.INTERNAL_ERROR,
+                    "Tool call unavailable: legacy app invocation pipeline has been decommissioned.",
                 )
             case mcp_types.PingRequest():
                 return create_success_response(handle_ping())
@@ -191,40 +184,6 @@ def handle_list_tools(
     return mcp_types.ListToolsResult(tools=[tool])
 
 
-def handle_call_tool(
-    session: Session,
-    app: App,
-    request: mcp_types.ClientRequest,
-    user_input_form: list[VariableEntity],
-    end_user: EndUser | None,
-    protocol_version: str = mcp_types.DEFAULT_NEGOTIATED_VERSION,
-) -> mcp_types.CallToolResult:
-    """Handle call tool request"""
-    request_obj = cast(mcp_types.CallToolRequest, request.root)
-    args = prepare_tool_arguments(app, request_obj.params.arguments or {})
-
-    if not end_user:
-        raise ValueError("End user not found")
-
-    response = AppGenerateService.generate(
-        session=session,
-        app_model=app,
-        user=end_user,
-        args=args,
-        invoke_from=InvokeFrom.SERVICE_API,
-        streaming=app.mode == AppMode.AGENT_CHAT,
-    )
-
-    answer = extract_answer_from_response(app, response)
-    structured_content = None
-    if _supports_structured_output(protocol_version):
-        structured_content = extract_structured_output(app, response, answer)
-    return mcp_types.CallToolResult(
-        content=[mcp_types.TextContent(text=answer, type="text")],
-        structuredContent=structured_content,
-    )
-
-
 def build_parameter_schema(
     app_mode: str,
     user_input_form: list[VariableEntity],
@@ -247,84 +206,6 @@ def build_parameter_schema(
         },
         "required": ["query", *required],
     }
-
-
-def prepare_tool_arguments(app: App, arguments: dict[str, Any]) -> ToolArgumentsDict:
-    """Prepare arguments based on app mode"""
-    match app.mode:
-        case AppMode.WORKFLOW:
-            return {"inputs": arguments}
-        case AppMode.COMPLETION:
-            return {"query": "", "inputs": arguments}
-        case _:
-            # Chat modes - create a copy to avoid modifying original dict
-            args_copy = arguments.copy()
-            query = args_copy.pop("query", "")
-            return {"query": query, "inputs": args_copy}
-
-
-def extract_structured_output(app: App, response: Any, answer: str) -> dict[str, Any] | None:
-    """Build MCP structured tool output (2025-06-18) from the app response.
-
-    WORKFLOW mode exposes the raw outputs mapping; chat/agent/completion modes expose the
-    answer string under an "answer" key. Returns None when no structured output is available.
-    """
-    match app.mode:
-        case AppMode.WORKFLOW:
-            if isinstance(response, Mapping):
-                data = response.get("data")
-                if isinstance(data, Mapping):
-                    outputs = data.get("outputs")
-                    # All three guards use Mapping for consistency; coerce to a concrete dict
-                    # because structuredContent must be a JSON object (dict[str, Any]).
-                    if isinstance(outputs, Mapping):
-                        return dict(outputs)
-            return None
-        case AppMode.ADVANCED_CHAT | AppMode.CHAT | AppMode.AGENT_CHAT | AppMode.COMPLETION:
-            return {"answer": answer}
-        case _:
-            return None
-
-
-def extract_answer_from_response(app: App, response: Any) -> str:
-    """Extract answer from app generate response"""
-    answer = ""
-
-    match response:
-        case RateLimitGenerator():
-            answer = process_streaming_response(response)
-        case Mapping():
-            answer = process_mapping_response(app, response)
-        case _:
-            logger.warning("Unexpected response type: %s", type(response))
-
-    return answer
-
-
-def process_streaming_response(response: RateLimitGenerator) -> str:
-    """Process streaming response for agent chat mode"""
-    answer = ""
-    for item in response.generator:
-        if isinstance(item, str) and item.startswith("data: "):
-            try:
-                json_str = item[6:].strip()
-                parsed_data = json.loads(json_str)
-                if parsed_data.get("event") == "agent_thought":
-                    answer += parsed_data.get("thought", "")
-            except json.JSONDecodeError:
-                continue
-    return answer
-
-
-def process_mapping_response(app: App, response: Mapping) -> str:
-    """Process mapping response based on app mode"""
-    match app.mode:
-        case AppMode.ADVANCED_CHAT | AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
-            return response.get("answer", "")
-        case AppMode.WORKFLOW:
-            return json.dumps(response["data"]["outputs"], ensure_ascii=False)
-        case _:
-            raise ValueError("Invalid app mode: " + str(app.mode))
 
 
 def convert_input_form_to_parameters(

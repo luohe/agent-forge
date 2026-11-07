@@ -1,16 +1,15 @@
 import contextlib
 import json
 import logging
-from collections.abc import Generator, Iterable
+from collections.abc import Generator
 from copy import deepcopy
 from datetime import UTC, datetime
 from mimetypes import guess_type
 from typing import Any, Union, cast
 
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from yarl import URL
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import (
@@ -29,10 +28,7 @@ from core.tools.errors import (
     ToolProviderNotFoundError,
 )
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_value
-from extensions.ext_database import db
-from graphon.file import FileTransferMethod, FileType
-from models.enums import CreatorUserRole, MessageFileBelongsTo
-from models.model import Message, MessageFile
+from graphon.file import FileType
 
 logger = logging.getLogger(__name__)
 
@@ -219,48 +215,6 @@ class ToolEngine:
                         else "application/octet-stream",
                         url=cast(ToolInvokeMessage.TextMessage, response.message).text,
                     )
-
-    @staticmethod
-    def _create_message_files(
-        tool_messages: Iterable[ToolInvokeMessageBinary],
-        agent_message: Message,
-        invoke_from: InvokeFrom,
-        user_id: str,
-    ) -> list[str]:
-        """
-        Create message files produced by a tool call.
-
-        Tool file persistence is a side effect of agent execution. Use an
-        independent transaction so this helper never commits or closes the
-        caller's request-scoped session.
-
-        :return: message file ids
-        """
-        result = []
-
-        with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
-            for message in tool_messages:
-                # extract tool file id from url
-                tool_file_id = message.url.split("/")[-1].split(".")[0]
-                message_file = MessageFile(
-                    message_id=agent_message.id,
-                    type=ToolEngine._resolve_tool_file_type(message),
-                    transfer_method=FileTransferMethod.TOOL_FILE,
-                    belongs_to=MessageFileBelongsTo.ASSISTANT,
-                    url=message.url,
-                    upload_file_id=tool_file_id,
-                    created_by_role=(
-                        CreatorUserRole.ACCOUNT
-                        if invoke_from in {InvokeFrom.EXPLORE, InvokeFrom.DEBUGGER}
-                        else CreatorUserRole.END_USER
-                    ),
-                    created_by=user_id,
-                )
-
-                session.add(message_file)
-                result.append(message_file.id)
-
-        return result
 
     @staticmethod
     def _resolve_tool_file_type(message: ToolInvokeMessageBinary) -> FileType:

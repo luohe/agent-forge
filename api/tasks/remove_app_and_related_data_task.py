@@ -16,28 +16,18 @@ from models import (
     AgentRuntimeSession,
     AgentRuntimeSessionStatus,
     ApiToken,
-    AppAnnotationHitHistory,
-    AppAnnotationSetting,
     AppDatasetJoin,
     AppMCPServer,
     AppModelConfig,
     AppStar,
     AppTrigger,
-    Conversation,
     EndUser,
-    Message,
-    MessageAgentThought,
-    MessageAnnotation,
-    MessageChain,
-    MessageFeedback,
-    MessageFile,
     Site,
     TagBinding,
     TraceAppConfig,
     WorkflowSchedulePlan,
 )
 from models.trigger import WorkflowTriggerLog, WorkflowWebhookTrigger
-from models.web import PinnedConversation, SavedMessage
 from models.workflow import ConversationVariable
 from services.api_token_service import ApiTokenCache
 
@@ -58,10 +48,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
         _delete_app_mcp_servers(tenant_id, app_id)
         _delete_app_api_tokens(tenant_id, app_id)
         _delete_app_stars(tenant_id, app_id)
-        _delete_app_annotation_data(tenant_id, app_id)
         _delete_app_dataset_joins(tenant_id, app_id)
-        _delete_app_conversations(tenant_id, app_id)
-        _delete_app_messages(tenant_id, app_id)
         _delete_app_tag_bindings(tenant_id, app_id)
         _delete_end_users(tenant_id, app_id)
         _delete_trace_app_configs(tenant_id, app_id)
@@ -305,36 +292,6 @@ def _delete_app_stars(tenant_id: str, app_id: str):
     )
 
 
-def _delete_app_annotation_data(tenant_id: str, app_id: str):
-    def del_annotation_hit_history(session, annotation_hit_history_id: str):
-        session.execute(
-            delete(AppAnnotationHitHistory)
-            .where(AppAnnotationHitHistory.id == annotation_hit_history_id)
-            .execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from app_annotation_hit_histories where app_id=:app_id limit 1000""",
-        {"app_id": app_id},
-        del_annotation_hit_history,
-        "annotation hit history",
-    )
-
-    def del_annotation_setting(session, annotation_setting_id: str):
-        session.execute(
-            delete(AppAnnotationSetting)
-            .where(AppAnnotationSetting.id == annotation_setting_id)
-            .execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from app_annotation_settings where app_id=:app_id limit 1000""",
-        {"app_id": app_id},
-        del_annotation_setting,
-        "annotation setting",
-    )
-
-
 def _delete_app_dataset_joins(tenant_id: str, app_id: str):
     def del_dataset_join(session, dataset_join_id: str):
         session.execute(
@@ -351,71 +308,12 @@ def _delete_app_dataset_joins(tenant_id: str, app_id: str):
     )
 
 
-def _delete_app_conversations(tenant_id: str, app_id: str):
-    def del_conversation(session, conversation_id: str):
-        session.execute(
-            delete(PinnedConversation)
-            .where(PinnedConversation.conversation_id == conversation_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.execute(
-            delete(Conversation).where(Conversation.id == conversation_id).execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from conversations where app_id=:app_id limit 1000""",
-        {"app_id": app_id},
-        del_conversation,
-        "conversation",
-    )
-
-
 def _delete_conversation_variables(*, app_id: str):
     with session_factory.create_session() as session:
         stmt = delete(ConversationVariable).where(ConversationVariable.app_id == app_id)
         session.execute(stmt)
         session.commit()
         logger.info(click.style(f"Deleted conversation variables for app {app_id}", fg="green"))
-
-
-def _delete_app_messages(tenant_id: str, app_id: str):
-    def del_message(session, message_id: str):
-        session.execute(
-            delete(MessageFeedback)
-            .where(MessageFeedback.message_id == message_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.execute(
-            delete(MessageAnnotation)
-            .where(MessageAnnotation.message_id == message_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.execute(
-            delete(MessageChain)
-            .where(MessageChain.message_id == message_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.execute(
-            delete(MessageAgentThought)
-            .where(MessageAgentThought.message_id == message_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.execute(
-            delete(MessageFile).where(MessageFile.message_id == message_id).execution_options(synchronize_session=False)
-        )
-        session.execute(
-            delete(SavedMessage)
-            .where(SavedMessage.message_id == message_id)
-            .execution_options(synchronize_session=False)
-        )
-        session.execute(delete(Message).where(Message.id == message_id).execution_options(synchronize_session=False))
-
-    _delete_records(
-        """select id from messages where app_id=:app_id limit 1000""",
-        {"app_id": app_id},
-        del_message,
-        "message",
-    )
 
 
 def _delete_app_tag_bindings(tenant_id: str, app_id: str):

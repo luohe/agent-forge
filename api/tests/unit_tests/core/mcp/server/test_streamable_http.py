@@ -1,24 +1,17 @@
-import json
 from unittest.mock import Mock, patch
 
 import jsonschema
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from core.mcp import types
 from core.mcp.server.streamable_http import (
     build_parameter_schema,
     convert_input_form_to_parameters,
-    extract_answer_from_response,
-    extract_structured_output,
-    handle_call_tool,
     handle_initialize,
     handle_list_tools,
     handle_mcp_request,
     handle_ping,
     negotiate_protocol_version,
-    prepare_tool_arguments,
-    process_mapping_response,
 )
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.model import App, AppMCPServer, AppMode, EndUser
@@ -122,70 +115,25 @@ class TestHandleMCPRequest:
         tool = result.result["tools"][0]
         assert set(tool) == {"name", "description", "inputSchema"}
 
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_handle_call_tool_request(self, mock_app_generate):
-        """Test handling call tool request"""
-        # Setup call tool request
+    def test_handle_call_tool_request_returns_decommissioned_error(self):
+        """tools/call is unavailable: the legacy app invocation pipeline has been decommissioned."""
         mock_call_request = Mock(spec=types.CallToolRequest)
         mock_call_request.params = Mock()
         mock_call_request.params.arguments = {"query": "test question"}
         mock_call_request.id = 123
-
         self.mock_request.root = mock_call_request
         request_type = Mock(return_value=types.CallToolRequest)
-
-        # Mock app generate service response
-        mock_response = {"answer": "test answer"}
-        mock_app_generate.generate.return_value = mock_response
 
         with patch("core.mcp.server.streamable_http.type", request_type):
             result = handle_mcp_request(
                 Mock(), self.app, self.mock_request, self.user_input_form, self.mcp_server, self.end_user, 123
             )
 
-        assert isinstance(result, types.JSONRPCResponse)
+        assert isinstance(result, types.JSONRPCError)
         assert result.jsonrpc == "2.0"
         assert result.id == 123
-
-        # Verify AppGenerateService was called
-        mock_app_generate.generate.assert_called_once()
-
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_handle_call_tool_request_threads_protocol_version(self, mock_app_generate):
-        """The negotiated version reaches handle_call_tool through the dispatcher."""
-        mock_call_request = Mock(spec=types.CallToolRequest)
-        mock_call_request.params = Mock()
-        mock_call_request.params.arguments = {"query": "test question"}
-        mock_call_request.id = 123
-        self.mock_request.root = mock_call_request
-
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.mock_request, self.user_input_form, self.mcp_server, self.end_user, 123, "2025-06-18"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.result["structuredContent"] == {"answer": "test answer"}
-
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_handle_call_tool_request_legacy_serialization_unchanged(self, mock_app_generate):
-        """A 2024-11-05 tools/call response serializes without structuredContent."""
-        mock_call_request = Mock(spec=types.CallToolRequest)
-        mock_call_request.params = Mock()
-        mock_call_request.params.arguments = {"query": "test question"}
-        mock_call_request.id = 123
-        self.mock_request.root = mock_call_request
-
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.mock_request, self.user_input_form, self.mcp_server, self.end_user, 123, "2024-11-05"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert "structuredContent" not in result.result
-        assert result.result["content"][0]["text"] == "test answer"
+        assert result.error.code == types.INTERNAL_ERROR
+        assert "decommissioned" in result.error.message
 
     def test_handle_unknown_request_type(self):
         """Test handling unknown request type"""
@@ -209,19 +157,15 @@ class TestHandleMCPRequest:
         assert result.error.code == types.METHOD_NOT_FOUND
 
     def test_handle_value_error(self):
-        """Test handling ValueError"""
-        # Setup request that will cause ValueError
-        self.mock_request.root = Mock(spec=types.CallToolRequest)
-        self.mock_request.root.params = Mock()
-        self.mock_request.root.params.arguments = {}
+        """Test handling ValueError raised inside a handler"""
+        self.mock_request.root = Mock(spec=types.PingRequest)
+        self.mock_request.root.id = 123
 
-        request_type = Mock(return_value=types.CallToolRequest)
-
-        # Don't provide end_user to cause ValueError
-        with patch("core.mcp.server.streamable_http.type", request_type):
-            result = handle_mcp_request(
-                Mock(), self.app, self.mock_request, self.user_input_form, self.mcp_server, None, 123
-            )
+        with patch("core.mcp.server.streamable_http.handle_ping", side_effect=ValueError("bad params")):
+            with patch("core.mcp.server.streamable_http.type", return_value=types.PingRequest):
+                result = handle_mcp_request(
+                    Mock(), self.app, self.mock_request, self.user_input_form, self.mcp_server, self.end_user, 123
+                )
 
         assert isinstance(result, types.JSONRPCError)
         assert result.error.code == types.INVALID_PARAMS
@@ -333,83 +277,6 @@ class TestIndividualHandlers:
         assert tool.outputSchema is None
         assert tool.title is None
 
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_handle_call_tool(self, mock_app_generate):
-        """Test call tool handler"""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHAT
-
-        # Create mock request
-        mock_request = Mock()
-        mock_call_request = Mock(spec=types.CallToolRequest)
-        mock_call_request.params = Mock()
-        mock_call_request.params.arguments = {"query": "test question"}
-        mock_request.root = mock_call_request
-
-        user_input_form: list[VariableEntity] = []
-        end_user = Mock(spec=EndUser)
-
-        # Mock app generate service response
-        mock_response = {"answer": "test answer"}
-        mock_app_generate.generate.return_value = mock_response
-
-        result = handle_call_tool(Mock(), app, mock_request, user_input_form, end_user)
-
-        assert isinstance(result, types.CallToolResult)
-        assert len(result.content) == 1
-        # Type assertion needed due to union type
-        text_content = result.content[0]
-        assert hasattr(text_content, "text")
-        assert text_content.text == "test answer"
-
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_handle_call_tool_structured_output_modern_client(self, mock_app_generate):
-        """structuredContent is attached alongside TextContent for >= 2025-06-18."""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHAT
-
-        mock_request = Mock()
-        mock_call_request = Mock(spec=types.CallToolRequest)
-        mock_call_request.params = Mock()
-        mock_call_request.params.arguments = {"query": "test question"}
-        mock_request.root = mock_call_request
-
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
-
-        result = handle_call_tool(Mock(), app, mock_request, [], Mock(spec=EndUser), "2025-06-18")
-
-        assert result.structuredContent == {"answer": "test answer"}
-        assert result.content[0].text == "test answer"
-
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_handle_call_tool_no_structured_output_legacy_client(self, mock_app_generate):
-        """structuredContent is omitted for 2024-11-05 clients."""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHAT
-
-        mock_request = Mock()
-        mock_call_request = Mock(spec=types.CallToolRequest)
-        mock_call_request.params = Mock()
-        mock_call_request.params.arguments = {"query": "test question"}
-        mock_request.root = mock_call_request
-
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
-
-        result = handle_call_tool(Mock(), app, mock_request, [], Mock(spec=EndUser), "2024-11-05")
-
-        assert result.structuredContent is None
-        assert result.content[0].text == "test answer"
-
-    def test_handle_call_tool_no_end_user(self):
-        """Test call tool handler without end user"""
-        app = Mock(spec=App)
-        mock_request = Mock()
-        user_input_form: list[VariableEntity] = []
-
-        with pytest.raises(ValueError, match="End user not found"):
-            handle_call_tool(Mock(), app, mock_request, user_input_form, None)
-
-
 class TestUtilityFunctions:
     """Test utility functions"""
 
@@ -457,153 +324,6 @@ class TestUtilityFunctions:
         assert "query" not in schema["properties"]
         assert "input_text" in schema["properties"]
         assert "input_text" in schema["required"]
-
-    def test_prepare_tool_arguments_chat_mode(self):
-        """Test preparing tool arguments for chat mode"""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHAT
-
-        arguments = {"query": "test question", "name": "John"}
-
-        result = prepare_tool_arguments(app, arguments)
-
-        assert result["query"] == "test question"
-        assert result["inputs"]["name"] == "John"
-        # Original arguments should not be modified
-        assert arguments["query"] == "test question"
-
-    def test_prepare_tool_arguments_workflow_mode(self):
-        """Test preparing tool arguments for workflow mode"""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        arguments = {"input_text": "test input"}
-
-        result = prepare_tool_arguments(app, arguments)
-
-        assert "inputs" in result
-        assert result["inputs"]["input_text"] == "test input"
-
-    def test_prepare_tool_arguments_completion_mode(self):
-        """Test preparing tool arguments for completion mode"""
-        app = Mock(spec=App)
-        app.mode = AppMode.COMPLETION
-
-        arguments = {"name": "John"}
-
-        result = prepare_tool_arguments(app, arguments)
-
-        assert result["query"] == ""
-        assert result["inputs"]["name"] == "John"
-
-    def test_extract_answer_from_mapping_response_chat(self):
-        """Test extracting answer from mapping response for chat mode"""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHAT
-
-        response = {"answer": "test answer", "other": "data"}
-
-        result = extract_answer_from_response(app, response)
-
-        assert result == "test answer"
-
-    def test_extract_answer_from_mapping_response_workflow(self):
-        """Test extracting answer from mapping response for workflow mode"""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        response = {"data": {"outputs": {"result": "test result"}}}
-
-        result = extract_answer_from_response(app, response)
-
-        expected = json.dumps({"result": "test result"}, ensure_ascii=False)
-        assert result == expected
-
-    def test_extract_answer_from_streaming_response(self):
-        """Test extracting answer from streaming response"""
-        app = Mock(spec=App)
-
-        # Mock RateLimitGenerator
-        mock_generator = Mock(spec=RateLimitGenerator)
-        mock_generator.generator = [
-            'data: {"event": "agent_thought", "thought": "thinking..."}',
-            'data: {"event": "agent_thought", "thought": "more thinking"}',
-            'data: {"event": "other", "content": "ignore this"}',
-            "not data format",
-        ]
-
-        result = extract_answer_from_response(app, mock_generator)
-
-        assert result == "thinking...more thinking"
-
-    def test_extract_structured_output_workflow(self):
-        """Workflow mode exposes the raw outputs mapping as structured content."""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        response = {"data": {"outputs": {"result": "test result"}}}
-
-        assert extract_structured_output(app, response, "ignored") == {"result": "test result"}
-
-    def test_extract_structured_output_chat(self):
-        """Chat mode wraps the answer string under an 'answer' key."""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHAT
-
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") == {"answer": "hi"}
-
-    def test_extract_structured_output_workflow_missing_outputs(self):
-        """Missing or malformed outputs fall back to None."""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        assert extract_structured_output(app, {"data": {}}, "ignored") is None
-
-    def test_extract_structured_output_workflow_non_mapping_response(self):
-        """A non-mapping workflow response yields no structured output."""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        assert extract_structured_output(app, None, "ignored") is None
-
-    def test_extract_structured_output_workflow_non_mapping_data(self):
-        """A non-mapping 'data' entry yields no structured output."""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        assert extract_structured_output(app, {"data": "not a mapping"}, "ignored") is None
-
-    def test_extract_structured_output_workflow_non_mapping_outputs(self):
-        """A non-mapping 'outputs' entry yields no structured output."""
-        app = Mock(spec=App)
-        app.mode = AppMode.WORKFLOW
-
-        assert extract_structured_output(app, {"data": {"outputs": ["not", "a", "mapping"]}}, "ignored") is None
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_extract_structured_output_other_answer_modes(self, mode):
-        """Every chat-style mode wraps the answer string under an 'answer' key."""
-        app = Mock(spec=App)
-        app.mode = mode
-
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") == {"answer": "hi"}
-
-    def test_extract_structured_output_unknown_mode(self):
-        """Modes outside the MCP surface produce no structured output."""
-        app = Mock(spec=App)
-        app.mode = AppMode.CHANNEL
-
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") is None
-
-    def test_process_mapping_response_invalid_mode(self):
-        """Test processing mapping response with invalid app mode"""
-        app = Mock(spec=App)
-        app.mode = "invalid_mode"
-
-        response = {"answer": "test"}
-
-        with pytest.raises(ValueError, match="Invalid app mode"):
-            process_mapping_response(app, response)
 
     def test_convert_input_form_to_parameters(self):
         """Test converting input form to parameters"""

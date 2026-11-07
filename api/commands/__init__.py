@@ -19,14 +19,12 @@ from .plugin import (
 from .rbac import migrate_dataset_permissions_to_rbac, migrate_member_roles_to_rbac
 from .storage import clear_orphaned_file_records, file_usage, migrate_oss, remove_orphaned_files_on_storage
 from .system import (
-    convert_to_agent_apps,
     fix_app_site_missing,
     reset_encrypt_key_pair,
     upgrade_db,
 )
 from .vector import (
     add_qdrant_index,
-    migrate_annotation_vector_database,
     migrate_knowledge_vector_database,
     old_metadata_migration,
     vdb_migrate,
@@ -36,7 +34,6 @@ __all__ = [
     "add_qdrant_index",
     "backfill_plugin_auto_upgrade",
     "clear_orphaned_file_records",
-    "convert_to_agent_apps",
     "create_tenant",
     "data_migrate",
     "extract_plugins",
@@ -46,7 +43,6 @@ __all__ = [
     "install_plugins",
     "install_rag_pipeline_plugins",
     "legacy_model_types",
-    "migrate_annotation_vector_database",
     "migrate_data_for_plugin",
     "migrate_dataset_permissions_to_rbac",
     "migrate_knowledge_vector_database",

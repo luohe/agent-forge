@@ -18,7 +18,6 @@ web_ns = Namespace("web", description="Web application API operations", path="/"
 from . import (
     agent_sessions,
     agent_workspace,
-    app,
     feature,
     files,
     passport,
@@ -32,7 +31,6 @@ __all__ = [
     "agent_sessions",
     "agent_workspace",
     "api",
-    "app",
     "bp",
     "feature",
     "files",
