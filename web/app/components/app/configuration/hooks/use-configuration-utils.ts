@@ -103,7 +103,6 @@ const buildPublishedModelConfig = ({
     opening_statement: backendModelConfig.opening_statement,
     suggested_questions: backendModelConfig.suggested_questions ?? [],
     speech_to_text: backendModelConfig.speech_to_text,
-    text_to_speech: backendModelConfig.text_to_speech,
     file_upload: backendModelConfig.file_upload ?? null,
     suggested_questions_after_answer: backendModelConfig.suggested_questions_after_answer ?? {
       enabled: false,
@@ -284,7 +283,6 @@ export const buildPublishBody = ({
       ? features.opening?.suggested_questions || []
       : [],
     speech_to_text: features?.speech2text as never,
-    text_to_speech: features?.text2speech as never,
     file_upload: fileUpload as never,
     suggested_questions_after_answer: features?.suggested as never,
     retriever_resource: features?.citation as never,
@@ -397,11 +395,6 @@ export const loadConfigurationState = async ({
     suggestedQuestions: backendModelConfig.suggested_questions || [],
     suggestedQuestionsAfterAnswerConfig: backendModelConfig.suggested_questions_after_answer || {
       enabled: false,
-    },
-    textToSpeechConfig: backendModelConfig.text_to_speech || {
-      enabled: false,
-      voice: '',
-      language: '',
     },
     visionConfig: backendModelConfig.file_upload?.image,
     citationConfig: backendModelConfig.retriever_resource || { enabled: false },
@@ -550,7 +543,6 @@ export const createPublishHandler =
     speechToTextConfig,
     suggestedQuestionsAfterAnswerConfig,
     t: rawTranslate,
-    textToSpeechConfig,
   }: {
     appId: string
     chatPromptConfig: BackendModelConfig['chat_prompt_config']
@@ -577,7 +569,6 @@ export const createPublishHandler =
     speechToTextConfig: ModelConfig['speech_to_text']
     suggestedQuestionsAfterAnswerConfig: ModelConfig['suggested_questions_after_answer']
     t: SelectorTranslate<'appDebug' | 'common'>
-    textToSpeechConfig: ModelConfig['text_to_speech']
   }) =>
   async (
     updateAppModelConfig: (params: { url: string; body: BackendModelConfig }) => Promise<unknown>,
@@ -644,7 +635,6 @@ export const createPublishHandler =
       draft.more_like_this = moreLikeThisConfig
       draft.suggested_questions_after_answer = suggestedQuestionsAfterAnswerConfig
       draft.speech_to_text = speechToTextConfig
-      draft.text_to_speech = textToSpeechConfig
       draft.retriever_resource = citationConfig
       draft.dataSets = dataSets
     })

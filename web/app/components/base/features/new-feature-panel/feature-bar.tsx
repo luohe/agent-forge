@@ -1,19 +1,16 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { RiApps2AddLine, RiArrowRightLine, RiSparklingFill } from '@remixicon/react'
 import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures } from '@/app/components/base/features/hooks'
-import VoiceSettings from '@/app/components/base/features/new-feature-panel/text-to-speech/voice-settings'
 import {
   Citations,
   FolderUpload,
   LoveMessage,
   MessageFast,
   Microphone01,
-  TextToAudio,
   VirtualAssistant,
 } from '@/app/components/base/icons/src/vender/features'
 
@@ -34,7 +31,6 @@ const FeatureBar = ({
 }: Props) => {
   const { t } = useTranslation()
   const features = useFeatures((s) => s.features)
-  const [modalOpen, setModalOpen] = useState(false)
 
   const noFeatureEnabled = useMemo(() => {
     // completion app citation is always true but not enabled for setting
@@ -104,31 +100,6 @@ const FeatureBar = ({
                   {t(($) => $['feature.speechToText.title'], { ns: 'appDebug' })}
                 </TooltipContent>
               </Tooltip>
-            )}
-            {!!features.text2speech?.enabled && (
-              <VoiceSettings
-                placementLeft={false}
-                open={modalOpen && !disabled}
-                onOpen={setModalOpen}
-              >
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <div
-                        className={cn(
-                          'shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-violet-violet-600 p-1 shadow-xs',
-                          !disabled && 'cursor-pointer',
-                        )}
-                      >
-                        <TextToAudio className="size-3.5 text-text-primary-on-surface" />
-                      </div>
-                    }
-                  />
-                  <TooltipContent>
-                    {t(($) => $['feature.textToSpeech.title'], { ns: 'appDebug' })}
-                  </TooltipContent>
-                </Tooltip>
-              </VoiceSettings>
             )}
             {showFileUpload && !!features.file?.enabled && (
               <Tooltip>

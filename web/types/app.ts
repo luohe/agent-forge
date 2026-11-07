@@ -284,12 +284,6 @@ export type ModelConfig = {
   speech_to_text: {
     enabled: boolean
   }
-  text_to_speech: {
-    enabled: boolean
-    voice?: string
-    language?: string
-    autoPlay?: TtsAutoPlay
-  }
   retriever_resource: {
     enabled: boolean
   }
@@ -466,12 +460,6 @@ export const TransferMethod = {
   all: 'all' as TransferMethod,
   local_file: 'local_file' as TransferMethod,
   remote_url: 'remote_url' as TransferMethod,
-} as const
-
-export type TtsAutoPlay = 'enabled' | 'disabled'
-export const TtsAutoPlay = {
-  enabled: 'enabled' as TtsAutoPlay,
-  disabled: 'disabled' as TtsAutoPlay,
 } as const
 
 export const ALLOW_FILE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif']

@@ -19,7 +19,6 @@ import EditReplyModal from '@/app/components/app/annotation/edit-annotation-moda
 import ActionButton, { ActionButtonState } from '@/app/components/base/action-button'
 import Log from '@/app/components/base/chat/chat/log'
 import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
-import NewAudioButton from '@/app/components/base/new-audio-button'
 import { useChatContext } from '../context'
 
 type OperationProps = {
@@ -189,7 +188,6 @@ function Operation({
     let width = 0
     if (!isOpeningStatement) width += 26
     if (!isOpeningStatement && showPromptLog) width += 28 + 8
-    if (!isOpeningStatement && config?.text_to_speech?.enabled && hasPublicContent) width += 26
     if (!isOpeningStatement && shouldShowAnnotationAction) width += 26
     if (shouldShowUserFeedbackBar) width += hasUserFeedback ? 28 + 8 : 60 + 8
     if (shouldShowAdminFeedbackBar)
@@ -197,7 +195,6 @@ function Operation({
 
     return width
   }, [
-    config?.text_to_speech?.enabled,
     hasAdminFeedback,
     hasPublicContent,
     hasUserFeedback,
@@ -381,11 +378,6 @@ function Operation({
             )}
             data-testid="operation-actions"
           >
-            {config?.text_to_speech?.enabled &&
-              hasPublicContent &&
-              !humanInputFormDataList?.length && (
-                <NewAudioButton id={id} value={content} voice={config?.text_to_speech?.voice} />
-              )}
             {hasPublicContent && !humanInputFormDataList?.length && (
               <ActionButton
                 aria-label={copyLabel}

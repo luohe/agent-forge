@@ -21,7 +21,6 @@ import type {
   MoreLikeThisConfig,
   PromptConfig,
   PromptVariable,
-  TextToSpeechConfig,
 } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { useBoolean, useGetState } from 'ahooks'
@@ -180,11 +179,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const [speechToTextConfig, setSpeechToTextConfig] = useState<MoreLikeThisConfig>({
     enabled: false,
   })
-  const [textToSpeechConfig, setTextToSpeechConfig] = useState<TextToSpeechConfig>({
-    enabled: false,
-    voice: '',
-    language: '',
-  })
   const [citationConfig, setCitationConfig] = useState<MoreLikeThisConfig>({ enabled: false })
   const [annotationConfig, doSetAnnotationConfig] = useState<AnnotationReplyConfig>({
     id: '',
@@ -223,7 +217,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
     opening_statement: '',
     suggested_questions: [],
     speech_to_text: null,
-    text_to_speech: null,
     file_upload: null,
     suggested_questions_after_answer: null,
     retriever_resource: null,
@@ -310,13 +303,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
         publishedModelConfig.suggested_questions_after_answer || { enabled: false },
       )
       setSpeechToTextConfig(publishedModelConfig.speech_to_text || { enabled: false })
-      setTextToSpeechConfig(
-        publishedModelConfig.text_to_speech || {
-          enabled: false,
-          voice: '',
-          language: '',
-        },
-      )
       setCitationConfig(publishedModelConfig.retriever_resource || { enabled: false })
     },
     [setCompletionParams, setModelConfig],
@@ -506,7 +492,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
       setMoreLikeThisConfig(configurationState.moreLikeThisConfig)
       setSuggestedQuestionsAfterAnswerConfig(configurationState.suggestedQuestionsAfterAnswerConfig)
       setSpeechToTextConfig(configurationState.speechToTextConfig)
-      setTextToSpeechConfig(configurationState.textToSpeechConfig)
       setCitationConfig(configurationState.citationConfig)
       setExternalDataToolsConfig(configurationState.externalDataToolsConfig)
       setDatasetConfigs(configurationState.datasetConfigs)
@@ -592,7 +577,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
         speechToTextConfig,
         suggestedQuestionsAfterAnswerConfig,
         t,
-        textToSpeechConfig,
       })(updateAppModelConfig, modelAndParameter, features)
     },
     [
@@ -622,7 +606,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
       speechToTextConfig,
       suggestedQuestionsAfterAnswerConfig,
       t,
-      textToSpeechConfig,
     ],
   )
 
@@ -700,8 +683,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
     setSuggestedQuestionsAfterAnswerConfig,
     speechToTextConfig,
     setSpeechToTextConfig,
-    textToSpeechConfig,
-    setTextToSpeechConfig,
     citationConfig,
     setCitationConfig,
     annotationConfig,

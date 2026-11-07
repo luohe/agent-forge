@@ -18,7 +18,6 @@ import type {
   PromptItem,
   SpeechToTextConfig,
   SuggestedQuestionsAfterAnswerConfig,
-  TextToSpeechConfig,
 } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { noop } from 'es-toolkit/function'
@@ -75,8 +74,6 @@ type IDebugConfiguration = {
   ) => void
   speechToTextConfig: SpeechToTextConfig
   setSpeechToTextConfig: (speechToTextConfig: SpeechToTextConfig) => void
-  textToSpeechConfig: TextToSpeechConfig
-  setTextToSpeechConfig: (textToSpeechConfig: TextToSpeechConfig) => void
   citationConfig: CitationConfig
   setCitationConfig: (citationConfig: CitationConfig) => void
   annotationConfig: AnnotationReplyConfig
@@ -170,12 +167,6 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
     enabled: false,
   },
   setSpeechToTextConfig: noop,
-  textToSpeechConfig: {
-    enabled: false,
-    voice: '',
-    language: '',
-  },
-  setTextToSpeechConfig: noop,
   citationConfig: {
     enabled: false,
   },
@@ -220,7 +211,6 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
     opening_statement: '',
     suggested_questions: [],
     speech_to_text: null,
-    text_to_speech: null,
     file_upload: null,
     suggested_questions_after_answer: null,
     retriever_resource: null,

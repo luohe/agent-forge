@@ -1,5 +1,5 @@
 import type { FileUploadConfigResponse } from '@/models/common'
-import type { Model, Resolution, TransferMethod, TtsAutoPlay } from '@/types/app'
+import type { Model, Resolution, TransferMethod } from '@/types/app'
 
 type EnabledOrDisabled = {
   enabled?: boolean
@@ -15,12 +15,6 @@ export type OpeningStatement = EnabledOrDisabled & {
 export type SuggestedQuestionsAfterAnswer = EnabledOrDisabled & {
   model?: Model
   prompt?: string
-}
-
-type TextToSpeech = EnabledOrDisabled & {
-  language?: string
-  voice?: string
-  autoPlay?: TtsAutoPlay
 }
 
 type SpeechToText = EnabledOrDisabled
@@ -79,7 +73,6 @@ export enum FeatureEnum {
   moreLikeThis = 'moreLikeThis',
   opening = 'opening',
   suggested = 'suggested',
-  text2speech = 'text2speech',
   speech2text = 'speech2text',
   citation = 'citation',
   file = 'file',
@@ -90,7 +83,6 @@ export type Features = {
   [FeatureEnum.moreLikeThis]?: MoreLikeThis
   [FeatureEnum.opening]?: OpeningStatement
   [FeatureEnum.suggested]?: SuggestedQuestionsAfterAnswer
-  [FeatureEnum.text2speech]?: TextToSpeech
   [FeatureEnum.speech2text]?: SpeechToText
   [FeatureEnum.citation]?: RetrieverResource
   [FeatureEnum.file]?: FileUpload

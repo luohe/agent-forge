@@ -62,7 +62,6 @@ export const buildConfigurationFeaturesData = (
       suggested_questions: modelConfig.suggested_questions || [],
     },
     speech2text: modelConfig.speech_to_text || { enabled: false },
-    text2speech: modelConfig.text_to_speech || { enabled: false },
     file: {
       image: {
         detail: modelConfig.file_upload?.image?.detail || Resolution.high,

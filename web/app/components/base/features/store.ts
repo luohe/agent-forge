@@ -31,9 +31,6 @@ export const createFeaturesStore = (initProps?: Partial<FeaturesState>) => {
       suggested: {
         enabled: false,
       },
-      text2speech: {
-        enabled: false,
-      },
       speech2text: {
         enabled: false,
       },

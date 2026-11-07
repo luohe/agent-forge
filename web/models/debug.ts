@@ -12,7 +12,6 @@ import type {
   ModelModeType,
   RETRIEVE_TYPE,
   ToolItem,
-  TtsAutoPlay,
 } from '@/types/app'
 
 export type Inputs = Record<string, string | number | object | boolean>
@@ -85,13 +84,6 @@ export type SuggestedQuestionsAfterAnswerConfig = MoreLikeThisConfig & {
 
 export type SpeechToTextConfig = MoreLikeThisConfig
 
-export type TextToSpeechConfig = {
-  enabled: boolean
-  voice?: string
-  language?: string
-  autoPlay?: TtsAutoPlay
-}
-
 export type CitationConfig = MoreLikeThisConfig
 
 export type AnnotationReplyConfig = {
@@ -125,7 +117,6 @@ export type ModelConfig = {
   suggested_questions: string[] | null
   suggested_questions_after_answer: SuggestedQuestionsAfterAnswerConfig | null
   speech_to_text: SpeechToTextConfig | null
-  text_to_speech: TextToSpeechConfig | null
   file_upload: FileUpload | null
   retriever_resource: RetrieverResourceConfig | null
   annotation_reply: AnnotationReplyConfig | null

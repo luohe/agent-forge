@@ -75,7 +75,6 @@ export const useConfigFromDebugContext = () => {
     datasetConfigs,
     visionConfig,
     annotationConfig,
-    textToSpeechConfig,
     isFunctionCall,
   } = useDebugConfigurationContext()
   const postDatasets = dataSets.map(({ id }) => ({
@@ -98,7 +97,6 @@ export const useConfigFromDebugContext = () => {
     more_like_this: modelConfig.more_like_this ?? { enabled: false },
     suggested_questions: openingSuggestedQuestions,
     suggested_questions_after_answer: suggestedQuestionsAfterAnswerConfig ?? { enabled: false },
-    text_to_speech: textToSpeechConfig,
     speech_to_text: speechToTextConfig,
     retriever_resource: citationConfig,
     agent_mode: {
