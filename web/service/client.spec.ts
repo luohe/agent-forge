@@ -91,6 +91,7 @@ const createAgent = (overrides: Partial<AgentMutationResponse> = {}): AgentMutat
   ...overrides,
   active_config_has_model: overrides.active_config_has_model ?? true,
   active_config_is_published: overrides.active_config_is_published ?? false,
+  has_published_config: overrides.has_published_config ?? false,
   debug_conversation_has_messages: overrides.debug_conversation_has_messages ?? false,
   debug_conversation_message_count: overrides.debug_conversation_message_count ?? 0,
   created_at: overrides.created_at ?? 1710000000,

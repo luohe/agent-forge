@@ -36,6 +36,7 @@ export type AgentAppDetailResponse = {
   description: string
   enable_api?: boolean
   enable_site?: boolean
+  has_published_config?: boolean
   hidden_app_backed?: boolean
   icon?: string | null
   icon_background?: string | null
@@ -333,7 +334,6 @@ export type AgentSoulAppFeaturesConfig = {
   speech_to_text?: AgentFeatureToggleConfig | null
   suggested_questions?: Array<string> | null
   suggested_questions_after_answer?: AgentSuggestedQuestionsAfterAnswerFeatureConfig | null
-  text_to_speech?: AgentTextToSpeechFeatureConfig | null
   [key: string]: unknown
 }
 
@@ -448,14 +448,6 @@ export type AgentSuggestedQuestionsAfterAnswerFeatureConfig = {
   enabled?: boolean
   model?: AgentSuggestedQuestionsAfterAnswerModelConfig | null
   prompt?: string | null
-  [key: string]: unknown
-}
-
-export type AgentTextToSpeechFeatureConfig = {
-  autoPlay?: string | null
-  enabled?: boolean
-  language?: string | null
-  voice?: string | null
   [key: string]: unknown
 }
 
@@ -829,6 +821,7 @@ export type AgentAppDetailResponseWritable = {
   description: string
   enable_api?: boolean
   enable_site?: boolean
+  has_published_config?: boolean
   hidden_app_backed?: boolean
   icon?: string | null
   icon_background?: string | null

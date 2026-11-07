@@ -373,6 +373,7 @@ export const zAgentAppDetailResponse = z.object({
   description: z.string(),
   enable_api: z.boolean().optional().default(true),
   enable_site: z.boolean().optional().default(true),
+  has_published_config: z.boolean().optional().default(false),
   hidden_app_backed: z.boolean().optional().default(false),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
@@ -482,16 +483,6 @@ export const zAgentSoulSdkConfig = z.object({
  */
 export const zAgentFeatureToggleConfig = z.object({
   enabled: z.boolean().optional().default(false),
-})
-
-/**
- * AgentTextToSpeechFeatureConfig
- */
-export const zAgentTextToSpeechFeatureConfig = z.object({
-  autoPlay: z.string().nullish(),
-  enabled: z.boolean().optional().default(false),
-  language: z.string().nullish(),
-  voice: z.string().nullish(),
 })
 
 /**
@@ -969,7 +960,6 @@ export const zAgentSoulAppFeaturesConfig = z.object({
   speech_to_text: zAgentFeatureToggleConfig.nullish(),
   suggested_questions: z.array(z.string()).nullish(),
   suggested_questions_after_answer: zAgentSuggestedQuestionsAfterAnswerFeatureConfig.nullish(),
-  text_to_speech: zAgentTextToSpeechFeatureConfig.nullish(),
 })
 
 /**
@@ -1212,6 +1202,7 @@ export const zAgentAppDetailResponseWritable = z.object({
   description: z.string(),
   enable_api: z.boolean().optional().default(true),
   enable_site: z.boolean().optional().default(true),
+  has_published_config: z.boolean().optional().default(false),
   hidden_app_backed: z.boolean().optional().default(false),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
