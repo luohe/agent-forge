@@ -2,10 +2,6 @@
 
 import dynamic from '@/next/dynamic'
 
-const InSiteMessageNotification = dynamic(
-  () => import('@/app/components/app/in-site-message/notification'),
-  { ssr: false },
-)
 const PartnerStack = dynamic(() => import('@/app/components/billing/partner-stack'), { ssr: false })
 const ReadmePanel = dynamic(() => import('@/app/components/plugins/readme-panel'), { ssr: false })
 const GotoAnything = dynamic(
@@ -16,7 +12,6 @@ const GotoAnything = dynamic(
 export function CommonLayoutGlobalMounts() {
   return (
     <>
-      <InSiteMessageNotification />
       <PartnerStack />
       <ReadmePanel />
       <GotoAnything />

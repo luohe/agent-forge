@@ -10,7 +10,7 @@ vi.mock('@/utils/app-redirection', () => ({
   getRedirectionPath: vi.fn((app: { id: string }) => `/app/${app.id}`),
 }))
 
-vi.mock('../../../app/type-selector', () => ({ AppTypeIcon: () => null }))
+vi.mock('../app-type-icon', () => ({ AppTypeIcon: () => null }))
 
 type AppQueryResponse = Parameters<
   NonNullable<ReturnType<typeof appSearchQueryOptions>['select']>

@@ -4,7 +4,7 @@ import type { AppIconType, AppModeEnum as AppMode } from '@/types/app'
 import { consoleQuery } from '@/service/client'
 import { AppModeEnum } from '@/types/app'
 import { getRedirectionPath } from '@/utils/app-redirection'
-import { AppTypeIcon } from '../../app/type-selector'
+import { AppTypeIcon } from './app-type-icon'
 import AppIcon from '../../base/app-icon'
 
 const WORKFLOW_MODES = new Set([AppModeEnum.WORKFLOW, AppModeEnum.ADVANCED_CHAT])

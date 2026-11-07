@@ -1,7 +1,34 @@
-import type { SelectorTranslate } from '@/app/components/app/configuration/utils'
+import type { Namespace, SelectorParam, TFunction } from 'i18next'
 import type { CodeBasedExtensionItem, ExternalDataTool } from '@/models/common'
-import { getStringSelectorTranslate } from '@/app/components/app/configuration/utils'
 import { LanguagesSupported } from '@/i18n-config/language'
+
+type SelectorTranslate<Ns extends Namespace> = <
+  const TargetNs extends Ns,
+  const Selector extends SelectorParam<TargetNs>,
+>(
+  selector: Selector,
+  options: { ns: TargetNs } & Record<string, unknown>,
+) => ReturnType<TFunction>
+
+type StringSelectorTranslate<Ns extends Namespace> = <
+  const TargetNs extends Ns,
+  const Selector extends SelectorParam<TargetNs>,
+>(
+  selector: Selector,
+  options: { ns: TargetNs } & Record<string, unknown>,
+) => string
+
+const getStringSelectorTranslate = <Ns extends Namespace>(
+  translate: SelectorTranslate<Ns>,
+): StringSelectorTranslate<Ns> => {
+  return (selector, options) => {
+    const result = translate(selector, options)
+    if (typeof result !== 'string')
+      throw new TypeError('Expected translation selector to return a string')
+
+    return result
+  }
+}
 
 const systemTypes = ['api'] as const
 

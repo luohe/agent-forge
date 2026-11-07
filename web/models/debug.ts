@@ -1,15 +1,11 @@
-import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   MetadataFilteringConditions,
   MetadataFilteringModeEnum,
 } from '@/app/components/workflow-shared/nodes/knowledge-retrieval/types'
 import type { ModelConfig as NodeModelConfig } from '@/app/components/workflow-shared/types'
-import type { ExternalDataTool } from '@/models/common'
 import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import type {
   AgentStrategy,
-  Model,
-  ModelModeType,
   RETRIEVE_TYPE,
   ToolItem,
 } from '@/types/app'
@@ -39,12 +35,6 @@ export type CompletionPromptConfig = {
   conversation_histories_role: ConversationHistoriesRole
 }
 
-export type BlockStatus = {
-  context: boolean
-  history: boolean
-  query: boolean
-}
-
 export enum PromptRole {
   system = 'system',
   user = 'user',
@@ -68,23 +58,9 @@ export type PromptVariable = {
   json_schema?: string | Record<string, any>
 }
 
-export type PromptConfig = {
-  prompt_template: string
-  prompt_variables: PromptVariable[]
-}
-
 export type MoreLikeThisConfig = {
   enabled: boolean
 }
-
-export type SuggestedQuestionsAfterAnswerConfig = MoreLikeThisConfig & {
-  model?: Model
-  prompt?: string
-}
-
-export type SpeechToTextConfig = MoreLikeThisConfig
-
-export type CitationConfig = MoreLikeThisConfig
 
 export type AnnotationReplyConfig = {
   id: string
@@ -96,40 +72,11 @@ export type AnnotationReplyConfig = {
   }
 }
 
-type RetrieverResourceConfig = MoreLikeThisConfig
 export type AgentConfig = {
   enabled: boolean
   strategy: AgentStrategy
   max_iteration: number
   tools: ToolItem[]
-}
-// frontend use. Not the same as backend
-export type ModelConfig = {
-  provider: string // LLM Provider: for example "OPENAI"
-  model_id: string
-  mode: ModelModeType
-  prompt_type?: PromptMode
-  configs: PromptConfig
-  chat_prompt_config?: ChatPromptConfig | null
-  completion_prompt_config?: CompletionPromptConfig | null
-  opening_statement: string | null
-  more_like_this: MoreLikeThisConfig | null
-  suggested_questions: string[] | null
-  suggested_questions_after_answer: SuggestedQuestionsAfterAnswerConfig | null
-  speech_to_text: SpeechToTextConfig | null
-  file_upload: FileUpload | null
-  retriever_resource: RetrieverResourceConfig | null
-  annotation_reply: AnnotationReplyConfig | null
-  external_data_tools?: ExternalDataTool[] | null
-  system_parameters: {
-    audio_file_size_limit: number
-    file_size_limit: number
-    image_file_size_limit: number
-    video_file_size_limit: number
-    workflow_file_upload_limit: number
-  }
-  dataSets: any[]
-  agentConfig: AgentConfig
 }
 export type DatasetConfigs = {
   retrieval_model: RETRIEVE_TYPE
@@ -162,9 +109,4 @@ export type DatasetConfigs = {
   metadata_filtering_mode?: MetadataFilteringModeEnum
   metadata_filtering_conditions?: MetadataFilteringConditions
   metadata_model_config?: NodeModelConfig
-}
-
-export type SavedMessage = {
-  id: string
-  answer: string
 }
