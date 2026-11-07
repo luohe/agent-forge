@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Nguyên nhân kích hoạt",
-  "overview.triggerInfo.triggerStatusDescription": "Trạng thái nút kích hoạt sẽ hiển thị ở đây. (Có thể đã tồn tại trong bản nháp, có hiệu lực sau khi xuất bản)",
+  "overview.triggerInfo.triggerStatusDescription": "Chưa có trigger nào. Dùng các nút bên dưới để tạo trigger theo lịch, webhook hoặc plugin.",
   "overview.triggerInfo.triggersAdded": "{{count}} Kích hoạt đã được thêm",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

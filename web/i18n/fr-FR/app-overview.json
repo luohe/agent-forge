@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Déclencheurs",
-  "overview.triggerInfo.triggerStatusDescription": "L'état du nœud de déclenchement apparaît ici. (Peut déjà exister dans le brouillon, prend effet après publication)",
+  "overview.triggerInfo.triggerStatusDescription": "Aucun déclencheur pour l'instant. Créez un déclencheur planifié, webhook ou de plugin avec les boutons ci-dessous.",
   "overview.triggerInfo.triggersAdded": "{{count}} déclencheurs ajoutés",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

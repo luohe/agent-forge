@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "ट्रिगर्स",
-  "overview.triggerInfo.triggerStatusDescription": "ट्रिगर नोड की स्थिति यहाँ दिखाई देगी। (शायद पहले से ड्राफ्ट में मौजूद है, प्रकाशित करने के बाद प्रभावी होगी)",
+  "overview.triggerInfo.triggerStatusDescription": "अभी कोई ट्रिगर नहीं है। नीचे दिए बटन से शेड्यूल, वेबहुक या प्लगइन ट्रिगर बनाएं।",
   "overview.triggerInfo.triggersAdded": "{{count}} ट्रिगर्स जोड़े गए",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

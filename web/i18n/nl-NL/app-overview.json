@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Triggers",
-  "overview.triggerInfo.triggerStatusDescription": "Trigger node status appears here. (May already exist in draft, takes effect after publishing)",
+  "overview.triggerInfo.triggerStatusDescription": "Nog geen triggers. Gebruik de knoppen hieronder om een schema-, webhook- of plugin-trigger te maken.",
   "overview.triggerInfo.triggersAdded": "{{count}} Triggers added",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

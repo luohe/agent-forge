@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Inneschi",
-  "overview.triggerInfo.triggerStatusDescription": "Lo stato del nodo trigger appare qui. (Può già esistere in bozza, prende effetto dopo la pubblicazione)",
+  "overview.triggerInfo.triggerStatusDescription": "Nessun trigger per ora. Usa i pulsanti qui sotto per creare un trigger pianificato, webhook o di plugin.",
   "overview.triggerInfo.triggersAdded": "{{count}} trigger aggiunti",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

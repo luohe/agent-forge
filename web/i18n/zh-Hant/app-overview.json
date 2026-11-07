@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "例如：每日銷售報表",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "觸發因素",
-  "overview.triggerInfo.triggerStatusDescription": "觸發節點狀態將顯示於此。（可能已存在於草稿中，發布後生效）",
+  "overview.triggerInfo.triggerStatusDescription": "尚無觸發器。使用下方按鈕建立排程任務、Webhook 或外掛觸發器。",
   "overview.triggerInfo.triggersAdded": "{{count}} 已新增觸發器",
   "overview.triggerInfo.webhookPromptTip": "觸發時告訴 Agent 的指令，會與收到的 Webhook 事件內容拼接後一起傳遞給 Agent。",
   "overview.triggerInfo.webhookTitle": "Webhook",

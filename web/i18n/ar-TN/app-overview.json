@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "المنطقة الزمنية",
   "overview.triggerInfo.title": "المشغلات",
-  "overview.triggerInfo.triggerStatusDescription": "تظهر حالة عقدة المشغل هنا. (قد تكون موجودة بالفعل في المسودة، وتدخل حيز التنفيذ بعد النشر)",
+  "overview.triggerInfo.triggerStatusDescription": "لا توجد محفزات بعد. استخدم الأزرار أدناه لإنشاء مُحفِّز مجدول أو Webhook أو محفز إضافة.",
   "overview.triggerInfo.triggersAdded": "تمت إضافة {{count}} مشغلات",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

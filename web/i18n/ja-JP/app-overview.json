@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "トリガー",
-  "overview.triggerInfo.triggerStatusDescription": "トリガーノードの状態がここに表示されます。（下書きに既に存在する可能性があり、公開後に有効になります）",
+  "overview.triggerInfo.triggerStatusDescription": "トリガーはまだありません。下のボタンでスケジュール、Webhook、プラグイントリガーを作成できます。",
   "overview.triggerInfo.triggersAdded": "{{count}} 個のトリガーが追加されました",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

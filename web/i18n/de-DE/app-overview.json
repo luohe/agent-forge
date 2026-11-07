@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Auslöser",
-  "overview.triggerInfo.triggerStatusDescription": "Der Status des Trigger-Knotens wird hier angezeigt. (Kann bereits im Entwurf vorhanden sein, tritt nach der Veröffentlichung in Kraft)",
+  "overview.triggerInfo.triggerStatusDescription": "Noch keine Trigger. Erstellen Sie mit den Schaltflächen unten einen Zeitplan-, Webhook- oder Plugin-Trigger.",
   "overview.triggerInfo.triggersAdded": "{{count}} Auslöser hinzugefügt",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Czynniki wywołujące",
-  "overview.triggerInfo.triggerStatusDescription": "Status węzła wyzwalacza pojawia się tutaj. (Może już istnieć w wersji roboczej, obowiązuje po opublikowaniu)",
+  "overview.triggerInfo.triggerStatusDescription": "Brak wyzwalaczy. Użyj przycisków poniżej, aby utworzyć wyzwalacz harmonogramu, webhook lub wtyczki.",
   "overview.triggerInfo.triggersAdded": "{{count}} Wyzwalacze dodane",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Триггеры",
-  "overview.triggerInfo.triggerStatusDescription": "Статус узла триггера отображается здесь. (Может уже существовать в черновике, вступает в силу после публикации)",
+  "overview.triggerInfo.triggerStatusDescription": "Триггеров пока нет. Создайте триггер расписания, вебхук или плагин-триггер кнопками ниже.",
   "overview.triggerInfo.triggersAdded": "{{count}} триггеров добавлено",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

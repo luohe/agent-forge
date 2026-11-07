@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Gatilhos",
-  "overview.triggerInfo.triggerStatusDescription": "O status do nó de gatilho aparece aqui. (Pode já existir no rascunho, entra em vigor após a publicação)",
+  "overview.triggerInfo.triggerStatusDescription": "Ainda não há gatilhos. Use os botões abaixo para criar um gatilho agendado, de webhook ou de plugin.",
   "overview.triggerInfo.triggersAdded": "{{count}} gatilhos adicionados",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

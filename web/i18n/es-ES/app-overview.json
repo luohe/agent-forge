@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Desencadenantes",
-  "overview.triggerInfo.triggerStatusDescription": "El estado del nodo de activación aparece aquí. (Puede que ya exista en el borrador, surte efecto después de publicar)",
+  "overview.triggerInfo.triggerStatusDescription": "Aún no hay disparadores. Usa los botones de abajo para crear un disparador programado, webhook o de plugin.",
   "overview.triggerInfo.triggersAdded": "Se añadieron los disparadores de {{count}}",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

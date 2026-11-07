@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Pemicu",
-  "overview.triggerInfo.triggerStatusDescription": "Status node pemicu muncul di sini. (Mungkin sudah ada di draf, berlaku setelah dipublikasikan)",
+  "overview.triggerInfo.triggerStatusDescription": "Belum ada trigger. Gunakan tombol di bawah untuk membuat trigger jadwal, webhook, atau plugin.",
   "overview.triggerInfo.triggersAdded": "{{count}} Pemicu ditambahkan",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",

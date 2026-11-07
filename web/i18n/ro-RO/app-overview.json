@@ -197,7 +197,7 @@
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",
   "overview.triggerInfo.title": "Declanșatoare",
-  "overview.triggerInfo.triggerStatusDescription": "Starea nodului declanșator apare aici. (Poate exista deja în draft, devine efectivă după publicare)",
+  "overview.triggerInfo.triggerStatusDescription": "Încă nu există declanșatoare. Folosește butoanele de mai jos pentru a crea un declanșator programat, webhook sau de plugin.",
   "overview.triggerInfo.triggersAdded": "{{count}} Declanșatoare adăugate",
   "overview.triggerInfo.webhookPromptTip": "The instruction given to the Agent on trigger. It is appended to the incoming webhook payload.",
   "overview.triggerInfo.webhookTitle": "Webhook",
