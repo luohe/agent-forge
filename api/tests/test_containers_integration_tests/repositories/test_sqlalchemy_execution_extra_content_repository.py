@@ -9,7 +9,6 @@ import json
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import timedelta
-from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -20,7 +19,6 @@ from core.workflow.nodes.human_input.entities import FormDefinition, UserActionC
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.enums import ConversationFromSource, InvokeFrom
 from models.execution_extra_content import ExecutionExtraContent, HumanInputContent
 from models.human_input import (
     ConsoleRecipientPayload,
@@ -29,7 +27,7 @@ from models.human_input import (
     HumanInputFormRecipient,
     RecipientType,
 )
-from models.model import App, Conversation, Message
+from models.model import App
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
 
 
@@ -60,8 +58,6 @@ def _cleanup_scope_data(session: Session, scope: _TestScope) -> None:
         )
     )
     session.execute(delete(HumanInputForm).where(HumanInputForm.tenant_id == scope.tenant_id))
-    session.execute(delete(Message).where(Message.app_id == scope.app_id))
-    session.execute(delete(Conversation).where(Conversation.app_id == scope.app_id))
     session.execute(delete(App).where(App.id == scope.app_id))
     session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.tenant_id == scope.tenant_id))
     session.execute(delete(Account).where(Account.id == scope.user_id))
@@ -119,52 +115,14 @@ def _seed_base_entities(session: Session, scope: _TestScope) -> None:
     scope.app_id = app.id
 
 
-def _create_conversation(session: Session, scope: _TestScope) -> Conversation:
-    conversation = Conversation(
-        app_id=scope.app_id,
-        mode="chat",
-        name="Test Conversation",
-        summary="",
-        introduction="",
-        system_instruction="",
-        status="normal",
-        invoke_from=InvokeFrom.EXPLORE,
-        from_source=ConversationFromSource.CONSOLE,
-        from_account_id=scope.user_id,
-        from_end_user_id=None,
-    )
-    conversation.inputs = {}
-    session.add(conversation)
-    session.flush()
-    return conversation
+def _synthetic_message_id() -> str:
+    """Return a synthetic message id for ``ExecutionExtraContent.message_id``.
 
-
-def _create_message(
-    session: Session,
-    scope: _TestScope,
-    conversation_id: str,
-    workflow_run_id: str,
-) -> Message:
-    message = Message(
-        app_id=scope.app_id,
-        conversation_id=conversation_id,
-        inputs={},
-        query="test query",
-        message={"messages": []},
-        answer="test answer",
-        message_tokens=50,
-        message_unit_price=Decimal("0.001"),
-        answer_tokens=80,
-        answer_unit_price=Decimal("0.001"),
-        provider_response_latency=0.5,
-        currency="USD",
-        from_source=ConversationFromSource.CONSOLE,
-        from_account_id=scope.user_id,
-        workflow_run_id=workflow_run_id,
-    )
-    session.add(message)
-    session.flush()
-    return message
+    The legacy ``conversations`` / ``messages`` tables were dropped together with
+    the old chat chain; ``message_id`` is a plain UUID column with no foreign
+    key, so tests anchor it with a synthetic value.
+    """
+    return str(uuid4())
 
 
 def _create_submitted_form(
@@ -320,9 +278,8 @@ class TestGetByMessageIds:
     ) -> None:
         """Submitted forms are correctly mapped and grouped by message ID."""
         workflow_run_id = str(uuid4())
-        conversation = _create_conversation(db_session_with_containers, test_scope)
-        msg1 = _create_message(db_session_with_containers, test_scope, conversation.id, workflow_run_id)
-        msg2 = _create_message(db_session_with_containers, test_scope, conversation.id, workflow_run_id)
+        msg1_id = _synthetic_message_id()
+        msg2_id = _synthetic_message_id()
 
         form = _create_submitted_form(
             db_session_with_containers,
@@ -334,12 +291,12 @@ class TestGetByMessageIds:
         _create_human_input_content(
             db_session_with_containers,
             workflow_run_id=workflow_run_id,
-            message_id=msg1.id,
+            message_id=msg1_id,
             form_id=form.id,
         )
         db_session_with_containers.commit()
 
-        result = repository.get_by_message_ids([msg1.id, msg2.id])
+        result = repository.get_by_message_ids([msg1_id, msg2_id])
 
         assert len(result) == 2
         # msg1 has one submitted content
@@ -363,8 +320,7 @@ class TestGetByMessageIds:
         test_scope: _TestScope,
     ) -> None:
         workflow_run_id = str(uuid4())
-        conversation = _create_conversation(db_session_with_containers, test_scope)
-        msg = _create_message(db_session_with_containers, test_scope, conversation.id, workflow_run_id)
+        msg_id = _synthetic_message_id()
         stored_submission_data = {"decision": "approve", "comment": "Looks good"}
         form = _create_submitted_form(
             db_session_with_containers,
@@ -375,12 +331,12 @@ class TestGetByMessageIds:
         _create_human_input_content(
             db_session_with_containers,
             workflow_run_id=workflow_run_id,
-            message_id=msg.id,
+            message_id=msg_id,
             form_id=form.id,
         )
         db_session_with_containers.commit()
 
-        result = repository.get_by_message_ids([msg.id])
+        result = repository.get_by_message_ids([msg_id])
 
         content = result[0][0]
         assert content.form_submission_data is not None
@@ -393,8 +349,7 @@ class TestGetByMessageIds:
         test_scope: _TestScope,
     ) -> None:
         workflow_run_id = str(uuid4())
-        conversation = _create_conversation(db_session_with_containers, test_scope)
-        msg = _create_message(db_session_with_containers, test_scope, conversation.id, workflow_run_id)
+        msg_id = _synthetic_message_id()
         submitted_data = {
             "decision": "approve",
             "attachment": {
@@ -463,12 +418,12 @@ class TestGetByMessageIds:
         _create_human_input_content(
             db_session_with_containers,
             workflow_run_id=workflow_run_id,
-            message_id=msg.id,
+            message_id=msg_id,
             form_id=form.id,
         )
         db_session_with_containers.commit()
 
-        result = repository.get_by_message_ids([msg.id])
+        result = repository.get_by_message_ids([msg_id])
 
         content = result[0][0]
         assert content.form_submission_data is not None
@@ -485,8 +440,7 @@ class TestGetByMessageIds:
     ) -> None:
         """Waiting forms return full form_definition with resolved token and defaults."""
         workflow_run_id = str(uuid4())
-        conversation = _create_conversation(db_session_with_containers, test_scope)
-        msg = _create_message(db_session_with_containers, test_scope, conversation.id, workflow_run_id)
+        msg_id = _synthetic_message_id()
 
         form = _create_waiting_form(
             db_session_with_containers,
@@ -504,12 +458,12 @@ class TestGetByMessageIds:
         _create_human_input_content(
             db_session_with_containers,
             workflow_run_id=workflow_run_id,
-            message_id=msg.id,
+            message_id=msg_id,
             form_id=form.id,
         )
         db_session_with_containers.commit()
 
-        result = repository.get_by_message_ids([msg.id])
+        result = repository.get_by_message_ids([msg_id])
 
         assert len(result) == 1
         assert len(result[0]) == 1

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -17,13 +16,7 @@ from core.tools.entities.tool_entities import (
     ToolInvokeMessage,
     ToolInvokeMessageBinary,
     ToolInvokeMeta,
-    ToolParameter,
     ToolProviderType,
-)
-from core.tools.errors import (
-    ToolEngineInvokeError,
-    ToolInvokeError,
-    ToolParameterValidationError,
 )
 from core.tools.tool_engine import ToolEngine
 
@@ -57,20 +50,10 @@ class _DummyTool(Tool):
             yield self.result
 
 
-def _build_tool(with_llm_parameter: bool = False) -> _DummyTool:
-    parameters = []
-    if with_llm_parameter:
-        parameters = [
-            ToolParameter.get_simple_instance(
-                name="query",
-                llm_description="query",
-                typ=ToolParameter.ToolParameterType.STRING,
-                required=False,
-            )
-        ]
+def _build_tool() -> _DummyTool:
     entity = ToolEntity(
         identity=ToolIdentity(author="author", name="tool-a", label=I18nObject(en_US="tool-a"), provider="provider-a"),
-        parameters=parameters,
+        parameters=[],
     )
     runtime = ToolRuntime(tenant_id="tenant-1", invoke_from=InvokeFrom.DEBUGGER, runtime_parameters={"rt": 1})
     return _DummyTool(entity=entity, runtime=runtime)
@@ -120,38 +103,7 @@ def test_convert_tool_response_to_str_and_extract_binary_messages():
         )
 
 
-def test_create_message_files_and_invoke_generator():
-    binaries = [
-        ToolInvokeMessageBinary(mimetype="image/png", url="https://example.com/abc.png"),
-        ToolInvokeMessageBinary(mimetype="audio/wav", url="https://example.com/def.wav"),
-    ]
-    created = []
-
-    def _message_file_factory(**kwargs):
-        obj = SimpleNamespace(id=f"mf-{len(created) + 1}", **kwargs)
-        created.append(obj)
-        return obj
-
-    file_session = MagicMock()
-    session_factory = MagicMock()
-    session_factory.begin.return_value.__enter__.return_value = file_session
-    with (
-        patch("core.tools.tool_engine.MessageFile", side_effect=_message_file_factory),
-        patch("core.tools.tool_engine.db") as mock_db,
-        patch("core.tools.tool_engine.sessionmaker", return_value=session_factory) as mock_sessionmaker,
-    ):
-        ids = ToolEngine._create_message_files(
-            tool_messages=binaries,
-            agent_message=SimpleNamespace(id="msg-1"),
-            invoke_from=InvokeFrom.DEBUGGER,
-            user_id="user-1",
-        )
-
-    assert ids == ["mf-1", "mf-2"]
-    mock_sessionmaker.assert_called_once_with(bind=mock_db.engine, expire_on_commit=False)
-    assert file_session.add.call_count == 2
-    mock_db.session.close.assert_not_called()
-
+def test_invoke_yields_messages_and_meta():
     tool = _build_tool()
     invoked = list(ToolEngine._invoke(MagicMock(), tool, {"a": 1}, user_id="u"))
     assert invoked[0].type == ToolInvokeMessage.MessageType.TEXT
@@ -197,82 +149,6 @@ def test_generic_invoke_success_and_error_paths():
     error_callback.on_tool_error.assert_called_once()
 
 
-def test_agent_invoke_success():
-    tool = _build_tool(with_llm_parameter=True)
-    callback = Mock()
-    message = SimpleNamespace(id="m1", conversation_id="c1")
-    meta = ToolInvokeMeta.empty()
-
-    with patch.object(ToolEngine, "_invoke", return_value=iter([tool.create_text_message("ok"), meta])):
-        with patch(
-            "core.tools.tool_engine.ToolFileMessageTransformer.transform_tool_invoke_messages",
-            side_effect=lambda messages, **kwargs: messages,
-        ):
-            with patch.object(ToolEngine, "_extract_tool_response_binary_and_text", return_value=iter([])):
-                with patch.object(ToolEngine, "_create_message_files", return_value=[]):
-                    result_text, message_files, result_meta = ToolEngine.agent_invoke(
-                        session=MagicMock(),
-                        tool=tool,
-                        tool_parameters="hello",
-                        user_id="u1",
-                        tenant_id="tenant-1",
-                        message=message,
-                        invoke_from=InvokeFrom.DEBUGGER,
-                        agent_tool_callback=callback,
-                    )
-
-    assert result_text == "ok"
-    assert message_files == []
-    assert result_meta.error is None
-    callback.on_tool_start.assert_called_once()
-    callback.on_tool_end.assert_called_once()
-
-
-def test_agent_invoke_param_validation_error():
-    tool = _build_tool(with_llm_parameter=True)
-    callback = Mock()
-    message = SimpleNamespace(id="m1", conversation_id="c1")
-
-    with patch.object(ToolEngine, "_invoke", side_effect=ToolParameterValidationError("bad-param")):
-        error_text, files, error_meta = ToolEngine.agent_invoke(
-            session=MagicMock(),
-            tool=tool,
-            tool_parameters={"a": 1},
-            user_id="u1",
-            tenant_id="tenant-1",
-            message=message,
-            invoke_from=InvokeFrom.DEBUGGER,
-            agent_tool_callback=callback,
-        )
-
-    assert "tool parameters validation error" in error_text
-    assert files == []
-    assert error_meta.error
-
-
-def test_agent_invoke_engine_meta_error():
-    tool = _build_tool(with_llm_parameter=True)
-    callback = Mock()
-    message = SimpleNamespace(id="m1", conversation_id="c1")
-    engine_error = ToolEngineInvokeError(ToolInvokeMeta.error_instance("meta failure"))
-
-    with patch.object(ToolEngine, "_invoke", side_effect=engine_error):
-        error_text, files, error_meta = ToolEngine.agent_invoke(
-            session=MagicMock(),
-            tool=tool,
-            tool_parameters={"a": 1},
-            user_id="u1",
-            tenant_id="tenant-1",
-            message=message,
-            invoke_from=InvokeFrom.DEBUGGER,
-            agent_tool_callback=callback,
-        )
-
-    assert "meta failure" in error_text
-    assert files == []
-    assert error_meta.error == "meta failure"
-
-
 def test_convert_tool_response_excludes_variable_messages():
     """Regression test for issue #34723.
 
@@ -293,24 +169,3 @@ def test_convert_tool_response_excludes_variable_messages():
 
     assert result == '{"reports": "hello"}'
     assert "variable_name" not in result
-
-
-def test_agent_invoke_tool_invoke_error():
-    tool = _build_tool(with_llm_parameter=True)
-    callback = Mock()
-    message = SimpleNamespace(id="m1", conversation_id="c1")
-
-    with patch.object(ToolEngine, "_invoke", side_effect=ToolInvokeError("invoke boom")):
-        error_text, files, _ = ToolEngine.agent_invoke(
-            session=MagicMock(),
-            tool=tool,
-            tool_parameters={"a": 1},
-            user_id="u1",
-            tenant_id="tenant-1",
-            message=message,
-            invoke_from=InvokeFrom.DEBUGGER,
-            agent_tool_callback=callback,
-        )
-
-    assert "tool invoke error" in error_text
-    assert files == []
