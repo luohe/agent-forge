@@ -679,36 +679,21 @@ class TestMCPProtocolVersionNegotiationApi:
         tool = response.get_json()["result"]["tools"][0]
         assert set(tool) == {"name", "description", "inputSchema"}
 
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_tools_call_json_includes_structured_content_for_modern_client(self, mock_app_generate, app):
-        """A 2025-06-18 client receives structuredContent alongside the text content."""
+    @pytest.mark.parametrize("protocol_version", ["2025-06-18", "2024-11-05"])
+    def test_tools_call_json_reports_decommissioned_pipeline(self, app, protocol_version):
+        """tools/call is unavailable for every client: the legacy app invocation pipeline is decommissioned."""
         api = self._make_api()
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
 
         response = self._post(
             app,
             api,
             _tools_call_payload(),
-            headers={"MCP-Protocol-Version": "2025-06-18"},
+            headers={"MCP-Protocol-Version": protocol_version},
         )
 
-        result = response.get_json()["result"]
-        assert result["structuredContent"] == {"answer": "test answer"}
-        assert result["content"][0]["text"] == "test answer"
-
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_tools_call_json_omits_structured_content_for_legacy_client(self, mock_app_generate, app):
-        """A 2024-11-05 client receives the pre-upgrade tools/call JSON without structuredContent."""
-        api = self._make_api()
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
-
-        response = self._post(
-            app,
-            api,
-            _tools_call_payload(),
-            headers={"MCP-Protocol-Version": "2024-11-05"},
-        )
-
-        result = response.get_json()["result"]
-        assert "structuredContent" not in result
-        assert result["content"][0]["text"] == "test answer"
+        body = response.get_json()
+        assert response.status_code == 200
+        assert body["jsonrpc"] == "2.0"
+        assert body["id"] == 1
+        assert body["error"]["code"] == module.mcp_types.INTERNAL_ERROR
+        assert "decommissioned" in body["error"]["message"]
