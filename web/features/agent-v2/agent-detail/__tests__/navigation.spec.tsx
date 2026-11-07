@@ -5,16 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { AgentDetailSection, AgentDetailTop } from '../navigation'
 
 const mocks = vi.hoisted(() => ({
-  exportAppDsl: vi.fn(),
   pathname: '/agents/agent-1/configure',
   queryData: undefined as AgentAppDetailResponse | undefined,
-}))
-
-vi.mock('@/app/components/app/use-export-app-dsl', () => ({
-  useExportAppDsl: () => ({
-    exportAppDsl: mocks.exportAppDsl,
-    isExporting: false,
-  }),
 }))
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -113,7 +105,6 @@ function renderAgentDetailSection(expand = true) {
 describe('AgentDetailSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.exportAppDsl.mockResolvedValue(undefined)
     mocks.pathname = '/agents/agent-1/configure'
     mocks.queryData = createAgent()
   })
@@ -150,22 +141,8 @@ describe('AgentDetailSection', () => {
     await user.click(trigger)
 
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'app.export',
       'common.operation.delete',
     ])
-  })
-
-  it('exports the Agent App DSL from the detail action menu', async () => {
-    const user = userEvent.setup()
-    renderAgentDetailSection()
-
-    await user.click(screen.getByRole('button', { name: /agentV2\.roster\.moreActions/ }))
-    await user.click(screen.getByRole('menuitem', { name: 'app.export' }))
-
-    expect(mocks.exportAppDsl).toHaveBeenCalledWith({
-      appId: 'app-1',
-      appName: 'Research Agent',
-    })
   })
 
   it('does not render more actions in collapsed sidebar mode', () => {

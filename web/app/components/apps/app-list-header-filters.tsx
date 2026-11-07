@@ -26,7 +26,6 @@ type AppListHeaderFiltersProps = {
   onSortByChange: (sortBy: AppListSortBy) => void
   onCreateBlank: () => void
   onCreateTemplate: () => void
-  onImportDSL: () => void
   onOpenTagManagement: () => void
   showCreateButton: boolean
   stepByStepTourCreateMenuOpen?: boolean
@@ -47,7 +46,6 @@ export function AppListHeaderFilters({
   onSortByChange,
   onCreateBlank,
   onCreateTemplate,
-  onImportDSL,
   onOpenTagManagement,
   showCreateButton,
   stepByStepTourCreateMenuOpen,
@@ -81,7 +79,6 @@ export function AppListHeaderFilters({
           <CreateAppDropdown
             onCreateBlank={onCreateBlank}
             onCreateTemplate={onCreateTemplate}
-            onImportDSL={onImportDSL}
             stepByStepTourControlledOpen={stepByStepTourCreateMenuOpen}
             stepByStepTourTarget={stepByStepTourCreateMenuTarget}
             stepByStepTourHighlightPart={stepByStepTourCreateMenuHighlightPart}

@@ -1064,11 +1064,6 @@ class DataSetConfig(BaseSettings):
         default=30,
     )
 
-    DSL_EXPORT_ENCRYPT_DATASET_ID: bool = Field(
-        description="Enable or disable dataset ID encryption when exporting DSL files",
-        default=True,
-    )
-
     DATASET_MAX_SEGMENTS_PER_REQUEST: NonNegativeInt = Field(
         description="Maximum number of segments for dataset segments API (0 for unlimited)",
         default=0,

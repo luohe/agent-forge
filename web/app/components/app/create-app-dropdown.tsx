@@ -16,9 +16,6 @@ import {
 type CreateAppDropdownProps = {
   onCreateBlank: () => void
   onCreateTemplate?: () => void
-  // Kept for legacy studio callers; the DSL import entry was removed from this menu
-  // on purpose (see b375db02), so the callback is accepted but not rendered.
-  onImportDSL?: () => void
   stepByStepTourControlledOpen?: boolean
   stepByStepTourTarget?: string
   stepByStepTourHighlightPart?: string

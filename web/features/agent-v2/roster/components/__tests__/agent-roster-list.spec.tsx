@@ -5,16 +5,6 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentRosterList } from '../agent-roster-list'
 
-const exportAppDslMock = vi.hoisted(() => vi.fn())
-const exportAppDslState = vi.hoisted(() => ({ isExporting: false }))
-
-vi.mock('@/app/components/app/use-export-app-dsl', () => ({
-  useExportAppDsl: () => ({
-    exportAppDsl: exportAppDslMock,
-    isExporting: exportAppDslState.isExporting,
-  }),
-}))
-
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({
     formatTime: () => '06/12/2026 12:00:00 PM',
@@ -81,8 +71,6 @@ const renderList = (
 describe('AgentRosterList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    exportAppDslMock.mockResolvedValue(undefined)
-    exportAppDslState.isExporting = false
   })
 
   afterEach(() => {
@@ -178,32 +166,6 @@ describe('AgentRosterList', () => {
     )
     expect(container.querySelectorAll('.bg-background-default-lighter')).toHaveLength(16)
     expect(container.querySelector('.bg-linear-to-b')).toBeInTheDocument()
-  })
-
-  it('exports the Agent App DSL with the backing App id', async () => {
-    const user = userEvent.setup()
-    renderList([createAgent()])
-
-    await user.click(screen.getByRole('button', { name: /agentV2\.roster\.moreActions/ }))
-    await user.click(screen.getByRole('menuitem', { name: 'app.export' }))
-
-    expect(exportAppDslMock).toHaveBeenCalledWith({
-      appId: 'app-1',
-      appName: 'Research Agent',
-    })
-  })
-
-  it('disables export while an Agent App DSL export is pending', async () => {
-    const user = userEvent.setup()
-    exportAppDslState.isExporting = true
-    renderList([createAgent()])
-
-    await user.click(screen.getByRole('button', { name: /agentV2\.roster\.moreActions/ }))
-
-    expect(screen.getByRole('menuitem', { name: 'app.export' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
   })
 
   it('opens the delete dialog from the card action menu', async () => {
