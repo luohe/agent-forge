@@ -7,13 +7,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@langgenius/dify-ui/dropdown-menu'
-import { toast } from '@langgenius/dify-ui/toast'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import AppIcon from '@/app/components/base/app-icon'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -103,12 +100,10 @@ function AgentRosterPlaceholderState({ title }: { title: string }) {
 function AgentRosterItem({ agent }: { agent: RosterAgentResponse }) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
-  const { t: tApp } = useTranslation('app')
   const { formatTime } = useTimestamp()
   const nameId = useId()
   const descriptionId = useId()
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
-  const { exportAppDsl, isExporting } = useExportAppDsl()
   const updatedAt =
     agent.updated_at != null
       ? formatTime(
@@ -120,18 +115,6 @@ function AgentRosterItem({ agent }: { agent: RosterAgentResponse }) {
   const imageUrl =
     agent.icon_type === 'image' || agent.icon_type === 'link' ? agent.icon : undefined
   const iconType = (imageUrl ? 'image' : agent.icon_type) as AppIconType | null | undefined
-
-  const handleExport = () => {
-    if (!agent.app_id) {
-      toast.error(tApp(($) => $.exportFailed))
-      return
-    }
-
-    return exportAppDsl({
-      appId: agent.app_id,
-      appName: agent.name,
-    })
-  }
 
   return (
     <article
@@ -195,11 +178,6 @@ function AgentRosterItem({ agent }: { agent: RosterAgentResponse }) {
             <span aria-hidden className="i-ri-more-fill size-4.5 text-text-tertiary" />
           </DropdownMenuTrigger>
           <DropdownMenuContent placement="bottom-end" sideOffset={4} popupClassName="w-40">
-            <DropdownMenuItem className="gap-2" disabled={isExporting} onClick={handleExport}>
-              <span aria-hidden className="i-ri-download-line size-4 shrink-0 text-text-tertiary" />
-              <span>{tApp(($) => $.export)}</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
               className="gap-2"

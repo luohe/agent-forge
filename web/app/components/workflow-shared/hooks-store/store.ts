@@ -38,14 +38,12 @@ export type SyncDraftOptions = {
 export type WorkflowAccessControl = {
   canEdit: boolean
   canRun: boolean
-  canImportExportDSL: boolean
   canReleaseAndVersion: boolean
 }
 
 export const fullWorkflowAccessControl: WorkflowAccessControl = {
   canEdit: true,
   canRun: true,
-  canImportExportDSL: true,
   canReleaseAndVersion: true,
 }
 
@@ -72,7 +70,6 @@ type CommonHooksFnMap = {
   availableNodesMetaData?: AvailableNodesMetaData
   getWorkflowRunAndTraceUrl: (runId?: string) => { runUrl: string; traceUrl: string }
   exportCheck?: () => Promise<void>
-  handleExportDSL?: (include?: boolean, flowId?: string) => Promise<void>
   fetchInspectVars: (params: {
     passInVars?: boolean
     vars?: VarInInspect[]
@@ -137,7 +134,6 @@ export const createHooksStore = ({
     traceUrl: '',
   }),
   exportCheck = async () => noop(),
-  handleExportDSL = async () => noop(),
   fetchInspectVars = async () => noop(),
   hasNodeInspectVars = () => false,
   hasSetInspectVar = () => false,
@@ -176,7 +172,6 @@ export const createHooksStore = ({
     availableNodesMetaData,
     getWorkflowRunAndTraceUrl,
     exportCheck,
-    handleExportDSL,
     fetchInspectVars,
     hasNodeInspectVars,
     hasSetInspectVar,

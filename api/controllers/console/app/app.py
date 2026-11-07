@@ -4,12 +4,10 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
-from flask import request
 from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, Field, ValidationInfo, computed_field, field_validator, model_validator
-from sqlalchemy import select
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, Forbidden, NotFound
+from werkzeug.exceptions import BadRequest
 
 from configs import dify_config
 from controllers.common.app_access import resolve_app_access_filter
@@ -41,13 +39,11 @@ from controllers.console.wraps import (
 from core.rag.entities import PreProcessingRule, Rule, Segmentation
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.rbac import RBACResourceWhitelistScope
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from libs.login import login_required
 from models import Account, App, DatasetPermissionEnum
 from models.model import IconType
-from services.app_dsl_service import AppDslService
 from services.app_service import (
     AppListParams,
     AppListSortBy,
@@ -58,7 +54,6 @@ from services.app_service import (
 )
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.dsl_entities import DslImportWarning, ImportMode, ImportStatus
 from services.entities.knowledge_entities.knowledge_entities import (
     DataSource,
     InfoList,
@@ -71,7 +66,6 @@ from services.entities.knowledge_entities.knowledge_entities import (
     WeightModel,
     WeightVectorSetting,
 )
-from services.errors.account import NoPermissionError
 from services.feature_service import FeatureService
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
@@ -162,19 +156,6 @@ class UpdateAppPayload(BaseModel):
     icon_background: str | None = Field(default=None, description="Icon background color")
     use_icon_as_answer_icon: bool | None = Field(default=None, description="Use icon as answer icon")
     max_active_requests: int | None = Field(default=None, description="Maximum active requests")
-
-
-class CopyAppPayload(BaseModel):
-    name: str | None = Field(default=None, description="Name for the copied app")
-    description: str | None = Field(default=None, description="Description for the copied app", max_length=400)
-    icon_type: IconType | None = Field(default=None, description="Icon type")
-    icon: str | None = Field(default=None, description="Icon")
-    icon_background: str | None = Field(default=None, description="Icon background color")
-
-
-class AppExportQuery(BaseModel):
-    include_secret: bool = Field(default=False, description="Include secrets in export")
-    workflow_id: str | None = Field(default=None, description="Specific workflow ID to export")
 
 
 class AppNamePayload(BaseModel):
@@ -460,21 +441,6 @@ class AppPagination(ResponseModel):
     data: list[AppPartial] = Field(validation_alias=AliasChoices("items", "data"))
 
 
-class AppExportResponse(ResponseModel):
-    data: str
-
-
-class AppImportResponse(ResponseModel):
-    id: str
-    status: ImportStatus
-    app_id: str | None = None
-    app_mode: str | None = None
-    current_dsl_version: str
-    imported_dsl_version: str = ""
-    error: str = ""
-    warnings: list[DslImportWarning] = Field(default_factory=list)
-
-
 def _enrich_app_list_items(session: Session, *, apps: Sequence[App], tenant_id: str) -> None:
     if FeatureService.get_system_features().webapp_auth.enabled:
         app_ids = [str(app.id) for app in apps]
@@ -490,7 +456,6 @@ def _enrich_app_list_items(session: Session, *, apps: Sequence[App], tenant_id: 
 register_enum_models(console_ns, RetrievalMethod, DatasetPermissionEnum)
 register_response_schema_models(
     console_ns,
-    AppImportResponse,
     AppModelConfigResponse,
     AppDetail,
 )
@@ -500,8 +465,6 @@ register_schema_models(
     AppListQuery,
     CreateAppPayload,
     UpdateAppPayload,
-    CopyAppPayload,
-    AppExportQuery,
     AppNamePayload,
     AppIconPayload,
     AppSiteStatusPayload,
@@ -510,7 +473,6 @@ register_schema_models(
     ModelConfigPartial,
     AppDetailSiteResponse,
     DeletedTool,
-    AppExportResponse,
     Segmentation,
     PreProcessingRule,
     Rule,
@@ -797,115 +759,6 @@ class AppApi(Resource):
         app_service.delete_app(app_model, session=session)
 
         return "", 204
-
-
-@console_ns.route("/apps/<uuid:app_id>/copy")
-class AppCopyApi(Resource):
-    @console_ns.doc("copy_app")
-    @console_ns.doc(description="Create a copy of an existing application")
-    @console_ns.doc(params={"app_id": "Application ID to copy"})
-    @console_ns.expect(console_ns.models[CopyAppPayload.__name__])
-    @console_ns.response(201, "App copied successfully", console_ns.models[AppDetailWithSite.__name__])
-    @console_ns.response(202, "App copy requires confirmation", console_ns.models[AppImportResponse.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_CREATE_AND_MANAGEMENT)
-    @agent_manage_required_for_agent_app
-    @with_current_user
-    @with_current_tenant_id
-    @get_app_model(mode=None)
-    def post(self, current_tenant_id: str, current_user: Account, app_model: App):
-        """Copy app"""
-        # The role of the current user in the ta table must be admin, owner, or editor
-        args = CopyAppPayload.model_validate(console_ns.payload or {})
-
-        with Session(db.engine, expire_on_commit=False) as session:
-            import_service = AppDslService(session)
-            yaml_content = import_service.export_dsl(app_model=app_model, session=session, include_secret=True)
-            try:
-                result = import_service.import_app(
-                    account=current_user,
-                    import_mode=ImportMode.YAML_CONTENT,
-                    yaml_content=yaml_content,
-                    name=args.name,
-                    description=args.description,
-                    icon_type=args.icon_type,
-                    icon=args.icon,
-                    icon_background=args.icon_background,
-                )
-            except NoPermissionError as e:
-                raise Forbidden(str(e))
-            if result.status == ImportStatus.FAILED:
-                session.rollback()
-                return dump_response(AppImportResponse, result), 400
-            if result.status == ImportStatus.PENDING:
-                session.rollback()
-                return dump_response(AppImportResponse, result), 202
-            session.commit()
-
-            # Inherit web app permission from original app
-            if result.app_id and FeatureService.get_system_features().webapp_auth.enabled:
-                try:
-                    # Get the original app's access mode
-                    original_settings = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_model.id)
-                    access_mode = original_settings.access_mode
-                except Exception:
-                    # If original app has no settings (old app), default to public to match fallback behavior
-                    access_mode = "public"
-
-                # Apply the same access mode to the copied app
-                EnterpriseService.WebAppAuth.update_app_access_mode(result.app_id, access_mode)
-
-            stmt = select(App).where(App.id == result.app_id)
-            app = session.scalar(stmt)
-            if not app:
-                raise NotFound("App not found")
-
-            permission_keys_map = enterprise_rbac_service.RBACService.AppPermissions.batch_get(
-                str(current_tenant_id),
-                current_user.id,
-                [str(app.id)],
-                session=session,
-            )
-            response_model = AppDetailWithSite.model_validate(
-                app,
-                from_attributes=True,
-                context={"session": session},
-            ).model_copy(update={"permission_keys": permission_keys_map.get(str(app.id), [])})
-            return response_model.model_dump(mode="json"), 201
-
-
-@console_ns.route("/apps/<uuid:app_id>/export")
-class AppExportApi(Resource):
-    @console_ns.doc("export_app")
-    @console_ns.doc(description="Export application configuration as DSL")
-    @console_ns.doc(params={"app_id": "Application ID to export"})
-    @console_ns.doc(params=query_params_from_model(AppExportQuery))
-    @console_ns.response(200, "App exported successfully", console_ns.models[AppExportResponse.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_IMPORT_EXPORT_DSL)
-    @agent_manage_required_for_agent_app
-    @get_app_model
-    def get(self, app_model: App):
-        """Export app"""
-        args = AppExportQuery.model_validate(request.args.to_dict(flat=True))
-
-        response = AppExportResponse(
-            data=AppDslService.export_dsl(
-                app_model=app_model,
-                session=db.session(),
-                include_secret=args.include_secret,
-                workflow_id=args.workflow_id,
-            )
-        )
-        return response.model_dump(mode="json")
 
 
 @console_ns.route("/apps/<uuid:app_id>/name")

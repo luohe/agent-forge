@@ -3,7 +3,6 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field
 
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from enums.cloud_plan import CloudPlan
 from enums.deployment_edition import DeploymentEdition
 from enums.hosted_provider import HostedTrialProvider
@@ -296,10 +295,6 @@ class FeatureService:
         if not dify_config.ENTERPRISE_ENABLED:
             return LicenseModel()
         return cls._build_license(EnterpriseService.get_info())
-
-    @classmethod
-    def get_app_dsl_version(cls) -> str:
-        return CURRENT_APP_DSL_VERSION
 
     @classmethod
     def _fulfill_system_params_from_env(cls, system_features: SystemFeatureModel):
