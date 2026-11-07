@@ -283,18 +283,6 @@ class SpeechToTextDisabledError(BaseHTTPException):
     code = 400
 
 
-class WebAppAuthRequiredError(BaseHTTPException):
-    error_code = "web_sso_auth_required"
-    description = "Web app authentication required."
-    code = 401
-
-
-class WebAppAuthAccessDeniedError(BaseHTTPException):
-    error_code = "web_app_access_denied"
-    description = "You do not have permission to access this web app."
-    code = 401
-
-
 class InvokeRateLimitError(BaseHTTPException):
     """Raised when the Invoke returns rate limit error."""
 

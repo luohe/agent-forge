@@ -1,13 +1,11 @@
 import logging
 import uuid
-from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
 from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, Field, ValidationInfo, computed_field, field_validator, model_validator
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest
 
 from configs import dify_config
 from controllers.common.app_access import resolve_app_access_filter
@@ -53,7 +51,6 @@ from services.app_service import (
     RecentAppMode,
 )
 from services.enterprise import rbac_service as enterprise_rbac_service
-from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.knowledge_entities.knowledge_entities import (
     DataSource,
     InfoList,
@@ -66,7 +63,6 @@ from services.entities.knowledge_entities.knowledge_entities import (
     WeightModel,
     WeightVectorSetting,
 )
-from services.feature_service import FeatureService
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
 ALLOW_CREATE_APP_MODES = ["chat", "agent-chat", "advanced-chat", "workflow", "completion", "agent"]
@@ -333,7 +329,6 @@ class AppPartial(AppResponseModel):
     updated_by: str | None = None
     updated_at: int | None = None
     tags: list[Tag] = Field(default_factory=list)
-    access_mode: str | None = None
     create_user_name: str | None = None
     author_name: str | None = None
     permission_keys: list[str] = Field(default_factory=list)
@@ -402,7 +397,6 @@ class AppDetail(AppResponseModel):
     created_at: int | None = None
     updated_by: str | None = None
     updated_at: int | None = None
-    access_mode: str | None = None
     tags: list[Tag] = Field(default_factory=list)
     permission_keys: list[str] = Field(default_factory=list)
     maintainer: str | None = None
@@ -436,18 +430,6 @@ class AppPagination(ResponseModel):
     total: int
     has_more: bool = Field(validation_alias=AliasChoices("has_next", "has_more"))
     data: list[AppPartial] = Field(validation_alias=AliasChoices("items", "data"))
-
-
-def _enrich_app_list_items(session: Session, *, apps: Sequence[App], tenant_id: str) -> None:
-    if FeatureService.get_system_features().webapp_auth.enabled:
-        app_ids = [str(app.id) for app in apps]
-        res = EnterpriseService.WebAppAuth.batch_get_app_access_mode_by_id(app_ids=app_ids)
-        if len(res) != len(app_ids):
-            raise BadRequest("Invalid app id in webapp auth")
-
-        for app in apps:
-            if str(app.id) in res:
-                app.access_mode = res[str(app.id)].access_mode
 
 
 register_enum_models(console_ns, RetrievalMethod, DatasetPermissionEnum)
@@ -548,7 +530,6 @@ class AppListApi(Resource):
 
         app_ids = [str(app.id) for app in app_pagination.items]
         permission_keys_map = permissions.app.permission_keys_by_resource_ids(app_ids)
-        _enrich_app_list_items(session, apps=app_pagination.items, tenant_id=current_tenant_id)
 
         pagination_model = AppPagination.model_validate(
             app_pagination,
@@ -680,10 +661,6 @@ class AppApi(Resource):
         app_service = AppService()
 
         app_model = app_service.get_app(app_model, session=session)
-
-        if FeatureService.get_system_features().webapp_auth.enabled:
-            app_setting = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=str(app_model.id))
-            app_model.access_mode = app_setting.access_mode
 
         permissions = enterprise_rbac_service.RBACService.MyPermissions.get(
             str(current_tenant_id),
