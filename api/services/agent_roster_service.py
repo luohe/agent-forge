@@ -8,6 +8,8 @@ is bound by the full tenant owner chain; callers never pass an app id in.
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from libs.datetime_utils import naive_utc_now
+
 from core.agent_sdk.node.model_proxy.provider_capabilities import (
     CredentialScope,
     canonical_plugin_id,
@@ -426,6 +428,7 @@ def publish_agent(
 
     agent.active_config_has_model = True
     agent.active_config_is_published = True
+    agent.last_published_at = naive_utc_now()
     agent.updated_by = account_id
 
     session.commit()

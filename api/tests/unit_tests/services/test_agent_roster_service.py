@@ -711,6 +711,8 @@ def test_publish_agent_marks_active_snapshot_published(
     # stops failing closed.
     _disable_create_app_external_side_effects(monkeypatch)
     agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+    # Creation must not look published even though an initial snapshot row exists.
+    assert agent.last_published_at is None
     saved = agent_roster_service.save_composer(
         session=sqlite_session,
         tenant_id="tenant-1",
@@ -731,6 +733,8 @@ def test_publish_agent_marks_active_snapshot_published(
     assert agent.active_config_has_model is True
     _published(sqlite_session, agent)
     assert agent.active_config_is_published is True
+    # Ever-published signal: NULL until the first publish, then set forever.
+    assert agent.last_published_at is not None
     assert agent.updated_by == "account-2"
 
 

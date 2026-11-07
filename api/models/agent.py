@@ -208,6 +208,15 @@ class Agent(DefaultFieldsMixin, Base):
             "Production serves active_config_snapshot_id while active_config_has_model is true."
         ),
     )
+    last_published_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+        comment=(
+            "Set by every successful publish. Unlike active_config_is_published (draft-dirty) "
+            "and active_config_has_model (model presence, may decouple from publish once model "
+            "config moves to user-managed credentials), this is the stable ever-published signal."
+        ),
+    )
     status: Mapped[AgentStatus] = mapped_column(
         EnumText(AgentStatus, length=32), nullable=False, default=AgentStatus.ACTIVE
     )

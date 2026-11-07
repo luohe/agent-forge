@@ -143,6 +143,7 @@ class AgentAppDetailResponse(RosterAgentResponse):
     # active_config_is_published (the draft-dirty flag, reset on every draft edit),
     # published access surfaces (Service API / Web App / triggers) keep working
     # after later draft edits, so UI gating must read this field instead.
+    # Backed by Agent.last_published_at — set only by the publish path.
     has_published_config: bool = False
     bound_agent_id: str | None = None
     backing_app_id: str | None = None
@@ -234,7 +235,7 @@ def _agent_detail_payload(
 ) -> dict[str, Any]:
     payload = dump_response(AgentAppDetailResponse, agent)
     payload["bound_agent_id"] = payload["id"]
-    payload["has_published_config"] = bool(getattr(agent, "active_config_snapshot_id", None))
+    payload["has_published_config"] = getattr(agent, "last_published_at", None) is not None
     payload["icon_url"] = build_icon_url(payload.get("icon_type"), payload.get("icon"))
     payload["permission_keys"] = permission_keys or []
 

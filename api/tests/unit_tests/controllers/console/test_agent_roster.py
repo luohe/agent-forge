@@ -250,6 +250,20 @@ def test_agent_detail_payload_uses_backing_app_api_access() -> None:
     session.get.assert_called_once_with(App, agent.app_id)
 
 
+def test_agent_detail_payload_marks_ever_published_agents() -> None:
+    # has_published_config maps from last_published_at only — snapshot presence
+    # alone does not count (agent creation seeds an initial snapshot row).
+    from controllers.console.agent.roster import _agent_detail_payload
+
+    for last_published_at, expected in ((None, False), (datetime(2026, 11, 8), True)):
+        agent = _make_roster_agent()
+        agent.last_published_at = last_published_at
+        session = Mock()
+        session.get.return_value = None
+
+        assert _agent_detail_payload(agent, session=session)["has_published_config"] is expected
+
+
 def test_agent_site_payload_serializes_backing_site() -> None:
     # The detail-page WebApp share card reads agent.site to build the
     # /agent/{code} link; access_token aliases Site.code for that surface.
