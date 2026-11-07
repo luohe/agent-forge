@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import * as React from 'react'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import VarHighlight from '../../base/var-highlight'
+import VarHighlight from '../var-highlight'
 
 type IConfirmAddVarProps = {
   varNameArr: string[]

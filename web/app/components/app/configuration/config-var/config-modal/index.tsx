@@ -1,6 +1,6 @@
 'use client'
 import type { ChangeEvent, FC } from 'react'
-import type { Item as SelectItem } from './type-select'
+import type { Item as SelectItem } from '@/app/components/base/prompt-editor/plugins/hitl-input-block/type-select'
 import type { InputVar, InputVarType, MoreInfo } from '@/app/components/workflow-shared/types'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { toast } from '@langgenius/dify-ui/toast'

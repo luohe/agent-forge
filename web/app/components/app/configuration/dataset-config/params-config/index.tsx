@@ -18,7 +18,7 @@ import { getMultipleRetrievalConfig } from '@/app/components/workflow-shared/nod
 import ConfigContext from '@/context/debug-configuration'
 import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
-import ConfigContent from './config-content'
+import ConfigContent from '@/app/components/datasets/common/params-config/config-content'
 
 type ParamsConfigProps = {
   disabled?: boolean

@@ -6,7 +6,7 @@ import type { ToolWithProvider } from '@/app/components/workflow-shared/types'
 import type { AgentProviderTool } from '@/features/agent-v2/agent-composer/form-state'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useMemo } from 'react'
-import SettingBuiltInTool from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
+import SettingBuiltInTool from '@/app/components/tools/setting-built-in-tool'
 import {
   agentComposerToolsAtom,
   agentComposerToolSettingsAtom,

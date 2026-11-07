@@ -38,7 +38,7 @@ const IntegrationsSettingModal = dynamic(
   },
 )
 const ExternalDataToolModal = dynamic(
-  () => import('@/app/components/app/configuration/tools/external-data-tool-modal'),
+  () => import('@/app/components/base/features/external-data-tool-modal'),
   {
     ssr: false,
   },

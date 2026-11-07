@@ -1,7 +1,7 @@
 import type { LabelProps } from '../label'
-import type { Options } from '@/app/components/app/configuration/config-var/config-select'
+import type { Options } from '@/app/components/base/config-select'
 import { cn } from '@langgenius/dify-ui/cn'
-import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
+import ConfigSelect from '@/app/components/base/config-select'
 import { useFieldContext } from '../..'
 import Label from '../label'
 

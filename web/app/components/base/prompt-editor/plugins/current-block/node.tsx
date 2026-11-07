@@ -1,5 +1,5 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
-import type { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import type { GeneratorType } from '@/app/components/base/automatic/types'
 import { DecoratorNode } from 'lexical'
 import CurrentBlockComponent from './component'
 

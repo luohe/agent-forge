@@ -36,7 +36,7 @@ vi.mock(
   }),
 )
 
-vi.mock('@/app/components/app/configuration/dataset-config/select-dataset', () => ({
+vi.mock('@/app/components/workflow-shared/nodes/knowledge-retrieval/components/select-dataset', () => ({
   default: () => <div data-testid="select-dataset" />,
 }))
 

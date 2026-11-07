@@ -28,7 +28,7 @@ import {
   KEY_ESCAPE_COMMAND,
 } from 'lexical'
 import * as React from 'react'
-import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import { GeneratorType } from '@/app/components/base/automatic/types'
 import { VAR_REFERENCE_CHILD_POPUP_CLASS_NAME } from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-vars'
 import { VarType } from '@/app/components/workflow-shared/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'

@@ -1,4 +1,4 @@
-import type { GeneratorType } from '../../app/configuration/config/automatic/types'
+import type { GeneratorType } from '@/app/components/base/automatic/types'
 import type { FormInputItem } from '../../workflow-shared/nodes/human-input/types'
 import type { Type } from '../../workflow-shared/nodes/llm/types'
 import type { Dataset } from './plugins/context-block'

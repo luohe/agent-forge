@@ -54,7 +54,7 @@ vi.mock('@/app/components/header/account-setting/model-provider-page/model-selec
   ),
 }))
 
-vi.mock('@/app/components/app/configuration/dataset-config/params-config/weighted-score', () => ({
+vi.mock('@/app/components/datasets/common/params-config/weighted-score', () => ({
   default: ({
     value,
     onChange,

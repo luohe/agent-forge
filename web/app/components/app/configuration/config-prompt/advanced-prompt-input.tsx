@@ -22,9 +22,9 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useModalContext } from '@/context/modal-context'
 import { AppModeEnum } from '@/types/app'
 import { getNewVar, getVars } from '@/utils/var'
-import ConfirmAddVar from './confirm-add-var'
+import ConfirmAddVar from '@/app/components/base/features/new-feature-panel/conversation-opener/confirm-add-var'
 import MessageTypeSelector from './message-type-selector'
-import PromptEditorHeightResizeWrap from './prompt-editor-height-resize-wrap'
+import PromptEditorHeightResizeWrap from '@/app/components/workflow-shared/nodes/_base/components/editor/prompt-editor-height-resize-wrap'
 import s from './style.module.css'
 
 type Props = Readonly<{

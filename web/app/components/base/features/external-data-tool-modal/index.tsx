@@ -27,7 +27,7 @@ import {
   formatExternalDataTool,
   getProviderDefaultConfig,
   getValidationError,
-} from './external-data-tool-modal-utils'
+} from './utils'
 
 type ExternalDataToolModalProps = {
   data: ExternalDataTool

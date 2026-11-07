@@ -56,13 +56,13 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
   },
 }))
 
-vi.mock('@/app/components/app/configuration/config/automatic/automatic-btn', () => ({
+vi.mock('@/app/components/base/automatic/automatic-btn', () => ({
   default: ({ onClick }: { onClick: () => void }) => (
     <button onClick={onClick}>automatic-btn</button>
   ),
 }))
 
-vi.mock('@/app/components/app/configuration/config/automatic/get-automatic-res', () => ({
+vi.mock('@/app/components/base/automatic/get-automatic-res', () => ({
   default: ({ onFinished }: { onFinished: (value: Record<string, unknown>) => void }) => (
     <button
       onClick={() =>

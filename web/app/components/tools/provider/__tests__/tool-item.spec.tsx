@@ -5,7 +5,7 @@ import ToolItem from '../tool-item'
 
 vi.mock('@/i18n-config/language', () => ({ getLanguage: () => 'en_US' }))
 vi.mock(
-  '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool',
+  '@/app/components/tools/setting-built-in-tool',
   () => ({
     default: ({
       onHide,

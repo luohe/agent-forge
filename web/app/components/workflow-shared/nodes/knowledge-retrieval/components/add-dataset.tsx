@@ -5,7 +5,7 @@ import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import SelectDataset from '@/app/components/app/configuration/dataset-config/select-dataset'
+import SelectDataset from '@/app/components/workflow-shared/nodes/knowledge-retrieval/components/select-dataset'
 
 type Props = Readonly<{
   selectedIds: string[]

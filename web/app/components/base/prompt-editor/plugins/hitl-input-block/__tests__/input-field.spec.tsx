@@ -34,7 +34,7 @@ vi.mock(
   }),
 )
 
-vi.mock('@/app/components/app/configuration/config-var/config-modal/type-select', () => ({
+vi.mock('@/app/components/base/prompt-editor/plugins/hitl-input-block/type-select', () => ({
   __esModule: true,
   default: ({ onSelect }: { onSelect: (item: { value: InputVarType }) => void }) => (
     <div>
@@ -54,7 +54,7 @@ vi.mock('@/app/components/app/configuration/config-var/config-modal/type-select'
   ),
 }))
 
-vi.mock('@/app/components/app/configuration/config-var/config-select', () => ({
+vi.mock('@/app/components/base/config-select', () => ({
   __esModule: true,
   default: ({ onChange }: { onChange: (options: string[]) => void }) => (
     <button type="button" onClick={() => onChange(['alpha', 'beta'])}>

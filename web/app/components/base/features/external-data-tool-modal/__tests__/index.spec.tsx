@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import ExternalDataToolModal from '../external-data-tool-modal'
+import ExternalDataToolModal from '../index'
 
 const mockToastError = vi.fn()
 
@@ -51,7 +51,7 @@ vi.mock('@/app/components/base/app-icon', () => ({
   ),
 }))
 
-vi.mock('@/app/components/app/configuration/tools/form-generation', () => ({
+vi.mock('@/app/components/base/features/external-data-tool-modal/form-generation', () => ({
   default: ({ onChange }: { onChange: (value: Record<string, string>) => void }) => (
     <button onClick={() => onChange({ api_key: 'secret-key' })}>fill-form</button>
   ),

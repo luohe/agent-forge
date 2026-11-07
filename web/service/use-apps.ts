@@ -1,5 +1,5 @@
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
-import type { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import type { GeneratorType } from '@/app/components/base/automatic/types'
 import type { ApiKeysListResponse, AppListResponse, AppVoicesListResponse } from '@/models/app'
 import type { App, AppIconType } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'

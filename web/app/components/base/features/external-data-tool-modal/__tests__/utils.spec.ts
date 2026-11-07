@@ -7,7 +7,7 @@ import {
   formatExternalDataTool,
   getProviderDefaultConfig,
   getValidationError,
-} from '../external-data-tool-modal-utils'
+} from '../utils'
 
 const t = withSelectorKey((key: string, options?: Record<string, unknown>) => {
   if (options?.key) return `${key}:${options.key as string}`

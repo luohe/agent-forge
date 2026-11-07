@@ -39,7 +39,7 @@ import { useAllBuiltInTools, useAllCustomTools, useAllMCPTools } from '@/service
 import { canFindTool } from '@/utils'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import { useFormattingChangedDispatcher } from '../../../debug/hooks'
-import SettingBuiltInTool from './setting-built-in-tool'
+import SettingBuiltInTool from '@/app/components/tools/setting-built-in-tool'
 
 type AgentToolWithMoreInfo = (AgentTool & { icon: any; collection?: Collection }) | null
 const AgentTools: FC = () => {

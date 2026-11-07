@@ -22,7 +22,7 @@ import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND, KEY_ESCAPE_COMMAND } from 'lexical'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import ReactDOM from 'react-dom'
-import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import { GeneratorType } from '@/app/components/base/automatic/types'
 import VarReferenceVars, {
   VAR_REFERENCE_CHILD_POPUP_CLASS_NAME,
 } from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-vars'

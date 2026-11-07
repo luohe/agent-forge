@@ -16,7 +16,7 @@ vi.mock('@/utils/var', () => ({
   getNewVar: (key: string, type: string) => ({ key, name: key, type, required: true }),
 }))
 
-vi.mock('@/app/components/app/configuration/config-prompt/confirm-add-var', () => ({
+vi.mock('@/app/components/base/features/new-feature-panel/conversation-opener/confirm-add-var', () => ({
   default: ({
     varNameArr,
     onConfirm,

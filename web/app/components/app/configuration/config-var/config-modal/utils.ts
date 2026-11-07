@@ -1,4 +1,4 @@
-import type { Item as SelectItem } from './type-select'
+import type { Item as SelectItem } from '@/app/components/base/prompt-editor/plugins/hitl-input-block/type-select'
 import type { SelectorTranslate } from '@/app/components/app/configuration/utils'
 import type { InputVar, MoreInfo } from '@/app/components/workflow-shared/types'
 import { produce } from 'immer'

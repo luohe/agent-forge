@@ -1,4 +1,4 @@
-import type { Item as TypeSelectItem } from '@/app/components/app/configuration/config-var/config-modal/type-select'
+import type { Item as TypeSelectItem } from '@/app/components/base/prompt-editor/plugins/hitl-input-block/type-select'
 import type {
   FormInputItem,
   FormInputItemDefault,
@@ -14,8 +14,8 @@ import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import TypeSelector from '@/app/components/app/configuration/config-var/config-modal/type-select'
-import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
+import TypeSelector from '@/app/components/base/prompt-editor/plugins/hitl-input-block/type-select'
+import ConfigSelect from '@/app/components/base/config-select'
 import FileUploadSetting from '@/app/components/workflow-shared/nodes/_base/components/file-upload-setting'
 import VarReferencePicker from '@/app/components/workflow-shared/nodes/_base/components/variable/var-reference-picker'
 import {

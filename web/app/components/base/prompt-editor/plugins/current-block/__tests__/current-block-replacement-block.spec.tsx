@@ -2,7 +2,7 @@ import type { LexicalEditor } from 'lexical'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { render, waitFor } from '@testing-library/react'
 import { $nodesOfType } from 'lexical'
-import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import { GeneratorType } from '@/app/components/base/automatic/types'
 import { CURRENT_PLACEHOLDER_TEXT } from '../../../constants'
 import {
   getNodeCount,

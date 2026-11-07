@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-explicit-any */
 import type { PropsWithChildren } from 'react'
 import type { Mock } from 'vitest'
-import type SettingBuiltInToolType from '../setting-built-in-tool'
+import type SettingBuiltInToolType from '@/app/components/tools/setting-built-in-tool'
 import type { Tool, ToolParameter } from '@/app/components/tools/types'
 import type ToolPickerType from '@/app/components/workflow-shared/block-selector/tool-picker'
 import type { ToolDefaultValue } from '@/app/components/workflow-shared/block-selector/types'
@@ -93,7 +93,7 @@ const SettingBuiltInToolMock = (props: SettingBuiltInToolProps) => {
     </div>
   )
 }
-vi.mock('../setting-built-in-tool', () => ({
+vi.mock('@/app/components/tools/setting-built-in-tool', () => ({
   default: (props: SettingBuiltInToolProps) => <SettingBuiltInToolMock {...props} />,
 }))
 

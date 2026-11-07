@@ -14,7 +14,7 @@ import {
   TextNode,
 } from 'lexical'
 import { useEffect } from 'react'
-import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import { GeneratorType } from '@/app/components/base/automatic/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ContextBlockNode } from '../plugins/context-block'

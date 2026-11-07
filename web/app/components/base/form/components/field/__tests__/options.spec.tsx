@@ -13,7 +13,7 @@ vi.mock('../../..', () => ({
   useFieldContext: () => mockField,
 }))
 
-vi.mock('@/app/components/app/configuration/config-var/config-select', () => ({
+vi.mock('@/app/components/base/config-select', () => ({
   default: ({ onChange }: { onChange: (value: { label: string; value: string }[]) => void }) => (
     <button onClick={() => onChange([{ label: 'A', value: 'a' }])}>apply-options</button>
   ),
