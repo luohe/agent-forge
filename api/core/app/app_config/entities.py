@@ -167,16 +167,6 @@ class SensitiveWordAvoidanceEntity(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
-class TextToSpeechEntity(BaseModel):
-    """
-    Sensitive Word Avoidance Entity.
-    """
-
-    enabled: bool
-    voice: str | None = None
-    language: str | None = None
-
-
 class TracingConfigEntity(BaseModel):
     """
     Tracing Config Entity.
@@ -194,7 +184,6 @@ class AppAdditionalFeatures(BaseModel):
     show_retrieve_source: bool = False
     more_like_this: bool = False
     speech_to_text: bool = False
-    text_to_speech: TextToSpeechEntity | None = None
     trace_config: TracingConfigEntity | None = None
 
 

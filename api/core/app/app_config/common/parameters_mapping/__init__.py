@@ -22,7 +22,6 @@ class AppParametersDict(TypedDict):
     suggested_questions: list[str]
     suggested_questions_after_answer: FeatureToggleDict
     speech_to_text: FeatureToggleDict
-    text_to_speech: FeatureToggleDict
     retriever_resource: FeatureToggleDict
     annotation_reply: FeatureToggleDict
     more_like_this: FeatureToggleDict
@@ -43,7 +42,6 @@ def get_parameters_from_feature_dict(
         "suggested_questions": features_dict.get("suggested_questions", []),
         "suggested_questions_after_answer": features_dict.get("suggested_questions_after_answer", {"enabled": False}),
         "speech_to_text": features_dict.get("speech_to_text", {"enabled": False}),
-        "text_to_speech": features_dict.get("text_to_speech", {"enabled": False}),
         "retriever_resource": features_dict.get("retriever_resource", {"enabled": False}),
         "annotation_reply": features_dict.get("annotation_reply", {"enabled": False}),
         "more_like_this": features_dict.get("more_like_this", {"enabled": False}),

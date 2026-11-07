@@ -16,11 +16,3 @@ class ProviderNotSupportSpeechToTextServiceError(Exception):
 
 class SpeechToTextDisabledServiceError(Exception):
     """Raised when the effective app configuration disables speech-to-text."""
-
-
-class ProviderNotSupportTextToSpeechServiceError(Exception):
-    pass
-
-
-class ProviderNotSupportTextToSpeechLanageServiceError(Exception):
-    pass

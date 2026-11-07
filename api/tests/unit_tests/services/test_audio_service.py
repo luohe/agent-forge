@@ -14,21 +14,6 @@ Tests audio transcription functionality:
 - Error handling for various failure scenarios
 - Model instance availability checks
 
-### 2. Text-to-Speech (TTS) Operations (TestAudioServiceTTS)
-Tests text-to-audio conversion:
-- TTS with text input
-- TTS with message ID
-- Voice selection (explicit and default)
-- Feature flag validation (text-to-speech enabled)
-- Streaming response handling
-- Error handling for missing/invalid inputs
-
-### 3. TTS Voice Listing (TestAudioServiceTTSVoices)
-Tests available voice retrieval:
-- Get available voices for a tenant
-- Language filtering
-- Error handling for missing provider
-
 ## Testing Approach
 
 - **Isolation Strategy**: External dependencies (ModelManager and FileStorage) are mocked,
@@ -48,10 +33,8 @@ Tests available voice retrieval:
 
 **Feature Flags:**
 - speech_to_text: Enables ASR functionality
-- text_to_speech: Enables TTS functionality
 """
 
-from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
@@ -60,46 +43,18 @@ from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import ConversationFromSource, MessageStatus
-from models.model import App, AppMode, AppModelConfig, Message
-from services.app_ref_service import AppRef, MessageRef
+from models.model import App, AppMode, AppModelConfig
 from services.audio_service import AudioService
 from services.errors.audio import (
     AudioTooLargeServiceError,
     NoAudioUploadedServiceError,
     ProviderNotSupportSpeechToTextServiceError,
-    ProviderNotSupportTextToSpeechServiceError,
     SpeechToTextDisabledServiceError,
     UnsupportedAudioTypeServiceError,
 )
 
 APP_ID = "11111111-1111-1111-1111-111111111111"
 TENANT_ID = "22222222-2222-2222-2222-222222222222"
-MESSAGE_ID = "33333333-3333-3333-3333-333333333333"
-CONVERSATION_ID = "44444444-4444-4444-4444-444444444444"
-END_USER_ID = "55555555-5555-5555-5555-555555555555"
-ACCOUNT_ID = "66666666-6666-6666-6666-666666666666"
-OTHER_ID = "77777777-7777-7777-7777-777777777777"
-
-
-def _message(*, answer: str = "Message answer") -> Message:
-    message = Message(
-        id=MESSAGE_ID,
-        app_id=APP_ID,
-        conversation_id=CONVERSATION_ID,
-        query="Question",
-        message={"role": "user", "content": "Question"},
-        answer=answer,
-        message_unit_price=Decimal(0),
-        answer_unit_price=Decimal(0),
-        currency="USD",
-        status=MessageStatus.NORMAL,
-        from_source=ConversationFromSource.API,
-        from_end_user_id=END_USER_ID,
-        from_account_id=ACCOUNT_ID,
-    )
-    message._inputs = {}
-    return message
 
 
 class AudioServiceTestDataFactory:
@@ -142,7 +97,6 @@ class AudioServiceTestDataFactory:
     @staticmethod
     def create_app_model_config_mock(
         speech_to_text_dict: dict[str, Any] | None = None,
-        text_to_speech_dict: dict[str, Any] | None = None,
         **kwargs,
     ) -> Mock:
         """
@@ -150,7 +104,6 @@ class AudioServiceTestDataFactory:
 
         Args:
             speech_to_text_dict: Speech-to-text configuration
-            text_to_speech_dict: Text-to-speech configuration
             **kwargs: Additional attributes to set on the mock
 
         Returns:
@@ -158,7 +111,6 @@ class AudioServiceTestDataFactory:
         """
         config = create_autospec(AppModelConfig, instance=True)
         config.speech_to_text_dict = speech_to_text_dict or {"enabled": False}
-        config.text_to_speech_dict = text_to_speech_dict or {"enabled": False}
         for key, value in kwargs.items():
             setattr(config, key, value)
         return config
@@ -417,294 +369,3 @@ class TestAudioServiceASR:
         # Act & Assert
         with pytest.raises(ProviderNotSupportSpeechToTextServiceError):
             AudioService.transcript_asr(app_model=app, file=file, session=MagicMock())
-
-
-@pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
-class TestAudioServiceTTS:
-    """Test text-to-speech (TTS) operations."""
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_with_text_success(
-        self,
-        mock_model_manager_class,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test successful TTS with text input."""
-        # Arrange
-        app_model_config = factory.create_app_model_config_mock(
-            text_to_speech_dict={"enabled": True, "voice": "en-US-Neural"}
-        )
-        app = factory.create_app_mock(
-            mode=AppMode.CHAT,
-            app_model_config=app_model_config,
-        )
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.invoke_tts.return_value = b"audio data"
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=sqlite_session,
-            text="Hello world",
-            voice="en-US-Neural",
-            end_user="user-123",
-        )
-
-        # Assert
-        assert result == b"audio data"
-        mock_model_manager_class.assert_called_once_with(tenant_id=app.tenant_id, user_id="user-123")
-        mock_model_instance.invoke_tts.assert_called_once_with(
-            content_text="Hello world",
-            voice="en-US-Neural",
-        )
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_with_default_voice(
-        self,
-        mock_model_manager_class,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test TTS uses default voice when none specified."""
-        # Arrange
-        app_model_config = factory.create_app_model_config_mock(
-            text_to_speech_dict={"enabled": True, "voice": "default-voice"}
-        )
-        app = factory.create_app_mock(
-            mode=AppMode.CHAT,
-            app_model_config=app_model_config,
-        )
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.invoke_tts.return_value = b"audio data"
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=sqlite_session,
-            text="Test",
-        )
-
-        # Assert
-        assert result == b"audio data"
-        # Verify default voice was used
-        call_args = mock_model_instance.invoke_tts.call_args
-        assert call_args.kwargs["voice"] == "default-voice"
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_gets_first_available_voice_when_none_configured(
-        self,
-        mock_model_manager_class,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test TTS gets first available voice when none is configured."""
-        # Arrange
-        app_model_config = factory.create_app_model_config_mock(
-            text_to_speech_dict={"enabled": True}  # No voice specified
-        )
-        app = factory.create_app_mock(
-            mode=AppMode.CHAT,
-            app_model_config=app_model_config,
-        )
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.get_tts_voices.return_value = [{"value": "auto-voice"}]
-        mock_model_instance.invoke_tts.return_value = b"audio data"
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=sqlite_session,
-            text="Test",
-        )
-
-        # Assert
-        assert result == b"audio data"
-        call_args = mock_model_instance.invoke_tts.call_args
-        assert call_args.kwargs["voice"] == "auto-voice"
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_message_id_uses_provided_session(
-        self,
-        mock_model_manager_class,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test TTS message lookup uses the injected session."""
-        # Arrange
-        app = factory.create_app_mock(app_id=APP_ID, tenant_id=TENANT_ID, mode=AppMode.CHAT)
-        message_ref = MessageRef(
-            app=AppRef(tenant_id=TENANT_ID, app_id=APP_ID),
-            message_id=MESSAGE_ID,
-            end_user_id=END_USER_ID,
-            account_id=ACCOUNT_ID,
-        )
-        sqlite_session.add(_message())
-        sqlite_session.commit()
-
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.invoke_tts.return_value = b"message audio"
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act
-        for wrong_ref in (
-            MessageRef(
-                app=AppRef(tenant_id=TENANT_ID, app_id=OTHER_ID),
-                message_id=MESSAGE_ID,
-                end_user_id=END_USER_ID,
-                account_id=ACCOUNT_ID,
-            ),
-            MessageRef(
-                app=AppRef(tenant_id=TENANT_ID, app_id=APP_ID),
-                message_id=MESSAGE_ID,
-                end_user_id=OTHER_ID,
-                account_id=ACCOUNT_ID,
-            ),
-            MessageRef(
-                app=AppRef(tenant_id=TENANT_ID, app_id=APP_ID),
-                message_id=MESSAGE_ID,
-                end_user_id=END_USER_ID,
-                account_id=OTHER_ID,
-            ),
-        ):
-            assert (
-                AudioService.transcript_tts(
-                    app_model=app,
-                    session=sqlite_session,
-                    message_ref=wrong_ref,
-                    voice="message-voice",
-                )
-                is None
-            )
-
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=sqlite_session,
-            message_ref=message_ref,
-            voice="message-voice",
-        )
-
-        # Assert
-        assert result == b"message audio"
-        mock_model_instance.invoke_tts.assert_called_once_with(
-            content_text="Message answer",
-            voice="message-voice",
-        )
-
-    def test_transcript_tts_raises_error_when_text_missing(
-        self,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test that TTS raises error when text is missing."""
-        # Arrange
-        app = factory.create_app_mock()
-
-        # Act & Assert
-        with pytest.raises(ValueError, match="Text is required"):
-            AudioService.transcript_tts(app_model=app, session=sqlite_session, text=None)
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_raises_error_when_no_voices_available(
-        self,
-        mock_model_manager_class,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test that TTS raises error when no voices are available."""
-        # Arrange
-        app_model_config = factory.create_app_model_config_mock(
-            text_to_speech_dict={"enabled": True}  # No voice specified
-        )
-        app = factory.create_app_mock(
-            mode=AppMode.CHAT,
-            app_model_config=app_model_config,
-        )
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.get_tts_voices.return_value = []  # No voices available
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act & Assert
-        with pytest.raises(ValueError, match="Sorry, no voice available"):
-            AudioService.transcript_tts(app_model=app, session=sqlite_session, text="Test")
-
-
-class TestAudioServiceTTSVoices:
-    """Test TTS voice listing operations."""
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_voices_success(self, mock_model_manager_class, factory: AudioServiceTestDataFactory):
-        """Test successful retrieval of TTS voices."""
-        # Arrange
-        tenant_id = "tenant-123"
-        language = "en-US"
-
-        expected_voices = [
-            {"name": "Voice 1", "value": "voice-1"},
-            {"name": "Voice 2", "value": "voice-2"},
-        ]
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.get_tts_voices.return_value = expected_voices
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act
-        result = AudioService.transcript_tts_voices(tenant_id=tenant_id, language=language)
-
-        # Assert
-        assert result == expected_voices
-        mock_model_instance.get_tts_voices.assert_called_once_with(language)
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_voices_raises_error_when_no_model_instance(
-        self, mock_model_manager_class, factory: AudioServiceTestDataFactory
-    ):
-        """Test that TTS voices raises error when no model instance is available."""
-        # Arrange
-        tenant_id = "tenant-123"
-        language = "en-US"
-
-        # Mock ModelManager to return None
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_manager.get_default_model_instance.return_value = None
-
-        # Act & Assert
-        with pytest.raises(ProviderNotSupportTextToSpeechServiceError):
-            AudioService.transcript_tts_voices(tenant_id=tenant_id, language=language)
-
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_voices_propagates_exceptions(
-        self, mock_model_manager_class, factory: AudioServiceTestDataFactory
-    ):
-        """Test that TTS voices propagates exceptions from model instance."""
-        # Arrange
-        tenant_id = "tenant-123"
-        language = "en-US"
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.get_tts_voices.side_effect = RuntimeError("Model error")
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act & Assert
-        with pytest.raises(RuntimeError, match="Model error"):
-            AudioService.transcript_tts_voices(tenant_id=tenant_id, language=language)

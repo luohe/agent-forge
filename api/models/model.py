@@ -239,7 +239,6 @@ class AppModelConfigDict(TypedDict):
     suggested_questions: list[str]
     suggested_questions_after_answer: SuggestedQuestionsAfterAnswerConfig
     speech_to_text: EnabledConfig
-    text_to_speech: EnabledConfig
     retriever_resource: EnabledConfig
     annotation_reply: AnnotationReplyConfig
     more_like_this: EnabledConfig
@@ -760,7 +759,6 @@ class AppModelConfig(TypeBase):
     suggested_questions: Mapped[str | None] = mapped_column(LongText, default=None)
     suggested_questions_after_answer: Mapped[str | None] = mapped_column(LongText, default=None)
     speech_to_text: Mapped[str | None] = mapped_column(LongText, default=None)
-    text_to_speech: Mapped[str | None] = mapped_column(LongText, default=None)
     more_like_this: Mapped[str | None] = mapped_column(LongText, default=None)
     model: Mapped[str | None] = mapped_column(LongText, default=None)
     user_input_form: Mapped[str | None] = mapped_column(LongText, default=None)
@@ -811,10 +809,6 @@ class AppModelConfig(TypeBase):
     @property
     def speech_to_text_dict(self) -> EnabledConfig:
         return self._get_enabled_config(self.speech_to_text)
-
-    @property
-    def text_to_speech_dict(self) -> EnabledConfig:
-        return self._get_enabled_config(self.text_to_speech)
 
     @property
     def retriever_resource_dict(self) -> EnabledConfig:
@@ -899,7 +893,6 @@ class AppModelConfig(TypeBase):
             "suggested_questions": self.suggested_questions_list,
             "suggested_questions_after_answer": self.suggested_questions_after_answer_dict,
             "speech_to_text": self.speech_to_text_dict,
-            "text_to_speech": self.text_to_speech_dict,
             "retriever_resource": self.retriever_resource_dict,
             "annotation_reply": annotation_reply if annotation_reply is not None else self.annotation_reply_dict,
             "more_like_this": self.more_like_this_dict,
@@ -928,7 +921,6 @@ class AppModelConfig(TypeBase):
             model_config.get("suggested_questions_after_answer")
         )
         self.speech_to_text = self._dump_optional(model_config.get("speech_to_text"))
-        self.text_to_speech = self._dump_optional(model_config.get("text_to_speech"))
         self.more_like_this = self._dump_optional(model_config.get("more_like_this"))
         self.sensitive_word_avoidance = self._dump_optional(model_config.get("sensitive_word_avoidance"))
         self.external_data_tools = self._dump_optional(model_config.get("external_data_tools"))

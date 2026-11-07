@@ -44,10 +44,6 @@ class BinaryFileResponse(RootModel[bytes]):
     root: bytes
 
 
-class AudioBinaryResponse(RootModel[bytes]):
-    root: bytes
-
-
 class AudioTranscriptResponse(ResponseModel):
     text: str
 
@@ -166,7 +162,6 @@ class Parameters(BaseModel):
     suggested_questions: list[str]
     suggested_questions_after_answer: JSONObject
     speech_to_text: JSONObject
-    text_to_speech: JSONObject
     retriever_resource: JSONObject
     annotation_reply: JSONObject
     more_like_this: JSONObject

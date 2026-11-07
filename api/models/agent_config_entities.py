@@ -544,12 +544,6 @@ class AgentFeatureToggleConfig(AgentFlexibleConfig):
     enabled: bool = False
 
 
-class AgentTextToSpeechFeatureConfig(AgentFeatureToggleConfig):
-    language: str | None = None
-    voice: str | None = None
-    autoPlay: str | None = None
-
-
 class AgentSuggestedQuestionsAfterAnswerModelConfig(AgentFlexibleConfig):
     """Legacy Chat App model config used only for follow-up question generation."""
 
@@ -603,7 +597,6 @@ class AgentSoulAppFeaturesConfig(AgentFlexibleConfig):
     suggested_questions: list[str] | None = None
     suggested_questions_after_answer: AgentSuggestedQuestionsAfterAnswerFeatureConfig | None = None
     speech_to_text: AgentFeatureToggleConfig | None = None
-    text_to_speech: AgentTextToSpeechFeatureConfig | None = None
     retriever_resource: AgentFeatureToggleConfig | None = None
     sensitive_word_avoidance: AgentSensitiveWordAvoidanceFeatureConfig | None = None
     file_upload: AgentFileUploadFeatureConfig = Field(default_factory=AgentFileUploadFeatureConfig)

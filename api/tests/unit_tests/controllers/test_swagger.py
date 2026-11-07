@@ -309,7 +309,6 @@ def test_service_openapi_documents_decorator_user_contracts(monkeypatch: pytest.
         assert "user" in schema["required"]
 
     optional_json_user_operations = (
-        ("/text-to-audio", "post"),
         ("/conversations/{c_id}", "delete"),
         ("/conversations/{c_id}/name", "post"),
         ("/conversations/{c_id}/variables/{variable_id}", "put"),
@@ -382,7 +381,6 @@ def test_service_openapi_documents_non_json_response_media_types(monkeypatch: py
         "text/event-stream",
     }
     assert _response_content_types(paths["/workflow/{task_id}/events"]["get"]) == {"text/event-stream"}
-    assert _response_content_types(paths["/text-to-audio"]["post"]) == {"audio/mpeg"}
     assert _response_content_types(paths["/files/{file_id}/preview"]["get"]) == {
         "application/octet-stream",
         "application/pdf",
