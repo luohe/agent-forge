@@ -179,7 +179,6 @@ def initialize_extensions(app: DifyApp):
         ext_import_modules,
         ext_logging,
         ext_login,
-        ext_logstore,
         ext_mail,
         ext_migrate,
         ext_oauth_bearer,
@@ -212,7 +211,6 @@ def initialize_extensions(app: DifyApp):
         ext_redis,
         ext_storage,
         ext_set_secretkey,
-        ext_logstore,  # Initialize logstore after storage, before celery
         ext_celery,
         ext_login,
         ext_mail,
