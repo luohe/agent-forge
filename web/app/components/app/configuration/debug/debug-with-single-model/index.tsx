@@ -56,7 +56,6 @@ const DebugWithSingleModel = ({
       suggested_questions: features.opening?.enabled
         ? features.opening?.suggested_questions || []
         : [],
-      sensitive_word_avoidance: features.moderation,
       speech_to_text: features.speech2text,
       text_to_speech: features.text2speech,
       file_upload: features.file,

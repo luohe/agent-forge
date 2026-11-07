@@ -9,7 +9,6 @@ import { useFeatures } from '@/app/components/base/features/hooks'
 import VoiceSettings from '@/app/components/base/features/new-feature-panel/text-to-speech/voice-settings'
 import {
   Citations,
-  ContentModeration,
   FolderUpload,
   LoveMessage,
   MessageFast,
@@ -89,20 +88,6 @@ const FeatureBar = ({
                 />
                 <TooltipContent>
                   {t(($) => $['feature.conversationOpener.title'], { ns: 'appDebug' })}
-                </TooltipContent>
-              </Tooltip>
-            )}
-            {!!features.moderation?.enabled && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <div className="shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-text-success p-1 shadow-xs">
-                      <ContentModeration className="size-3.5 text-text-primary-on-surface" />
-                    </div>
-                  }
-                />
-                <TooltipContent>
-                  {t(($) => $['feature.moderation.title'], { ns: 'appDebug' })}
                 </TooltipContent>
               </Tooltip>
             )}

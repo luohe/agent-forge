@@ -44,7 +44,6 @@ const defaultFeatures: Features = {
   text2speech: { enabled: true, language: 'en-US', voice: 'alloy', autoPlay: TtsAutoPlay.disabled },
   speech2text: { enabled: false },
   citation: { enabled: false },
-  moderation: { enabled: false },
   file: { enabled: false },
   annotationReply: { enabled: false },
 }

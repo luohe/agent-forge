@@ -11,7 +11,6 @@ import { FeaturePanelDrawer } from '@/app/components/base/features/new-feature-p
 import FileUpload from '@/app/components/base/features/new-feature-panel/file-upload'
 import FollowUp from '@/app/components/base/features/new-feature-panel/follow-up'
 import ImageUpload from '@/app/components/base/features/new-feature-panel/image-upload'
-import Moderation from '@/app/components/base/features/new-feature-panel/moderation'
 import MoreLikeThis from '@/app/components/base/features/new-feature-panel/more-like-this'
 import SpeechToText from '@/app/components/base/features/new-feature-panel/speech-to-text'
 import TextToSpeech from '@/app/components/base/features/new-feature-panel/text-to-speech'
@@ -26,7 +25,6 @@ type Props = Readonly<{
   onClose: () => void
   inWorkflow?: boolean
   showFileUpload?: boolean
-  showModeration?: boolean
   showAnnotationReply?: boolean
   promptVariables?: PromptVariable[]
   workflowVariables?: InputVar[]
@@ -44,7 +42,6 @@ const NewFeaturePanel = ({
   onClose,
   inWorkflow = true,
   showFileUpload = true,
-  showModeration = true,
   showAnnotationReply = true,
   promptVariables,
   workflowVariables,
@@ -102,9 +99,6 @@ const NewFeaturePanel = ({
           {showFileUpload && isChatMode && <FileUpload disabled={disabled} onChange={onChange} />}
           {showFileUpload && !isChatMode && <ImageUpload disabled={disabled} onChange={onChange} />}
           {isChatMode && <Citation disabled={disabled} onChange={onChange} />}
-          {showModeration && (isChatMode || !inWorkflow) && (
-            <Moderation disabled={disabled} onChange={onChange} />
-          )}
           {showAnnotationReply && !inWorkflow && isChatMode && (
             <AnnotationReply disabled={disabled} onChange={onChange} />
           )}

@@ -154,7 +154,6 @@ const createModelConfig = (promptVariables: PromptVariableWithMeta[] = []): Mode
   text_to_speech: null,
   file_upload: null,
   retriever_resource: null,
-  sensitive_word_avoidance: null,
   annotation_reply: null,
   external_data_tools: [],
   system_parameters: {

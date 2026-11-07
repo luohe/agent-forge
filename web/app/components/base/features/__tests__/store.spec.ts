@@ -45,13 +45,6 @@ describe('createFeaturesStore', () => {
       expect(state.features.citation?.enabled).toBe(false)
     })
 
-    it('should create a store with moderation disabled by default', () => {
-      const store = createFeaturesStore()
-      const state = store.getState()
-
-      expect(state.features.moderation?.enabled).toBe(false)
-    })
-
     it('should create a store with annotationReply disabled by default', () => {
       const store = createFeaturesStore()
       const state = store.getState()

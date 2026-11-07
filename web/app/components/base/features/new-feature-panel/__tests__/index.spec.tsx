@@ -71,7 +71,6 @@ const defaultFeatures: Features = {
   text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
-  moderation: { enabled: false },
   file: { enabled: false },
   annotationReply: { enabled: false },
 }
@@ -153,12 +152,6 @@ describe('NewFeaturePanel', () => {
       renderPanel({ isChatMode: true })
 
       expect(screen.getByText(/feature\.textToSpeech\.title/)).toBeInTheDocument()
-    })
-
-    it('should render moderation in chat mode', () => {
-      renderPanel({ isChatMode: true })
-
-      expect(screen.getByText(/feature\.moderation\.title/)).toBeInTheDocument()
     })
   })
 

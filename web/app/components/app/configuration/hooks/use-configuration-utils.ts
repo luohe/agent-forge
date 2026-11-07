@@ -102,7 +102,6 @@ const buildPublishedModelConfig = ({
     more_like_this: backendModelConfig.more_like_this ?? { enabled: false },
     opening_statement: backendModelConfig.opening_statement,
     suggested_questions: backendModelConfig.suggested_questions ?? [],
-    sensitive_word_avoidance: backendModelConfig.sensitive_word_avoidance,
     speech_to_text: backendModelConfig.speech_to_text,
     text_to_speech: backendModelConfig.text_to_speech,
     file_upload: backendModelConfig.file_upload ?? null,
@@ -284,7 +283,6 @@ export const buildPublishBody = ({
     suggested_questions: features?.opening?.enabled
       ? features.opening?.suggested_questions || []
       : [],
-    sensitive_word_avoidance: features?.moderation as never,
     speech_to_text: features?.speech2text as never,
     text_to_speech: features?.text2speech as never,
     file_upload: fileUpload as never,
@@ -413,7 +411,6 @@ export const loadConfigurationState = async ({
         ? backendModelConfig.chat_prompt_config
         : clone(DEFAULT_CHAT_PROMPT_CONFIG),
     introduction: backendModelConfig.opening_statement,
-    moderationConfig: backendModelConfig.sensitive_word_avoidance,
   }
 }
 

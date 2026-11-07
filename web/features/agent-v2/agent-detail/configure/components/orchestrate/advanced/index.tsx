@@ -1,9 +1,7 @@
 'use client'
 
 import { useTranslation } from 'react-i18next'
-import { ENABLE_AGENT_CONTENT_MODERATION } from '../../../feature-flags'
 import { ConfigureSection } from '../common/section'
-import { AgentContentModerationSettings } from './content-moderation'
 import { AgentEnvEditor } from './env'
 import { AgentPermissionMode } from './permission-mode'
 import { AgentToolWhitelist } from './tool-whitelist'
@@ -27,7 +25,6 @@ export function AgentAdvancedSettings() {
       <AgentEnvEditor />
       <AgentPermissionMode />
       <AgentToolWhitelist />
-      {ENABLE_AGENT_CONTENT_MODERATION && <AgentContentModerationSettings />}
     </ConfigureSection>
   )
 }

@@ -2,13 +2,12 @@ from typing import cast
 
 from core.extension.extensible import Extensible, ExtensionModule, ModuleExtension
 from core.external_data_tool.base import ExternalDataTool
-from core.moderation.base import Moderation
 
 
 class Extension:
     __module_extensions: dict[str, dict[str, ModuleExtension]] = {}
 
-    module_classes = {ExtensionModule.MODERATION: Moderation, ExtensionModule.EXTERNAL_DATA_TOOL: ExternalDataTool}
+    module_classes = {ExtensionModule.EXTERNAL_DATA_TOOL: ExternalDataTool}
 
     def init(self):
         for module, module_class in self.module_classes.items():

@@ -27,7 +27,6 @@ vi.mock('@/context/modal-context', () => ({
   useModalContext: (): ModalContextState => ({
     hasBlockingModalOpen: false,
     setShowAccountSettingModal: mockSetShowAccountSettingModal,
-    setShowModerationSettingModal: vi.fn(),
     setShowExternalDataToolModal: vi.fn(),
     setShowPricingModal: mockSetShowPricingModal,
     setShowAnnotationFullModal: vi.fn(),

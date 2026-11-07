@@ -11,7 +11,6 @@ const DEFAULT_FEATURES: Features = {
   text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
-  moderation: { enabled: false },
   file: { enabled: false },
   annotationReply: { enabled: false },
 }

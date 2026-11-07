@@ -10,7 +10,6 @@ const defaultFeatures: Features = {
   text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
-  moderation: { enabled: false },
   file: { enabled: false },
   annotationReply: { enabled: false },
 }
@@ -172,17 +171,6 @@ describe('FeatureBar', () => {
         { isChatMode: true },
         {
           text2speech: { enabled: true },
-        },
-      )
-
-      expect(screen.getByText(/feature\.bar\.enableText/)).toBeInTheDocument()
-    })
-
-    it('should show enabled text when moderation is enabled', () => {
-      renderWithProvider(
-        { isChatMode: true },
-        {
-          moderation: { enabled: true },
         },
       )
 

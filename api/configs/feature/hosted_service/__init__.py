@@ -420,22 +420,6 @@ class HostedZhipuAIConfig(BaseSettings):
     )
 
 
-class HostedModerationConfig(BaseSettings):
-    """
-    Configuration for hosted Moderation service
-    """
-
-    HOSTED_MODERATION_ENABLED: bool = Field(
-        description="Enable hosted Moderation service",
-        default=False,
-    )
-
-    HOSTED_MODERATION_PROVIDERS: str = Field(
-        description="Comma-separated list of moderation providers",
-        default="",
-    )
-
-
 class HostedFetchAppTemplateConfig(BaseSettings):
     """
     Configuration for fetching app templates
@@ -479,8 +463,6 @@ class HostedServiceConfig(
     HostedSparkConfig,
     HostedZhipuAIConfig,
     HostedTongyiConfig,
-    # moderation
-    HostedModerationConfig,
     # credit config
     HostedCreditConfig,
     HostedGeminiConfig,

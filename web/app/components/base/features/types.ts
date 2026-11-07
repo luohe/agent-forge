@@ -27,11 +27,6 @@ type SpeechToText = EnabledOrDisabled
 
 type RetrieverResource = EnabledOrDisabled
 
-type SensitiveWordAvoidance = EnabledOrDisabled & {
-  type?: string
-  config?: any
-}
-
 export enum PreviewMode {
   NewPage = 'new_page',
   CurrentPage = 'current_page',
@@ -87,7 +82,6 @@ export enum FeatureEnum {
   text2speech = 'text2speech',
   speech2text = 'speech2text',
   citation = 'citation',
-  moderation = 'moderation',
   file = 'file',
   annotationReply = 'annotationReply',
 }
@@ -99,7 +93,6 @@ export type Features = {
   [FeatureEnum.text2speech]?: TextToSpeech
   [FeatureEnum.speech2text]?: SpeechToText
   [FeatureEnum.citation]?: RetrieverResource
-  [FeatureEnum.moderation]?: SensitiveWordAvoidance
   [FeatureEnum.file]?: FileUpload
   [FeatureEnum.annotationReply]?: AnnotationReplyConfig
 }

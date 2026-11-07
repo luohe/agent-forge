@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 
 class ExtensionModule(StrEnum):
-    MODERATION = auto()
     EXTERNAL_DATA_TOOL = auto()
 
 

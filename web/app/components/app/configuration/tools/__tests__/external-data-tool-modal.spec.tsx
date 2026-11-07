@@ -51,7 +51,7 @@ vi.mock('@/app/components/base/app-icon', () => ({
   ),
 }))
 
-vi.mock('@/app/components/base/features/new-feature-panel/moderation/form-generation', () => ({
+vi.mock('@/app/components/app/configuration/tools/form-generation', () => ({
   default: ({ onChange }: { onChange: (value: Record<string, string>) => void }) => (
     <button onClick={() => onChange({ api_key: 'secret-key' })}>fill-form</button>
   ),

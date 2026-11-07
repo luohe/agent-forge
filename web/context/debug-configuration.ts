@@ -13,7 +13,6 @@ import type {
   DatasetConfigs,
   Inputs,
   ModelConfig,
-  ModerationConfig,
   MoreLikeThisConfig,
   PromptConfig,
   PromptItem,
@@ -82,8 +81,6 @@ type IDebugConfiguration = {
   setCitationConfig: (citationConfig: CitationConfig) => void
   annotationConfig: AnnotationReplyConfig
   setAnnotationConfig: (annotationConfig: AnnotationReplyConfig) => void
-  moderationConfig: ModerationConfig
-  setModerationConfig: (moderationConfig: ModerationConfig) => void
   externalDataToolsConfig: ExternalDataTool[]
   setExternalDataToolsConfig: (externalDataTools: ExternalDataTool[]) => void
   formattingChanged: boolean
@@ -183,9 +180,6 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
     enabled: false,
   },
   setCitationConfig: noop,
-  moderationConfig: {
-    enabled: false,
-  },
   annotationConfig: {
     id: '',
     enabled: false,
@@ -196,7 +190,6 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
     },
   },
   setAnnotationConfig: noop,
-  setModerationConfig: noop,
   externalDataToolsConfig: [],
   setExternalDataToolsConfig: noop,
   formattingChanged: false,
@@ -226,7 +219,6 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
     more_like_this: null,
     opening_statement: '',
     suggested_questions: [],
-    sensitive_word_avoidance: null,
     speech_to_text: null,
     text_to_speech: null,
     file_upload: null,

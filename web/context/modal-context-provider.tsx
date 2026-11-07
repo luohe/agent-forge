@@ -10,7 +10,7 @@ import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { ExpireNoticeModalPayloadProps } from '@/app/education-apply/expire-notice-modal'
 import type { ExternalDataTool } from '@/models/common'
-import type { ModerationConfig, PromptVariable } from '@/models/debug'
+import type { PromptVariable } from '@/models/debug'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -33,13 +33,6 @@ const AccountSetting = dynamic(() => import('@/app/components/header/account-set
 })
 const IntegrationsSettingModal = dynamic(
   () => import('@/app/components/tools/integrations-setting-modal'),
-  {
-    ssr: false,
-  },
-)
-const ModerationSettingModal = dynamic(
-  () =>
-    import('@/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal'),
   {
     ssr: false,
   },
@@ -115,8 +108,6 @@ export const ModalContextProvider = ({ children }: ModalContextProviderProps) =>
   const accountSettingModalTab =
     isWorkspaceSettingTab(settingsTab) || isUserSettingTab(settingsTab) ? settingsTab : null
   const integrationSettingModalSection = isIntegrationSettingTab(settingsTab) ? settingsTab : null
-  const [showModerationSettingModal, setShowModerationSettingModal] =
-    useState<ModalState<ModerationConfig> | null>(null)
   const [showExternalDataToolModal, setShowExternalDataToolModal] =
     useState<ModalState<ExternalDataTool> | null>(null)
   const [showModelModal, setShowModelModal] = useState<ModalState<ModelModalType> | null>(null)
@@ -188,11 +179,6 @@ export const ModalContextProvider = ({ children }: ModalContextProviderProps) =>
     currentWorkspaceId,
   })
 
-  const handleCancelModerationSettingModal = () => {
-    setShowModerationSettingModal(null)
-    if (showModerationSettingModal?.onCancelCallback) showModerationSettingModal.onCancelCallback()
-  }
-
   const handleCancelExternalDataToolModal = () => {
     setShowExternalDataToolModal(null)
     if (showExternalDataToolModal?.onCancelCallback) showExternalDataToolModal.onCancelCallback()
@@ -250,12 +236,6 @@ export const ModalContextProvider = ({ children }: ModalContextProviderProps) =>
     if (showOpeningModal?.onCancelCallback) showOpeningModal.onCancelCallback()
   }, [showOpeningModal])
 
-  const handleSaveModeration = (newModerationConfig: ModerationConfig) => {
-    if (showModerationSettingModal?.onSaveCallback)
-      showModerationSettingModal.onSaveCallback(newModerationConfig)
-    setShowModerationSettingModal(null)
-  }
-
   const handleSaveExternalDataTool = (newExternalDataTool: ExternalDataTool) => {
     if (showExternalDataToolModal?.onSaveCallback)
       showExternalDataToolModal.onSaveCallback(newExternalDataTool)
@@ -283,7 +263,6 @@ export const ModalContextProvider = ({ children }: ModalContextProviderProps) =>
   const hasBlockingModalOpen = Boolean(
     accountSettingModalTab ||
     integrationSettingModalSection ||
-    showModerationSettingModal ||
     showExternalDataToolModal ||
     showPricingModal ||
     showAnnotationFullModal ||
@@ -301,7 +280,6 @@ export const ModalContextProvider = ({ children }: ModalContextProviderProps) =>
       value={{
         hasBlockingModalOpen,
         setShowAccountSettingModal,
-        setShowModerationSettingModal,
         setShowExternalDataToolModal,
         setShowPricingModal: handleShowPricingModal,
         setShowAnnotationFullModal: () => setShowAnnotationFullModal(true),
@@ -332,13 +310,6 @@ export const ModalContextProvider = ({ children }: ModalContextProviderProps) =>
           />
         )}
 
-        {!!showModerationSettingModal && (
-          <ModerationSettingModal
-            data={showModerationSettingModal.payload}
-            onCancel={handleCancelModerationSettingModal}
-            onSave={handleSaveModeration}
-          />
-        )}
         {!!showExternalDataToolModal && (
           <ExternalDataToolModal
             data={showExternalDataToolModal.payload}

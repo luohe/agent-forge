@@ -15,7 +15,6 @@ const defaultFeatures: Features = {
   text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
-  moderation: { enabled: false },
   file: {
     enabled: true,
     allowed_file_upload_methods: [TransferMethod.local_file],

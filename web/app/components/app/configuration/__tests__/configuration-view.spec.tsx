@@ -121,8 +121,6 @@ const createContextValue = (): ComponentProps<typeof ConfigContext.Provider>['va
     },
   },
   setAnnotationConfig: vi.fn(),
-  moderationConfig: { enabled: false },
-  setModerationConfig: vi.fn(),
   externalDataToolsConfig: [],
   setExternalDataToolsConfig: vi.fn(),
   formattingChanged: false,
@@ -221,7 +219,6 @@ const createViewModel = (
   featuresData: {
     moreLikeThis: { enabled: false },
     opening: { enabled: false, opening_statement: '', suggested_questions: [] },
-    moderation: { enabled: false },
     speech2text: { enabled: false },
     text2speech: { enabled: false, voice: '', language: '' },
     file: {

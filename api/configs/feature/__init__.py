@@ -863,17 +863,6 @@ class AuthConfig(BaseSettings):
         return self
 
 
-class ModerationConfig(BaseSettings):
-    """
-    Configuration for content moderation
-    """
-
-    MODERATION_BUFFER_SIZE: PositiveInt = Field(
-        description="Size of the buffer for content moderation processing",
-        default=300,
-    )
-
-
 class ToolConfig(BaseSettings):
     """
     Configuration for tool management
@@ -1490,7 +1479,6 @@ class FeatureConfig(
     LoggingConfig,
     MailConfig,
     ModelLoadBalanceConfig,
-    ModerationConfig,
     MultiModalTransferConfig,
     OpsTraceConfig,
     PositionConfig,

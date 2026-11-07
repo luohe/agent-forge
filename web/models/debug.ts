@@ -104,20 +104,6 @@ export type AnnotationReplyConfig = {
   }
 }
 
-export type ModerationContentConfig = {
-  enabled: boolean
-  preset_response?: string
-}
-export type ModerationConfig = MoreLikeThisConfig & {
-  type?: string
-  config?: {
-    keywords?: string
-    api_based_extension_id?: string
-    inputs_config?: ModerationContentConfig
-    outputs_config?: ModerationContentConfig
-  } & Partial<Record<string, any>>
-}
-
 type RetrieverResourceConfig = MoreLikeThisConfig
 export type AgentConfig = {
   enabled: boolean
@@ -142,7 +128,6 @@ export type ModelConfig = {
   text_to_speech: TextToSpeechConfig | null
   file_upload: FileUpload | null
   retriever_resource: RetrieverResourceConfig | null
-  sensitive_word_avoidance: ModerationConfig | null
   annotation_reply: AnnotationReplyConfig | null
   external_data_tools?: ExternalDataTool[] | null
   system_parameters: {

@@ -40,9 +40,6 @@ export const createFeaturesStore = (initProps?: Partial<FeaturesState>) => {
       citation: {
         enabled: false,
       },
-      moderation: {
-        enabled: false,
-      },
       file: {
         image: {
           enabled: false,

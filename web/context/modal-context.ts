@@ -18,7 +18,7 @@ import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { ExpireNoticeModalPayloadProps } from '@/app/education-apply/expire-notice-modal'
 import type { ExternalDataTool } from '@/models/common'
-import type { ModerationConfig, PromptVariable } from '@/models/debug'
+import type { PromptVariable } from '@/models/debug'
 import { noop } from 'es-toolkit/function'
 import { createContext, useContext, useContextSelector } from 'use-context-selector'
 
@@ -47,7 +47,6 @@ export type ModelModalType = {
 export type ModalContextState = {
   hasBlockingModalOpen: boolean
   setShowAccountSettingModal: Dispatch<SetStateAction<ModalState<SettingsTab> | null>>
-  setShowModerationSettingModal: Dispatch<SetStateAction<ModalState<ModerationConfig> | null>>
   setShowExternalDataToolModal: Dispatch<SetStateAction<ModalState<ExternalDataTool> | null>>
   setShowPricingModal: () => void
   setShowAnnotationFullModal: () => void
@@ -77,7 +76,6 @@ export type ModalContextState = {
 export const ModalContext = createContext<ModalContextState>({
   hasBlockingModalOpen: false,
   setShowAccountSettingModal: noop,
-  setShowModerationSettingModal: noop,
   setShowExternalDataToolModal: noop,
   setShowPricingModal: noop,
   setShowAnnotationFullModal: noop,

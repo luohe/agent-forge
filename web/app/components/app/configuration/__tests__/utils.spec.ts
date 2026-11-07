@@ -32,7 +32,6 @@ const createModelConfig = (overrides: Partial<ModelConfig> = {}): ModelConfig =>
   text_to_speech: { enabled: false, voice: '', language: '' },
   file_upload: null,
   retriever_resource: { enabled: false },
-  sensitive_word_avoidance: { enabled: false },
   annotation_reply: null,
   external_data_tools: [],
   system_parameters: {

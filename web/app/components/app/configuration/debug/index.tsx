@@ -256,7 +256,6 @@ const Debug: FC<IDebug> = ({
         completion_params: completionParams as any,
       },
       more_like_this: features.moreLikeThis as any,
-      sensitive_word_avoidance: features.moderation as any,
       text_to_speech: features.text2speech as any,
       file_upload: features.file as any,
       opening_statement: introduction,

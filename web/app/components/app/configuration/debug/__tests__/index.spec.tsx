@@ -379,8 +379,6 @@ const createContextValue = (overrides: Partial<DebugContextValue> = {}): DebugCo
     },
   },
   setAnnotationConfig: vi.fn(),
-  moderationConfig: { enabled: false },
-  setModerationConfig: vi.fn(),
   externalDataToolsConfig: [],
   setExternalDataToolsConfig: vi.fn(),
   formattingChanged: false,

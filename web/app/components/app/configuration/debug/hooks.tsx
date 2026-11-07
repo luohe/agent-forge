@@ -69,7 +69,6 @@ export const useConfigFromDebugContext = () => {
     suggestedQuestions: openingSuggestedQuestions,
     suggestedQuestionsAfterAnswerConfig,
     citationConfig,
-    moderationConfig,
     chatPromptConfig,
     completionPromptConfig,
     dataSets,
@@ -102,7 +101,6 @@ export const useConfigFromDebugContext = () => {
     text_to_speech: textToSpeechConfig,
     speech_to_text: speechToTextConfig,
     retriever_resource: citationConfig,
-    sensitive_word_avoidance: moderationConfig,
     agent_mode: {
       ...modelConfig.agentConfig,
       strategy: isFunctionCall ? AgentStrategy.functionCall : AgentStrategy.react,

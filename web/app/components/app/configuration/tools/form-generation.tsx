@@ -1,6 +1,5 @@
 import type { FC } from 'react'
 import type { CodeBasedExtensionForm } from '@/models/common'
-import type { ModerationConfig } from '@/models/debug'
 import {
   Select,
   SelectContent,
@@ -14,7 +13,7 @@ import { useLocale } from '@/context/i18n'
 
 type FormGenerationProps = {
   forms: CodeBasedExtensionForm[]
-  value: ModerationConfig['config']
+  value?: Record<string, any>
   onChange: (v: Record<string, string>) => void
 }
 const FormGeneration: FC<FormGenerationProps> = ({ forms, value, onChange }) => {

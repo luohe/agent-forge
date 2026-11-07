@@ -65,7 +65,6 @@ const mockUseProviderContext = vi.fn<() => ProviderContextState>()
 const buildModalContext = (): ModalContextState => ({
   hasBlockingModalOpen: false,
   setShowAccountSettingModal: mockSetShowAccountSettingModal,
-  setShowModerationSettingModal: vi.fn(),
   setShowExternalDataToolModal: vi.fn(),
   setShowPricingModal: mockSetShowPricingModal,
   setShowAnnotationFullModal: vi.fn(),

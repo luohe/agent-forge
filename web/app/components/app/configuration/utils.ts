@@ -61,7 +61,6 @@ export const buildConfigurationFeaturesData = (
       opening_statement: modelConfig.opening_statement || '',
       suggested_questions: modelConfig.suggested_questions || [],
     },
-    moderation: modelConfig.sensitive_word_avoidance || { enabled: false },
     speech2text: modelConfig.speech_to_text || { enabled: false },
     text2speech: modelConfig.text_to_speech || { enabled: false },
     file: {

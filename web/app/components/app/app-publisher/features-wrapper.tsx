@@ -47,7 +47,6 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
     more_like_this,
     opening_statement,
     suggested_questions,
-    sensitive_word_avoidance,
     speech_to_text,
     text_to_speech,
     suggested_questions_after_answer,
@@ -67,7 +66,6 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
         opening_statement: opening_statement || '',
         suggested_questions: suggested_questions || [],
       }
-      draft.moderation = sensitive_word_avoidance || { enabled: false }
       draft.speech2text = speech_to_text || { enabled: false }
       draft.text2speech = text_to_speech || { enabled: false }
       draft.suggested = suggested_questions_after_answer || { enabled: false }

@@ -293,9 +293,6 @@ export type ModelConfig = {
   retriever_resource: {
     enabled: boolean
   }
-  sensitive_word_avoidance: {
-    enabled: boolean
-  }
   annotation_reply?: AnnotationReplyConfig
   agent_mode: {
     enabled: boolean

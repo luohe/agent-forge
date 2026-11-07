@@ -21,7 +21,6 @@ class CreditUsageCreatedBy(StrEnum):
     KNOWLEDGE_INDEXING = "knowledge_indexing"
     TOOL = "tool"
     AUDIO = "audio"
-    MODERATION = "moderation"
     PLUGIN_API = "plugin_api"
     UNKNOWN = "unknown"
 

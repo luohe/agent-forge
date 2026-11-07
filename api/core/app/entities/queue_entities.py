@@ -69,8 +69,6 @@ class QueueStopEvent(AppQueueEvent):
 
         USER_MANUAL = auto()
         ANNOTATION_REPLY = auto()
-        OUTPUT_MODERATION = auto()
-        INPUT_MODERATION = auto()
 
     event: QueueEvent = QueueEvent.STOP
     stopped_by: StopBy
@@ -86,8 +84,6 @@ class QueueStopEvent(AppQueueEvent):
         reason_mapping = {
             QueueStopEvent.StopBy.USER_MANUAL: "Stopped by user.",
             QueueStopEvent.StopBy.ANNOTATION_REPLY: "Stopped by annotation reply.",
-            QueueStopEvent.StopBy.OUTPUT_MODERATION: "Stopped by output moderation.",
-            QueueStopEvent.StopBy.INPUT_MODERATION: "Stopped by input moderation.",
         }
 
         return reason_mapping.get(self.stopped_by, "Stopped by unknown reason.")

@@ -51,7 +51,6 @@ function createMockModelConfig(overrides: Partial<ModelConfig> = {}): ModelConfi
     more_like_this: null,
     opening_statement: '',
     suggested_questions: [],
-    sensitive_word_avoidance: null,
     speech_to_text: null,
     text_to_speech: null,
     file_upload: null,

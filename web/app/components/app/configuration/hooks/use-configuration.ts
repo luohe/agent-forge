@@ -18,7 +18,6 @@ import type {
   DatasetConfigs,
   Inputs,
   ModelConfig,
-  ModerationConfig,
   MoreLikeThisConfig,
   PromptConfig,
   PromptVariable,
@@ -205,7 +204,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
     [formattingChangedDispatcher],
   )
 
-  const [moderationConfig, setModerationConfig] = useState<ModerationConfig>({ enabled: false })
   const [externalDataToolsConfig, setExternalDataToolsConfig] = useState<ExternalDataTool[]>([])
   const [inputs, setInputs] = useState<Inputs>({})
   const [query, setQuery] = useState('')
@@ -224,7 +222,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
     more_like_this: null,
     opening_statement: '',
     suggested_questions: [],
-    sensitive_word_avoidance: null,
     speech_to_text: null,
     text_to_speech: null,
     file_upload: null,
@@ -511,7 +508,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
       setSpeechToTextConfig(configurationState.speechToTextConfig)
       setTextToSpeechConfig(configurationState.textToSpeechConfig)
       setCitationConfig(configurationState.citationConfig)
-      setModerationConfig(configurationState.moderationConfig || { enabled: false })
       setExternalDataToolsConfig(configurationState.externalDataToolsConfig)
       setDatasetConfigs(configurationState.datasetConfigs)
 
@@ -710,8 +706,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
     setCitationConfig,
     annotationConfig,
     setAnnotationConfig,
-    moderationConfig,
-    setModerationConfig,
     externalDataToolsConfig,
     setExternalDataToolsConfig,
     formattingChanged,

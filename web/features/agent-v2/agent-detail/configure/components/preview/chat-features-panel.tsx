@@ -28,7 +28,6 @@ const defaultFeatureState: Features = {
   text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
-  moderation: { enabled: false },
   file: {
     enabled: false,
     image: {
@@ -98,9 +97,6 @@ function toPanelFeatures(appFeatures?: AgentSoulAppFeaturesConfig): Features {
       defaultFeatureState.text2speech,
     speech2text: appFeatures?.speech_to_text ?? defaultFeatureState.speech2text,
     citation: appFeatures?.retriever_resource ?? defaultFeatureState.citation,
-    moderation:
-      (appFeatures?.sensitive_word_avoidance as Features['moderation'] | undefined) ??
-      defaultFeatureState.moderation,
     file: (appFeatures?.file_upload as Features['file'] | undefined) ?? defaultFeatureState.file,
     annotationReply:
       (appFeatures?.annotation_reply as Features['annotationReply'] | undefined) ??
@@ -123,8 +119,6 @@ function toAppFeatures(
     text_to_speech: features.text2speech as AgentSoulAppFeaturesConfig['text_to_speech'],
     speech_to_text: features.speech2text,
     retriever_resource: features.citation,
-    sensitive_word_avoidance:
-      features.moderation as AgentSoulAppFeaturesConfig['sensitive_word_avoidance'],
     file_upload: toAgentFileUploadFeatureConfig(features.file),
     annotation_reply: features.annotationReply,
   }
@@ -156,7 +150,6 @@ function AgentChatFeaturesPanelContent({
       isChatMode
       disabled={!!disabled}
       inWorkflow={false}
-      showModeration={false}
       showAnnotationReply={false}
       drawerClassName="bg-components-panel-bg! data-[swipe-direction=right]:top-1! data-[swipe-direction=right]:right-0! data-[swipe-direction=right]:bottom-1! data-[swipe-direction=right]:rounded-r-none!"
       title={t(($) => $['agentDetail.configure.chatFeatures.title'])}
