@@ -24,13 +24,6 @@ describe('createFeaturesStore', () => {
       expect(state.features.suggested?.enabled).toBe(false)
     })
 
-    it('should create a store with text2speech disabled by default', () => {
-      const store = createFeaturesStore()
-      const state = store.getState()
-
-      expect(state.features.text2speech?.enabled).toBe(false)
-    })
-
     it('should create a store with speech2text disabled by default', () => {
       const store = createFeaturesStore()
       const state = store.getState()

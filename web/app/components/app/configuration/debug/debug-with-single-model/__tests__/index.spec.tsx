@@ -52,7 +52,6 @@ function createMockModelConfig(overrides: Partial<ModelConfig> = {}): ModelConfi
     opening_statement: '',
     suggested_questions: [],
     speech_to_text: null,
-    text_to_speech: null,
     file_upload: null,
     suggested_questions_after_answer: null,
     retriever_resource: null,
@@ -219,8 +218,6 @@ const mockDebugConfigContext = {
   setSuggestedQuestionsAfterAnswerConfig: vi.fn(),
   speechToTextConfig: { enabled: false },
   setSpeechToTextConfig: vi.fn(),
-  textToSpeechConfig: { enabled: false, voice: '', language: '' },
-  setTextToSpeechConfig: vi.fn(),
   citationConfig: { enabled: false },
   setCitationConfig: vi.fn(),
   moderationConfig: { enabled: false },
@@ -332,7 +329,6 @@ type FeatureState = {
   opening: { enabled: boolean; opening_statement: string; suggested_questions: string[] }
   moderation: { enabled: boolean }
   speech2text: { enabled: boolean }
-  text2speech: { enabled: boolean }
   file: { enabled: boolean }
   suggested: { enabled: boolean }
   citation: { enabled: boolean }
@@ -344,7 +340,6 @@ const defaultFeatures: FeatureState = {
   opening: { enabled: false, opening_statement: '', suggested_questions: [] },
   moderation: { enabled: false },
   speech2text: { enabled: false },
-  text2speech: { enabled: false },
   file: { enabled: false },
   suggested: { enabled: false },
   citation: { enabled: false },
@@ -371,7 +366,6 @@ const mockConfigFromDebugContext = {
   more_like_this: { enabled: false },
   suggested_questions: [],
   suggested_questions_after_answer: { enabled: false },
-  text_to_speech: { enabled: false },
   speech_to_text: { enabled: false },
   retriever_resource: { enabled: false },
   sensitive_word_avoidance: { enabled: false },
@@ -410,16 +404,6 @@ vi.mock('@/hooks/use-timestamp', () => ({
   default: vi.fn(() => ({
     formatTime: vi.fn((timestamp: number) => new Date(timestamp).toLocaleString()),
   })),
-}))
-
-// Mock audio player manager
-vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
-  AudioPlayerManager: {
-    getInstance: vi.fn(() => ({
-      getAudioPlayer: vi.fn(),
-      resetAudioPlayer: vi.fn(),
-    })),
-  },
 }))
 
 type MockChatProps = {

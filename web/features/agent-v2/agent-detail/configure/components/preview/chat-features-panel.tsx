@@ -25,7 +25,6 @@ const defaultFeatureState: Features = {
   moreLikeThis: { enabled: false },
   opening: { enabled: false },
   suggested: { enabled: false },
-  text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
   file: {
@@ -92,9 +91,6 @@ function toPanelFeatures(appFeatures?: AgentSoulAppFeaturesConfig): Features {
     suggested:
       (appFeatures?.suggested_questions_after_answer as Features['suggested'] | undefined) ??
       defaultFeatureState.suggested,
-    text2speech:
-      (appFeatures?.text_to_speech as Features['text2speech'] | undefined) ??
-      defaultFeatureState.text2speech,
     speech2text: appFeatures?.speech_to_text ?? defaultFeatureState.speech2text,
     citation: appFeatures?.retriever_resource ?? defaultFeatureState.citation,
     file: (appFeatures?.file_upload as Features['file'] | undefined) ?? defaultFeatureState.file,
@@ -116,7 +112,6 @@ function toAppFeatures(
       : [],
     suggested_questions_after_answer:
       features.suggested as AgentSoulAppFeaturesConfig['suggested_questions_after_answer'],
-    text_to_speech: features.text2speech as AgentSoulAppFeaturesConfig['text_to_speech'],
     speech_to_text: features.speech2text,
     retriever_resource: features.citation,
     file_upload: toAgentFileUploadFeatureConfig(features.file),

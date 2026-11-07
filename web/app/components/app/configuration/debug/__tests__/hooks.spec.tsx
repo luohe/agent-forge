@@ -107,7 +107,6 @@ describe('configuration debug hooks', () => {
       datasetConfigs: { retrieval_model: 'multiple' },
       visionConfig: { transfer_methods: ['local_file'], number_limits: 2 },
       annotationConfig: { enabled: false },
-      textToSpeechConfig: { enabled: false, voice: '', language: '' },
       isFunctionCall: true,
     })
 

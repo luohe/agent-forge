@@ -8,7 +8,6 @@ const DEFAULT_FEATURES: Features = {
   moreLikeThis: { enabled: false },
   opening: { enabled: false },
   suggested: { enabled: false },
-  text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
   file: { enabled: false },

@@ -9,12 +9,10 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import ActionButton from '@/app/components/base/action-button'
 import { Markdown } from '@/app/components/base/markdown'
-import NewAudioButton from '@/app/components/base/new-audio-button'
 import NoData from './no-data'
 
 export type ISavedItemsProps = {
   className?: string
-  isShowTextToSpeech?: boolean
   list: SavedMessage[]
   onRemove: (id: string) => void
   onStartCreateContent: () => void
@@ -22,7 +20,6 @@ export type ISavedItemsProps = {
 
 const SavedItems: FC<ISavedItemsProps> = ({
   className,
-  isShowTextToSpeech,
   list,
   onRemove,
   onStartCreateContent,
@@ -47,7 +44,6 @@ const SavedItems: FC<ISavedItemsProps> = ({
               </div>
               <div className="absolute right-2 bottom-1">
                 <div className="ml-1 flex items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs">
-                  {isShowTextToSpeech && <NewAudioButton value={answer} />}
                   <ActionButton
                     onClick={() => {
                       copy(answer)

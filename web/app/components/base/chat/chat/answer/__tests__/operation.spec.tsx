@@ -43,17 +43,6 @@ vi.mock('@/service/annotation', () => ({
   addAnnotation: mockAddAnnotation,
 }))
 
-vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
-  AudioPlayerManager: {
-    getInstance: vi.fn(() => ({
-      getAudioPlayer: vi.fn(() => ({
-        playAudio: vi.fn(),
-        pauseAudio: vi.fn(),
-      })),
-    })),
-  },
-}))
-
 vi.mock('@/app/components/app/annotation/edit-annotation-modal', () => ({
   default: ({
     isShow,
@@ -124,14 +113,6 @@ vi.mock(
   }),
 )
 
-vi.mock('@/app/components/base/new-audio-button', () => ({
-  default: ({ value }: { value: string }) => (
-    <button data-testid="audio-btn" data-value={value}>
-      Play
-    </button>
-  ),
-}))
-
 vi.mock('@/app/components/base/chat/chat/log', () => ({
   default: () => (
     <button data-testid="log-btn">
@@ -155,7 +136,6 @@ const makeChatConfig = (overrides: Partial<ChatConfig> = {}): ChatConfig =>
     more_like_this: { enabled: false },
     suggested_questions_after_answer: { enabled: false },
     speech_to_text: { enabled: false },
-    text_to_speech: { enabled: false },
     retriever_resource: { enabled: false },
     sensitive_word_avoidance: { enabled: false },
     agent_mode: { enabled: false, tools: [] },
@@ -295,12 +275,6 @@ describe('Operation', () => {
       expect(screen.getByRole('button', { name: 'operation.regenerate' })).toBeInTheDocument()
     })
 
-    it('should show TTS button when text_to_speech is enabled', () => {
-      mockContextValue.config = makeChatConfig({ text_to_speech: { enabled: true } })
-      renderOperation()
-      expect(screen.getByTestId('audio-btn'))!.toBeInTheDocument()
-    })
-
     it('should show annotation button when config supports it', () => {
       mockContextValue.config = makeChatConfig({
         supportAnnotation: true,
@@ -317,7 +291,7 @@ describe('Operation', () => {
 
     it('should hide content-dependent actions for an interrupted response without public content', () => {
       mockContextValue.config = makeChatConfig({
-        text_to_speech: { enabled: true },
+
         supportAnnotation: true,
         annotation_reply: {
           id: 'ar-1',
@@ -329,7 +303,6 @@ describe('Operation', () => {
 
       renderOperation({ ...baseProps, item: createInterruptedItem([]) })
 
-      expect(screen.queryByTestId('audio-btn')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'operation.copy' })).not.toBeInTheDocument()
       expect(screen.queryByTestId('annotation-ctrl')).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'operation.regenerate' })).toBeInTheDocument()
@@ -476,10 +449,9 @@ describe('Operation', () => {
   })
 
   describe('Hiding controls with humanInputFormDataList', () => {
-    it('should hide TTS/copy/annotation when humanInputFormDataList is present', () => {
+    it('should hide copy/annotation when humanInputFormDataList is present', () => {
       mockContextValue.config = makeChatConfig({
         supportFeedback: false,
-        text_to_speech: { enabled: true },
         supportAnnotation: true,
         annotation_reply: {
           id: 'ar-1',
@@ -490,7 +462,6 @@ describe('Operation', () => {
       })
       const item = { ...baseItem, humanInputFormDataList: [{}] } as ChatItem
       renderOperation({ ...baseProps, item })
-      expect(screen.queryByTestId('audio-btn')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'operation.copy' })).not.toBeInTheDocument()
       expect(screen.queryByTestId('annotation-ctrl')).not.toBeInTheDocument()
     })
@@ -863,7 +834,7 @@ describe('Operation', () => {
 
     it('should calculate width correctly for all features combined', () => {
       mockContextValue.config = makeChatConfig({
-        text_to_speech: { enabled: true },
+
         supportAnnotation: true,
         annotation_reply: {
           id: 'ar-1',
@@ -1089,36 +1060,6 @@ describe('Operation', () => {
       expect(screen.getByTestId('edit-reply-modal'))!.toBeInTheDocument()
       await user.click(screen.getByTestId('modal-hide'))
       expect(screen.queryByTestId('edit-reply-modal')).not.toBeInTheDocument()
-    })
-  })
-
-  describe('TTS audio button', () => {
-    beforeEach(() => {
-      mockContextValue.config = makeChatConfig({
-        text_to_speech: { enabled: true, voice: 'test-voice' },
-      })
-    })
-
-    it('should show audio play button when TTS enabled', () => {
-      renderOperation()
-      expect(screen.getByTestId('audio-btn'))!.toBeInTheDocument()
-    })
-
-    it('should send public response parts to TTS instead of internal thoughts', () => {
-      const item = createInterruptedItem(['Public interrupted answer'])
-
-      renderOperation({ ...baseProps, item })
-
-      expect(screen.getByTestId('audio-btn')).toHaveAttribute(
-        'data-value',
-        'Public interrupted answer',
-      )
-    })
-
-    it('should not show audio button for humanInputFormDataList', () => {
-      const item = { ...baseItem, humanInputFormDataList: [{}] } as ChatItem
-      renderOperation({ ...baseProps, item })
-      expect(screen.queryByTestId('audio-btn')).not.toBeInTheDocument()
     })
   })
 

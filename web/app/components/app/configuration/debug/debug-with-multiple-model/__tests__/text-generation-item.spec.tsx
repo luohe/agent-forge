@@ -115,7 +115,6 @@ const createDefaultMocks = () => {
       features: {
         moreLikeThis: { enabled: false },
         moderation: { enabled: false },
-        text2speech: { enabled: false },
         file: { enabled: true },
       },
     }
@@ -492,7 +491,6 @@ describe('TextGenerationItem', () => {
             features: {
               moreLikeThis: { enabled: false },
               moderation: { enabled: false },
-              text2speech: { enabled: false },
               file: { enabled: false },
             },
           }

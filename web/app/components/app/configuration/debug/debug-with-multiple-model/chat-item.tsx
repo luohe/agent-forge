@@ -47,7 +47,6 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
         ? features.opening?.suggested_questions || []
         : [],
       speech_to_text: features.speech2text,
-      text_to_speech: features.text2speech,
       file_upload: features.file,
       suggested_questions_after_answer: features.suggested,
       retriever_resource: features.citation,

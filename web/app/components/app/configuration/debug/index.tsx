@@ -29,9 +29,7 @@ import { RefreshCcw01 } from '@/app/components/base/icons/src/vender/line/arrows
 import PromptLogModal from '@/app/components/base/prompt-log-modal'
 import {
   ModelFeatureEnum,
-  ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -81,7 +79,6 @@ const Debug: FC<IDebug> = ({
     introduction,
     suggestedQuestionsAfterAnswerConfig,
     speechToTextConfig,
-    textToSpeechConfig,
     citationConfig,
     formattingChanged,
     setFormattingChanged,
@@ -93,7 +90,6 @@ const Debug: FC<IDebug> = ({
     externalDataToolsConfig,
   } = useContext(ConfigContext)
   const { eventEmitter } = useEventEmitterContextContext()
-  const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   useEffect(() => {
     setAutoFreeze(false)
     return () => {
@@ -256,7 +252,6 @@ const Debug: FC<IDebug> = ({
         completion_params: completionParams as any,
       },
       more_like_this: features.moreLikeThis as any,
-      text_to_speech: features.text2speech as any,
       file_upload: features.file as any,
       opening_statement: introduction,
       suggested_questions_after_answer: suggestedQuestionsAfterAnswerConfig,
@@ -571,7 +566,6 @@ const Debug: FC<IDebug> = ({
                       className="mt-2"
                       content={completionRes}
                       isLoading={!completionRes && isResponding}
-                      isShowTextToSpeech={textToSpeechConfig.enabled && !!text2speechDefaultModel}
                       isResponding={isResponding}
                       messageId={messageId}
                       isError={false}

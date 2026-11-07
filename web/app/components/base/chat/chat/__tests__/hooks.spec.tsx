@@ -15,15 +15,6 @@ vi.mock('@/service/base', () => ({
   ssePost: vi.fn(),
 }))
 
-vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
-  AudioPlayerManager: {
-    getInstance: () => ({
-      getAudioPlayer: vi.fn().mockReturnValue({ playAudioWithAudio: vi.fn() }),
-      resetMsgId: vi.fn(),
-    }),
-  },
-}))
-
 vi.mock('@langgenius/dify-ui/toast', () => ({
   default: { notify: vi.fn() },
   toast: {
@@ -70,8 +61,6 @@ type HookCallbacks = {
   onHumanInputFormFilled: (filled: Record<string, unknown>) => void
   onHumanInputFormTimeout: (timeout: Record<string, unknown>) => void
   onWorkflowPaused: (workflowPaused: Record<string, unknown>) => void
-  onTTSChunk: (messageId: string, audio: string) => void
-  onTTSEnd: (messageId: string, audio: string) => void
   onReasoning: (chunk: {
     data: { message_id?: string; reasoning: string; node_id?: string; is_final?: boolean }
   }) => void
@@ -622,7 +611,7 @@ describe('useChat', () => {
       expect(lastResponse!.workflowProcess?.tracing).toHaveLength(3) // node, iteration, loop
     })
 
-    it('should handle human input forms, pauses, TTS, and message ends', async () => {
+    it('should handle human input forms, pauses, and message ends', async () => {
       let callbacks: HookCallbacks
 
       vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
@@ -658,10 +647,6 @@ describe('useChat', () => {
 
         // onWorkflowPaused
         callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } }) // should call sseGet
-
-        // TTS
-        callbacks.onTTSChunk('m-3', 'base64audio')
-        callbacks.onTTSEnd('m-3', 'base64audio')
 
         // Message end with annotation and files
         callbacks.onMessageEnd({
@@ -1307,7 +1292,7 @@ describe('useChat', () => {
       expect(latestResponse!.workflowProcess?.tracing).toHaveLength(0)
     })
 
-    it('should handle paused workflow finish, thought id binding, empty tts chunk, and human-input pause updates', () => {
+    it('should handle paused workflow finish, thought id binding, and human-input pause updates', () => {
       let callbacks: HookCallbacks
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         callbacks = options as HookCallbacks
@@ -1332,7 +1317,7 @@ describe('useChat', () => {
           conversation_id: 'c-th-bind',
           thought: 'thought text',
         })
-        callbacks.onTTSChunk('m-th-bind', '')
+
       })
 
       const latestResponse = result.current.chatList[result.current.chatList.length - 1]
@@ -1440,9 +1425,6 @@ describe('useChat', () => {
         callbacks.onHumanInputRequired({ data: { node_id: 'h-1', updated: true } })
         callbacks.onHumanInputFormTimeout({ data: { node_id: 'h-1', expiration_time: 123 } })
         callbacks.onHumanInputFormFilled({ data: { node_id: 'h-1' } })
-
-        callbacks.onTTSChunk('m-1', 'audio1')
-        callbacks.onTTSEnd('m-1', 'audio1')
 
         callbacks.onMessageEnd({
           id: 'm-1',
@@ -1674,7 +1656,6 @@ describe('useChat', () => {
         callbacks.onNodeFinished({ data: { id: 'node-guard' } })
         callbacks.onLoopStart({ data: { node_id: 'loop-guard' } })
         callbacks.onLoopFinish({ data: { node_id: 'loop-guard', status: 'succeeded' } })
-        callbacks.onTTSChunk('m-guard', '')
       })
 
       expect(result.current.chatList[1]!.content).toBe('initial')
@@ -1856,80 +1837,6 @@ describe('useChat', () => {
       expect(lastResponse!.workflowProcess?.status).toBe('succeeded')
       expect(lastResponse!.workflowProcess?.tracing?.some((item) => item.id === 'n-parallel')).toBe(
         true,
-      )
-    })
-  })
-
-  describe('createAudioPlayerManager branch cases', () => {
-    it('should handle ttsUrl generation for appId with installed apps', async () => {
-      vi.mocked(usePathname).mockReturnValue('/installed/app-1')
-      vi.mocked(useParams).mockReturnValue({ appId: 'app-1' } as ReturnType<typeof useParams>)
-
-      let callbacks: HookCallbacks
-
-      vi.mocked(sseGet).mockImplementation(async (url, params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleResume('m-tts', 'wr-2', { isPublicAPI: true })
-      })
-
-      act(() => {
-        callbacks.onTTSChunk('m-tts', 'audio2')
-      })
-
-      // This indirectly tests createAudioPlayerManager with appId installed URL
-      expect(result.current.chatList).toEqual([])
-    })
-
-    it('should handle ttsUrl generation for token public API', async () => {
-      vi.mocked(usePathname).mockReturnValue('/')
-      vi.mocked(useParams).mockReturnValue({ token: 'tok-1' } as ReturnType<typeof useParams>)
-
-      let callbacks: HookCallbacks
-
-      vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleSend('url', { query: 'test tts' }, {})
-      })
-
-      act(() => {
-        callbacks.onTTSChunk('m-tts2', 'audio3')
-      })
-
-      expect(result.current.isResponding).toBe(true)
-    })
-
-    it('should handle ttsUrl generation for appId without installed route', () => {
-      vi.mocked(usePathname).mockReturnValue('/apps/app-1')
-      vi.mocked(useParams).mockReturnValue({ appId: 'app-1' } as ReturnType<typeof useParams>)
-
-      let callbacks: HookCallbacks
-      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleResume('m-tts-app', 'wr-tts-app', { isPublicAPI: true })
-      })
-      act(() => {
-        callbacks.onTTSChunk('m-tts-app', 'audio')
-      })
-
-      expect(sseGet).toHaveBeenCalledWith(
-        '/workflow/wr-tts-app/events?include_state_snapshot=true',
-        expect.any(Object),
-        expect.any(Object),
       )
     })
   })
@@ -3133,22 +3040,6 @@ describe('useChat', () => {
     })
     expect(result.current.chatList[1]!.workflowProcess?.tracing).toBeDefined()
     expect(result.current.chatList[1]!.workflowProcess?.tracing?.length).toBe(1)
-  })
-
-  it('should cover handleSend onTTSChunk and onTTSEnd truthy audio strings', () => {
-    let sendCallbacks: HookCallbacks
-    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-      sendCallbacks = options as HookCallbacks
-    })
-    const { result } = renderHook(() => useChat())
-    act(() => {
-      result.current.handleSend('url', { query: 'test' }, {})
-    })
-    act(() => {
-      sendCallbacks.onTTSChunk('msg-1', 'audio-chunk')
-      sendCallbacks.onTTSEnd('msg-1', 'audio-end')
-    })
-    expect(result.current.chatList).toHaveLength(2)
   })
 
   it('should cover onGetSuggestedQuestions success and error branches in handleResume onCompleted', async () => {

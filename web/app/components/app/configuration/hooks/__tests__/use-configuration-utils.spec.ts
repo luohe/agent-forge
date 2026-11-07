@@ -103,7 +103,6 @@ describe('useConfiguration utils', () => {
         suggested_questions: ['how are you?'],
         sensitive_word_avoidance: { enabled: false },
         speech_to_text: { enabled: false },
-        text_to_speech: { enabled: false, voice: '', language: '' },
         file_upload: null,
         suggested_questions_after_answer: { enabled: false },
         retriever_resource: { enabled: false },
@@ -231,7 +230,6 @@ describe('useConfiguration utils', () => {
         },
         moderation: { enabled: false },
         speech2text: { enabled: false },
-        text2speech: { enabled: false, voice: '', language: '' },
         file: {
           enabled: true,
           fileUploadConfig: { image: {} },
@@ -331,7 +329,6 @@ describe('useConfiguration utils', () => {
         suggested_questions: ['how are you?'],
         more_like_this: { enabled: true },
         speech_to_text: { enabled: false },
-        text_to_speech: { enabled: false, voice: '', language: '' },
         retriever_resource: { enabled: true },
         annotation_reply: {
           enabled: true,
@@ -425,7 +422,6 @@ describe('useConfiguration utils', () => {
         },
         more_like_this: undefined,
         speech_to_text: undefined,
-        text_to_speech: undefined,
         retriever_resource: undefined,
         suggested_questions: undefined,
         suggested_questions_after_answer: undefined,
@@ -480,7 +476,6 @@ describe('useConfiguration utils', () => {
         },
         more_like_this: undefined,
         speech_to_text: undefined,
-        text_to_speech: undefined,
         retriever_resource: undefined,
         suggested_questions: undefined,
         suggested_questions_after_answer: undefined,
@@ -720,7 +715,6 @@ describe('useConfiguration utils', () => {
       speechToTextConfig: { enabled: false } as any,
       suggestedQuestionsAfterAnswerConfig: { enabled: false } as any,
       t,
-      textToSpeechConfig: { enabled: false, voice: '', language: '' } as any,
     })
 
     const result = await onPublish(mockUpdateAppModelConfig, undefined, {
@@ -728,7 +722,6 @@ describe('useConfiguration utils', () => {
       opening: { enabled: false, opening_statement: '', suggested_questions: [] },
       moderation: { enabled: false },
       speech2text: { enabled: false },
-      text2speech: { enabled: false, voice: '', language: '' },
       file: {
         enabled: false,
         image: {
@@ -810,7 +803,6 @@ describe('useConfiguration utils', () => {
         speechToTextConfig: { enabled: false } as any,
         suggestedQuestionsAfterAnswerConfig: { enabled: false } as any,
         t,
-        textToSpeechConfig: { enabled: false, voice: '', language: '' } as any,
         ...overrides,
       })
 

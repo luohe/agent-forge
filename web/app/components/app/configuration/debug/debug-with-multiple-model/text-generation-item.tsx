@@ -56,7 +56,6 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
     dataset_query_variable: contextVar || '',
     // features
     more_like_this: features.moreLikeThis as any,
-    text_to_speech: features.text2speech as any,
     file_upload: features.file as any,
     opening_statement: introduction,
     speech_to_text: speechToTextConfig,
