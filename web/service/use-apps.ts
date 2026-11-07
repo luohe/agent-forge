@@ -1,6 +1,6 @@
 import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { GeneratorType } from '@/app/components/base/automatic/types'
-import type { ApiKeysListResponse, AppListResponse, AppVoicesListResponse } from '@/models/app'
+import type { ApiKeysListResponse, AppListResponse } from '@/models/app'
 import type { App, AppIconType } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AccessMode, isAccessMode } from '@/models/access-control'
@@ -133,17 +133,6 @@ export const useDeleteAppMutation = () => {
         }),
       ])
     },
-  })
-}
-
-export const useAppVoices = (appId?: string, language?: string) => {
-  return useQuery<AppVoicesListResponse>({
-    queryKey: [NAME_SPACE, 'voices', appId, language || 'en-US'],
-    queryFn: () =>
-      get<AppVoicesListResponse>(`/apps/${appId}/text-to-audio/voices`, {
-        params: { language: language || 'en-US' },
-      }),
-    enabled: !!appId,
   })
 }
 

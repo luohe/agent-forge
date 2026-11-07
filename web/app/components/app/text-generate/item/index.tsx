@@ -12,7 +12,6 @@ import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useAppStore } from '@/app/components/app/store'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
 import Loading from '@/app/components/base/loading'
 import { Markdown } from '@/app/components/base/markdown'
 import { useParams } from '@/next/navigation'
@@ -57,7 +56,6 @@ type IGenerationItemProps = {
   taskId?: string
   controlClearMoreLikeThis?: number
   supportFeedback?: boolean
-  isShowTextToSpeech?: boolean
   hideProcessDetail?: boolean
   siteInfo: SiteInfo | null
   inSidePanel?: boolean
@@ -85,7 +83,6 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   taskId,
   controlClearMoreLikeThis,
   supportFeedback,
-  isShowTextToSpeech,
   hideProcessDetail,
   siteInfo,
   inSidePanel,
@@ -98,8 +95,6 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   const [childFeedback, setChildFeedback] = useState<FeedbackType>({
     rating: null,
   })
-  const { config } = useChatContext()
-
   const setCurrentLogItem = useAppStore((s) => s.setCurrentLogItem)
   const setShowPromptLogModal = useAppStore((s) => s.setShowPromptLogModal)
 
@@ -124,7 +119,6 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     isLoading: isQuerying,
     feedback: childFeedback,
     onSave,
-    isShowTextToSpeech,
     isMobile,
     appSourceType,
     installedAppId,
@@ -277,7 +271,6 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                   isError={isError}
                   isInWebApp={isInWebApp}
                   isResponding={isResponding}
-                  isShowTextToSpeech={isShowTextToSpeech}
                   isWorkflow={isWorkflow}
                   messageId={messageId}
                   moreLikeThis={moreLikeThis}
@@ -287,7 +280,6 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                   onRetry={onRetry}
                   onSave={onSave}
                   supportFeedback={supportFeedback}
-                  voice={config?.text_to_speech?.voice}
                   workflowProcessData={workflowProcessData}
                 />
               </div>

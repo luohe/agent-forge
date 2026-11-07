@@ -16,7 +16,6 @@ import {
 import copy from 'copy-to-clipboard'
 import { useTranslation } from 'react-i18next'
 import ActionButton, { ActionButtonState } from '@/app/components/base/action-button'
-import NewAudioButton from '@/app/components/base/new-audio-button'
 import { AppSourceType as AppSourceTypeEnum } from '@/service/share'
 import { getCopyContent, MAX_GENERATION_DEPTH } from './utils'
 
@@ -29,7 +28,6 @@ type GenerationActionGroupsProps = {
   isError: boolean
   isInWebApp: boolean
   isResponding?: boolean
-  isShowTextToSpeech?: boolean
   isWorkflow?: boolean
   messageId?: string | null
   moreLikeThis?: boolean
@@ -39,7 +37,6 @@ type GenerationActionGroupsProps = {
   onRetry: () => void
   onSave?: (messageId: string) => void
   supportFeedback?: boolean
-  voice?: string
   workflowProcessData?: WorkflowProcess
 }
 
@@ -52,7 +49,6 @@ const GenerationActionGroups: FC<GenerationActionGroupsProps> = ({
   isError,
   isInWebApp,
   isResponding,
-  isShowTextToSpeech,
   isWorkflow,
   messageId,
   moreLikeThis,
@@ -62,7 +58,6 @@ const GenerationActionGroups: FC<GenerationActionGroupsProps> = ({
   onRetry,
   onSave,
   supportFeedback,
-  voice,
   workflowProcessData,
 }) => {
   const { t } = useTranslation()
@@ -99,7 +94,6 @@ const GenerationActionGroups: FC<GenerationActionGroupsProps> = ({
             <RiSparklingLine className="size-4" />
           </ActionButton>
         )}
-        {isShowTextToSpeech && !isTryApp && <NewAudioButton id={messageId!} voice={voice} />}
         {showCopyAction && (
           <ActionButton
             aria-label={t(($) => $['operation.copy'], { ns: 'common' })}

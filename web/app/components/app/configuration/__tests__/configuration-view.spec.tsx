@@ -107,8 +107,6 @@ const createContextValue = (): ComponentProps<typeof ConfigContext.Provider>['va
   setSuggestedQuestionsAfterAnswerConfig: vi.fn(),
   speechToTextConfig: { enabled: false },
   setSpeechToTextConfig: vi.fn(),
-  textToSpeechConfig: { enabled: false, voice: '', language: '' },
-  setTextToSpeechConfig: vi.fn(),
   citationConfig: { enabled: false },
   setCitationConfig: vi.fn(),
   annotationConfig: {
@@ -146,7 +144,6 @@ const createContextValue = (): ComponentProps<typeof ConfigContext.Provider>['va
     suggested_questions: [],
     suggested_questions_after_answer: null,
     speech_to_text: null,
-    text_to_speech: null,
     file_upload: null,
     retriever_resource: null,
     sensitive_word_avoidance: null,
@@ -220,7 +217,6 @@ const createViewModel = (
     moreLikeThis: { enabled: false },
     opening: { enabled: false, opening_statement: '', suggested_questions: [] },
     speech2text: { enabled: false },
-    text2speech: { enabled: false, voice: '', language: '' },
     file: {
       enabled: false,
       image: { enabled: false, detail: 'high', number_limits: 3, transfer_methods: ['local_file'] },

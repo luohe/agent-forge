@@ -29,7 +29,6 @@ const createModelConfig = (overrides: Partial<ModelConfig> = {}): ModelConfig =>
   suggested_questions: [],
   suggested_questions_after_answer: { enabled: false },
   speech_to_text: { enabled: false },
-  text_to_speech: { enabled: false, voice: '', language: '' },
   file_upload: null,
   retriever_resource: { enabled: false },
   annotation_reply: null,

@@ -19,7 +19,7 @@ const mockState = vi.hoisted(() => ({
   mockToastDismiss: vi.fn(),
   mockToastUpdate: vi.fn(),
   mockToastPromise: vi.fn(),
-  mockText2speechDefaultModel: null as unknown,
+  mockDefaultModel: null as unknown,
   mockStoreState: {
     currentLogItem: null as unknown,
     setCurrentLogItem: vi.fn(),
@@ -31,7 +31,6 @@ const mockState = vi.hoisted(() => ({
   mockFeaturesState: {
     moreLikeThis: { enabled: false },
     moderation: { enabled: false },
-    text2speech: { enabled: false },
     file: {
       enabled: false,
       allowed_file_upload_methods: [] as string[],
@@ -136,18 +135,15 @@ vi.mock('@/app/components/app/text-generate/item', () => ({
   default: ({
     content,
     isLoading,
-    isShowTextToSpeech,
     messageId,
   }: {
     content: string
     isLoading: boolean
-    isShowTextToSpeech: boolean
     messageId: string | null
   }) => (
     <div
       data-testid="text-generation"
       data-loading={isLoading ? 'true' : 'false'}
-      data-tts={isShowTextToSpeech ? 'true' : 'false'}
       data-message-id={messageId || ''}
     >
       {content}
@@ -190,7 +186,6 @@ vi.mock('@/app/components/base/features/hooks', () => ({
       features: {
         moreLikeThis: { enabled: boolean }
         moderation: { enabled: boolean }
-        text2speech: { enabled: boolean }
         file: {
           enabled: boolean
           allowed_file_upload_methods: string[]
@@ -218,7 +213,7 @@ vi.mock('@/app/components/base/prompt-log-modal', () => ({
 }))
 
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
-  useDefaultModel: () => ({ data: mockState.mockText2speechDefaultModel }),
+  useDefaultModel: () => ({ data: mockState.mockDefaultModel }),
 }))
 
 vi.mock('@/context/event-emitter', () => ({
@@ -365,8 +360,6 @@ const createContextValue = (overrides: Partial<DebugContextValue> = {}): DebugCo
   setSuggestedQuestionsAfterAnswerConfig: vi.fn(),
   speechToTextConfig: { enabled: false },
   setSpeechToTextConfig: vi.fn(),
-  textToSpeechConfig: { enabled: false, voice: '', language: '' },
-  setTextToSpeechConfig: vi.fn(),
   citationConfig: { enabled: false },
   setCitationConfig: vi.fn(),
   annotationConfig: {
@@ -407,7 +400,6 @@ const createContextValue = (overrides: Partial<DebugContextValue> = {}): DebugCo
     suggested_questions: [],
     sensitive_word_avoidance: null,
     speech_to_text: null,
-    text_to_speech: null,
     file_upload: null,
     suggested_questions_after_answer: null,
     retriever_resource: null,
@@ -500,7 +492,7 @@ describe('Debug', () => {
     mockState.mockHandleRestart.mockReset()
     mockState.mockSetFeatures.mockReset()
     mockState.mockEventEmitterEmit.mockReset()
-    mockState.mockText2speechDefaultModel = null
+    mockState.mockDefaultModel = null
     mockState.mockStoreState = {
       currentLogItem: null,
       setCurrentLogItem: vi.fn(),
@@ -512,7 +504,6 @@ describe('Debug', () => {
     mockState.mockFeaturesState = {
       moreLikeThis: { enabled: false },
       moderation: { enabled: false },
-      text2speech: { enabled: false },
       file: { enabled: false, allowed_file_upload_methods: [], fileUploadConfig: undefined },
     }
     mockState.mockProviderContext = {
@@ -787,10 +778,8 @@ describe('Debug', () => {
     })
 
     it('should send completion request and render completion result', async () => {
-      mockState.mockText2speechDefaultModel = { provider: 'openai' }
       mockState.mockFeaturesState = {
         ...mockState.mockFeaturesState,
-        text2speech: { enabled: true },
         file: {
           enabled: true,
           allowed_file_upload_methods: [],
@@ -819,7 +808,6 @@ describe('Debug', () => {
         contextValue: {
           mode: AppModeEnum.COMPLETION,
           promptMode: 'simple' as DebugContextValue['promptMode'],
-          textToSpeechConfig: { enabled: true, voice: 'alloy', language: 'en' },
           modelConfig: {
             ...createContextValue().modelConfig,
             configs: {
@@ -860,7 +848,6 @@ describe('Debug', () => {
       })
       expect(screen.getByTestId('text-generation'))!.toHaveTextContent('final answer')
       expect(screen.getByTestId('text-generation'))!.toHaveAttribute('data-message-id', 'msg-1')
-      expect(screen.getByTestId('text-generation'))!.toHaveAttribute('data-tts', 'true')
     })
 
     it('should notify when sending again while a response is in progress', async () => {

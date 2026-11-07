@@ -102,7 +102,6 @@ const createModelConfig = (overrides: Partial<ModelConfig> = {}): ModelConfig =>
   suggested_questions: null,
   suggested_questions_after_answer: null,
   speech_to_text: null,
-  text_to_speech: null,
   file_upload: null,
   retriever_resource: null,
   annotation_reply: null,

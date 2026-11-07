@@ -239,7 +239,6 @@ describe('useConfiguration', () => {
         suggested_questions: ['how are you?'],
         more_like_this: { enabled: true },
         speech_to_text: { enabled: false },
-        text_to_speech: { enabled: false, voice: '', language: '' },
         retriever_resource: { enabled: true },
         annotation_reply: null,
         sensitive_word_avoidance: { enabled: false },
@@ -420,7 +419,6 @@ describe('useConfiguration', () => {
         suggested_questions: [],
         more_like_this: { enabled: false },
         speech_to_text: { enabled: false },
-        text_to_speech: { enabled: false, voice: '', language: '' },
         retriever_resource: { enabled: false },
         annotation_reply: {
           enabled: true,
@@ -550,7 +548,6 @@ describe('useConfiguration', () => {
         suggested_questions: [],
         more_like_this: { enabled: false },
         speech_to_text: { enabled: false },
-        text_to_speech: { enabled: false, voice: '', language: '' },
         retriever_resource: { enabled: false },
         annotation_reply: null,
         sensitive_word_avoidance: { enabled: false },

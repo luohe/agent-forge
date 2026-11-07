@@ -68,7 +68,6 @@ const defaultFeatures: Features = {
   moreLikeThis: { enabled: false },
   opening: { enabled: false },
   suggested: { enabled: false },
-  text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
   file: { enabled: false },
@@ -148,11 +147,6 @@ describe('NewFeaturePanel', () => {
       expect(screen.getByText(/feature\.speechToText\.title/)).toBeInTheDocument()
     })
 
-    it('should render text-to-speech in chat mode when model is available', () => {
-      renderPanel({ isChatMode: true })
-
-      expect(screen.getByText(/feature\.textToSpeech\.title/)).toBeInTheDocument()
-    })
   })
 
   describe('File Upload', () => {

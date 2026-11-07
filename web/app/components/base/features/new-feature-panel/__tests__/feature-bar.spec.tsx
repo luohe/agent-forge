@@ -7,7 +7,6 @@ const defaultFeatures: Features = {
   moreLikeThis: { enabled: false },
   opening: { enabled: false },
   suggested: { enabled: false },
-  text2speech: { enabled: false },
   speech2text: { enabled: false },
   citation: { enabled: false },
   file: { enabled: false },
@@ -160,17 +159,6 @@ describe('FeatureBar', () => {
         { isChatMode: true },
         {
           speech2text: { enabled: true },
-        },
-      )
-
-      expect(screen.getByText(/feature\.bar\.enableText/)).toBeInTheDocument()
-    })
-
-    it('should show enabled text when text2speech is enabled', () => {
-      renderWithProvider(
-        { isChatMode: true },
-        {
-          text2speech: { enabled: true },
         },
       )
 

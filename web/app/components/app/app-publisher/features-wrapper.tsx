@@ -48,7 +48,6 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
     opening_statement,
     suggested_questions,
     speech_to_text,
-    text_to_speech,
     suggested_questions_after_answer,
     retriever_resource,
     annotation_reply,
@@ -67,7 +66,6 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
         suggested_questions: suggested_questions || [],
       }
       draft.speech2text = speech_to_text || { enabled: false }
-      draft.text2speech = text_to_speech || { enabled: false }
       draft.suggested = suggested_questions_after_answer || { enabled: false }
       draft.citation = retriever_resource || { enabled: false }
       draft.annotationReply = annotation_reply || { enabled: false }

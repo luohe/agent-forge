@@ -1,6 +1,5 @@
 import type { ChatConfig, ChatItem, ChatItemInTree, Inputs } from '../types'
 import type { InputForm, ThoughtItem } from './type'
-import type AudioPlayer from '@/app/components/base/audio-btn/audio'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { Annotation } from '@/models/log'
 import type { IOnDataMoreInfo, IOtherOptions } from '@/service/base'
@@ -8,22 +7,17 @@ import type { VisionFile } from '@/types/app'
 import type { FileResponse, ReasoningChunkResponse } from '@/types/workflow'
 import { toast } from '@langgenius/dify-ui/toast'
 import { uniqBy } from 'es-toolkit/compat'
-import { noop } from 'es-toolkit/function'
 import { produce, setAutoFreeze } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { v4 as uuidV4 } from 'uuid'
-import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import { enrichSubmittedHumanInputFormData } from '@/app/components/base/chat/chat/answer/human-input-content/submitted-utils'
 import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
-import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { NodeRunningStatus, WorkflowRunningStatus } from '@/app/components/workflow-shared/types'
 import useTimestamp from '@/hooks/use-timestamp'
-import { useParams, usePathname } from '@/next/navigation'
 import { sseGet, ssePost } from '@/service/base'
 import { TransferMethod } from '@/types/app'
 import { getThreadMessages } from '../utils'
@@ -206,8 +200,6 @@ export const useChat = (
   const conversationMessagesAbortControllerRef = useRef<AbortController | null>(null)
   const suggestedQuestionsAbortControllerRef = useRef<AbortController | null>(null)
   const workflowEventsAbortControllerRef = useRef<AbortController | null>(null)
-  const params = useParams()
-  const pathname = usePathname()
 
   const [chatTree, setChatTree] = useState<ChatItemInTree[]>(prevChatTree || [])
   const chatTreeRef = useRef<ChatItemInTree[]>(chatTree)
@@ -354,42 +346,12 @@ export const useChat = (
     [handleStop],
   )
 
-  const createAudioPlayerManager = useCallback(() => {
-    let ttsUrl = ''
-    let ttsIsPublic = false
-    if (params.token) {
-      ttsUrl = '/text-to-audio'
-      ttsIsPublic = true
-    } else if (params.appId) {
-      if (isInstalledAppPath(pathname)) ttsUrl = `/installed-apps/${params.appId}/text-to-audio`
-      else ttsUrl = `/apps/${params.appId}/text-to-audio`
-    }
-
-    let player: AudioPlayer | null = null
-    const getOrCreatePlayer = () => {
-      if (!player)
-        player = AudioPlayerManager.getInstance().getAudioPlayer(
-          ttsUrl,
-          ttsIsPublic,
-          uuidV4(),
-          'none',
-          'none',
-          noop,
-        )
-
-      return player
-    }
-
-    return getOrCreatePlayer
-  }, [params.token, params.appId, pathname])
-
   const handleResume = useCallback(
     async (
       messageId: string,
       workflowRunId: string,
       { onGetSuggestedQuestions, onConversationComplete, onSendSettled, isPublicAPI }: SendCallback,
     ) => {
-      const getOrCreatePlayer = createAudioPlayerManager()
       let hasSettled = false
       const settleSend = (hasError?: boolean) => {
         if (hasSettled) return
@@ -682,18 +644,6 @@ export const useChat = (
               responseItem.workflowProcess.tracing[currentIndex] = nodeFinishedData as any
           })
         },
-        onTTSChunk: (messageId: string, audio: string) => {
-          if (!audio || audio === '') return
-          const audioPlayer = getOrCreatePlayer()
-          if (audioPlayer) {
-            audioPlayer.playAudioWithAudio(audio, true)
-            AudioPlayerManager.getInstance().resetMsgId(messageId)
-          }
-        },
-        onTTSEnd: (messageId: string, audio: string) => {
-          const audioPlayer = getOrCreatePlayer()
-          if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
-        },
         onLoopStart: ({ data: loopStartedData }) => {
           updateChatTreeNode(messageId, (responseItem) => {
             if (!responseItem.workflowProcess) return
@@ -801,7 +751,6 @@ export const useChat = (
     [
       updateChatTreeNode,
       handleResponding,
-      createAudioPlayerManager,
       config?.suggested_questions_after_answer,
       options.isNewAgent,
     ],
@@ -945,7 +894,6 @@ export const useChat = (
         onSendSettled?.(hasError)
       }
 
-      const getOrCreatePlayer = createAudioPlayerManager()
 
       const otherOptions: IOtherOptions = {
         isPublicAPI,
@@ -1386,18 +1334,6 @@ export const useChat = (
             parentId: data.parent_message_id,
           })
         },
-        onTTSChunk: (messageId: string, audio: string) => {
-          if (!audio || audio === '') return
-          const audioPlayer = getOrCreatePlayer()
-          if (audioPlayer) {
-            audioPlayer.playAudioWithAudio(audio, true)
-            AudioPlayerManager.getInstance().resetMsgId(messageId)
-          }
-        },
-        onTTSEnd: (messageId: string, audio: string) => {
-          const audioPlayer = getOrCreatePlayer()
-          if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
-        },
         onLoopStart: ({ data: loopStartedData }) => {
           responseItem.workflowProcess!.tracing!.push({
             ...loopStartedData,
@@ -1536,7 +1472,6 @@ export const useChat = (
       updateChatTreeNode,
       handleResponding,
       formatTime,
-      createAudioPlayerManager,
       formSettings,
       options.isNewAgent,
     ],

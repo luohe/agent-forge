@@ -43,16 +43,6 @@ vi.mock('@/app/components/app/store', () => ({
     }),
 }))
 
-vi.mock('@/app/components/base/chat/chat/context', () => ({
-  useChatContext: () => ({
-    config: {
-      text_to_speech: {
-        voice: 'alloy',
-      },
-    },
-  }),
-}))
-
 vi.mock('@/app/components/base/markdown', () => ({
   Markdown: ({ content }: { content: string }) => <div>{`markdown:${content}`}</div>,
 }))
@@ -109,7 +99,6 @@ describe('GenerationItem', () => {
         content="hello world"
         isError={false}
         isInWebApp
-        isShowTextToSpeech={false}
         messageId="msg-1"
         moreLikeThis
         onRetry={vi.fn()}
@@ -262,7 +251,6 @@ describe('GenerationItem', () => {
         content="hello world"
         isError={false}
         isInWebApp
-        isShowTextToSpeech={false}
         messageId="msg-1"
         moreLikeThis
         onRetry={vi.fn()}
@@ -288,7 +276,6 @@ describe('GenerationItem', () => {
         controlClearMoreLikeThis={1}
         isError={false}
         isInWebApp
-        isShowTextToSpeech={false}
         messageId="msg-1"
         moreLikeThis
         onRetry={vi.fn()}
@@ -306,7 +293,6 @@ describe('GenerationItem', () => {
         isError={false}
         isInWebApp
         isLoading
-        isShowTextToSpeech={false}
         messageId="msg-1"
         moreLikeThis
         onRetry={vi.fn()}

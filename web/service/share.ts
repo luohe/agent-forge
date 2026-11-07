@@ -250,20 +250,6 @@ export const audioToText = (
   ) as Promise<{ text: string }>
 }
 
-export const textToAudioStream = (
-  url: string,
-  appSourceType: AppSourceType,
-  header: { content_type: string },
-  body: {
-    streaming: boolean
-    voice?: string
-    message_id?: string
-    text?: string | null | undefined
-  },
-) => {
-  return getAction('post', appSourceType)(url, { body, header }, { needAllResponseContent: true })
-}
-
 export const fetchAccessToken = async ({
   userId,
   appCode,

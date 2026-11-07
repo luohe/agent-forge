@@ -79,7 +79,6 @@ const {
       opening: { enabled: false },
       moderation: { enabled: false },
       speech2text: { enabled: false },
-      text2speech: { enabled: false },
       file: { enabled: false },
       suggested: { enabled: false },
       citation: { enabled: false },

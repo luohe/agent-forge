@@ -68,13 +68,6 @@ export type CreateApiKeyResponse = {
   created_at: string
 }
 
-export type AppVoicesListResponse = [
-  {
-    name: string
-    value: string
-  },
-]
-
 export type TracingStatus = {
   enabled: boolean
   tracing_provider: TracingProvider | null

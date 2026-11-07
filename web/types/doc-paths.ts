@@ -419,7 +419,6 @@ type ApiEndpointReferencePath =
   | '/api-reference/applications/get-app-parameters'
   | '/api-reference/applications/get-app-webapp-settings'
   | '/api-reference/audio/convert-audio-to-text'
-  | '/api-reference/audio/convert-text-to-audio'
   | '/api-reference/chat-messages/get-next-suggested-questions'
   | '/api-reference/chat-messages/send-chat-message'
   | '/api-reference/chat-messages/stop-chat-message-generation'

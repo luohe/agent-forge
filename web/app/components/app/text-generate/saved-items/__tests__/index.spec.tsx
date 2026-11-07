@@ -19,7 +19,6 @@ const toastSuccessSpy = vi.spyOn(toast, 'success').mockReturnValue('toast-succes
 
 const baseProps: ISavedItemsProps = {
   list: [{ id: '1', answer: 'hello world' }],
-  isShowTextToSpeech: true,
   onRemove: vi.fn(),
   onStartCreateContent: vi.fn(),
 }
@@ -39,7 +38,7 @@ describe('SavedItems', () => {
 
     const actionArea = container.querySelector('[class*="bg-components-actionbar-bg"]')
     const actionButtons = actionArea?.querySelectorAll('button') ?? []
-    expect(actionButtons.length).toBeGreaterThanOrEqual(3)
+    expect(actionButtons.length).toBeGreaterThanOrEqual(2)
   })
 
   it('copies content and notifies, and triggers remove callback', () => {
@@ -48,10 +47,10 @@ describe('SavedItems', () => {
 
     const actionArea = container.querySelector('[class*="bg-components-actionbar-bg"]')
     const actionButtons = actionArea?.querySelectorAll('button') ?? []
-    expect(actionButtons.length).toBeGreaterThanOrEqual(3)
+    expect(actionButtons.length).toBeGreaterThanOrEqual(2)
 
-    const copyButton = actionButtons[1]
-    const deleteButton = actionButtons[2]
+    const copyButton = actionButtons[0]
+    const deleteButton = actionButtons[1]
 
     fireEvent.click(copyButton!)
     expect(mockCopy).toHaveBeenCalledWith('hello world')
