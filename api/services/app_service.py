@@ -40,7 +40,6 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.tools import ApiToolProvider
-from models.workflow import Workflow
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -155,10 +154,6 @@ class AppResponseView:
         if app_model_config is None:
             return None
         return AppModelConfigResponseView(app_model_config, session=self._session)
-
-    @property
-    def workflow(self) -> Workflow | None:
-        return self._app.workflow_with_session(session=self._session)
 
     @property
     def bound_agent_id(self) -> str | None:
@@ -1006,41 +1001,19 @@ class AppService:
         :param session: database session
         :return:
         """
-        app_mode = AppMode.value_of(app_model.mode)
-
         meta: dict[str, Any] = {"tool_icons": {}}
 
-        if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-            workflow = session.get(Workflow, app_model.workflow_id) if app_model.workflow_id else None
-            if workflow is None:
-                return meta
+        app_model_config = (
+            session.get(AppModelConfig, app_model.app_model_config_id) if app_model.app_model_config_id else None
+        )
 
-            graph = workflow.graph_dict
-            nodes = graph.get("nodes", [])
-            tools = []
-            for node in nodes:
-                if node.get("data", {}).get("type") == "tool":
-                    node_data = node.get("data", {})
-                    tools.append(
-                        {
-                            "provider_type": node_data.get("provider_type"),
-                            "provider_id": node_data.get("provider_id"),
-                            "tool_name": node_data.get("tool_name"),
-                            "tool_parameters": {},
-                        }
-                    )
-        else:
-            app_model_config = (
-                session.get(AppModelConfig, app_model.app_model_config_id) if app_model.app_model_config_id else None
-            )
+        if not app_model_config:
+            return meta
 
-            if not app_model_config:
-                return meta
+        agent_config = app_model_config.agent_mode_dict
 
-            agent_config = app_model_config.agent_mode_dict
-
-            # get all tools
-            tools = cast(list[dict[str, Any]], agent_config.get("tools", []))
+        # get all tools
+        tools = cast(list[dict[str, Any]], agent_config.get("tools", []))
 
         url_prefix = dify_config.CONSOLE_API_URL + "/console/api/workspaces/current/tool-provider/builtin/"
 

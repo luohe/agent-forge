@@ -123,10 +123,6 @@ class ConversationResponseSource(_SessionResponseSource[ConversationModel]):
         return self._source.admin_feedback_stats_with_session(session=self._session)
 
     @property
-    def status_count(self) -> dict[str, int] | None:
-        return self._source.status_count_with_session(session=self._session)
-
-    @property
     def first_message(self) -> MessageResponseSource | None:
         message = self._source.first_message_with_session(session=self._session)
         return MessageResponseSource(message, session=self._session) if message else None

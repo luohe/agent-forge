@@ -19,7 +19,7 @@ EMPTY_INPUT_SCHEMA: dict[str, Any] = {
     "required": [],
 }
 
-_CHAT_FAMILY = frozenset({AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT})
+_CHAT_FAMILY = frozenset({AppMode.CHAT, AppMode.AGENT_CHAT})
 
 
 def _file_object_shape() -> dict[str, Any]:
@@ -96,15 +96,6 @@ def resolve_app_config(app: App, *, session: Session) -> tuple[dict[str, Any], l
 
     Raises `AppUnavailableError` on misconfigured apps.
     """
-    if app.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-        workflow = app.workflow_with_session(session=session)
-        if workflow is None:
-            raise AppUnavailableError()
-        return (
-            workflow.features_dict,
-            cast(list[dict[str, Any]], workflow.user_input_form(to_old_structure=True)),
-        )
-
     app_model_config = app.app_model_config_with_session(session=session)
     if app_model_config is None:
         raise AppUnavailableError()
@@ -116,8 +107,8 @@ def resolve_app_config(app: App, *, session: Session) -> tuple[dict[str, Any], l
 def build_input_schema(app: App, *, session: Session) -> dict[str, Any]:
     """Derive Draft 2020-12 JSON Schema from `user_input_form` + app mode.
 
-    chat / agent-chat / advanced-chat: top-level `query` (required, minLength=1) + `inputs` object.
-    completion / workflow: `inputs` object only.
+    chat / agent-chat: top-level `query` (required, minLength=1) + `inputs` object.
+    completion: `inputs` object only.
     Raises `AppUnavailableError` on misconfigured apps.
     """
     _, user_input_form = resolve_app_config(app, session=session)

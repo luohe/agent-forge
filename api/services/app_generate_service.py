@@ -13,7 +13,6 @@ from core.app.features.rate_limiting import RateLimit
 from enums.quota_type import QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from models.model import Account, App, EndUser
-from models.workflow import Workflow, WorkflowRun
 from services.app_invocation_guardrail import AppInvocationGuardrail
 from services.errors.app import QuotaExceededError
 from services.errors.llm import InvokeRateLimitError
@@ -183,24 +182,5 @@ class AppGenerateService:
         *,
         session: Session,
         streaming: bool = True,
-    ):
-        raise NotImplementedError("Workflow engine removed")
-
-    @classmethod
-    def _get_workflow(
-        cls,
-        app_model: App,
-        invoke_from: InvokeFrom,
-        workflow_id: str | None = None,
-        *,
-        session: Session,
-    ) -> Workflow:
-        raise NotImplementedError("Workflow engine removed")
-
-    @classmethod
-    def get_response_generator(
-        cls,
-        app_model: App,
-        workflow_run: WorkflowRun,
     ):
         raise NotImplementedError("Workflow engine removed")

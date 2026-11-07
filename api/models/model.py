@@ -21,7 +21,6 @@ from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
 from core.tools.signature import sign_tool_file
 from extensions.storage.storage_type import StorageType
-from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.file import helpers as file_helpers
 from libs.helper import generate_string  # type: ignore[import-not-found]
@@ -56,7 +55,6 @@ from .types import EnumText, LongText, StringUUID
 
 if TYPE_CHECKING:
     from .agent import Agent
-    from .workflow import Workflow
 
 
 # --- TypedDict definitions for structured dict return types ---
@@ -307,7 +305,6 @@ class MessageDict(TypedDict):
     created_at: str
     updated_at: str
     agent_based: bool
-    workflow_run_id: str | None
 
 
 class MessageFeedbackDict(TypedDict):
@@ -343,7 +340,6 @@ class MessageFileInfo(TypedDict, total=False):
 
 class ExtraContentDict(TypedDict, total=False):
     type: str
-    workflow_run_id: str
 
 
 class TraceAppConfigDict(TypedDict):
@@ -425,7 +421,6 @@ class App(Base):
     icon = mapped_column(String(255))
     icon_background: Mapped[str | None] = mapped_column(String(255))
     app_model_config_id = mapped_column(StringUUID, nullable=True)
-    workflow_id = mapped_column(StringUUID, nullable=True)
     status: Mapped[AppStatus] = mapped_column(
         EnumText(AppStatus, length=255), server_default=sa.text("'normal'"), default=AppStatus.NORMAL
     )
@@ -479,18 +474,6 @@ class App(Base):
     def app_model_config_with_session(self, *, session: Session) -> AppModelConfig | None:
         if self.app_model_config_id:
             return session.scalar(select(AppModelConfig).where(AppModelConfig.id == self.app_model_config_id))
-
-        return None
-
-    @property
-    def workflow(self) -> Workflow | None:
-        return self.workflow_with_session(session=db.session())
-
-    def workflow_with_session(self, *, session: Session) -> Workflow | None:
-        if self.workflow_id:
-            from .workflow import Workflow
-
-            return session.scalar(select(Workflow).where(Workflow.id == self.workflow_id))
 
         return None
 
@@ -1232,64 +1215,6 @@ class Conversation(Base):
         return {"like": like, "dislike": dislike}
 
     @property
-    def status_count(self):
-        return self.status_count_with_session(session=db.session())
-
-    def status_count_with_session(self, *, session: Session) -> dict[str, int] | None:
-        from models.workflow import WorkflowRun
-
-        # Get all messages with workflow_run_id for this conversation
-        messages = session.scalars(
-            select(Message).where(Message.conversation_id == self.id, Message.workflow_run_id.isnot(None))
-        ).all()
-
-        if not messages:
-            return None
-
-        # Batch load all workflow runs in a single query, filtered by this conversation's app_id
-        workflow_run_ids = [msg.workflow_run_id for msg in messages if msg.workflow_run_id]
-        workflow_runs = {}
-
-        if workflow_run_ids:
-            workflow_runs_query = session.scalars(
-                select(WorkflowRun).where(
-                    WorkflowRun.id.in_(workflow_run_ids),
-                    WorkflowRun.app_id == self.app_id,  # Filter by this conversation's app_id
-                )
-            ).all()
-            workflow_runs = {run.id: run for run in workflow_runs_query}
-
-        status_counts = {
-            WorkflowExecutionStatus.RUNNING: 0,
-            WorkflowExecutionStatus.SUCCEEDED: 0,
-            WorkflowExecutionStatus.FAILED: 0,
-            WorkflowExecutionStatus.STOPPED: 0,
-            WorkflowExecutionStatus.PARTIAL_SUCCEEDED: 0,
-            WorkflowExecutionStatus.PAUSED: 0,
-        }
-
-        for message in messages:
-            # Guard against None to satisfy type checker and avoid invalid dict lookups
-            if message.workflow_run_id is None:
-                continue
-            workflow_run = workflow_runs.get(message.workflow_run_id)
-            if not workflow_run:
-                continue
-
-            try:
-                status_counts[WorkflowExecutionStatus(workflow_run.status)] += 1
-            except (ValueError, KeyError):
-                # Handle invalid status values gracefully
-                pass
-
-        return {
-            "success": status_counts[WorkflowExecutionStatus.SUCCEEDED],
-            "failed": status_counts[WorkflowExecutionStatus.FAILED],
-            "partial_success": status_counts[WorkflowExecutionStatus.PARTIAL_SUCCEEDED],
-            "paused": status_counts[WorkflowExecutionStatus.PAUSED],
-        }
-
-    @property
     def first_message(self) -> Message | None:
         return self.first_message_with_session(session=db.session())
 
@@ -1367,7 +1292,6 @@ class Message(Base):
         Index("message_conversation_id_idx", "conversation_id"),
         Index("message_end_user_idx", "app_id", "from_source", "from_end_user_id"),
         Index("message_account_idx", "app_id", "from_source", "from_account_id"),
-        Index("message_workflow_run_id_idx", "conversation_id", "workflow_run_id"),
         Index("message_app_mode_idx", "app_mode"),
         Index("message_created_at_id_idx", "created_at", "id"),
     )
@@ -1415,7 +1339,6 @@ class Message(Base):
         sa.DateTime, nullable=False, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
     agent_based: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("false"))
-    workflow_run_id: Mapped[str | None] = mapped_column(StringUUID)
     app_mode: Mapped[AppMode | None] = mapped_column(EnumText(AppMode, length=255), nullable=True)
 
     @property
@@ -1710,19 +1633,6 @@ class Message(Base):
     def extra_contents(self) -> list[ExtraContentDict]:
         return getattr(self, "_extra_contents", [])
 
-    @property
-    def workflow_run(self):
-        if self.workflow_run_id:
-            from sqlalchemy.orm import sessionmaker
-
-            from repositories.factory import DifyAPIRepositoryFactory
-
-            session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-            repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-            return repo.get_workflow_run_by_id_without_tenant(run_id=self.workflow_run_id)
-
-        return None
-
     def to_dict(self) -> MessageDict:
         return {
             "id": self.id,
@@ -1743,7 +1653,6 @@ class Message(Base):
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "agent_based": self.agent_based,
-            "workflow_run_id": self.workflow_run_id,
         }
 
     @classmethod
@@ -1767,7 +1676,6 @@ class Message(Base):
             created_at=data["created_at"],
             updated_at=data["updated_at"],
             agent_based=data["agent_based"],
-            workflow_run_id=data["workflow_run_id"],
         )
 
 

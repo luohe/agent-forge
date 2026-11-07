@@ -398,7 +398,6 @@ def test_app_response_view_uses_the_caller_session_for_query_backed_fields(app_m
     app_obj.desc_or_prompt_with_session.return_value = "Description"
     app_obj.site_with_session.return_value = SimpleNamespace(id="site-1")
     app_obj.app_model_config_with_session.return_value = app_model_config
-    app_obj.workflow_with_session.return_value = SimpleNamespace(id="workflow-1")
     app_obj.bound_agent_id_with_session.return_value = "agent-1"
     app_obj.mode_compatible_with_agent_with_session.return_value = "agent"
     app_obj.deleted_tools_with_session.return_value = []
@@ -409,14 +408,11 @@ def test_app_response_view_uses_the_caller_session_for_query_backed_fields(app_m
 
     view = app_module.AppResponseView(app_obj, session=session)
     site = view.site
-    workflow = view.workflow
     model_config = view.app_model_config
 
     assert view.desc_or_prompt == "Description"
     assert site is not None
     assert site.id == "site-1"
-    assert workflow is not None
-    assert workflow.id == "workflow-1"
     assert view.bound_agent_id == "agent-1"
     assert view.mode_compatible_with_agent == "agent"
     assert view.deleted_tools == []
@@ -428,7 +424,6 @@ def test_app_response_view_uses_the_caller_session_for_query_backed_fields(app_m
         app_obj.desc_or_prompt_with_session,
         app_obj.site_with_session,
         app_obj.app_model_config_with_session,
-        app_obj.workflow_with_session,
         app_obj.bound_agent_id_with_session,
         app_obj.mode_compatible_with_agent_with_session,
         app_obj.deleted_tools_with_session,

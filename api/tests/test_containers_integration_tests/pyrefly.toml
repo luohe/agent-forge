@@ -13,7 +13,6 @@ project-excludes = [
   "commands/test_legacy_model_type_migration.py",
   "controllers/console/app/test_app_apis.py",
   "controllers/console/app/test_app_import_api.py",
-  "controllers/console/app/test_chat_conversation_status_count_api.py",
   "controllers/console/app/test_conversation_read_timestamp.py",
   "controllers/console/app/test_workflow_draft_variable.py",
   "controllers/console/auth/test_email_register.py",

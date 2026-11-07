@@ -94,25 +94,16 @@ from controllers.service_api.app.error import AppUnavailableError
 from models.model import AppMode
 
 
-def _stub_app(mode: AppMode, *, form: list[dict] | None = None, has_workflow: bool | None = None):
+def _stub_app(mode: AppMode, *, form: list[dict] | None = None, has_config: bool | None = None):
     """Returns a MagicMock whose explicit config getters are wired up."""
     app = MagicMock()
     app.mode = mode
-    if mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
-        if has_workflow is False:
-            app.workflow_with_session.return_value = None
-        else:
-            workflow = MagicMock()
-            workflow.user_input_form.return_value = form or []
-            workflow.features_dict = {}
-            app.workflow_with_session.return_value = workflow
+    if has_config is False:
+        app.app_model_config_with_session.return_value = None
     else:
-        if has_workflow is False:
-            app.app_model_config_with_session.return_value = None
-        else:
-            app_model_config = MagicMock()
-            app_model_config.to_dict.return_value = {"user_input_form": form or []}
-            app.app_model_config_with_session.return_value = app_model_config
+        app_model_config = MagicMock()
+        app_model_config.to_dict.return_value = {"user_input_form": form or []}
+        app.app_model_config_with_session.return_value = app_model_config
     return app
 
 
@@ -143,19 +134,6 @@ def test_agent_chat_mode_includes_query() -> None:
     assert "query" in schema["properties"]
 
 
-def test_advanced_chat_mode_includes_query() -> None:
-    app = _stub_app(AppMode.ADVANCED_CHAT, form=[])
-    schema = build_input_schema(app, session=_session())
-    assert "query" in schema["properties"]
-
-
-def test_workflow_mode_omits_query() -> None:
-    app = _stub_app(AppMode.WORKFLOW, form=[])
-    schema = build_input_schema(app, session=_session())
-    assert "query" not in schema["properties"]
-    assert schema["required"] == ["inputs"]
-
-
 def test_completion_mode_omits_query() -> None:
     app = _stub_app(AppMode.COMPLETION, form=[])
     schema = build_input_schema(app, session=_session())
@@ -176,13 +154,7 @@ def test_inputs_required_driven_by_form() -> None:
 
 
 def test_misconfigured_chat_raises_app_unavailable() -> None:
-    app = _stub_app(AppMode.CHAT, has_workflow=False)
-    with pytest.raises(AppUnavailableError):
-        build_input_schema(app, session=_session())
-
-
-def test_misconfigured_workflow_raises_app_unavailable() -> None:
-    app = _stub_app(AppMode.WORKFLOW, has_workflow=False)
+    app = _stub_app(AppMode.CHAT, has_config=False)
     with pytest.raises(AppUnavailableError):
         build_input_schema(app, session=_session())
 

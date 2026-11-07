@@ -10,7 +10,6 @@ from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResult
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 
-
 class TestLLMGenerator:
     @pytest.fixture
     def mock_model_instance(self):
@@ -29,10 +28,8 @@ class TestLLMGenerator:
         mock_response.message.get_text_content.return_value = json.dumps({"Your Output": "Test Conversation Name"})
         mock_model_instance.invoke_llm.return_value = mock_response
 
-        with patch("core.llm_generator.llm_generator.TraceQueueManager") as mock_trace:
-            name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
-            assert name == "Test Conversation Name"
-            mock_trace.assert_called_once()
+        name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
+        assert name == "Test Conversation Name"
 
     def test_generate_conversation_name_truncated(self, mock_model_instance):
         long_query = "a" * 2100
@@ -40,9 +37,8 @@ class TestLLMGenerator:
         mock_response.message.get_text_content.return_value = json.dumps({"Your Output": "Short Name"})
         mock_model_instance.invoke_llm.return_value = mock_response
 
-        with patch("core.llm_generator.llm_generator.TraceQueueManager"):
-            name = LLMGenerator.generate_conversation_name("tenant_id", long_query)
-            assert name == "Short Name"
+        name = LLMGenerator.generate_conversation_name("tenant_id", long_query)
+        assert name == "Short Name"
 
     def test_generate_conversation_name_empty_answer(self, mock_model_instance):
         mock_response = MagicMock()
@@ -58,25 +54,22 @@ class TestLLMGenerator:
         mock_response.message.get_text_content.return_value = "{'Your Output': 'Repaired Name'}"
         mock_model_instance.invoke_llm.return_value = mock_response
 
-        with patch("core.llm_generator.llm_generator.TraceQueueManager"):
-            name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
-            assert name == "Repaired Name"
+        name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
+        assert name == "Repaired Name"
 
     def test_generate_conversation_name_not_dict_result(self, mock_model_instance):
         mock_response = MagicMock()
         mock_response.message.get_text_content.return_value = '["not a dict"]'
         mock_model_instance.invoke_llm.return_value = mock_response
-        with patch("core.llm_generator.llm_generator.TraceQueueManager"):
-            name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
-            assert name == "test query"
+        name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
+        assert name == "test query"
 
     def test_generate_conversation_name_no_output_in_dict(self, mock_model_instance):
         mock_response = MagicMock()
         mock_response.message.get_text_content.return_value = '{"something": "else"}'
         mock_model_instance.invoke_llm.return_value = mock_response
-        with patch("core.llm_generator.llm_generator.TraceQueueManager"):
-            name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
-            assert name == "test query"
+        name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
+        assert name == "test query"
 
     def test_generate_conversation_name_long_output(self, mock_model_instance):
         long_output = "a" * 100
@@ -84,10 +77,9 @@ class TestLLMGenerator:
         mock_response.message.get_text_content.return_value = json.dumps({"Your Output": long_output})
         mock_model_instance.invoke_llm.return_value = mock_response
 
-        with patch("core.llm_generator.llm_generator.TraceQueueManager"):
-            name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
-            assert len(name) == 78  # 75 + "..."
-            assert name.endswith("...")
+        name = LLMGenerator.generate_conversation_name("tenant_id", "test query")
+        assert len(name) == 78  # 75 + "..."
+        assert name.endswith("...")
 
     def test_generate_suggested_questions_after_answer_success(self, mock_model_instance):
         mock_response = MagicMock()
@@ -454,150 +446,6 @@ class TestLLMGenerator:
             assert "flow_id" in compiled.params.values()
             assert "tenant_id" in compiled.params.values()
 
-    def test_instruction_modify_workflow_app_not_found(self):
-        with patch("extensions.ext_database.db.session") as mock_session:
-            mock_session.return_value.scalar.return_value = None
-            with pytest.raises(ValueError, match="App not found."):
-                LLMGenerator.instruction_modify_workflow("t", "f", "n", "c", "i", MagicMock(), "o", MagicMock())
-            stmt = mock_session.return_value.scalar.call_args.args[0]
-            compiled = stmt.compile()
-            statement = str(compiled)
-            assert "apps.id" in statement
-            assert "apps.tenant_id" in statement
-            assert "f" in compiled.params.values()
-            assert "t" in compiled.params.values()
-
-    def test_instruction_modify_workflow_no_workflow(self):
-        with patch("extensions.ext_database.db.session") as mock_session:
-            mock_session.return_value.scalar.return_value = MagicMock()
-            workflow_service = MagicMock()
-            workflow_service.get_draft_workflow.return_value = None
-            with pytest.raises(ValueError, match="Workflow not found for the given app model."):
-                LLMGenerator.instruction_modify_workflow("t", "f", "n", "c", "i", MagicMock(), "o", workflow_service)
-
-    def test_instruction_modify_workflow_success(self, mock_model_instance, model_config_entity):
-        with patch("extensions.ext_database.db.session") as mock_session:
-            mock_session.return_value.scalar.return_value = MagicMock()
-            workflow = MagicMock()
-            workflow.graph_dict = {"graph": {"nodes": [{"id": "node_id", "data": {"type": "llm"}}]}}
-
-            workflow_service = MagicMock()
-            workflow_service.get_draft_workflow.return_value = workflow
-
-            last_run = MagicMock()
-            last_run.node_type = "llm"
-            last_run.status = "s"
-            last_run.error = "e"
-            # Return regular values, not Mocks
-            last_run.execution_metadata_dict = {"agent_log": [{"status": "s", "error": "e", "data": {}}]}
-            last_run.load_full_inputs.return_value = {"in": "val"}
-
-            workflow_service.get_node_last_run.return_value = last_run
-
-            mock_response = MagicMock()
-            mock_response.message.get_text_content.return_value = '{"modified": "workflow"}'
-            mock_model_instance.invoke_llm.return_value = mock_response
-
-            result = LLMGenerator.instruction_modify_workflow(
-                "tenant_id",
-                "flow_id",
-                "node_id",
-                "current",
-                "instruction",
-                model_config_entity,
-                "ideal",
-                workflow_service,
-            )
-            assert result == {"modified": "workflow"}
-
-    def test_instruction_modify_workflow_no_last_run_fallback(self, mock_model_instance, model_config_entity):
-        with patch("extensions.ext_database.db.session") as mock_session:
-            mock_session.return_value.scalar.return_value = MagicMock()
-            workflow = MagicMock()
-            workflow.graph_dict = {"graph": {"nodes": [{"id": "node_id", "data": {"type": "code"}}]}}
-
-            workflow_service = MagicMock()
-            workflow_service.get_draft_workflow.return_value = workflow
-            workflow_service.get_node_last_run.return_value = None
-
-            mock_response = MagicMock()
-            mock_response.message.get_text_content.return_value = '{"modified": "fallback"}'
-            mock_model_instance.invoke_llm.return_value = mock_response
-
-            result = LLMGenerator.instruction_modify_workflow(
-                "tenant_id",
-                "flow_id",
-                "node_id",
-                "current",
-                "instruction",
-                model_config_entity,
-                "ideal",
-                workflow_service,
-            )
-            assert result == {"modified": "fallback"}
-
-    def test_instruction_modify_workflow_node_type_fallback(self, mock_model_instance, model_config_entity):
-        with patch("extensions.ext_database.db.session") as mock_session:
-            mock_session.return_value.scalar.return_value = MagicMock()
-            workflow = MagicMock()
-            # Cause exception in node_type logic
-            workflow.graph_dict = {"graph": {"nodes": []}}
-
-            workflow_service = MagicMock()
-            workflow_service.get_draft_workflow.return_value = workflow
-            workflow_service.get_node_last_run.return_value = None
-
-            mock_response = MagicMock()
-            mock_response.message.get_text_content.return_value = '{"modified": "fallback"}'
-            mock_model_instance.invoke_llm.return_value = mock_response
-
-            result = LLMGenerator.instruction_modify_workflow(
-                "tenant_id",
-                "flow_id",
-                "node_id",
-                "current",
-                "instruction",
-                model_config_entity,
-                "ideal",
-                workflow_service,
-            )
-            assert result == {"modified": "fallback"}
-
-    def test_instruction_modify_workflow_empty_agent_log(self, mock_model_instance, model_config_entity):
-        with patch("extensions.ext_database.db.session") as mock_session:
-            mock_session.return_value.scalar.return_value = MagicMock()
-            workflow = MagicMock()
-            workflow.graph_dict = {"graph": {"nodes": [{"id": "node_id", "data": {"type": "llm"}}]}}
-
-            workflow_service = MagicMock()
-            workflow_service.get_draft_workflow.return_value = workflow
-
-            last_run = MagicMock()
-            last_run.node_type = "llm"
-            last_run.status = "s"
-            last_run.error = "e"
-            # Return regular empty list, not a Mock
-            last_run.execution_metadata_dict = {"agent_log": []}
-            last_run.load_full_inputs.return_value = {}
-
-            workflow_service.get_node_last_run.return_value = last_run
-
-            mock_response = MagicMock()
-            mock_response.message.get_text_content.return_value = '{"modified": "workflow"}'
-            mock_model_instance.invoke_llm.return_value = mock_response
-
-            result = LLMGenerator.instruction_modify_workflow(
-                "tenant_id",
-                "flow_id",
-                "node_id",
-                "current",
-                "instruction",
-                model_config_entity,
-                "ideal",
-                workflow_service,
-            )
-            assert result == {"modified": "workflow"}
-
     def test_instruction_modify_common_placeholders(self, mock_model_instance, model_config_entity):
         # Testing placeholders replacement via instruction_modify_legacy for convenience
         with patch("extensions.ext_database.db.session.scalar") as mock_scalar:
@@ -643,34 +491,6 @@ class TestLLMGenerator:
             )
             # The exception message is "Expected a JSON object, but got list"
             assert "An unexpected error occurred" in result["error"]
-
-    def test_instruction_modify_common_other_node_type(self, mock_model_instance, model_config_entity):
-        with patch("core.llm_generator.llm_generator.ModelManager.for_tenant") as mock_manager:
-            instance = MagicMock()
-            mock_manager.return_value.get_model_instance.return_value = instance
-            mock_response = MagicMock()
-            mock_response.message.get_text_content.return_value = '{"ok": true}'
-            instance.invoke_llm.return_value = mock_response
-
-            with patch("extensions.ext_database.db.session") as mock_session:
-                mock_session.return_value.scalar.return_value = MagicMock()
-                workflow = MagicMock()
-                workflow.graph_dict = {"graph": {"nodes": [{"id": "node_id", "data": {"type": "other"}}]}}
-
-                workflow_service = MagicMock()
-                workflow_service.get_draft_workflow.return_value = workflow
-                workflow_service.get_node_last_run.return_value = None
-
-                LLMGenerator.instruction_modify_workflow(
-                    "tenant_id",
-                    "flow_id",
-                    "node_id",
-                    "current",
-                    "instruction",
-                    model_config_entity,
-                    "ideal",
-                    workflow_service,
-                )
 
     def test_instruction_modify_common_invoke_error(self, mock_model_instance, model_config_entity):
         with patch("extensions.ext_database.db.session.scalar") as mock_scalar:

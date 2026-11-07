@@ -20,7 +20,6 @@ Tests text-to-audio conversion:
 - TTS with message ID
 - Voice selection (explicit and default)
 - Feature flag validation (text-to-speech enabled)
-- Draft workflow handling
 - Streaming response handling
 - Error handling for missing/invalid inputs
 
@@ -45,8 +44,7 @@ Tests available voice retrieval:
 - File size limit: 30 MB
 
 **App Modes:**
-- ADVANCED_CHAT/WORKFLOW: Use workflow features
-- CHAT/COMPLETION: Use app_model_config
+- CHAT/COMPLETION/AGENT: Use app_model_config
 
 **Feature Flags:**
 - speech_to_text: Enables ASR functionality
@@ -64,7 +62,6 @@ from werkzeug.datastructures import FileStorage
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import App, AppMode, AppModelConfig, Message
-from models.workflow import Workflow
 from services.app_ref_service import AppRef, MessageRef
 from services.audio_service import AudioService
 from services.errors.audio import (
@@ -125,7 +122,7 @@ class AudioServiceTestDataFactory:
 
         Args:
             app_id: Unique identifier for the app
-            mode: App mode (CHAT, ADVANCED_CHAT, WORKFLOW, etc.)
+            mode: App mode (CHAT, AGENT, etc.)
             tenant_id: Tenant identifier
             **kwargs: Additional attributes to set on the mock
 
@@ -136,31 +133,11 @@ class AudioServiceTestDataFactory:
         app.id = app_id
         app.mode = mode
         app.tenant_id = tenant_id
-        app.workflow = kwargs.get("workflow")
         app.app_model_config = kwargs.get("app_model_config")
-        app.workflow_with_session.return_value = app.workflow
         app.app_model_config_with_session.return_value = app.app_model_config
         for key, value in kwargs.items():
             setattr(app, key, value)
         return app
-
-    @staticmethod
-    def create_workflow_mock(features_dict: dict[str, Any] | None = None, **kwargs) -> Mock:
-        """
-        Create a mock Workflow object.
-
-        Args:
-            features_dict: Dictionary of workflow features
-            **kwargs: Additional attributes to set on the mock
-
-        Returns:
-            Mock Workflow object with specified attributes
-        """
-        workflow = create_autospec(Workflow, instance=True)
-        workflow.features_dict = features_dict or {}
-        for key, value in kwargs.items():
-            setattr(workflow, key, value)
-        return workflow
 
     @staticmethod
     def create_app_model_config_mock(
@@ -250,30 +227,6 @@ class TestAudioServiceASR:
         mock_model_manager_class.assert_called_once_with(tenant_id=app.tenant_id, user_id="user-123")
 
     @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_asr_success_advanced_chat_mode(
-        self, mock_model_manager_class, factory: AudioServiceTestDataFactory
-    ):
-        """Test successful ASR transcription in ADVANCED_CHAT mode."""
-        # Arrange
-        workflow = factory.create_workflow_mock(features_dict={"speech_to_text": {"enabled": True}})
-        app = factory.create_app_mock(
-            mode=AppMode.ADVANCED_CHAT,
-            workflow=workflow,
-        )
-        file = factory.create_file_storage_mock()
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.invoke_speech2text.return_value = "Workflow transcribed text"
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        # Act
-        result = AudioService.transcript_asr(app_model=app, file=file, session=MagicMock())
-
-        # Assert
-        assert result == {"text": "Workflow transcribed text"}
-
     @patch("services.audio_service.AgentRosterService", autospec=True)
     @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
     def test_transcript_asr_success_published_agent_mode(
@@ -394,35 +347,6 @@ class TestAudioServiceASR:
         app = factory.create_app_mock(
             mode=AppMode.CHAT,
             app_model_config=app_model_config,
-        )
-        file = factory.create_file_storage_mock()
-
-        # Act & Assert
-        with pytest.raises(SpeechToTextDisabledServiceError):
-            AudioService.transcript_asr(app_model=app, file=file, session=MagicMock())
-
-    def test_transcript_asr_raises_error_when_feature_disabled_workflow_mode(
-        self, factory: AudioServiceTestDataFactory
-    ):
-        """Test that ASR raises error when speech-to-text is disabled in WORKFLOW mode."""
-        # Arrange
-        workflow = factory.create_workflow_mock(features_dict={"speech_to_text": {"enabled": False}})
-        app = factory.create_app_mock(
-            mode=AppMode.WORKFLOW,
-            workflow=workflow,
-        )
-        file = factory.create_file_storage_mock()
-
-        # Act & Assert
-        with pytest.raises(SpeechToTextDisabledServiceError):
-            AudioService.transcript_asr(app_model=app, file=file, session=MagicMock())
-
-    def test_transcript_asr_raises_error_when_workflow_missing(self, factory: AudioServiceTestDataFactory):
-        """Test that ASR raises error when workflow is missing in WORKFLOW mode."""
-        # Arrange
-        app = factory.create_app_mock(
-            mode=AppMode.WORKFLOW,
-            workflow=None,
         )
         file = factory.create_file_storage_mock()
 
@@ -610,45 +534,6 @@ class TestAudioServiceTTS:
         assert result == b"audio data"
         call_args = mock_model_instance.invoke_tts.call_args
         assert call_args.kwargs["voice"] == "auto-voice"
-
-    @patch("services.audio_service.WorkflowService", autospec=True)
-    @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
-    def test_transcript_tts_workflow_mode_with_draft(
-        self,
-        mock_model_manager_class,
-        mock_workflow_service_class,
-        factory: AudioServiceTestDataFactory,
-        sqlite_session: Session,
-    ):
-        """Test TTS in WORKFLOW mode with draft workflow."""
-        # Arrange
-        draft_workflow = factory.create_workflow_mock(
-            features_dict={"text_to_speech": {"enabled": True, "voice": "draft-voice"}}
-        )
-        app = factory.create_app_mock(
-            mode=AppMode.WORKFLOW,
-        )
-
-        # Mock WorkflowService
-        mock_workflow_service = mock_workflow_service_class.return_value
-        mock_workflow_service.get_draft_workflow.return_value = draft_workflow
-
-        # Mock ModelManager
-        mock_model_manager = mock_model_manager_class.return_value
-        mock_model_instance = MagicMock()
-        mock_model_instance.invoke_tts.return_value = b"draft audio"
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-        # Act
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=sqlite_session,
-            text="Draft test",
-            is_draft=True,
-        )
-
-        # Assert
-        assert result == b"draft audio"
-        mock_workflow_service.get_draft_workflow.assert_called_once_with(app_model=app, session=sqlite_session)
 
     @patch("services.audio_service.ModelManager.for_tenant", autospec=True)
     def test_transcript_tts_message_id_uses_provided_session(

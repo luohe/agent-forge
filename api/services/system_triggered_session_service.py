@@ -180,6 +180,7 @@ def _write_trigger_log(
         tenant_id=str(app_model.tenant_id),
         app_id=str(app_model.id),
         workflow_id=str(app_model.id),
+        # 新 Agent 无 workflow run，列保留但恒为 None
         workflow_run_id=None,
         # session_id 取值序:终态 run_result > 锁内锚点解析结果 > trigger 源传入
         session_id=run_result.session_id if run_result else (session_id or trigger_context.session_id),

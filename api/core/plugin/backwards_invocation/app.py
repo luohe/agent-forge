@@ -16,7 +16,6 @@ from models.model import (
     EndUser,
     load_annotation_reply_config,
 )
-from models.workflow import Workflow
 from services.end_user_service import EndUserService
 
 
@@ -30,12 +29,7 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
 
         """Retrieve app parameters."""
         if app.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-            workflow = cls._get_workflow(app)
-            if workflow is None:
-                raise ValueError("unexpected app type")
-
-            features_dict: dict[str, Any] = workflow.features_dict
-            user_input_form = workflow.user_input_form(to_old_structure=True)
+            raise NotImplementedError("Workflow engine removed")
         else:
             app_model_config_dict = cls._get_app_model_config_dict(app)
             if app_model_config_dict is None:
@@ -84,10 +78,7 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
 
                 return cls.invoke_chat_app(app, user, conversation_id, query, stream, inputs, files, session)
             case AppMode.WORKFLOW:
-                workflow = cls._get_workflow(app)
-                if not workflow:
-                    raise ValueError("unexpected app type")
-                return cls.invoke_workflow_app(app, workflow, user, stream, inputs, files)
+                raise NotImplementedError("Workflow engine removed")
             case _:
                 raise ValueError("unexpected app type")
 
@@ -112,7 +103,6 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
     def invoke_workflow_app(
         cls,
         app: App,
-        workflow: Workflow,
         user: EndUser | Account,
         stream: bool,
         inputs: Mapping,
@@ -174,24 +164,6 @@ class PluginAppBackwardsInvocation(BaseBackwardsInvocation):
             raise ValueError("app not found")
 
         return app
-
-    @classmethod
-    def _get_workflow(cls, app: App) -> Workflow | None:
-        """
-        get workflow without relying on App.workflow's request-scoped session property
-        """
-        if not app.workflow_id:
-            return None
-
-        with create_session() as session:
-            workflow = session.scalar(
-                select(Workflow)
-                .where(Workflow.id == app.workflow_id, Workflow.tenant_id == app.tenant_id, Workflow.app_id == app.id)
-                .limit(1)
-            )
-            if workflow:
-                session.expunge(workflow)
-            return workflow
 
     @classmethod
     def _get_app_model_config_dict(cls, app: App) -> AppModelConfigDict | None:

@@ -358,18 +358,3 @@ class TestRemovedWorkflowEngineMethods:
                 args={},
                 session=MagicMock(),
             )
-
-    def test_get_workflow_raises(self):
-        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
-            AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW),
-                InvokeFrom.SERVICE_API,
-                session=MagicMock(),
-            )
-
-    def test_get_response_generator_raises(self):
-        with pytest.raises(NotImplementedError, match="Workflow engine removed"):
-            AppGenerateService.get_response_generator(
-                app_model=_make_app(AppMode.WORKFLOW),
-                workflow_run=MagicMock(),
-            )

@@ -11,7 +11,7 @@ from controllers.service_api.wraps import validate_app_token
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from extensions.ext_database import db
 from fields.base import ResponseModel
-from models.model import App, AppMode, load_annotation_reply_config
+from models.model import App, load_annotation_reply_config
 from services.app_service import AppService
 
 
@@ -65,25 +65,17 @@ class AppParameterApi(Resource):
         session = db.session()
         features_dict: dict[str, Any]
         user_input_form: list[dict[str, Any]]
-        if app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-            workflow = app_model.workflow_with_session(session=session)
-            if workflow is None:
-                raise AppUnavailableError()
+        app_model_config = app_model.app_model_config_with_session(session=session)
+        if app_model_config is None:
+            raise AppUnavailableError()
 
-            features_dict = workflow.features_dict
-            user_input_form = workflow.user_input_form(to_old_structure=True)
-        else:
-            app_model_config = app_model.app_model_config_with_session(session=session)
-            if app_model_config is None:
-                raise AppUnavailableError()
+        annotation_reply = load_annotation_reply_config(session, app_model.id)
+        features_dict = cast(
+            dict[str, Any],
+            app_model_config.to_dict(annotation_reply=annotation_reply),
+        )
 
-            annotation_reply = load_annotation_reply_config(session, app_model.id)
-            features_dict = cast(
-                dict[str, Any],
-                app_model_config.to_dict(annotation_reply=annotation_reply),
-            )
-
-            user_input_form = features_dict.get("user_input_form", [])
+        user_input_form = features_dict.get("user_input_form", [])
 
         parameters = get_parameters_from_feature_dict(features_dict=features_dict, user_input_form=user_input_form)
         return Parameters.model_validate(parameters).model_dump(mode="json")

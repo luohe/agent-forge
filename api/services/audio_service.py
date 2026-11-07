@@ -13,7 +13,7 @@ from constants import AUDIO_EXTENSIONS
 from core.model_manager import ModelManager
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.enums import MessageStatus
-from models.model import App, AppMode, Message
+from models.model import App, Message
 from services.app_ref_service import MessageRef
 from services.errors.audio import (
     AudioTooLargeServiceError,
@@ -60,21 +60,12 @@ class AudioService:
         Raises:
             SpeechToTextDisabledServiceError: If the effective feature configuration disables STT.
         """
-        if app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-            workflow = app_model.workflow_with_session(session=session)
-            if workflow is None:
-                raise SpeechToTextDisabledServiceError()
+        app_model_config = app_model.app_model_config_with_session(session=session)
+        if not app_model_config:
+            raise SpeechToTextDisabledServiceError()
 
-            features_dict = workflow.features_dict
-            if "speech_to_text" not in features_dict or not features_dict["speech_to_text"].get("enabled"):
-                raise SpeechToTextDisabledServiceError()
-        else:
-            app_model_config = app_model.app_model_config_with_session(session=session)
-            if not app_model_config:
-                raise SpeechToTextDisabledServiceError()
-
-            if not app_model_config.speech_to_text_dict["enabled"]:
-                raise SpeechToTextDisabledServiceError()
+        if not app_model_config.speech_to_text_dict["enabled"]:
+            raise SpeechToTextDisabledServiceError()
 
         return cls._invoke_speech_to_text(app_model=app_model, file=file, end_user=end_user)
 
@@ -122,30 +113,16 @@ class AudioService:
     ):
         def invoke_tts(text_content: str, app_model: App, voice: str | None = None, is_draft: bool = False):
             if voice is None:
-                if app_model.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-                    if is_draft:
-                        workflow = app_model.workflow_with_session(session=session)
-                    else:
-                        workflow = app_model.workflow_with_session(session=session)
-                    if (
-                        workflow is None
-                        or "text_to_speech" not in workflow.features_dict
-                        or not workflow.features_dict["text_to_speech"].get("enabled")
-                    ):
+                if not is_draft:
+                    app_model_config = app_model.app_model_config_with_session(session=session)
+                    if app_model_config is None:
+                        raise ValueError("AppModelConfig not found")
+                    text_to_speech_dict = app_model_config.text_to_speech_dict
+
+                    if not text_to_speech_dict.get("enabled"):
                         raise ValueError("TTS is not enabled")
 
-                    voice = workflow.features_dict["text_to_speech"].get("voice")
-                else:
-                    if not is_draft:
-                        app_model_config = app_model.app_model_config_with_session(session=session)
-                        if app_model_config is None:
-                            raise ValueError("AppModelConfig not found")
-                        text_to_speech_dict = app_model_config.text_to_speech_dict
-
-                        if not text_to_speech_dict.get("enabled"):
-                            raise ValueError("TTS is not enabled")
-
-                        voice = cast(str | None, text_to_speech_dict.get("voice"))
+                    voice = cast(str | None, text_to_speech_dict.get("voice"))
 
             model_manager = ModelManager.for_tenant(tenant_id=app_model.tenant_id, user_id=end_user)
             model_instance = model_manager.get_default_model_instance(
