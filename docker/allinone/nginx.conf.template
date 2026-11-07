@@ -1,0 +1,86 @@
+# 全家桶镜像内置 nginx(单容器: web/api/plugin_daemon 全在 127.0.0.1 或 compose 服务名)
+# 由 docker/allinone/entrypoint.sh 经 envsubst 渲染;路由与 docker/nginx/conf.d/default.conf.template 保持一致
+worker_processes  auto;
+worker_rlimit_nofile 65535;
+error_log  /dev/stderr warn;
+pid        /tmp/nginx.pid;
+
+events {
+    worker_connections  8192;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_x_forwarded_for"';
+    access_log  /dev/stdout  main;
+
+    sendfile        on;
+    keepalive_timeout  65;
+    client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
+
+    server {
+        listen ${NGINX_PORT};
+        server_name _;
+
+        # 平台健康检查 URL(:80/health → api /health,返回 200 即就绪)
+        location /health {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /console/api {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /api {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /v1 {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /openapi {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /files {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /mcp {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /triggers {
+          proxy_pass http://127.0.0.1:5001;
+          include /app/proxy.inc;
+        }
+
+        location /explore {
+          proxy_pass http://127.0.0.1:3000;
+          include /app/proxy.inc;
+        }
+
+        location /e/ {
+          proxy_pass ${PLUGIN_DAEMON_UPSTREAM};
+          proxy_set_header Dify-Hook-Url $scheme://$host$request_uri;
+          include /app/proxy.inc;
+        }
+
+        location / {
+          proxy_pass http://127.0.0.1:3000;
+          include /app/proxy.inc;
+        }
+    }
+}
