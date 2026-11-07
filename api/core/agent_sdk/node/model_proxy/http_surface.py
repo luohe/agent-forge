@@ -76,6 +76,7 @@ async def _messages(request: web.Request) -> web.StreamResponse:
     except (json.JSONDecodeError, ValidationError, TypeError):
         return _error(InvalidModelRequestError("invalid Messages request"))
     except ModelProxyError as error:
+        logger.warning("model proxy rejected request: code=%s detail=%s", error.code, str(error))
         return _error(error)
     except web.HTTPException:
         raise
