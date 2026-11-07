@@ -11,7 +11,6 @@ const expectedAppACLPermissionKeys = [
   'app.acl.view_layout',
   'app.acl.test_and_run',
   'app.acl.edit',
-  'app.acl.import_export_dsl',
   'app.acl.delete',
   'app.acl.release_and_version',
   'app.acl.monitor',

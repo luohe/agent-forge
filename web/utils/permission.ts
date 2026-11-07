@@ -5,7 +5,6 @@ export const AppACLPermission = {
   ViewLayout: 'app.acl.view_layout',
   TestAndRun: 'app.acl.test_and_run',
   Edit: 'app.acl.edit',
-  ImportExportDSL: 'app.acl.import_export_dsl',
   Delete: 'app.acl.delete',
   ReleaseAndVersion: 'app.acl.release_and_version',
   Monitor: 'app.acl.monitor',
@@ -42,7 +41,6 @@ type AppACLCapabilities = {
   canEdit: boolean
   canAccessLayout: boolean
   canPreviewApp: boolean
-  canImportExportDSL: boolean
   canDelete: boolean
   canReleaseAndVersion: boolean
   canMonitor: boolean
@@ -138,11 +136,6 @@ export const getAppACLCapabilities = (
     canEdit,
     canAccessLayout: canViewLayout || canTestAndRun || canEdit,
     canPreviewApp: canViewLayout || canTestAndRun,
-    canImportExportDSL: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.ImportExportDSL,
-      hasMaintainerPermissions,
-    ),
     canDelete: hasResourcePermission(
       permissionKeys,
       AppACLPermission.Delete,

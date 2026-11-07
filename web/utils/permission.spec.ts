@@ -102,7 +102,6 @@ describe('permission', () => {
       expect(capabilities.canViewLayout).toBe(true)
       expect(capabilities.canTestAndRun).toBe(true)
       expect(capabilities.canEdit).toBe(true)
-      expect(capabilities.canImportExportDSL).toBe(true)
       expect(capabilities.canDelete).toBe(true)
       expect(capabilities.canReleaseAndVersion).toBe(true)
       expect(capabilities.canMonitor).toBe(true)
