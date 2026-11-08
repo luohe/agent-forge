@@ -55,5 +55,9 @@
   "humanInput.sorry": "ขออภัย!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "ขอบคุณ!",
-  "login.backToHome": "กลับไปที่หน้าแรก"
+  "login.backToHome": "กลับไปที่หน้าแรก",
+  "webapp-auth.loginRequiredTitle": "ต้องเข้าสู่ระบบ",
+  "webapp-auth.loginRequiredDesc": "แอปนี้เป็นแบบส่วนตัว กรุณาเข้าสู่ระบบด้วย JD SSO เพื่อดำเนินการต่อ",
+  "webapp-auth.accessDenied": "คุณเข้าสู่ระบบแล้วแต่ไม่มีสิทธิ์เข้าถึงแอปนี้ โปรดขอให้เจ้าของแอปเพิ่มคุณในรายชื่อที่อนุญาต",
+  "webapp-auth.accessDeniedAcknowledge": "เข้าใจแล้ว ลองอีกครั้ง"
 }

@@ -11,10 +11,7 @@ vi.mock('@/service/access-control/use-access-subjects', () => ({
   useSearchAccessSubjects: (...args: unknown[]) => mockUseSearchAccessSubjects(...args),
 }))
 
-const render = (ui: ReactElement, allowPublicAccess = true) =>
-  renderWithConsoleQuery(ui, {
-    systemFeatures: { webapp_auth: { allow_public_access: allowPublicAccess } },
-  })
+const render = (ui: ReactElement) => renderWithConsoleQuery(ui)
 
 describe('DeploymentAccessControlDialog', () => {
   beforeEach(() => {
@@ -70,7 +67,7 @@ describe('DeploymentAccessControlDialog', () => {
   })
 
   describe('public access control', () => {
-    it('should allow selecting the public option when public access is allowed', () => {
+    it('should allow selecting the public option', () => {
       const handleSubmit = vi.fn()
 
       render(
@@ -81,7 +78,6 @@ describe('DeploymentAccessControlDialog', () => {
           onClose={vi.fn()}
           onSubmit={handleSubmit}
         />,
-        true,
       )
 
       const publicOption = screen.getByRole('radio', {
@@ -93,36 +89,6 @@ describe('DeploymentAccessControlDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
 
       expect(handleSubmit).toHaveBeenCalledWith('anyone', [])
-    })
-
-    it('should disable the public option and show a tooltip when public access is disabled', () => {
-      const handleSubmit = vi.fn()
-
-      render(
-        <DeploymentAccessControlDialog
-          open
-          initialKind="organization"
-          initialSubjects={[]}
-          onClose={vi.fn()}
-          onSubmit={handleSubmit}
-        />,
-        false,
-      )
-
-      const publicOption = screen.getByRole('radio', {
-        name: 'app.accessControlDialog.accessItems.anyone',
-      })
-      expect(publicOption).toHaveAttribute('data-disabled')
-      expect(
-        screen.getByRole('button', {
-          name: 'app.accessControlDialog.webAppPublicAccessDisabledTip',
-        }),
-      ).toBeInTheDocument()
-
-      fireEvent.click(publicOption)
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-
-      expect(handleSubmit).toHaveBeenCalledWith('organization', [])
     })
   })
 })

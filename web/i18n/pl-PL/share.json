@@ -55,5 +55,9 @@
   "humanInput.sorry": "Przepraszamy!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Dziękujemy!",
-  "login.backToHome": "Powrót do strony głównej"
+  "login.backToHome": "Powrót do strony głównej",
+  "webapp-auth.loginRequiredTitle": "Wymagane zalogowanie",
+  "webapp-auth.loginRequiredDesc": "Ta aplikacja jest prywatna. Zaloguj się przez JD SSO, aby kontynuować.",
+  "webapp-auth.accessDenied": "Jesteś zalogowany, ale nie masz dostępu do tej aplikacji. Poproś właściciela aplikacji o dodanie Cię do białej listy.",
+  "webapp-auth.accessDeniedAcknowledge": "Rozumiem, spróbuj ponownie"
 }

@@ -55,5 +55,9 @@
   "humanInput.sorry": "متأسفیم!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "متشکریم!",
-  "login.backToHome": "بازگشت به خانه"
+  "login.backToHome": "بازگشت به خانه",
+  "webapp-auth.loginRequiredTitle": "ورود لازم است",
+  "webapp-auth.loginRequiredDesc": "این برنامه خصوصی است. برای ادامه با JD SSO وارد شوید.",
+  "webapp-auth.accessDenied": "شما وارد شده‌اید اما به این برنامه دسترسی ندارید. از مالک برنامه بخواهید شما را به لیست سفید اضافه کند.",
+  "webapp-auth.accessDeniedAcknowledge": "متوجه شدم، دوباره تلاش کن"
 }

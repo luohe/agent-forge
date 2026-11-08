@@ -11,11 +11,6 @@ import {
   zGetAccountResponse,
   zGetAccountSessionsQuery,
   zGetAccountSessionsResponse,
-  zGetAppsByAppIdDependenciesCheckPath,
-  zGetAppsByAppIdDependenciesCheckResponse,
-  zGetAppsByAppIdDslPath,
-  zGetAppsByAppIdDslQuery,
-  zGetAppsByAppIdDslResponse,
   zGetAppsByAppIdPath,
   zGetAppsByAppIdQuery,
   zGetAppsByAppIdResponse,
@@ -24,11 +19,6 @@ import {
   zGetHealthResponse,
   zGetOauthDeviceLookupQuery,
   zGetOauthDeviceLookupResponse,
-  zGetPermittedExternalAppsByAppIdPath,
-  zGetPermittedExternalAppsByAppIdQuery,
-  zGetPermittedExternalAppsByAppIdResponse,
-  zGetPermittedExternalAppsQuery,
-  zGetPermittedExternalAppsResponse,
   zGetVersionResponse,
   zGetWorkspacesByWorkspaceIdMembersPath,
   zGetWorkspacesByWorkspaceIdMembersQuery,
@@ -41,11 +31,6 @@ import {
   zPatchWorkspacesByWorkspaceIdMembersByMemberIdResponse,
   zPostAppsByAppIdFilesPath,
   zPostAppsByAppIdFilesResponse,
-  zPostAppsByAppIdRunBody,
-  zPostAppsByAppIdRunPath,
-  zPostAppsByAppIdRunResponse,
-  zPostAppsByAppIdTasksByTaskIdStopPath,
-  zPostAppsByAppIdTasksByTaskIdStopResponse,
   zPostOauthDeviceApproveBody,
   zPostOauthDeviceApproveResponse,
   zPostOauthDeviceCodeBody,
@@ -54,11 +39,6 @@ import {
   zPostOauthDeviceDenyResponse,
   zPostOauthDeviceTokenBody,
   zPostOauthDeviceTokenResponse,
-  zPostWorkspacesByWorkspaceIdAppsImportsBody,
-  zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmPath,
-  zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponse,
-  zPostWorkspacesByWorkspaceIdAppsImportsPath,
-  zPostWorkspacesByWorkspaceIdAppsImportsResponse,
   zPostWorkspacesByWorkspaceIdMembersBody,
   zPostWorkspacesByWorkspaceIdMembersPath,
   zPostWorkspacesByWorkspaceIdMembersResponse,
@@ -155,40 +135,6 @@ export const account = {
   sessions,
 }
 
-export const get5 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdDependenciesCheck',
-    path: '/apps/{app_id}/dependencies:check',
-    tags: ['openapi'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdDependenciesCheckPath }))
-  .output(zGetAppsByAppIdDependenciesCheckResponse)
-
-export const check = {
-  get: get5,
-}
-
-export const dependencies = {
-  check,
-}
-
-export const get6 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdDsl',
-    path: '/apps/{app_id}/dsl',
-    tags: ['openapi'],
-  })
-  .input(z.object({ params: zGetAppsByAppIdDslPath, query: zGetAppsByAppIdDslQuery.optional() }))
-  .output(zGetAppsByAppIdDslResponse)
-
-export const dsl = {
-  get: get6,
-}
-
 /**
  * Upload a file to use as an input variable when running the app
  */
@@ -209,45 +155,7 @@ export const files = {
   post,
 }
 
-export const post2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdTasksByTaskIdStop',
-    path: '/apps/{app_id}/tasks/{task_id}:stop',
-    tags: ['openapi'],
-  })
-  .input(z.object({ params: zPostAppsByAppIdTasksByTaskIdStopPath }))
-  .output(zPostAppsByAppIdTasksByTaskIdStopResponse)
-
-export const stop = {
-  post: post2,
-}
-
-export const byTaskId = {
-  stop,
-}
-
-export const tasks = {
-  byTaskId,
-}
-
-export const post3 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdRun',
-    path: '/apps/{app_id}:run',
-    tags: ['openapi'],
-  })
-  .input(z.object({ body: zPostAppsByAppIdRunBody, params: zPostAppsByAppIdRunPath }))
-  .output(zPostAppsByAppIdRunResponse)
-
-export const run = {
-  post: post3,
-}
-
-export const get7 = oc
+export const get5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -259,15 +167,11 @@ export const get7 = oc
   .output(zGetAppsByAppIdResponse)
 
 export const byAppId = {
-  get: get7,
-  dependencies,
-  dsl,
+  get: get5,
   files,
-  tasks,
-  run,
 }
 
-export const get8 = oc
+export const get6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -279,11 +183,11 @@ export const get8 = oc
   .output(zGetAppsResponse)
 
 export const apps = {
-  get: get8,
+  get: get6,
   byAppId,
 }
 
-export const post4 = oc
+export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -295,10 +199,10 @@ export const post4 = oc
   .output(zPostOauthDeviceApproveResponse)
 
 export const approve = {
-  post: post4,
+  post: post2,
 }
 
-export const post5 = oc
+export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -310,10 +214,10 @@ export const post5 = oc
   .output(zPostOauthDeviceCodeResponse)
 
 export const code = {
-  post: post5,
+  post: post3,
 }
 
-export const post6 = oc
+export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -325,10 +229,10 @@ export const post6 = oc
   .output(zPostOauthDeviceDenyResponse)
 
 export const deny = {
-  post: post6,
+  post: post4,
 }
 
-export const get9 = oc
+export const get7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -340,10 +244,10 @@ export const get9 = oc
   .output(zGetOauthDeviceLookupResponse)
 
 export const lookup = {
-  get: get9,
+  get: get7,
 }
 
-export const post7 = oc
+export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -355,7 +259,7 @@ export const post7 = oc
   .output(zPostOauthDeviceTokenResponse)
 
 export const token = {
-  post: post7,
+  post: post5,
 }
 
 export const device = {
@@ -368,86 +272,6 @@ export const device = {
 
 export const oauth = {
   device,
-}
-
-export const get10 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getPermittedExternalAppsByAppId',
-    path: '/permitted-external-apps/{app_id}',
-    tags: ['openapi'],
-  })
-  .input(
-    z.object({
-      params: zGetPermittedExternalAppsByAppIdPath,
-      query: zGetPermittedExternalAppsByAppIdQuery.optional(),
-    }),
-  )
-  .output(zGetPermittedExternalAppsByAppIdResponse)
-
-export const byAppId2 = {
-  get: get10,
-}
-
-export const get11 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getPermittedExternalApps',
-    path: '/permitted-external-apps',
-    tags: ['openapi'],
-  })
-  .input(z.object({ query: zGetPermittedExternalAppsQuery.optional() }))
-  .output(zGetPermittedExternalAppsResponse)
-
-export const permittedExternalApps = {
-  get: get11,
-  byAppId: byAppId2,
-}
-
-export const post8 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkspacesByWorkspaceIdAppsImportsByImportIdConfirm',
-    path: '/workspaces/{workspace_id}/apps/imports/{import_id}:confirm',
-    tags: ['openapi'],
-  })
-  .input(z.object({ params: zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmPath }))
-  .output(zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponse)
-
-export const confirm = {
-  post: post8,
-}
-
-export const byImportId = {
-  confirm,
-}
-
-export const post9 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkspacesByWorkspaceIdAppsImports',
-    path: '/workspaces/{workspace_id}/apps/imports',
-    tags: ['openapi'],
-  })
-  .input(
-    z.object({
-      body: zPostWorkspacesByWorkspaceIdAppsImportsBody,
-      params: zPostWorkspacesByWorkspaceIdAppsImportsPath,
-    }),
-  )
-  .output(zPostWorkspacesByWorkspaceIdAppsImportsResponse)
-
-export const imports = {
-  post: post9,
-  byImportId,
-}
-
-export const apps2 = {
-  imports,
 }
 
 export const delete3 = oc
@@ -482,7 +306,7 @@ export const byMemberId = {
   patch,
 }
 
-export const get12 = oc
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -498,7 +322,7 @@ export const get12 = oc
   )
   .output(zGetWorkspacesByWorkspaceIdMembersResponse)
 
-export const post10 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -516,12 +340,12 @@ export const post10 = oc
   .output(zPostWorkspacesByWorkspaceIdMembersResponse)
 
 export const members = {
-  get: get12,
-  post: post10,
+  get: get8,
+  post: post6,
   byMemberId,
 }
 
-export const post11 = oc
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -533,10 +357,10 @@ export const post11 = oc
   .output(zPostWorkspacesByWorkspaceIdSwitchResponse)
 
 export const switch_ = {
-  post: post11,
+  post: post7,
 }
 
-export const get13 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -548,13 +372,12 @@ export const get13 = oc
   .output(zGetWorkspacesByWorkspaceIdResponse)
 
 export const byWorkspaceId = {
-  get: get13,
-  apps: apps2,
+  get: get9,
   members,
   switch: switch_,
 }
 
-export const get14 = oc
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -565,7 +388,7 @@ export const get14 = oc
   .output(zGetWorkspacesResponse)
 
 export const workspaces = {
-  get: get14,
+  get: get10,
   byWorkspaceId,
 }
 
@@ -575,6 +398,5 @@ export const contract = {
   account,
   apps,
   oauth,
-  permittedExternalApps,
   workspaces,
 }

@@ -61,12 +61,11 @@ export default function DevicePage() {
   })
   const { data: sys } = useSuspenseQuery(systemFeaturesQueryOptions())
   // Device-flow SSO branch uses external-user (webapp) SSO, not console SSO —
-  // backend mints EXTERNAL_SSO tokens via Enterprise's external ACS. Gate on
-  // webapp_auth.{enabled, allow_sso} + a configured webapp SSO protocol.
-  const ssoAvailable =
-    sys.webapp_auth.enabled &&
-    sys.webapp_auth.allow_sso &&
-    sys.webapp_auth.sso_config.protocol !== ''
+  // backend mints EXTERNAL_SSO tokens via Enterprise's external ACS. The branch
+  // endpoints are @enterprise_only, so mirror their gate: an active/expiring
+  // enterprise license. The old system-level webapp_auth feature block was
+  // removed with the localized webapp-auth rebuild (决策 6).
+  const ssoAvailable = sys.license.status === 'active' || sys.license.status === 'expiring'
 
   // URL-driven view transitions. Only advances while the user is still on
   // the entry/chooser screens — never clobbers terminal views (success /

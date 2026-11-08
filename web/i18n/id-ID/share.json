@@ -55,5 +55,9 @@
   "humanInput.sorry": "Maaf!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Terima kasih!",
-  "login.backToHome": "Kembali ke Beranda"
+  "login.backToHome": "Kembali ke Beranda",
+  "webapp-auth.loginRequiredTitle": "Perlu masuk",
+  "webapp-auth.loginRequiredDesc": "Aplikasi ini bersifat privat. Masuk dengan JD SSO untuk melanjutkan.",
+  "webapp-auth.accessDenied": "Anda sudah masuk, tetapi tidak memiliki akses ke aplikasi ini. Minta pemilik aplikasi untuk menambahkan Anda ke daftar putih.",
+  "webapp-auth.accessDeniedAcknowledge": "Mengerti, coba lagi"
 }

@@ -84,6 +84,7 @@ from .model import (
     TenantCreditPool,
     TraceAppConfig,
     UploadFile,
+    WebAppAccessControl,
 )
 from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
 from .offline_login_binding import (
@@ -232,6 +233,7 @@ __all__ = [
     "TriggerSubscription",
     "UploadFile",
     "UserExpiresPolicy",
+    "WebAppAccessControl",
     "Whitelist",
     "WorkflowAgentBindingType",
     "WorkflowAgentNodeBinding",

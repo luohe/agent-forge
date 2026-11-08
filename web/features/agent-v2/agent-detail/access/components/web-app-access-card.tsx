@@ -1,7 +1,10 @@
 'use client'
 
 import type { AgentAppDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
-import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppSiteUpdatePayload,
+  WebAppAccessMember,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { ConfigParams, SettingsAppInfo } from '@/app/components/app/overview/settings'
 import type { AppIconType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
@@ -12,9 +15,11 @@ import { useTranslation } from 'react-i18next'
 import EmbeddedModal from '@/app/components/app/overview/embedded'
 import SettingsModal from '@/app/components/app/overview/settings'
 import ShareQRCode from '@/app/components/base/qrcode'
+import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/client'
 import { AppModeEnum } from '@/types/app'
 import { accessSurfaceActionClassName, AccessSurfaceCard } from './access-surface-card'
+import { WebAppAccessControlDialog } from './web-app-access-control-dialog'
 
 export function WebAppAccessCard({
   agent,
@@ -51,6 +56,7 @@ export function WebAppAccessCard({
   const settingsAppInfo = agent ? createSettingsAppInfo(agent) : null
   const [showEmbeddedModal, setShowEmbeddedModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
+  const [showAccessControlDialog, setShowAccessControlDialog] = useState(false)
   const agentDetailQueryKey = consoleQuery.agent.byAgentId.get.queryKey({
     input: { params: { agent_id: agentId } },
   })
@@ -100,10 +106,58 @@ export function WebAppAccessCard({
     }),
   )
   const updateSiteMutation = useMutation(consoleQuery.apps.byAppId.site.post.mutationOptions())
+  const updateAccessControlMutation = useMutation(
+    consoleQuery.apps.byAppId.webappAccessControl.put.mutationOptions(),
+  )
+  const accessControlSaving = updateSiteMutation.isPending || updateAccessControlMutation.isPending
   const isBusy =
     toggleSiteMutation.isPending ||
     resetAccessTokenMutation.isPending ||
-    updateSiteMutation.isPending
+    updateSiteMutation.isPending ||
+    updateAccessControlMutation.isPending
+
+  async function handleSaveAccessControl(
+    mode: AccessMode,
+    ssoEnabled: boolean,
+    members: WebAppAccessMember[],
+  ) {
+    if (!appId) return
+
+    try {
+      // 白名单与 access_mode 分属两个端点:先落白名单再切模式,
+      // 避免先切 private 时白名单尚未生效的中间态把合法用户挡在门外。
+      if (mode === AccessMode.SPECIFIC_GROUPS_MEMBERS) {
+        await updateAccessControlMutation.mutateAsync({
+          params: { app_id: appId },
+          body: { account_ids: members.map((member) => member.id) },
+        })
+      }
+      await updateSiteMutation.mutateAsync({
+        params: { app_id: appId },
+        body: { access_mode: mode, enable_sso: ssoEnabled },
+      })
+
+      queryClient.setQueryData<AgentAppDetailResponse | undefined>(
+        agentDetailQueryKey,
+        (agentDetail) =>
+          agentDetail?.site
+            ? {
+                ...agentDetail,
+                site: { ...agentDetail.site, access_mode: mode, enable_sso: ssoEnabled },
+              }
+            : agentDetail,
+      )
+      await queryClient.invalidateQueries({
+        queryKey: consoleQuery.apps.byAppId.webappAccessControl.get.queryKey({
+          input: { params: { app_id: appId } },
+        }),
+      })
+      toast.success(t(($) => $['accessControlDialog.updateSuccess'], { ns: 'app' }))
+      setShowAccessControlDialog(false)
+    } catch {
+      toast.error(tCommon(($) => $['actionMsg.modifiedUnsuccessfully']))
+    }
+  }
 
   function handleEnabledChange(enabled: boolean) {
     if (!appId) return
@@ -131,8 +185,7 @@ export function WebAppAccessCard({
   async function handleSaveSettings(params: ConfigParams) {
     if (!appId) return
 
-    const { enable_sso: _enableSso, ...body } = params
-    const sitePayload = body satisfies AppSiteUpdatePayload
+    const sitePayload = params satisfies AppSiteUpdatePayload
 
     try {
       const updatedSite = await updateSiteMutation.mutateAsync({
@@ -227,6 +280,16 @@ export function WebAppAccessCard({
         variant="secondary"
         size="medium"
         className="gap-1.5 px-3"
+        disabled={!canManageWebApp || isLoading}
+        onClick={() => setShowAccessControlDialog(true)}
+      >
+        <span aria-hidden className="i-ri-lock-line size-4" />
+        {t(($) => $['agentDetail.access.webApp.actions.accessControl'])}
+      </Button>
+      <Button
+        variant="secondary"
+        size="medium"
+        className="gap-1.5 px-3"
         disabled={!embeddedConfig}
         onClick={() => setShowEmbeddedModal(true)}
       >
@@ -256,6 +319,17 @@ export function WebAppAccessCard({
           isShow={showSettingsModal}
           onClose={() => setShowSettingsModal(false)}
           onSave={handleSaveSettings}
+        />
+      )}
+      {appId && (
+        <WebAppAccessControlDialog
+          open={showAccessControlDialog}
+          appId={appId}
+          initialMode={site?.access_mode}
+          initialSsoEnabled={site?.enable_sso}
+          saving={accessControlSaving}
+          onClose={() => setShowAccessControlDialog(false)}
+          onSubmit={handleSaveAccessControl}
         />
       )}
       {embeddedConfig && (

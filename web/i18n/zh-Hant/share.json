@@ -55,5 +55,9 @@
   "humanInput.sorry": "抱歉!",
   "humanInput.submissionID": "提交 ID: {{id}}",
   "humanInput.thanks": "謝謝!",
-  "login.backToHome": "返回首頁"
+  "login.backToHome": "返回首頁",
+  "webapp-auth.loginRequiredTitle": "需要登入",
+  "webapp-auth.loginRequiredDesc": "此應用程式為私人應用程式,請使用京東統一登入後繼續。",
+  "webapp-auth.accessDenied": "你已登入,但無權存取該應用程式。請聯絡應用程式擁有者將你加入白名單。",
+  "webapp-auth.accessDeniedAcknowledge": "我知道了,重試"
 }

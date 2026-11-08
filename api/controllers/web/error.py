@@ -19,6 +19,20 @@ class SiteUnavailableError(BaseHTTPException):
     code = 404
 
 
+class WebAppAuthRequiredError(BaseHTTPException):
+    error_code = "web_sso_auth_required"
+    description = "Web app authentication required."
+    code = 401
+
+
+class WebAppAuthAccessDeniedError(BaseHTTPException):
+    error_code = "web_app_access_denied"
+    description = "You do not have permission to access this web app."
+    # 403: 身份有效但不在白名单。若保持 401,web 端 token 刷新链路会把它当
+    # 「会话过期」处理,清掉登录态重登,而重登后必然再次拒绝 → 无限循环。
+    code = 403
+
+
 class AppInstanceUnavailableHTTPError(BaseHTTPException):
     error_code = "app_instance_unavailable"
     description = "The bound App node/container is unavailable; retry later."

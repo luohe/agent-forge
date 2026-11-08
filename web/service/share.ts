@@ -2,6 +2,7 @@ import type { IOnCompleted, IOnData, IOnError, IOnMessageReplace } from './base'
 import type { FormData as HumanInputFormData } from '@/app/(humanInputLayout)/form/[token]/form'
 import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig } from '@/app/components/base/chat/types'
+import type { AccessMode } from '@/models/access-control'
 import type { AppData, AppMeta } from '@/models/share'
 import { WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 import {
@@ -114,10 +115,11 @@ export const fetchAppInfo = async () => {
 
 // init value. wait for server update
 export const fetchAppParams = async (appSourceType: AppSourceType, appId = '') => {
-  return getAction(
-    'get',
-    appSourceType,
-  )(getUrl('parameters', appSourceType, appId), {}, { silent: true }) as Promise<ChatConfig>
+  return getAction('get', appSourceType)(
+    getUrl('parameters', appSourceType, appId),
+    {},
+    { silent: true },
+  ) as Promise<ChatConfig>
 }
 
 export const fetchWebSAMLSSOUrl = async (appCode: string, redirectUrl: string) => {
@@ -193,10 +195,11 @@ export const fetchMembersOAuth2SSOUrl = async (appCode: string, redirectUrl: str
 }
 
 export const fetchAppMeta = async (appSourceType: AppSourceType, installedAppId = '') => {
-  return getAction(
-    'get',
-    appSourceType,
-  )(getUrl('meta', appSourceType, installedAppId), {}, { silent: true }) as Promise<AppMeta>
+  return getAction('get', appSourceType)(
+    getUrl('meta', appSourceType, installedAppId),
+    {},
+    { silent: true },
+  ) as Promise<AppMeta>
 }
 
 export const updateFeedback = async (
@@ -248,6 +251,10 @@ export const audioToText = (
   ) as Promise<{ text: string }>
 }
 
+export const getAppAccessModeByAppCode = (appCode: string) => {
+  return get<{ accessMode: AccessMode }>(`/webapp/access-mode?appCode=${appCode}`)
+}
+
 export const fetchAccessToken = async ({
   userId,
   appCode,
@@ -260,7 +267,9 @@ export const fetchAccessToken = async ({
   const params = new URLSearchParams()
   if (userId) params.append('user_id', userId)
   const url = `/passport?${params.toString()}`
-  return get<{ access_token: string }>(url, { headers }, { silent: true }) as Promise<{ access_token: string }>
+  return get<{ access_token: string }>(url, { headers }, { silent: true }) as Promise<{
+    access_token: string
+  }>
 }
 
 export const getHumanInputForm = (token: string) => {

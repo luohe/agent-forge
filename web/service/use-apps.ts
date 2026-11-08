@@ -3,7 +3,7 @@ import type { GeneratorType } from '@/app/components/base/automatic/types'
 import type { ApiKeysListResponse, AppListResponse } from '@/models/app'
 import type { App, AppIconType } from '@/types/app'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AccessMode, isAccessMode } from '@/models/access-control'
+import { AccessMode } from '@/models/access-control'
 import { consoleClient, consoleQuery } from '@/service/client'
 import { AppModeEnum } from '@/types/app'
 import { get, post } from './base'
@@ -21,18 +21,6 @@ function isAppIconType(iconType: string | null | undefined): iconType is AppIcon
 
 function isAppMode(mode: string | null | undefined): mode is AppModeEnum {
   return !!mode && appModes.has(mode)
-}
-
-function normalizeWorkflow(workflow: AppPartial['workflow']): App['workflow'] {
-  if (!workflow) return undefined
-
-  return {
-    id: workflow.id,
-    created_at: workflow.created_at ?? 0,
-    created_by: workflow.created_by ?? undefined,
-    updated_at: workflow.updated_at ?? 0,
-    updated_by: workflow.updated_by ?? undefined,
-  }
 }
 
 function normalizeAppListItem(app: AppPartial): App {
@@ -64,11 +52,13 @@ function normalizeAppListItem(app: AppPartial): App {
     site: {} as App['site'],
     api_base_url: '',
     tags: app.tags ?? [],
-    workflow: normalizeWorkflow(app.workflow),
+    // workflow / access_mode / has_draft_trigger 已不在 AppPartial 契约中
+    // (旧 workflow 引擎与系统级 webapp 鉴权下线),列表层固定默认值。
+    workflow: undefined,
     deleted_tools: [],
-    access_mode: isAccessMode(app.access_mode) ? app.access_mode : AccessMode.PUBLIC,
+    access_mode: AccessMode.PUBLIC,
     max_active_requests: app.max_active_requests,
-    has_draft_trigger: app.has_draft_trigger ?? undefined,
+    has_draft_trigger: undefined,
     workflow_kind: null,
     permission_keys: app.permission_keys,
   }

@@ -7,7 +7,6 @@ import { agent } from './agent/orpc.gen'
 import { allWorkspaces } from './all-workspaces/orpc.gen'
 import { apiBasedExtension } from './api-based-extension/orpc.gen'
 import { apiKeyAuth } from './api-key-auth/orpc.gen'
-import { appDslVersion } from './app-dsl-version/orpc.gen'
 import { apps } from './apps/orpc.gen'
 import { auth } from './auth/orpc.gen'
 import { billing } from './billing/orpc.gen'
@@ -50,7 +49,6 @@ const communityContract = {
   allWorkspaces,
   apiBasedExtension,
   apiKeyAuth,
-  appDslVersion,
   apps,
   auth,
   billing,

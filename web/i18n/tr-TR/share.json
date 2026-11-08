@@ -55,5 +55,9 @@
   "humanInput.sorry": "Üzgünüz!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Teşekkürler!",
-  "login.backToHome": "Ana Sayfaya Dön"
+  "login.backToHome": "Ana Sayfaya Dön",
+  "webapp-auth.loginRequiredTitle": "Giriş gerekli",
+  "webapp-auth.loginRequiredDesc": "Bu uygulama özeldir. Devam etmek için JD SSO ile giriş yapın.",
+  "webapp-auth.accessDenied": "Oturum açtınız ancak bu uygulamaya erişiminiz yok. Uygulama sahibinden sizi beyaz listeye eklemesini isteyin.",
+  "webapp-auth.accessDeniedAcknowledge": "Anladım, tekrar dene"
 }

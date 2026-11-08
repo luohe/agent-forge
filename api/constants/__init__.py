@@ -72,6 +72,7 @@ COOKIE_NAME_CSRF_TOKEN = "csrf_token"
 
 # webapp
 COOKIE_NAME_PASSPORT = "passport"
+COOKIE_NAME_WEBAPP_ACCESS_TOKEN = "webapp_access_token"
 
 HEADER_NAME_CSRF_TOKEN = "X-CSRF-Token"
 HEADER_NAME_APP_CODE = "X-App-Code"

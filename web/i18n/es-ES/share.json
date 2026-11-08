@@ -55,5 +55,9 @@
   "humanInput.sorry": "¡Lo sentimos!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "¡Gracias!",
-  "login.backToHome": "Volver a Inicio"
+  "login.backToHome": "Volver a Inicio",
+  "webapp-auth.loginRequiredTitle": "Se requiere iniciar sesión",
+  "webapp-auth.loginRequiredDesc": "Esta aplicación es privada. Inicia sesión con JD SSO para continuar.",
+  "webapp-auth.accessDenied": "Has iniciado sesión, pero no tienes acceso a esta aplicación. Pide al propietario de la aplicación que te añada a la lista blanca.",
+  "webapp-auth.accessDeniedAcknowledge": "Entendido, reintentar"
 }

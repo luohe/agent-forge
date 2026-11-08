@@ -225,7 +225,6 @@ describe('AccountSetting', () => {
     return renderWithConsoleQuery(<StatefulAccountSetting />, {
       systemFeatures: {
         deployment_edition: deploymentEdition,
-        webapp_auth: { enabled: true },
         branding: { enabled: false },
         enable_marketplace: true,
         enable_collaboration_mode: false,

@@ -27,7 +27,6 @@ export type SystemFeatureModel = {
   rbac_enabled: boolean
   sso_enforced_for_signin: boolean
   sso_enforced_for_signin_protocol: string
-  webapp_auth: WebAppAuthModel
 }
 
 export type LicenseModel = {
@@ -56,15 +55,6 @@ export type PluginInstallationPermissionModel = {
   restrict_to_marketplace_only: boolean
 }
 
-export type WebAppAuthModel = {
-  allow_email_code_login: boolean
-  allow_email_password_login: boolean
-  allow_public_access: boolean
-  allow_sso: boolean
-  enabled: boolean
-  sso_config: WebAppAuthSsoModel
-}
-
 export type LicenseLimitationModel = {
   enabled: boolean
   limit: number
@@ -78,10 +68,6 @@ export type PluginInstallationScope =
   | 'none'
   | 'official_and_specific_partners'
   | 'official_only'
-
-export type WebAppAuthSsoModel = {
-  protocol: string
-}
 
 export type GetSystemFeaturesData = {
   body?: never

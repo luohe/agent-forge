@@ -46,9 +46,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       mutate: mockMutate,
     }),
     useSuspenseQuery: () => ({
-      data: {
-        webapp_auth: { allow_public_access: true },
-      },
+      data: {},
     }),
   }
 })

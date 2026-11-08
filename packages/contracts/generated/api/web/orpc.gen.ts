@@ -34,8 +34,6 @@ import {
   zGetSystemFeaturesResponse,
   zGetWebappAccessModeQuery,
   zGetWebappAccessModeResponse,
-  zGetWebappPermissionQuery,
-  zGetWebappPermissionResponse,
   zPostAgentAttachmentsUploadsBody,
   zPostAgentAttachmentsUploadsResponse,
   zPostAgentSessionsBySessionIdInteractionsByRequestIdResolveBody,
@@ -901,28 +899,8 @@ export const accessMode = {
   get: get16,
 }
 
-/**
- * Check if user has permission to access a web application.
- */
-export const get17 = oc
-  .route({
-    description: 'Check if user has permission to access a web application.',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWebappPermission',
-    path: '/webapp/permission',
-    tags: ['web'],
-  })
-  .input(z.object({ query: zGetWebappPermissionQuery }))
-  .output(zGetWebappPermissionResponse)
-
-export const permission = {
-  get: get17,
-}
-
 export const webapp = {
   accessMode,
-  permission,
 }
 
 export const contract = {

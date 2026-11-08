@@ -55,5 +55,9 @@
   "humanInput.sorry": "Desculpe!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Obrigado!",
-  "login.backToHome": "Voltar para a página inicial"
+  "login.backToHome": "Voltar para a página inicial",
+  "webapp-auth.loginRequiredTitle": "Login obrigatório",
+  "webapp-auth.loginRequiredDesc": "Este aplicativo é privado. Entre com o JD SSO para continuar.",
+  "webapp-auth.accessDenied": "Você está conectado, mas não tem acesso a este app. Peça ao proprietário do app para adicioná-lo à lista de permissões.",
+  "webapp-auth.accessDeniedAcknowledge": "Entendi, tentar novamente"
 }

@@ -11,8 +11,6 @@ export const contractLoaders = {
       apiBasedExtension,
     })),
   apiKeyAuth: () => import('./api-key-auth/orpc.gen').then(({ apiKeyAuth }) => ({ apiKeyAuth })),
-  appDslVersion: () =>
-    import('./app-dsl-version/orpc.gen').then(({ appDslVersion }) => ({ appDslVersion })),
   apps: () => import('./apps/orpc.gen').then(({ apps }) => ({ apps })),
   auth: () => import('./auth/orpc.gen').then(({ auth }) => ({ auth })),
   billing: () => import('./billing/orpc.gen').then(({ billing }) => ({ billing })),

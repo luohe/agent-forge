@@ -80,13 +80,6 @@ export const zAppMode = z.enum([
 ])
 
 /**
- * AppPermissionQuery
- */
-export const zAppPermissionQuery = z.object({
-  appId: z.string(),
-})
-
-/**
  * AttachmentContentQuery
  */
 export const zAttachmentContentQuery = z.object({
@@ -121,13 +114,6 @@ export const zAttachmentUploadResponse = z.object({
 export const zBinaryFileResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
-
-/**
- * BooleanResultResponse
- */
-export const zBooleanResultResponse = z.object({
-  result: z.boolean(),
-})
 
 /**
  * BrandingModel
@@ -349,6 +335,11 @@ export const zPublishedStopPayload = z.object({
 })
 
 /**
+ * RedirectResponse
+ */
+export const zRedirectResponse = z.string()
+
+/**
  * RemoteFileInfo
  */
 export const zRemoteFileInfo = z.object({
@@ -405,60 +396,19 @@ export const zSimpleResultResponse = z.object({
 })
 
 /**
- * SystemParameters
+ * SsoCallbackQuery
  */
-export const zSystemParameters = z.object({
-  audio_file_size_limit: z.int(),
-  file_size_limit: z.int(),
-  image_file_size_limit: z.int(),
-  video_file_size_limit: z.int(),
-  workflow_file_upload_limit: z.int(),
+export const zSsoCallbackQuery = z.object({
+  sso_service_ticket: z.string().nullish(),
+  state: z.string().nullish(),
 })
 
 /**
- * Parameters
+ * SsoLoginQuery
  */
-export const zParameters = z.object({
-  annotation_reply: zJsonObject,
-  file_upload: zJsonObject,
-  more_like_this: zJsonObject,
-  opening_statement: z.string().nullish(),
-  retriever_resource: zJsonObject,
-  sensitive_word_avoidance: zJsonObject,
-  speech_to_text: zJsonObject,
-  suggested_questions: z.array(z.string()),
-  suggested_questions_after_answer: zJsonObject,
-  system_parameters: zSystemParameters,
-  text_to_speech: zJsonObject,
-  user_input_form: z.array(zJsonObject),
-})
-
-/**
- * VerificationTokenResponse
- */
-export const zVerificationTokenResponse = z.object({
-  email: z.string(),
-  is_valid: z.boolean(),
-  token: z.string(),
-})
-
-/**
- * WebAppAuthSSOModel
- */
-export const zWebAppAuthSsoModel = z.object({
-  protocol: z.string().default(''),
-})
-
-/**
- * WebAppAuthModel
- */
-export const zWebAppAuthModel = z.object({
-  allow_email_code_login: z.boolean().default(false),
-  allow_email_password_login: z.boolean().default(false),
-  allow_public_access: z.boolean().default(true),
-  allow_sso: z.boolean().default(false),
-  enabled: z.boolean().default(false),
-  sso_config: zWebAppAuthSsoModel.default({ protocol: '' }),
+export const zSsoLoginQuery = z.object({
+  app_code: z.string().nullish(),
+  redirect_url: z.string().nullish(),
 })
 
 /**
@@ -498,14 +448,43 @@ export const zSystemFeatureModel = z.object({
   rbac_enabled: z.boolean().default(false),
   sso_enforced_for_signin: z.boolean().default(false),
   sso_enforced_for_signin_protocol: z.string().default(''),
-  webapp_auth: zWebAppAuthModel.default({
-    allow_email_code_login: false,
-    allow_email_password_login: false,
-    allow_public_access: true,
-    allow_sso: false,
-    enabled: false,
-    sso_config: { protocol: '' },
-  }),
+})
+
+/**
+ * SystemParameters
+ */
+export const zSystemParameters = z.object({
+  audio_file_size_limit: z.int(),
+  file_size_limit: z.int(),
+  image_file_size_limit: z.int(),
+  video_file_size_limit: z.int(),
+  workflow_file_upload_limit: z.int(),
+})
+
+/**
+ * Parameters
+ */
+export const zParameters = z.object({
+  annotation_reply: zJsonObject,
+  file_upload: zJsonObject,
+  more_like_this: zJsonObject,
+  opening_statement: z.string().nullish(),
+  retriever_resource: zJsonObject,
+  sensitive_word_avoidance: zJsonObject,
+  speech_to_text: zJsonObject,
+  suggested_questions: z.array(z.string()),
+  suggested_questions_after_answer: zJsonObject,
+  system_parameters: zSystemParameters,
+  user_input_form: z.array(zJsonObject),
+})
+
+/**
+ * VerificationTokenResponse
+ */
+export const zVerificationTokenResponse = z.object({
+  email: z.string(),
+  is_valid: z.boolean(),
+  token: z.string(),
 })
 
 /**
@@ -1016,12 +995,3 @@ export const zGetWebappAccessModeQuery = z.object({
  * Success
  */
 export const zGetWebappAccessModeResponse = zAccessModeResponse
-
-export const zGetWebappPermissionQuery = z.object({
-  appId: z.string(),
-})
-
-/**
- * Success
- */
-export const zGetWebappPermissionResponse = zBooleanResultResponse

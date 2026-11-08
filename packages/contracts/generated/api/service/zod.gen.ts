@@ -32,13 +32,6 @@ export const zAppMetaResponse = z.object({
 })
 
 /**
- * AudioBinaryResponse
- */
-export const zAudioBinaryResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
-
-/**
  * AudioTranscriptResponse
  */
 export const zAudioTranscriptResponse = z.object({
@@ -1159,7 +1152,6 @@ export const zParameters = z.object({
   suggested_questions: z.array(z.string()),
   suggested_questions_after_answer: zJsonObject,
   system_parameters: zSystemParameters,
-  text_to_speech: zJsonObject,
   user_input_form: z.array(zJsonObject),
 })
 
@@ -1209,27 +1201,6 @@ export const zTagUnbindingPayload = z.union([
 export const zTagUpdatePayload = z.object({
   name: z.string().min(1).max(50),
   tag_id: z.string(),
-})
-
-/**
- * TextToAudioPayload
- */
-export const zTextToAudioPayload = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  voice: z.string().nullish(),
-})
-
-/**
- * TextToAudioPayload
- */
-export const zTextToAudioPayloadWithUser = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  user: z.string().optional(),
-  voice: z.string().nullish(),
 })
 
 /**
@@ -2048,15 +2019,6 @@ export const zGetParametersResponse = zParameters
  * WebApp settings of the application.
  */
 export const zGetSiteResponse = zSite
-
-export const zPostTextToAudioBody = zTextToAudioPayloadWithUser
-
-/**
- * Returns the generated audio. Generator responses are streamed by the service as `audio/mpeg`; otherwise the provider output is returned directly.
- */
-export const zPostTextToAudioResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
 
 export const zGetWorkspacesCurrentModelsModelTypesByModelTypePath = z.object({
   model_type: z.enum(['llm', 'moderation', 'rerank', 'speech2text', 'text-embedding', 'tts']),

@@ -28,6 +28,7 @@ from libs.login import login_required
 from models import Site
 from models.account import Account
 from models.model import App
+from services.webapp_auth_service import WebAppAccessMode
 
 
 class AppSiteUpdatePayload(BaseModel):
@@ -48,6 +49,8 @@ class AppSiteUpdatePayload(BaseModel):
     prompt_public: bool | None = Field(default=None)
     show_workflow_steps: bool | None = Field(default=None)
     use_icon_as_answer_icon: bool | None = Field(default=None)
+    access_mode: str | None = Field(default=None)
+    enable_sso: bool | None = Field(default=None)
 
     @field_validator("default_language")
     @classmethod
@@ -55,6 +58,16 @@ class AppSiteUpdatePayload(BaseModel):
         if value is None:
             return value
         return supported_language(value)
+
+    @field_validator("access_mode")
+    @classmethod
+    def validate_access_mode(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        valid_values = {mode.value for mode in WebAppAccessMode}
+        if value not in valid_values:
+            raise ValueError(f"Invalid access mode. Must be one of {sorted(valid_values)}.")
+        return value
 
 
 class AppSiteResponse(ResponseModel):
@@ -75,6 +88,8 @@ class AppSiteResponse(ResponseModel):
     prompt_public: bool
     show_workflow_steps: bool
     use_icon_as_answer_icon: bool
+    access_mode: str
+    enable_sso: bool
 
 
 register_schema_models(console_ns, AppSiteUpdatePayload, AppSiteResponse)
@@ -122,6 +137,8 @@ class AppSite(Resource):
             "prompt_public",
             "show_workflow_steps",
             "use_icon_as_answer_icon",
+            "access_mode",
+            "enable_sso",
         ]:
             value = getattr(args, attr_name)
             if value is not None:

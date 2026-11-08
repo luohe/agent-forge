@@ -25,6 +25,8 @@ from controllers.web.error import (
     SiteUnavailableError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
+    WebAppAuthAccessDeniedError,
+    WebAppAuthRequiredError,
     WebFormRateLimitExceededError,
 )
 
@@ -32,6 +34,10 @@ _ERROR_SPECS: list[tuple[type, str, int]] = [
     (AppUnavailableError, "app_unavailable", 400),
     (AgentNotPublishedError, "agent_not_published", 400),
     (SiteUnavailableError, "site_unavailable", 404),
+    # 必须保持 401/403 二分:401 触发前端登出重登,403 渲染「无访问权限」死态;
+    # 拒绝态若回落到 401 会让已登录但不在白名单的用户陷入登出-重登-再拒绝循环。
+    (WebAppAuthRequiredError, "web_sso_auth_required", 401),
+    (WebAppAuthAccessDeniedError, "web_app_access_denied", 403),
     (NotCompletionAppError, "not_completion_app", 400),
     (NotChatAppError, "not_chat_app", 400),
     (NotWorkflowAppError, "not_workflow_app", 400),

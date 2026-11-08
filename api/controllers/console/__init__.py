@@ -55,6 +55,7 @@ from .app import (
     site,
     trigger,
     trigger_login_bindings,
+    webapp_member,
 )
 
 # Import auth controllers
@@ -160,6 +161,7 @@ __all__ = [
     "trigger_login_bindings",
     "trigger_providers",
     "version",
+    "webapp_member",
     "website",
     "workspace",
 ]

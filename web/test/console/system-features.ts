@@ -35,16 +35,6 @@ const baseSystemFeatures = {
     favicon: '',
     application_title: '',
   },
-  webapp_auth: {
-    enabled: false,
-    allow_sso: false,
-    sso_config: {
-      protocol: '',
-    },
-    allow_email_code_login: false,
-    allow_email_password_login: false,
-    allow_public_access: true,
-  },
   plugin_installation_permission: {
     plugin_installation_scope: InstallationScope.ALL,
     restrict_to_marketplace_only: false,
@@ -80,14 +70,6 @@ export const createSystemFeaturesFixture = (
   branding: {
     ...baseSystemFeatures.branding,
     ...overrides.branding,
-  },
-  webapp_auth: {
-    ...baseSystemFeatures.webapp_auth,
-    ...overrides.webapp_auth,
-    sso_config: {
-      ...baseSystemFeatures.webapp_auth.sso_config,
-      ...overrides.webapp_auth?.sso_config,
-    },
   },
   plugin_installation_permission: {
     ...baseSystemFeatures.plugin_installation_permission,

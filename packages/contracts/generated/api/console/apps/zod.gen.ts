@@ -10,13 +10,6 @@ export const zAppApiStatusPayload = z.object({
 })
 
 /**
- * AppExportResponse
- */
-export const zAppExportResponse = z.object({
-  data: z.string(),
-})
-
-/**
  * AppNamePayload
  */
 export const zAppNamePayload = z.object({
@@ -104,6 +97,7 @@ export const zMcpServerUpdatePayload = z.object({
  * AppSiteUpdatePayload
  */
 export const zAppSiteUpdatePayload = z.object({
+  access_mode: z.string().nullish(),
   chat_color_theme: z.string().nullish(),
   chat_color_theme_inverted: z.boolean().nullish(),
   copyright: z.string().nullish(),
@@ -112,6 +106,7 @@ export const zAppSiteUpdatePayload = z.object({
   customize_token_strategy: z.enum(['allow', 'must', 'not_allow']).nullish(),
   default_language: z.string().nullish(),
   description: z.string().nullish(),
+  enable_sso: z.boolean().nullish(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
@@ -127,6 +122,7 @@ export const zAppSiteUpdatePayload = z.object({
  * AppSiteResponse
  */
 export const zAppSiteResponse = z.object({
+  access_mode: z.string(),
   app_id: z.string(),
   code: z.string().nullish(),
   copyright: z.string().nullish(),
@@ -135,6 +131,7 @@ export const zAppSiteResponse = z.object({
   customize_token_strategy: z.string(),
   default_language: z.string(),
   description: z.string().nullish(),
+  enable_sso: z.boolean(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   input_placeholder: z.string().nullish(),
@@ -253,6 +250,20 @@ export const zTriggerLoginBindingPreviewPayload = z.object({
 })
 
 /**
+ * WebAppAccessControlUpdatePayload
+ */
+export const zWebAppAccessControlUpdatePayload = z.object({
+  account_ids: z.array(z.string()).optional(),
+})
+
+/**
+ * SimpleResultResponse
+ */
+export const zSimpleResultResponse = z.object({
+  result: z.string(),
+})
+
+/**
  * ApiKeyCreatePayload
  *
  * POST /apps/<id>/api-keys body (v3, TRD §3.4)。
@@ -315,17 +326,6 @@ export const zUpdateAppPayload = z.object({
 })
 
 /**
- * CopyAppPayload
- */
-export const zCopyAppPayload = z.object({
-  description: z.string().max(400).nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: zIconType.nullish(),
-  name: z.string().nullish(),
-})
-
-/**
  * AppIconPayload
  */
 export const zAppIconPayload = z.object({
@@ -367,7 +367,6 @@ export const zAppModelConfigResponse = z.object({
   speech_to_text: z.unknown().nullish(),
   suggested_questions: z.unknown().nullish(),
   suggested_questions_after_answer: z.unknown().nullish(),
-  text_to_speech: z.unknown().nullish(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
   user_input_form: z.unknown().nullish(),
@@ -377,6 +376,7 @@ export const zAppModelConfigResponse = z.object({
  * AppDetailSiteResponse
  */
 export const zAppDetailSiteResponse = z.object({
+  access_mode: z.string().optional().default('public'),
   access_token: z.string().nullish(),
   app_base_url: z.string().nullish(),
   chat_color_theme: z.string().nullish(),
@@ -390,6 +390,7 @@ export const zAppDetailSiteResponse = z.object({
   customize_token_strategy: z.string().nullish(),
   default_language: z.string().nullish(),
   description: z.string().nullish(),
+  enable_sso: z.boolean().optional().default(false),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.union([z.string(), zIconType]).nullish(),
@@ -414,21 +415,9 @@ export const zTag = z.object({
 })
 
 /**
- * WorkflowPartial
- */
-export const zWorkflowPartial = z.object({
-  created_at: z.int().nullish(),
-  created_by: z.string().nullish(),
-  id: z.string(),
-  updated_at: z.int().nullish(),
-  updated_by: z.string().nullish(),
-})
-
-/**
  * AppDetailWithSite
  */
 export const zAppDetailWithSite = z.object({
-  access_mode: z.string().nullish(),
   api_base_url: z.string().nullish(),
   app_id: z.string().nullish(),
   bound_agent_id: z.string().nullish(),
@@ -455,14 +444,12 @@ export const zAppDetailWithSite = z.object({
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
-  workflow: zWorkflowPartial.nullish(),
 })
 
 /**
  * AppDetail
  */
 export const zAppDetail = z.object({
-  access_mode: z.string().nullish(),
   created_at: z.int().nullish(),
   created_by: z.string().nullish(),
   description: z.string().nullish(),
@@ -481,7 +468,6 @@ export const zAppDetail = z.object({
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
-  workflow: zWorkflowPartial.nullish(),
 })
 
 /**
@@ -506,37 +492,6 @@ export const zRecentAppResponse = z.object({
  */
 export const zRecentAppListResponse = z.object({
   data: z.array(zRecentAppResponse),
-})
-
-/**
- * ImportStatus
- */
-export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'failed', 'pending'])
-
-/**
- * DslImportWarning
- *
- * Portable DSL reference that could not be restored in the target workspace.
- */
-export const zDslImportWarning = z.object({
-  code: z.string(),
-  details: z.record(z.string(), z.unknown()).optional(),
-  message: z.string(),
-  path: z.string(),
-})
-
-/**
- * AppImportResponse
- */
-export const zAppImportResponse = z.object({
-  app_id: z.string().nullish(),
-  app_mode: z.string().nullish(),
-  current_dsl_version: z.string(),
-  error: z.string().optional().default(''),
-  id: z.string(),
-  imported_dsl_version: z.string().optional().default(''),
-  status: zImportStatus,
-  warnings: z.array(zDslImportWarning).optional(),
 })
 
 /**
@@ -636,6 +591,23 @@ export const zScheduleUpdatePayload = z.object({
 })
 
 /**
+ * WebAppAccessMember
+ */
+export const zWebAppAccessMember = z.object({
+  avatar: z.string().nullish(),
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * WebAppAccessMemberListResponse
+ */
+export const zWebAppAccessMemberListResponse = z.object({
+  members: z.array(zWebAppAccessMember),
+})
+
+/**
  * ModelConfigPartial
  */
 export const zModelConfigPartial = z.object({
@@ -651,7 +623,6 @@ export const zModelConfigPartial = z.object({
  * AppPartial
  */
 export const zAppPartial = z.object({
-  access_mode: z.string().nullish(),
   app_id: z.string().nullish(),
   author_name: z.string().nullish(),
   bound_agent_id: z.string().nullish(),
@@ -659,7 +630,6 @@ export const zAppPartial = z.object({
   created_at: z.int().nullish(),
   created_by: z.string().nullish(),
   description: z.string().nullish(),
-  has_draft_trigger: z.boolean().nullish(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
@@ -676,7 +646,6 @@ export const zAppPartial = z.object({
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
-  workflow: zWorkflowPartial.nullish(),
 })
 
 /**
@@ -694,7 +663,6 @@ export const zAppPagination = z.object({
  * AppPartial
  */
 export const zAppPartialWritable = z.object({
-  access_mode: z.string().nullish(),
   app_id: z.string().nullish(),
   author_name: z.string().nullish(),
   bound_agent_id: z.string().nullish(),
@@ -702,7 +670,6 @@ export const zAppPartialWritable = z.object({
   created_at: z.int().nullish(),
   created_by: z.string().nullish(),
   description: z.string().nullish(),
-  has_draft_trigger: z.boolean().nullish(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
@@ -718,7 +685,6 @@ export const zAppPartialWritable = z.object({
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
-  workflow: zWorkflowPartial.nullish(),
 })
 
 /**
@@ -736,6 +702,7 @@ export const zAppPaginationWritable = z.object({
  * AppDetailSiteResponse
  */
 export const zAppDetailSiteResponseWritable = z.object({
+  access_mode: z.string().optional().default('public'),
   access_token: z.string().nullish(),
   app_base_url: z.string().nullish(),
   chat_color_theme: z.string().nullish(),
@@ -749,6 +716,7 @@ export const zAppDetailSiteResponseWritable = z.object({
   customize_token_strategy: z.string().nullish(),
   default_language: z.string().nullish(),
   description: z.string().nullish(),
+  enable_sso: z.boolean().optional().default(false),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.union([z.string(), zIconType]).nullish(),
@@ -766,7 +734,6 @@ export const zAppDetailSiteResponseWritable = z.object({
  * AppDetailWithSite
  */
 export const zAppDetailWithSiteWritable = z.object({
-  access_mode: z.string().nullish(),
   api_base_url: z.string().nullish(),
   app_id: z.string().nullish(),
   bound_agent_id: z.string().nullish(),
@@ -792,7 +759,6 @@ export const zAppDetailWithSiteWritable = z.object({
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
-  workflow: zWorkflowPartial.nullish(),
 })
 
 /**
@@ -904,28 +870,6 @@ export const zPostAppsByAppIdApiEnablePath = z.object({
  * API status updated successfully
  */
 export const zPostAppsByAppIdApiEnableResponse = zAppDetail
-
-export const zPostAppsByAppIdCopyBody = zCopyAppPayload
-
-export const zPostAppsByAppIdCopyPath = z.object({
-  app_id: z.uuid(),
-})
-
-export const zPostAppsByAppIdCopyResponse = z.union([zAppDetailWithSite, zAppImportResponse])
-
-export const zGetAppsByAppIdExportPath = z.object({
-  app_id: z.uuid(),
-})
-
-export const zGetAppsByAppIdExportQuery = z.object({
-  include_secret: z.boolean().optional().default(false),
-  workflow_id: z.string().optional(),
-})
-
-/**
- * App exported successfully
- */
-export const zGetAppsByAppIdExportResponse = zAppExportResponse
 
 export const zPostAppsByAppIdIconBody = zAppIconPayload
 
@@ -1447,6 +1391,39 @@ export const zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse = z
   z.string(),
   z.unknown(),
 )
+
+export const zGetAppsByAppIdWebappAccessControlPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdWebappAccessControlResponse = zWebAppAccessMemberListResponse
+
+export const zPutAppsByAppIdWebappAccessControlBody = zWebAppAccessControlUpdatePayload
+
+export const zPutAppsByAppIdWebappAccessControlPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPutAppsByAppIdWebappAccessControlResponse = zSimpleResultResponse
+
+export const zGetAppsByAppIdWebappAccessControlCandidatesPath = z.object({
+  app_id: z.uuid(),
+})
+
+export const zGetAppsByAppIdWebappAccessControlCandidatesQuery = z.object({
+  keyword: z.string().optional(),
+})
+
+/**
+ * Success
+ */
+export const zGetAppsByAppIdWebappAccessControlCandidatesResponse = zWebAppAccessMemberListResponse
 
 export const zGetAppsByResourceIdApiKeysPath = z.object({
   resource_id: z.uuid(),

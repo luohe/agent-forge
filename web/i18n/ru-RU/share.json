@@ -55,5 +55,9 @@
   "humanInput.sorry": "Извините!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Спасибо!",
-  "login.backToHome": "Назад на главную"
+  "login.backToHome": "Назад на главную",
+  "webapp-auth.loginRequiredTitle": "Требуется вход",
+  "webapp-auth.loginRequiredDesc": "Это частное приложение. Войдите через JD SSO, чтобы продолжить.",
+  "webapp-auth.accessDenied": "Вы вошли в систему, но у вас нет доступа к этому приложению. Попросите владельца приложения добавить вас в белый список.",
+  "webapp-auth.accessDeniedAcknowledge": "Понятно, повторить"
 }

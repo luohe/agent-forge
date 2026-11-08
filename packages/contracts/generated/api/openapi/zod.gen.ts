@@ -45,42 +45,6 @@ export const zAppDescribeResponse = z.object({
 })
 
 /**
- * AppDslExportQuery
- *
- * Query parameters for GET /apps/<app_id>/dsl.
- */
-export const zAppDslExportQuery = z.object({
-  include_secret: z.boolean().optional().default(false),
-  workflow_id: z.string().nullish(),
-})
-
-/**
- * AppDslExportResponse
- *
- * Export DSL response.
- */
-export const zAppDslExportResponse = z.object({
-  data: z.string(),
-})
-
-/**
- * AppDslImportPayload
- *
- * Request body for POST /workspaces/<workspace_id>/apps/imports.
- */
-export const zAppDslImportPayload = z.object({
-  app_id: z.string().nullish(),
-  description: z.string().nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: z.string().nullish(),
-  mode: z.enum(['yaml-content', 'yaml-url']),
-  name: z.string().nullish(),
-  yaml_content: z.string().nullish(),
-  yaml_url: z.string().nullish(),
-})
-
-/**
  * AppInfo
  */
 export const zAppInfo = z.object({
@@ -199,18 +163,6 @@ export const zDevicePollRequest = z.object({
 })
 
 /**
- * DslImportWarning
- *
- * Portable DSL reference that could not be restored in the target workspace.
- */
-export const zDslImportWarning = z.object({
-  code: z.string(),
-  details: z.record(z.string(), z.unknown()).optional(),
-  message: z.string(),
-  path: z.string(),
-})
-
-/**
  * ErrorDetail
  */
 export const zErrorDetail = z.object({
@@ -273,16 +225,6 @@ export const zFileResponse = z.object({
 export const zFormSubmitResponse = z.record(z.string(), z.never())
 
 /**
- * Github
- */
-export const zGithub = z.object({
-  github_plugin_unique_identifier: z.string(),
-  package: z.string(),
-  repo: z.string(),
-  version: z.string(),
-})
-
-/**
  * HealthResponse
  *
  * Liveness payload for `GET /openapi/v1/_health` — no auth required.
@@ -300,34 +242,6 @@ export const zHumanInputFormDefinitionResponse = z.object({
   inputs: z.array(z.record(z.string(), z.unknown())).optional(),
   resolved_default_values: z.record(z.string(), z.string()),
   user_actions: z.array(z.record(z.string(), z.unknown())).optional(),
-})
-
-/**
- * ImportStatus
- */
-export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'failed', 'pending'])
-
-/**
- * Import
- */
-export const zImport = z.object({
-  app_id: z.string().nullish(),
-  app_mode: z.string().nullish(),
-  current_dsl_version: z.string().optional().default('0.7.0'),
-  error: z.string().optional().default(''),
-  id: z.string(),
-  imported_dsl_version: z.string().optional().default(''),
-  permission_keys: z.array(z.string()).optional(),
-  status: zImportStatus,
-  warnings: z.array(zDslImportWarning).optional(),
-})
-
-/**
- * Marketplace
- */
-export const zMarketplace = z.object({
-  marketplace_plugin_unique_identifier: z.string(),
-  version: z.string().nullish(),
 })
 
 /**
@@ -437,46 +351,6 @@ export const zOpenApiErrorCode = z.enum([
 ])
 
 /**
- * Package
- */
-export const zPackage = z.object({
-  plugin_unique_identifier: z.string(),
-  version: z.string().nullish(),
-})
-
-/**
- * PermittedExternalAppsListResponse
- */
-export const zPermittedExternalAppsListResponse = z.object({
-  data: z.array(zAppListRow),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
-
-/**
- * PluginDependencyType
- */
-export const zPluginDependencyType = z.enum(['github', 'marketplace', 'package'])
-
-/**
- * PluginDependency
- */
-export const zPluginDependency = z.object({
-  current_identifier: z.string().nullish(),
-  type: zPluginDependencyType,
-  value: z.union([zGithub, zMarketplace, zPackage]),
-})
-
-/**
- * CheckDependenciesResult
- */
-export const zCheckDependenciesResult = z.object({
-  leaked_dependencies: z.array(zPluginDependency).optional(),
-})
-
-/**
  * RevokeResponse
  */
 export const zRevokeResponse = z.object({
@@ -571,18 +445,6 @@ export const zAppListQuery = z.object({
 })
 
 /**
- * PermittedExternalAppsListQuery
- *
- * Strict (extra='forbid').
- */
-export const zPermittedExternalAppsListQuery = z.object({
-  limit: z.int().gte(1).lte(200).optional().default(20),
-  mode: zSupportedAppType.nullish(),
-  name: z.string().max(200).nullish(),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
  * TaskStopResponse
  *
  * 200 body for POST /apps/<id>/tasks/<task_id>:stop. The handler always returns
@@ -608,22 +470,6 @@ export const zUsageInfo = z.object({
 export const zMessageMetadata = z.object({
   retriever_resources: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   usage: zUsageInfo.nullish(),
-})
-
-/**
- * WorkflowRunData
- */
-export const zWorkflowRunData = z.object({
-  created_at: z.int().nullish(),
-  elapsed_time: z.number().nullish(),
-  error: z.string().nullish(),
-  finished_at: z.int().nullish(),
-  id: z.string(),
-  outputs: z.record(z.string(), z.unknown()).optional(),
-  status: z.string(),
-  total_steps: z.int().nullish(),
-  total_tokens: z.int().nullish(),
-  workflow_id: z.string(),
 })
 
 /**
@@ -757,29 +603,6 @@ export const zGetAppsByAppIdQuery = z.object({
  */
 export const zGetAppsByAppIdResponse = zAppDescribeResponse
 
-export const zGetAppsByAppIdDependenciesCheckPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * Dependencies checked
- */
-export const zGetAppsByAppIdDependenciesCheckResponse = zCheckDependenciesResult
-
-export const zGetAppsByAppIdDslPath = z.object({
-  app_id: z.string(),
-})
-
-export const zGetAppsByAppIdDslQuery = z.object({
-  include_secret: z.boolean().optional().default(false),
-  workflow_id: z.string().optional(),
-})
-
-/**
- * Export successful
- */
-export const zGetAppsByAppIdDslResponse = zAppDslExportResponse
-
 export const zPostAppsByAppIdFilesPath = z.object({
   app_id: z.string(),
 })
@@ -788,27 +611,6 @@ export const zPostAppsByAppIdFilesPath = z.object({
  * File uploaded successfully
  */
 export const zPostAppsByAppIdFilesResponse = zFileResponse
-
-export const zPostAppsByAppIdTasksByTaskIdStopPath = z.object({
-  app_id: z.string(),
-  task_id: z.string(),
-})
-
-/**
- * Task stopped
- */
-export const zPostAppsByAppIdTasksByTaskIdStopResponse = zTaskStopResponse
-
-export const zPostAppsByAppIdRunBody = zAppRunRequest
-
-export const zPostAppsByAppIdRunPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * Run result (SSE stream)
- */
-export const zPostAppsByAppIdRunResponse = zEventStreamResponse
 
 export const zPostOauthDeviceApproveBody = zDeviceMutateRequest
 
@@ -847,31 +649,6 @@ export const zPostOauthDeviceTokenBody = zDevicePollRequest
  */
 export const zPostOauthDeviceTokenResponse = zDeviceTokenResponse
 
-export const zGetPermittedExternalAppsQuery = z.object({
-  limit: z.int().gte(1).lte(200).optional().default(20),
-  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
-  name: z.string().max(200).optional(),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * Permitted external apps list
- */
-export const zGetPermittedExternalAppsResponse = zPermittedExternalAppsListResponse
-
-export const zGetPermittedExternalAppsByAppIdPath = z.object({
-  app_id: z.string(),
-})
-
-export const zGetPermittedExternalAppsByAppIdQuery = z.object({
-  fields: z.string().optional(),
-})
-
-/**
- * Permitted external app description
- */
-export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
-
 /**
  * Workspace list
  */
@@ -885,27 +662,6 @@ export const zGetWorkspacesByWorkspaceIdPath = z.object({
  * Workspace detail
  */
 export const zGetWorkspacesByWorkspaceIdResponse = zWorkspaceDetailResponse
-
-export const zPostWorkspacesByWorkspaceIdAppsImportsBody = zAppDslImportPayload
-
-export const zPostWorkspacesByWorkspaceIdAppsImportsPath = z.object({
-  workspace_id: z.string(),
-})
-
-/**
- * Import completed
- */
-export const zPostWorkspacesByWorkspaceIdAppsImportsResponse = zImport
-
-export const zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmPath = z.object({
-  import_id: z.string(),
-  workspace_id: z.string(),
-})
-
-/**
- * Import confirmed
- */
-export const zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponse = zImport
 
 export const zGetWorkspacesByWorkspaceIdMembersPath = z.object({
   workspace_id: z.string(),

@@ -55,5 +55,9 @@
   "humanInput.sorry": "Вибачте!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Дякуємо!",
-  "login.backToHome": "Повернутися на головну"
+  "login.backToHome": "Повернутися на головну",
+  "webapp-auth.loginRequiredTitle": "Потрібен вхід",
+  "webapp-auth.loginRequiredDesc": "Ця програма приватна. Увійдіть через JD SSO, щоб продовжити.",
+  "webapp-auth.accessDenied": "Ви увійшли, але не маєте доступу до цього застосунку. Попросіть власника застосунку додати вас до білого списку.",
+  "webapp-auth.accessDeniedAcknowledge": "Зрозуміло, повторити"
 }

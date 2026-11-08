@@ -5,6 +5,7 @@ import {
   fetchAppInfo,
   fetchAppMeta,
   fetchAppParams,
+  getAppAccessModeByAppCode,
   getHumanInputForm,
   submitHumanInputForm,
 } from './share'
@@ -21,6 +22,7 @@ export const shareQueryKeys = {
   appInfo: [NAME_SPACE, 'appInfo'] as const,
   appParams: [NAME_SPACE, 'appParams'] as const,
   appMeta: [NAME_SPACE, 'appMeta'] as const,
+  appAccessMode: [NAME_SPACE, 'appAccessMode'] as const,
   humanInputForm: (token: string) => [NAME_SPACE, 'humanInputForm', token] as const,
 }
 
@@ -92,6 +94,19 @@ export const useGetWebAppMeta = () => {
         return parseShareRequestError(error)
       }
     },
+  })
+}
+
+// WebApp access mode drives the share-layout login gate: non-public modes force a
+// sign-in before the anonymous passport is fetched. Read from the share code —
+// stored in react-query only, no persisted cache.
+export const useGetWebAppAccessModeByCode = (code: string | null) => {
+  return useQuery({
+    queryKey: [...shareQueryKeys.appAccessMode, code],
+    queryFn: () => getAppAccessModeByAppCode(code!),
+    enabled: !!code,
+    staleTime: 0,
+    gcTime: 0,
   })
 }
 

@@ -55,5 +55,9 @@
   "humanInput.sorry": "Ne pare rău!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Mulțumim!",
-  "login.backToHome": "Înapoi la Acasă"
+  "login.backToHome": "Înapoi la Acasă",
+  "webapp-auth.loginRequiredTitle": "Este necesară autentificarea",
+  "webapp-auth.loginRequiredDesc": "Această aplicație este privată. Autentificați-vă cu JD SSO pentru a continua.",
+  "webapp-auth.accessDenied": "Sunteți conectat, dar nu aveți acces la această aplicație. Cereți proprietarului aplicației să vă adauge în lista albă.",
+  "webapp-auth.accessDeniedAcknowledge": "Am înțeles, încercați din nou"
 }

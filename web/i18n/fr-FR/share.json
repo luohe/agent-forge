@@ -55,5 +55,9 @@
   "humanInput.sorry": "Désolé !",
   "humanInput.submissionID": "submission_id : {{id}}",
   "humanInput.thanks": "Merci !",
-  "login.backToHome": "Retour à l'accueil"
+  "login.backToHome": "Retour à l'accueil",
+  "webapp-auth.loginRequiredTitle": "Connexion requise",
+  "webapp-auth.loginRequiredDesc": "Cette application est privée. Connectez-vous avec JD SSO pour continuer.",
+  "webapp-auth.accessDenied": "Vous êtes connecté, mais vous n'avez pas accès à cette application. Demandez au propriétaire de l'application de vous ajouter à la liste blanche.",
+  "webapp-auth.accessDeniedAcknowledge": "Compris, réessayer"
 }

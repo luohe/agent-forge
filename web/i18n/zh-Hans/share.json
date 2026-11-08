@@ -55,5 +55,9 @@
   "humanInput.sorry": "抱歉!",
   "humanInput.submissionID": "提交 ID: {{id}}",
   "humanInput.thanks": "谢谢!",
-  "login.backToHome": "返回首页"
+  "login.backToHome": "返回首页",
+  "webapp-auth.loginRequiredTitle": "需要登录",
+  "webapp-auth.loginRequiredDesc": "该应用为私有应用,请使用京东统一登录后继续。",
+  "webapp-auth.accessDenied": "你已登录,但无权访问该应用。请联系应用所有者将你加入白名单。",
+  "webapp-auth.accessDeniedAcknowledge": "我知道了,重试"
 }

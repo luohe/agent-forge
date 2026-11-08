@@ -55,5 +55,9 @@
   "humanInput.sorry": "Xin lỗi!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Cảm ơn!",
-  "login.backToHome": "Trở về Trang Chủ"
+  "login.backToHome": "Trở về Trang Chủ",
+  "webapp-auth.loginRequiredTitle": "Yêu cầu đăng nhập",
+  "webapp-auth.loginRequiredDesc": "Ứng dụng này là riêng tư. Đăng nhập bằng JD SSO để tiếp tục.",
+  "webapp-auth.accessDenied": "Bạn đã đăng nhập nhưng không có quyền truy cập ứng dụng này. Hãy yêu cầu chủ sở hữu ứng dụng thêm bạn vào danh sách trắng.",
+  "webapp-auth.accessDeniedAcknowledge": "Đã hiểu, thử lại"
 }

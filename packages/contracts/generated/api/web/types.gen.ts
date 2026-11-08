@@ -53,10 +53,6 @@ export type AppMode =
   | 'rag-pipeline'
   | 'workflow'
 
-export type AppPermissionQuery = {
-  appId: string
-}
-
 export type AttachmentContentQuery = {
   download?: 'false' | 'true'
 }
@@ -78,10 +74,6 @@ export type AttachmentUploadResponse = {
 }
 
 export type BinaryFileResponse = Blob | File
-
-export type BooleanResultResponse = {
-  result: boolean
-}
 
 export type BrandingModel = {
   application_title: string
@@ -188,7 +180,6 @@ export type Parameters = {
   suggested_questions: Array<string>
   suggested_questions_after_answer: JsonObject
   system_parameters: SystemParameters
-  text_to_speech: JsonObject
   user_input_form: Array<JsonObject>
 }
 
@@ -243,6 +234,8 @@ export type PublishedStopPayload = {
   run_id?: string | null
 }
 
+export type RedirectResponse = string
+
 export type RemoteFileInfo = {
   file_length: number
   file_type: string
@@ -278,6 +271,16 @@ export type SimpleResultResponse = {
   result: string
 }
 
+export type SsoCallbackQuery = {
+  sso_service_ticket?: string | null
+  state?: string | null
+}
+
+export type SsoLoginQuery = {
+  app_code?: string | null
+  redirect_url?: string | null
+}
+
 export type SystemFeatureModel = {
   branding: BrandingModel
   deployment_edition: DeploymentEdition
@@ -301,7 +304,6 @@ export type SystemFeatureModel = {
   rbac_enabled: boolean
   sso_enforced_for_signin: boolean
   sso_enforced_for_signin_protocol: string
-  webapp_auth: WebAppAuthModel
 }
 
 export type SystemParameters = {
@@ -316,19 +318,6 @@ export type VerificationTokenResponse = {
   email: string
   is_valid: boolean
   token: string
-}
-
-export type WebAppAuthModel = {
-  allow_email_code_login: boolean
-  allow_email_password_login: boolean
-  allow_public_access: boolean
-  allow_sso: boolean
-  enabled: boolean
-  sso_config: WebAppAuthSsoModel
-}
-
-export type WebAppAuthSsoModel = {
-  protocol: string
 }
 
 export type WebAppCustomConfigResponse = {
@@ -1026,14 +1015,6 @@ export type GetMetaData = {
   url: '/meta'
 }
 
-export type GetMetaErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
-}
-
 export type GetMetaResponses = {
   200: AppMetaResponse
 }
@@ -1045,14 +1026,6 @@ export type GetParametersData = {
   path?: never
   query?: never
   url: '/parameters'
-}
-
-export type GetParametersErrors = {
-  400: unknown
-  401: unknown
-  403: unknown
-  404: unknown
-  500: unknown
 }
 
 export type GetParametersResponses = {
@@ -1183,25 +1156,3 @@ export type GetWebappAccessModeResponses = {
 
 export type GetWebappAccessModeResponse =
   GetWebappAccessModeResponses[keyof GetWebappAccessModeResponses]
-
-export type GetWebappPermissionData = {
-  body?: never
-  path?: never
-  query: {
-    appId: string
-  }
-  url: '/webapp/permission'
-}
-
-export type GetWebappPermissionErrors = {
-  400: unknown
-  401: unknown
-  500: unknown
-}
-
-export type GetWebappPermissionResponses = {
-  200: BooleanResultResponse
-}
-
-export type GetWebappPermissionResponse =
-  GetWebappPermissionResponses[keyof GetWebappPermissionResponses]

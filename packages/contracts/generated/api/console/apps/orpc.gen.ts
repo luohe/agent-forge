@@ -17,9 +17,6 @@ import {
   zDeleteAppsByAppIdTriggersWebhookByWebhookIdResponse,
   zDeleteAppsByResourceIdApiKeysByApiKeyIdPath,
   zDeleteAppsByResourceIdApiKeysByApiKeyIdResponse,
-  zGetAppsByAppIdExportPath,
-  zGetAppsByAppIdExportQuery,
-  zGetAppsByAppIdExportResponse,
   zGetAppsByAppIdOfflineLoginBindingsByBindingIdPath,
   zGetAppsByAppIdOfflineLoginBindingsByBindingIdResponse,
   zGetAppsByAppIdOfflineLoginBindingsEligibilityPath,
@@ -38,6 +35,11 @@ import {
   zGetAppsByAppIdTriggersByTriggerIdLoginBindingsResponse,
   zGetAppsByAppIdTriggersPath,
   zGetAppsByAppIdTriggersResponse,
+  zGetAppsByAppIdWebappAccessControlCandidatesPath,
+  zGetAppsByAppIdWebappAccessControlCandidatesQuery,
+  zGetAppsByAppIdWebappAccessControlCandidatesResponse,
+  zGetAppsByAppIdWebappAccessControlPath,
+  zGetAppsByAppIdWebappAccessControlResponse,
   zGetAppsByResourceIdApiKeysPath,
   zGetAppsByResourceIdApiKeysQuery,
   zGetAppsByResourceIdApiKeysResponse,
@@ -51,9 +53,6 @@ import {
   zPostAppsByAppIdApiEnableBody,
   zPostAppsByAppIdApiEnablePath,
   zPostAppsByAppIdApiEnableResponse,
-  zPostAppsByAppIdCopyBody,
-  zPostAppsByAppIdCopyPath,
-  zPostAppsByAppIdCopyResponse,
   zPostAppsByAppIdIconBody,
   zPostAppsByAppIdIconPath,
   zPostAppsByAppIdIconResponse,
@@ -143,6 +142,9 @@ import {
   zPutAppsByAppIdTriggersWebhookByWebhookIdBody,
   zPutAppsByAppIdTriggersWebhookByWebhookIdPath,
   zPutAppsByAppIdTriggersWebhookByWebhookIdResponse,
+  zPutAppsByAppIdWebappAccessControlBody,
+  zPutAppsByAppIdWebappAccessControlPath,
+  zPutAppsByAppIdWebappAccessControlResponse,
 } from './zod.gen'
 
 /**
@@ -187,56 +189,9 @@ export const apiEnable = {
 }
 
 /**
- * Copy app
- *
- * Create a copy of an existing application
- */
-export const post2 = oc
-  .route({
-    description: 'Create a copy of an existing application',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postAppsByAppIdCopy',
-    path: '/apps/{app_id}/copy',
-    successStatus: 201,
-    summary: 'Copy app',
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPostAppsByAppIdCopyBody, params: zPostAppsByAppIdCopyPath }))
-  .output(zPostAppsByAppIdCopyResponse)
-
-export const copy = {
-  post: post2,
-}
-
-/**
- * Export app
- *
- * Export application configuration as DSL
- */
-export const get2 = oc
-  .route({
-    description: 'Export application configuration as DSL',
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getAppsByAppIdExport',
-    path: '/apps/{app_id}/export',
-    summary: 'Export app',
-    tags: ['console'],
-  })
-  .input(
-    z.object({ params: zGetAppsByAppIdExportPath, query: zGetAppsByAppIdExportQuery.optional() }),
-  )
-  .output(zGetAppsByAppIdExportResponse)
-
-export const export_ = {
-  get: get2,
-}
-
-/**
  * Update application icon
  */
-export const post3 = oc
+export const post2 = oc
   .route({
     description: 'Update application icon',
     inputStructure: 'detailed',
@@ -249,13 +204,13 @@ export const post3 = oc
   .output(zPostAppsByAppIdIconResponse)
 
 export const icon = {
-  post: post3,
+  post: post2,
 }
 
 /**
  * Check if app name is available
  */
-export const post4 = oc
+export const post3 = oc
   .route({
     description: 'Check if app name is available',
     inputStructure: 'detailed',
@@ -268,13 +223,13 @@ export const post4 = oc
   .output(zPostAppsByAppIdNameResponse)
 
 export const name = {
-  post: post4,
+  post: post3,
 }
 
 /**
  * One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)
  */
-export const post5 = oc
+export const post4 = oc
   .route({
     description:
       'One-click re-capture of ALL Service API scope login bindings (policy follows existing binding, else follow_cookie)',
@@ -288,13 +243,13 @@ export const post5 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeServiceApiResponse)
 
 export const serviceApi = {
-  post: post5,
+  post: post4,
 }
 
 /**
  * One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)
  */
-export const post6 = oc
+export const post5 = oc
   .route({
     description:
       'One-click re-capture of ALL trigger scope login bindings (policy follows existing binding, else follow_cookie)',
@@ -308,7 +263,7 @@ export const post6 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsBulkAuthorizeTriggersResponse)
 
 export const triggers = {
-  post: post6,
+  post: post5,
 }
 
 export const bulkAuthorize = {
@@ -319,7 +274,7 @@ export const bulkAuthorize = {
 /**
  * Two-step authorize step 2: consume preview_token → persist binding to PG
  */
-export const post7 = oc
+export const post6 = oc
   .route({
     description: 'Two-step authorize step 2: consume preview_token → persist binding to PG',
     inputStructure: 'detailed',
@@ -337,13 +292,13 @@ export const post7 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsConfirmResponse)
 
 export const confirm = {
-  post: post7,
+  post: post6,
 }
 
 /**
  * List login-binding eligibility rows for Service API scope (PUBLISHED role)
  */
-export const get3 = oc
+export const get2 = oc
   .route({
     description: 'List login-binding eligibility rows for Service API scope (PUBLISHED role)',
     inputStructure: 'detailed',
@@ -356,13 +311,13 @@ export const get3 = oc
   .output(zGetAppsByAppIdOfflineLoginBindingsEligibilityResponse)
 
 export const eligibility = {
-  get: get3,
+  get: get2,
 }
 
 /**
  * Two-step authorize step 1: capture → Redis short TTL, returns preview_token
  */
-export const post8 = oc
+export const post7 = oc
   .route({
     description: 'Two-step authorize step 1: capture → Redis short TTL, returns preview_token',
     inputStructure: 'detailed',
@@ -380,10 +335,10 @@ export const post8 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsPreviewResponse)
 
 export const preview = {
-  post: post8,
+  post: post7,
 }
 
-export const post9 = oc
+export const post8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -400,13 +355,13 @@ export const post9 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureResponse)
 
 export const recapture = {
-  post: post9,
+  post: post8,
 }
 
 /**
  * Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
  */
-export const post10 = oc
+export const post9 = oc
   .route({
     description:
       'Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)',
@@ -425,13 +380,13 @@ export const post10 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecaptureConfirmResponse)
 
 export const recaptureConfirm = {
-  post: post10,
+  post: post9,
 }
 
 /**
  * Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
  */
-export const post11 = oc
+export const post10 = oc
   .route({
     description:
       'Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit',
@@ -445,10 +400,10 @@ export const post11 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRecapturePreviewResponse)
 
 export const recapturePreview = {
-  post: post11,
+  post: post10,
 }
 
-export const post12 = oc
+export const post11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -460,7 +415,7 @@ export const post12 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsByBindingIdRevokeResponse)
 
 export const revoke = {
-  post: post12,
+  post: post11,
 }
 
 export const delete_ = oc
@@ -474,7 +429,7 @@ export const delete_ = oc
   .input(z.object({ params: zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdPath }))
   .output(zDeleteAppsByAppIdOfflineLoginBindingsByBindingIdResponse)
 
-export const get4 = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -487,7 +442,7 @@ export const get4 = oc
 
 export const byBindingId = {
   delete: delete_,
-  get: get4,
+  get: get3,
   recapture,
   recaptureConfirm,
   recapturePreview,
@@ -497,7 +452,7 @@ export const byBindingId = {
 /**
  * List bindings of Service API scope
  */
-export const get5 = oc
+export const get4 = oc
   .route({
     description: 'List bindings of Service API scope',
     inputStructure: 'detailed',
@@ -512,7 +467,7 @@ export const get5 = oc
 /**
  * Capture a new Service API login binding (forward | exchange)
  */
-export const post13 = oc
+export const post12 = oc
   .route({
     description: 'Capture a new Service API login binding (forward | exchange)',
     inputStructure: 'detailed',
@@ -530,8 +485,8 @@ export const post13 = oc
   .output(zPostAppsByAppIdOfflineLoginBindingsResponse)
 
 export const offlineLoginBindings = {
-  get: get5,
-  post: post13,
+  get: get4,
+  post: post12,
   bulkAuthorize,
   confirm,
   eligibility,
@@ -542,7 +497,7 @@ export const offlineLoginBindings = {
 /**
  * Get MCP server configuration for an application
  */
-export const get6 = oc
+export const get5 = oc
   .route({
     description: 'Get MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -557,7 +512,7 @@ export const get6 = oc
 /**
  * Create MCP server configuration for an application
  */
-export const post14 = oc
+export const post13 = oc
   .route({
     description: 'Create MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -586,15 +541,15 @@ export const put = oc
   .output(zPutAppsByAppIdServerResponse)
 
 export const server = {
-  get: get6,
-  post: post14,
+  get: get5,
+  post: post13,
   put,
 }
 
 /**
  * Reset access token for application site
  */
-export const post15 = oc
+export const post14 = oc
   .route({
     description: 'Reset access token for application site',
     inputStructure: 'detailed',
@@ -607,13 +562,13 @@ export const post15 = oc
   .output(zPostAppsByAppIdSiteAccessTokenResetResponse)
 
 export const accessTokenReset = {
-  post: post15,
+  post: post14,
 }
 
 /**
  * Update application site configuration
  */
-export const post16 = oc
+export const post15 = oc
   .route({
     description: 'Update application site configuration',
     inputStructure: 'detailed',
@@ -626,14 +581,14 @@ export const post16 = oc
   .output(zPostAppsByAppIdSiteResponse)
 
 export const site = {
-  post: post16,
+  post: post15,
   accessTokenReset,
 }
 
 /**
  * Enable or disable app site
  */
-export const post17 = oc
+export const post16 = oc
   .route({
     description: 'Enable or disable app site',
     inputStructure: 'detailed',
@@ -646,13 +601,13 @@ export const post17 = oc
   .output(zPostAppsByAppIdSiteEnableResponse)
 
 export const siteEnable = {
-  post: post17,
+  post: post16,
 }
 
 /**
  * Enable or disable a trigger source
  */
-export const post18 = oc
+export const post17 = oc
   .route({
     description: 'Enable or disable a trigger source',
     inputStructure: 'detailed',
@@ -670,10 +625,10 @@ export const post18 = oc
   .output(zPostAppsByAppIdTriggerEnableResponse)
 
 export const triggerEnable = {
-  post: post18,
+  post: post17,
 }
 
-export const post19 = oc
+export const post18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -690,13 +645,13 @@ export const post19 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureResponse)
 
 export const recapture2 = {
-  post: post19,
+  post: post18,
 }
 
 /**
  * Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)
  */
-export const post20 = oc
+export const post19 = oc
   .route({
     description:
       'Two-step re-authorize step 2: consume preview_token → UPDATE the same binding row (binding_id unchanged, revoked_* cleared, item/effective refreshed)',
@@ -715,13 +670,13 @@ export const post20 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecaptureConfirmResponse)
 
 export const recaptureConfirm2 = {
-  post: post20,
+  post: post19,
 }
 
 /**
  * Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit
  */
-export const post21 = oc
+export const post20 = oc
   .route({
     description:
       'Two-step re-authorize step 1: probe (forward cookies / exchange) without writing PG; stash capture in Redis 5 min under preview_token, so dialog can show real natural TTL before commit',
@@ -735,10 +690,10 @@ export const post21 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRecapturePreviewResponse)
 
 export const recapturePreview2 = {
-  post: post21,
+  post: post20,
 }
 
-export const post22 = oc
+export const post21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -750,7 +705,7 @@ export const post22 = oc
   .output(zPostAppsByAppIdTriggerLoginBindingsByBindingIdRevokeResponse)
 
 export const revoke2 = {
-  post: post22,
+  post: post21,
 }
 
 export const delete2 = oc
@@ -764,7 +719,7 @@ export const delete2 = oc
   .input(z.object({ params: zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdPath }))
   .output(zDeleteAppsByAppIdTriggerLoginBindingsByBindingIdResponse)
 
-export const get7 = oc
+export const get6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -777,7 +732,7 @@ export const get7 = oc
 
 export const byBindingId2 = {
   delete: delete2,
-  get: get7,
+  get: get6,
   recapture: recapture2,
   recaptureConfirm: recaptureConfirm2,
   recapturePreview: recapturePreview2,
@@ -832,7 +787,7 @@ export const byTriggerId = {
 /**
  * Bind an existing plugin subscription to the application as a trigger
  */
-export const post23 = oc
+export const post22 = oc
   .route({
     description: 'Bind an existing plugin subscription to the application as a trigger',
     inputStructure: 'detailed',
@@ -851,7 +806,7 @@ export const post23 = oc
   .output(zPostAppsByAppIdTriggersPluginResponse)
 
 export const plugin = {
-  post: post23,
+  post: post22,
   byTriggerId,
 }
 
@@ -899,7 +854,7 @@ export const byScheduleId = {
 /**
  * Create a schedule trigger for an application
  */
-export const post24 = oc
+export const post23 = oc
   .route({
     description: 'Create a schedule trigger for an application',
     inputStructure: 'detailed',
@@ -918,7 +873,7 @@ export const post24 = oc
   .output(zPostAppsByAppIdTriggersScheduleResponse)
 
 export const schedule = {
-  post: post24,
+  post: post23,
   byScheduleId,
 }
 
@@ -966,7 +921,7 @@ export const byWebhookId = {
 /**
  * Generate a webhook URL for an application
  */
-export const post25 = oc
+export const post24 = oc
   .route({
     description: 'Generate a webhook URL for an application',
     inputStructure: 'detailed',
@@ -980,14 +935,14 @@ export const post25 = oc
   .output(zPostAppsByAppIdTriggersWebhookResponse)
 
 export const webhook = {
-  post: post25,
+  post: post24,
   byWebhookId,
 }
 
 /**
  * List login-binding eligibility rows for one trigger
  */
-export const get8 = oc
+export const get7 = oc
   .route({
     description: 'List login-binding eligibility rows for one trigger',
     inputStructure: 'detailed',
@@ -1000,13 +955,13 @@ export const get8 = oc
   .output(zGetAppsByAppIdTriggersByTriggerIdLoginBindingEligibilityResponse)
 
 export const loginBindingEligibility = {
-  get: get8,
+  get: get7,
 }
 
 /**
  * Two-step authorize step 2: consume preview_token → persist binding to PG
  */
-export const post26 = oc
+export const post25 = oc
   .route({
     description: 'Two-step authorize step 2: consume preview_token → persist binding to PG',
     inputStructure: 'detailed',
@@ -1024,13 +979,13 @@ export const post26 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsConfirmResponse)
 
 export const confirm2 = {
-  post: post26,
+  post: post25,
 }
 
 /**
  * Two-step authorize step 1: capture → Redis short TTL, returns preview_token
  */
-export const post27 = oc
+export const post26 = oc
   .route({
     description: 'Two-step authorize step 1: capture → Redis short TTL, returns preview_token',
     inputStructure: 'detailed',
@@ -1048,13 +1003,13 @@ export const post27 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse)
 
 export const preview2 = {
-  post: post27,
+  post: post26,
 }
 
 /**
  * List bindings owned by one trigger
  */
-export const get9 = oc
+export const get8 = oc
   .route({
     description: 'List bindings owned by one trigger',
     inputStructure: 'detailed',
@@ -1069,7 +1024,7 @@ export const get9 = oc
 /**
  * Capture a new login binding (forward | exchange)
  */
-export const post28 = oc
+export const post27 = oc
   .route({
     description: 'Capture a new login binding (forward | exchange)',
     inputStructure: 'detailed',
@@ -1087,8 +1042,8 @@ export const post28 = oc
   .output(zPostAppsByAppIdTriggersByTriggerIdLoginBindingsResponse)
 
 export const loginBindings = {
-  get: get9,
-  post: post28,
+  get: get8,
+  post: post27,
   confirm: confirm2,
   preview: preview2,
 }
@@ -1101,7 +1056,7 @@ export const byTriggerId2 = {
 /**
  * List all trigger sources for an application
  */
-export const get10 = oc
+export const get9 = oc
   .route({
     description: 'List all trigger sources for an application',
     inputStructure: 'detailed',
@@ -1114,11 +1069,76 @@ export const get10 = oc
   .output(zGetAppsByAppIdTriggersResponse)
 
 export const triggers2 = {
-  get: get10,
+  get: get9,
   plugin,
   schedule,
   webhook,
   byTriggerId: byTriggerId2,
+}
+
+/**
+ * Search tenant members as whitelist candidates
+ */
+export const get10 = oc
+  .route({
+    description: 'Search tenant members as whitelist candidates',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAppsByAppIdWebappAccessControlCandidates',
+    path: '/apps/{app_id}/webapp-access-control/candidates',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetAppsByAppIdWebappAccessControlCandidatesPath,
+      query: zGetAppsByAppIdWebappAccessControlCandidatesQuery.optional(),
+    }),
+  )
+  .output(zGetAppsByAppIdWebappAccessControlCandidatesResponse)
+
+export const candidates = {
+  get: get10,
+}
+
+/**
+ * List whitelisted accounts for a private web app
+ */
+export const get11 = oc
+  .route({
+    description: 'List whitelisted accounts for a private web app',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAppsByAppIdWebappAccessControl',
+    path: '/apps/{app_id}/webapp-access-control',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAppsByAppIdWebappAccessControlPath }))
+  .output(zGetAppsByAppIdWebappAccessControlResponse)
+
+/**
+ * Replace the whitelist of a private web app
+ */
+export const put5 = oc
+  .route({
+    description: 'Replace the whitelist of a private web app',
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putAppsByAppIdWebappAccessControl',
+    path: '/apps/{app_id}/webapp-access-control',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutAppsByAppIdWebappAccessControlBody,
+      params: zPutAppsByAppIdWebappAccessControlPath,
+    }),
+  )
+  .output(zPutAppsByAppIdWebappAccessControlResponse)
+
+export const webappAccessControl = {
+  get: get11,
+  put: put5,
+  candidates,
 }
 
 /**
@@ -1145,7 +1165,7 @@ export const delete6 = oc
  *
  * Get application details
  */
-export const get11 = oc
+export const get12 = oc
   .route({
     description: 'Get application details',
     inputStructure: 'detailed',
@@ -1163,7 +1183,7 @@ export const get11 = oc
  *
  * Update application details
  */
-export const put5 = oc
+export const put6 = oc
   .route({
     description: 'Update application details',
     inputStructure: 'detailed',
@@ -1178,11 +1198,9 @@ export const put5 = oc
 
 export const byAppId = {
   delete: delete6,
-  get: get11,
-  put: put5,
+  get: get12,
+  put: put6,
   apiEnable,
-  copy,
-  export: export_,
   icon,
   name,
   offlineLoginBindings,
@@ -1192,6 +1210,7 @@ export const byAppId = {
   triggerEnable,
   triggerLoginBindings,
   triggers: triggers2,
+  webappAccessControl,
 }
 
 /**
@@ -1226,7 +1245,7 @@ export const byApiKeyId = {
  * 默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只
  * ``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。
  */
-export const get12 = oc
+export const get13 = oc
   .route({
     description:
       'Get API keys for an app, optionally filtered by token type\n5: ``?type=`` 过滤)。\n\n默认只 ``app-``(API Key 弹窗);``?type=offline_login_binding`` 只\n``olb-``(远程通路弹窗)。两套密钥在 GET 面分区,DELETE 仍同时覆盖 (决策 5)。',
@@ -1250,7 +1269,7 @@ export const get12 = oc
  *
  * Create a new API key for an app
  */
-export const post29 = oc
+export const post28 = oc
   .route({
     description: 'Create a new API key for an app',
     inputStructure: 'detailed',
@@ -1268,8 +1287,8 @@ export const post29 = oc
   .output(zPostAppsByResourceIdApiKeysResponse)
 
 export const apiKeys = {
-  get: get12,
-  post: post29,
+  get: get13,
+  post: post28,
   byApiKeyId,
 }
 
@@ -1280,7 +1299,7 @@ export const byResourceId = {
 /**
  * Refresh MCP server configuration and regenerate server code
  */
-export const get13 = oc
+export const get14 = oc
   .route({
     description: 'Refresh MCP server configuration and regenerate server code',
     inputStructure: 'detailed',
@@ -1293,7 +1312,7 @@ export const get13 = oc
   .output(zGetAppsByServerIdServerRefreshResponse)
 
 export const refresh = {
-  get: get13,
+  get: get14,
 }
 
 export const server2 = {
@@ -1309,7 +1328,7 @@ export const byServerId = {
  *
  * Get list of applications with pagination and filtering
  */
-export const get14 = oc
+export const get15 = oc
   .route({
     description: 'Get list of applications with pagination and filtering',
     inputStructure: 'detailed',
@@ -1327,7 +1346,7 @@ export const get14 = oc
  *
  * Create a new application
  */
-export const post30 = oc
+export const post29 = oc
   .route({
     description: 'Create a new application',
     inputStructure: 'detailed',
@@ -1342,8 +1361,8 @@ export const post30 = oc
   .output(zPostAppsResponse)
 
 export const apps = {
-  get: get14,
-  post: post30,
+  get: get15,
+  post: post29,
   recent,
   byAppId,
   byResourceId,

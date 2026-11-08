@@ -55,5 +55,9 @@
   "humanInput.sorry": "Oprostite!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Hvala!",
-  "login.backToHome": "Nazaj na začetno stran"
+  "login.backToHome": "Nazaj na začetno stran",
+  "webapp-auth.loginRequiredTitle": "Prijava je obvezna",
+  "webapp-auth.loginRequiredDesc": "Ta aplikacija je zasebna. Za nadaljevanje se prijavite z JD SSO.",
+  "webapp-auth.accessDenied": "Prijavljeni ste, vendar nimate dostopa do te aplikacije. Prosite lastnika aplikacije, naj vas doda na beli seznam.",
+  "webapp-auth.accessDeniedAcknowledge": "Razumem, poskusi znova"
 }

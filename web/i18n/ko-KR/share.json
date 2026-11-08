@@ -55,5 +55,9 @@
   "humanInput.sorry": "죄송합니다!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "감사합니다!",
-  "login.backToHome": "홈으로 돌아가기"
+  "login.backToHome": "홈으로 돌아가기",
+  "webapp-auth.loginRequiredTitle": "로그인이 필요합니다",
+  "webapp-auth.loginRequiredDesc": "이 앱은 비공개입니다. 계속하려면 JD SSO로 로그인하세요.",
+  "webapp-auth.accessDenied": "로그인했지만 이 앱에 대한 액세스 권한이 없습니다. 앱 소유자에게 화이트리스트 추가를 요청하세요.",
+  "webapp-auth.accessDeniedAcknowledge": "확인 후 다시 시도"
 }

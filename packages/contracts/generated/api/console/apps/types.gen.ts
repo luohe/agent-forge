@@ -22,7 +22,6 @@ export type CreateAppPayload = {
 }
 
 export type AppDetailWithSite = {
-  access_mode?: string | null
   api_base_url?: string | null
   app_id?: string | null
   bound_agent_id?: string | null
@@ -49,7 +48,6 @@ export type AppDetailWithSite = {
   updated_at?: number | null
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
-  workflow?: WorkflowPartial | null
 }
 
 export type RecentAppListResponse = {
@@ -71,7 +69,6 @@ export type AppApiStatusPayload = {
 }
 
 export type AppDetail = {
-  access_mode?: string | null
   created_at?: number | null
   created_by?: string | null
   description?: string | null
@@ -90,30 +87,6 @@ export type AppDetail = {
   updated_at?: number | null
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
-  workflow?: WorkflowPartial | null
-}
-
-export type CopyAppPayload = {
-  description?: string | null
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: IconType | null
-  name?: string | null
-}
-
-export type AppImportResponse = {
-  app_id?: string | null
-  app_mode?: string | null
-  current_dsl_version: string
-  error?: string
-  id: string
-  imported_dsl_version?: string
-  status: ImportStatus
-  warnings?: Array<DslImportWarning>
-}
-
-export type AppExportResponse = {
-  data: string
 }
 
 export type AppIconPayload = {
@@ -190,6 +163,7 @@ export type McpServerUpdatePayload = {
 }
 
 export type AppSiteUpdatePayload = {
+  access_mode?: string | null
   chat_color_theme?: string | null
   chat_color_theme_inverted?: boolean | null
   copyright?: string | null
@@ -198,6 +172,7 @@ export type AppSiteUpdatePayload = {
   customize_token_strategy?: 'allow' | 'must' | 'not_allow' | null
   default_language?: string | null
   description?: string | null
+  enable_sso?: boolean | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
@@ -210,6 +185,7 @@ export type AppSiteUpdatePayload = {
 }
 
 export type AppSiteResponse = {
+  access_mode: string
   app_id: string
   code?: string | null
   copyright?: string | null
@@ -218,6 +194,7 @@ export type AppSiteResponse = {
   customize_token_strategy: string
   default_language: string
   description?: string | null
+  enable_sso: boolean
   icon?: string | null
   icon_background?: string | null
   input_placeholder?: string | null
@@ -349,6 +326,18 @@ export type TriggerLoginBindingPreviewPayload = {
   tool_id: string
 }
 
+export type WebAppAccessMemberListResponse = {
+  members: Array<WebAppAccessMember>
+}
+
+export type WebAppAccessControlUpdatePayload = {
+  account_ids?: Array<string>
+}
+
+export type SimpleResultResponse = {
+  result: string
+}
+
 export type ApiKeyList = {
   data: Array<ApiKeyItem>
 }
@@ -368,7 +357,6 @@ export type ApiKeyItem = {
 }
 
 export type AppPartial = {
-  access_mode?: string | null
   app_id?: string | null
   author_name?: string | null
   bound_agent_id?: string | null
@@ -376,7 +364,6 @@ export type AppPartial = {
   created_at?: number | null
   created_by?: string | null
   description?: string | null
-  has_draft_trigger?: boolean | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
@@ -393,7 +380,6 @@ export type AppPartial = {
   updated_at?: number | null
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
-  workflow?: WorkflowPartial | null
 }
 
 export type IconType = 'emoji' | 'image' | 'link'
@@ -425,13 +411,13 @@ export type AppModelConfigResponse = {
   speech_to_text?: unknown | null
   suggested_questions?: unknown | null
   suggested_questions_after_answer?: unknown | null
-  text_to_speech?: unknown | null
   updated_at?: number | null
   updated_by?: string | null
   user_input_form?: unknown | null
 }
 
 export type AppDetailSiteResponse = {
+  access_mode?: string
   access_token?: string | null
   app_base_url?: string | null
   chat_color_theme?: string | null
@@ -445,6 +431,7 @@ export type AppDetailSiteResponse = {
   customize_token_strategy?: string | null
   default_language?: string | null
   description?: string | null
+  enable_sso?: boolean
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | IconType | null
@@ -465,14 +452,6 @@ export type Tag = {
   type: string
 }
 
-export type WorkflowPartial = {
-  created_at?: number | null
-  created_by?: string | null
-  id: string
-  updated_at?: number | null
-  updated_by?: string | null
-}
-
 export type RecentAppResponse = {
   author_name?: string | null
   icon?: string | null
@@ -487,17 +466,6 @@ export type RecentAppResponse = {
   updated_at: number
 }
 
-export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
-
-export type DslImportWarning = {
-  code: string
-  details?: {
-    [key: string]: unknown
-  }
-  message: string
-  path: string
-}
-
 export type AppMcpServerStatus = 'active' | 'inactive' | 'normal'
 
 export type AppTriggerStatus = 'disabled' | 'enabled' | 'rate_limited' | 'unauthorized'
@@ -507,6 +475,13 @@ export type VisualConfig = {
   on_minute?: number | null
   time?: string | null
   weekdays?: Array<string> | null
+}
+
+export type WebAppAccessMember = {
+  avatar?: string | null
+  email: string
+  id: string
+  name: string
 }
 
 export type ModelConfigPartial = {
@@ -527,7 +502,6 @@ export type AppPaginationWritable = {
 }
 
 export type AppDetailWithSiteWritable = {
-  access_mode?: string | null
   api_base_url?: string | null
   app_id?: string | null
   bound_agent_id?: string | null
@@ -553,7 +527,6 @@ export type AppDetailWithSiteWritable = {
   updated_at?: number | null
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
-  workflow?: WorkflowPartial | null
 }
 
 export type RecentAppListResponseWritable = {
@@ -561,7 +534,6 @@ export type RecentAppListResponseWritable = {
 }
 
 export type AppPartialWritable = {
-  access_mode?: string | null
   app_id?: string | null
   author_name?: string | null
   bound_agent_id?: string | null
@@ -569,7 +541,6 @@ export type AppPartialWritable = {
   created_at?: number | null
   created_by?: string | null
   description?: string | null
-  has_draft_trigger?: boolean | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
@@ -585,10 +556,10 @@ export type AppPartialWritable = {
   updated_at?: number | null
   updated_by?: string | null
   use_icon_as_answer_icon?: boolean | null
-  workflow?: WorkflowPartial | null
 }
 
 export type AppDetailSiteResponseWritable = {
+  access_mode?: string
   access_token?: string | null
   app_base_url?: string | null
   chat_color_theme?: string | null
@@ -602,6 +573,7 @@ export type AppDetailSiteResponseWritable = {
   customize_token_strategy?: string | null
   default_language?: string | null
   description?: string | null
+  enable_sso?: boolean
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | IconType | null
@@ -764,50 +736,6 @@ export type PostAppsByAppIdApiEnableResponses = {
 
 export type PostAppsByAppIdApiEnableResponse =
   PostAppsByAppIdApiEnableResponses[keyof PostAppsByAppIdApiEnableResponses]
-
-export type PostAppsByAppIdCopyData = {
-  body: CopyAppPayload
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/copy'
-}
-
-export type PostAppsByAppIdCopyErrors = {
-  403: unknown
-}
-
-export type PostAppsByAppIdCopyResponses = {
-  201: AppDetailWithSite
-  202: AppImportResponse
-}
-
-export type PostAppsByAppIdCopyResponse =
-  PostAppsByAppIdCopyResponses[keyof PostAppsByAppIdCopyResponses]
-
-export type GetAppsByAppIdExportData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    include_secret?: boolean
-    workflow_id?: string
-  }
-  url: '/apps/{app_id}/export'
-}
-
-export type GetAppsByAppIdExportErrors = {
-  403: unknown
-}
-
-export type GetAppsByAppIdExportResponses = {
-  200: AppExportResponse
-}
-
-export type GetAppsByAppIdExportResponse =
-  GetAppsByAppIdExportResponses[keyof GetAppsByAppIdExportResponses]
 
 export type PostAppsByAppIdIconData = {
   body: AppIconPayload
@@ -1627,6 +1555,56 @@ export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponses = {
 
 export type PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponse =
   PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponses[keyof PostAppsByAppIdTriggersByTriggerIdLoginBindingsPreviewResponses]
+
+export type GetAppsByAppIdWebappAccessControlData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access-control'
+}
+
+export type GetAppsByAppIdWebappAccessControlResponses = {
+  200: WebAppAccessMemberListResponse
+}
+
+export type GetAppsByAppIdWebappAccessControlResponse =
+  GetAppsByAppIdWebappAccessControlResponses[keyof GetAppsByAppIdWebappAccessControlResponses]
+
+export type PutAppsByAppIdWebappAccessControlData = {
+  body: WebAppAccessControlUpdatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access-control'
+}
+
+export type PutAppsByAppIdWebappAccessControlResponses = {
+  200: SimpleResultResponse
+}
+
+export type PutAppsByAppIdWebappAccessControlResponse =
+  PutAppsByAppIdWebappAccessControlResponses[keyof PutAppsByAppIdWebappAccessControlResponses]
+
+export type GetAppsByAppIdWebappAccessControlCandidatesData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: {
+    keyword?: string
+  }
+  url: '/apps/{app_id}/webapp-access-control/candidates'
+}
+
+export type GetAppsByAppIdWebappAccessControlCandidatesResponses = {
+  200: WebAppAccessMemberListResponse
+}
+
+export type GetAppsByAppIdWebappAccessControlCandidatesResponse =
+  GetAppsByAppIdWebappAccessControlCandidatesResponses[keyof GetAppsByAppIdWebappAccessControlCandidatesResponses]
 
 export type GetAppsByResourceIdApiKeysData = {
   body?: never

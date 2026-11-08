@@ -55,5 +55,9 @@
   "humanInput.sorry": "Entschuldigung!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Danke!",
-  "login.backToHome": "Zurück zur Startseite"
+  "login.backToHome": "Zurück zur Startseite",
+  "webapp-auth.loginRequiredTitle": "Anmeldung erforderlich",
+  "webapp-auth.loginRequiredDesc": "Diese App ist privat. Melden Sie sich mit JD SSO an, um fortzufahren.",
+  "webapp-auth.accessDenied": "Sie sind angemeldet, haben aber keinen Zugriff auf diese App. Bitten Sie den App-Besitzer, Sie zur Whitelist hinzuzufügen.",
+  "webapp-auth.accessDeniedAcknowledge": "Verstanden, erneut versuchen"
 }

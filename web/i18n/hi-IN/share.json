@@ -55,5 +55,9 @@
   "humanInput.sorry": "क्षमा करें!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "धन्यवाद!",
-  "login.backToHome": "होम पर वापस"
+  "login.backToHome": "होम पर वापस",
+  "webapp-auth.loginRequiredTitle": "साइन इन आवश्यक है",
+  "webapp-auth.loginRequiredDesc": "यह ऐप निजी है। जारी रखने के लिए JD SSO से साइन इन करें।",
+  "webapp-auth.accessDenied": "आपने साइन इन किया है, लेकिन इस ऐप तक आपकी पहुंच नहीं है। ऐप के मालिक से आपको श्वेतसूची में जोड़ने का अनुरोध करें।",
+  "webapp-auth.accessDeniedAcknowledge": "समझ गया, पुनः प्रयास करें"
 }

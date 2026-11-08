@@ -21,9 +21,12 @@ from . import (
     app,
     feature,
     files,
+    forgot_password,
+    login,
     passport,
     remote_files,
     site,
+    sso,
 )
 
 api.add_namespace(web_ns)
@@ -32,11 +35,15 @@ __all__ = [
     "agent_sessions",
     "agent_workspace",
     "api",
+    "app",
     "bp",
     "feature",
     "files",
+    "forgot_password",
+    "login",
     "passport",
     "remote_files",
     "site",
+    "sso",
     "web_ns",
 ]

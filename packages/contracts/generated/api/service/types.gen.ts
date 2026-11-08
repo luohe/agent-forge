@@ -28,8 +28,6 @@ export type AppMetaResponse = {
   }
 }
 
-export type AudioBinaryResponse = Blob | File
-
 export type AudioTranscriptResponse = {
   text: string
 }
@@ -740,7 +738,6 @@ export type Parameters = {
   suggested_questions: Array<string>
   suggested_questions_after_answer: JsonObject
   system_parameters: SystemParameters
-  text_to_speech: JsonObject
   user_input_form: Array<JsonObject>
 }
 
@@ -971,21 +968,6 @@ export type TagUnbindingPayload =
 export type TagUpdatePayload = {
   name: string
   tag_id: string
-}
-
-export type TextToAudioPayload = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  voice?: string | null
-}
-
-export type TextToAudioPayloadWithUser = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  user?: string
-  voice?: string | null
 }
 
 export type UrlResponse = {
@@ -2331,28 +2313,6 @@ export type GetSiteResponses = {
 }
 
 export type GetSiteResponse = GetSiteResponses[keyof GetSiteResponses]
-
-export type PostTextToAudioData = {
-  body: TextToAudioPayloadWithUser
-  path?: never
-  query?: never
-  url: '/text-to-audio'
-}
-
-export type PostTextToAudioErrors = {
-  400: Blob | File
-  401: Blob | File
-  403: Blob | File
-  500: Blob | File
-}
-
-export type PostTextToAudioError = PostTextToAudioErrors[keyof PostTextToAudioErrors]
-
-export type PostTextToAudioResponses = {
-  200: Blob | File
-}
-
-export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]
 
 export type GetWorkspacesCurrentModelsModelTypesByModelTypeData = {
   body?: never

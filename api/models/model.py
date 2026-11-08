@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import json
-import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
-from decimal import Decimal
 from enum import StrEnum, auto
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast, override
@@ -14,19 +12,15 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
-from sqlalchemy import BigInteger, Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
+from sqlalchemy import BigInteger, Float, String, exists, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from core.tools.signature import sign_tool_file
 from extensions.storage.storage_type import StorageType
-from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
-from graphon.file import helpers as file_helpers
 from libs.helper import generate_string  # type: ignore[import-not-found]
 from libs.url_utils import normalize_api_base_url
 from libs.uuid_utils import uuidv7
-from models.utils.file_input_compat import build_file_from_input_mapping
 
 from .account import Account, Tenant
 from .base import Base, TypeBase
@@ -1067,6 +1061,9 @@ class Site(Base):
         sa.DateTime, nullable=False, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
     code = mapped_column(String(255))
+    # webapp 访问鉴权(本地化,决策 3): access_mode ∈ {public, private, private_all, sso_verified}
+    access_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default=sa.text("'public'"))
+    enable_sso: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("false"))
 
     @property
     def custom_disclaimer(self):
@@ -1090,6 +1087,23 @@ class Site(Base):
     @property
     def app_base_url(self):
         return dify_config.APP_WEB_URL or request.url_root.rstrip("/")
+
+
+class WebAppAccessControl(Base):
+    """指定成员白名单(决策 4):本地无群组概念,subject 恒为 account 级。"""
+
+    __tablename__ = "webapp_access_controls"
+    __table_args__ = (
+        sa.PrimaryKeyConstraint("id", name="webapp_access_control_pkey"),
+        sa.UniqueConstraint("app_id", "account_id", name="webapp_access_control_app_account_uniq"),
+        sa.Index("webapp_access_control_app_id_idx", "app_id"),
+    )
+
+    id = mapped_column(StringUUID, default=lambda: str(uuid4()))
+    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    account_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    created_by = mapped_column(StringUUID, nullable=True)
+    created_at = mapped_column(sa.DateTime, nullable=False, server_default=func.current_timestamp())
 
 
 class ApiToken(Base):  # bug: this uses setattr so idk the field.

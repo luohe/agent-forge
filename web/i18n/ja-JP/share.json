@@ -55,5 +55,9 @@
   "humanInput.sorry": "申し訳ございません!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "ありがとうございます!",
-  "login.backToHome": "ホームに戻る"
+  "login.backToHome": "ホームに戻る",
+  "webapp-auth.loginRequiredTitle": "サインインが必要です",
+  "webapp-auth.loginRequiredDesc": "このアプリはプライベートです。続行するには JD SSO でサインインしてください。",
+  "webapp-auth.accessDenied": "サインインしていますが、このアプリへのアクセス権がありません。アプリの所有者にホワイトリストへの追加を依頼してください。",
+  "webapp-auth.accessDeniedAcknowledge": "確認して再試行"
 }

@@ -55,5 +55,9 @@
   "humanInput.sorry": "Sorry!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "Thanks!",
-  "login.backToHome": "Back to Home"
+  "login.backToHome": "Back to Home",
+  "webapp-auth.loginRequiredTitle": "Inloggen vereist",
+  "webapp-auth.loginRequiredDesc": "Deze app is privé. Log in met JD SSO om door te gaan.",
+  "webapp-auth.accessDenied": "Je bent ingelogd, maar je hebt geen toegang tot deze app. Vraag de app-eigenaar om je aan de whitelist toe te voegen.",
+  "webapp-auth.accessDeniedAcknowledge": "Begrepen, opnieuw proberen"
 }

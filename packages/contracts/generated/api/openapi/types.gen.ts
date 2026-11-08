@@ -43,27 +43,6 @@ export type AppDescribeResponse = {
   } | null
 }
 
-export type AppDslExportQuery = {
-  include_secret?: boolean
-  workflow_id?: string | null
-}
-
-export type AppDslExportResponse = {
-  data: string
-}
-
-export type AppDslImportPayload = {
-  app_id?: string | null
-  description?: string | null
-  icon?: string | null
-  icon_background?: string | null
-  icon_type?: string | null
-  mode: 'yaml-content' | 'yaml-url'
-  name?: string | null
-  yaml_content?: string | null
-  yaml_url?: string | null
-}
-
 export type AppInfo = {
   description?: string | null
   id: string
@@ -121,10 +100,6 @@ export type AppRunRequest = {
   workspace_id?: string | null
 }
 
-export type CheckDependenciesResult = {
-  leaked_dependencies?: Array<PluginDependency>
-}
-
 export type DeviceCodeRequest = {
   client_id: string
   device_label: string
@@ -173,15 +148,6 @@ export type DeviceTokenResponse = {
   workspaces?: Array<WorkspacePayload>
 }
 
-export type DslImportWarning = {
-  code: string
-  details?: {
-    [key: string]: unknown
-  }
-  message: string
-  path: string
-}
-
 export type ErrorBody = {
   code: string
   details?: Array<ErrorDetail> | null
@@ -220,13 +186,6 @@ export type FormSubmitResponse = {
   [key: string]: never
 }
 
-export type Github = {
-  github_plugin_unique_identifier: string
-  package: string
-  repo: string
-  version: string
-}
-
 export type HealthResponse = {
   ok: boolean
 }
@@ -243,25 +202,6 @@ export type HumanInputFormDefinitionResponse = {
   user_actions?: Array<{
     [key: string]: unknown
   }>
-}
-
-export type Import = {
-  app_id?: string | null
-  app_mode?: string | null
-  current_dsl_version?: string
-  error?: string
-  id: string
-  imported_dsl_version?: string
-  permission_keys?: Array<string>
-  status: ImportStatus
-  warnings?: Array<DslImportWarning>
-}
-
-export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
-
-export type Marketplace = {
-  marketplace_plugin_unique_identifier: string
-  version?: string | null
 }
 
 export type MemberActionResponse = {
@@ -350,34 +290,6 @@ export type OpenApiErrorCode =
   | 'unsupported_media_type'
   | 'upgrade_required'
 
-export type Package = {
-  plugin_unique_identifier: string
-  version?: string | null
-}
-
-export type PermittedExternalAppsListQuery = {
-  limit?: number
-  mode?: SupportedAppType | null
-  name?: string | null
-  page?: number
-}
-
-export type PermittedExternalAppsListResponse = {
-  data: Array<AppListRow>
-  has_more: boolean
-  limit: number
-  page: number
-  total: number
-}
-
-export type PluginDependency = {
-  current_identifier?: string | null
-  type: PluginDependencyType
-  value: Github | Marketplace | Package
-}
-
-export type PluginDependencyType = 'github' | 'marketplace' | 'package'
-
 export type RevokeResponse = {
   status: string
 }
@@ -424,21 +336,6 @@ export type UsageInfo = {
   completion_tokens?: number
   prompt_tokens?: number
   total_tokens?: number
-}
-
-export type WorkflowRunData = {
-  created_at?: number | null
-  elapsed_time?: number | null
-  error?: string | null
-  finished_at?: number | null
-  id: string
-  outputs?: {
-    [key: string]: unknown
-  }
-  status: string
-  total_steps?: number | null
-  total_tokens?: number | null
-  workflow_id: string
 }
 
 export type WorkspaceDetailResponse = {
@@ -643,54 +540,6 @@ export type GetAppsByAppIdResponses = {
 
 export type GetAppsByAppIdResponse = GetAppsByAppIdResponses[keyof GetAppsByAppIdResponses]
 
-export type GetAppsByAppIdDependenciesCheckData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/dependencies:check'
-}
-
-export type GetAppsByAppIdDependenciesCheckErrors = {
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdDependenciesCheckError =
-  GetAppsByAppIdDependenciesCheckErrors[keyof GetAppsByAppIdDependenciesCheckErrors]
-
-export type GetAppsByAppIdDependenciesCheckResponses = {
-  200: CheckDependenciesResult
-}
-
-export type GetAppsByAppIdDependenciesCheckResponse =
-  GetAppsByAppIdDependenciesCheckResponses[keyof GetAppsByAppIdDependenciesCheckResponses]
-
-export type GetAppsByAppIdDslData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    include_secret?: boolean
-    workflow_id?: string
-  }
-  url: '/apps/{app_id}/dsl'
-}
-
-export type GetAppsByAppIdDslErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetAppsByAppIdDslError = GetAppsByAppIdDslErrors[keyof GetAppsByAppIdDslErrors]
-
-export type GetAppsByAppIdDslResponses = {
-  200: AppDslExportResponse
-}
-
-export type GetAppsByAppIdDslResponse = GetAppsByAppIdDslResponses[keyof GetAppsByAppIdDslResponses]
-
 export type PostAppsByAppIdFilesData = {
   body?: never
   path: {
@@ -716,52 +565,6 @@ export type PostAppsByAppIdFilesResponses = {
 
 export type PostAppsByAppIdFilesResponse =
   PostAppsByAppIdFilesResponses[keyof PostAppsByAppIdFilesResponses]
-
-export type PostAppsByAppIdTasksByTaskIdStopData = {
-  body?: never
-  path: {
-    app_id: string
-    task_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/tasks/{task_id}:stop'
-}
-
-export type PostAppsByAppIdTasksByTaskIdStopErrors = {
-  default: ErrorBody
-}
-
-export type PostAppsByAppIdTasksByTaskIdStopError =
-  PostAppsByAppIdTasksByTaskIdStopErrors[keyof PostAppsByAppIdTasksByTaskIdStopErrors]
-
-export type PostAppsByAppIdTasksByTaskIdStopResponses = {
-  200: TaskStopResponse
-}
-
-export type PostAppsByAppIdTasksByTaskIdStopResponse =
-  PostAppsByAppIdTasksByTaskIdStopResponses[keyof PostAppsByAppIdTasksByTaskIdStopResponses]
-
-export type PostAppsByAppIdRunData = {
-  body: AppRunRequest
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}:run'
-}
-
-export type PostAppsByAppIdRunErrors = {
-  422: ErrorBody
-}
-
-export type PostAppsByAppIdRunError = PostAppsByAppIdRunErrors[keyof PostAppsByAppIdRunErrors]
-
-export type PostAppsByAppIdRunResponses = {
-  200: EventStreamResponse
-}
-
-export type PostAppsByAppIdRunResponse =
-  PostAppsByAppIdRunResponses[keyof PostAppsByAppIdRunResponses]
 
 export type PostOauthDeviceApproveData = {
   body: DeviceMutateRequest
@@ -835,59 +638,6 @@ export type PostOauthDeviceTokenResponses = {
 export type PostOauthDeviceTokenResponse =
   PostOauthDeviceTokenResponses[keyof PostOauthDeviceTokenResponses]
 
-export type GetPermittedExternalAppsData = {
-  body?: never
-  path?: never
-  query?: {
-    limit?: number
-    mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
-    name?: string
-    page?: number
-  }
-  url: '/permitted-external-apps'
-}
-
-export type GetPermittedExternalAppsErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsError =
-  GetPermittedExternalAppsErrors[keyof GetPermittedExternalAppsErrors]
-
-export type GetPermittedExternalAppsResponses = {
-  200: PermittedExternalAppsListResponse
-}
-
-export type GetPermittedExternalAppsResponse =
-  GetPermittedExternalAppsResponses[keyof GetPermittedExternalAppsResponses]
-
-export type GetPermittedExternalAppsByAppIdData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    fields?: string
-  }
-  url: '/permitted-external-apps/{app_id}'
-}
-
-export type GetPermittedExternalAppsByAppIdErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsByAppIdError =
-  GetPermittedExternalAppsByAppIdErrors[keyof GetPermittedExternalAppsByAppIdErrors]
-
-export type GetPermittedExternalAppsByAppIdResponses = {
-  200: AppDescribeResponse
-}
-
-export type GetPermittedExternalAppsByAppIdResponse =
-  GetPermittedExternalAppsByAppIdResponses[keyof GetPermittedExternalAppsByAppIdResponses]
-
 export type GetWorkspacesData = {
   body?: never
   path?: never
@@ -929,57 +679,6 @@ export type GetWorkspacesByWorkspaceIdResponses = {
 
 export type GetWorkspacesByWorkspaceIdResponse =
   GetWorkspacesByWorkspaceIdResponses[keyof GetWorkspacesByWorkspaceIdResponses]
-
-export type PostWorkspacesByWorkspaceIdAppsImportsData = {
-  body: AppDslImportPayload
-  path: {
-    workspace_id: string
-  }
-  query?: never
-  url: '/workspaces/{workspace_id}/apps/imports'
-}
-
-export type PostWorkspacesByWorkspaceIdAppsImportsErrors = {
-  400: Import
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PostWorkspacesByWorkspaceIdAppsImportsError =
-  PostWorkspacesByWorkspaceIdAppsImportsErrors[keyof PostWorkspacesByWorkspaceIdAppsImportsErrors]
-
-export type PostWorkspacesByWorkspaceIdAppsImportsResponses = {
-  200: Import
-  202: Import
-}
-
-export type PostWorkspacesByWorkspaceIdAppsImportsResponse =
-  PostWorkspacesByWorkspaceIdAppsImportsResponses[keyof PostWorkspacesByWorkspaceIdAppsImportsResponses]
-
-export type PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmData = {
-  body?: never
-  path: {
-    import_id: string
-    workspace_id: string
-  }
-  query?: never
-  url: '/workspaces/{workspace_id}/apps/imports/{import_id}:confirm'
-}
-
-export type PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmErrors = {
-  400: Import
-  default: ErrorBody
-}
-
-export type PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmError =
-  PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmErrors[keyof PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmErrors]
-
-export type PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponses = {
-  200: Import
-}
-
-export type PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponse =
-  PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponses[keyof PostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponses]
 
 export type GetWorkspacesByWorkspaceIdMembersData = {
   body?: never

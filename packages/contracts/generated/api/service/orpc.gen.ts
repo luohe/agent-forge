@@ -138,8 +138,6 @@ import {
   zPostFilesUploadResponse,
   zPostLoginBindingsByApiTokenIdByScopeSlugPath,
   zPostLoginBindingsByApiTokenIdByScopeSlugResponse,
-  zPostTextToAudioBody,
-  zPostTextToAudioResponse,
 } from './zod.gen'
 
 export const get = oc
@@ -170,7 +168,7 @@ export const post = oc
     operationId: 'postAudioToText',
     path: '/audio-to-text',
     summary: 'Convert Audio to Text',
-    tags: ['TTS'],
+    tags: ['Audio'],
   })
   .input(z.object({ body: zPostAudioToTextBody }))
   .output(zPostAudioToTextResponse)
@@ -1576,28 +1574,6 @@ export const site = {
 }
 
 /**
- * Convert Text to Audio
- *
- * Convert text to speech.
- */
-export const post26 = oc
-  .route({
-    description: 'Convert text to speech.',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postTextToAudio',
-    path: '/text-to-audio',
-    summary: 'Convert Text to Audio',
-    tags: ['TTS'],
-  })
-  .input(z.object({ body: zPostTextToAudioBody }))
-  .output(zPostTextToAudioResponse)
-
-export const textToAudio = {
-  post: post26,
-}
-
-/**
  * Get Available Models
  *
  * Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.
@@ -1648,6 +1624,5 @@ export const contract = {
   meta,
   parameters,
   site,
-  textToAudio,
   workspaces,
 }

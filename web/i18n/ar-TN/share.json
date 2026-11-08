@@ -55,5 +55,9 @@
   "humanInput.sorry": "عذراً!",
   "humanInput.submissionID": "submission_id: {{id}}",
   "humanInput.thanks": "شكراً!",
-  "login.backToHome": "العودة إلى الصفحة الرئيسية"
+  "login.backToHome": "العودة إلى الصفحة الرئيسية",
+  "webapp-auth.loginRequiredTitle": "تسجيل الدخول مطلوب",
+  "webapp-auth.loginRequiredDesc": "هذا التطبيق خاص. سجّل الدخول عبر JD SSO للمتابعة.",
+  "webapp-auth.accessDenied": "لقد سجّلت الدخول، لكن ليس لديك حق الوصول إلى هذا التطبيق. اطلب من مالك التطبيق إضافتك إلى القائمة البيضاء.",
+  "webapp-auth.accessDeniedAcknowledge": "فهمت، حاول مرة أخرى"
 }

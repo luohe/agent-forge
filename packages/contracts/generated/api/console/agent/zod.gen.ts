@@ -327,6 +327,7 @@ export const zIconType = z.enum(['emoji', 'image', 'link'])
  * AppDetailSiteResponse
  */
 export const zAppDetailSiteResponse = z.object({
+  access_mode: z.string().optional().default('public'),
   access_token: z.string().nullish(),
   app_base_url: z.string().nullish(),
   chat_color_theme: z.string().nullish(),
@@ -340,6 +341,7 @@ export const zAppDetailSiteResponse = z.object({
   customize_token_strategy: z.string().nullish(),
   default_language: z.string().nullish(),
   description: z.string().nullish(),
+  enable_sso: z.boolean().optional().default(false),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.union([z.string(), zIconType]).nullish(),
@@ -1157,6 +1159,7 @@ export const zComposerResponse = z.object({
  * AppDetailSiteResponse
  */
 export const zAppDetailSiteResponseWritable = z.object({
+  access_mode: z.string().optional().default('public'),
   access_token: z.string().nullish(),
   app_base_url: z.string().nullish(),
   chat_color_theme: z.string().nullish(),
@@ -1170,6 +1173,7 @@ export const zAppDetailSiteResponseWritable = z.object({
   customize_token_strategy: z.string().nullish(),
   default_language: z.string().nullish(),
   description: z.string().nullish(),
+  enable_sso: z.boolean().optional().default(false),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.union([z.string(), zIconType]).nullish(),
