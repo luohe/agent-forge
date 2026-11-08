@@ -42,9 +42,14 @@ ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/web/simple"
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
-# 控制面剔除 claude-agent-sdk(SDK 只在 agent-node/runner 侧使用,免 91MB wheel 下载)
-RUN uv sync --frozen --no-dev --no-editable --no-install-package claude-agent-sdk \
-    ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"}
+# 控制面剔除 claude-agent-sdk(SDK 只在 agent-node/runner 侧使用,免 91MB wheel 下载)。
+# 冷启动 git 依赖 flask-restx 与 pypi 外网下载叠加时偶发断流(第十一轮 GnuTLS -110 实锤),
+# uv sync 幂等可重试、wheel/git 缓存层内累计,shell 三重兜底
+RUN ok=0; for i in 1 2 3; do \
+      uv sync --frozen --no-dev --no-editable --no-install-package claude-agent-sdk \
+        ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"} \
+        && { ok=1; break; } || { echo "uv sync 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ]
 
 
 # ---------- 阶段二:Web 构建 ------------

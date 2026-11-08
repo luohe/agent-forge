@@ -20,9 +20,12 @@ ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/web/simple"
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
-# runner 需要 claude-agent-sdk 全量(与 console 的唯一依赖差异)
-RUN uv sync --frozen --no-dev --no-editable \
-    ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"}
+# runner 需要 claude-agent-sdk 全量(与 console 的唯一依赖差异);外网兜底三重 console 同口径
+RUN ok=0; for i in 1 2 3; do \
+      uv sync --frozen --no-dev --no-editable \
+        ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"} \
+        && { ok=1; break; } || { echo "uv sync 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ]
 
 
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
