@@ -125,9 +125,6 @@ export function AccessSubjectAddButton({
         icon={false}
         size="small"
         disabled={disabled}
-        onClick={() => {
-          if (open) closeMenu()
-        }}
         className="h-6 w-auto min-w-[52px] shrink-0 rounded-md border-0 bg-transparent px-2 py-0 text-xs font-medium text-components-button-secondary-accent-text hover:bg-state-accent-hover focus-visible:bg-state-accent-hover data-popup-open:bg-state-accent-hover"
       >
         <span className="inline-flex min-w-0 items-center justify-center gap-x-0.5 whitespace-nowrap">
