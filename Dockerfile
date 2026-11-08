@@ -1,11 +1,11 @@
 # ==================================================================
 # AgentForge 应用镜像(薄应用层,重资产在定制基础镜像)
 #
-# 供 coding.jd.com「镜像构建」任务使用:Dockerfile路径=Dockerfile(仓库根)
-# 基础镜像在构建任务表单中选「自定义基础镜像」→ docker/base.Dockerfile 的构建产物
+# 供行云部署「镜像构建」任务使用:Dockerfile路径=Dockerfile(仓库根)
+# 基础镜像 = agentforge-images 仓根 Dockerfile 经平台「基础镜像构建」的产物
 # (只含公共能力:mysql-server/redis-server/supervisor/工具链;claude-code CLI、
 # weaviate、plugin_daemon 等业务资产在本文件的 production 阶段,置代码 COPY 之前吃缓存)。
-# 下方 FROM 名称是占位,平台构建时按表单所选基础镜像执行。
+# 三处 FROM 直接写死产物 tag,与构建表单「自定义基础镜像」选项保持同步(理由见下)。
 #
 # 平台部署形态: 行云部署按「单实例应用」起这一个容器,内嵌
 #   mysqld + redis + weaviate + plugin_daemon 由 supervisord 随同拉起,
@@ -19,7 +19,16 @@
 # 其余 MODE(api/worker/beat/job/migration)直接对应 api/docker/entrypoint.sh。
 # ==================================================================
 
-ARG BASE_IMAGE=agentforge-base:latest
+# 基础镜像三处 FROM 直接写死产物 tag,不用 ARG 变量:
+# 行云「镜像构建」在重组时注入 git stage 置顶,文件头 ARG 会被顶成 stage 内作用域,
+# ${BASE_IMAGE} 在 FROM 中变成未声明变量→构建失败(2026-11-08 首建实锤);
+# 平台会把最终 stage 的 FROM 替换为表单所选「自定义基础镜像」,此处写死与表单保持一致即可。
+# 任务一重建出新 tag 后,本文件三处 FROM 与行云表单同步更新。
+#
+# 平台重组规则(同次实锤):无 flag 的「COPY src dst」被重写为
+# 「COPY --from=git /workspace/source/src dst」,而带 --chown/--chmod flag 的 COPY 原样
+# 保留——build context 里只有 Dockerfile,带 flag 的源码 COPY 必炸。
+# ⇒ 本文约定:源码 COPY 一律不带 flag,权限用随后 RUN 补齐。
 
 # ---------- 业务专属外置资产(平台内网需能拉到;标签与 compose 现网定义一致) ----------
 # 上游原名 semitechnologies/weaviate:1.27.0、langgenius/dify-plugin-daemon:0.6.3-local;
@@ -29,7 +38,7 @@ FROM hub.is.jd.com/ddks-web-infra/weaviate:1.27.0 AS weaviate
 FROM hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local AS plugindaemon
 
 # ---------- 阶段一:Python 依赖(uv 与构建工具链在基础镜像中) ------------
-FROM ${BASE_IMAGE} AS pydeps
+FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
 
 # pypi 默认走官方源(构建机 netprobe 实测 pypi.org 200 + files.pythonhosted.org 可达);
 # 外网被拦时用 --build-arg UV_INDEX_URL=https://mirrors.jd.com/pypi/web/simple 切内网镜像
@@ -42,7 +51,7 @@ RUN uv sync --frozen --no-dev --no-editable ${UV_INDEX_URL:+--default-index "${U
 
 
 # ---------- 阶段二:Web 构建 ------------
-FROM ${BASE_IMAGE} AS webbuild
+FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS webbuild
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
@@ -71,7 +80,7 @@ RUN pnpm build && pnpm build:vinext
 
 
 # ---------- 阶段三:运行时(基础镜像 + 代码与编排配置) ------------
-FROM ${BASE_IMAGE} AS production
+FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
 
 ENV FLASK_APP=app.py \
     EDITION=SELF_HOSTED \
@@ -115,29 +124,30 @@ ENV TIKTOKEN_CACHE_DIR=/app/api/.tiktoken_cache
 RUN python -c "import tiktoken; tiktoken.encoding_for_model('gpt2')" \
  && chown -R dify:dify ${TIKTOKEN_CACHE_DIR}
 
-# api 源码
-COPY --chown=dify:dify api /app/api
+# api 源码(不带 --chown flag:平台重写逻辑识别带 flag 的 COPY 会原样保留,build context 里又没有源码)
+COPY api /app/api
+RUN chown -R dify:dify /app/api
 
 # web 构建产物(next standalone + vinext)
 COPY --from=webbuild --chown=dify:dify /workspace/web/public           /app/targets/next/web/public
 COPY --from=webbuild --chown=dify:dify /workspace/web/.next/standalone /app/targets/next/
 COPY --from=webbuild --chown=dify:dify /workspace/web/.next/static     /app/targets/next/web/.next/static
 COPY --from=webbuild --chown=dify:dify /workspace/web/dist/standalone  /app/targets/vinext
-COPY --chown=dify:dify --chmod=755 web/docker/entrypoint.sh            /app/bin/web-entrypoint.sh
+COPY web/docker/entrypoint.sh                                          /app/bin/web-entrypoint.sh
 
 # 编排配置与启动脚本
 COPY docker/allinone/supervisord.conf    /etc/supervisor/conf.d/dify.conf
 COPY docker/allinone/nginx.conf.template /app/nginx.conf.template
 COPY docker/allinone/proxy.inc           /app/proxy.inc
 COPY docker/allinone/mysql.cnf           /etc/mysql/mysql.conf.d/zz-agentforge.cnf
-COPY --chmod=755 docker/allinone/entrypoint.sh          /app/bin/entrypoint.sh
-COPY --chmod=755 docker/allinone/mysql-init.sh          /app/bin/mysql-init.sh
-COPY --chmod=755 docker/allinone/bootstrap.sh           /app/bin/bootstrap.sh
-COPY --chmod=755 docker/allinone/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
-COPY --chmod=755 docker/allinone/start-redis.sh         /app/bin/start-redis.sh
-COPY --chmod=755 docker/allinone/start-weaviate.sh      /app/bin/start-weaviate.sh
-COPY --chmod=755 docker/allinone/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
-RUN chmod +x /app/api/docker/entrypoint.sh
+COPY docker/allinone/entrypoint.sh          /app/bin/entrypoint.sh
+COPY docker/allinone/mysql-init.sh          /app/bin/mysql-init.sh
+COPY docker/allinone/bootstrap.sh           /app/bin/bootstrap.sh
+COPY docker/allinone/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
+COPY docker/allinone/start-redis.sh         /app/bin/start-redis.sh
+COPY docker/allinone/start-weaviate.sh      /app/bin/start-weaviate.sh
+COPY docker/allinone/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
+RUN chmod +x /app/bin/*.sh /app/api/docker/entrypoint.sh
 
 # 运行期可写目录骨架(storage + 内嵌数据层数据目录 + agent runtime 工作目录)
 RUN mkdir -p /app/api/storage \
