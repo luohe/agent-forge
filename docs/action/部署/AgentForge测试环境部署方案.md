@@ -1,14 +1,15 @@
 # AgentForge 测试环境部署 Runbook(平台单实例应用 / 全内嵌单容器)
 
-> 状态:已完成(方案定稿,待实测验收)
-> 适用:50 人规模测试环境;行云部署(应用管理)直接拉起平台构建的全内嵌单镜像,**部署即完成,无人工建库步骤**
+> 状态:v4 实测版(2026-11-08)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
+> 构建机网络三轮探测完毕 ✅,任务二「镜像构建」待首跑。
+> 适用:50 人规模测试环境;行云部署直接拉起平台构建的全内嵌单镜像,**部署即完成,无人工建库步骤**
 > 前置决策:放弃 DongDB 直连(agent_forge_ndev 账号无 DDL 权限,短期待平台方开通后可平迁,应用层零改动)
 >
-> 形态说明(2026-11-07 v3):行云部署只有「选镜像→部署」一步,无法执行 compose 数据层步骤,
+> 形态说明:行云部署只有「选镜像→部署」一步,无法执行 compose 数据层步骤,
 > 故采用**全内嵌单容器**:mysqld + redis + weaviate + plugin_daemon 与 nginx/api/web/worker/beat
 > 同容器由 supervisord 拉起,首启自动初始化(mysql 数据目录、双库、138 表 flask migration、
 > 13 表 daemon AutoMigrate)。重资产沉到平台「基础镜像构建」产出的自定义基础镜像
-> (`docker/base.Dockerfile`),应用镜像(根 `Dockerfile`)只做薄层重建。
+> (agentforge-images 仓根 `Dockerfile`),应用镜像(本仓根 `Dockerfile`)只做薄层重建。
 > `docker/docker-compose.platform.yaml` 保留为「自有机器 compose 部署」备选,本 runbook 不展开。
 
 ---
@@ -16,11 +17,11 @@
 ## 0. 一览:四步走完
 
 ```
-① 平台构建基础镜像(docker/base.Dockerfile,低频)
+① 平台「基础镜像构建」:agentforge-images 仓 → ddks-alarm-base(低频,✅ 已完成)
         ↓
-② 平台构建应用镜像(根 Dockerfile,基础镜像选①的产物,每次发版)
+② 平台「镜像构建」(APP_IMAGE):本仓根 Dockerfile + ①产物(每次发版)
         ↓
-③ 行云部署单实例应用(选②的镜像,配环境变量+健康检查+持久卷)
+③ 行云部署:ddks-alarm 应用 `agent-forge` 分组(已建,零实例) → 补环境变量 → 选②镜像部署(配健康检查/持久卷)
         ↓
 ④ App Node 机 systemd 装 agent-node(同镜像,回连控制面实例)
 ```
@@ -32,20 +33,41 @@
 
 ---
 
-## 1. 前置准备(一次性,约 20 分钟)
+## 1. 前置准备(一次性)
 
-**1.1 把 plugin_daemon 镜像推入内部仓库。** `langgenius/dify-plugin-daemon:0.6.3-local` 是本机构建产物,公共仓库拉不到:
+**1.1 依赖镜像搬运 ✅ 已完成(2026-11-08)。** 应用镜像的两张外置资产已入 Harbor:
+
+| 内网地址 | 上游(docker.io) | digest |
+|---|---|---|
+| `hub.is.jd.com/ddks-web-infra/weaviate:1.27.0` | `semitechnologies/weaviate:1.27.0` | `sha256:714706e3…` |
+| `hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local` | `langgenius/dify-plugin-daemon:0.6.3-local`(本机构建产物,公共仓库拉不到) | `sha256:21b15711…` |
+
+依赖镜像版本升级时重新搬运(agentforge-images 仓):
 
 ```bash
-docker tag langgenius/dify-plugin-daemon:0.6.3-local <内部仓库>/dify-plugin-daemon:0.6.3-local
-docker push <内部仓库>/dify-plugin-daemon:0.6.3-local
-# 然后把 Dockerfile 里的 FROM langgenius/dify-plugin-daemon:0.6.3-local
-# 改成 FROM <内部仓库>/dify-plugin-daemon:0.6.3-local 并提交
+# crane 通道:绕开 Docker Desktop 缺 JD 企业根 CA 的 x509;凭证临时注入、用完自动清除
+HUB_USER=<erp> HUB_PASSWORD=<pwd> ./manage.sh push hub.is.jd.com/ddks-web-infra
+./manage.sh verify hub.is.jd.com/ddks-web-infra   # 干跑打印目标名
 ```
 
-**1.2 确认构建机镜像代理可达**:`ubuntu22-python3.12-node22-nginx`(平台自带)、`semitechnologies/weaviate:1.27.0`(Docker Hub,若拉不到先推一份到内部仓库并同样改 FROM)。
+**1.2 构建机网络定论(2026-11-08 三轮平台实测,勿再猜):**
 
-**1.3 准备 7 个强随机值**(步骤 3 和 4 要用,每组 40 位字母数字,避免 `'`、`\`、`$`):
+| 通道 | 结论 |
+|---|---|
+| docker.io(registry-1 / auth / buildkitd 直拉) | ❌ 连接超时,无 mirror;**FROM 公网镜像必死** |
+| docker-mirrors.jd.com(MAC) | ❌ `/v2/` 即 404 |
+| artifactory.jd.com docker-virtual | ❌ 匿名可拿 token 但无 pull 权限(library/alpine 也 404) |
+| d-mirror.jd.com | ❌ 443 连接超时 |
+| **hub.is.jd.com** | ✅ 拉 metadata 0.2s;**唯一可靠镜像通道** |
+| pypi.org / registry.npmjs.org / github.com / raw.githubusercontent.com | ✅ 直连全通(200);依赖包默认走官方源 |
+| openaipublic.blob.core.windows.net(tiktoken) | ✅ 可达,真实 BPE 文件 200 |
+| mirrors.jd.com/pypi/web/simple | ✅ 可用(uv `--default-index` 备用) |
+| mirrors.jd.com/npm | ⚠️ metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN),**不可当 registry 用** |
+
+根 `Dockerfile` 已按此定局:FROM 全部指向 Harbor;uv sync / pnpm / npm install 默认官方源,
+各留 `--build-arg UV_INDEX_URL=` / `--build-arg NPM_CONFIG_REGISTRY=` 内网兜底口子。
+
+**1.3 准备 7 个强随机值**(步骤 4 和 5 要用,每组 40 位字母数字,避免 `'`、`\`、`$`):
 
 ```bash
 for k in SECRET_KEY DB_PASSWORD REDIS_PASSWORD PLUGIN_DAEMON_KEY PLUGIN_DIFY_INNER_API_KEY WEAVIATE_API_KEY AGENT_NODE_CONTROL_TOKEN; do
@@ -56,57 +78,85 @@ done
 
 **1.4 申请资源**:行云部署实例 1 个(建议 8C/16G ≥100G);App Node 机 1 台(可后面再装,首次验收不需要)。
 
-✅ 完成标准:daemon 镜像在内部仓库可查;7 个密钥已生成。
+✅ 完成标准:daemon/weaviate 镜像在 Harbor 可查(已完成);7 个密钥已生成。
 
 ---
 
-## 2. 任务一:基础镜像构建(低频:仅 mysql/redis/系统依赖变更时重跑)
+## 2. 任务一:基础镜像构建 ✅ 已完成(2026-11-08)
 
-操作位置:**coding.jd.com → 编译构建 → 基础镜像构建**
+操作位置:**行云部署 → ddks-alarm 应用 → 编译构建 → 基础镜像构建**
 
 | 字段 | 值 |
 |---|---|
-| 源码地址 | `git@coding.jd.com:dong-dify/auto-dify.git` |
-| Git 信息 | 部署分支(如 `main`) |
-| Dockerfile路径 | **`docker/base.Dockerfile`** |
-| 基础镜像 | Intel / `ubuntu22-python3.12-node22-nginx` |
+| 源码地址 | `git@coding.jd.com:auto-agent/agentforge-images.git` |
+| Git 信息 | `main` |
+| Dockerfile路径 | **`Dockerfile`**(agentforge-images 仓根,平台固定从此拉,勿改名勿加前缀) |
+| 基础镜像 | 系统基础镜像 → `ubuntu22-python3.12-node22-nginx`(Intel) |
 
-产出:一枚自定义基础镜像(含 mysql-server/redis-server/supervisor/Python 构建工具链,**不含业务资产**),出现在后续任务「自定义基础镜像」下拉列表中。
+产物(出现在「自定义基础镜像」下拉):
 
-✅ 完成标准:构建成功,镜像在自定义基础镜像列表可见。
-❗ 若在 `apt-get update` 或 `pip install uv` 处失败 → 内网源不通,先找平台方开 apt/pip 代理(见 §7.3)。
+```
+hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh
+```
+
+内含:mysql-server 8.0.46 / redis-server 6.0.16 / supervisor / gettext-base / git+g+++libgmp 工具链 /
+fonts-noto-cjk / media-types / libmagic1 / python3-pip / **uv 0.8.9**(pip3 装 wheel——
+astral.sh 的 install.sh 内部会走 github 下载,故不用 install.sh)。
+
+平台机制实测:「基础镜像构建」**忽略 FROM 行**(固定替换为表单所选系统镜像)、只构建
+`target=builder`、RUN 逐条注入执行;产物按 `<应用名>-base:v<日期>-<sha>-<随机>` 命名直推 Harbor。
+
+重建时机(低频):mysql/redis 版本升级、apt 系统依赖或 Python 构建工具链变化。
 
 ---
 
 ## 3. 任务二:应用镜像构建(每次发版都跑)
 
-操作位置:**coding.jd.com → 编译构建 → 镜像构建**
+操作位置:**行云部署 → ddks-alarm 应用 → 编译构建 → 镜像构建 → 新增构建任务**
+
+⚠️ **前置卡点:源码地址是应用级绑定**(表单注明"去应用详情-基本信息处修改")。
+ddks-alarm 应用当前绑的是任务一时配的 `agentforge-images` 仓;构建本仓代码前
+需把应用源码地址切到 **`git@coding.jd.com:auto-agent/agent-forge.git`**
+(对报警小助手存量构建任务有影响,其 build 已停更、切回也容易;或经应用负责人确认后操作)。
 
 | 字段 | 值 |
 |---|---|
 | 构建方式 | **Dockerfile 构建** |
-| 源码地址 | `git@coding.jd.com:dong-dify/auto-dify.git` |
-| Git 信息 | 部署分支 |
-| Dockerfile路径 | **`Dockerfile`**(仓库根,默认即可) |
-| 基础镜像 | **自定义基础镜像 → 步骤 2 的产物** |
+| Git 信息 | 部署分支(如 `main`) |
+| Dockerfile路径 | **`Dockerfile`**(本仓根,默认即可) |
+| 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
 
-tag 建议 `agentforge-app:<branch>-<sha8>`。首次构建较长(claude-code npm 安装、uv python install、nltk/tiktoken 预下载);之后业务提交全部命中缓存,只重跑依赖与代码层。
+构建期外网资产已全探测(2026-11-08):npm/pypi 官方源 200、claude-code tarball 200、
+nltk 数据(raw.githubusercontent.com)200、tiktoken(Azure blob)200、
+uv python install 的 github release 下载链通 → **预期无已知死点**。
+首次构建较长(claude-code 全局安装、uv python install 3.12、nltk/tiktoken 预下载);
+之后业务提交全部命中缓存,只重跑依赖与代码层。
 
 ✅ 完成标准:构建成功,镜像出现在制品库/应用镜像下拉。
-❗ 若 FROM 报错找不到基础镜像 → 步骤 2 未完成或下拉没选对(见 §7.3)。
+❗ 若 FROM 报错找不到基础镜像 → 任务一产物 tag 没在「自定义基础镜像」下拉里选对。
 
 ---
 
 ## 4. 行云部署控制面实例
 
-操作位置:**行云部署 → 应用管理 → agent工厂(agent-forge) → 部署**
+操作位置:**行云部署 → ddks-alarm 应用 → agent-forge 分组 → 部署**
 
-**4.1 部署设置**
+分组 `agent-forge`(预(临) agent工厂)已建好,与报警小助手在用的 `alarm-java` 分组隔离。
+现状实测(2026-11-08):**零实例待部署;基本配置已填、全部符合方案;环境变量/配置文件均为空白。**
 
-| 项 | 值 |
-|---|---|
-| 镜像/制品包 | 步骤 3 的镜像 |
-| 分组容器数 | **1**(硬约束:多实例会各自生成密钥+数据分裂,见 §7.5) |
+**4.1 基本配置(已填好,实测值,无需改动)**
+
+| 项 | 实测值 | 核对 |
+|---|---|---|
+| 规格参数 | 8c16g(8C16384Mi) | ✅ 与建议一致 |
+| CPU型号 | 不指定型号 | ✅ |
+| 磁盘 | SAS / 50G | ⚠️ 容器本地盘;50G 测试环境够用,数据落持久卷(见 4.5) |
+| GPU | 不使用GPU | ✅ |
+| 容器数量 | **1** | ✅ 硬约束(多实例密钥+数据分裂,见 §7.5) |
+| 集群 | 润惠云一区 | ✅ |
+| zone | default_metal_amd | ✅ |
+
+部署动作:实例状态页「部署」→ 选步骤 3 的镜像 → 滚动部署(或指定 IP 部署)。
 
 **4.2 健康检查**(部署风险红条会提示,必须配)
 
@@ -116,7 +166,7 @@ tag 建议 `agentforge-app:<branch>-<sha8>`。首次构建较长(claude-code npm
 | URL | `/health`(nginx 直通 api 健康端点) |
 | 启动延迟 | **≥180s**(首启要跑 mysql 初始化+138 表 migration,约 1~3 分钟,见 §7.4) |
 
-**4.3 配置管理 → 环境变量**(7 个,即步骤 1.3 生成的值;密钥只在这里出现一次)
+**4.3 配置管理 → 环境变量**(现为空白,待填;分组级 KV 编辑;7 个,即步骤 1.3 生成的值;密钥只在这里出现一次)
 
 ```text
 SECRET_KEY=<值1>
@@ -128,18 +178,24 @@ WEAVIATE_API_KEY=<值6>
 AGENT_NODE_CONTROL_TOKEN=<值7>
 ```
 
-其余变量(DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL 等指向 127.0.0.1 的地址)由镜像入口自动兜底,**不要**在平台侧覆盖。不配这 7 个也能起(自动生成落盘 `/app-data/.secrets`),但换实例重建后登录态与加密数据会失效(见 §7.5)。
+其余变量(DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL 等指向 127.0.0.1 的地址)由镜像入口自动兜底,**不要**在平台侧覆盖。
+不配这 7 个也能起(自动生成落盘 `/app-data/.secrets`),但换实例重建后登录态与加密数据会失效(见 §7.5)。
 
-**4.4 存储(强烈建议)**
+**4.4 配置文件**:supervisord / nginx / mysql 配置已打进镜像(`docker/allinone/*`),默认**无需**平台侧挂配置文件;
+运维钩子(`start_after.sh` 类)如有需要再走「新增配置文件」。
+
+**4.5 存储(强烈建议)**
 
 持久卷挂载两个目录:`/app-data`(MySQL/Redis/Weaviate 数据 + 自动生成的密钥)和 `/app/api/storage`(上传文件,api 内默认 OPENDAL_FS_ROOT=storage)。不挂载 = 每次部署全新初始化成空系统。
 
-**4.5 网络放行**
+**4.6 网络放行**
 
-- 对外:仅 **80**(平台入口)
+- 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)
 - 内部:**3306 / 6379 / 5002** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口)
 
-✅ 完成标准:部署 2~3 分钟后健康检查转绿;实例终端 `ps aux | grep -c supervisord` 能看到 mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx 全在;日志出现 `[bootstrap] done`。
+✅ 完成标准:部署 2~3 分钟后健康检查转绿;实例「终端」里 `ps aux` 能看到
+mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在;日志出现 `[bootstrap] done`。
+实例排障通道:实例行操作 = 目录 / 日志 / 终端。
 
 ---
 
@@ -149,13 +205,13 @@ AGENT_NODE_CONTROL_TOKEN=<值7>
 sudo cp docker/agent-node/agent-node.service /etc/systemd/system/
 sudo mkdir -p /etc/agent-node /data/agent-apps /data/dify-storage
 sudo chown -R 1001:1001 /data/agent-apps /data/dify-storage
-docker pull <内部仓库>/agentforge-app:<tag>   # 与步骤 3 同产物
+docker pull hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务二制品tag>   # 与步骤 3 同产物
 
 # /etc/agent-node/agent-node.env:
 AGENT_NODE_ID=node-1
 AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>   # 必填,空则节点拒绝启动
 AGENT_NODE_INTERNAL_URL=http://<本机内网IP>:8100
-AGENT_APP_IMAGE=<内部仓库>/agentforge-app:<tag>
+AGENT_APP_IMAGE=hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务二制品tag>
 DB_TYPE=mysql
 DB_HOST=<控制面实例内网IP>      # 实例内嵌 mysqld,已 0.0.0.0 监听
 DB_PORT=3306
@@ -170,6 +226,9 @@ PLUGIN_DAEMON_KEY=<值4>
 
 sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
 ```
+
+❗ App Node 机若也缺 JD 企业根 CA,`docker pull` 会 x509——装根 CA,或用 crane
+(`crane pull --insecure <镜像> out.tar && docker load -i out.tar`)搬运。
 
 ✅ 完成标准:`systemctl status agent-node` active;控制面 redis(`redis-cli -a <值3> --scan`)可见节点心跳 key。
 
@@ -192,15 +251,17 @@ sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
 ## 7. 已知坑
 
 1. **构建任务有先后,触发频率不同**:任务一只在升级 mysql/redis/系统依赖时重跑;claude-code/weaviate/plugin_daemon 升级只重跑任务二;日常业务发版只重跑任务二+重新部署。
-2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。
-3. **构建机外源可达性**:首建最先可能炸在 `apt/pip/npm registry`、`docker.io` 上的 weaviate 镜像、daemon 内部仓库镜像三处,按失败点逐个找平台方开代理/推内部仓库。
+2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。平台「基础镜像构建」会忽略 Dockerfile 的 FROM 行、只构建 target=builder。
+3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;npm/pypi/github/Azure blob 官方源直连全通,默认走官方源;`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。
 4. **首启耗时不可压缩**:mysql `--initialize-insecure` + migration 约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
-5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到环境变量。分组容器数=1 是硬约束,多副本=数据直接分裂。
+5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到分组环境变量。分组容器数=1 是硬约束,多副本=数据直接分裂。
 6. **App Node 回连端口裸奔依赖安全组**:3306/6379/5002 必须只放行 App Node 机器;生产不可接受此形态。
 7. **plugin_daemon 装插件 PyPI 包需外网/内网 pypi 镜像**:构建期已 `uv python install 3.12` 预置解释器,个别插件额外依赖失败时按其日志处理。
 8. **共享失败域**:全部进程同容器,容器崩溃=全站不可用;数据层升级只能随镜像整体滚动。测试环境接受,生产需拆分。
 9. **将来回迁 DongDB**:拿 DDL 权限后平台环境变量覆盖 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过),内嵌 mysqld 空转可忽略,应用零改动。
 10. **ssrf_proxy 未内嵌**:本仓库 squid 已是「默认放行」语义,内嵌无意义;要出站代理就平台环境变量配 `SSRF_PROXY_HTTP_URL/HTTPS_URL` 指外部代理。
+11. **分组隔离**:`alarm-java` 分组跑着报警小助手存量容器(2026-04 老镜像),AgentForge 用独立的 `agent-forge` 分组(已建);别往 alarm-java 里部署,会顶掉别人的服务。
+12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
 
 ## 8. 数据备份
 
@@ -211,7 +272,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
 
 | 资产 | 说明 |
 |---|---|
-| `docker/base.Dockerfile` | 平台「基础镜像构建」入口;只含公共能力 |
-| `Dockerfile`(仓库根) | 平台「镜像构建」入口;业务资产+代码薄层 |
+| `agentforge-images` 仓(coding: auto-agent) | 任务一唯一源头:根 `Dockerfile`(基础镜像构建源)+ `manage.sh`(crane 搬运)+ `README.md`(网络定论/产物 digest 归档) |
+| 本仓根 `Dockerfile` | 任务二「镜像构建」入口;业务资产+代码薄层;FROM 已全部 Harbor 化 |
 | `docker/allinone/` | 入口/supervisord/各 start 脚本/bootstrap/nginx 模板/mysql.cnf |
 | `docker/docker-compose.platform.yaml` | 备选:自有机器 compose 部署(数据层外置;镜像 env 默认值被 compose env 覆盖,内嵌数据层空转不干扰) |
+| Harbor `ddks-web-infra` | ddks-alarm-base(基础镜像)、weaviate、dify-plugin-daemon(依赖资产)三处产物 |
