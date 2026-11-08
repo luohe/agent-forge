@@ -19,13 +19,11 @@ dependencies = [
     "gunicorn>=26.0.0,<27.0.0",
     "psycogreen>=1.0.2,<2.0.0",
     "psycopg2-binary>=2.9.12,<3.0.0",
-    "python-socketio>=5.13.0,<6.0.0",
     "redis[hiredis]>=7.4.0,<8.0.0",
     "sendgrid>=6.12.5,<7.0.0",
     "sseclient-py>=1.8.0,<2.0.0",
     # Stable: production-proven, cap below the next major
     "aiohttp>=3.12.0,<4.0.0",
-    "aliyun-log-python-sdk==0.9.44",
     "azure-identity>=1.25.3,<2.0.0",
     "docker>=7.1.0,<8.0.0",
     "flask-compress>=1.24,<2.0.0",
@@ -36,10 +34,8 @@ dependencies = [
     "google-cloud-aiplatform>=1.160.0,<2.0.0",
     "httpx[socks]==0.28.1",
     "publicsuffix2>=2.20191221,<3.0.0",
-    "opentelemetry-distro==0.62b1",
     "opentelemetry-instrumentation-celery==0.62b1",
     "opentelemetry-instrumentation-flask==0.62b1",
-    "opentelemetry-instrumentation-httpx==0.62b1",
     "opentelemetry-instrumentation-redis==0.62b1",
     "opentelemetry-instrumentation-sqlalchemy==0.62b1",
     "opentelemetry-propagator-b3>=1.41.1,<2.0.0",
@@ -104,7 +100,10 @@ dify-vdb-vikingdb = { workspace = true }
 dify-vdb-weaviate = { workspace = true }
 
 [tool.uv]
-default-groups = ["storage", "tools", "vdb-all"]
+# AgentForge 测试环境只用 weaviate;vdb-all 完整矩阵仍保留,需要其它
+# vdb 时改本行回 vdb-all(或 build 时 --group vdb-all)。default 只装
+# 需要的集合:裁剪 30 个 vdb workspace → 1,省 300MB+ 镜像和构建时间。
+default-groups = ["storage", "tools", "vdb-weaviate"]
 package = false
 override-dependencies = [
     "litellm>=1.83.10,<2.0.0",

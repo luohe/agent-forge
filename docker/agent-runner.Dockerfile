@@ -20,9 +20,13 @@ ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
-# runner 需要 claude-agent-sdk 全量(与 console 的唯一依赖差异);外网兜底三重 console 同口径
+# runner 只装 [dependency-groups].runner 五个包(claude-agent-sdk+aiohttp+httpx
+# 系列+zstandard;pydantic 走 SDK transitive);import closure 已验证:entrypoints/agent_runner
+# 只 import aiohttp + core.agent_sdk.*,绝不触碰 configs/extensions/models/services。
+# 不用 uv sync --frozen 全量——那样会把主依赖 47 + vdb 矩阵全灌进来(参见 pyproject
+# comment "The Agent Runner image builds with uv sync --only-group runner");外网兜底三重 console 同口径
 RUN ok=0; for i in 1 2 3; do \
-      uv sync --frozen --no-dev --no-editable \
+      uv sync --frozen --no-dev --no-editable --only-group runner \
         ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"} \
         && { ok=1; break; } || { echo "uv sync 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
     done; [ "$ok" = 1 ]
